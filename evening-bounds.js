@@ -343,7 +343,23 @@ function eveningEndAction({
   return result('none');
 }
 
+// Dernière heure de chaque personne dans le morceau en cours (A2, « Dernière
+// activité d'une personne ») : titre demandé ou commencé sur scène, et
+// réactivation par le bar, en un seul passage, lignes reportées exclues.
+// Rend une Map personId → heure ; le serveur y ajoute ce que garde la mémoire.
+function lastSignsOf(events = []) {
+  const last = new Map();
+  const mark = (id, t) => { if (typeof id === 'string' && id && !(last.get(id) >= t)) last.set(id, t); };
+  for (const e of listOf(events)) {
+    if (!e || isTrue(e.carried) || !isTime(e.t)) continue;
+    if (e.ev === 'song.requested' || e.ev === 'person.reactivated') mark(e.personId, e.t);
+    else if (e.ev === 'stage.started') for (const id of listOf(e.ids)) mark(id, e.t);
+  }
+  return last;
+}
+
 module.exports = {
   MORNING_HOUR, QUIET_MS, ACTIVITY_TYPES, DELAY_REASONS, isTime, isActivity, safeTimeZone, localParts, morningAfter,
   closurePoint, somethingToClose, firstActivityOf, eveningOver, piecesOf, eveningBreaks, cutAllowed, eveningEndAction,
+  lastSignsOf,
 };

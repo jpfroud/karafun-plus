@@ -170,9 +170,9 @@ const SONG_GAP_MS = 20000; // temps entre deux titres compté par la fermeture a
 const BATTLE_PRE_GAP_MS = 132000; // scène libre → début d'une Battle (téléphones qui rejoignent), sans mesure
 const BATTLE_STAGE_WINDOW_MS = 60000; // écart toléré entre le « playing » d'une Battle et sa scène
 const UNCONFIRMED_MS = 15000;  // tentative d'envoi → send.unconfirmed (server.js)
-// Causes notées par journalOutlook (server.js), des plus prioritaires
-// jusqu'au droit d'ajout manquant.
-const BLOCKER_PRIORITY = ['queue-clear', 'restart', 'closing', 'recovered-pending', 'permission'];
+// Causes notées par journalOutlook (server.js), des plus prioritaires (fin de
+// soirée en attente, A2) jusqu'au droit d'ajout manquant.
+const BLOCKER_PRIORITY = ['evening-end', 'queue-clear', 'restart', 'closing', 'recovered-pending', 'permission'];
 const SYNC_SLACK_MS = 5000;    // retard possible de sync() sur ce délai
 const DEFAULT_SONG_SEC = 200;   // titre ou passage hors file sans durée connue
 const DEFAULT_BATTLE_SEC = 260; // Battle sans fin notée

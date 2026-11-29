@@ -80,6 +80,9 @@ function harness({ persistent = false, memory = memoryDisk(), loaded = null, env
       startNight: typeof startNight === 'function' ? startNight : undefined,
       repairClosedEvenings: typeof repairClosedEvenings === 'function' ? repairClosedEvenings : undefined,
       startupRepair: () => (typeof startupRepair === 'undefined' ? undefined : startupRepair),
+      checkEveningEnd: typeof checkEveningEnd === 'function' ? checkEveningEnd : undefined,
+      eveningEnd: typeof eveningEnd === 'object' ? eveningEnd : undefined,
+      eveningIssue: typeof eveningIssue === 'function' ? eveningIssue : undefined, sendStop,
       handle: server.listeners('request')[0], getTracked: () => tracked, getPending: () => pending,
       setBridge: b => { bridge = b; }, setPending: p => { pending = p; } };
   `, context, { filename: 'server.js' });
@@ -755,6 +758,11 @@ test('A3 : startNight() répare la soirée en cours avant journal.open : soirée
     { table: '1', ouverte: true, chanteurs: [pB] }], noms: { [pA]: 'Alice', [pB]: 'Bruno' } }));
   const loaded = f.saves.at(-1);
   loaded.settings.auto = true;
+  // L'essai porte sur la réparation avant journal.open, pas sur la fin de
+  // soirée : ses nuits datent d'octobre, et la vérification de démarrage
+  // (A2) remettrait à zéro le dernier morceau. Interrupteur coupé, elle n'y
+  // touche pas.
+  loaded.settings.autoNewEvening = false;
   const g = harness({ persistent: true, memory: f.memory, loaded });
   // Le journal du serveur est celui de f (même disque) : seules les lignes
   // de ce démarrage jugent l'ordre.
@@ -978,7 +986,9 @@ test('A3 : meta.roster de la soirée en cours au démarrage qui suit sa réparat
   const id = f.journal.id;
   poser(f.memory, id, soireeMelee({ id, nuits: [{ table: '1', inscrits: [pA, pB], chanteurs: [pA, pB] },
     { table: '1', ouverte: true, chanteurs: [pB] }], noms: { [pA]: 'Alice', [pB]: 'Bruno' } }));
-  const g = harness({ persistent: true, memory: f.memory, loaded: f.saves.at(-1) });
+  // Interrupteur coupé : la vérification de démarrage (A2) ne remet pas à
+  // zéro ce dernier morceau d'octobre ; l'essai porte sur meta.roster.
+  const g = harness({ persistent: true, memory: f.memory, loaded: { ...f.saves.at(-1), settings: { ...f.saves.at(-1).settings, autoNewEvening: false } } });
   g.startNight();
   assert.ok(g.journal.current.meta.split, 'morceau découpé par la réparation');
   assert.ok(g.sched.people.has(pA) && g.sched.people.has(pB), 'la veille reste en mémoire');
@@ -1234,4 +1244,126 @@ test('A4 : index .bornage.json impossible à lire (EIO) pendant la passe des soi
   assert.deepEqual(FIN.exec(log.find(line => line.startsWith('Réparation des soirées closes terminée')))?.slice(1), ['0', '0', '0', '1']);
   assert.equal(notesOf(f).length, notes, 'aucune note au bar pour une attente');
   for (const [rel, text] of before) if (rel.startsWith(`data/soirees/${ARCHIVE}/`) || rel.endsWith('.bornage.json')) assert.equal(memory.lire(rel), text, rel);
+});
+
+// A2 : fin de soirée en direct, dans le bac à sable (heure passée en argument
+// à checkEveningEnd, comme le veut « Même horloge »).
+const bornes = require('../evening-bounds');
+// Première activité du morceau en cours, et son C quand aucun titre n'a
+// commencé sur scène : le prochain 8 h (A1).
+function morningOf(f) {
+  const first = bornes.firstActivityOf({ events: f.journal.current.events });
+  return bornes.morningAfter(first, bornes.safeTimeZone(f.journal.current.meta.timezone).zone);
+}
+
+test('A2 : remise à zéro du matin : soirée close par « auto » datée de C, soirée neuve, bandeau reset, note, état vivant à neuf', async () => {
+  const { f } = await firstNight();
+  const before = f.journal.id;
+  const cut = morningOf(f);
+  const out = f.checkEveningEnd(cut + DAY, 'minute');
+  assert.equal(out.action, 'reset');
+  assert.equal(out.over.at, cut);
+  assert.notEqual(f.journal.id, before, 'soirée neuve');
+  const archived = f.journal.read(before);
+  assert.equal(archived.meta.closedBy, 'auto');
+  assert.equal(archived.meta.endedAt, cut, 'meta.endedAt daté de C');
+  const closed = archived.events.find(e => e.ev === 'evening.closed');
+  assert.equal(closed.by, 'auto');
+  assert.equal(closed.reason, 'morning');
+  assert.equal(closed.closedAt, cut);
+  assert.ok(Number.isFinite(closed.firstActivityAt));
+  const banner = f.settings.autoClose;
+  assert.deepEqual([banner.kind, banner.closedAt, banner.eveningId, banner.autoStopped, banner.privateEvent], ['reset', cut, before, false, false]);
+  assert.equal(banner.at, cut + DAY);
+  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique \(\d\d:\d\d\) : soirée du \S+ \d+ \S+ archivée\.$/);
+  assert.equal(f.eveningEnd.hold, false);
+  assert.equal(f.eveningEnd.series, null);
+  assert.ok(serverLog(f).some(line => /Fin de soirée : remise à zéro à .* archivée/.test(line)));
+});
+
+test('A2 : attente : mise à jour en cours, envois retenus (sendStop « evening-end »), alerte et note des 2 h ; interrupteur coupé, l’attente cesse', async () => {
+  const { f } = await firstNight();
+  const cut = morningOf(f);
+  f.serverUpdate.isBusy = () => true;
+  const out = f.checkEveningEnd(cut + 3 * 3600000, 'minute');
+  assert.deepEqual([out.action, out.reason, out.delayed], ['wait', 'update', true]);
+  assert.equal(f.eveningEnd.hold, true);
+  f.setBridge({ ready: true, permissions: {} });
+  assert.equal(f.sendStop(), 'evening-end');
+  assert.deepEqual({ ...f.eveningIssue() }, { kind: 'delayed', reason: 'update', since: cut });
+  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique en retard depuis \d\d:\d\d : une mise à jour est en cours\./);
+  f.settings.autoNewEvening = false;
+  assert.equal(f.checkEveningEnd(cut + 4 * 3600000, 'minute').action, 'none');
+  assert.equal(f.eveningEnd.hold, false);
+  assert.notEqual(f.sendStop(), 'evening-end');
+  f.setBridge(null);
+});
+
+test('A2 : garde : exception avant le matin, rien de coupé ; à partir de M, envoi coupé une fois, alerte check-failed, ligne sans le message ; réussite, série close', async () => {
+  const { f } = await firstNight();
+  f.settings.auto = true;
+  // M gardé par une vérification réussie : le prochain 8 h après la table « 1 ».
+  assert.equal(f.checkEveningEnd(Date.now(), 'minute').action, 'none');
+  const morning = f.eveningEnd.morning;
+  assert.ok(Number.isFinite(morning) && morning > Date.now());
+  const events = f.journal.current.events;
+  Object.defineProperty(f.journal.current, 'events', { configurable: true, get() { throw new TypeError('boum chez Léa'); } });
+  assert.equal(f.checkEveningEnd(Date.now(), 'minute'), null);
+  assert.equal(f.settings.auto, true, 'avant M : aucune fin possible, rien n’est coupé');
+  assert.equal(f.eveningIssue(), null);
+  assert.match(notesOf(f).at(-1), /^Fin de soirée automatique en panne : rien n’est coupé \(aucune fin possible avant \d\d:\d\d\)\.$/);
+  // Même série, à partir de M : la première exception coupe l'envoi.
+  assert.equal(f.checkEveningEnd(morning + 60000, 'minute'), null);
+  assert.equal(f.settings.auto, false);
+  assert.equal(f.eveningIssue().kind, 'check-failed');
+  const lines = serverLog(f).filter(text => text.includes('vérification en échec'));
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /vérification en échec \(TypeError, appel : minute\) : envoi automatique coupé, alerte au bar\. Pile : at /);
+  assert.ok(lines.every(line => !line.includes('Léa')), 'jamais le message de l’erreur');
+  f.settings.auto = true;
+  f.checkEveningEnd(morning + 120000, 'minute');
+  assert.equal(f.settings.auto, true, 'même message : l’envoi réactivé reste actif');
+  Object.defineProperty(f.journal.current, 'events', { configurable: true, writable: true, value: events });
+  f.checkEveningEnd(Date.now(), 'minute');
+  assert.equal(f.eveningIssue(), null, 'vérification réussie : série close');
+});
+
+test('A2 : découpage en direct : activité après C, morceau d’avant C archivé à part, soirée continue, bandeau split, marque durable, envoi suspendu', async () => {
+  const { f, pA } = await firstNight();
+  const id = f.journal.id;
+  const cut = morningOf(f);
+  f.journal.append('song.requested', { personId: pA, entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+  f.settings.auto = true;
+  const out = f.checkEveningEnd(cut + 2 * 3600000, 'minute');
+  assert.equal(out.action, 'split');
+  assert.equal(f.journal.id, id, 'la soirée continue sous son identifiant');
+  const banner = f.settings.autoClose;
+  assert.deepEqual([banner.kind, banner.closedAt, banner.autoStopped, banner.privateEvent], ['split', cut, true, false]);
+  assert.notEqual(banner.eveningId, id);
+  assert.equal(f.settings.splitHandledAt, cut);
+  assert.equal(f.settings.auto, false, 'Bruno, d’avant C, a encore un titre');
+  assert.equal(notesOf(f).at(-1), `Soirée du ${new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long',
+    timeZone: bornes.safeTimeZone(f.journal.current.meta.timezone).zone }).format(banner.openedAt)} archivée à part. ` +
+    '1 personne de cette soirée-là est encore inscrite. Envoi automatique suspendu.');
+  assert.equal(f.checkEveningEnd(cut + 3 * 3600000, 'minute').action, 'none', 'jamais refait');
+});
+
+test('A2 : découpage impossible (KARAOKE_REPAIR=off) : keep, envoi coupé une fois par démarrage, alerte split-off, rien n’attend', async () => {
+  const { f, pA } = await firstNight({ env: { KARAOKE_REPAIR: 'off' } });
+  const cut = morningOf(f);
+  f.journal.append('song.requested', { personId: pA, entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+  f.settings.auto = true;
+  assert.equal(f.checkEveningEnd(cut + 2 * 3600000, 'minute').action, 'keep');
+  assert.equal(f.settings.auto, false);
+  assert.equal(f.eveningIssue().kind, 'split-off');
+  assert.equal(f.eveningEnd.hold, false);
+  f.settings.auto = true;
+  f.checkEveningEnd(cut + 3 * 3600000, 'minute');
+  assert.equal(f.settings.auto, true, 'verrou posé : pas de seconde coupure');
+});
+
+test('A2 : settings.auto ne s’écrit que dans setAuto (garde statique)', () => {
+  const writes = source.split('\n').map((text, i) => ({ text, line: i + 1 })).filter(({ text }) => /\bsettings\.auto\s*=(?!=)/.test(text));
+  const inside = source.slice(0, source.indexOf('function setAuto(')).split('\n').length;
+  assert.deepEqual(writes.map(w => w.line), [inside + 1], `affectations hors de setAuto : ${writes.map(w => `l. ${w.line}`).join(', ')}`);
 });

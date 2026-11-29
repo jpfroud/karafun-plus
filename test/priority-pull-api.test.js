@@ -2188,3 +2188,12 @@ test('passe 26 : « Annuler » recalculé d’un déplacement dont la ligne a é
   assert.equal(f.sched.reservedNext?.personId, ines.id, 'l’annonce faite par le calcul tient');
   assert.deepEqual(f.sched.manualChanges, []);
 });
+
+test('A2 : chaque raison que rend sendStop() a son refus dans PULL_STOPS', () => {
+  const at = source.indexOf('function sendStop(');
+  const reasons = [...source.slice(at, source.indexOf('\n}\n', at)).matchAll(/'([a-z-]+)'/g)].map(m => m[1]);
+  const table = source.indexOf('const PULL_STOPS = {');
+  const keys = new Set([...source.slice(table, source.indexOf('\n};\n', table)).matchAll(/^\s+'?([a-z-]+)'?:/gm)].map(m => m[1]));
+  assert.ok(reasons.includes('evening-end'));
+  for (const reason of reasons) assert.ok(keys.has(reason), `PULL_STOPS sans « ${reason} »`);
+});

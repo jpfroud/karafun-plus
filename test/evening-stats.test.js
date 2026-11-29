@@ -2784,3 +2784,13 @@ test('A4 : suites des demandes de duo faites avant la coupure (invitation annul�
     openRequests: 6, openAccepted: 2, openClosed: 2, openExpired: 2 });
   assert.deepEqual(merged.timeline.stages.find(st => st.entryId === 'o1').ids, ['a']);
 });
+
+test('A2 : chaque cause que journalOutlook et notePhase écrivent a son nom dans CAUSES', () => {
+  const { CAUSES } = require('../evening-stats');
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const at = server.indexOf('function journalOutlook(');
+  const causes = new Set([...server.slice(at, server.indexOf('notePhase(', at)).matchAll(/'([a-z-]+)'/g)].map(m => m[1]));
+  for (const m of server.matchAll(/notePhase\([^,()]+,\s*'([a-z-]+)'\)/g)) causes.add(m[1]);
+  assert.ok(causes.has('evening-end'));
+  for (const cause of causes) assert.ok(cause in CAUSES, `CAUSES sans « ${cause} »`);
+});

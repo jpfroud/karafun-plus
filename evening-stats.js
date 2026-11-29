@@ -70,6 +70,7 @@ const WAIT_BUCKETS = [[0, 10], [10, 20], [20, 30], [30, 45], [45, 60], [60, 90],
 
 // Causes d'un temps mort (bloqueur dominant de karaoke.phase).
 const CAUSES = {
+  'evening-end': 'Fin de soirée en attente',
   'awaiting-presence': '« Je suis là » attendu',
   sending: 'Envoi à KaraFun',
   'push-delay': 'Envoi à KaraFun',
