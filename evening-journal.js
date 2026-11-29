@@ -782,6 +782,15 @@ class EveningJournal {
     return rows.sort((a, b) => (b.openedAt ?? 0) - (a.openedAt ?? 0));
   }
 
+  // Résumé d'une soirée close (summary.json, ou celui gardé en mémoire sans
+  // dossier) ; null pour la soirée en cours ou sans résumé ; ne lève jamais.
+  summary(id) {
+    if (!validId(id) || (this.current && id === this.current.id)) return null;
+    const kept = this.memory.get(id);
+    if (kept) return kept.summary || null;
+    return this.dir ? this._readSummary(id) : null;
+  }
+
   // Ouverture d'une soirée (A5) : celle de sa ligne de list(), pour le nom de
   // ses exports. Null pour une soirée inconnue ; ne lève jamais.
   openedAt(id) {

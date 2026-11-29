@@ -2782,8 +2782,12 @@ function eveningEndDecision(now, { withMorning = false } = {}) {
   }
   const connected = !!bridge?.ready;
   const clockBehind = clockBehindOf(events, now); // avant clockJump : un recul de plus de 24 h en est un
+  // Marque durable (A2) : coupure du morceau en cours de moins de 24 h dont
+  // le bandeau et la règle d'envoi ne sont pas encore faits (splitHandledAt).
+  const cut = meta.split?.cut;
+  const startupCut = Number.isFinite(cut) && cut !== settings.splitHandledAt && now - cut < EVENING_DAY_MS;
   const decision = eveningEndAction({
-    over, startupCut: false, busy: serverUpdate.isBusy(), sending: connected && !!pending && !recoveredPending,
+    over, startupCut, busy: serverUpdate.isBusy(), sending: connected && !!pending && !recoveredPending,
     restarting: connected && !!restartOp, blind: !!bridge?.unreadable || alertReconnect, saveError: persistenceError !== null,
     clockJump: eveningEnd.clockJump === true, clockBehind, banner: settings.autoClose || null,
     enabled: settings.autoNewEvening !== false, splitAllowed: !!journal.repairEnabled && !eveningEnd.repairFailed,
@@ -2864,6 +2868,7 @@ function checkEveningEnd(now = Date.now(), call = 'minute') {
     case 'reset': return guardEveningEnd(call, () => runAutoReset(decision, now), 'runAutoReset', now) && decision;
     case 'split': return guardEveningEnd(call, () => runAutoSplit(decision, now), 'runAutoSplit', now) && decision;
     case 'keep': return guardEveningEnd(call, () => keepMixedEvening(decision, now), 'holdPreviousEvening', now) && decision;
+    case 'banner': return guardEveningEnd(call, () => holdPreviousEvening(now), 'holdPreviousEvening', now) && decision;
     case 'expire':
       delete settings.autoClose;
       eveningEnd.hold = false;
@@ -3027,6 +3032,18 @@ function announceSplit({ previousId, summary, cut, now, firstActivityAt, zone = 
     `soirée ${journal.id} continue ; ${n} personne${n > 1 ? 's' : ''} et ${titles} titre${titles > 1 ? 's' : ''} d’avant la coupure ` +
     `encore là ; envoi automatique ${stopAuto ? 'suspendu' : 'inchangé'}.`);
   saveNight();
+}
+
+// Coupure faite par la réparation de ce démarrage, ou en direct avant une
+// sauvegarde qui n'a pas suivi (A2, « Marque durable ») : bandeau du
+// découpage, soirée archivée meta.split.previous avec son résumé, et règle
+// d'envoi ; rien n'est recoupé.
+function holdPreviousEvening(now) {
+  const { split } = journal.current.meta;
+  const previousId = validEveningId(split.previous) ? split.previous : null;
+  eveningEnd.hold = false;
+  announceSplit({ previousId, summary: previousId ? journal.summary(previousId) : null, cut: split.cut, now, firstActivityAt: null });
+  return true;
 }
 
 // Découpage nécessaire mais impossible (A2, « Découpage impossible ») : la
@@ -5686,7 +5703,11 @@ function stopQueueClear() {
 
 // « Supprimer toutes les tables », et la remise à zéro automatique du matin
 // (A2) par le même chemin : by 'auto', reason 'morning', datée de C (at).
-function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActivityAt = null, now = Date.now() } = {}) {
+// `closedSave` (A3, « Sauvegarde d'une soirée déjà close ») : la mémoire
+// restaurée d'une soirée déjà close est remise à zéro au démarrage, sans
+// clôture ni nouveau journal (journal.open en a commencé un), sans note ni
+// sauvegarde ici : la première sauvegarde obligatoire de startNight suit.
+function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActivityAt = null, now = Date.now(), closedSave = null } = {}) {
   const auto = by === 'auto';
   const { current, upcoming } = analyze();
   // Vidage resté en attente : ses titres annulés restent protégés s'ils
@@ -5695,9 +5716,10 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // Clôture et résumé de la soirée qui se termine, avant tout effacement.
   const listed = [...sched.people.values()].map(p => sched.songsOf(p).length);
   const zone = eveningZone();
-  const closed = closeEvening(by, { unsungSongs: listed.reduce((a, b) => a + b, 0), peopleWithSongs: listed.filter(Boolean).length,
-    people: sched.people.size, tables: sched.tables.size, ...(auto && Number.isFinite(firstActivityAt) ? { firstActivityAt } : {}) },
-  { reason, at });
+  const closed = closedSave ? { id: closedSave.id, summary: closedSave.summary } :
+    closeEvening(by, { unsungSongs: listed.reduce((a, b) => a + b, 0), peopleWithSongs: listed.filter(Boolean).length,
+      people: sched.people.size, tables: sched.tables.size, ...(auto && Number.isFinite(firstActivityAt) ? { firstActivityAt } : {}) },
+    { reason, at });
   // Événement privé avec un QR (actif ou décoché) juste avant la remise à zéro (X1).
   const hadPrivateEvent = !!privateEvent.secret;
   // Même pendant une reconnexion, chaque titre envoyé reste sous suivi. On ne
@@ -5804,7 +5826,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
       singers: Number.isInteger(closed?.summary?.global?.sang) ? closed.summary.global.sang : null,
       autoStopped: stopAuto, privateEvent: hadPrivateEvent };
   } else delete settings.autoClose;
-  journal.start({ rules: journalRules() });
+  if (!closedSave) journal.start({ rules: journalRules() });
   // État vivant de la fin de soirée remis à neuf, bouton compris (A2).
   forgetEveningEnd();
   phaseKey = null; presenceAskKey = null; lastSampleAt = 0;
@@ -5812,13 +5834,16 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   journalRoster();
   restartSweep = null;
   restartAwaitingPlay = null;
-  if (auto) {
+  if (closedSave) {
+    appLog(`Fin de soirée : sauvegarde de la soirée ${closed.id}, déjà close${auto ? ' d’office' : ''} : mémoire remise à zéro au démarrage, ` +
+      `soirée ${journal.id} ouverte ; envoi automatique ${stopAuto ? 'suspendu' : 'inchangé'}.`);
+  } else if (auto) {
     sched.note(`Nouvelle soirée automatique (${eveningHhmm(now, zone)}) : soirée du ${eveningDay(settings.autoClose.openedAt ?? at, zone)} ` +
       'archivée.', 'staff');
     appLog(`Fin de soirée : remise à zéro à ${eveningStamp(now, zone)} : soirée ${closed?.id ?? '?'} archivée (fin ${eveningStamp(at, zone)}), ` +
       `soirée ${journal.id} ouverte ; envoi automatique ${stopAuto ? 'suspendu' : 'inchangé'}.`);
   } else sched.note('Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.', 'staff');
-  saveNight({ required: true, replaceBoth: true });
+  if (!closedSave) saveNight({ required: true, replaceBoth: true });
   saveTables();
   // Les photos ne sont plus nécessaires après deux instantanés sans personnes.
   try { for (const filename of fs.readdirSync(PHOTO_DIR)) fs.unlinkSync(path.join(PHOTO_DIR, filename)); }
@@ -7582,6 +7607,15 @@ function startNight() {
     for (const warning of recovered.warnings) appLog(`Sauvegarde de soirée réparée : ${warning}.`);
     if (recoveredPending) appLog('Envoi KaraFun interrompu : le bar doit vérifier la file avant de réactiver l’automatique.');
   } else loadTables();
+  // Sauvegarde d'une soirée déjà close (A3) : arrêt entre la clôture et la
+  // sauvegarde. journal.open en a commencé une nouvelle ; la mémoire restaurée
+  // est remise à zéro par le chemin de clearEvening, avant toute connexion à
+  // KaraFun, avec le bandeau d'une remise à zéro si elle a été close d'office.
+  const closedSave = previousNight && !resumed ? closedEveningOf(previousNight.evening?.id) : null;
+  if (closedSave) {
+    clearEvening({ by: closedSave.by === 'auto' ? 'auto' : 'staff-reset', at: closedSave.endedAt,
+      firstActivityAt: closedSave.firstActivityAt, closedSave });
+  }
   // Soirée en cours en échec (A4) : ouverte telle quelle, envoi automatique
   // coupé, une note au bar (après la restauration, qui reprend les réglages
   // et le journal du bar), et l'alerte repair-failed (A2) jusqu'à la remise à
@@ -7609,10 +7643,24 @@ function startNight() {
   if (!DEMO && !sched.solverStatus().available) {
     appLog(`Optimiseur de file indisponible au démarrage : ${sched.solverStatus().fallbackLastError || 'cause inconnue'}. Rotation locale de secours.`);
   }
-  saveNight({ required: true });
+  saveNight({ required: true, replaceBoth: !!closedSave });
   // Vérification de démarrage (A2, A3) : après la restauration et la première
   // sauvegarde obligatoire, avant toute connexion à KaraFun ; jamais en démo.
   if (!DEMO) checkEveningEnd(Date.now(), 'startup');
+}
+
+// Soirée déjà close que désigne la sauvegarde (meta.endedAt ou ligne
+// evening.closed) : qui l'a close, sa fin, sa première activité et son
+// résumé ; null pour une soirée ouverte, inconnue ou illisible.
+function closedEveningOf(id) {
+  if (!validEveningId(id) || id === journal.id) return null;
+  const saved = journal.read(id);
+  if (!saved) return null;
+  const line = saved.events.findLast(e => e.ev === 'evening.closed');
+  const endedAt = Number.isFinite(saved.meta?.endedAt) ? saved.meta.endedAt : Number.isFinite(line?.t) ? line.t : null;
+  if (endedAt === null) return null;
+  return { id, by: saved.meta?.closedBy || line?.by || null, endedAt,
+    firstActivityAt: Number.isFinite(line?.firstActivityAt) ? line.firstActivityAt : null, summary: journal.summary(id) };
 }
 
 // Passe des soirées closes (A4) : après la mise en écoute des deux ports,

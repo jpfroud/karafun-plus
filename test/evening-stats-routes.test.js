@@ -853,9 +853,13 @@ test('A4 : soirée en cours en échec au démarrage (journal d’origine impossi
 });
 
 // Notes au bar de la réparation (soirée en cours en échec, ou soirée close)
-// écrites par ce démarrage, après le journal du bar repris de `save`.
-const repairNotes = (f, save) => notesOf(f).slice(save.scheduler.log.length)
-  .filter(msg => msg.includes('n’a pas pu être séparée') || msg.includes('réparation impossible'));
+// écrites par ce démarrage, après le journal du bar repris de `save` ; toutes
+// quand ce journal a été remis à zéro (sauvegarde d'une soirée déjà close, A3).
+const repairNotes = (f, save) => {
+  const notes = notesOf(f), restored = save.scheduler.log.map(entry => entry.msg);
+  const kept = restored.every((msg, i) => notes[i] === msg) ? restored.length : 0;
+  return notes.slice(kept).filter(msg => msg.includes('n’a pas pu être séparée') || msg.includes('réparation impossible'));
+};
 const CLOSED_RETRY_NOTE = /^Soirée du \S+ \d+ \S+ · \d\d:\d\d : réparation impossible pour l’instant, réessayée au prochain démarrage\.$/;
 
 test('A4 : sauvegarde qui désigne une soirée déjà close et fusionnée (arrêt entre la clôture et la sauvegarde), sa copie impossible à écrire (EIO) : un seul essai à ce démarrage, que la passe des soirées closes ne refait pas ; au bar, la seule note d’une soirée close ; envoi automatique inchangé', async () => {
@@ -1504,4 +1508,59 @@ test('A2 : QR individuel retenu pendant une remise à zéro automatique : 409 NE
   release();
   const out = await pendingRoute;
   assert.deepEqual([out.status, out.body.code, out.body.error], [409, 'NEW_EVENING', 'Nouvelle soirée commencée : refais le QR individuel.']);
+});
+
+test('A3 : coupure faite en direct, sauvegarde d’avant sa marque (arrêt juste après) : au démarrage, bandeau du découpage et règle d’envoi sans recoupe ; au démarrage suivant, rien de refait', async () => {
+  const { f } = await firstNight();
+  const cut = morningOf(f);
+  f.journal.append('song.requested', { personId: [...f.sched.people.keys()][0], entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+  assert.equal(f.checkEveningEnd(cut + 2 * 3600000, 'minute').action, 'split');
+  const archived = f.journal.current.meta.split.previous;
+  // Sauvegarde sans la marque ni le bandeau : l'arrêt a suivi la coupure.
+  const loaded = plain(f.saves.at(-1));
+  delete loaded.settings.splitHandledAt;
+  delete loaded.settings.autoClose;
+  loaded.settings.auto = true;
+  const g = harness({ persistent: true, memory: f.memory, loaded });
+  g.startNight();
+  const banner = g.settings.autoClose;
+  assert.deepEqual([banner.kind, banner.closedAt, banner.eveningId, banner.autoStopped], ['split', cut, archived, true]);
+  assert.equal(g.settings.splitHandledAt, cut, 'marque écrite');
+  assert.equal(g.settings.auto, false, 'Bruno, d’avant la coupure, a encore un titre');
+  assert.equal(g.journal.current.meta.split.cut, cut, 'rien de recoupé');
+  const h = harness({ persistent: true, memory: g.memory, loaded: plain(g.saves.at(-1)) });
+  h.startNight();
+  assert.deepEqual(plain(h.settings.autoClose), plain(banner), 'bandeau gardé tel quel');
+});
+
+test('A3 : sauvegarde d’une soirée déjà close (arrêt entre la clôture et la sauvegarde) : mémoire remise à zéro au démarrage sans nouvelle archive ni person.joined restored ; close d’office, bandeau de remise à zéro daté après le début de la nouvelle soirée et gardé au démarrage suivant ; close par le bouton, aucun bandeau', async () => {
+  const folders = memory => new Set(memory.fichiers().filter(rel => /^data\/soirees\/[^/]+\/meta\.json$/.test(rel)).map(rel => rel.split('/')[2]));
+  // Close d'office : la remise à zéro du matin, puis un arrêt avant sa sauvegarde.
+  const { f } = await firstNight();
+  const before = plain(f.saves.at(-1));
+  const closedId = f.journal.id;
+  const cut = morningOf(f);
+  assert.equal(f.checkEveningEnd(cut + DAY, 'minute').action, 'reset');
+  const known = folders(f.memory);
+  const g = harness({ persistent: true, memory: f.memory, loaded: before });
+  g.startNight();
+  assert.notEqual(g.journal.id, closedId);
+  assert.equal(g.sched.people.size, 0, 'mémoire de la soirée close remise à zéro');
+  assert.deepEqual([...folders(g.memory)].filter(id => !known.has(id)), [g.journal.id], 'aucune seconde archive');
+  assert.equal(g.journal.current.events.filter(e => e.ev === 'person.joined').length, 0, 'aucun person.joined restored');
+  const banner = g.settings.autoClose;
+  assert.deepEqual([banner.kind, banner.closedAt, banner.eveningId, banner.privateEvent], ['reset', cut, closedId, false]);
+  assert.ok(banner.at >= g.journal.current.meta.startedAt, 'bandeau daté après le début de la nouvelle soirée');
+  assert.equal(banner.titles, g.journal.summary(closedId)?.global?.songs ?? null, 'titres tirés du résumé de la soirée close');
+  const h = harness({ persistent: true, memory: g.memory, loaded: plain(g.saves.at(-1)) });
+  h.startNight();
+  assert.deepEqual(plain(h.settings.autoClose), plain(banner), 'bandeau gardé au démarrage suivant');
+  // Close par le bouton : aucun bandeau.
+  const b = await firstNight();
+  const saved = plain(b.f.saves.at(-1));
+  assert.equal((await call(b.f, 'POST', staff(b.f, '/api/staff/tables-clear'), { body: { confirmation: 'SUPPRIMER TOUTES LES TABLES' } })).status, 200);
+  const k = harness({ persistent: true, memory: b.f.memory, loaded: saved });
+  k.startNight();
+  assert.equal(k.sched.people.size, 0);
+  assert.equal(k.settings.autoClose, undefined, 'close par le bouton : aucun bandeau');
 });
