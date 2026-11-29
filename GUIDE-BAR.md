@@ -216,6 +216,37 @@ Double-clique sur `KaraFun Plus.exe`, active la Télécommande de KaraFun et vé
 
 À la fin de la soirée, « Supprimer toutes les tables » dans « Plus » → « Fin de soirée » prépare une **nouvelle soirée** : tables ordinaires, chanteurs, titres prévus et anciens QR sont effacés. Le groupe « En solo » repart aussitôt avec un nouvel accès ; il n'y a toujours pas de QR « En solo » à afficher ni à imprimer. Les QR individuels de la soirée ne servent plus. L'événement privé est coupé et son QR effacé : un QR d'événement imprimé ne sert plus. Cette action ne peut pas être annulée, mais la soirée qui se termine est d'abord **close et archivée** avec ses statistiques (voir « Statistiques de la soirée ») ; l'historique de scène et le partage entre tables repartent de zéro. Le titre déjà sur scène continue dans KaraFun. La file demande le retrait de ses autres titres déjà chargés et affiche une alerte jusqu'à ce que KaraFun confirme leur disparition. Vérifie la file **dans KaraFun** et retire manuellement tout titre restant, notamment ceux ajoutés directement dans KaraFun. S'il restait des titres envoyés, réactive l'envoi automatique après avoir vérifié les retraits. Pour un essai destructif, utilise la simulation locale plutôt que la session KaraFun réelle.
 
+### Fin de soirée automatique, le matin
+
+Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis une heure, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés ; « Duos uniquement » et l'heure de fermeture sont remis ; la lecture automatique est coupée ; l'envoi automatique est suspendu s'il reste des titres de la soirée close dans KaraFun ou en route. Un PC éteint à la fermeture clôt la soirée à son démarrage suivant ; resté allumé, il la clôt dès 8 h, après une heure sans titre. La veille du PC, même toute la nuit, ne gêne pas la fin de soirée. Les anciennes soirées mélangées sont réparées au démarrage (« Soirées mélangées », plus bas).
+
+Elle attend quand la file ne peut pas encore la faire sans risque : une mise à jour en cours (mode serveur), un message de KaraFun illisible, un titre envoyé que KaraFun n'a pas encore confirmé, une relance de titre en cours, ou une sauvegarde impossible. Elle a lieu dès la fin de l'empêchement ; au-delà de 2 h, une alerte le dit (« Fin de soirée en retard ou impossible », plus bas).
+
+**Le bandeau.** En haut de chaque onglet, juste sous l'alerte KaraFun, un bandeau dit ce qui s'est passé :
+
+- après la remise à zéro : « Nouvelle soirée automatique à 09:56. Soirée du vendredi 6 novembre archivée : 37 titres, 18 chanteurs. Les QR de tables de cette soirée ne servent plus. », avec « Voir les statistiques » (la soirée archivée, dans un nouvel onglet) et « OK », qui le ferme sur tous les appareils. S'il a suspendu l'envoi automatique, il le dit et ne se ferme pas tant que l'envoi n'est pas réactivé : « Envoi automatique » remplace « OK » et mène à l'interrupteur. Vérifie la file de KaraFun, retire ce qui reste de la veille, puis réactive l'envoi. Il rappelle aussi la lecture automatique coupée, à rallumer sur l'écran Scène ;
+- après un découpage (ci-dessous) : « Soirée du vendredi 6 novembre archivée à part : … 4 personnes de cette soirée-là sont encore inscrites, avec 6 titres en attente. », avec « Retirer les personnes de la soirée précédente » et « Les garder ».
+
+Le bandeau disparaît aussi tout seul 24 h après, ou à la remise à zéro suivante.
+
+**Soirée reprise après le matin : le découpage.** Quand la soirée a continué après le matin (une mise à jour installée pendant une soirée que l'ancienne version n'avait pas close, ou un retard qui a duré jusqu'au soir), la file ne remet rien à zéro : elle archive à part le morceau d'avant le matin et la soirée en cours continue. Les personnes de la veille encore inscrites, sans activité depuis, portent le repère « soirée précédente » dans la File, dans « Repères » et dans « Solistes ». « Retirer les personnes de la soirée précédente » ouvre une fenêtre qui les liste toutes, cochées : décoche celles qui sont encore là, puis « Retirer ces 4 personnes ». Une personne décochée reste inscrite, avec ses titres ; « Réactiver » rend une personne retirée par erreur, mais ni ses titres ni le QR personnel d'un soliste. « Les garder » ferme le bandeau sans retirer personne. Tant que des personnes d'avant la coupure ont des titres, l'envoi automatique reste suspendu, et la lecture automatique aussi si l'un de leurs titres était déjà dans KaraFun : réactive-les une fois la file vérifiée.
+
+**L'interrupteur « Nouvelle soirée automatique le matin »** (« Plus » → « Fin de soirée ») est allumé par défaut. Coupé, rien ne se clôt seul : fais « Supprimer toutes les tables » à la fermeture, comme avant ; la phrase sous ce bouton le rappelle. Coupe-le avant un karaoké qui commence entre minuit et 8 h (événement du matin, tables préparées tôt), car sa soirée se clôturerait dès 8 h, après une heure sans titre, et quand le karaoké continue après 8 h alors que KaraFun est déconnecté de la file (alerte KaraFun) ou qu'un message de KaraFun reste illisible (alerte « Message de KaraFun illisible ») : la file ne voit pas les titres lancés dans KaraFun pendant ce temps. La fin de soirée attend la fin de l'alerte d'un message illisible, puis ne compte que les titres vus. « Remettre les options par défaut » le rallume.
+
+**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar.
+
+### Fin de soirée en retard ou impossible
+
+Une alerte du bar, sans « × », le dit ; elle part dès que la fin de soirée a lieu :
+
+- « Nouvelle soirée automatique en retard depuis 09:55 : une mise à jour est en cours… » : attends la fin de la mise à jour ; si elle dure, préviens le mainteneur ;
+- « … un message de KaraFun est illisible (alerte KaraFun)… » : utilise « Reconnecter » de l'alerte KaraFun ; la fin de soirée reprend seule à la fin de l'alerte ;
+- « … KaraFun n'a pas confirmé le dernier titre envoyé… » ou « … KaraFun n'a pas fini de relancer le titre en cours… » : vérifie la file, puis « Supprimer toutes les tables » si la soirée précédente est encore là ;
+- « … la sauvegarde est impossible (alerte « Sauvegarde impossible »)… » : libère de la place sur le disque, ou préviens le mainteneur ; la nouvelle soirée commencera seule dès que la sauvegarde remarchera ;
+- « Fin de soirée automatique en panne. », « Au démarrage, la soirée précédente n'a pas pu être séparée de celle-ci… » ou « La soirée précédente n'a pas été close : la séparation automatique des soirées est coupée… » : vérifie la file, puis « Supprimer toutes les tables » si la soirée précédente est encore là, réactive l'envoi automatique une fois la file vérifiée, et préviens le mainteneur. Pour la panne, tu peux aussi couper « Nouvelle soirée automatique le matin » en attendant le correctif : l'alerte part, et « Supprimer toutes les tables » clôt la soirée à la fermeture.
+
+Le bouton de l'alerte (« Fin de soirée » ou « Mise à jour ») mène au panneau où agir.
+
 Si le QR d'une seule table a circulé hors du groupe, marque-la « Table partie » puis recrée-la : cela retire aussi les accès personnels déjà remis. Changer seulement le QR bloque les anciens scans, pas les téléphones déjà titulaires d'un jeton de chanteur.
 
 ## Statistiques de la soirée
@@ -250,6 +281,31 @@ La réparation ne sert pas qu'une fois : elle revoit chaque soirée close ensuit
 5. Pour rallumer la réparation : `ARRETER.bat`, puis `KaraFun Plus.exe`, comme d'habitude. `journal\serveur-<date>.log` a alors la ligne « Réparation des soirées : active. ».
 
 Sur un serveur Linux, la variable se pose dans `deploy/.env` (DEPLOIEMENT-SERVEUR.md, section 18, « Couper la réparation »).
+
+## Mise à jour vers la v3.5.0 (fin de soirée automatique)
+
+Installe la mise à jour bar fermé : une installation en pleine soirée peut découper la soirée en cours. Avant d'installer la v3.5.0, exporte une soirée mélangée que tu veux garder entière : au premier démarrage, la réparation la découpe ; seuls ses morceaux s'exportent ensuite, et l'original reste dans `data/soirees-originales/`. Pour l'export : « Statistiques des soirées », la soirée, puis « Télécharger », case « inclure les prénoms » décochée.
+
+### Installer la v3.5.0 sur le PC
+
+Dans PowerShell :
+
+1. `.\ARRETER.bat`, dans le dossier `karaoke-bar` de l'ancien kit, gardé tel quel pour le retour arrière ;
+2. télécharge le kit v3.5.0 avec `KIT-BAR-KARAFUN.zip.sha256` : `(Get-FileHash KIT-BAR-KARAFUN.zip -Algorithm SHA256).Hash.ToLower()` donne le premier mot de ce fichier ; puis décompresse-le entièrement dans un dossier neuf, jamais sur l'ancien kit ;
+3. avant tout lancement du nouveau kit, dont le premier démarrage créerait un `data` neuf : `Copy-Item -Recurse "<dossier karaoke-bar de l'ancien kit>\data" "<dossier karaoke-bar du nouveau kit>\data"` ;
+4. remplace les raccourcis de `KaraFun Plus.exe` (bureau, barre des tâches) par ceux du nouveau kit : sinon, la soirée suivante relance l'ancien, sans la fin de soirée automatique ;
+5. lance le nouveau `KaraFun Plus.exe`, puis suis « Après la mise à jour », plus bas.
+
+### Revenir à l'ancien kit
+
+Dans PowerShell : `.\ARRETER.bat` dans le dossier `karaoke-bar` du nouveau kit ; `Rename-Item "<dossier karaoke-bar de l'ancien kit>\data" data-avant-retour`, puis `Copy-Item -Recurse "<dossier karaoke-bar du nouveau kit>\data" "<dossier karaoke-bar de l'ancien kit>\data"`, vers une destination absente, car PowerShell copierait sinon dans `data\data` ; remets les raccourcis de `KaraFun Plus.exe` sur l'ancien kit ; puis lance son `KaraFun Plus.exe`. `data-avant-retour`, l'état d'avant l'installation, porte des prénoms : range-le puis efface-le quand il ne sert plus.
+
+Une version d'avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes reportées comme des inscriptions, des ouvertures de table et des bonus. Une réparation inachevée (soirée marquée « · à vérifier ») y montre aussi ses morceaux déjà écrits, à côté de la soirée d'origine : rien n'est perdu, et la v3.5.0 finit la réparation à son retour. Avec l'ancien kit, fais de nouveau « Supprimer toutes les tables » à chaque fermeture. Revenu ensuite à la v3.5.0, la réparation recoupe ce que l'ancien kit a mélangé.
+
+### Après la mise à jour
+
+- Les cinq premières minutes : le journal du serveur du nouveau kit, son lanceur n'ayant pas de fenêtre. Dans PowerShell, dans son dossier `karaoke-bar` : `Select-String -Path journal\serveur-*.log -Encoding UTF8 -Pattern '=== File karaoké|^\S+ Réparation'` donne la ligne « === File karaoké v3.5.0 (…) === », la ligne d'état « active » de la réparation, une ligne « Réparation : » par soirée réparée et le bilan « Réparation des soirées closes terminée : … » avec 0 en échec. La page du bar s'ouvre sans erreur ; le menu des statistiques nomme les soirées comme « ven. 6 nov. · 20:40 » ; une soirée découpée y porte « · séparée » et, une fois choisie, « séparée automatiquement (original conservé) » sous le titre de la page.
+- La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes les tables ». Le lendemain, la page montre « Nouvelle soirée automatique à HH:MM… » (au démarrage suivant du PC, à son réveil s'il a passé la nuit en veille, ou, s'il reste allumé, dès 8 h, après une heure sans titre ; après une nuit de veille ou PC éteint, c'est le bandeau de la remise à zéro, jamais celui du découpage), et la soirée de la veille est seule dans les statistiques. Sinon, fais « Supprimer toutes les tables » et préviens le mainteneur. Un bandeau du découpage au matin d'une nuit de veille ou PC éteint : préviens aussi le mainteneur, et coupe « Nouvelle soirée automatique le matin ».
 
 ## Sauvegarde et reprise après incident
 

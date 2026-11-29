@@ -575,6 +575,18 @@ commande, adresse de registre, image ou empreinte n'est fournie par le navigateu
 de publication et le registre sont fixés dans l'agent. Le minuteur traite les demandes toutes
 les dix secondes, sans installer de version à l'insu du gérant.
 
+**Installer la v3.5.0 (fin de soirée automatique).** Installe-la bar fermé : une
+installation en pleine soirée peut découper la soirée en cours. Avant d'installer la
+v3.5.0, exporte une soirée mélangée que tu veux garder entière : au premier démarrage,
+la réparation la découpe ; seuls ses morceaux s'exportent ensuite, et l'original reste
+dans `data/soirees-originales/`. Puis **Plus → Mise à jour → Vérifier et mettre à jour**,
+refusé tant que `deploy/.env` a une ligne `KARAOKE_REPAIR` (§18, « Couper la
+réparation »), et la liste « Après la mise à jour », plus bas. Une version d'avant la
+v3.5.0 lit les soirées découpées, mais compte leurs lignes reportées comme des
+inscriptions, des ouvertures de table et des bonus. En fin de soirée, plus rien à
+faire : la file remet la soirée à zéro seule, dès 8 h, après une heure sans titre
+(GUIDE-BAR, « Fin de soirée automatique, le matin »).
+
 Cette fonction concerne l'application du VPS. Le mode PC reste sans bouton de mise
 à jour serveur ; sa mise à jour se fait en remplaçant le kit. Les correctifs du système
 Ubuntu et de Docker restent la maintenance de la section 18.
@@ -650,6 +662,36 @@ faite par l'ancien agent, qui ne télécharge cette image qu'au moment du rempla
 une connexion lente, télécharge-la d'abord, hors soirée : `docker pull` de l'image citée à
 la ligne `image: caddy:` du `deploy/compose.yaml` de la nouvelle version (lisible avec
 `git show` sur son tag). Les agents suivants la téléchargent avant tout arrêt.
+
+
+**Revenir de la v3.5.0 à la v3.4.0.** Une version qui ne démarre pas revient seule à la
+précédente, avec ses données. Sinon, choisis `v3.4.0` puis **Installer cette version**,
+possible même avec une ligne `KARAOKE_REPAIR` dans `deploy/.env`. C'est refusé tant
+qu'une soirée est en mémoire, titres à retirer de KaraFun compris : possible après
+« Supprimer toutes les tables » ou la remise à zéro de 8 h, une fois ces titres retirés.
+Une version d'avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes
+reportées comme des inscriptions, des ouvertures de table et des bonus, et garde les
+champs nouveaux sans s'en servir. Une réparation inachevée (soirée marquée « · à
+vérifier ») y montre aussi ses morceaux déjà écrits : rien n'est perdu, et la v3.5.0
+finit la réparation à son retour. Avec la v3.4.0, fais de nouveau « Supprimer toutes
+les tables » à chaque fermeture ; revenu ensuite à la v3.5.0, la réparation recoupe ce
+que la v3.4.0 a mélangé.
+
+### Après la mise à jour
+
+- Les cinq premières minutes, dans `~/karafun-plus/deploy`. `docker compose ps` montre
+  `app` en `(healthy)` ; la commande `/readyz` de la section 11 donne
+  `"persistence":"ok"`. Ensuite, `docker compose logs --no-log-prefix app | grep -E '=== File karaoké|Réparation'`
+  donne la ligne « === File karaoké v3.5.0 (…) === » et la ligne d'état « active » de la
+  réparation ; puis une ligne « Réparation : » par soirée réparée, et le bilan
+  « Réparation des soirées closes terminée : … » avec 0 en échec. La page du bar s'ouvre sans erreur ; le
+  menu des statistiques nomme les soirées comme « ven. 6 nov. · 20:40 » ; une soirée
+  découpée y porte « · séparée » et, une fois choisie, « séparée automatiquement
+  (original conservé) » sous le titre de la page.
+- La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes
+  les tables ». Le lendemain, après 8 h et une heure sans titre, la page montre
+  « Nouvelle soirée automatique à HH:MM… », et la soirée de la veille est seule dans les
+  statistiques. Sinon, fais « Supprimer toutes les tables » et préviens le mainteneur.
 
 ### Procédure manuelle de maintenance
 

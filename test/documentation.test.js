@@ -411,6 +411,21 @@ test('J10 phrases du guide', () => {
   }
 });
 
+test('J15 v3.5.0 : GUIDE-BAR et le §17 donnent les mêmes phrases de l’installation et du retour arrière', () => {
+  const same = [
+    'Avant d’installer la v3.5.0, exporte une soirée mélangée que tu veux garder entière : au premier démarrage, la réparation la découpe ; seuls ses morceaux s’exportent ensuite, et l’original reste dans `data/soirees-originales/`.',
+    'Une version d’avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes reportées comme des inscriptions, des ouvertures de table et des bonus.',
+  ];
+  for (const file of ['GUIDE-BAR.md', GUIDE]) {
+    // Apostrophes droites des documents, typographiques ici.
+    const text = flat(read(file)).replace(/'/g, '’');
+    for (const sentence of same) assert.ok(text.includes(sentence), `${file} : « ${sentence.slice(0, 50)}… »`);
+  }
+  // Rien à faire en fin de soirée : la remise à zéro du matin est dite au bar.
+  assert.match(flat(read('GUIDE-BAR.md')), /### Fin de soirée automatique, le matin/);
+  assert.match(flat(read('GUIDE-BAR.md')), /### Fin de soirée en retard ou impossible/);
+});
+
 test('J14 la règle des tags v* laisse la publication manuelle créer son tag', () => {
   // « Run workflow » crée le tag avec le jeton du workflow (github-actions[bot]),
   // qui ne peut pas contourner une règle : restreindre la création bloquerait
