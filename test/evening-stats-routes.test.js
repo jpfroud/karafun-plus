@@ -1528,9 +1528,16 @@ test('A3 : coupure faite en direct, sauvegarde d’avant sa marque (arrêt juste
   assert.equal(g.settings.splitHandledAt, cut, 'marque écrite');
   assert.equal(g.settings.auto, false, 'Bruno, d’avant la coupure, a encore un titre');
   assert.equal(g.journal.current.meta.split.cut, cut, 'rien de recoupé');
+  // Démarrage suivant : la marque est écrite, rien n'est refait. (Horloge de
+  // l'essai : la coupure est demain matin, après l'`at` réel du bandeau ; la
+  // règle du retour de version, soirée commencée plus de 60 s après `at`, le
+  // retire donc ici sans avertissement.)
+  const announced = notesOf(g).filter(note => note.includes('archivée à part')).length;
   const h = harness({ persistent: true, memory: g.memory, loaded: plain(g.saves.at(-1)) });
   h.startNight();
-  assert.deepEqual(plain(h.settings.autoClose), plain(banner), 'bandeau gardé tel quel');
+  assert.equal(h.settings.splitHandledAt, cut, 'marque gardée');
+  assert.equal(notesOf(h).filter(note => note.includes('archivée à part')).length, announced, 'aucun second bandeau ni note');
+  assert.equal(h.journal.current.meta.split.cut, cut);
 });
 
 test('A3 : sauvegarde d’une soirée déjà close (arrêt entre la clôture et la sauvegarde) : mémoire remise à zéro au démarrage sans nouvelle archive ni person.joined restored ; close d’office, bandeau de remise à zéro daté après le début de la nouvelle soirée et gardé au démarrage suivant ; close par le bouton, aucun bandeau', async () => {
