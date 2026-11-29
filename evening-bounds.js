@@ -301,7 +301,49 @@ function cutAllowed({ at, startedAt, split } = {}) {
   return Number.isFinite(startedAt) && at > startedAt;
 }
 
+// Fin de soirée en direct (A2, « Décision pure ») : ce que la vérification doit
+// faire, sans rien faire. Raisons du retard d'une remise à zéro, dans l'ordre où
+// elles sont cherchées (alerte 'delayed') ; un découpage n'attend que les deux
+// premières : il ne retire rien, ni de la mémoire ni de KaraFun.
+const DELAY_REASONS = Object.freeze(['update', 'unreadable', 'sending', 'restart', 'save']);
+const DELAY_ALERT_MS = 2 * 60 * 60 * 1000; // alerte des 2 h après C
+const BANNER_MS = DAY_MS; // le bandeau s'efface 24 h après son heure (settings.autoClose.at)
+
+// Rend { action, reason, delayed }. action : 'none', 'wait', 'reset', 'split',
+// 'keep' (découpage nécessaire mais impossible), 'banner' (coupure du démarrage
+// à annoncer) ou 'expire' (bandeau de plus de 24 h). reason n'est donnée que
+// pour 'wait', delayed n'est vrai qu'avec elle, 2 h au moins après C.
+function eveningEndAction({
+  over = null, startupCut = false, busy = false, sending = false, restarting = false, blind = false,
+  saveError = false, clockJump = false, clockBehind = false, banner = null, enabled = true,
+  splitAllowed = true, startedAt, split = null, now,
+} = {}) {
+  const result = (action, reason = null, delayed = false) => ({ action, reason, delayed });
+  if (over && enabled === true) {
+    const at = over.at;
+    let out;
+    if (!cutAllowed({ at, startedAt, split })) out = result('none'); // refus : pas un retard
+    else {
+      // Activité après C (soirée reprise) ou saut d'horloge : découpage seulement.
+      const splitting = over.activityAfter === true || clockJump === true;
+      if (splitting && splitAllowed !== true) out = result('keep');
+      else {
+        const delays = splitting ? [busy, blind] : [busy, blind, sending, restarting, saveError];
+        const i = delays.findIndex(value => value === true);
+        if (i >= 0) out = result('wait', DELAY_REASONS[i], isTime(now) && now - at >= DELAY_ALERT_MS);
+        else out = result(splitting ? 'split' : 'reset');
+      }
+    }
+    // Heure reculée : rien n'est clos et rien n'attend tant qu'elle dure.
+    if (clockBehind === true && ['reset', 'split', 'wait'].includes(out.action)) return result('none');
+    if (out.action !== 'none') return out;
+  }
+  if (startupCut === true) return result('banner');
+  if (banner && isTime(banner.at) && isTime(now) && now - banner.at >= BANNER_MS) return result('expire');
+  return result('none');
+}
+
 module.exports = {
-  MORNING_HOUR, QUIET_MS, ACTIVITY_TYPES, isTime, isActivity, safeTimeZone, localParts, morningAfter, closurePoint,
-  somethingToClose, firstActivityOf, eveningOver, piecesOf, eveningBreaks, cutAllowed,
+  MORNING_HOUR, QUIET_MS, ACTIVITY_TYPES, DELAY_REASONS, isTime, isActivity, safeTimeZone, localParts, morningAfter,
+  closurePoint, somethingToClose, firstActivityOf, eveningOver, piecesOf, eveningBreaks, cutAllowed, eveningEndAction,
 };
