@@ -2942,6 +2942,31 @@ function previousPeople(cut) {
   return rows;
 }
 
+// Personnes d'avant la coupure du bandeau du découpage (X1, previousEvening) :
+// rangées par table puis par prénom, avec leurs titres (file et KaraFun) ;
+// vide, et rien de calculé, sans ce bandeau.
+function previousEvening() {
+  const banner = settings.autoClose;
+  if (banner?.kind !== 'split' || !Number.isFinite(banner.closedAt)) return [];
+  const order = new Map([...sched.tables.keys()].map((id, i) => [id, i]));
+  const rank = row => order.get(row.tableId) ?? order.size;
+  return previousPeople(banner.closedAt).map(row => {
+    const p = sched.people.get(row.id);
+    return { id: p.id, name: p.name, tableId: p.tableId, table: sched.table(p.tableId, false)?.name || p.tableId,
+      titles: row.queued + row.inKaraFun, inKaraFun: row.inKaraFun };
+  }).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'fr'));
+}
+
+// Bandeau X1 que la page affichait (même `at`, et la sorte attendue) : sinon
+// 409, BANNER_CLOSED sans bandeau, BANNER_CHANGED pour un autre (A2, X1).
+function shownBanner(at, { kind = null, closed, changed }) {
+  const banner = settings.autoClose;
+  const refuse = (message, code) => Object.assign(new Error(message), { status: 409, code });
+  if (!banner) throw refuse(closed, 'BANNER_CLOSED');
+  if (typeof at !== 'number' || at !== banner.at || (kind && banner.kind !== kind)) throw refuse(changed, 'BANNER_CHANGED');
+  return banner;
+}
+
 // Remise à zéro automatique (A2) : le chemin du bouton, daté de C.
 function runAutoReset({ over }, now) {
   endEveningDelay(now);
@@ -3549,7 +3574,7 @@ function staffState() {
     // Fin de soirée (A2, X1) : alerte lue dans l'état vivant, raison qui
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
-    autoNewEvening: settings.autoNewEvening !== false,
+    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
     // KaraFun, dernier avis, et titre en cours en direct (pistes comprises).
     songSettings: { ...pub.songSettings,
@@ -4228,8 +4253,8 @@ function dropPlaceholder(person) {
 // Départ (« Je pars », « Parti » du bar) : comme la clé personnelle
 // (scheduler.leave), le lien et le code de reprise en attente meurent ;
 // « Réactiver » ne les ranime pas, le bar donne un nouveau QR de reprise.
-function leavePerson(person, by) {
-  sched.leave(person, by);
+function leavePerson(person, by, reason = null) {
+  sched.leave(person, by, reason);
   personShareCodes.delete(person.id);
 }
 
@@ -6323,6 +6348,11 @@ const handlers = {
     let qr;
     try { qr = await QRCode.toDataURL(url, { margin: 1, errorCorrectionLevel: 'M' }); }
     catch (error) { soloInvitations.revoke(invitation.id); throw error; }
+    // Remise à zéro pendant l'attente (A2, « Routes en attente ») : le QR
+    // mènerait à une invitation qui n'existe plus.
+    if (!soloInvitations.verify(invitation.token, t.id)) {
+      throw Object.assign(new Error('Nouvelle soirée commencée : refais le QR individuel.'), { status: 409, code: 'NEW_EVENING' });
+    }
     sched.note(`Le bar a préparé une invitation individuelle pour ${t.name}.`, 'staff');
     return { id: invitation.id, url, qr, expiresAt: invitation.expiresAt };
   },
@@ -6665,6 +6695,45 @@ const handlers = {
     syncAfterChange();
     return { ok: true, removedFromKaraFun: upcomingTracks.length, pendingCancelled: !!pending?.cancelled,
       ...(keptAsSolo ? { keptAsSolo } : {}) };
+  },
+  // Bandeau X1 (A2) : « OK » et « Les garder » le ferment sur tous les
+  // appareils, seulement s'il est celui que la page affichait.
+  'POST /api/staff/auto-close/ack': async (req, res, body) => {
+    shownBanner(body.at, { closed: 'Bandeau déjà fermé.', changed: 'Le bandeau a changé : rien n’a été fermé.' });
+    delete settings.autoClose;
+    return { ok: true };
+  },
+  // « Retirer les personnes de la soirée précédente » (A2) : seulement les
+  // personnes confirmées encore inactives depuis avant la coupure, par le
+  // chemin de « Marquer parti » ; les autres sont gardées ou ignorées.
+  'POST /api/staff/auto-close/leave-previous': async (req, res, body) => {
+    const banner = shownBanner(body.at, { kind: 'split', closed: 'Bandeau déjà fermé : rien n’a été retiré.',
+      changed: 'Le bandeau a changé : personne n’a été retiré.' });
+    const ids = body.personIds;
+    if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) {
+      throw Object.assign(new Error('Requête invalide (personIds) : recharge la page du bar, puis refais le geste.'), { code: 'BAD_REQUEST' });
+    }
+    const still = new Set(previousPeople(banner.closedAt).map(row => row.id));
+    const leavers = [], kept = [];
+    let ignored = 0;
+    for (const id of ids) {
+      const p = sched.people.get(id);
+      if (!p || p.withdrawnAt) ignored++;
+      else if (still.has(id)) leavers.push(p);
+      else kept.push(p.name);
+    }
+    let titles = 0;
+    if (leavers.length) {
+      const leaving = new Set(leavers.map(p => p.id));
+      titles = leavers.reduce((n, p) => n + sched.songsOf(p).length, 0);
+      const { upcomingTracks } = keepSentDuosOfLeavers(leaving);
+      for (const p of leavers) leavePerson(p, 'staff', 'previous-evening');
+      if (pending && !pending.cancelled && pending.sel.ids.some(id => leaving.has(id))) { pending.cancelled = true; titles++; }
+      removeLeaversTracks(upcomingTracks, leaving);
+      titles += upcomingTracks.length;
+      syncAfterChange();
+    }
+    return { removed: leavers.length, titles, kept, ignored };
   },
   'POST /api/staff/stage-history/clear': async () => {
     const removed = sched.clearStageHistory([onStageEntryId()]);

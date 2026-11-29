@@ -1358,7 +1358,9 @@ class Scheduler {
   }
 
   // `by` : « self » (la personne), « staff » (marquée partie par le bar).
-  leave(p, by = 'self') {
+  // `reason` : motif noté au journal, comme 'previous-evening' (personnes
+  // de la soirée précédente retirées depuis le bandeau du découpage, A2).
+  leave(p, by = 'self', reason = null) {
     // L'identité et l'historique des passages survivent au retrait. On ne
     // peut donc pas recréer un « nouveau » chanteur avec le même QR de table.
     const songsDropped = this.songsOf(p).length;
@@ -1379,7 +1381,7 @@ class Scheduler {
     this._removeFromQ(p.id);
     this._endLine(p.id);
     this._unpinManual(p.id);
-    this._event('person.left', { personId: p.id, by, songsDropped });
+    this._event('person.left', { personId: p.id, by, songsDropped, ...(reason ? { reason } : {}) });
     this.note(`${p.name} a retiré ses chansons ; son identité reste inscrite à la table`);
   }
 

@@ -41,7 +41,7 @@ function memoryDisk(depuis = null) {
 // lui-même (KARAOKE_REPAIR), sur un environnement sans KARAOKE_* (A7,
 // « Environnement et fuseau »). Le journal du serveur est capté (`logged`) ;
 // process.exit est noté (`exits`), jamais appelé.
-function harness({ persistent = false, memory = memoryDisk(), loaded = null, env = {} } = {}) {
+function harness({ persistent = false, memory = memoryDisk(), loaded = null, env = {}, qrcode = null } = {}) {
   const entry = source.lastIndexOf('main().catch(');
   const saves = [];
   const night = { fail: null };
@@ -65,6 +65,8 @@ function harness({ persistent = false, memory = memoryDisk(), loaded = null, env
       return { ...real, EveningJournal: class extends real.EveningJournal { constructor(o) { super({ ...o, platform: 'linux' }); } } };
     })(),
   } : {};
+  // `qrcode` : module QR remplacé, pour retenir une route pendant son attente.
+  if (qrcode) overrides.qrcode = qrcode;
   const logged = [];
   const exits = [];
   const fixtureProcess = Object.create(process);
@@ -1416,4 +1418,90 @@ test('A2 : interrupteur « Nouvelle soirée automatique le matin » : route des 
   assert.equal(notesOf(f).filter(msg => msg.endsWith('non close : nouvelle soirée automatique coupée.')).length, 1, 'une note par matin');
   assert.equal((await call(f, 'POST', staff(f, '/api/staff/settings'), { body: { autoNewEvening: true } })).status, 200);
   assert.equal(f.checkEveningEnd(cut + DAY + 120000, 'minute').action, 'reset');
+});
+
+// Bandeau du découpage avec trois personnes d'avant C (Bruno et Chloé à la
+// table 1, Aline à la table 2) et Alice active après C.
+async function splitBanner() {
+  const { f, pA, pB } = await firstNight();
+  const pC = (await joinWithSong(f, '1', 'Chloé', 103)).personId;
+  const pL = (await joinWithSong(f, '2', 'Aline', 104)).personId;
+  const cut = morningOf(f);
+  f.journal.append('song.requested', { personId: pA, entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+  assert.equal(f.checkEveningEnd(cut + 2 * 3600000, 'minute').action, 'split');
+  return { f, pA, pB, pC, pL, cut, banner: f.settings.autoClose };
+}
+
+test('A2 : « OK » du bandeau (auto-close/ack) : un autre at, mal formé compris, ne ferme rien (409 BANNER_CHANGED) ; le bon le ferme ; ensuite 409 BANNER_CLOSED', async () => {
+  const { f } = await firstNight();
+  f.checkEveningEnd(morningOf(f) + DAY, 'minute');
+  const { at } = f.settings.autoClose;
+  for (const wrong of [at + 1, String(at), null, undefined]) {
+    const out = await call(f, 'POST', staff(f, '/api/staff/auto-close/ack'), { body: { at: wrong } });
+    assert.deepEqual([out.status, out.body.code, out.body.error], [409, 'BANNER_CHANGED', 'Le bandeau a changé : rien n’a été fermé.'], String(wrong));
+  }
+  assert.ok(f.settings.autoClose, 'rien n’est fermé');
+  const ok = await call(f, 'POST', staff(f, '/api/staff/auto-close/ack'), { body: { at } });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(f.settings.autoClose, undefined);
+  assert.equal(f.staffState().autoClose, null);
+  const again = await call(f, 'POST', staff(f, '/api/staff/auto-close/ack'), { body: { at } });
+  assert.deepEqual([again.status, again.body.code, again.body.error], [409, 'BANNER_CLOSED', 'Bandeau déjà fermé.']);
+});
+
+test('A2 : previousEvening et « Retirer les personnes de la soirée précédente » : rangées par table puis prénom, liste partielle, personne active depuis gardée, inconnus et partis ignorés, 400 et 409 sans rien au journal, person.left previous-evening, vide sans bandeau du découpage', async () => {
+  const { f, pB, pC, pL, cut, banner } = await splitBanner();
+  const shown = plain(f.staffState().previousEvening);
+  assert.deepEqual(shown.map(row => [row.name, row.table, row.titles, row.inKaraFun]),
+    [['Bruno', 'Table 1', 1, 0], ['Chloé', 'Table 1', 1, 0], ['Aline', 'Table 2', 1, 0]]);
+  const leave = body => call(f, 'POST', staff(f, '/api/staff/auto-close/leave-previous'), { body });
+  const count = () => f.journal.current.events.length;
+  const before = count();
+  for (const personIds of ['x', [1], [pB, pB], null]) {
+    const out = await leave({ at: banner.at, personIds });
+    assert.deepEqual([out.status, out.body.code, out.body.error],
+      [400, 'BAD_REQUEST', 'Requête invalide (personIds) : recharge la page du bar, puis refais le geste.'], JSON.stringify(personIds));
+  }
+  for (const [at, code, error] of [[banner.at + 1, 'BANNER_CHANGED', 'Le bandeau a changé : personne n’a été retiré.'],
+    ['x', 'BANNER_CHANGED', 'Le bandeau a changé : personne n’a été retiré.']]) {
+    const out = await leave({ at, personIds: [pB] });
+    assert.deepEqual([out.status, out.body.code, out.body.error], [409, code, error]);
+  }
+  assert.equal(count(), before, 'rien au journal');
+  // Chloé agit pendant la soirée en cours : confirmée, elle est gardée.
+  f.sched.people.get(pC).lastActionAt = cut + 3 * 3600000;
+  const out = await leave({ at: banner.at, personIds: [pB, pC, 'inconnu'] });
+  assert.equal(out.status, 200, out.text);
+  assert.deepEqual(out.body, { removed: 1, titles: 1, kept: ['Chloé'], ignored: 1 });
+  assert.ok(f.sched.people.get(pB).withdrawnAt, 'Bruno parti');
+  assert.equal(f.sched.people.get(pL).withdrawnAt, null, 'Aline, non confirmée, reste');
+  const left = f.journal.current.events.filter(e => e.ev === 'person.left');
+  assert.deepEqual(left.map(e => [e.personId, e.by, e.reason]), [[pB, 'staff', 'previous-evening']]);
+  assert.deepEqual(plain(f.staffState().previousEvening).map(row => row.name), ['Aline'], 'les nombres du bandeau suivent');
+  // Second envoi après une panne réseau : rien de plus.
+  const twice = await leave({ at: banner.at, personIds: [pB, 'inconnu'] });
+  assert.deepEqual(twice.body, { removed: 0, titles: 0, kept: [], ignored: 2 });
+  // Bandeau fermé (« Les garder »), puis bandeau d'une autre sorte.
+  assert.equal((await call(f, 'POST', staff(f, '/api/staff/auto-close/ack'), { body: { at: banner.at } })).status, 200);
+  assert.deepEqual(plain(f.staffState().previousEvening), [], 'rien sans bandeau du découpage');
+  const closed = await leave({ at: banner.at, personIds: [pL] });
+  assert.deepEqual([closed.status, closed.body.code, closed.body.error], [409, 'BANNER_CLOSED', 'Bandeau déjà fermé : rien n’a été retiré.']);
+  f.settings.autoClose = { ...banner, kind: 'reset' };
+  const other = await leave({ at: banner.at, personIds: [pL] });
+  assert.deepEqual([other.status, other.body.code], [409, 'BANNER_CHANGED']);
+  assert.deepEqual(plain(f.staffState().previousEvening), []);
+  assert.equal(f.sched.people.get(pL).withdrawnAt, null);
+});
+
+test('A2 : QR individuel retenu pendant une remise à zéro automatique : 409 NEW_EVENING, aucune invitation laissée', async () => {
+  let release, asked = false;
+  const held = new Promise(resolve => { release = resolve; });
+  const qrcode = { ...require('qrcode'), toDataURL: async () => { asked = true; await held; return 'data:image/png;base64,AA=='; } };
+  const { f } = await firstNight({ qrcode });
+  const pendingRoute = call(f, 'POST', staff(f, '/api/staff/solo-invite'), { body: {} });
+  await until(() => asked, 'attente du QR');
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  release();
+  const out = await pendingRoute;
+  assert.deepEqual([out.status, out.body.code, out.body.error], [409, 'NEW_EVENING', 'Nouvelle soirée commencée : refais le QR individuel.']);
 });
