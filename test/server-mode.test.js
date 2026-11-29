@@ -990,7 +990,7 @@ const ROTATED = key => ({ code: 0, stderr: '', stdout: `Nouvelle clé du bar éc
   'Redémarre la file pour l’appliquer, puis donne aux gérants le lien de --print-staff-url : l’ancien lien ne marche plus.\n' });
 const TEMPORARY_KEY = path.join(DATA, `staff-key.${process.pid}.tmp`);
 const SECURITY_HEADERS = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff',
-  'x-frame-options': 'DENY', 'content-security-policy': 'frame-ancestors \'none\'' };
+  'x-frame-options': 'DENY', 'content-security-policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' };
 
 // État complet du disque en mémoire (data/ et journal/) et du fichier de clé du test.
 const diskState = g => ({ writes: g.memory.writes.length, mkdirs: g.memory.mkdirs.length,
@@ -1230,7 +1230,7 @@ function callGzip(f, url) {
   });
 }
 
-test('T13 en-têtes de sécurité sur toutes les réponses du mode serveur, aucun en mode PC', async () => {
+test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes ; HSTS seulement en mode serveur', async () => {
   const routes = (g, key) => {
     g.sched.table('1').headcount = 4;
     const secret = g.access.issue('1');
@@ -1253,13 +1253,16 @@ test('T13 en-têtes de sécurité sur toutes les réponses du mode serveur, aucu
   assert.equal(zipped.status, 200);
   assert.equal(zipped.headers['content-encoding'], 'gzip');
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(zipped.headers[name], value, `gzip : ${name}`);
-  // Harnais PC : aucun des quatre.
+  // Harnais PC : les mêmes, sans Strict-Transport-Security (le PC parle HTTP).
   const pc = harness({ serverEnv: false });
   for (const [method, url, status] of routes(pc, pc.STAFF_KEY)) {
     const label = `PC ${method} ${url.replace(/key=[^&]+/, 'key=…')}`;
     const r = await call(pc, method, url, { remote: '172.18.0.5' });
     assert.equal(r.status, status, label);
-    for (const name of Object.keys(SECURITY_HEADERS)) assert.equal(name in r.headers, false, `${label} : ${name}`);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (name === 'strict-transport-security') assert.equal(name in r.headers, false, `${label} : ${name}`);
+      else assert.equal(r.headers[name], value, `${label} : ${name}`);
+    }
   }
 });
 

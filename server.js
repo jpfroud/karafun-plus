@@ -274,10 +274,13 @@ if (SETUP.error) {
 const SERVER = SETUP.config;
 const serverUpdate = createServerUpdate({ directory: SERVER ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
 const STAFF_KEY_INFO = SETUP.keyInfo;
-// Mode serveur : en-têtes de sécurité de toutes les réponses (send), jamais
-// écrasés par un appel. Aucune page du bar n'en encadre une autre : DENY.
-const SERVER_HEADERS = Object.freeze(SERVER ? { 'Strict-Transport-Security': 'max-age=31536000',
-  'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': 'frame-ancestors \'none\'' } : {});
+// En-têtes de sécurité de toutes les réponses (send), dans les deux modes,
+// jamais écrasés par un appel. Aucune page n'en encadre une autre, ni n'a de
+// <base> ou d'objet. Le mode PC parle HTTP : pas de Strict-Transport-Security.
+// La politique complète (script-src par empreinte) est dans TODOS.md.
+const SECURITY_HEADERS = Object.freeze({ ...(SERVER ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
+  'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' });
 
 const CODE_FILE = path.join(__dirname, 'data', 'last-karafun-code.json');
 function rememberedCode() {
@@ -3841,7 +3844,7 @@ function acceptsGzip(req) {
   });
 }
 const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
-  const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SERVER_HEADERS };
+  const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SECURITY_HEADERS };
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   if (!type.startsWith('application/json') || data.length < GZIP_MIN_LENGTH || !acceptsGzip(res.req)) {
     res.writeHead(code, headers);
@@ -3863,11 +3866,41 @@ function readBody(req, limit = 900 * 1024) {
   });
 }
 
-function isLocal(req) {
-  // Mode serveur : le relais HTTPS arrive par la boucle locale, qui ne donne aucun droit.
+// Mode PC : en-tête Host de la boucle locale (localhost, 127.0.0.1 ou [::1],
+// au port du bar, sans port quand c'est 80, que le navigateur n'écrit pas),
+// ou aucun. Le nom se compare sans la casse.
+function loopbackHost(host) {
+  if (host === undefined) return true;
+  const m = typeof host === 'string' && /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i.exec(host);
+  return !!m && (m[2] === undefined ? PORT === 80 : Number(m[2]) === PORT);
+}
+// Connexion de la boucle locale au port du bar (mode PC), quel que soit son Host.
+function loopbackPeer(req) {
   if (SERVER) return false;
   const a = req.socket.remoteAddress || '';
   return req.socket.localPort === PORT && (a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1');
+}
+// Mode serveur : le relais HTTPS arrive par la boucle locale, qui ne donne
+// aucun droit. Mode PC : la boucle locale du port du bar, avec un Host de la
+// boucle locale : une page dont le nom pointe vers 127.0.0.1 (rebinding DNS)
+// n'a ni la clé du bar ni le catalogue.
+function isLocal(req) {
+  return loopbackPeer(req) && loopbackHost(req.headers.host);
+}
+// Requête de la page du bar elle-même, pour le catalogue de la boucle locale :
+// Sec-Fetch-Site absent, same-origin ou none (adresse tapée), et Origin
+// absente ou celle de la page du bar (http:, hôte admis par loopbackHost).
+// Une page d'un autre site ouverte sur le PC du bar envoie un Host de la
+// boucle locale ; same-site est une page de localhost à un autre port.
+function fromBarPage(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin' && site !== 'none') return false;
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'http:' && loopbackHost(url.host);
+  } catch (_) { return false; }
 }
 function isStaff(req, u) {
   // Le tunnel arrive depuis 127.0.0.1 : la prise publique reste interdite au bar,
@@ -3930,7 +3963,7 @@ function tableByAccess(id, secret) {
 // utilise sa clé. Sur le PC, la boucle locale du port du bar garde son accès historique.
 function catalogReader(req, u) {
   if (isStaff(req, u)) return { kind: 'staff' };
-  if (isLocal(req)) return { kind: 'pc-local' };
+  if (isLocal(req) && fromBarPage(req)) return { kind: 'pc-local' };
   const id = req.headers['x-table-id'], secret = req.headers['x-table-access'];
   if (typeof id !== 'string' || !id || typeof secret !== 'string' || !secret) {
     const e = new Error('Scanne le QR code de ta table pour consulter le catalogue.');
@@ -7120,6 +7153,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       if (p === '/' ) {
         if (authenticatedStaffEntry(req)) return redirectStaffEntry(res);
+        // Boucle locale du PC avec un autre Host : le bar a tapé une autre adresse.
+        if (loopbackPeer(req) && !isLocal(req)) {
+          return send(res, 403, `Adresse refusée : sur ce PC, ouvre la page du bar par http://localhost:${PORT}/. Depuis un autre appareil, ` +
+            'scanne le QR de « Plus » → « Accès et QR » → « Accès du bar depuis un téléphone ».', 'text/plain; charset=utf-8');
+        }
         if (!isLocal(req) || req.socket.localPort === PUBLIC_PORT) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
         res.writeHead(302, { Location: `/staff?key=${STAFF_KEY}`, 'Referrer-Policy': 'no-referrer' }); return res.end();
       }

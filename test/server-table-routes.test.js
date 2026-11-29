@@ -67,7 +67,7 @@ function fakeNightStore() {
 
 // `persistent` : serveur réel (sans --demo), avec disque en mémoire et faux
 // magasin de soirée ; sinon mode démo, comme les autres tests.
-function harness({ persistent = false, files = {} } = {}) {
+function harness({ persistent = false, files = {}, args = [] } = {}) {
   const entry = source.lastIndexOf('main().catch(');
   assert.ok(entry > 0, 'point d’entrée du serveur introuvable');
   const memory = memoryDisk(files);
@@ -86,7 +86,7 @@ function harness({ persistent = false, files = {} } = {}) {
     })(),
   } : {};
   const fixtureProcess = Object.create(process);
-  fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), ...(persistent ? [] : ['--demo'])];
+  fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), ...(persistent ? [] : ['--demo']), ...args];
   const quietConsole = { ...console, log() {} };
   const context = { require: name => name === 'fs' ? memory.memFs : overrides[name] || fromServer(name),
     __dirname: root, process: fixtureProcess, console: quietConsole, Buffer, URL, setTimeout, clearTimeout,
@@ -1427,4 +1427,59 @@ test('catalogue KaraFun : titres reçus certifiés pour une Battle, pannes expli
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('mode PC : la boucle locale exige un Host de la boucle locale (sinon « Adresse refusée », sans clé) ; le catalogue de la boucle locale ne sert que la page du bar elle-même (Sec-Fetch-Site, Origin)', async () => {
+  const f = harness();
+  const P = f.PORT;
+  const root = headers => get(f, '/', { headers });
+  for (const host of [`localhost:${P}`, `LOCALHOST:${P}`, `127.0.0.1:${P}`, `[::1]:${P}`, undefined]) {
+    const r = await root(host === undefined ? {} : { host });
+    assert.equal(r.status, 302, String(host));
+    assert.equal(r.headers.location, `/staff?key=${f.STAFF_KEY}`);
+  }
+  const refused = `Adresse refusée : sur ce PC, ouvre la page du bar par http://localhost:${P}/. Depuis un autre appareil, ` +
+    'scanne le QR de « Plus » → « Accès et QR » → « Accès du bar depuis un téléphone ».';
+  for (const host of [`localhost:${P + 1}`, 'localhost', `exemple.fr:${P}`, `localhost.exemple.fr:${P}`]) {
+    const r = await root({ host });
+    assert.deepEqual([r.status, r.text, r.headers['content-type']], [403, refused, 'text/plain; charset=utf-8'], host);
+    assert.ok(!r.text.includes(f.STAFF_KEY) && !r.headers.location, `${host} : aucune clé`);
+  }
+  // Chaque titre de ce chemin est celui de la page du bar.
+  const staffHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'staff.html'), 'utf8');
+  for (const title of ['<span>Plus</span>', '<h2>Accès et QR</h2>', '<summary>Accès du bar depuis un téléphone</summary>']) assert.ok(staffHtml.includes(title), title);
+  // Depuis une autre adresse, ou sur le port des clients : le texte d'aujourd'hui.
+  assert.equal((await get(f, '/', { remote: '192.168.1.30', headers: { host: `exemple.fr:${P}` } })).text, 'Scanne le QR code de ta table.');
+  assert.equal((await get(f, '/', { port: f.PUBLIC_PORT, headers: { host: `localhost:${f.PUBLIC_PORT}` } })).text, 'Scanne le QR code de ta table.');
+  // Port du bar 80, que le navigateur n'écrit pas : « localhost » seul est admis.
+  const eighty = harness({ args: ['--port', '80', '--public-port', '8081'] });
+  assert.equal((await get(eighty, '/', { port: 80, headers: { host: 'localhost' } })).status, 302);
+  assert.equal((await get(eighty, '/', { port: 80, headers: { host: 'localhost:80' } })).status, 302);
+  // Catalogue : refusé (TABLE_ACCESS) avec un autre Host, ou pour une requête d'un autre site.
+  const asked = [];
+  f.setBridge({ ready: true, connected: true, search: async q => { asked.push(q); return [{ songId: 7, title: 'Waterloo', artist: 'ABBA' }]; } });
+  const routes = ['/api/search?q=abba', '/api/catalog/categories?type=genre', '/api/catalog/highlights', '/api/catalog/songs?filter=x&offset=0'];
+  const host = { host: `localhost:${P}` };
+  const foreign = [{ host: `exemple.fr:${P}` }, { ...host, 'sec-fetch-site': 'cross-site' }, { ...host, 'sec-fetch-site': 'same-site' },
+    { ...host, origin: 'https://exemple.fr' }, { ...host, origin: 'null' }, { ...host, origin: `http://localhost:${P + 1}` }, { ...host, origin: `https://localhost:${P}` }];
+  for (const headers of foreign) {
+    for (const route of routes) {
+      const r = await get(f, route, { headers });
+      assert.deepEqual([r.status, r.body.code, r.body.error], [403, 'TABLE_ACCESS', 'Scanne le QR code de ta table pour consulter le catalogue.'], `${route} ${JSON.stringify(headers)}`);
+    }
+  }
+  assert.deepEqual(asked, [], 'rien n’est parti vers KaraFun');
+  const own = [{ ...host, 'sec-fetch-site': 'same-origin', origin: `http://localhost:${P}` }, { ...host, origin: `http://127.0.0.1:${P}` },
+    { ...host, 'sec-fetch-site': 'none' }, host, {}];
+  for (const headers of own) {
+    const r = await get(f, routes[0], { headers });
+    assert.equal(r.status, 200, JSON.stringify(headers));
+    for (const route of routes.slice(1)) assert.notEqual((await get(f, route, { headers })).status, 403, `${route} ${JSON.stringify(headers)}`);
+  }
+  assert.equal(asked.length, own.length, 'la page du bar garde la recherche de la boucle locale');
+  // GET / et le retour de Spotify ne suivent pas la règle des autres sites.
+  assert.equal((await root({ ...host, 'sec-fetch-site': 'cross-site' })).status, 302);
+  const plain = await get(f, '/spotify/callback?error=access_denied', { headers: host });
+  const cross = await get(f, '/spotify/callback?error=access_denied', { headers: { ...host, 'sec-fetch-site': 'cross-site' } });
+  assert.deepEqual([cross.status, cross.text], [plain.status, plain.text]);
 });
