@@ -814,6 +814,7 @@ class NightStateStore {
     this.prefix = prefix;
     this.sequence = 0;
     this.lastDigest = null;
+    this.lastClock = null; // base de l'horloge de la sauvegarde lue (load)
   }
 
   slot(seq) { return `${this.prefix}-${seq % 2 ? 'b' : 'a'}.json`; }
@@ -837,18 +838,27 @@ class NightStateStore {
     valid.sort((a, b) => b.sequence - a.sequence);
     this.sequence = valid[0].sequence;
     this.lastDigest = valid[0].checksum;
+    // Base de l'horloge de la dernière écriture (A2, « Saut d'horloge ») :
+    // savedAt, uptime et clockJump, hors de la soirée et de son empreinte.
+    // Une enveloppe d'une version antérieure n'a ni uptime ni clockJump.
+    const env = valid[0];
+    this.lastClock = Number.isFinite(env.savedAt) && Number.isFinite(env.uptime) && env.uptime >= 0
+      ? { savedAt: env.savedAt, uptime: env.uptime, clockJump: env.clockJump === true } : null;
     return clone(valid[0].payload);
   }
 
-  save(snapshot, { force = false } = {}) {
+  // clock : { uptime, clockJump } que le serveur passe (os.uptime() × 1 000 et
+  // le saut en cours), gardés dans l'enveloppe à côté de savedAt.
+  save(snapshot, { force = false, clock = null } = {}) {
     const payload = clone(snapshot);
     const checksum = digest(payload);
     if (!force && checksum === this.lastDigest) return false;
     const sequence = this.sequence + 1;
     const target = this.slot(sequence);
     const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    const timing = clock && Number.isFinite(clock.uptime) ? { uptime: clock.uptime, clockJump: clock.clockJump === true } : {};
     const bytes = Buffer.from(JSON.stringify({ version: FORMAT, sequence,
-      savedAt: Date.now(), checksum, payload }), 'utf8');
+      savedAt: Date.now(), ...timing, checksum, payload }), 'utf8');
     if (bytes.length > MAX_FILE_BYTES) throw new Error('Sauvegarde de soirée trop volumineuse.');
     fs.mkdirSync(path.dirname(target), { recursive: true });
     let fd;

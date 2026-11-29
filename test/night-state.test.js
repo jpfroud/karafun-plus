@@ -482,3 +482,28 @@ try {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// A2 : enveloppe de la sauvegarde : uptime et clockJump à côté de savedAt,
+// rendus par load() (lastClock), hors de l'empreinte de la soirée.
+{
+  const clockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-night-clock-'));
+  try {
+    const where = path.join(clockDir, 'soiree');
+    const store = new NightStateStore(where);
+    const snapshot = { version: 1, essai: 'horloge' };
+    assert.equal(store.save(snapshot, { clock: { uptime: 123000, clockJump: true } }), true);
+    assert.equal(store.save(snapshot, { clock: { uptime: 456000, clockJump: false } }), false, 'même soirée : pas réécrite pour l’horloge');
+    const reread = new NightStateStore(where);
+    reread.load();
+    assert.ok(Number.isFinite(reread.lastClock.savedAt));
+    assert.deepEqual({ uptime: reread.lastClock.uptime, clockJump: reread.lastClock.clockJump }, { uptime: 123000, clockJump: true });
+    const old = new NightStateStore(path.join(clockDir, 'ancienne'));
+    old.save(snapshot);
+    const legacy = new NightStateStore(path.join(clockDir, 'ancienne'));
+    legacy.load();
+    assert.equal(legacy.lastClock, null, 'enveloppe sans uptime : aucune base');
+    console.log('ok - A2 : enveloppe de la sauvegarde : uptime et clockJump à côté de savedAt, rendus par load(), hors de l’empreinte');
+  } finally {
+    if (path.resolve(clockDir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(clockDir, { recursive: true, force: true });
+  }
+}

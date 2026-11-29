@@ -71,7 +71,12 @@ function harness({ persistent = false, memory = memoryDisk(), loaded = null, env
   fixtureProcess.env = { ...withoutKaraoke(process.env), ...env };
   fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), ...(persistent ? [] : ['--demo'])];
   fixtureProcess.exit = code => { exits.push(code); };
-  const context = { require: name => name === 'fs' ? memory.memFs : overrides[name] || fromServer(name),
+  // Horloge du système (os.uptime) pilotée par l'essai (A2, « Saut d'horloge ») :
+  // par défaut, elle suit l'heure passée à checkEveningEnd (aucun saut).
+  const realOs = require('node:os');
+  const uptime = { start: Date.now(), base: realOs.uptime(), sec: null };
+  const fakeOs = { ...realOs, uptime: () => uptime.sec ?? realOs.uptime() };
+  const context = { require: name => name === 'fs' ? memory.memFs : name === 'os' ? fakeOs : overrides[name] || fromServer(name),
     __dirname: root, process: fixtureProcess, console: { ...console, log(line) { logged.push(String(line)); } }, Buffer, URL, setTimeout, clearTimeout,
     setImmediate, AbortSignal };
   vm.runInNewContext(source.slice(0, entry) + `
@@ -89,7 +94,11 @@ function harness({ persistent = false, memory = memoryDisk(), loaded = null, env
   const f = context.fixture;
   f.settings.auto = false;
   f.settings.autoPlay = false;
-  return Object.assign(f, { memory, saves, night, logged, exits });
+  // checkEveningEnd(now) avance l'horloge du système avec l'heure de l'essai ;
+  // checkEveningEndRaw la laisse telle quelle (saut d'horloge), setUptime la fixe.
+  const raw = f.checkEveningEnd;
+  if (raw) f.checkEveningEnd = (now, call) => { uptime.sec = uptime.base + (now - uptime.start) / 1000; return raw(now, call); };
+  return Object.assign(f, { memory, saves, night, logged, exits, checkEveningEndRaw: raw, setUptime: sec => { uptime.sec = sec; } });
 }
 
 function call(f, method, url, { body, port = f.PORT, headers = {} } = {}) {
@@ -1366,4 +1375,45 @@ test('A2 : settings.auto ne s’écrit que dans setAuto (garde statique)', () =>
   const writes = source.split('\n').map((text, i) => ({ text, line: i + 1 })).filter(({ text }) => /\bsettings\.auto\s*=(?!=)/.test(text));
   const inside = source.slice(0, source.indexOf('function setAuto(')).split('\n').length;
   assert.deepEqual(writes.map(w => w.line), [inside + 1], `affectations hors de setAuto : ${writes.map(w => `l. ${w.line}`).join(', ')}`);
+});
+
+test('A2 : saut d’horloge : heure murale avancée de plus de 15 min de plus que le système, la soirée n’est que découpée, jamais remise à zéro', async () => {
+  const { f } = await firstNight();
+  const id = f.journal.id;
+  const cut = morningOf(f);
+  f.checkEveningEnd(Date.now(), 'minute');
+  // Le système n'avance que d'une minute quand l'heure saute au lendemain.
+  f.setUptime(require('node:os').uptime() + 60);
+  const out = f.checkEveningEndRaw(cut + DAY, 'minute');
+  assert.equal(out.action, 'split');
+  assert.equal(f.journal.id, id, 'découpée, pas remise à zéro');
+  assert.equal(f.settings.autoClose.kind, 'split');
+  assert.ok(serverLog(f).some(line => /^.*Fin de soirée : horloge du PC avancée de \d+ min, la soirée en cours ne sera que découpée\.$/.test(line)));
+});
+
+test('A2 : heure du PC reculée sous la dernière ligne du morceau : rien n’est clos tant qu’elle dure, une ligne une fois ; rattrapée, la remise à zéro a lieu', async () => {
+  const { f, pA } = await firstNight();
+  const cut = morningOf(f);
+  // Ligne datée après l'heure de la vérification (pas une activité).
+  f.journal.append('person.seen', { personId: pA }, cut + DAY + 30 * 60000);
+  assert.equal(f.checkEveningEnd(cut + DAY, 'minute').action, 'none');
+  assert.equal(f.checkEveningEnd(cut + DAY + 60000, 'minute').action, 'none');
+  assert.equal(serverLog(f).filter(line => line.includes('horloge du PC reculée de')).length, 1);
+  assert.match(serverLog(f).find(line => line.includes('horloge du PC reculée de')), /reculée de \d+ min, rien n’est clos avant le \d\d\/\d\d à \d\d:\d\d\.$/);
+  assert.equal(f.checkEveningEnd(cut + DAY + 31 * 60000, 'minute').action, 'reset');
+});
+
+test('A2 : interrupteur « Nouvelle soirée automatique le matin » : route des réglages, note du matin une fois, rallumé, la vérification suivante remet à zéro', async () => {
+  const { f } = await firstNight();
+  const cut = morningOf(f);
+  const off = await call(f, 'POST', staff(f, '/api/staff/settings'), { body: { autoNewEvening: false } });
+  assert.equal(off.status, 200);
+  assert.equal(f.settings.autoNewEvening, false);
+  assert.equal(notesOf(f).at(-1), 'Nouvelle soirée automatique le matin : coupée.');
+  assert.equal(f.checkEveningEnd(cut + DAY, 'minute').action, 'none');
+  assert.match(notesOf(f).at(-1), /^Soirée du \S+ \d+ \S+ non close : nouvelle soirée automatique coupée\.$/);
+  f.checkEveningEnd(cut + DAY + 60000, 'minute');
+  assert.equal(notesOf(f).filter(msg => msg.endsWith('non close : nouvelle soirée automatique coupée.')).length, 1, 'une note par matin');
+  assert.equal((await call(f, 'POST', staff(f, '/api/staff/settings'), { body: { autoNewEvening: true } })).status, 200);
+  assert.equal(f.checkEveningEnd(cut + DAY + 120000, 'minute').action, 'reset');
 });

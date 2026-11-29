@@ -635,6 +635,12 @@ function freshEveningEnd() {
 }
 const eveningEnd = freshEveningEnd();
 function forgetEveningEnd() { Object.assign(eveningEnd, freshEveningEnd()); }
+// Base de l'horloge de la dernière vérification (A2, « Saut d'horloge ») :
+// heure murale et temps écoulé depuis le démarrage du système, veille comprise.
+// Hors de l'état vivant : aucune remise à zéro ne l'efface.
+let eveningClock = null;
+const uptimeMs = () => os.uptime() * 1000;
+const CLOCK_JUMP_MS = 15 * 60000;
 let curQueueId = null;      // titre en cours noté dans le journal (stage.started)
 let curBattle = false;      // la scène en cours est une Battle
 let songGap = null;         // { since, clean } : écart entre deux titres en cours de mesure (measureSongGap)
@@ -649,8 +655,10 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
     const snapshot = snapshotNight({ scheduler: sched, access, settings, pending, tracked,
       soloInvitations, privateEvent, transfers: transferSnapshot(), stageClock,
       photoDir: PHOTO_DIR, evening: journal.snapshot() });
-    nightStore.save(snapshot);
-    if (replaceBoth) nightStore.save(snapshot, { force: true });
+    // Base de l'horloge dans l'enveloppe, hors de la soirée (A2, « Saut d'horloge »).
+    const clock = { uptime: uptimeMs(), clockJump: eveningEnd.clockJump === true };
+    nightStore.save(snapshot, { clock });
+    if (replaceBoth) nightStore.save(snapshot, { force: true, clock });
     persistenceError = null;
     return true;
   } catch (error) {
@@ -2708,6 +2716,50 @@ const eveningDay = (t, zone = eveningZone()) =>
   new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone }).format(t);
 const eveningStamp = (t, zone = eveningZone()) => `${eveningDay(t, zone)} ${eveningHhmm(t, zone)} (${new Date(t).toISOString()})`;
 
+const EVENING_DAY_MS = 24 * 3600000;
+function logEveningOnce(key, line) {
+  if (eveningEnd.logged.has(key)) return;
+  eveningEnd.logged.add(key);
+  appLog(line);
+}
+
+// Saut d'horloge (A2) : l'heure murale a avancé de plus de 15 min de plus que
+// le temps écoulé depuis le démarrage du système (veille comprise). La soirée
+// en cours ne peut plus être que découpée, jusqu'à la prochaine remise à zéro
+// ou au prochain découpage, redémarrage compris (enveloppe de la sauvegarde).
+function noteClockJump(minutes) {
+  if (eveningEnd.clockJump) return;
+  eveningEnd.clockJump = true;
+  appLog(`Fin de soirée : horloge du PC avancée de ${minutes} min, la soirée en cours ne sera que découpée.`);
+}
+function followClock(now) {
+  const up = uptimeMs();
+  const base = eveningClock;
+  if (base && up >= base.uptime) {
+    const ahead = (now - base.wall) - (up - base.uptime);
+    if (ahead > CLOCK_JUMP_MS) noteClockJump(Math.round(ahead / 60000));
+  }
+  eveningClock = { wall: now, uptime: up };
+}
+// Heure du PC reculée (A2) : sous la plus grande heure du morceau en cours.
+// 24 h au plus, rien n'est clos tant qu'elle dure ; au-delà, comme après un
+// saut, la soirée en cours ne sera que découpée. Une ligne, une fois.
+function clockBehindOf(events, now) {
+  let latest = -Infinity;
+  for (const e of events) if (e && Number.isFinite(e.t) && e.t > latest) latest = e.t;
+  if (!(latest > now)) return false;
+  const minutes = Math.round((latest - now) / 60000);
+  if (latest - now <= EVENING_DAY_MS) {
+    const day = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', timeZone: eveningZone() }).format(latest);
+    logEveningOnce(`recul ${journal.id}`,
+      `Fin de soirée : horloge du PC reculée de ${minutes} min, rien n’est clos avant le ${day} à ${eveningHhmm(latest)}.`);
+    return true;
+  }
+  logEveningOnce(`recul long ${journal.id}`, `Fin de soirée : horloge du PC reculée de ${minutes} min, la soirée en cours ne sera que découpée.`);
+  eveningEnd.clockJump = true;
+  return false;
+}
+
 // Mémoire de la soirée pour « quelque chose à clore » (A1).
 function eveningMemory() {
   let songs = 0;
@@ -2729,10 +2781,11 @@ function eveningEndDecision(now, { withMorning = false } = {}) {
     eveningEnd.morning = first == null ? null : morningAfter(first, safeTimeZone(meta.timezone).zone);
   }
   const connected = !!bridge?.ready;
+  const clockBehind = clockBehindOf(events, now); // avant clockJump : un recul de plus de 24 h en est un
   const decision = eveningEndAction({
     over, startupCut: false, busy: serverUpdate.isBusy(), sending: connected && !!pending && !recoveredPending,
     restarting: connected && !!restartOp, blind: !!bridge?.unreadable || alertReconnect, saveError: persistenceError !== null,
-    clockJump: eveningEnd.clockJump === true, clockBehind: false, banner: settings.autoClose || null,
+    clockJump: eveningEnd.clockJump === true, clockBehind, banner: settings.autoClose || null,
     enabled: settings.autoNewEvening !== false, splitAllowed: !!journal.repairEnabled && !eveningEnd.repairFailed,
     startedAt: meta.startedAt, split: meta.split || null, now });
   return { ...decision, over };
@@ -2799,8 +2852,14 @@ function scheduleEveningCheck(call) {
 }
 
 function checkEveningEnd(now = Date.now(), call = 'minute') {
+  followClock(now);
   const decision = guardEveningEnd(call, () => eveningEndDecision(now, { withMorning: true }), 'check', now);
   if (!decision) return null;
+  // Interrupteur coupé (A2) : une note par matin le dit, gardée avec ce matin.
+  if (settings.autoNewEvening === false && decision.over && !eveningEnd.logged.has(`matin ${eveningEnd.morning}`)) {
+    eveningEnd.logged.add(`matin ${eveningEnd.morning}`);
+    sched.note(`Soirée du ${eveningDay(decision.over.firstActivityAt)} non close : nouvelle soirée automatique coupée.`, 'staff');
+  }
   switch (decision.action) {
     case 'reset': return guardEveningEnd(call, () => runAutoReset(decision, now), 'runAutoReset', now) && decision;
     case 'split': return guardEveningEnd(call, () => runAutoSplit(decision, now), 'runAutoSplit', now) && decision;
@@ -5754,7 +5813,7 @@ function journalSettingsState() {
     battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
     battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters, baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
-    maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly };
+    maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly, autoNewEvening: settings.autoNewEvening !== false };
 }
 function journalSettings(before) {
   const after = journalSettingsState();
@@ -6169,6 +6228,14 @@ const handlers = {
       permissionPause = false;
     }
     if ('autoPlay' in body) { settings.autoPlay = !!body.autoPlay; settings.autoPlayHeld = false; }
+    // « Nouvelle soirée automatique le matin » (A2, « Interrupteur ») : coupé,
+    // ni remise à zéro, ni découpage, ni attente ; rallumé, la vérification
+    // suivante fait ce qui est dû.
+    if ('autoNewEvening' in body && !!body.autoNewEvening !== (settings.autoNewEvening !== false)) {
+      settings.autoNewEvening = !!body.autoNewEvening;
+      if (!settings.autoNewEvening) eveningEnd.hold = false;
+      sched.note(`Nouvelle soirée automatique le matin : ${settings.autoNewEvening ? 'activée' : 'coupée'}.`, 'staff');
+    }
     if ('baseUrl' in body) { settings.baseUrl = nextBaseUrl; saveTables(); }
     if (nextGap !== null) sched.opts.gap = nextGap;
     if (nextCap !== null) sched.opts.cap = nextCap;
@@ -7413,6 +7480,17 @@ function startNight() {
   journal.repairEnabled = repair.enabled;
   appLog(repair.line);
   const previousNight = nightStore?.load();
+  // Saut d'horloge pendant l'arrêt de l'application (A2, « D'un démarrage à
+  // l'autre ») : tiré de l'enveloppe lue, avant la première sauvegarde
+  // obligatoire. Même démarrage du système (uptime qui continue) seulement ;
+  // une enveloppe sans ces champs ou un système redémarré ne changent rien.
+  const lastClock = nightStore?.lastClock || null;
+  if (lastClock?.clockJump === true) eveningEnd.clockJump = true;
+  else if (lastClock && uptimeMs() >= lastClock.uptime) {
+    const ahead = (Date.now() - lastClock.savedAt) - (uptimeMs() - lastClock.uptime);
+    if (ahead > CLOCK_JUMP_MS) noteClockJump(Math.round(ahead / 60000));
+  }
+  eveningClock = { wall: Date.now(), uptime: uptimeMs() };
   startupRepair = repairCurrentEvening(previousNight?.evening);
   // Même soirée après un redémarrage : son journal continue.
   const resumed = journal.open({ resume: previousNight?.evening || null, rules: journalRules() });
