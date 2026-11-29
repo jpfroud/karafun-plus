@@ -11,7 +11,7 @@
   <div class="staff-brand"><h1>File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span></div>
   <button type="button" id="kfPill" class="pill" title="Connexion à KaraFun : toucher pour les réglages">…</button>
 </header>
-<div id="staffAlerts" class="staff-alerts" role="alert"></div>
+<div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
 <main class="staff-layout">
   <!-- ======================================================== Scène -->
@@ -265,7 +265,7 @@
   </section>
 
   <section class="card update-panel" data-tab="plus" id="serverUpdatePanel" hidden>
-    <div class="section-heading"><div><div class="eyebrow">Application</div><h2>Mise à jour</h2></div></div>
+    <div class="section-heading"><div><div class="eyebrow">Application</div><h2 tabindex="-1">Mise à jour</h2></div></div>
     <p class="small muted">Pendant une soirée, une confirmation est demandée avant une brève interruption. Les tables, les chansons et leur ordre sont conservés. La sauvegarde, l’installation et les vérifications sont automatiques. Si l’installation échoue, la version précédente est remise en place.</p>
     <p class="small" id="serverUpdateStatus" role="status" aria-live="polite"></p>
     <button type="button" class="btn primary" id="serverUpdateButton">Vérifier et mettre à jour</button>
@@ -277,12 +277,14 @@
     </div>
   </section>
 
-  <section class="card end-panel" data-tab="plus">
-    <div class="section-heading"><div><div class="eyebrow">Attention</div><h2>Fin de soirée</h2></div></div>
+  <section class="card end-panel" data-tab="plus" id="endPanel">
+    <div class="section-heading"><div><div class="eyebrow">Attention</div><h2 tabindex="-1">Fin de soirée</h2></div></div>
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
+    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.</p>
     <div class="table-reset"><button class="btn small danger" id="resetSettings">Remettre les options par défaut</button><span class="small muted">Remet toutes les options à leur valeur d’origine (délais, cases cochées, règles de rotation, Battle, « Je suis là », duos uniquement, durée des titres, heure de fermeture, Spotify automatique) : l’envoi automatique à KaraFun est rallumé si rien ne l’interdit (sauvegarde impossible, envoi interrompu à vérifier, droits KaraFun), la lecture automatique coupée. Garde le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file.</span></div>
+    <label class="switch evening-switch"><input type="checkbox" id="autoNewEvening"> Nouvelle soirée automatique le matin</label>
   </section>
 </main>
 
@@ -318,6 +320,13 @@
 <!-- « Priorité » avant un titre déjà chargé dans KaraFun : trois choix, Annuler ne change rien. Textes posés par askPriority. -->
 <dialog id="priorityDialog" class="staff-dialog" aria-labelledby="priorityTitle" aria-describedby="priorityHelp"><h2 id="priorityTitle" tabindex="-1" autofocus>Priorité</h2><p class="small" id="priorityHelp"></p>
   <div class="row wrap sheet-actions"><button type="button" class="btn wide primary" id="priorityBefore">Avant le titre chargé</button><button type="button" class="btn wide" id="priorityAfter">Juste après le titre chargé</button><button type="button" class="btn wide" id="priorityCancel">Annuler</button></div></dialog>
+<!-- « Retirer les personnes de la soirée précédente » (bandeau du découpage) : liste faite à l'ouverture, toutes cochées. -->
+<dialog id="previousDialog" class="staff-dialog previous-dialog" aria-labelledby="previousTitle"><h2 id="previousTitle" tabindex="-1" autofocus>Retirer les personnes de la soirée précédente ?</h2>
+  <p class="small">« Réactiver » rend la personne, pas ses titres ni le QR personnel d’un soliste.</p>
+  <div id="previousList" class="pick-list"></div>
+  <p class="small muted">Une personne décochée reste inscrite, avec ses titres.</p>
+  <p class="small" id="previousTitles"></p>
+  <div class="row wrap sheet-actions dialog-footer" id="previousFooter"><button type="button" class="btn small danger" id="previousConfirm">Retirer ces personnes</button><button type="button" class="btn small" id="previousCancel">Annuler</button></div></dialog>
 
 <script>
 (() => {
@@ -432,6 +441,10 @@
     staffQrHint: 'Ce QR reste le même d’un démarrage à l’autre. Il change seulement si la clé du bar est renouvelée sur le serveur.',
     stopHint: 'Sur le serveur, la file reste allumée : rien à arrêter en fin de soirée, la soirée est enregistrée en continu.',
   };
+  // Clôture seule de la soirée (sous « Supprimer toutes les tables ») : le
+  // texte du mode PC est celui du balisage.
+  const PC_AUTO_CLOSE = $('autoCloseHint').textContent;
+  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.';
   const SERVER_ACCESS_OK = 'Accès Internet actif si cette adresse mène bien à ce serveur. Vérifie-la en données mobiles.';
   const SERVER_VERSION_TITLE = 'Version en service sur le serveur';
   // Ligne du Wi-Fi local cachée sur le serveur (aucune adresse locale à y choisir).
@@ -460,10 +473,14 @@
     return table.qrUrl + (table.qrUrl.includes('?') ? '&' : '?') + 'v=' + (hash >>> 0).toString(16) + (key ? '&key=' + encodeURIComponent(key) : '');
   }
   function toast(msg, bad) { const t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, Math.min(10000, Math.max(3500, 2000 + String(msg).length * 60))); }
+  // Une requête qui n'atteint pas le serveur dit « Connexion perdue… », pas
+  // le message du navigateur ; un refus garde son statut et son code.
   async function post(path, body) {
-    const r = await fetch(path + kq, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-key': key }, body: JSON.stringify(body || {}) });
+    let r;
+    try { r = await fetch(path + kq, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-key': key }, body: JSON.stringify(body || {}) }); }
+    catch (_) { throw Object.assign(new Error('Connexion perdue : réessaie dans un instant.'), { status: 0, code: 'NETWORK' }); }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Erreur');
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Erreur'), { status: r.status, code: j.code || null });
     return j;
   }
   // Réponse { ok: false, message } (KaraFun limite les essais…) : toast d'erreur.
@@ -473,7 +490,11 @@
       if (result?.ok === false) toast(result.message || 'Action refusée', true);
       else if (result?.message || ok) toast(result?.message || ok);
       load();
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      // Panne ou refus : la requête a pu arriver, l'état est relu.
+      toast(e.message, true);
+      load();
+    }
   }
   // « Retirer » un titre précis de la liste d'une personne, sans toucher à ses
   // autres titres ni à sa place : titre suivant dans la file, ou titres d'un
@@ -727,7 +748,7 @@
   try { window.history?.replaceState?.({ barTab: activeTab }, '', `${location.pathname || ''}${location.search || ''}#${activeTab}`); } catch (_) { /* */ }
   // Une fenêtre ouverte (QR, détails d'une table, transfert, question « Priorité ») a sa
   // propre étape : Retour la ferme sans changer d'onglet. Fermée d'un bouton, son étape est retirée.
-  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog'];
+  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog'];
   let poppingDialog = false, keepStep = false;
   const tabUrl = () => `${location.pathname || ''}${location.search || ''}#${activeTab}`;
   function openDialog(id) {
@@ -1085,7 +1106,11 @@
   const photoHtml = (p, name, cls = 'identity-photo') => p?.photoUrl ?
     `<img class="${cls}" src="${esc(p.photoUrl)}" alt="Photo de ${esc(name)}">` : `<span class="${cls} identity-avatar" aria-hidden="true">${initial(name)}</span>`;
   // QR ouvert, prénom pas encore donné : le prénom affiché est provisoire (« Solo 3 »).
-  const nameBadge = p => p?.nameRequired ? '<span class="badge name-missing" title="QR ouvert, prénom pas encore saisi sur son téléphone">prénom à saisir</span>' : '';
+  const nameBadge = p => (p?.nameRequired ? '<span class="badge name-missing" title="QR ouvert, prénom pas encore saisi sur son téléphone">prénom à saisir</span>' : '') + previousBadge([p?.id]);
+  // Personne d'avant la coupure du bandeau du découpage (previousEvening) :
+  // le bar voit qui « Retirer les personnes de la soirée précédente » retirerait.
+  const previousBadge = ids => ids.some(id => id != null && (S?.previousEvening || []).some(p => p.id === id))
+    ? '<span class="badge wait" title="Inscrite avant la coupure de la soirée précédente, sans activité depuis">soirée précédente</span>' : '';
 
   // ------------------------------------------------------------ dernière activité des solos
   // Page visible ou action sur son téléphone (lastActiveAt du serveur), comptée
@@ -1424,6 +1449,117 @@
   // « Toujours là » envoyé, réponse attendue : un seul envoi, même si la
   // page se redessine entre-temps (rafraîchissement toutes les 2 s).
   const presentPending = new Set();
+
+  // Bande des alertes : une ligne par sorte, et par personne peut-être
+  // partie (data-alert), à sa place dans l'ordre de la bande. Seule la ligne
+  // dont le texte change est réécrite (patch) : le focus et l'appui sur ses
+  // boutons restent, et un lecteur d'écran ne lit qu'elle (aria-atomic
+  // false). La ligne réécrite qui avait le focus le rend au même bouton
+  // (mêmes data-*), sinon à son premier bouton ou lien ; celle qui part le
+  // donne à la ligne qui prend sa place, sinon à celle d'avant.
+  let band = [];
+  const actionsOf = el => [...el.querySelectorAll('button, a')].filter(node => !node.disabled);
+  const dataOf = node => JSON.stringify(Object.entries(node.dataset || {}).sort());
+  function renderBand(lines) {
+    const box = $('staffAlerts');
+    const active = document.activeElement;
+    const had = active ? band.findIndex(line => line.el.contains(active)) : -1;
+    const focusData = had >= 0 ? [active.tagName, dataOf(active)] : null;
+    const wanted = lines.map(([key]) => key);
+    let kept = band.filter(line => wanted.includes(line.key));
+    // Lignes gardées dans un autre ordre (personnes peut-être parties
+    // réordonnées) : elles sont refaites.
+    const keptOrder = wanted.filter(key => kept.some(line => line.key === key));
+    if (kept.some((line, i) => line.key !== keptOrder[i])) kept = [];
+    for (const line of band) if (!kept.includes(line)) { line.el.remove(); rendered.delete(line.el); }
+    const next = lines.map(([key]) => kept.find(line => line.key === key) || (() => {
+      const el = document.createElement('div');
+      el.dataset.alert = key;
+      return { key, el, fresh: true };
+    })());
+    next.forEach((line, i) => {
+      if (!line.fresh) return;
+      const after = next.slice(i + 1).find(other => !other.fresh);
+      box.insertBefore(line.el, after ? after.el : null);
+      delete line.fresh;
+    });
+    const lost = had >= 0 && !next.includes(band[had]);
+    next.forEach((line, i) => {
+      if (!patch(line.el, lines[i][1]) || had < 0 || line !== band[had]) return;
+      const actions = actionsOf(line.el);
+      (actions.find(node => node.tagName === focusData[0] && dataOf(node) === focusData[1]) || actions[0])?.focus?.();
+    });
+    // Sans autre ligne à bouton, le focus retombe sur le document.
+    if (lost) [next[had], next[had - 1]].map(line => line && actionsOf(line.el)[0]).find(Boolean)?.focus?.();
+    band = next;
+  }
+
+  // Bandeau de la fin de soirée automatique (X1) : remise à zéro ou découpage.
+  const DAY_FMT = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dayOf = t => { const date = new Date(t); return isNaN(date) ? String(date) : DAY_FMT.format(date); };
+  const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+  const EVENING_RULE = 'Vérifie la file, puis « Supprimer toutes les tables » si la soirée précédente est encore là.';
+  const SUSPENDED_CHECK = 'Envoi automatique suspendu : vérifie la file de KaraFun, puis réactive l’envoi.';
+  const statsOf = id => `/stats${kq ? `${kq}&` : '?'}evening=${encodeURIComponent(id || '')}`;
+  // « … archivée : 37 titres, 18 chanteurs. » ; aucun nombre écrit à 0.
+  function archivedText(banner, apart) {
+    const head = `Soirée du ${dayOf(banner.openedAt ?? banner.closedAt)} archivée${apart ? ' à part' : ''}`;
+    if (!Number.isInteger(banner.titles)) return `${head}.`;
+    if (!banner.titles) return `${head}, sans titre chanté.`;
+    return `${head} : ${plural(banner.titles, 'titre')}${banner.singers ? `, ${plural(banner.singers, 'chanteur')}` : ''}.`;
+  }
+  // `at` du bandeau dont un bouton attend sa réponse, puis le rafraîchissement qui suit.
+  let bannerPending = null;
+  function bannerLine() {
+    const banner = S.autoClose;
+    if (!banner) return '';
+    const split = banner.kind === 'split';
+    const previous = split ? S.previousEvening || [] : [];
+    const titles = previous.reduce((n, p) => n + p.titles, 0);
+    const suspended = !!banner.autoStopped && !S.settings?.auto;
+    const sentences = split ? [archivedText(banner, true),
+      previous.length ? `${plural(previous.length, 'personne')} de cette soirée-là ${previous.length > 1 ? 'sont encore inscrites' : 'est encore inscrite'}${titles ? `, avec ${plural(titles, 'titre')} en attente` : ', sans titre en attente'}.` : '',
+      suspended ? (previous.length ? 'Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.' : SUSPENDED_CHECK) : '']
+      : [`Nouvelle soirée automatique à ${hhmm(banner.at)}.`, suspended ? SUSPENDED_CHECK : '',
+        `${archivedText(banner, false)} Les QR de tables de cette soirée ne servent plus.`,
+        banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : ''];
+    if (!S.settings?.autoPlay) sentences.push('Lecture automatique coupée : rallume-la sur l’écran Scène.');
+    const busy = bannerPending === banner.at ? ' disabled' : '';
+    const first = previous.length ? `<button type="button" class="btn small danger" data-banner-leave${busy}>Retirer les personnes de la soirée précédente</button>`
+      : `<a class="btn small" data-banner-stats href="${esc(statsOf(banner.eveningId))}" target="_blank" rel="noopener">Voir les statistiques</a>`;
+    const second = suspended ? '<button type="button" class="btn small" data-alert-goto="auto">Envoi automatique</button>'
+      : `<button type="button" class="btn small" data-banner-ack${busy}>${previous.length ? 'Les garder' : 'OK'}</button>`;
+    return `<div class="staff-alert with-actions${suspended || previous.length ? '' : ' info'}"><span>${esc(sentences.filter(Boolean).join(' '))}</span><span class="alert-actions">${first}${second}</span></div>`;
+  }
+  // Alerte de fin de soirée (eveningIssue) : sa raison, la consigne, et le
+  // bouton qui mène au panneau où agir ; jamais de « × ».
+  const DELAY_TEXTS = {
+    update: 'une mise à jour est en cours. Aucun titre n’est envoyé à KaraFun d’ici là. Attends la fin de la mise à jour ; si elle dure, préviens le mainteneur.',
+    unreadable: `un message de KaraFun est illisible (alerte KaraFun). Aucun titre n’est envoyé à KaraFun d’ici là, et la fin de soirée reprendra seule à la fin de l’alerte. ${EVENING_RULE}`,
+    sending: `KaraFun n’a pas confirmé le dernier titre envoyé. Aucun titre n’est envoyé à KaraFun d’ici là. ${EVENING_RULE}`,
+    restart: `KaraFun n’a pas fini de relancer le titre en cours. Aucun titre n’est envoyé à KaraFun d’ici là. ${EVENING_RULE}`,
+    save: 'la sauvegarde est impossible (alerte « Sauvegarde impossible »). La nouvelle soirée commencera seule dès que la sauvegarde remarchera : libère de la place sur le disque, ou préviens le mainteneur.',
+  };
+  function eveningIssueLine() {
+    const issue = S.eveningIssue;
+    if (!issue) return '';
+    const autoOff = S.settings?.auto ? '' : 'Envoi automatique coupé : réactive-le une fois la file vérifiée.';
+    let button = '<button type="button" class="btn small" data-alert-goto="endPanel">Fin de soirée</button>';
+    let parts;
+    if (issue.kind === 'delayed') {
+      parts = [`Nouvelle soirée automatique en retard depuis ${hhmm(issue.since)} : ${DELAY_TEXTS[issue.reason] || ''}`];
+      if (issue.reason === 'update') button = '<button type="button" class="btn small" data-alert-goto="serverUpdatePanel">Mise à jour</button>';
+      if (issue.reason === 'save') button = '';
+    } else if (issue.kind === 'check-failed') {
+      parts = ['Fin de soirée automatique en panne.', EVENING_RULE, autoOff, S.autoNewEvening !== false ? 'En attendant le correctif, tu peux couper « Nouvelle soirée automatique le matin » (bouton « Fin de soirée ») : cette alerte part, l’envoi automatique reste tel quel, et « Supprimer toutes les tables » clôt la soirée à la fermeture.' : '', 'Préviens le mainteneur.'];
+    } else if (issue.kind === 'repair-failed') {
+      parts = ['Au démarrage, la soirée précédente n’a pas pu être séparée de celle-ci : elle est peut-être encore là.', EVENING_RULE, autoOff, 'Préviens le mainteneur.'];
+    } else if (issue.kind === 'split-off') {
+      parts = ['La soirée précédente n’a pas été close : la séparation automatique des soirées est coupée (dépannage du mainteneur).', EVENING_RULE, autoOff];
+    } else return '';
+    const text = esc(parts.filter(Boolean).join(' '));
+    return button ? `<div class="staff-alert with-actions"><span>${text}</span><span class="alert-actions">${button}</span></div>` : `<div class="staff-alert"><span>${text}</span></div>`;
+  }
   function renderAlerts() {
     if (S.bootId && S.bootId !== dismissedBoot) { dismissedBoot = S.bootId; dismissedAlerts = {}; saveDismissed(); }
     const grace = S.settings?.presenceGraceSec || 30;
@@ -1472,13 +1608,14 @@
       connection?.alert ? `<div class="staff-alert kf-alert"><span>${esc(connection.alert)}</span>${connection.canRename ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-rename>Prendre un autre nom maintenant</button></span>' : ''}</div>` : '';
     // Solo : sa dernière activité aide à décider s'il est encore là.
     const goneActivity = p => { const activity = activityHtml(activityOf(personOf(p.id))); return activity ? ` ${activity}` : ''; };
-    const gone = (S.maybeGone || []).map(p => `<div class="staff-alert gone-alert" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`);
+    const gone = (S.maybeGone || []).map(p => [`gone:${p.id}`, `<div class="staff-alert gone-alert" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`]);
     // Une alerte qui porte sa propre sortie (« Arrêter le vidage ») ne se
     // ferme pas : la croix masquerait le seul moyen d'en sortir.
-    const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions]) => actions ?
+    const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions]) => [key, actions ?
       `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
-      `<div class="staff-alert"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`);
-    $('staffAlerts').innerHTML = kfAlert + gone.join('') + shown.join('');
+      `<div class="staff-alert"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
+    // Ordre fixe : KaraFun, bandeau X1, fin de soirée, puis celles d'aujourd'hui.
+    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...shown].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('click', event => {
     const close = event.target.closest?.('[data-dismiss-alert]');
@@ -1503,7 +1640,15 @@
     }
     if (event.target.closest?.('[data-alert-rename]')) { act('/api/staff/kf', { action: 'new-name' }, 'Nouveau nom demandé : redonne-lui les droits d’administrateur dans KaraFun'); return; }
     const goto = event.target.closest?.('[data-alert-goto]');
-    if (goto) { goTo('plus', goto.dataset.alertGoto); $('code').focus?.(); return; }
+    if (goto) {
+      // Le focus va à la commande à régler, ou au titre du panneau, jamais à un bouton qui efface.
+      const target = goto.dataset.alertGoto;
+      goTo('plus', target);
+      (target === 'kfPanel' ? $('code') : target === 'auto' ? $('auto') : $(target)?.querySelector('h2'))?.focus?.();
+      return;
+    }
+    if (event.target.closest?.('[data-banner-ack]')) { bannerAction('/api/staff/auto-close/ack', {}); return; }
+    if (event.target.closest?.('[data-banner-leave]')) { openPrevious(); return; }
     const gone = event.target.closest?.('[data-gone]');
     if (!gone) return;
     const personId = gone.dataset.gone;
@@ -1515,6 +1660,62 @@
       act('/api/staff/person/leave', { personId }, 'Personne marquée partie ; ses titres restants ont été retirés');
     }
   });
+
+  // Boutons du bandeau X1 : inactifs de leur toucher à la réponse, puis,
+  // après un succès, jusqu'au rafraîchissement qui suit ; un refus (409) ou
+  // une panne le dit dans le toast, puis l'état est relu.
+  async function bannerAction(path, body, message) {
+    const at = S?.autoClose?.at;
+    if (at == null || bannerPending != null) return;
+    bannerPending = at;
+    renderAlerts();
+    try {
+      const result = await post(path, { ...body, at });
+      if (message) toast(message(result));
+    } catch (error) { toast(error.message, true); }
+    try { await load(); } finally { bannerPending = null; if (S) renderAlerts(); }
+  }
+  // « Léa et Max » ; « Léa, Max et Zoé ».
+  const listNames = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0] || '';
+  // Réponse du retrait : « 3 personnes et 6 titres retirés. Léa a agi pendant
+  // la soirée en cours : sa fiche est gardée. » (aucun nombre écrit à 0).
+  function leftMessage({ removed = 0, titles = 0, kept = [] }) {
+    const done = !removed ? 'Personne n’a été retiré.' : titles ? `${plural(removed, 'personne')} et ${plural(titles, 'titre')} retirés.`
+      : `${plural(removed, 'personne retirée', 'personnes retirées')}, sans titre.`;
+    const stay = !kept.length ? '' : kept.length > 1 ? `${listNames(kept)} ont agi pendant la soirée en cours : leurs fiches sont gardées.`
+      : `${kept[0]} a agi pendant la soirée en cours : sa fiche est gardée.`;
+    return [done, stay].filter(Boolean).join(' ');
+  }
+  // Fenêtre « Retirer les personnes de la soirée précédente ? » : la liste
+  // est faite à l'ouverture, toutes cochées ; le serveur revérifie chacune.
+  let previousShown = [];
+  const titlesText = p => !p.titles ? '' : `${plural(p.titles, 'titre')}${p.inKaraFun ? `, dont ${p.inKaraFun} dans KaraFun` : ''}`;
+  function renderPreviousChoice() {
+    const checked = previousShown.filter(p => $('previousList').querySelector(`[data-previous="${CSS.escape(p.id)}"]`)?.checked);
+    const titles = checked.reduce((n, p) => n + p.titles, 0), sent = checked.reduce((n, p) => n + p.inKaraFun, 0);
+    $('previousTitles').textContent = !titles ? 'Aucun titre ne part.' :
+      `${plural(titles, 'titre')} ${titles > 1 ? 'partent' : 'part'}${sent ? `, dont ${sent} déjà dans KaraFun` : ''}.`;
+    const button = $('previousConfirm');
+    button.disabled = !checked.length;
+    button.textContent = !checked.length ? 'Personne à retirer' : checked.length > 1 ? `Retirer ces ${checked.length} personnes` : 'Retirer cette personne';
+    return checked;
+  }
+  function openPrevious() {
+    if (!S?.autoClose || bannerPending != null) return;
+    previousShown = (S.previousEvening || []).slice();
+    $('previousList').innerHTML = previousShown.map(p => `<label class="pick-row"><input type="checkbox" data-previous="${esc(p.id)}" checked><span><strong>${esc(p.name)}</strong> <span class="muted">${esc(p.table || '')}</span>${p.titles ? ` <span class="tiny muted">${esc(titlesText(p))}</span>` : ''}</span></label>`).join('');
+    renderPreviousChoice();
+    openDialog('previousDialog');
+    const footer = $('previousFooter');
+    if (footer.offsetHeight) $('previousDialog').style.scrollPaddingBottom = `${footer.offsetHeight}px`;
+  }
+  $('previousList').addEventListener('change', () => renderPreviousChoice());
+  $('previousCancel').onclick = () => $('previousDialog').close();
+  $('previousConfirm').onclick = () => {
+    const personIds = renderPreviousChoice().map(p => p.id);
+    $('previousDialog').close();
+    if (personIds.length) bannerAction('/api/staff/auto-close/leave-previous', { personIds }, leftMessage);
+  };
 
   // Invitation de duo sans réponse sur un titre encore prévu : il garde sa
   // place et part en solo si personne n'a répondu à son tour (à l'envoi,
@@ -2161,6 +2362,10 @@
     renderStaffAlerts();
     if (!renderedOnce && !$('code').value) $('code').value = S.code || '';
     $('auto').checked = S.settings.auto; $('autoPlay').checked = S.settings.autoPlay;
+    $('autoNewEvening').checked = S.autoNewEvening !== false;
+    const autoClose = S.autoNewEvening === false ? 'Nouvelle soirée automatique coupée : fais « Supprimer toutes les tables » à la fermeture.'
+      : S.app?.mode === 'server' ? SERVER_AUTO_CLOSE : PC_AUTO_CLOSE;
+    if ($('autoCloseHint').textContent !== autoClose) $('autoCloseHint').textContent = autoClose;
     $('autoPlayHeldTxt').hidden = !S.settings.autoPlayHeld;
     $('autoWarn').hidden = !!(S.settings.auto && S.settings.autoPlay);
     // Règle qui change ce que chaque client peut ajouter : rappelée sur Scène.
@@ -2313,7 +2518,7 @@
       return `<div class="queue-item${moveArmed === q.id ? ' move-selected' : ''}${key && selectedLines.has(key) ? ' picked' : ''}" ${movable ? `data-drag-id="${esc(q.id)}" data-visible-index="${index}"` : ''}>
         <span class="row-pick">${key ? `<input type="checkbox" data-pick="${esc(key)}" ${selectedLines.has(key) ? 'checked' : ''} aria-label="Sélectionner ${esc(q.name || q.singer || 'ce titre')}">` : '<span></span>'}<button class="drag-handle" type="button" ${movable ? `draggable="true" data-handle="${esc(q.id)}" aria-label="Déplacer ${esc(q.name || q.singer || 'ce passage')}"` : 'disabled aria-hidden="true"'}>⠿</button></span>
         <strong>${q.pos}</strong>
-        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère">${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(q.name || q.singer || '—')}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}</span></div>
+        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère">${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(q.name || q.singer || '—')}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${previousBadge(lineIds)}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}</span></div>
         <div class="song-cell${marks ? ' has-marks' : ''}" title="${esc(title)}${artist ? ` — ${esc(artist)}` : ''}">${marks ? `${marks}<span class="song-main">${songMain}</span>` : songMain}${songArtist}</div>
         <div class="eta">${q.eta ? hhmm(q.eta) : '—'}</div>
         <div class="row-actions${actions && openRowMenu === key ? ' open' : ''}${up ? ' up' : ''}">${actions ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(key || '')}" aria-expanded="${openRowMenu === key}" aria-label="Actions pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>
@@ -2522,9 +2727,8 @@
     if (!S) return;
     // Ce qui change tout de suite pour la soirée en cours est dit d'abord.
     // L'envoi automatique reste coupé tant que le serveur l'interdit (mêmes
-    // raisons que la route settings-reset).
-    const autoBlocked = S.persistenceError ? 'la sauvegarde est impossible' : S.recoveredPending ? 'un envoi interrompu est à vérifier dans KaraFun'
-      : S.kf?.permissions?.addToQueue === false ? 'KaraFun refuse l’ajout de titres' : '';
+    // raisons que la route settings-reset, données par le serveur).
+    const autoBlocked = S.autoBlocked || '';
     const now = [!S.settings?.auto ? (autoBlocked ? `L’envoi automatique à KaraFun restera coupé : ${autoBlocked}.`
       : 'L’envoi automatique à KaraFun sera rallumé.') : '',
       S.settings?.autoPlay ? 'La lecture automatique sera coupée.' : '',
@@ -2713,6 +2917,7 @@
   };
   $('auto').onchange = () => act('/api/staff/settings', { auto: $('auto').checked });
   $('autoPlay').onchange = () => act('/api/staff/settings', { autoPlay: $('autoPlay').checked });
+  $('autoNewEvening').onchange = () => act('/api/staff/settings', { autoNewEvening: $('autoNewEvening').checked });
   $('clearStageHistory').onclick = () => {
     if (confirm('Vider la liste des derniers passages sur scène ? Le passage en cours reste affiché ; les fiches des chanteurs ne changent pas.')) {
       act('/api/staff/stage-history/clear', {}, 'Derniers passages effacés');

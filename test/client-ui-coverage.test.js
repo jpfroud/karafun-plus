@@ -445,15 +445,19 @@ test('langue : réglage du téléphone, choix gardé et stockage désactivé', a
 });
 
 // ================================================================ lien invalide et connexion
-function assertInvalidLink(page, { who = 'Lien invalide', conn = 'Accès refusé' } = {}) {
-  assert.equal(page.node('fatalBox').hidden, false, 'message « lien invalide » affiché');
+// Téléphone resté sur la soirée close, ou lien faux (A2) : « Ce lien ne sert
+// plus… », « Lien périmé » sur la carte et dans la pastille, en orange.
+function assertInvalidLink(page, { who = 'Lien périmé', conn = 'Lien périmé',
+  text = 'Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar.' } = {}) {
+  assert.equal(page.node('fatalBox').hidden, false, 'message « lien périmé » affiché');
+  assert.equal(page.node('fatalBox').textContent.trim().replace(/\s+/g, ' '), text);
   for (const tab of ['table', 'queue', 'catalog']) assert.equal(page.node(`tab-${tab}`).hidden, true, `onglet ${tab} masqué`);
   assert.equal(page.document.querySelector('.tabs').hidden, true, 'barre d’onglets masquée');
   assert.equal(page.node('stageWho').textContent, who);
   assert.equal(page.node('stageWhat').textContent, '');
   assert.equal(page.node('nextBox').hidden, true);
   assert.equal(page.node('conn').textContent, conn);
-  assert.equal(page.node('conn').className, 'pill bad');
+  assert.equal(page.node('conn').className, 'pill warn');
 }
 
 test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur', async () => {
@@ -465,12 +469,17 @@ test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur
     assert.equal(page.stateRequests().length, 0, 'pas de rafraîchissement périodique');
   }
   const english = await open({ path: '/t/1', languages: ['en'] });
-  assertInvalidLink(english, { who: 'Invalid link', conn: 'Access denied' });
+  assertInvalidLink(english, { who: 'Expired link', conn: 'Expired link', text: 'This link no longer works: the evening is over or its QR code changed. Scan your table’s QR code, or ask the bar for a new one.' });
 });
 
 test('lien invalide : refus 403 du serveur, puis plus aucun rafraîchissement', async () => {
   const page = await open({ respond: url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.' }) : undefined });
   assertInvalidLink(page);
+  // Page « En solo » de la soirée close (A2) : même texte, en français et en anglais.
+  const refused = url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined;
+  assertInvalidLink(await open({ path: '/t/Comptoir/secret', respond: refused }));
+  assertInvalidLink(await open({ path: '/t/Comptoir/secret', respond: refused, languages: ['en'] }), { who: 'Expired link', conn: 'Expired link',
+    text: 'This link no longer works: the evening is over or its QR code changed. Scan your table’s QR code, or ask the bar for a new one.' });
   const count = page.stateRequests().length;
   await page.poll();
   page.dispatch(page.document, 'visibilitychange');
@@ -1129,7 +1138,7 @@ test('demandes : vote par titre, refus d’invitation, lien refusé et changemen
   assert.equal(page.document.title, '(1) Karaoke — my table');
   await page.tap('attentionChoices', '[data-choice="none"]');
   assert.equal(page.node('attention').hidden, true, 'lien refusé : la fenêtre se ferme');
-  assertInvalidLink(page, { who: 'Invalid link', conn: 'Access denied' });
+  assertInvalidLink(page, { who: 'Expired link', conn: 'Expired link', text: 'This link no longer works: the evening is over or its QR code changed. Scan your table’s QR code, or ask the bar for a new one.' });
 
   // Invitation refusée.
   const invited = baseState();

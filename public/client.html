@@ -295,7 +295,7 @@
 
 <main id="mainContent">
   <div id="fatalBox" class="card notice warn" hidden>
-    <b data-i18n>Lien de table invalide.</b> <span data-i18n>Scanne le QR code affiché par le bar pour accéder à ta table.</span>
+    <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
   </div>
 
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
@@ -1488,10 +1488,12 @@
     $('tab-queue').hidden = true;
     $('tab-catalog').hidden = true;
     document.querySelector('.tabs').hidden = true;
-    $('stageWho').textContent = t('Lien invalide');
+    // Téléphone resté sur une soirée close, ou lien faux : le serveur ne les
+    // distingue pas, le texte couvre les deux (A2).
+    $('stageWho').textContent = t('Lien périmé');
     $('stageWhat').textContent = '';
     $('nextBox').hidden = true;
-    setConnection(() => t('Accès refusé'), 'bad');
+    setConnection(() => t('Lien périmé'), 'warn');
   }
 
   // QR individuel (invitation du bar) ou QR de l'événement privé : la page

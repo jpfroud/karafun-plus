@@ -73,7 +73,13 @@ class El {
     return { contains: name => list().includes(name), add, remove,
       toggle: (name, force) => { const on = force === undefined ? !list().includes(name) : !!force; (on ? add : remove)(name); return on; } };
   }
-  get innerHTML() { return this._html ?? ''; }
+  get innerHTML() { return this._html ?? this.children.map(child => typeof child === 'string' ? child : child.outerHTML).join(''); }
+  get outerHTML() {
+    const tag = this.tagName.toLowerCase();
+    const attrs = { ...this.attrs };
+    for (const [name, value] of Object.entries(this.dataset)) attrs[`data-${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`] = value;
+    return `<${tag}${Object.entries(attrs).map(([name, value]) => ` ${name}="${value}"`).join('')}>${this.innerHTML}</${tag}>`;
+  }
   set innerHTML(source) {
     this._html = String(source);
     this._text = undefined;
@@ -114,6 +120,22 @@ class El {
   // Comme dans un navigateur, un bouton désactivé ne réagit pas.
   click() { return this.disabled ? null : dispatch(this, 'click'); }
   focus() { this.ownerDocument.activeElement = this; }
+  // Insertion et retrait d'un nœud, comme le vrai DOM (bande des alertes).
+  insertBefore(node, ref) {
+    node.remove();
+    const at = ref ? this.children.indexOf(ref) : -1;
+    this.children.splice(at < 0 ? this.children.length : at, 0, node);
+    node.parent = this;
+    this._html = undefined;
+    return node;
+  }
+  appendChild(node) { return this.insertBefore(node, null); }
+  remove() {
+    if (!this.parent) return;
+    this.parent.children = this.parent.children.filter(child => child !== this);
+    this.parent._html = undefined;
+    this.parent = null;
+  }
   blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null; }
   select() { this.selectedAll = true; }
   // Avec `doc.dialogFocus`, comme un navigateur : la fenêtre ouverte donne le
@@ -197,8 +219,13 @@ function parse(doc, source, container) {
 }
 
 function makeDocument() {
-  const doc = { listeners: {}, activeElement: null, hidden: false, title: '', copyWorks: false,
+  // Comme un navigateur, le focus d'un nœud qui quitte le document retombe
+  // sur le corps de la page.
+  const doc = { listeners: {}, focused: null, hidden: false, title: '', copyWorks: false,
+    get activeElement() { return this.focused && !this.body.contains(this.focused) ? this.body : this.focused; },
+    set activeElement(el) { this.focused = el; },
     addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+    createElement(tag) { return new El(this, tag); },
     execCommand() { return this.copyWorks; } };
   const body = new El(doc, 'div');
   body.innerHTML = bodyHtml;
@@ -289,7 +316,9 @@ async function openPage({ search = `?key=${KEY}`, hostname = '127.0.0.1', hash =
     page.posts.push({ path: route, url, body, headers: options.headers });
     const reply = page.replies[route];
     const result = typeof reply === 'function' ? reply(body) : reply || { ok: true };
-    return result.status ? json({ error: result.error }, result.status) : json(result);
+    // { throws: true } : la requête n'atteint pas le serveur (fetch lève).
+    if (result.throws) throw new TypeError('Failed to fetch');
+    return result.status ? json({ error: result.error, ...(result.code ? { code: result.code } : {}) }, result.status) : json(result);
   };
   const timers = new Map();
   let timerId = 0;
@@ -4969,23 +4998,34 @@ test('Plus : « Duos uniquement » s’enregistre seul ; « Options par défaut 
   await page.click(page.$('resetSettings'));
   assert.match(page.confirms.at(-1), /L’heure de fermeture sera retirée\./);
   assert.doesNotMatch(page.confirms.at(-1), /repartira|partira|vide la file d’abord/);
-  // Envoi automatique gardé coupé par le serveur : rien ne repart.
+  // Envoi automatique gardé coupé par le serveur (raison qu'il donne,
+  // autoBlocked) : rien ne repart, et la confirmation dit pourquoi.
   page.world.closing = { at: Date.now() - 60000, passed: true, full: true, fitCount: 0, afterCount: 2 };
   page.world.persistenceError = 'disque plein';
+  page.world.autoBlocked = 'la sauvegarde est impossible';
   await page.poll();
   await page.click(page.$('resetSettings'));
   assert.doesNotMatch(page.confirms.at(-1), /retenus? par la fermeture/);
+  assert.match(page.confirms.at(-1), /L’envoi automatique à KaraFun restera coupé : la sauvegarde est impossible\./);
+  page.world.persistenceError = null;
+  page.world.autoBlocked = 'la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau';
+  await page.poll();
+  await page.click(page.$('resetSettings'));
+  assert.match(page.confirms.at(-1), /restera coupé : la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau\./);
   delete page.world.persistenceError;
+  delete page.world.autoBlocked;
   delete page.world.closing;
   await page.poll();
   await page.click(page.$('resetSettings'));
   assert.doesNotMatch(page.confirms.at(-1), /retenus par la fermeture/);
   page.world.persistenceError = 'disque plein';
+  page.world.autoBlocked = 'la sauvegarde est impossible';
   await page.poll();
   await page.click(page.$('resetSettings'));
   assert.match(page.confirms.at(-1), /L’envoi automatique à KaraFun restera coupé : la sauvegarde est impossible\./);
   assert.doesNotMatch(page.confirms.at(-1), /sera rallumé/);
   delete page.world.persistenceError;
+  delete page.world.autoBlocked;
   page.world.settings.auto = true;
   await page.poll();
   assert.equal(page.postsTo('/api/staff/settings-reset').length, 0, 'rien sans confirmation');
@@ -5133,4 +5173,241 @@ test('fin de soirée : la copie prête d’une relance ⏮ annonce la coupure de
   assert.equal(page.confirms.length, 2);
   assert.ok(!/envoi automatique sera coupé/.test(page.confirms.at(-1)), page.confirms.at(-1));
   assert.equal(page.posts.some(post => post.path === '/api/staff/tables-clear'), false, 'confirmation refusée : rien envoyé');
+});
+
+// ------------------------------------------------------------------ fin de soirée automatique (A2, X1)
+const dayFr = t => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(t);
+const OPENED = new Date(2026, 10, 6, 21, 0).getTime();
+const AT = new Date(2026, 10, 7, 9, 56).getTime();
+const resetBanner = (extra = {}) => ({ kind: 'reset', at: AT, closedAt: AT - 60000, eveningId: '2026-11-06_2100_ab12', openedAt: OPENED,
+  titles: 37, singers: 18, autoStopped: false, privateEvent: false, ...extra });
+const splitBanner = (extra = {}) => resetBanner({ kind: 'split', ...extra });
+const previous = () => [{ id: 'alice', name: 'Alice', tableId: '1', table: 'Table 1', titles: 2, inKaraFun: 1 },
+  { id: 'bruno', name: 'Bruno', tableId: '1', table: 'Table 1', titles: 1, inKaraFun: 0 }];
+const bannerLine = page => page.in('staffAlerts', '[data-alert="x1"]');
+const bannerText = page => bannerLine(page)?.querySelector('span').textContent;
+const bannerButtons = page => texts(bannerLine(page).querySelectorAll('button, a'));
+
+test('A2 : bande des alertes ligne par ligne : ordre fixe, × gardé à la réouverture puis rendu après un redémarrage, mêmes nœuds et focus gardés aux rafraîchissements, aria-atomic', async () => {
+  const world = { ...baseWorld(), autoClose: resetBanner(), presencePending: ['Zoé'] };
+  const page = await openPage({ world });
+  assert.equal(page.$('staffAlerts').getAttribute('aria-atomic'), 'false');
+  assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(line => line.dataset.alert), ['x1', 'presence']);
+  // « × » : la ligne part, reste fermée aux rafraîchissements et à la réouverture de la page.
+  await page.click(page.in('staffAlerts', '[data-dismiss-alert="presence"]'));
+  assert.equal(page.in('staffAlerts', '[data-alert="presence"]'), null);
+  await page.poll();
+  assert.equal(page.in('staffAlerts', '[data-alert="presence"]'), null, 'elle reste fermée tant que rien ne change');
+  const again = await openPage({ world, storage: Object.fromEntries(page.stored) });
+  assert.equal(again.in('staffAlerts', '[data-alert="presence"]'), null, 'fermée à la réouverture de la page');
+  again.world.bootId = 'boot-2';
+  await again.poll();
+  assert.match(again.in('staffAlerts', '[data-alert="presence"]').textContent, /Je suis là » pour Zoé/, 'après un redémarrage, elle revient');
+  // Mêmes nœuds et focus : deux rafraîchissements, une minute qui change l'activité d'un
+  // soliste peut-être parti, une alerte d'une autre sorte qui arrive.
+  const ok = bannerLine(again).querySelector('[data-banner-ack]');
+  ok.focus();
+  await again.poll();
+  await again.update({ maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 2, title: 'A' }] });
+  await again.update({ maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 3, title: 'A' }], persistenceError: 'disque plein' });
+  assert.equal(bannerLine(again).querySelector('[data-banner-ack]'), ok, 'la ligne X1 n’est pas réécrite');
+  assert.equal(again.doc.activeElement, ok);
+  // Ordre de la bande avec toutes ses sortes à la fois.
+  await again.update({ kf: { ...again.world.kf, ready: false, connected: false }, eveningIssue: { kind: 'repair-failed', reason: null, since: AT },
+    recoveredPending: true, queueClearPending: true, removalPending: 2, battle: { phase: 'requested' } });
+  assert.deepEqual(again.all('staffAlerts', '[data-alert]').map(line => line.dataset.alert),
+    ['kf', 'x1', 'evening', 'gone:dora', 'persistence', 'recovered', 'clear', 'presence', 'battle']);
+});
+
+test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, aspect d’information, Voir les statistiques, envoi suspendu puis réactivé', async () => {
+  const world = { ...baseWorld(), autoClose: resetBanner() };
+  const page = await openPage({ world });
+  const day = dayFr(OPENED);
+  assert.equal(bannerText(page), `Nouvelle soirée automatique à ${hhmm(AT)}. Soirée du ${day} archivée : 37 titres, 18 chanteurs. ` +
+    'Les QR de tables de cette soirée ne servent plus. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions info');
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  const stats = bannerLine(page).querySelector('a');
+  assert.deepEqual([stats.className, stats.getAttribute('href'), stats.getAttribute('target'), stats.getAttribute('rel')],
+    ['btn small', `/stats?key=${KEY}&evening=2026-11-06_2100_ab12`, '_blank', 'noopener']);
+  const cases = [[{ titles: null, singers: null }, `Soirée du ${day} archivée.`], [{ titles: 0, singers: 0 }, `Soirée du ${day} archivée, sans titre chanté.`],
+    [{ titles: 12, singers: 0 }, `Soirée du ${day} archivée : 12 titres.`], [{ titles: 1, singers: 1 }, `Soirée du ${day} archivée : 1 titre, 1 chanteur.`]];
+  for (const [extra, sentence] of cases) {
+    await page.update({ autoClose: resetBanner(extra) });
+    assert.ok(bannerText(page).includes(` ${sentence} Les QR de tables`), sentence);
+  }
+  await page.update({ autoClose: resetBanner({ privateEvent: true }), settings: { ...world.settings, autoPlay: true } });
+  assert.match(bannerText(page), /ne servent plus\. Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau\.$/);
+  // Envoi suspendu : la phrase vient après l'heure, « Envoi automatique » remplace « OK ».
+  await page.update({ autoClose: resetBanner({ autoStopped: true }), settings: { ...world.settings, auto: false, autoPlay: true } });
+  assert.match(bannerText(page), /^Nouvelle soirée automatique à \d\d:\d\d\. Envoi automatique suspendu : vérifie la file de KaraFun, puis réactive l’envoi\. Soirée du/);
+  assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions');
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'Envoi automatique']);
+  page.doc.activeElement = null;
+  await page.click(bannerLine(page).querySelector('[data-alert-goto="auto"]'));
+  assert.equal(page.doc.activeElement, page.$('auto'), 'focus sur l’interrupteur de l’envoi');
+  assert.equal(page.postsTo('/api/staff/auto-close/ack').length, 0, 'aucune réactivation directe');
+  // Réactivé (autoStopped repasse à faux), puis coupé de nouveau par le bar : « OK » reste.
+  await page.update({ autoClose: resetBanner({ autoStopped: false }), settings: { ...world.settings, auto: true } });
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  await page.update({ settings: { ...world.settings, auto: false } });
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  assert.doesNotMatch(bannerText(page), /suspendu/);
+  assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
+});
+
+test('A2 : « OK » du bandeau : une requête par double toucher, inactif jusqu’au rafraîchissement, 409 et panne dans le toast puis état relu, focus après la fermeture', async () => {
+  const world = { ...baseWorld(), autoClose: resetBanner(), maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 2, title: 'A' }] };
+  const page = await openPage({ world });
+  page.replies['/api/staff/auto-close/ack'] = { status: 409, error: 'Bandeau déjà fermé.', code: 'BANNER_CLOSED' };
+  let ok = bannerLine(page).querySelector('[data-banner-ack]');
+  ok.click();
+  assert.equal(bannerLine(page).querySelector('[data-banner-ack]').disabled, true, 'inactif dès le toucher');
+  bannerLine(page).querySelector('[data-banner-ack]').click();
+  const reads = page.fetches.filter(f => f.url.startsWith('/api/staff/state')).length;
+  await page.flush();
+  assert.equal(page.postsTo('/api/staff/auto-close/ack').length, 1, 'deux touchers, une requête');
+  assert.deepEqual(page.lastPost('/api/staff/auto-close/ack').body, { at: AT });
+  assert.deepEqual(page.toast(), { text: 'Bandeau déjà fermé.', bad: true });
+  assert.ok(page.fetches.filter(f => f.url.startsWith('/api/staff/state')).length > reads, 'état relu après le refus');
+  assert.equal(bannerLine(page).querySelector('[data-banner-ack]').disabled, false);
+  page.replies['/api/staff/auto-close/ack'] = { throws: true };
+  await page.click(bannerLine(page).querySelector('[data-banner-ack]'));
+  assert.deepEqual(page.toast(), { text: 'Connexion perdue : réessaie dans un instant.', bad: true });
+  // Succès, la ligne d'en dessous a un bouton : le focus y va.
+  page.replies['/api/staff/auto-close/ack'] = body => { page.world.autoClose = null; return { ok: true, at: body.at }; };
+  ok = bannerLine(page).querySelector('[data-banner-ack]');
+  ok.focus();
+  await page.click(ok);
+  assert.equal(bannerLine(page), null);
+  assert.equal(page.doc.activeElement, page.in('staffAlerts', '[data-gone-present]'), 'focus au premier bouton de la ligne qui prend sa place');
+  // « OK » seul dans la bande : le focus retombe sur le document.
+  const alone = await openPage({ world: { ...baseWorld(), autoClose: resetBanner() } });
+  alone.replies['/api/staff/auto-close/ack'] = () => { alone.world.autoClose = null; return { ok: true }; };
+  const only = bannerLine(alone).querySelector('[data-banner-ack]');
+  only.focus();
+  await alone.click(only);
+  assert.equal(alone.doc.activeElement, alone.doc.body);
+});
+
+test('A2 : bandeau du découpage, repère « soirée précédente » et fenêtre #previousDialog : cases, bouton et phrase des titres à jour, Annuler, Échap et retour sans envoi, message du retrait', async () => {
+  const world = { ...baseWorld(), autoClose: splitBanner(), previousEvening: previous(),
+    queue: [{ id: 'alice', ids: ['alice', 'dora'], name: 'Alice & Dora', source: 'helper', kind: 'duo', table: 'Table 1', song: { title: 'Duo' } }] };
+  const page = await openPage({ world, dialogFocus: true });
+  const day = dayFr(OPENED);
+  assert.equal(bannerText(page), `Soirée du ${day} archivée à part : 37 titres, 18 chanteurs. 2 personnes de cette soirée-là sont encore inscrites, ` +
+    'avec 3 titres en attente. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  assert.doesNotMatch(bannerText(page), /coupure|\d\d:\d\d/, 'ni heure ni « coupure »');
+  assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions');
+  assert.deepEqual(bannerButtons(page), ['Retirer les personnes de la soirée précédente', 'Les garder']);
+  assert.equal(bannerLine(page).querySelector('[data-banner-leave]').className, 'btn small danger');
+  // Repère sur la File (ligne de duo), dans Repères et dans Solistes.
+  assert.match(page.$('qBody').innerHTML, /soirée précédente/);
+  assert.match(page.in('identityBody', '[data-identity-person="alice"]').textContent, /soirée précédente/);
+  assert.doesNotMatch(page.in('identityBody', '[data-identity-person="chloe"]').textContent, /soirée précédente/);
+  // Fenêtre : toutes cochées, rangées comme previousEvening, focus sur le titre.
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  assert.equal(page.$('previousDialog').open, true);
+  assert.equal(page.doc.activeElement, page.$('previousTitle'));
+  const boxes = page.all('previousList', 'input');
+  assert.deepEqual(boxes.map(box => [box.dataset.previous, box.checked]), [['alice', true], ['bruno', true]]);
+  assert.deepEqual(texts(page.all('previousList', 'label')), ['Alice Table 1 2 titres, dont 1 dans KaraFun', 'Bruno Table 1 1 titre']);
+  assert.equal(page.$('previousConfirm').textContent, 'Retirer ces 2 personnes');
+  assert.equal(page.$('previousTitles').textContent, '3 titres partent, dont 1 déjà dans KaraFun.');
+  await page.change(boxes[0], false);
+  assert.deepEqual([page.$('previousConfirm').textContent, page.$('previousTitles').textContent], ['Retirer cette personne', '1 titre part.']);
+  await page.change(boxes[1], false);
+  assert.deepEqual([page.$('previousConfirm').textContent, page.$('previousConfirm').disabled, page.$('previousTitles').textContent],
+    ['Personne à retirer', true, 'Aucun titre ne part.']);
+  // Annuler, Échap (fermeture de la fenêtre) et retour du téléphone : rien n'est envoyé.
+  await page.click(page.$('previousCancel'));
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  page.$('previousDialog').close();
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.back();
+  assert.equal(page.$('previousDialog').open, false);
+  assert.equal(page.postsTo('/api/staff/auto-close/leave-previous').length, 0);
+  // Une case décochée n'est pas envoyée ; la réponse s'affiche par le toast.
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  page.replies['/api/staff/auto-close/leave-previous'] = { removed: 1, titles: 2, kept: ['Léa'], ignored: 0 };
+  await page.change(page.all('previousList', 'input')[1], false);
+  await page.click(page.$('previousConfirm'));
+  assert.equal(page.$('previousDialog').open, false);
+  assert.deepEqual(page.lastPost('/api/staff/auto-close/leave-previous').body, { personIds: ['alice'], at: AT });
+  assert.equal(page.toast().text, '1 personne et 2 titres retirés. Léa a agi pendant la soirée en cours : sa fiche est gardée.');
+  for (const [reply, message] of [[{ removed: 0, titles: 0, kept: ['Léa', 'Max'] }, 'Personne n’a été retiré. Léa et Max ont agi pendant la soirée en cours : leurs fiches sont gardées.'],
+    [{ removed: 3, titles: 0, kept: [] }, '3 personnes retirées, sans titre.'], [{ removed: 1, titles: 0, kept: [] }, '1 personne retirée, sans titre.']]) {
+    page.replies['/api/staff/auto-close/leave-previous'] = reply;
+    await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+    await page.click(page.$('previousConfirm'));
+    assert.equal(page.toast().text, message);
+  }
+  // Refus du serveur : son texte dans le toast, le bandeau tel quel.
+  page.replies['/api/staff/auto-close/leave-previous'] = { status: 409, error: 'Le bandeau a changé : personne n’a été retiré.', code: 'BANNER_CHANGED' };
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.click(page.$('previousConfirm'));
+  assert.deepEqual(page.toast(), { text: 'Le bandeau a changé : personne n’a été retiré.', bad: true });
+  assert.ok(bannerLine(page));
+  // Une seule personne, sans titre ; envoi suspendu ; puis plus personne.
+  await page.update({ previousEvening: [{ id: 'bruno', name: '<base href=//x.test>', tableId: '1', table: 'Table 1', titles: 0, inKaraFun: 0 }],
+    autoClose: splitBanner({ autoStopped: true }), settings: { ...world.settings, auto: false, autoPlay: true } });
+  assert.equal(bannerText(page), `Soirée du ${day} archivée à part : 37 titres, 18 chanteurs. 1 personne de cette soirée-là est encore inscrite, ` +
+    'sans titre en attente. Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.');
+  assert.deepEqual(bannerButtons(page), ['Retirer les personnes de la soirée précédente', 'Envoi automatique']);
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  assert.equal(page.in('previousList', 'strong').textContent, '<base href=//x.test>', 'prénom rendu tel quel');
+  page.$('previousDialog').close();
+  await page.update({ previousEvening: [] });
+  assert.equal(bannerText(page), `Soirée du ${day} archivée à part : 37 titres, 18 chanteurs. Envoi automatique suspendu : vérifie la file de KaraFun, puis réactive l’envoi.`);
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'Envoi automatique']);
+  assert.doesNotMatch(page.$('qBody').innerHTML, /soirée précédente/, 'repère parti');
+  await page.update({ autoClose: splitBanner({ autoStopped: false }) });
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
+});
+
+test('A2 : alertes de fin de soirée : texte exact, consigne, envoi coupé, bouton vers le panneau et focus sur son titre, aucun « × »', async () => {
+  const rule = 'Vérifie la file, puis « Supprimer toutes les tables » si la soirée précédente est encore là.';
+  const since = new Date(2026, 10, 7, 9, 55).getTime();
+  const page = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'server' } } });
+  const line = () => page.in('staffAlerts', '[data-alert="evening"]');
+  const cases = [
+    [{ kind: 'delayed', reason: 'update' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : une mise à jour est en cours. Aucun titre n’est envoyé à KaraFun d’ici là. Attends la fin de la mise à jour ; si elle dure, préviens le mainteneur.`, 'Mise à jour'],
+    [{ kind: 'delayed', reason: 'unreadable' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : un message de KaraFun est illisible (alerte KaraFun). Aucun titre n’est envoyé à KaraFun d’ici là, et la fin de soirée reprendra seule à la fin de l’alerte. ${rule}`, 'Fin de soirée'],
+    [{ kind: 'delayed', reason: 'sending' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : KaraFun n’a pas confirmé le dernier titre envoyé. Aucun titre n’est envoyé à KaraFun d’ici là. ${rule}`, 'Fin de soirée'],
+    [{ kind: 'delayed', reason: 'restart' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : KaraFun n’a pas fini de relancer le titre en cours. Aucun titre n’est envoyé à KaraFun d’ici là. ${rule}`, 'Fin de soirée'],
+    [{ kind: 'delayed', reason: 'save' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : la sauvegarde est impossible (alerte « Sauvegarde impossible »). La nouvelle soirée commencera seule dès que la sauvegarde remarchera : libère de la place sur le disque, ou préviens le mainteneur.`, null],
+    [{ kind: 'check-failed' }, `Fin de soirée automatique en panne. ${rule} Envoi automatique coupé : réactive-le une fois la file vérifiée. En attendant le correctif, tu peux couper « Nouvelle soirée automatique le matin » (bouton « Fin de soirée ») : cette alerte part, l’envoi automatique reste tel quel, et « Supprimer toutes les tables » clôt la soirée à la fermeture. Préviens le mainteneur.`, 'Fin de soirée'],
+    [{ kind: 'check-failed' }, `Fin de soirée automatique en panne. ${rule} Envoi automatique coupé : réactive-le une fois la file vérifiée. Préviens le mainteneur.`, 'Fin de soirée', { autoNewEvening: false }],
+    [{ kind: 'repair-failed' }, `Au démarrage, la soirée précédente n’a pas pu être séparée de celle-ci : elle est peut-être encore là. ${rule} Préviens le mainteneur.`, 'Fin de soirée', { settings: { ...baseWorld().settings, auto: true } }],
+    [{ kind: 'split-off' }, `La soirée précédente n’a pas été close : la séparation automatique des soirées est coupée (dépannage du mainteneur). ${rule} Envoi automatique coupé : réactive-le une fois la file vérifiée.`, 'Fin de soirée'],
+  ];
+  for (const [issue, text, button, extra = {}] of cases) {
+    await page.update({ eveningIssue: { reason: null, ...issue, since }, autoNewEvening: true, settings: baseWorld().settings, ...extra });
+    assert.equal(line().querySelector('span').textContent, text, `${issue.kind} ${issue.reason || ''}`);
+    assert.equal(line().querySelector('[data-dismiss-alert]'), null, 'aucun « × »');
+    assert.deepEqual(texts(line().querySelectorAll('button')), button ? [button] : []);
+    if (!button) continue;
+    page.doc.activeElement = null;
+    await page.click(line().querySelector('button'));
+    const panel = page.$(button === 'Mise à jour' ? 'serverUpdatePanel' : 'endPanel');
+    assert.equal(page.doc.activeElement, panel.querySelector('h2'), 'focus sur le titre du panneau');
+    assert.equal(panel.querySelector('h2').getAttribute('tabindex'), '-1');
+  }
+});
+
+test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase sous « Supprimer toutes les tables », en mode PC et en mode serveur', async () => {
+  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.';
+  const page = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'pc' }, autoNewEvening: true } });
+  assert.equal(page.$('autoCloseHint').textContent, pcText);
+  assert.equal(page.$('autoNewEvening').checked, true);
+  await page.change(page.$('autoNewEvening'), false);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { autoNewEvening: false });
+  await page.update({ autoNewEvening: false });
+  assert.equal(page.$('autoNewEvening').checked, false);
+  assert.equal(page.$('autoCloseHint').textContent, 'Nouvelle soirée automatique coupée : fais « Supprimer toutes les tables » à la fermeture.');
+  await page.update({ autoNewEvening: true });
+  assert.equal(page.$('autoCloseHint').textContent, pcText);
+  const server = await openPage({ world: serverWorld({ autoNewEvening: true }) });
+  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.');
 });

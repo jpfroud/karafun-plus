@@ -339,8 +339,66 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
       }
       await context.close();
     }
+    // Fin de soirée automatique (A2, X1) : « Voir les statistiques » du bandeau
+    // et « Statistiques des soirées » (#statsLink) ont la couleur et le
+    // soulignement d'un bouton, texte centré dans leur case ; #previousDialog
+    // avec neuf personnes : boutons entiers à l'écran à 360×740, non collés et
+    // atteints en faisant défiler à 740×360 (téléphone tenu en largeur).
+    const now = Date.now();
+    const people = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, name: `Personne ${i + 1}`, tableId: '1', table: 'Table 1', titles: i % 3, inKaraFun: i % 2 }));
+    const banner = kind => ({ kind, at: now - 60000, closedAt: now - 3600000, eveningId: '2026-11-06_2100_ab12', openedAt: now - 12 * 3600000,
+      titles: 37, singers: 18, autoStopped: false, privateEvent: false });
+    for (const [width, height, kind] of [[390, 844, 'reset'], [1280, 800, 'reset'], [360, 740, 'split'], [740, 360, 'split']]) {
+      const phone = width < 700 || height < 480;
+      const at = `${width}×${height}`;
+      const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
+      const page = await context.newPage();
+      await page.route('**/api/staff/state**', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), autoClose: banner(kind), previousEvening: kind === 'split' ? people : [] } });
+      });
+      await page.goto(staff + '#plus');
+      await page.waitForSelector('[data-alert="x1"] .alert-actions');
+      if (kind === 'reset') {
+        const look = await page.evaluate(() => {
+          const style = el => { const s = getComputedStyle(el); return { color: s.color, line: s.textDecorationLine }; };
+          const centered = el => {
+            const box = el.getBoundingClientRect(), range = document.createRange();
+            range.selectNodeContents(el);
+            const text = range.getBoundingClientRect();
+            return Math.abs((text.left + text.right) / 2 - (box.left + box.right) / 2) <= 2 && Math.abs((text.top + text.bottom) / 2 - (box.top + box.bottom) / 2) <= 2;
+          };
+          const link = document.querySelector('[data-banner-stats]'), stats = document.getElementById('statsLink');
+          return { button: style(document.querySelector('[data-banner-ack]')), link: style(link), stats: style(stats), linkCentered: centered(link), statsCentered: centered(stats) };
+        });
+        assert.deepEqual(look.link, look.button, `${at} : « Voir les statistiques » comme un bouton (${JSON.stringify(look)})`);
+        assert.deepEqual(look.stats, look.button, `${at} : « Statistiques des soirées » comme un bouton`);
+        assert.ok(look.linkCentered && look.statsCentered, `${at} : texte centré dans sa case (${JSON.stringify(look)})`);
+      } else {
+        await page.locator('[data-banner-leave]').click();
+        await page.waitForSelector('#previousDialog[open]');
+        const view = () => page.evaluate(() => {
+          const inView = el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth; };
+          const confirm = document.getElementById('previousConfirm');
+          return { position: getComputedStyle(document.getElementById('previousFooter')).position, label: confirm.textContent,
+            confirm: inView(confirm), cancel: inView(document.getElementById('previousCancel')) };
+        });
+        const shown = await view();
+        assert.equal(shown.label, 'Retirer ces 9 personnes');
+        if (height >= 480) {
+          assert.deepEqual(shown, { position: 'sticky', label: 'Retirer ces 9 personnes', confirm: true, cancel: true }, `${at} : boutons entiers à l'écran sans défiler`);
+        } else {
+          assert.equal(shown.position, 'static', `${at} : boutons non collés`);
+          assert.equal(shown.confirm, false, `${at} : boutons sous la liste`);
+          await page.locator('#previousCancel').scrollIntoViewIfNeeded();
+          const scrolled = await view();
+          assert.ok(scrolled.confirm && scrolled.cancel, `${at} : boutons atteints en faisant défiler (${JSON.stringify(scrolled)})`);
+        }
+      }
+      await context.close();
+    }
   } finally {
     await browser.close();
   }
-  console.log('Repères « inactif » des solistes et des duos, « trop long » en navigateur : prénoms, noms, tables, durées et badges entiers, titre sous ses repères à 360, 390, 1280 et 1366 px, Repères et règles de la soirée, pastille de 44 px et contour du disque des solistes visible OK');
+  console.log('Repères « inactif » des solistes et des duos, « trop long » en navigateur : prénoms, noms, tables, durées et badges entiers, titre sous ses repères à 360, 390, 1280 et 1366 px, Repères et règles de la soirée, pastille de 44 px et contour du disque des solistes visible ; liens du bandeau X1 comme des boutons et boutons de #previousDialog à 360×740 et 740×360 OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

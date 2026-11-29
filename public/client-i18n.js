@@ -77,8 +77,7 @@ window.CLIENT_TRANSLATIONS = {
       'Connexion…': 'Connecting…',
       'À jour': 'Live',
       'Hors ligne': 'Offline',
-      'Accès refusé': 'Access denied',
-      'Lien invalide': 'Invalid link',
+      'Lien périmé': 'Expired link',
       'Sur scène': 'On stage',
       'Chargement…': 'Loading…',
       'Ensuite': 'Next',
@@ -99,7 +98,8 @@ window.CLIENT_TRANSLATIONS = {
       'Catalogue': 'Catalogue',
       'Table {id}': 'Table {id}',
       'Lien de table invalide.': 'Invalid table link.',
-      'Scanne le QR code affiché par le bar pour accéder à ta table.': 'Scan the QR code shown by the bar to open your table.',
+      'Ce lien ne sert plus : la soirée est terminée ou son QR a changé.': 'This link no longer works: the evening is over or its QR code changed.',
+      'Scanne le QR de ta table, ou demande un nouveau QR au bar.': 'Scan your table’s QR code, or ask the bar for a new one.',
       'Une erreur est survenue.': 'Something went wrong.',
 
       // Bandeaux, notifications et alertes
