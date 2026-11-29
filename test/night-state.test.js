@@ -507,3 +507,51 @@ try {
     if (path.resolve(clockDir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(clockDir, { recursive: true, force: true });
   }
 }
+
+// Fin de soirée automatique (v3.5.0) : un champ abîmé est retiré ou remis à
+// sa valeur par défaut, avec un avertissement au texte fixé, et la reprise
+// continue ; le bandeau de plus de 24 h, ou d'avant une soirée commencée plus
+// de 60 s après son `at` (retour de version), part sans avertissement.
+{
+  const base = { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8, closingAt: null };
+  const now = Date.now();
+  const banner = { kind: 'reset', at: now - 60000, closedAt: now - 3600000, eveningId: '2026-11-06_2040_ab12', openedAt: now - 12 * 3600000,
+    titles: 37, singers: 18, autoStopped: false, privateEvent: true };
+  const snapshot = JSON.parse(JSON.stringify(snapshotNight({ scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(),
+    settings: { ...base, autoClose: banner, splitHandledAt: now - 3600000, autoNewEvening: false },
+    evening: { id: '2026-11-07_0956_cd34', startedAt: now - 60000 } })));
+  const restore = edit => {
+    const copy = structuredClone(snapshot);
+    edit(copy);
+    const settings = { ...base };
+    const out = restoreNight(copy, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings });
+    return { settings, warnings: out.warnings };
+  };
+  const kept = restore(() => {});
+  assert.deepEqual([kept.settings.autoClose, kept.settings.splitHandledAt, kept.settings.autoNewEvening, kept.warnings],
+    [banner, now - 3600000, false, []], 'les trois réglages repris tels quels');
+  const AUTO_CLOSE = 'settings.autoClose abîmé, retiré : le bandeau de fin de soirée ne s’affiche plus, l’envoi automatique reste tel quel';
+  for (const broken of [{ kind: 'autre' }, { at: 'x' }, { closedAt: null }, { openedAt: 'hier' }, { eveningId: '../x' }, { titles: -1 },
+    { singers: 1.5 }, { autoStopped: 'oui' }, { privateEvent: null }]) {
+    const out = restore(copy => Object.assign(copy.settings.autoClose, broken));
+    assert.equal('autoClose' in out.settings, false, JSON.stringify(broken));
+    assert.deepEqual(out.warnings, [AUTO_CLOSE], JSON.stringify(broken));
+  }
+  assert.deepEqual(restore(copy => { copy.settings.autoClose = 'oui'; }).warnings, [AUTO_CLOSE]);
+  // Sans résumé : openedAt, titles et singers à null restent valables.
+  assert.deepEqual(restore(copy => Object.assign(copy.settings.autoClose, { openedAt: null, titles: null, singers: null })).warnings, []);
+  // Plus de 24 h, ou soirée commencée plus de 60 s après `at` : retiré sans avertissement.
+  for (const edit of [copy => { copy.settings.autoClose.at = now - 25 * 3600000; },
+    copy => { copy.evening.startedAt = copy.settings.autoClose.at + 61000; }]) {
+    const out = restore(edit);
+    assert.deepEqual(['autoClose' in out.settings, out.warnings], [false, []]);
+  }
+  assert.equal('autoClose' in restore(copy => { copy.evening.startedAt = copy.settings.autoClose.at + 59000; }).settings, true, 'découpage ou remise à zéro : gardé');
+  const split = restore(copy => { copy.settings.splitHandledAt = 'x'; });
+  assert.deepEqual(['splitHandledAt' in split.settings, split.warnings],
+    [false, ['settings.splitHandledAt abîmé, retiré : le bandeau du dernier découpage peut revenir, avec sa règle d’envoi']]);
+  const morning = restore(copy => { copy.settings.autoNewEvening = 'non'; });
+  assert.deepEqual([morning.settings.autoNewEvening, morning.warnings],
+    [true, ['settings.autoNewEvening abîmé, remis à actif : nouvelle soirée automatique le matin']]);
+  console.log('ok - v3.5.0 : settings.autoClose, splitHandledAt et autoNewEvening abîmés retirés ou remis, avertissement au texte fixé ; bandeau de plus de 24 h ou d’avant la soirée retiré sans avertissement');
+}

@@ -741,8 +741,8 @@ function updateRequiresConfirmation() {
 }
 
 // Soirée gardée en mémoire jusqu'à « Nouvelle soirée », même quand plus
-// personne n'est inscrit : une version antérieure à FULL_RESTORE_SINCE en
-// effacerait les priorités, le prochain annoncé et l'historique des passages.
+// personne n'est inscrit : une version antérieure à FULL_RESTORE_SINCE ne la
+// reprendrait pas entière (night-state.js dit ce que chaque version ajoute).
 // Seulement l'état de l'application : un titre mis directement dans KaraFun,
 // qui reste après « Nouvelle soirée », n'en fait pas partie.
 function nightInMemory() {

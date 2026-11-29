@@ -193,7 +193,7 @@ printf '%s' "$out" | field additionalContext | grep -qF "plan à challenger → 
 # gstack (retirée par une mise à jour automatique) est signalée à chaque
 # demande, sans bloquer ; ce faux gstack n'a encore aucune compétence.
 printf '%s' "$out" | field additionalContext | grep -q 'GSTACK_INCOMPLET : .*build-check' || fail "compétences de la table absentes non signalées"
-for skill in build-check spec plan-eng-review qa qa-only review cso health document-release; do
+for skill in build-check spec plan-eng-review qa qa-only review health document-release; do
   mkdir -p "$home/.claude/skills/gstack/$skill" && echo ok >"$home/.claude/skills/gstack/$skill/SKILL.md"
 done
 out="$(printf '{}' | quiet_env HOME="$home" bash "$START" UserPromptSubmit)" || fail "rappel avec gstack complet"
@@ -206,11 +206,11 @@ mkdir -p "$home/.claude/skills/gstack/qa-only" && echo ok >"$home/.claude/skills
 # Regression: gstack 1.98 (GST-1698) — une compétence retirée peut garder son
 # dossier dans les sources (plan-eng-review jusqu'à son retour en 1.99.5) :
 # seule la liste GSTACK_RETIRED_SKILLS de gstack dit qu'elle n'est plus
-# installée. Ce faux registre retire cso, compétence de la table.
+# installée. Ce faux registre retire health, compétence de la table.
 mkdir -p "$home/.claude/skills/gstack/bin"
-printf '%s\n' '#!/usr/bin/env bash' 'GSTACK_RETIRED_SKILLS="investigate cso"' >"$home/.claude/skills/gstack/bin/gstack-install-registry.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'GSTACK_RETIRED_SKILLS="investigate health"' >"$home/.claude/skills/gstack/bin/gstack-install-registry.sh"
 out="$(printf '{}' | quiet_env HOME="$home" bash "$START" UserPromptSubmit)" || fail "rappel, une compétence retirée"
-printf '%s' "$out" | field additionalContext | grep -q 'GSTACK_INCOMPLET : [^.]*cso' || fail "compétence de la table retirée par gstack non signalée"
+printf '%s' "$out" | field additionalContext | grep -q 'GSTACK_INCOMPLET : [^.]*health' || fail "compétence de la table retirée par gstack non signalée"
 rm -f "$home/.claude/skills/gstack/bin/gstack-install-registry.sh"
 # Regression: G1 (quatrième relecture finale, décision D3 du gérant) — le hook
 # pre-push ne compare que le dernier commit envoyé sur chaque branche ; le

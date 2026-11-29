@@ -16,6 +16,8 @@ const { sanitizeSettings } = require('./song-settings');
 const { sanitizeClock, clientDuration, validMaxSong } = require('./stage-progress');
 
 const FORMAT = 1;
+const EVENING_ID = /^\d{4}-\d{2}-\d{2}_\d{4}_[0-9a-f]{4}$/;
+const DAY_MS = 24 * 3600 * 1000;
 // Plus ancienne version publiée qui reprend tout ce que cette sauvegarde
 // contient. v3.2.0 y a ajouté, sans changer FORMAT, l'historique des passages
 // (premiers passages, départs de tables, fins de passage), les priorités à
@@ -25,14 +27,18 @@ const FORMAT = 1;
 // relance ⏮ (`tracked[].awaitingPlay`, qu'une version plus ancienne prendrait
 // pour un titre déjà joué) et la sortie de la file vue pendant l'alerte d'un
 // message illisible (`goneAt`) ; et le dernier départ de table noté au choix
-// d'un passage (`departures` d'une sélection).
+// d'un passage (`departures` d'une sélection). v3.5.0 y ajoute la fin de
+// soirée automatique : le bandeau de fin de soirée (`settings.autoClose`), la
+// marque durable d'un découpage (`settings.splitHandledAt`) et l'interrupteur
+// « Nouvelle soirée automatique le matin » (`settings.autoNewEvening`), qu'une
+// v3.4 ignorerait.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.4.0';
+const FULL_RESTORE_SINCE = 'v3.5.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -307,6 +313,35 @@ function snapshotNight({ scheduler, access, settings, pending = null, tracked = 
 
 // La validation est faite dans un Scheduler temporaire : une sauvegarde abîmée
 // ne doit jamais remplacer une soirée active par un état partiellement chargé.
+// Fin de soirée automatique (v3.5.0) : un champ abîmé est retiré, ou remis à
+// sa valeur par défaut, jamais refusé par fail() : la file démarre toujours.
+// Le bandeau (autoClose) part aussi sans avertissement après 24 h, ou quand la
+// soirée en cours a commencé plus de 60 s après son `at` : une v3.4.0 l'a
+// gardé sans le connaître, puis a ouvert une soirée (retour de version).
+function restoreEveningEnd(settings, evening, warnings) {
+  const banner = settings.autoClose;
+  if ('autoClose' in settings && banner !== null && banner !== undefined) {
+    const count = value => value === null || (Number.isInteger(value) && value >= 0);
+    const broken = typeof banner !== 'object' || Array.isArray(banner) || !['reset', 'split'].includes(banner.kind) ||
+      !Number.isFinite(banner.at) || !Number.isFinite(banner.closedAt) || !(banner.openedAt === null || Number.isFinite(banner.openedAt)) ||
+      typeof banner.eveningId !== 'string' || !EVENING_ID.test(banner.eveningId) || !count(banner.titles) || !count(banner.singers) ||
+      typeof banner.autoStopped !== 'boolean' || typeof banner.privateEvent !== 'boolean';
+    const startedAt = Number.isFinite(evening?.startedAt) ? evening.startedAt : null;
+    if (broken) {
+      delete settings.autoClose;
+      warnings.push('settings.autoClose abîmé, retiré : le bandeau de fin de soirée ne s’affiche plus, l’envoi automatique reste tel quel');
+    } else if (Date.now() - banner.at > DAY_MS || (startedAt !== null && startedAt - banner.at > 60000)) delete settings.autoClose;
+  } else delete settings.autoClose;
+  if ('splitHandledAt' in settings && !Number.isFinite(settings.splitHandledAt)) {
+    delete settings.splitHandledAt;
+    warnings.push('settings.splitHandledAt abîmé, retiré : le bandeau du dernier découpage peut revenir, avec sa règle d’envoi');
+  }
+  if ('autoNewEvening' in settings && typeof settings.autoNewEvening !== 'boolean') {
+    settings.autoNewEvening = true;
+    warnings.push('settings.autoNewEvening abîmé, remis à actif : nouvelle soirée automatique le matin');
+  }
+}
+
 function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }) {
   object(snapshot, 'racine');
   if (snapshot.version !== FORMAT) fail('version inconnue');
@@ -665,6 +700,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   if ('duoOnly' in restoredSettings && typeof restoredSettings.duoOnly !== 'boolean') delete restoredSettings.duoOnly;
   // Durée maximale des titres (lot J) : une valeur invalide coupe la limite.
   if ('maxSongSec' in restoredSettings && !validMaxSong(restoredSettings.maxSongSec)) restoredSettings.maxSongSec = null;
+  restoreEveningEnd(restoredSettings, snapshot.evening, warnings);
 
   const pending = snapshot.pending === null ? null : object(snapshot.pending, 'envoi en cours');
   if (pending && (!selectionValid(pending.sel) || !Array.isArray(pending.before) ||

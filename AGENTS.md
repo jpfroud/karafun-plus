@@ -8,7 +8,7 @@ Ce projet utilise [gstack](https://github.com/garrytan/gstack) pour les changeme
 | une fonctionnalité à préciser | `spec` (un plan à challenger : `plan-eng-review`) |
 | un parcours à essayer dans l'application | `qa` (`qa-only` pour un simple constat) |
 | une modification écrite, avant commit, push ou PR | `review` |
-| la sécurité | `cso` |
+| la sécurité | une demande ordinaire d'audit de sécurité, sans commande : gstack 1.104 a retiré `cso`, car une demande simple trouvait plus de failles publiées |
 | l'état du code | `health` |
 | la documentation après un changement | `document-release` |
 

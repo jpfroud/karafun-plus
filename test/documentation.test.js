@@ -411,7 +411,7 @@ test('J10 phrases du guide', () => {
   }
 });
 
-test('J15 v3.5.0 : GUIDE-BAR et le §17 donnent les mêmes phrases de l’installation et du retour arrière', () => {
+test('J20 v3.5.0 : GUIDE-BAR et le §17 donnent les mêmes phrases de l’installation et du retour arrière', () => {
   const same = [
     'Avant d’installer la v3.5.0, exporte une soirée mélangée que tu veux garder entière : au premier démarrage, la réparation la découpe ; seuls ses morceaux s’exportent ensuite, et l’original reste dans `data/soirees-originales/`.',
     'Une version d’avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes reportées comme des inscriptions, des ouvertures de table et des bonus.',
@@ -457,6 +457,12 @@ test('J12 le guide ne prête pas aux anciens scripts le refus d’un agent plus 
   const installer = read('deploy/install-update-agent.sh');
   assert.match(installer, /source_file=\$\(realpath -- "\$\(dirname "\$0"\)\/update-agent\.py"\)/, 'agent pris à côté du script');
   assert.match(installer, /réinstallation refusée\. Lancer le script de la dernière release, extrait avec git show dans un dossier temporaire/);
+});
+
+test('J19 aucun document ne dit plus qu’un retour en soirée perdrait seulement les priorités', () => {
+  for (const file of DOCS) {
+    assert.doesNotMatch(flat(read(file)), /perdrait (les )?priorités|reprendraient la soirée sans les priorités/, file);
+  }
 });
 
 test('J11 le guide cite la limite des retours en soirée de night-state.js', () => {

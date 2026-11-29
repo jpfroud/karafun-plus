@@ -37,7 +37,7 @@ for (const skill of ['build-check', 'review', 'qa', 'retro', 'learn', 'gstack-up
   fs.mkdirSync(path.join(gstack, skill), { recursive: true });
   fs.writeFileSync(path.join(gstack, skill, 'SKILL.md'), `---\nname: ${skill}\n---\n`);
 }
-// Faux registre : ce gstack retire cso, compétence de la table, tout en gardant
+// Faux registre : ce gstack retire cso (comme gstack 1.104), tout en gardant
 // son dossier dans les sources (cas de plan-eng-review en 1.98, revenu en
 // 1.99.5) ; seule la liste GSTACK_RETIRED_SKILLS de gstack la dit retirée.
 fs.mkdirSync(path.join(gstack, 'cso'), { recursive: true });
