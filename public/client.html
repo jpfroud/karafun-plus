@@ -733,12 +733,20 @@
     renderInfos();
     runFollows();
   }
+  // Ce téléphone a son soliste (suivi « En solo » réussi, ou SOLO_DEVICE_USED) :
+  // les autres personnes « En solo » en attente ne sont pas suivies (question
+  // tranchée).
+  function settleSolos() {
+    for (const [other, rest] of Object.entries(follows)) if (rest.status === 'pending' && rest.table?.individual) refuseFollow(other, rest, true);
+    keepQuestion = null;
+  }
   async function runFollows() {
     if (following) return;
-    // Même règle qu'au relevé, sans attendre le suivant (suivi refusé, en panne).
+    // Même règle qu'au relevé, sans attendre le suivant (suivi refusé, en
+    // panne), et la question alerte comme au relevé.
     const asked = String(keepQuestion);
     askKeepQuestion();
-    if (String(keepQuestion) !== asked) { saveFollows(); renderInfos(); }
+    if (String(keepQuestion) !== asked) { saveFollows(); if (renderInfos()) signal('info'); }
     const id = Object.keys(follows).find(key => follows[key].status === 'pending' && !keepQuestion?.includes(key));
     if (!id) { openFollowed(); return; }
     const entry = follows[id];
@@ -753,19 +761,20 @@
       Object.assign(entry, { status: 'done', url: data.url });
       follows[id] = entry;
       forgetToken(id);
-      // Suivi vers « En solo » réussi : ce téléphone a son soliste ; les autres
-      // personnes « En solo » en attente ne sont pas suivies (question tranchée).
-      if (entry.table?.individual) {
-        for (const [other, rest] of Object.entries(follows)) if (rest.status === 'pending' && rest.table?.individual) refuseFollow(other, rest, true);
-        keepQuestion = null;
-      }
+      if (entry.table?.individual) settleSolos();
       next = true;
     } catch (error) {
       // Refus : le jeton est oublié par un relevé parti après lui, jamais
       // d'après un état plus ancien : le bar a pu la ramener ici entre-temps.
       // Ce téléphone a déjà son soliste (SOLO_DEVICE_USED) : refus gardé,
-      // comme une réponse à « Qui le garde ? ».
-      if (error.status === 403) { refuseFollow(id, entry, error.code === 'SOLO_DEVICE_USED' && !!entry.table?.individual); next = true; }
+      // comme une réponse à « Qui le garde ? ». Accès mort pendant ce suivi :
+      // aucun relevé ne le relancera, toute réponse est un refus gardé.
+      const soloUsed = error.status === 403 && error.code === 'SOLO_DEVICE_USED' && !!entry.table?.individual;
+      if (error.status === 403 || invalidAccess) {
+        refuseFollow(id, entry, invalidAccess || soloUsed);
+        if (soloUsed) settleSolos();
+        next = true;
+      }
       // Mise à jour du serveur : attendre sans compter.
       else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
     } finally {
@@ -817,6 +826,8 @@
     const opened = window.open(entry.url, `kf-person-${id}`);
     if (!opened) location.assign(entry.url);
   }
+  // « Alice, Bob et Carol », comme la page du bar.
+  const listNames = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} ${t('et')} ${names.at(-1)}` : names[0] || '';
   // Infos des suivis, en tête de la barre d'infos.
   function followInfos() {
     const infos = [];
@@ -824,7 +835,7 @@
       const people = keepQuestion.map(id => ({ id, name: follows[id]?.name || '' }));
       infos.push({ key: 'follow-keep', tone: 'hot', noClose: true, keep: people,
         text: t('{names} passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?',
-          { names: people.map(person => person.name).join(` ${t('et')} `) }) });
+          { names: listNames(people.map(person => person.name)) }) });
     }
     for (const [id, entry] of Object.entries(follows)) {
       if (keepQuestion?.includes(id)) continue;
@@ -1991,7 +2002,7 @@
         // Personne n'est ramené à une source fermée : un refus oublie le jeton.
         for (const id of refusedTokens()) forgetToken(id);
         showInvalidLink();
-        renderInfos();
+        if (renderInfos()) signal('info');
         runFollows();
         if (!Object.keys(follows).some(followPending)) invalidAccess = true;
         return;
