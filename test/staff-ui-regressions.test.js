@@ -15,7 +15,14 @@ class Element {
     this.value = '';
     this.listeners = {};
     this.hidden = false;
+    // Comme un navigateur : la page bascule des classes (aides de la File, lot D).
+    const classes = new Set();
+    this.classList = { toggle: (name, on) => { if (on ?? !classes.has(name)) classes.add(name); else classes.delete(name); },
+      add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) };
   }
+  // Un parent commun, lui-même sans parent : la page déplace l'événement privé
+  // (insertBefore) et remonte vers les replis d'une cible (lot D).
+  get parentElement() { return this === rootNode ? null : rootNode; }
   // Plusieurs écouteurs par événement, comme dans un navigateur.
   addEventListener(name, listener) {
     const previous = this.listeners[name];
@@ -32,6 +39,7 @@ class Element {
   showModal() { this.open = true; }
   close() { this.open = false; }
 }
+const rootNode = new Element();
 const elements = new Map();
 const get = id => elements.get(id) || (elements.set(id, Object.assign(new Element(), { id })), elements.get(id));
 // Gestionnaires délégués de la page (× des recherches, +10 min…).
