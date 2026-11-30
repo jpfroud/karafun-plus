@@ -24,6 +24,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
+const { insideRepo } = require('./dans-le-depot');
 
 const ROOT = path.join(__dirname, '..');
 const NAME = 'captures-avant-apres';
@@ -38,11 +39,6 @@ class Stop extends Error {
 }
 const stop = (code, text) => new Stop(code, `${NAME} : ${text}`);
 
-const inside = (parent, child) => {
-  const relative = path.relative(parent, child);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-};
-
 // Arguments : { help } ou { sources, revision, port, out } ; toute erreur est un Stop de code 2.
 function parseArgs(argv, { root = ROOT, git = defaultGit } = {}) {
   if (argv.includes('-h') || argv.includes('--help')) return { help: true };
@@ -55,7 +51,7 @@ function parseArgs(argv, { root = ROOT, git = defaultGit } = {}) {
     throw stop(2, `port ${portArg} invalide (de 1024 à 64534 : la démo prend aussi <port>+1 et <port>+1001) ; rien n'est écrit. Choisis un autre port, puis relance.`);
   }
   const out = path.resolve(outArg);
-  if (inside(root, out)) {
+  if (insideRepo(root, out)) {
     throw stop(2, `le dossier de sortie ${out} est dans le dépôt ; rien n'est écrit. Choisis un dossier hors du dépôt (les captures pèsent lourd), puis relance.`);
   }
   const folder = path.resolve(sourceArg);

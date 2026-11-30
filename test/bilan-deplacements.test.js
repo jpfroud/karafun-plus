@@ -158,3 +158,17 @@ test('C6 : refus d’options (aide, code 2), sorties hors du dépôt', async () 
   [c] = await refused(['--aide']);
   assert.equal(c, 0);
 });
+
+test('C6 : un lien symbolique vers le dépôt ne fait pas sortir du dépôt (--ecrire, --sortie)', t => {
+  const links = fs.mkdtempSync(path.join(os.tmpdir(), 'bilan-lien-'));
+  const link = path.join(links, 'depot');
+  try { fs.symlinkSync(path.join(__dirname, '..'), link, 'junction'); } catch (error) { fs.rmdirSync(links); t.skip(`lien impossible ici (${error.code})`); return; }
+  try {
+    // parseArgs seul : rien n'est écrit, même si la garde laissait passer.
+    assert.throws(() => bilan.parseArgs(['--ecrire', path.join(link, 'exports-x')]), /--ecrire hors du dépôt/);
+    assert.throws(() => bilan.parseArgs(['--sortie', path.join(link, 'tableaux-x')]), /--sortie hors du dépôt/);
+  } finally {
+    fs.unlinkSync(link);
+    fs.rmdirSync(links);
+  }
+});

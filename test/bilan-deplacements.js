@@ -34,6 +34,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const rejeu = require('./rejeu-soiree');
+const { insideRepo } = require('../tools/dans-le-depot');
 
 const ROOT = path.join(__dirname, '..');
 const FIXTURE = path.join(__dirname, 'fixtures', 'soiree-2026-10-15-anonyme.json');
@@ -331,8 +332,8 @@ function parseArgs(argv) {
   if (!o.out && !o.write) throw new UsageError('--sortie <dossier> ou --ecrire <dossier> attendu');
   if (o.out && o.write) throw new UsageError('--sortie et --ecrire ne vont pas ensemble');
   if (o.file && !o.casFile) throw new UsageError('un export demande ses cas : --cas-fichier <cas.json>');
-  // Dans le dépôt : un chemin relatif qui ne remonte pas (« ..exports » est un nom, pas une remontée).
-  const inside = dir => { const rel = path.relative(ROOT, path.resolve(dir)); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
+  // Dans le dépôt, liens symboliques résolus (tools/dans-le-depot.js).
+  const inside = dir => insideRepo(ROOT, dir);
   if (o.out && inside(o.out)) throw new UsageError('--sortie hors du dépôt : les exports et les tableaux ne s\'y versionnent pas');
   // Les exports d'un vrai export portent des prénoms et des noms de table.
   if (o.write && inside(o.write)) throw new UsageError('--ecrire hors du dépôt : les exports ne s\'y versionnent pas');

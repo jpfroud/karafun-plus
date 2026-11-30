@@ -609,6 +609,30 @@
     try { sessionStore()?.setItem(key, JSON.stringify(value)); } catch (_) { /* Gardé pour cette page seulement. */ }
   }
   const followPending = id => follows[id]?.status === 'pending' || !!keepQuestion?.includes(String(id));
+  // Suivis refusés (« Qui le garde ? », 403), gardés à côté des jetons : un
+  // onglet neuf ou une page rouverte ne les relance pas. Le jeton est oublié
+  // par le premier relevé parti après le refus, sauf si le bar a ramené la
+  // personne ici ; avant de quitter la page, un relevé tranche.
+  const refusedKey = `kfRefused:${tableId}:${access}`;
+  let refusedFollows = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(refusedKey) || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) refusedFollows = saved;
+  } catch (_) { /* Stockage désactivé. */ }
+  function saveRefused() {
+    try {
+      if (Object.keys(refusedFollows).length) localStorage.setItem(refusedKey, JSON.stringify(refusedFollows));
+      else localStorage.removeItem(refusedKey);
+    } catch (_) { /* Gardé pour cette page seulement. */ }
+  }
+  function refuseFollow(id, entry, kept = false) {
+    Object.assign(entry, { status: 'refused' }, kept ? { kept: true } : {});
+    refusedFollows[id] = { at: Date.now(), kept };
+    saveRefused();
+  }
+  // Refus arrivé après le départ d'un relevé : ce relevé ne tranche pas.
+  const refusedAfter = (id, startedAt) => Number(refusedFollows[id]?.at) > startedAt;
+  const refusedTokens = () => Object.keys(personTokens).filter(id => refusedFollows[id] || follows[id]?.status === 'refused');
   // Table et accès de la page rendue par `follow` : décodés comme cette page
   // lit les siens (le serveur encode l'identifiant de la table).
   function followTarget(url, table) {
@@ -643,6 +667,7 @@
   function forgetToken(id) {
     delete personTokens[id];
     try { localStorage.setItem(tokensKey, JSON.stringify(personTokens)); } catch (_) { /* Rien à oublier. */ }
+    if (refusedFollows[id]) { delete refusedFollows[id]; saveRefused(); }
   }
   // Une lecture de l'état qui rend `relocated` : un suivi par personne de ce
   // téléphone. Plusieurs personnes vers « En solo » dans le même état : aucun
@@ -656,25 +681,33 @@
     const here = new Set(list(data?.managedIds).map(String));
     const moved = new Set(rows.map(row => String(row.personId)));
     for (const [id, entry] of Object.entries(follows)) if (entry.status !== 'done' && here.has(id)) delete follows[id];
+    const back = Object.keys(refusedFollows).filter(id => here.has(id));
+    for (const id of back) delete refusedFollows[id];
+    if (back.length) saveRefused();
     if (keepQuestion?.some(id => here.has(id) || !moved.has(id))) keepQuestion = null;
     for (const row of rows) {
       const id = String(row.personId);
-      // Sur place : un follow en cours garde la même entrée (runFollows).
-      follows[id] = Object.assign(follows[id] || { status: 'pending', failures: 0 }, { name: row.name, table: row.table });
+      // Sur place : un follow en cours garde la même entrée (runFollows). Un
+      // refus gardé (autre onglet, page rouverte) n'est jamais relancé.
+      const refused = refusedFollows[id] && follows[id]?.status !== 'done' ? { status: 'refused', kept: !!refusedFollows[id].kept } : {};
+      follows[id] = Object.assign(follows[id] || { status: 'pending', failures: 0 }, { name: row.name, table: row.table }, refused);
     }
     const solos = rows.filter(row => row.table?.individual && follows[String(row.personId)].status === 'pending');
     if (!keepQuestion && solos.length >= 2) keepQuestion = solos.map(row => String(row.personId));
     saveFollows();
   }
-  function keepPhone(id) {
-    if (!keepQuestion?.includes(id)) return;
-    for (const other of keepQuestion) {
-      if (other === id || !follows[other]) continue;
-      follows[other].status = 'refused';
-      follows[other].kept = true;
-      // Jeton oublié au relevé suivant (refresh), sauf si le bar l'a ramené ici.
+  // « Qui le garde ? » tranché pour `id` : les autres ne sont pas suivis (un
+  // suivi déjà fait reste fait).
+  function keepOnly(id) {
+    for (const other of keepQuestion || []) {
+      if (other === id || !follows[other] || follows[other].status === 'done') continue;
+      refuseFollow(other, follows[other], true);
     }
     keepQuestion = null;
+  }
+  function keepPhone(id) {
+    if (!keepQuestion?.includes(id)) return;
+    keepOnly(id);
     saveFollows();
     renderInfos();
     runFollows();
@@ -694,11 +727,13 @@
       Object.assign(entry, { status: 'done', url: data.url });
       follows[id] = entry;
       forgetToken(id);
+      // Suivi parti avant « Qui le garde ? » et réussi : ce téléphone la garde.
+      if (keepQuestion?.includes(id)) keepOnly(id);
       next = true;
     } catch (error) {
-      // Refus : le jeton est oublié au relevé suivant (refresh), jamais d'après
-      // l'état d'avant la requête : le bar a pu la ramener ici entre-temps.
-      if (error.status === 403) { entry.status = 'refused'; next = true; }
+      // Refus : le jeton est oublié par un relevé parti après lui, jamais
+      // d'après un état plus ancien : le bar a pu la ramener ici entre-temps.
+      if (error.status === 403) { refuseFollow(id, entry); next = true; }
       // Mise à jour du serveur : attendre sans compter.
       else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
     } finally {
@@ -724,6 +759,9 @@
     if (!done.length || entries.some(([, entry]) => entry.status === 'pending' || (entry.status === 'refused' && !entry.kept))) return;
     if (!closedSource && managedIds().size) return;
     if (typingNow()) return;
+    // Jeton d'un suivi refusé encore gardé : un relevé tranche avant de partir
+    // (oublié, ou gardé et page restée si le bar a ramené la personne ici).
+    if (refusedTokens().length) { refresh(); return; }
     const [, first] = done[0];
     const target = followTarget(first.url, first.table);
     if (target) {
@@ -1915,6 +1953,8 @@
         closedSource = true;
         state = { managedIds: [] };
         noteRelocated(data);
+        // Personne n'est ramené à une source fermée : un refus oublie le jeton.
+        for (const id of refusedTokens()) forgetToken(id);
         showInvalidLink();
         renderInfos();
         runFollows();
@@ -1945,12 +1985,14 @@
       if (eventPlaceId && (list(data.tablePeople).some(person => String(person.id) === eventPlaceId && !person.nameRequired)
         || (granted.size && !granted.has(eventPlaceId)))) rememberEventPlace('');
       // Personnes déplacées (C3) notées avant l'oubli des jetons absents de
-      // `managedIds` : elles gardent le leur pendant le suivi.
+      // `managedIds` : elles gardent le leur pendant le suivi, et un refus
+      // arrivé après le départ de ce relevé attend le suivant.
       noteRelocated(data);
       let changed = false;
       const movedAway = [];
-      for (const id of Object.keys(personTokens)) if (!granted.has(id) && !followPending(id)) {
+      for (const id of Object.keys(personTokens)) if (!granted.has(id) && !followPending(id) && !refusedAfter(id, startedAt)) {
         delete personTokens[id]; changed = true;
+        if (refusedFollows[id]) { delete refusedFollows[id]; saveRefused(); }
         const person = list(data.tablePeople).find(item => String(item.id) === id && item.active !== false);
         if (person) movedAway.push(person.name);
       }

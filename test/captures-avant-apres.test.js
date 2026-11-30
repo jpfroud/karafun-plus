@@ -47,6 +47,21 @@ test('arguments faux : code 2, une ligne qui dit quoi faire, rien d’écrit', (
   assert.deepEqual(fs.readdirSync(outside), [], 'rien écrit dans la sortie');
 });
 
+test('sortie dans le dépôt : « ..captures » et un lien symbolique vers le dépôt sont refusés, rien d’écrit', t => {
+  // parseArgs seul : ni démo ni navigateur, même si la garde laissait passer.
+  assert.throws(() => parseArgs(['.', '3400', path.join(root, '..captures')], { root }), /est dans le dépôt ; rien n'est écrit/);
+  assert.equal(fs.existsSync(path.join(root, '..captures')), false);
+  const links = fs.mkdtempSync(path.join(os.tmpdir(), 'captures-lien-'));
+  const link = path.join(links, 'depot');
+  try { fs.symlinkSync(root, link, 'junction'); } catch (error) { fs.rmdirSync(links); t.skip(`lien impossible ici (${error.code})`); return; }
+  try {
+    assert.throws(() => parseArgs(['.', '3400', path.join(link, 'captures')], { root }), /est dans le dépôt ; rien n'est écrit/);
+  } finally {
+    fs.unlinkSync(link);
+    fs.rmdirSync(links);
+  }
+});
+
 test('sources : « . » est le dossier de la branche, une révision git est reconnue', () => {
   const branch = parseArgs(['.', '3400', outside], { root });
   assert.equal(branch.sources, root);
