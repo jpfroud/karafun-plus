@@ -69,6 +69,15 @@
   .client .attention-choices { display: grid; gap: 10px; margin-top: 16px; }
   .client .attention-choices .btn { width: 100%; min-height: 56px; font-size: 17px; overflow-wrap: anywhere; }
   .client .attention-choices .btn.later { min-height: 44px; font-size: 15px; }
+  /* Refus motivé (B3) : le champ du petit mot et « Envoyer » côte à côte à toute
+     largeur, 320 px compris ; « Envoyer » à sa largeur, à la hauteur du champ. */
+  .client .attention-choices .decline-note { display: grid; gap: 6px; }
+  .client .attention-choices .decline-note label { font-size: 15px; }
+  /* stretch plutôt que center : champ et « Envoyer » à la même hauteur, au pixel près. */
+  .client .attention-choices .decline-row { display: flex; gap: 8px; align-items: stretch; }
+  .client .attention-choices .decline-row input { flex: 1; min-width: 0; }
+  .client .attention-choices .decline-row .btn { flex: none; width: auto; min-height: 46px; }
+  .client .attention-choices .decline-count { margin: 0; font-variant-numeric: tabular-nums; }
   .client .attention-error { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--bad); color: var(--bad); }
   .client .order-hint { margin: 6px 0 0; }
   .client .duo-hint svg { width: 14px; height: 14px; vertical-align: -2px; }
@@ -429,7 +438,7 @@
 <div id="attention" class="attention" hidden>
   <div class="attention-panel" id="attentionPanel" role="alertdialog" aria-modal="true" aria-labelledby="attentionTitle" aria-describedby="attentionText">
     <div class="attention-top"><span id="attentionWho" class="attention-who"></span><span id="attentionCount" class="attention-count"></span></div>
-    <h2 id="attentionTitle"></h2>
+    <h2 id="attentionTitle" tabindex="-1"></h2>
     <p id="attentionText"></p>
     <div id="attentionChoices" class="attention-choices"></div>
     <p id="attentionError" class="attention-error" role="alert" hidden></p>
@@ -815,8 +824,43 @@
     try { navigator.vibrate?.(kind === 'action' ? [200, 100, 200, 100, 400] : [120]); } catch (_) { /* Vibration facultative. */ }
   }
 
-  function systemNotice(title, body, tag) {
+  // Service worker des notifications (plan du 8 novembre, B3, décision 2a) :
+  // Chrome Android n'affiche une notification que par lui. Inscrit en contexte
+  // sûr, notifications activées, pour les pages de table seulement (portée /t/).
+  // État : aucun, en cours, actif ou refusé (repli sur new Notification).
+  let workerState = 'none';
+  const WORKER_WAIT_MS = 3000;
+  function registerWorker() {
+    if (workerState !== 'none' || !window.isSecureContext || !navigator.serviceWorker?.register) return;
+    if (!alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+    workerState = 'pending';
+    try {
+      Promise.resolve(navigator.serviceWorker.register('/sw.js', { scope: '/t/' })).catch(() => { workerState = 'refused'; });
+    } catch (_) { workerState = 'refused'; }
+  }
+  // Inscription active, ou null après 3 s : `ready` ne se résout jamais si
+  // l'installation échoue.
+  function workerReady() {
+    let timer;
+    return Promise.race([Promise.resolve(navigator.serviceWorker.ready).catch(() => null),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), WORKER_WAIT_MS); })])
+      .finally(() => clearTimeout(timer));
+  }
+  async function systemNotice(title, body, tag) {
     if (!document.hidden || !alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+    let registration = null;
+    if (workerState === 'pending' || workerState === 'active') {
+      registration = await workerReady();
+      if (registration) workerState = 'active';
+      // Revenue visible pendant l'attente : la demande se lit dans la page.
+      if (!document.hidden) return;
+    }
+    // Adresse sans paramètres : invitation, reprise et événement sont des
+    // secrets d'un seul usage.
+    if (registration?.showNotification) {
+      try { await registration.showNotification(title, { body, tag: `${tag}-${tableId}`, data: { url: location.pathname } }); return; }
+      catch (_) { /* Repli sur la notification de la page. */ }
+    }
     try {
       const notice = new Notification(title, { body, tag: `${tag}-${tableId}` });
       notice.onclick = () => { window.focus(); notice.close(); };
@@ -837,6 +881,49 @@
   let attentionReturn = null;
   let announcedActions = new Set();
   const seenSent = new Set();      // demandes de duo déjà signalées « vues »
+  // Refus motivé (plan du 8 novembre, B3) : étape « Que dire à {from} ? »,
+  // ouverte pour une invitation (sa clé), depuis la fenêtre ou depuis la fiche,
+  // à la place de cette invitation. Le petit mot en cours est gardé par invitation.
+  let declineOpen = null;
+  const declineDrafts = new Map();
+  let attentionBusy = false;
+  const DECLINE_MAX = 80;
+  const declineAnswers = () => [['unfamiliar', '🤔', t('Je ne la connais pas bien')],
+    ['tooHard', '😅', t('Trop dur pour moi')], ['notNow', '🙏', t('Pas cette fois, merci !')]];
+  // Coupe à 80 points de code sur une limite de caractère affiché, comme le
+  // serveur (declineWhy) ; sans Intl.Segmenter, par points de code.
+  function cutNote(text) {
+    const chars = [...text];
+    if (chars.length <= DECLINE_MAX) return text;
+    if (typeof Intl?.Segmenter !== 'function') return chars.slice(0, DECLINE_MAX).join('');
+    let out = '';
+    let count = 0;
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+      const size = [...segment].length;
+      if (count + size > DECLINE_MAX) break;
+      out += segment;
+      count += size;
+    }
+    return out;
+  }
+  const noteLength = text => [...String(text).normalize('NFC')].length;
+  const noteVisible = text => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text);
+  function openDecline(key, fromCard) {
+    declineOpen = { key, fromCard };
+    renderAttention();
+  }
+  // « Envoyer » : inactif sur un champ vide ou fait d'espaces, et pendant l'envoi.
+  function syncDeclineSend() {
+    const field = $('declineNote');
+    if (!field) return;
+    $('declineCount').textContent = `${noteLength(field.value)} / ${DECLINE_MAX}`;
+    const send = $('attentionChoices').querySelector('[data-attn="note"]');
+    if (send) send.disabled = attentionBusy || !noteVisible(field.value);
+  }
+  // Champ de saisie qui a le focus : une demande nouvelle ne le prend pas pour
+  // un bouton (une espace tapée ne répond ni « Je suis là » ni « Accepter »).
+  const typingIn = node => !!node && (node.isContentEditable || node.tagName === 'TEXTAREA' ||
+    (node.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(node.type)));
 
   function pendingActions() {
     const people = managedPeople();
@@ -852,7 +939,11 @@
       out.push({ key: `presence:${person.id}`, kind: 'presence', person });
     }
     for (const person of people) for (const invite of invitesOf(person)) {
-      out.push({ key: `invite:${person.id}:${invite.entryId || ''}`, kind: 'invite', person, invite, snooze: true });
+      const key = `invite:${person.id}:${invite.entryId || ''}`;
+      // Étape du refus ouverte : même clé que l'invitation (ni comptée en plus,
+      // ni signalée de nouveau), même remise à plus tard (ouverte depuis la fiche).
+      out.push(declineOpen?.key === key ? { key, kind: 'decline', person, invite, snooze: false }
+        : { key, kind: 'invite', person, invite, snooze: true });
     }
     for (const person of people) for (const request of list(person.joinRequests)) if (!urgent(person, request)) out.push(join(person, request));
     const battle = state?.battle || {};
@@ -892,6 +983,22 @@
         { title: item.invite.song?.title || t('une chanson'), from: item.invite.fromName || t('Un chanteur'), name })} ${t('Réponds avant son tour, sinon l’invitation expire.')}`,
       choices: button('yes', t('Accepter'), true) + button('no', t('Refuser')) + later,
     };
+    if (item.kind === 'decline') {
+      const from = item.invite.fromName;
+      const draft = declineDrafts.get(item.key) || '';
+      return {
+        title: from ? t('Que dire à {from} ?', { from }) : t('Que répondre ?'),
+        text: '',
+        choices: declineAnswers().map(([code, emoji, label]) =>
+          `<button type="button" class="btn" data-attn="reason" data-reason="${code}"><span aria-hidden="true">${emoji}</span> ${esc(label)}</button>`).join('') +
+          `<div class="decline-note"><label for="declineNote">${esc(t('Ou écris un petit mot (80 caractères au plus)'))}</label>` +
+          `<div class="decline-row"><input id="declineNote" type="text" autocomplete="off" enterkeyhint="send" aria-describedby="declineCount" value="${esc(draft)}">` +
+          `<button type="button" class="btn primary" data-attn="note" disabled>${esc(t('Envoyer'))}</button></div>` +
+          `<p id="declineCount" class="tiny muted decline-count">${noteLength(draft)} / ${DECLINE_MAX}</p></div>` +
+          `<button type="button" class="btn ghost later" data-attn="plain">${esc(t('Refuser sans rien dire'))}</button>` +
+          `<button type="button" class="btn ghost later" data-attn="back">${esc(t('Retour'))}</button>`,
+      };
+    }
     if (item.kind === 'join') return {
       title: t('{from} aimerait chanter « {title} » avec {name}.', { from: item.request.fromName || t('Quelqu’un'), title: item.request.song?.title || t('ce titre'), name }),
       text: t('{name} garde son passage. Réponds avant l’envoi du titre à KaraFun, sinon la demande expire.', { name }),
@@ -916,7 +1023,7 @@
   // Signature de ce qui est affiché : la fenêtre n'est redessinée (et le
   // focus déplacé) que si la demande en tête change, jamais à chaque mise à jour.
   function attentionSignature(item) {
-    return JSON.stringify([item.key, lang, item.person?.name, item.kind === 'presence' && !!item.person.canDefer && !item.person.deferral,
+    return JSON.stringify([item.key, item.kind, lang, item.person?.name, item.kind === 'presence' && !!item.person.canDefer && !item.person.deferral,
       item.kind === 'presence' && !!item.person.deferAlone,
       item.kind === 'battle' ? [item.battle.mode, list(item.battle.songOptions).map(song => song.songId)] : null]);
   }
@@ -946,8 +1053,16 @@
   // Renvoie vrai si une nouvelle demande vient d'arriver.
   function renderAttention() {
     attentionItems = pendingActions();
+    // Invitation disparue (expirée, annulée, partie vers KaraFun) : l'étape se ferme.
+    if (declineOpen && !attentionItems.some(item => item.kind === 'decline')) {
+      if (!managedPeople().some(person => invitesOf(person).some(invite => `invite:${person.id}:${invite.entryId || ''}` === declineOpen.key))) {
+        declineDrafts.delete(declineOpen.key);
+      }
+      if (!attentionItems.some(item => item.key === declineOpen.key)) declineOpen = null;
+    }
     const head = attentionItems[0];
-    const fresh = attentionItems.filter(item => item.kind !== 'confirm' && !announcedActions.has(item.key));
+    // L'étape du refus n'est pas une demande nouvelle : ni son, ni vibration, ni notification.
+    const fresh = attentionItems.filter(item => item.kind !== 'confirm' && item.kind !== 'decline' && !announcedActions.has(item.key));
     announcedActions = new Set(attentionItems.map(item => item.key));
     if (!head) {
       if (!$('attention').hidden) closeAttention();
@@ -968,10 +1083,14 @@
       $('attentionTitle').textContent = content.title;
       if (content.html) $('attentionText').innerHTML = content.text;
       else $('attentionText').textContent = content.text;
+      const typing = typingIn(document.activeElement);
       $('attentionChoices').innerHTML = content.choices;
       $('attentionError').hidden = true;
       $('attentionError').textContent = '';
-      $('attentionChoices').querySelector('button')?.focus();
+      syncDeclineSend();
+      // Le focus va sur la première réponse ; depuis un champ de saisie, au titre.
+      if (typing) $('attentionTitle').focus();
+      else $('attentionChoices').querySelector('button')?.focus();
     }
     for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.key);
     markSeen(head);
@@ -1002,6 +1121,18 @@
       await post('/api/table/duet/answer', { personId, entryId: item.invite.entryId, accept: what === 'yes' });
       return what === 'yes' ? t('Duo accepté.') : t('Invitation refusée.');
     }
+    if (item.kind === 'decline') {
+      // Réponse toute faite (avec le petit mot s'il est écrit), petit mot seul,
+      // ou « Refuser sans rien dire » : { accept: false } seul, même avec un brouillon.
+      const draft = $('declineNote')?.value ?? declineDrafts.get(item.key) ?? '';
+      const body = { personId, entryId: item.invite.entryId, accept: false };
+      if (what === 'reason') body.reason = button.dataset.reason;
+      if ((what === 'reason' || what === 'note') && noteVisible(draft)) body.message = draft;
+      await post('/api/table/duet/answer', body);
+      declineDrafts.delete(item.key);
+      if (declineOpen?.key === item.key) declineOpen = null;
+      return t('Invitation refusée.');
+    }
     if (item.kind === 'join') {
       await post('/api/table/duet/join/answer', { personId, entryId: item.request.entryId, fromId: item.request.fromId, accept: what === 'yes' });
       return what === 'yes' ? t('Duo accepté.') : t('Demande refusée.');
@@ -1012,6 +1143,8 @@
 
   async function answerAttention(button, item, what) {
     const buttons = () => [...$('attentionChoices').querySelectorAll('button')];
+    if (attentionBusy) return;
+    attentionBusy = true;
     buttons().forEach(node => { node.disabled = true; });
     $('attentionError').hidden = true;
     try {
@@ -1022,11 +1155,15 @@
       if (message) toast(message);
     } catch (error) {
       if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); return; }
+      attentionBusy = false;
       buttons().forEach(node => { node.disabled = false; });
+      syncDeclineSend();
       // L'erreur reste dans la fenêtre ; une demande périmée disparaît à la mise à jour.
       $('attentionError').textContent = error.message;
       $('attentionError').hidden = false;
       if (item !== confirmItem) refresh();
+    } finally {
+      attentionBusy = false;
     }
   }
 
@@ -1042,7 +1179,30 @@
       return;
     }
     if (what === 'cancel') { confirmItem = null; renderAttention(); return; }
+    // « Refuser » d'une invitation ouvre l'étape du refus (B3) ; celui d'une
+    // demande « Duo ? » répond toujours d'un appui.
+    if (item.kind === 'invite' && what === 'no') { openDecline(item.key, false); return; }
+    // « Retour » : l'étape part, le brouillon reste.
+    if (what === 'back') { declineOpen = null; renderAttention(); return; }
     answerAttention(button, item, what);
+  });
+  // Petit mot : 80 points de code au plus (saisie et collage), compteur relié
+  // au champ ; Entrée envoie, rien quand « Envoyer » est inactif.
+  $('attentionChoices').addEventListener('input', event => {
+    if (event.target.id !== 'declineNote') return;
+    const field = event.target;
+    const normal = field.value.normalize('NFC');
+    if ([...normal].length > DECLINE_MAX) field.value = cutNote(normal);
+    const item = attentionItems[0];
+    if (item?.kind === 'decline') declineDrafts.set(item.key, field.value);
+    syncDeclineSend();
+  });
+  $('attentionChoices').addEventListener('keydown', event => {
+    if (event.target.id !== 'declineNote' || event.key !== 'Enter') return;
+    event.preventDefault();
+    const send = $('attentionChoices').querySelector('[data-attn="note"]');
+    const item = attentionItems[0];
+    if (send && !send.disabled && item?.kind === 'decline') answerAttention(send, item, 'note');
   });
 
   // Confirmation d'une action de la page (retrait d'un duo) dans la même fenêtre.
@@ -1075,7 +1235,17 @@
     const values = { name: p.name || t('Quelqu’un'), title: p.title || t('ce titre'), person: person.name };
     switch (notice.kind) {
       case 'duoCancelled': return t('{name} a annulé le duo avec {person} sur « {title} ».', values);
-      case 'duoRefused': return t('{name} ne chantera pas « {title} » avec {person} : {person} le chantera en solo.', values);
+      case 'duoRefused': {
+        // Réponse toute faite traduite, sans son émoji ; petit mot cité tel quel
+        // (la barre d'infos l'échappe). Code inconnu ou absent : le refus d'avant.
+        const why = declineAnswers().find(([code]) => code === p.why)?.[2] || null;
+        const note = typeof p.message === 'string' && p.message ? p.message : null;
+        if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». {person} le chantera en solo.', { ...values, why, message: note });
+        if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». {person} le chantera en solo.', { ...values, why: why || note });
+        return t('{name} ne chantera pas « {title} » avec {person} : {person} le chantera en solo.', values);
+      }
+      // L'invitée accepte (B1) : le texte de joinAccepted, déjà traduit.
+      case 'duoAccepted': return t('{name} accepte de chanter « {title} » avec {person}.', values);
       case 'duoLeft': return p.sent
         ? t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo. KaraFun affiche encore les deux noms.', values)
         : t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo.', values);
@@ -1167,7 +1337,7 @@
       // change pas en solo (le serveur le refuse) ; seul × reste.
       const leave = notice.kind === 'duoAdded' && !duoOnly() && notice.params?.entryId &&
         list(person.guestDuos).find(duo => String(duo.entryId) === String(notice.params.entryId));
-      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id },
+      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id, kind: notice.kind },
         leave: leave ? { personId: person.id, ownerId: leave.ownerId, entryId: leave.entryId, owner: leave.fromName, title: leave.song?.title } : null });
     }
     // Règle de la soirée : après les messages, qu'elle ne cache jamais. Coupée
@@ -1181,6 +1351,11 @@
     }
     return infos.filter(info => info.stowed || !memory.dismissed.includes(info.key));
   }
+
+  // Messages de duo notifiés page cachée (B3) : chacun change ce que la personne
+  // va chanter, ou clôt une demande de duo qu'elle a faite ou reçue.
+  const DUO_NOTICES = new Set(['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused',
+    'joinMissed', 'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered']);
 
   // Dernier signal d'un duo ouvert, par auteur (voir renderInfos).
   const OPEN_SIGNAL_MS = 5 * 60000;
@@ -1224,6 +1399,9 @@
     if (!fresh.length) return false;
     memory.seen.push(...fresh.map(info => info.key));
     saveMemory();
+    // Treize messages de duo (B3, X3) : notification du navigateur, page cachée,
+    // étiquetée par la clé du bandeau ; les autres restent dans la barre d'infos.
+    for (const info of fresh) if (info.notice && DUO_NOTICES.has(info.notice.kind)) systemNotice(t('Karaoké : duo'), info.text, info.key);
     // Nouveau duo ouvert : vibration, son et, page cachée, notification du
     // navigateur (si permise). Rien pour un duo ouvert sur ce même téléphone
     // (il gère aussi son auteur), ni deux fois en cinq minutes pour le même
@@ -2471,6 +2649,10 @@
     if (url) {
       $('battleJoinLink').setAttribute('href', url);
       battleJoinId = String(state.battle.id || '');
+      // Arrivée du lien (B3) : une notification, page cachée ; rien de plus
+      // quand KaraFun se coupe puis revient (la page garde alors le lien).
+      if (!battleJoinUrl) systemNotice(t('Karaoké : la Battle commence'),
+        t('Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.'), `battle-start-${battleJoinId}`);
       if (state.stage?.kind === 'battle') battleStaged = true;
     } else if (battleJoinUrl && battleStaged) {
       systemNotice(t('Battle terminée'), t('Touche ici pour revenir à ta page karaoké.'), `battle-end-${battleJoinId}`);
@@ -2871,6 +3053,12 @@
     const reorder = event.target.closest('[data-reorder-song]');
     if (reorder) { openReorder(reorder.dataset.personId, reorder.dataset.reorderSong); return; }
     const answer = event.target.closest('[data-duet-answer]');
+    if (answer && answer.dataset.duetAnswer !== 'yes') {
+      // Refus motivé (B3) : l'étape « Que dire à {from} ? » s'ouvre dans la
+      // fenêtre des demandes, même pour une invitation remise à plus tard.
+      openDecline(`invite:${answer.dataset.personId}:${answer.dataset.inviteEntry || ''}`, true);
+      return;
+    }
     if (answer) {
       perform(answer, async () => {
         await post('/api/table/duet/answer', { personId: answer.dataset.personId,
@@ -2957,6 +3145,7 @@
     if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
       try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
     }
+    registerWorker();
     renderAlertPreference();
     toast(window.isSecureContext && window.Notification?.permission === 'granted'
       ? t('Notifications activées tant que la page reste ouverte.')
@@ -3826,6 +4015,7 @@
   document.title = t('Karaoké — ma table');
   if (invalidAccess) showInvalidLink(); else refresh();
   renderAlertPreference();
+  registerWorker();
   // La page cachée continue de se mettre à jour : le titre de l'onglet et
   // les notifications du navigateur signalent une demande.
   setInterval(() => { if (!invalidAccess) refresh(); }, 4000);

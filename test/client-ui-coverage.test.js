@@ -222,7 +222,7 @@ function makeAudio(log, { state = 'running', fail = false, refuse = false } = {}
 }
 
 function boot(options = {}) {
-  const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [],
+  const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [], workerRegistrations: [],
     shares: [], copies: [], scrolls: [], focusWindow: 0, audio: { contexts: 0, resumes: 0, oscillators: [], toSpeaker: 0 } };
   page.state = options.state || baseState();
   const storage = new Map(Object.entries(options.storage || {}));
@@ -309,7 +309,23 @@ function boot(options = {}) {
       headers: { get: name => headers[String(name).toLowerCase()] ?? null } };
   };
 
+  // Service worker des notifications (plan du 8 novembre, B3) : inscription
+  // réussie et active ('active'), encore en cours ('pending' : prête à
+  // page.activateWorker(), jamais sinon), refusée ('refused') ou absente.
+  const worker = options.serviceWorker ? (() => {
+    const mode = options.serviceWorker;
+    let activate = null;
+    const registration = { scope: '/t/', async showNotification(title, opts) { page.notifications.push({ title, ...opts, worker: true, close() {} }); } };
+    const ready = mode === 'active' ? Promise.resolve(registration) : new Promise(resolve => { activate = () => resolve(registration); });
+    page.activateWorker = () => { activate?.(); };
+    return { ready, async register(url, opts) {
+      page.workerRegistrations.push([url, { ...opts }]);
+      if (mode === 'refused') throw new Error('inscription refusée');
+      return registration;
+    } };
+  })() : null;
   const navigator = {
+    ...(worker ? { serviceWorker: worker } : {}),
     ...(options.languages !== undefined ? { languages: options.languages } : { languages: ['fr-FR'] }),
     ...(options.language !== undefined ? { language: options.language } : {}),
     ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}),
@@ -333,7 +349,10 @@ function boot(options = {}) {
   let poll = null;
   const context = {
     document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, Date: options.clock || Date,
-    location: { pathname: options.path || '/t/1/secret', search: options.search || '' },
+    location: { pathname: options.path || '/t/1/secret', search: options.search || '',
+      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}` },
+    // Navigateur sans Intl.Segmenter : la coupe du petit mot se fait par points de code.
+    ...(options.noSegmenter ? { Intl: Object.fromEntries(Object.getOwnPropertyNames(Intl).filter(name => name !== 'Segmenter').map(name => [name, Intl[name]])) } : {}),
     setInterval: fn => { poll = fn; return 1; },
     setTimeout: (fn, ms) => { const id = Symbol('minuteur'); page.timers.set(id, { fn, ms }); return id; },
     clearTimeout: id => page.timers.delete(id),
@@ -1145,6 +1164,8 @@ test('demandes : vote par titre, refus d’invitation, lien refusé et changemen
   invited.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }];
   const second = await open({ state: invited, respond: (url, body, self) => { if (url === '/api/table/duet/answer') self.state.tablePeople[0].invites = []; } });
   await second.tap('attentionChoices', '[data-attn="no"]');
+  // « Refuser » ouvre l'étape du refus (B3) ; « Refuser sans rien dire » répond comme avant.
+  await second.tap('attentionChoices', '[data-attn="plain"]');
   assert.deepEqual(second.posts.at(-1)[1], { table: '1', access: 'secret', personId: 'alice', entryId: 'x1', accept: false });
   assert.equal(second.toast().text, 'Invitation refusée.');
 });
@@ -1167,6 +1188,7 @@ test('demandes : la fenêtre ouverte dessous reste intacte, Retour ne ferme pas 
   assert.equal(page.sheetOpen(), true, 'ni la fenêtre du titre');
   assert.equal(page.history.index, depth, 'l’étape d’historique est remise');
   await page.tap('attentionChoices', '[data-attn="no"]');
+  await page.tap('attentionChoices', '[data-attn="plain"]');
   assert.equal(page.node('attention').hidden, true);
   assert.equal(page.sheetOpen(), true, 'la fenêtre du titre est toujours là');
   assert.equal(page.node('appendSong'), append, 'avec le même titre choisi');
@@ -1455,7 +1477,7 @@ test('fiches : répondre, annuler, retirer, confirmer, avec le message de chaque
   const base = { table: '1', access: 'secret', personId: 'alice' };
   const steps = [
     ['[data-duet-answer="yes"]', '/api/table/duet/answer', { entryId: 'x1', accept: true }, 'Duo accepté.'],
-    ['[data-duet-answer="no"]', '/api/table/duet/answer', { entryId: 'x1', accept: false }, 'Invitation refusée.'],
+    // « Refuser » de la fiche ouvre l'étape du refus (B3) : essai « B3 : Refuser depuis la fiche ».
     ['[data-duet-cancel="e1"]', '/api/table/duet/cancel', { entryId: 'e1' }, 'Duo annulé.'],
     ['[data-join-cancel="bruno"]', '/api/table/duet/join/cancel', { ownerId: 'bruno', entryId: 'b1' }, 'Demande de duo annulée.'],
     ['[data-confirm-person="alice"]', '/api/table/confirm', {}, 'Présence confirmée.'],
@@ -1856,14 +1878,18 @@ test('Battle : « Rejoindre la Battle » ouvre la télécommande KaraFun dans un
   page.state.battle = { ...page.state.battle, joinUrl: null };
   await page.poll();
   assert.equal(page.node('battleJoin').hidden, true, 'Battle retirée : plus de bouton');
-  assert.equal(page.notifications.length, 1, 'Battle retirée avant son lancement : pas de « Battle terminée »');
+  // Arrivée du lien, page cachée : « la Battle commence » (B3) ; retirée avant son lancement : pas de « Battle terminée ».
+  assert.deepEqual(page.notifications.map(item => item.tag), ['battle-end-b7-1', 'battle-start-b8-1'], 'Battle retirée avant son lancement : pas de « Battle terminée »');
+  assert.deepEqual([page.notifications[1].title, page.notifications[1].body],
+    ['Karaoké : la Battle commence', 'Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.']);
   page.state.battle = { ...page.state.battle, id: 'b9', joinUrl: LINK };
   page.state.stage = { ours: false, kind: 'battle', singer: 'Battle collective', title: 'Tube collectif', artist: 'Groupe' };
   await page.poll();
   page.state.stage = null;
   page.state.battle = { ...page.state.battle, joinUrl: null };
   await page.poll();
-  assert.deepEqual(page.notifications.map(item => item.tag), ['battle-end-b7-1', 'battle-end-b9-1'], 'une notification par Battle');
+  assert.deepEqual(page.notifications.map(item => item.tag), ['battle-end-b7-1', 'battle-start-b8-1', 'battle-start-b9-1', 'battle-end-b9-1'],
+    'une notification par arrivée du lien et par Battle terminée');
   await hide(page, false);
 
   // Revenue pendant la Battle, page visible à sa fin : ni notification ni message.
@@ -2911,6 +2937,7 @@ test('demandes : la confirmation d’une réponse reste annoncée quand une autr
   assert.equal(page.node('attention').hidden, false);
   assert.equal(page.node('mainContent').inert, true);
   await page.tap('attentionChoices', '[data-attn="no"]');
+  await page.tap('attentionChoices', '[data-attn="plain"]');
   assert.equal(page.node('attention').hidden, false, 'la seconde invitation reste ouverte');
   assert.match(page.node('attentionTitle').textContent, /Marc/);
   assert.equal(page.node('toast').textContent, 'Invitation refusée.');
@@ -5152,4 +5179,289 @@ test('duo ouvert : personne d’autre pour un duo (début de soirée), le titre 
   await pickCatalogSong(taken);
   assert.equal(taken.sheetOpen(), false);
   assert.deepEqual(taken.toast(), { text: 'Aucun partenaire disponible pour un duo.', bad: true, warn: false, hidden: false });
+});
+
+// ------------------------------------------------------------------ lot B
+// Refus de duo motivé (plan du 8 novembre, B3 et B4) : étape « Que dire à
+// {from} ? », petit mot de 80 points de code, messages chez l'invitant et
+// notifications des messages de duo par le service worker.
+const invitedState = (invite = { entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }, extra = {}) => {
+  const state = baseState();
+  state.tablePeople[0] = person('alice', 'Alice', { invites: [invite], ...extra });
+  return state;
+};
+const answerRoute = (url, body, self) => {
+  if (url === '/api/table/duet/answer') self.state.tablePeople[0].invites = self.state.tablePeople[0].invites.filter(i => i.entryId !== body.entryId);
+  return undefined;
+};
+const declineChoices = page => page.node('attentionChoices').querySelectorAll('button').map(button => [button.textContent.trim(), button.className, button.dataset.attn]);
+
+test('B3 : « Refuser » ouvre « Que dire à Zoé ? » : six commandes dans l’ordre et leurs classes, focus sur la première réponse, libellé et compteur reliés au champ', async () => {
+  const page = await open({ state: invitedState(), respond: answerRoute });
+  assert.equal(page.node('attentionCount').textContent, '', 'une seule invitation : pas de « 1 / 2 »');
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  assert.equal(page.node('attentionTitle').textContent, 'Que dire à Zoé ?');
+  assert.equal(page.node('attentionTitle').getAttribute('tabindex'), '-1');
+  assert.deepEqual(declineChoices(page), [
+    ['🤔 Je ne la connais pas bien', 'btn', 'reason'], ['😅 Trop dur pour moi', 'btn', 'reason'], ['🙏 Pas cette fois, merci !', 'btn', 'reason'],
+    ['Envoyer', 'btn primary', 'note'], ['Refuser sans rien dire', 'btn ghost later', 'plain'], ['Retour', 'btn ghost later', 'back']]);
+  const answers = page.node('attentionChoices').querySelectorAll('[data-attn="reason"]');
+  assert.ok(answers.every(button => button.querySelector('span').getAttribute('aria-hidden') === 'true'), 'émoji caché aux lecteurs d’écran');
+  assert.ok(page.document.activeElement === answers[0], 'focus sur la première réponse, jamais sur le champ');
+  assert.equal(page.node('attentionChoices').querySelector('label').getAttribute('for'), 'declineNote');
+  assert.equal(page.node('attentionChoices').querySelector('label').textContent, 'Ou écris un petit mot (80 caractères au plus)');
+  assert.equal(page.node('declineNote').getAttribute('aria-describedby'), 'declineCount');
+  assert.equal(page.node('declineCount').textContent, '0 / 80');
+  assert.equal(page.node('declineCount').getAttribute('aria-live'), null, 'aucune région vivante');
+  assert.match(page.node('declineCount').className, /\btiny\b.*\bmuted\b/);
+  assert.equal(page.node('attentionCount').textContent, '', 'l’étape ne compte pas en plus de son invitation');
+  // « Envoyer » : inactif vide ou fait d'espaces, actif dès un caractère visible.
+  const send = () => page.find('attentionChoices', '[data-attn="note"]');
+  assert.equal(send().disabled, true);
+  await page.type('declineNote', '   ');
+  assert.equal(send().disabled, true);
+  await page.type('declineNote', 'a');
+  assert.equal(send().disabled, false);
+  assert.equal(page.node('declineCount').textContent, '1 / 80');
+  // Sans prénom d'invitant : « Que répondre ? ».
+  const anonymous = await open({ state: invitedState({ entryId: 'x1', fromName: '', song: { title: 'Hit' } }) });
+  await anonymous.tap('attentionChoices', '[data-attn="no"]');
+  assert.equal(anonymous.node('attentionTitle').textContent, 'Que répondre ?');
+});
+
+test('B3 : réponse toute faite seule ou avec le petit mot, petit mot seul par « Envoyer » ou Entrée, « Refuser sans rien dire » : corps envoyés et toast', async () => {
+  const cases = [
+    [async page => page.tap('attentionChoices', '[data-reason="tooHard"]'), { reason: 'tooHard' }],
+    [async page => { await page.type('declineNote', 'Une autre fois ?'); await page.tap('attentionChoices', '[data-reason="notNow"]'); }, { reason: 'notNow', message: 'Une autre fois ?' }],
+    [async page => { await page.type('declineNote', 'Bientôt'); await page.tap('attentionChoices', '[data-attn="note"]'); }, { message: 'Bientôt' }],
+    [async page => { await page.type('declineNote', 'Par Entrée'); page.dispatch(page.node('declineNote'), 'keydown', { key: 'Enter' }); page.dispatch(page.node('declineNote'), 'keydown', { key: 'Enter' }); await page.settle(); }, { message: 'Par Entrée' }],
+    [async page => { await page.type('declineNote', 'brouillon ignoré'); await page.tap('attentionChoices', '[data-attn="plain"]'); }, {}],
+  ];
+  for (const [act, extra] of cases) {
+    const page = await open({ state: invitedState(), respond: answerRoute });
+    await page.tap('attentionChoices', '[data-attn="no"]');
+    await act(page);
+    const sent = page.posts.filter(([url]) => url === '/api/table/duet/answer');
+    assert.equal(sent.length, 1, `une seule requête : ${JSON.stringify(extra)}`);
+    assert.deepEqual(sent[0][1], { table: '1', access: 'secret', personId: 'alice', entryId: 'x1', accept: false, ...extra });
+    assert.equal(page.toast().text, 'Invitation refusée.');
+    assert.equal(page.node('attention').hidden, true);
+  }
+  // Entrée sur un champ vide ou fait d'espaces : rien.
+  const empty = await open({ state: invitedState(), respond: answerRoute });
+  await empty.tap('attentionChoices', '[data-attn="no"]');
+  await empty.type('declineNote', '  ');
+  empty.dispatch(empty.node('declineNote'), 'keydown', { key: 'Enter' });
+  await empty.settle();
+  assert.equal(empty.posts.filter(([url]) => url === '/api/table/duet/answer').length, 0);
+  // Une demande « Duo ? » se refuse toujours d'un appui, sans étape.
+  const join = baseState();
+  join.tablePeople[0] = person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre' }],
+    joinRequests: [{ entryId: 'e1', fromId: 'marc', fromName: 'Marc', song: { title: 'Mon titre' } }] });
+  const asked = await open({ state: join, respond: (url, body, self) => { if (url === '/api/table/duet/join/answer') self.state.tablePeople[0].joinRequests = []; } });
+  await asked.tap('attentionChoices', '[data-attn="no"]');
+  assert.deepEqual(asked.posts.filter(([url]) => url !== '/api/table/duet/seen').at(-1), ['/api/table/duet/join/answer',
+    { table: '1', access: 'secret', personId: 'alice', entryId: 'e1', fromId: 'marc', accept: false }]);
+});
+
+test('B3 : petit mot de 80 points de code au plus, émojis compris, compteur à 80 / 80 ; sans Intl.Segmenter, la saisie marche', async () => {
+  for (const noSegmenter of [false, true]) {
+    const page = await open({ state: invitedState(), noSegmenter });
+    await page.tap('attentionChoices', '[data-attn="no"]');
+    await page.type('declineNote', 'a'.repeat(79) + '😀😀');
+    assert.equal([...page.node('declineNote').value].length, 80, `81e point de code refusé (sans Segmenter : ${noSegmenter})`);
+    assert.equal(page.node('declineCount').textContent, '80 / 80');
+    const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
+    await page.type('declineNote', 'a'.repeat(78) + family);
+    assert.equal(page.node('declineNote').value, noSegmenter ? 'a'.repeat(78) + '\u{1F468}‍' : 'a'.repeat(78),
+      noSegmenter ? 'par points de code' : 'l’émoji de plusieurs points de code n’est pas coupé');
+    await page.type('declineNote', 'é');
+    assert.equal(page.node('declineCount').textContent, '1 / 80', '« é » composé (NFC) compte pour un');
+  }
+});
+
+test('B3 : Retour depuis la fenêtre (invitation rendue, brouillon gardé), depuis la fiche (fenêtre fermée, focus rendu) ; invitation disparue : l’étape se ferme', async () => {
+  const page = await open({ state: invitedState(), respond: answerRoute });
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  await page.type('declineNote', 'brouillon');
+  await page.tap('attentionChoices', '[data-attn="back"]');
+  assert.equal(page.node('attention').hidden, false);
+  assert.equal(page.node('attentionTitle').textContent, 'Zoé propose un duo à Alice');
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  assert.equal(page.node('declineNote').value, 'brouillon', 'le brouillon est rendu');
+  assert.equal(page.node('declineCount').textContent, '9 / 80');
+  // Depuis la fiche, invitation remise à plus tard : Retour ferme la fenêtre et rend le focus.
+  await page.tap('attentionChoices', '[data-attn="back"]');
+  await page.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(page.node('attention').hidden, true);
+  const refuse = page.find('peopleList', '[data-duet-answer="no"]');
+  refuse.focus();
+  await page.click(refuse);
+  assert.equal(page.node('attention').hidden, false, 'la fiche ouvre l’étape dans la fenêtre des demandes');
+  assert.equal(page.node('attentionTitle').textContent, 'Que dire à Zoé ?');
+  assert.equal(page.node('declineNote').value, 'brouillon');
+  assert.equal(page.posts.filter(([url]) => url === '/api/table/duet/answer').length, 0, 'aucune réponse envoyée');
+  await page.tap('attentionChoices', '[data-attn="back"]');
+  assert.equal(page.node('attention').hidden, true);
+  assert.ok(page.document.activeElement === refuse, 'le focus revient au bouton de la fiche');
+  // Invitation disparue pendant l'étape (expirée) : l'étape se ferme.
+  await page.click(page.find('peopleList', '[data-duet-answer="no"]'));
+  page.state.tablePeople[0].invites = [];
+  await page.poll();
+  assert.equal(page.node('attention').hidden, true);
+});
+
+test('B3 : pendant l’envoi tout est inactif ; panne réseau, invitation expirée et mise à jour dans #attentionError, brouillon gardé, « Envoyer » selon le champ', async () => {
+  for (const [failure, text] of [[new TypeError('Failed to fetch'), 'Connexion perdue : réessaie dans un instant.'],
+    [reply(409, { error: 'Invitation expirée.' }), 'Invitation expirée.'],
+    [reply(503, { error: 'Mise à jour en cours : réessaie dans une minute.', code: 'SERVER_UPDATING' }), null]]) {
+    let fail = true;
+    const page = await open({ state: invitedState(), respond: (url, body, self) => {
+      if (url === '/api/table/duet/answer' && fail) return failure;
+      return answerRoute(url, body, self);
+    } });
+    await page.tap('attentionChoices', '[data-attn="no"]');
+    await page.type('declineNote', 'mon mot');
+    await page.tap('attentionChoices', '[data-reason="tooHard"]');
+    assert.equal(page.node('attentionError').hidden, false);
+    if (text) assert.equal(page.node('attentionError').textContent, text);
+    assert.equal(page.node('declineNote').value, 'mon mot', 'brouillon gardé');
+    assert.ok(declineChoices(page).every(([, , what], i) => page.node('attentionChoices').querySelectorAll('button')[i].disabled === false), 'boutons rendus');
+    await page.type('declineNote', '');
+    assert.equal(page.find('attentionChoices', '[data-attn="note"]').disabled, true, '« Envoyer » suit le champ');
+    fail = false;
+    await page.tap('attentionChoices', '[data-attn="plain"]');
+    assert.equal(page.toast().text, 'Invitation refusée.');
+  }
+  // Deux touchers sur une réponse pendant l'envoi : une seule requête.
+  let release;
+  const slow = await open({ state: invitedState(), respond: (url, body, self) => {
+    if (url === '/api/table/duet/answer') return new Promise(resolve => { release = () => { answerRoute(url, body, self); resolve({ ok: true }); }; });
+    return undefined;
+  } });
+  await slow.tap('attentionChoices', '[data-attn="no"]');
+  const first = slow.find('attentionChoices', '[data-reason="notNow"]');
+  slow.dispatch(first, 'click');
+  slow.dispatch(first, 'click');
+  await slow.settle();
+  assert.ok(slow.node('attentionChoices').querySelectorAll('button').every(button => button.disabled), 'tout est inactif pendant l’envoi');
+  release();
+  await slow.settle();
+  assert.equal(slow.posts.filter(([url]) => url === '/api/table/duet/answer').length, 1);
+});
+
+test('B3 : pendant la saisie, deux relevés ne recréent pas le champ, ni son ni vibration ; une présence qui passe devant prend le focus au titre, puis l’étape revient avec son brouillon', async () => {
+  const page = await open({ state: invitedState(), respond: (url, body, self) => {
+    if (url === '/api/table/confirm') self.state.tablePeople[0].needConfirm = false;
+    return answerRoute(url, body, self);
+  } });
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  const field = page.node('declineNote');
+  field.focus();
+  await page.type('declineNote', 'en cours');
+  const vibrations = page.vibrations.length;
+  await page.poll();
+  await page.poll();
+  assert.ok(page.node('declineNote') === field, 'même champ');
+  assert.equal(field.value, 'en cours');
+  assert.ok(page.document.activeElement === field, 'focus gardé');
+  assert.equal(page.vibrations.length, vibrations, 'ni vibration ni son de plus');
+  assert.equal(page.document.title, '(1) Karaoké — ma table', 'la demande comptée une seule fois');
+  // Présence demandée pendant la saisie : elle passe devant, focus au titre.
+  page.state.tablePeople[0].needConfirm = true;
+  page.state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre' }];
+  await page.poll();
+  assert.match(page.node('attentionTitle').textContent, /bientôt au tour/);
+  assert.ok(page.document.activeElement === page.node('attentionTitle'), 'focus au titre, pas à « Je suis là »');
+  await page.tap('attentionChoices', '[data-attn="confirm"]');
+  assert.equal(page.node('attentionTitle').textContent, 'Que dire à Zoé ?', 'l’étape revient');
+  assert.equal(page.node('declineNote').value, 'en cours', 'avec son brouillon');
+  assert.equal(page.node('declineCount').textContent, '8 / 80');
+});
+
+test('B3 : messages chez l’invitant, quatre cas en français et en anglais, petit mot échappé ; duoAccepted', async () => {
+  const notice = (id, params, kind = 'duoRefused') => ({ id, kind, params: { name: 'Léa', title: 'Toxic', ...params }, at: Date.now() });
+  const state = baseState();
+  state.tablePeople[0] = person('alice', 'Alice', { inbox: [notice('n1', { why: 'tooHard' }), notice('n2', { message: '<b>Une autre fois ?</b>' }),
+    notice('n3', { why: 'notNow', message: 'Bientôt' }), notice('n4', { why: 'constructor' }), notice('n5', {}, 'duoAccepted')] });
+  const page = await open({ state });
+  await page.tap('infoBar', '[data-info-more]');
+  // Espaces insécables de la typographie française ramenées à une espace simple.
+  const texts = () => page.node('infoBar').querySelectorAll('.info-item p')
+    .map(p => p.textContent.replace(/[  ]/g, ' ').replace(/ {2,}/g, ' '));
+  assert.deepEqual(texts().slice(0, 5), [
+    'Léa ne chantera pas « Toxic » avec Alice : « Trop dur pour moi ». Alice le chantera en solo.',
+    'Léa ne chantera pas « Toxic » avec Alice : « <b>Une autre fois ?</b> ». Alice le chantera en solo.',
+    'Léa ne chantera pas « Toxic » avec Alice : « Pas cette fois, merci ! » · « Bientôt ». Alice le chantera en solo.',
+    'Léa ne chantera pas « Toxic » avec Alice : Alice le chantera en solo.',
+    'Léa accepte de chanter « Toxic » avec Alice.']);
+  assert.ok(!page.node('infoBar').innerHTML.includes('<b>'), 'petit mot échappé');
+  await page.tap('langSwitch', '[data-lang="en"]');
+  assert.deepEqual(texts().slice(0, 5), [
+    'Léa won’t sing “Toxic” with Alice: “Too hard for me”. Alice will sing it solo.',
+    'Léa won’t sing “Toxic” with Alice: “<b>Une autre fois ?</b>”. Alice will sing it solo.',
+    'Léa won’t sing “Toxic” with Alice: “Not this time, thanks!” · “Bientôt”. Alice will sing it solo.',
+    'Léa won’t sing “Toxic” with Alice: Alice will sing it solo.',
+    'Léa agrees to sing “Toxic” with Alice.']);
+});
+
+test('B3 : notifications des treize messages de duo : inscription /sw.js en contexte sûr, showNotification si active (titre, texte, tag, data.url sans paramètres), sinon new Notification ; une seule par message ; rechargement sans renotifier ; les autres messages non', async () => {
+  const DUO = ['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused', 'joinMissed',
+    'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered'];
+  const OTHERS = ['presenceRemoved', 'tooLongRemoved', 'closingPulled'];
+  const withNotices = kinds => {
+    const state = baseState();
+    state.tablePeople[0] = person('alice', 'Alice', { inbox: kinds.map((kind, i) => ({ id: `n${i}`, kind, params: { name: 'Léa', title: 'Toxic', fromId: 'autre' }, at: Date.now() })) });
+    return state;
+  };
+  const alerts = { secure: true, hidden: true, notification: { permission: 'granted' }, search: '?invitation=jeton', storage: { 'kfAlerts:1:secret': '1' } };
+  // Mémoire de l'onglet (messages déjà signalés) : sessionStorage, gardé au rechargement.
+  const tab = new Map();
+  const session = { getItem: key => tab.has(key) ? tab.get(key) : null, setItem: (key, value) => tab.set(key, String(value)), removeItem: key => tab.delete(key) };
+  // Inscription active : chaque message de duo passe par showNotification.
+  const page = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]) });
+  assert.deepEqual(page.workerRegistrations, [['/sw.js', { scope: '/t/' }]]);
+  await page.settle();
+  assert.deepEqual(page.notifications.map(n => [n.title, n.worker, n.tag, n.data?.url]),
+    DUO.map((kind, i) => ['Karaoké : duo', true, `notice:n${i}-1`, '/t/1/secret']), 'treize, sans paramètres dans data.url');
+  assert.ok(page.notifications.every(n => n.body && !n.body.includes('undefined')), 'texte du message');
+  // Rechargement avec le même stockage : rien de nouveau.
+  const again = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]), storage: Object.fromEntries(page.storage) });
+  await again.settle();
+  assert.equal(again.notifications.length, 0);
+  // Page visible : aucune notification. Hors contexte sûr : pas d'inscription.
+  const visible = await open({ ...alerts, hidden: false, serviceWorker: 'active', state: withNotices(['duoRefused']) });
+  await visible.settle();
+  assert.equal(visible.notifications.length, 0);
+  const plainHttp = await open({ ...alerts, secure: false, serviceWorker: 'active', state: withNotices([]) });
+  assert.deepEqual(plainHttp.workerRegistrations, []);
+  // Sans service worker, ou inscription refusée : new Notification, sans erreur.
+  for (const serviceWorker of [undefined, 'refused']) {
+    const fallback = await open({ ...alerts, ...(serviceWorker ? { serviceWorker } : {}), state: withNotices(['duoAccepted']) });
+    await fallback.settle();
+    assert.deepEqual(fallback.notifications.map(n => [n.title, n.worker, n.tag]), [['Karaoké : duo', undefined, 'notice:n0-1']], String(serviceWorker));
+  }
+  // Inscription en cours, prête avant 3 s : la notification attend, puis passe par le service worker.
+  const pending = await open({ ...alerts, serviceWorker: 'pending', state: withNotices(['duoLeft']) });
+  await pending.settle();
+  assert.equal(pending.notifications.length, 0, 'en attente de l’inscription');
+  pending.activateWorker();
+  await pending.settle();
+  assert.deepEqual(pending.notifications.map(n => n.worker), [true]);
+  // Jamais prête : au minuteur de 3 s, une seule par new Notification, sans erreur s'il lève.
+  for (const throws of [false, true]) {
+    const stuck = await open({ ...alerts, notification: { permission: 'granted', throws }, serviceWorker: 'pending', state: withNotices(['joinRefused']) });
+    await stuck.settle();
+    await stuck.runTimers(3000);
+    assert.deepEqual(stuck.notifications.map(n => n.worker), throws ? [] : [undefined], `repli (constructeur qui lève : ${throws})`);
+    stuck.activateWorker();
+    await stuck.settle();
+    assert.equal(stuck.notifications.length, throws ? 0 : 1, 'prête après le repli : pas de seconde');
+  }
+  // Page redevenue visible pendant l'attente : aucune notification.
+  const back = await open({ ...alerts, serviceWorker: 'pending', state: withNotices(['openAccepted']) });
+  await back.settle();
+  back.document.hidden = false;
+  await back.runTimers(3000);
+  assert.equal(back.notifications.length, 0);
 });

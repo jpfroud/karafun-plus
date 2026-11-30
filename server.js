@@ -6105,7 +6105,10 @@ const handlers = {
     const p = personAtTable(body);
     if (body.accept) requireNamed(p);
     if (body.accept) assertInviteNotSending(p, body.entryId);
-    sched.answerDuet(p, !!body.accept, body.entryId); syncAfterChange(); return { ok: true };
+    // Refus motivé (plan du 8 novembre, B2) : réponse toute faite et petit mot,
+    // nettoyés par l'ordonnanceur ; une page en cache n'en envoie aucun.
+    sched.answerDuet(p, !!body.accept, body.entryId, body.accept ? null : { reason: body.reason, message: body.message });
+    syncAfterChange(); return { ok: true };
   },
   'POST /api/table/duet/cancel': async (req, res, body) => {
     const p = personAtTable(body);
@@ -6204,7 +6207,8 @@ const handlers = {
   'POST /api/duet/answer': async (req, res, body, me) => {
     if (body.accept) requireNamed(me);
     if (body.accept) assertInviteNotSending(me, body.entryId);
-    sched.answerDuet(me, !!body.accept, body.entryId); syncAfterChange(); return { ok: true };
+    sched.answerDuet(me, !!body.accept, body.entryId, body.accept ? null : { reason: body.reason, message: body.message });
+    syncAfterChange(); return { ok: true };
   },
   'POST /api/duet/cancel': async (req, res, body, me) => {
     assertDuoCancelNotSending(me, body.entryId);
@@ -7240,6 +7244,9 @@ const server = http.createServer(async (req, res) => {
       if (p === '/app.css') return sendFile(res, 'app.css', 'text/css; charset=utf-8');
       // Traductions de la page des chanteurs, publiques comme elle.
       if (p === '/client-i18n.js') return sendFile(res, 'client-i18n.js', 'text/javascript; charset=utf-8');
+      // Service worker des notifications de la page des chanteurs (B3) : portée
+      // /t/ donnée par la page, sans Service-Worker-Allowed.
+      if (p === '/sw.js') return sendFile(res, 'sw.js', 'text/javascript; charset=utf-8');
       if (p === '/api/state') {
         const me = sched.person(u.searchParams.get('token') || '');
         if (me && !u.searchParams.has('table')) {

@@ -1236,6 +1236,7 @@ test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes 
     const secret = g.access.issue('1');
     return [['GET', '/', 403], ['GET', `/t/1/${secret}`, 200], ['GET', withKey('/staff', key), 200],
       ['GET', withKey('/api/staff/state', key), 200], ['GET', '/api/state?table=1&access=faux', 403], ['GET', '/app.css', 200],
+      ['GET', '/sw.js', 200],
       ['GET', '/inconnu', 404], ['POST', '/api/inconnu', 404], ['PUT', '/', 405]];
   };
   const f = harness();
@@ -1261,6 +1262,22 @@ test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes 
     assert.equal(r.status, status, label);
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
       if (name === 'strict-transport-security') assert.equal(name in r.headers, false, `${label} : ${name}`);
+      else assert.equal(r.headers[name], value, `${label} : ${name}`);
+    }
+  }
+  // Service worker des notifications (plan du 8 novembre, B3 et B4) : les deux
+  // ports du mode serveur, et le port des clients du mode PC, que la boucle
+  // ci-dessus ne lit pas ; sans Service-Worker-Allowed (portée /t/ donnée par la page).
+  for (const [g, port, label] of [[f, f.PORT, 'serveur'], [f, f.PUBLIC_PORT, 'serveur, port des clients'],
+    [pc, pc.PORT, 'PC'], [pc, pc.PUBLIC_PORT, 'PC, port des clients']]) {
+    const r = await call(g, 'GET', '/sw.js', { remote: '172.18.0.5', port });
+    assert.equal(r.status, 200, label);
+    assert.equal(r.headers['content-type'], 'text/javascript; charset=utf-8', label);
+    assert.match(String(r.headers['cache-control']), /no-store/, label);
+    assert.equal('service-worker-allowed' in r.headers, false, label);
+    assert.match(String(r.text || r.body || ''), /notificationclick/, `${label} : le fichier servi`);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (g === pc && name === 'strict-transport-security') assert.equal(name in r.headers, false, `${label} : ${name}`);
       else assert.equal(r.headers[name], value, `${label} : ${name}`);
     }
   }

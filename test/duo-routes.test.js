@@ -82,11 +82,13 @@ test('se retirer d’un duo accepté avant l’envoi, puis messages lus par le t
   assert.equal(duo.duet, undefined);
   // Le message n'est montré qu'au téléphone qui gère Alice.
   const mine = f.publicState(null, '1', new Set([alice.p.id])).tablePeople[0].inbox;
-  assert.deepEqual(plain(mine.map(n => [n.kind, n.params])), [['duoLeft', { name: 'Bruno', title: 'Un', sent: false }]]);
+  // L'acceptation d'abord (duoAccepted, B1), puis le retrait.
+  assert.deepEqual(plain(mine.map(n => [n.kind, n.params])), [['duoAccepted', { name: 'Bruno', title: 'Un' }],
+    ['duoLeft', { name: 'Bruno', title: 'Un', sent: false }]]);
   assert.equal(f.publicState(null, '1', new Set()).tablePeople[0].inbox, undefined, 'autre téléphone de la table : rien');
   await assert.rejects(f.call('POST /api/table/notice/ack', { ...alice.body, token: 'faux', ids: [mine[0].id] }),
     { code: 'PERSON_ACCESS' });
-  assert.deepEqual(plain(await f.call('POST /api/table/notice/ack', { ...alice.body, ids: [mine[0].id] })), { ok: true, removed: 1 });
+  assert.deepEqual(plain(await f.call('POST /api/table/notice/ack', { ...alice.body, ids: mine.map(n => n.id) })), { ok: true, removed: 2 });
   assert.deepEqual(plain(f.publicState(null, '1', new Set([alice.p.id])).tablePeople[0].inbox), []);
   await assert.rejects(f.call('POST /api/table/duet/leave', { ...bruno.body, ownerId: alice.p.id, entryId: duo.entryId }),
     { message: 'Duo introuvable.' });
@@ -326,7 +328,7 @@ test('bar : invitée marquée partie pendant l’envoi de son duo, un seul avis 
     f.setPending({ sel, cancelled: false, before: new Set(), at: Date.now(), attempts: 1, retryAt: null });
     const result = plain(await f.call('POST /api/staff/person/leave', { personId: bruno.p.id }));
     assert.deepEqual(result, { ok: true, removedFromKaraFun: 0, pendingCancelled: false, keptAsSolo: 1 });
-    assert.deepEqual(plain(alice.p.inbox.map(n => [n.kind, n.params.sent])), [['duoLeft', true]], `copie relue : ${restored}`);
+    assert.deepEqual(plain(alice.p.inbox.map(n => [n.kind, n.params.sent])), [['duoAccepted', null], ['duoLeft', true]], `copie relue : ${restored}`);
     assert.equal(alice.p.song.duet, undefined, 'le titre de la liste est aussi un solo');
     assert.equal(sel.song.duet, undefined);
     assert.ok(!f.sched.log.some(l => /duo annulé pour Bruno/.test(l.msg)));
@@ -353,7 +355,7 @@ test('pendant l’envoi d’un duo : annuler (auteur, invitée, ancienne route) 
   await assert.rejects(f.call('POST /api/table/song', { ...alice.body, song: song(2, 'Deux'), mode: 'replace' }), sending);
   assert.equal(duo.duet?.state, 'accepted', 'le duo reste entier');
   assert.deepEqual(plain(f.sched.songsOf(alice.p).map(s => s.title)), ['Un']);
-  assert.deepEqual([...alice.p.inbox || [], ...bruno.p.inbox || []].map(n => n.kind), [], 'aucun avis d’annulation');
+  assert.deepEqual([...alice.p.inbox || [], ...bruno.p.inbox || []].map(n => n.kind), ['duoAccepted'], 'aucun avis d’annulation : seulement l’acceptation (B1)');
   // Ajouter un titre reste possible, et l'invitée garde sa propre liste.
   assert.equal(plain(await f.call('POST /api/table/song', { ...alice.body, song: song(3, 'Trois'), mode: 'append' })).ok, true);
   assert.equal(plain(await f.call('POST /api/table/song', { ...bruno.body, song: song(4, 'Quatre'), mode: 'replace' })).ok, true);

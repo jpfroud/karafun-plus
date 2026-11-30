@@ -562,3 +562,44 @@ try {
     [true, ['settings.autoNewEvening abîmé, remis à actif : nouvelle soirée automatique le matin']]);
   console.log('ok - v3.5.0 : settings.autoClose, splitHandledAt et autoNewEvening abîmés retirés ou remis, avertissement au texte fixé ; bandeau de plus de 24 h ou d’avant la soirée retiré sans avertissement');
 }
+
+// Refus de duo motivé (plan du 8 novembre, B2, décision F7) : le petit mot
+// n'entre jamais dans la sauvegarde, quel que soit l'avis ; il reste dans
+// l'avis en mémoire (retrait sur la copie). À la reprise, `why` est gardé,
+// un avis fait d'un seul petit mot n'a plus que { name, title }, et un
+// `params.why` inconnu est retiré, sans faire échouer la reprise.
+{
+  const sched = new Scheduler({ solverEnabled: false });
+  const access = new TableAccess();
+  for (const id of ['1', '2', '3']) { sched.table(id); sched.setHeadcount(id, 2); access.issue(id); }
+  const max = sched.join({ tableId: '1', name: 'Max' });
+  const lea = sched.join({ tableId: '2', name: 'Léa' });
+  const zoe = sched.join({ tableId: '3', name: 'Zoé' });
+  const both = sched.inviteDuet(max, lea.id, song(201, 'Toxic'));
+  sched.answerDuet(lea, false, both.entryId, { reason: 'tooHard', message: 'repère-petit-mot-1' });
+  const alone = sched.inviteDuet(max, zoe.id, song(202, 'Seul'));
+  sched.answerDuet(zoe, false, alone.entryId, { message: 'repère-petit-mot-2' });
+  assert.deepEqual(max.inbox.map(n => n.params), [{ name: 'Léa', title: 'Toxic', why: 'tooHard', message: 'repère-petit-mot-1' },
+    { name: 'Zoé', title: 'Seul', message: 'repère-petit-mot-2' }]);
+  const saved = snapshotNight({ scheduler: sched, access, settings: settings() });
+  const text = JSON.stringify(saved);
+  assert.ok(!text.includes('repère-petit-mot'), 'aucun petit mot dans l’instantané');
+  assert.equal(max.inbox[0].params.message, 'repère-petit-mot-1', 'l’avis en mémoire garde le petit mot');
+  const file = path.join(dir, 'petit-mot');
+  const store = new NightStateStore(file);
+  store.save(saved);
+  sched.note('deuxième sauvegarde'); // contenu changé : la seconde écriture a lieu
+  store.save(snapshotNight({ scheduler: sched, access, settings: settings() }));
+  const written = fs.readdirSync(dir).filter(name => name.startsWith('petit-mot'));
+  assert.deepEqual(written.sort(), ['petit-mot-a.json', 'petit-mot-b.json'], 'deux sauvegardes écrites');
+  for (const name of written) assert.ok(!fs.readFileSync(path.join(dir, name), 'utf8').includes('repère-petit-mot'), name);
+  const copy = JSON.parse(text);
+  const maxCopy = copy.scheduler.people.find(p => p.id === max.id);
+  maxCopy.inbox.push({ id: 'abcdef012345', kind: 'duoRefused', at: maxCopy.inbox[0].at, params: { name: 'Léa', title: 'Autre', why: 'constructor' } });
+  const resumed = new Scheduler({ solverEnabled: false });
+  const runtime = restoreNight(copy, { scheduler: resumed, access: new TableAccess(), settings: settings() });
+  const back = resumed.people.get(max.id).inbox.map(n => n.params);
+  assert.deepEqual(back, [{ name: 'Léa', title: 'Toxic', why: 'tooHard' }, { name: 'Zoé', title: 'Seul' }, { name: 'Léa', title: 'Autre' }]);
+  assert.ok(Array.isArray(runtime.warnings));
+  console.log('ok - B2 : petit mot du refus jamais sauvegardé (instantané et fichiers), gardé en mémoire ; à la reprise why gardé, why inconnu retiré, avis d’un seul petit mot redevenu { name, title }');
+}

@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Scheduler, DEFER_MAX } = require('./scheduler');
 const { STAGE_ENDS_LIMIT } = require('./lib/scheduler/passages');
-const { BEHIND_MAX } = require('./lib/scheduler/common');
+const { BEHIND_MAX, DECLINE_REASONS } = require('./lib/scheduler/common');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent } = require('./private-event');
@@ -255,6 +255,12 @@ function snapshotNight({ scheduler, access, settings, pending = null, tracked = 
   const people = [...scheduler.people.values()].map(p => {
     const { duet, duetOf, invite, photo, ...persistent } = p; // vues dérivées des chansons
     const person = clone(persistent);
+    // Petit mot d'un refus de duo (plan du 8 novembre, B2, décision F7) :
+    // jamais dans la sauvegarde. Retiré de la copie seulement : l'avis en
+    // mémoire le garde jusqu'à son accusé ou son expiration.
+    for (const notice of Array.isArray(person.inbox) ? person.inbox : []) {
+      if (notice?.params && typeof notice.params === 'object') delete notice.params.message;
+    }
     // Buffer#toJSON écrit chaque octet comme un nombre, ce qui gonfle beaucoup
     // les sauvegardes. Le navigateur attend un vrai Buffer après restauration.
     person.photo = photo ? photoDir ? savePhoto(photo, photoDir) :
@@ -379,6 +385,14 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     }
     const person = clone(p);
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
+    // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
+    // et un `why` qui n'est pas un code connu est retiré, sans échec.
+    for (const notice of Array.isArray(person.inbox) ? person.inbox : []) {
+      const params = notice?.params;
+      if (!params || typeof params !== 'object') continue;
+      delete params.message;
+      if ('why' in params && !(typeof params.why === 'string' && Object.hasOwn(DECLINE_REASONS, params.why))) delete params.why;
+    }
     cleanSongSettings(person.song);
     person.backlog.forEach(cleanSongSettings);
     for (const song of [person.song, ...person.backlog]) cleanOpenDuet(song);

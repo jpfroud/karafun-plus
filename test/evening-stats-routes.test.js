@@ -1702,3 +1702,54 @@ test('A3 : sauvegarde d’une soirée déjà close (arrêt entre la clôture et 
   assert.equal(k.sched.people.size, 0);
   assert.equal(k.settings.autoClose, undefined, 'close par le bouton : aucun bandeau');
 });
+
+// Refus de duo motivé (plan du 8 novembre, B2 et B4) : le petit mot de bout en
+// bout. Seul /api/state du téléphone qui gère l'invitant le montre ; il n'est
+// ni dans les sauvegardes, ni dans /api/staff/state (journal du bar compris),
+// ni dans le journal de la soirée, ni dans l'export, ni dans le journal du
+// serveur. Après un redémarrage simulé, l'avis garde `why` sans `message`, et un
+// avis fait d'un seul petit mot redevient le refus d'aujourd'hui.
+test('B2 : petit mot d’un refus de bout en bout : seul le téléphone de l’invitant le lit, aucune sortie ne le garde ; après un redémarrage, why sans message', async () => {
+  const MARK = 'repère-petit-mot-B2';
+  const f = harness({ persistent: true });
+  f.startNight();
+  const max = await joinWithSong(f, '1', 'Max', 101);
+  const lea = await joinWithSong(f, '2', 'Léa', 102);
+  const zoe = await joinWithSong(f, '3', 'Zoé', 103);
+  for (const [to, songId] of [[lea, 201], [zoe, 202]]) {
+    const invited = await call(f, 'POST', '/api/table/duet', { body: { ...max, partnerId: to.personId, song: { songId, title: `Duo ${songId}`, artist: 'Artiste' } } });
+    assert.equal(invited.status, 200, invited.text);
+  }
+  const refused = await call(f, 'POST', '/api/table/duet/answer', { body: { ...lea, accept: false, reason: 'tooHard', message: `${MARK}-1` } });
+  assert.equal(refused.status, 200, refused.text);
+  const alone = await call(f, 'POST', '/api/table/duet/answer', { body: { ...zoe, accept: false, message: `${MARK}-2` } });
+  assert.equal(alone.status, 200, alone.text);
+  const inbox = async (g, who) => {
+    const state = await call(g, 'GET', `/api/state?table=${who.table}&access=${who.access}&token=${who.token}`);
+    assert.equal(state.status, 200, state.text);
+    return state.body.tablePeople.find(p => p.id === who.personId).inbox.filter(n => n.kind === 'duoRefused').map(n => n.params);
+  };
+  assert.deepEqual(plain(await inbox(f, max)), [{ name: 'Léa', title: 'Duo 201', why: 'tooHard', message: `${MARK}-1` },
+    { name: 'Zoé', title: 'Duo 202', message: `${MARK}-2` }]);
+  // Essai de fuite : aucune autre sortie ne garde le repère.
+  const leaks = [];
+  const scan = (label, value) => { if (JSON.stringify(value ?? '').includes(MARK)) leaks.push(label); };
+  f.saves.forEach((save, i) => scan(`sauvegarde ${i}`, save));
+  scan('/api/staff/state', (await call(f, 'GET', staff(f, '/api/staff/state'))).text);
+  scan('export', (await call(f, 'GET', staff(f, '/api/staff/stats/export?evening=current'))).text);
+  scan('export avec prénoms', (await call(f, 'GET', staff(f, '/api/staff/stats/export?evening=current&names=1'))).text);
+  scan('/api/state d’un autre téléphone', (await call(f, 'GET', `/api/state?table=${lea.table}&access=${lea.access}&token=${lea.token}`)).text);
+  for (const [rel, text] of [...f.memory.contenus('data'), ...f.memory.contenus('journal')]) scan(rel, text);
+  assert.deepEqual(leaks, []);
+  assert.ok(f.saves.length > 0, 'la route a bien sauvegardé');
+  // Redémarrage simulé sur la dernière sauvegarde : why gardé, message perdu.
+  const g = harness({ persistent: true, memory: f.memory, loaded: f.saves.at(-1) });
+  g.startNight();
+  assert.deepEqual(plain(await inbox(g, max)), [{ name: 'Léa', title: 'Duo 201', why: 'tooHard' }, { name: 'Zoé', title: 'Duo 202' }]);
+  // Soirée close ensuite : journal.jsonl, meta.json et summary.json sans le repère.
+  const reset = await call(g, 'POST', staff(g, '/api/staff/tables-clear'), { body: { confirmation: 'SUPPRIMER TOUTES LES TABLES' } });
+  assert.equal(reset.status, 200, reset.text);
+  for (const [rel, text] of [...g.memory.contenus('data'), ...g.memory.contenus('journal')]) scan(`${rel} après la clôture`, text);
+  assert.deepEqual(leaks, []);
+  assert.ok([...g.memory.contenus('data/soirees')].some(([rel]) => rel.endsWith('/summary.json')), 'soirée close résumée');
+});

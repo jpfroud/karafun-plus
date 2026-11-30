@@ -326,8 +326,34 @@ const barBox = page => page.evaluate(() => {
         await context.close();
       }
     }
+    // Refus motivé (plan du 8 novembre, B3 et B4) : après le focus du champ,
+    // le petit mot et « Envoyer » restent visibles, sur une même ligne (même
+    // haut à 1 px près), « Envoyer » à sa largeur et à la hauteur du champ ;
+    // écran bas (375×400, puis 740×360 tenu en largeur) compris.
+    for (const [width, height] of [[320, 568], [375, 667], [375, 400], [740, 360]]) {
+      const at = `étape du refus, ${width}x${height}`;
+      const { page, context } = await openPage(browser, { width, height, ready: '#attention:not([hidden]) [data-attn="no"]',
+        state: stateOf({ tablePeople: [person('alice', 'Alice', { invites: [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }] })] }) });
+      await page.locator('#attentionChoices [data-attn="no"]').click();
+      await page.waitForSelector('#declineNote');
+      await page.locator('#declineNote').focus();
+      await page.locator('#declineNote').fill('Une autre fois ?');
+      const box = await page.evaluate(() => {
+        const field = document.getElementById('declineNote').getBoundingClientRect();
+        const send = document.querySelector('#attentionChoices [data-attn="note"]').getBoundingClientRect();
+        const seen = r => r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= document.documentElement.clientWidth;
+        return { field: [field.top, field.height, field.width], send: [send.top, send.height, send.width], visible: seen(field) && seen(send),
+          panel: document.getElementById('attentionPanel').getBoundingClientRect().width };
+      });
+      assert.ok(box.visible, `${at} : champ et « Envoyer » visibles (${JSON.stringify(box)})`);
+      assert.ok(Math.abs(box.field[0] - box.send[0]) <= 1, `${at} : même ligne (${JSON.stringify(box)})`);
+      assert.ok(Math.abs(box.field[1] - box.send[1]) <= 1, `${at} : « Envoyer » à la hauteur du champ (${JSON.stringify(box)})`);
+      assert.ok(box.send[2] < box.panel / 2, `${at} : « Envoyer » à sa largeur (${JSON.stringify(box)})`);
+      await assertNoOverflowX(page, width, '#attentionPanel', at);
+      await context.close();
+    }
   } finally {
     await browser.close();
   }
-  console.log('Bandeau du duo ouvert en navigateur : texte lisible et bandeau compact à 320, 360 et 375 px, passage de ce téléphone d’abord, un duo ouvert puis « +N », tous atteignables, ligne de la file lisible, actions des titres de « Ma table » dans leur ligne, « Chercher un duo » nommé sous la liste et confirmé avant l’envoi, fiche « personne pour un duo » sans toast par-dessus, sans défilement horizontal OK');
+  console.log('Étape du refus de duo : champ et « Envoyer » sur une ligne à 320, 375 et en écran bas. Bandeau du duo ouvert en navigateur : texte lisible et bandeau compact à 320, 360 et 375 px, passage de ce téléphone d’abord, un duo ouvert puis « +N », tous atteignables, ligne de la file lisible, actions des titres de « Ma table » dans leur ligne, « Chercher un duo » nommé sous la liste et confirmé avant l’envoi, fiche « personne pour un duo » sans toast par-dessus, sans défilement horizontal OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });
