@@ -1334,6 +1334,25 @@ test('A2 : attente : mise à jour en cours, envois retenus (sendStop « evening-
   f.setBridge(null);
 });
 
+test('A2 : remise à zéro du matin, disque plein (tables, Battle et sauvegarde de soirée en panne) : elle va au bout, soirée neuve, « En solo », note, une ligne par fichier, ni alerte check-failed ni note de panne', async () => {
+  const { f } = await firstNight();
+  const before = f.journal.id;
+  f.night.fail = 'ENOSPC';
+  f.memory.crochet = (op, chemin) => (op === 'write' && /^data\/(tables|battle-vote)\.json/.test(chemin) ? 'ENOSPC' : null);
+  const out = f.checkEveningEnd(morningOf(f) + DAY, 'minute');
+  f.memory.crochet = null;
+  assert.equal(out?.action, 'reset');
+  assert.ok(f.journal.current && f.journal.id !== before, 'soirée neuve ouverte');
+  assert.equal(f.eveningIssue(), null, 'aucune alerte check-failed');
+  assert.equal(f.eveningEnd.series, null);
+  assert.equal(f.sched.table('Comptoir', false)?.individual, true, '« En solo » prête');
+  assert.deepEqual(plain(notesOf(f).map(note => note.replace(/\(\d\d:\d\d\).*/, '…'))), ['Nouvelle soirée automatique …']);
+  assert.equal(f.staffState().persistenceError, 'ENOSPC', 'panne de la sauvegarde affichée');
+  const lines = serverLog(f).filter(line => line.startsWith('Fin de soirée : écriture de data/'));
+  assert.deepEqual(lines.map(line => line.split(' impossible')[0]),
+    ['Fin de soirée : écriture de data/battle-vote.json', 'Fin de soirée : écriture de data/tables.json', 'Fin de soirée : écriture de data/tables.json']);
+});
+
 test('A2 : attente d’une sauvegarde en panne, KaraFun absent : chaque vérification retente la sauvegarde ; réparée, la remise à zéro suit', async () => {
   const { f } = await firstNight();
   const before = f.journal.id;
@@ -1524,6 +1543,25 @@ test('A2 : découpage refusé par le journal (coupure refusée) : une ligne au j
   f.setBridge(null);
   assert.equal(serverLog(f).filter(line => line.startsWith('Fin de soirée : recoupe refusée (cut)')).length, 1);
   assert.equal(f.settings.autoClose, undefined, 'aucun bandeau');
+});
+
+test('A2 : exécutant de la fin de soirée en échec (découpage qui lève) : sync() ne retient plus les envois, l’envoi réactivé repart ; la vérification de la minute retente sans recouper', async () => {
+  const { f, pA } = await firstNight();
+  const cut = morningOf(f);
+  f.journal.append('song.requested', { personId: pA, entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+  let asked = 0;
+  f.journal.splitAt = () => { asked++; throw new Error('boum'); };
+  assert.equal(f.checkEveningEnd(cut + 2 * 3600000, 'minute'), null);
+  assert.equal(f.eveningIssue().kind, 'check-failed');
+  f.settings.auto = true; // le bar réactive l'envoi
+  f.setBridge({ ready: true, permissions: {} });
+  f.syncEveningEnd(cut + 2 * 3600000 + 2000);
+  assert.equal(f.eveningEnd.hold, false, 'aucun envoi retenu par sync()');
+  assert.notEqual(f.sendStop(), 'evening-end');
+  f.setBridge(null);
+  f.checkEveningEnd(cut + 2 * 3600000 + 60000, 'minute');
+  assert.equal(asked, 2, 'la vérification de la minute retente le découpage');
+  assert.equal(f.settings.auto, true, 'même série : pas de seconde coupure');
 });
 
 test('A2 : « OK » du bandeau (auto-close/ack) : un autre at, mal formé compris, ne ferme rien (409 BANNER_CHANGED) ; le bon le ferme ; ensuite 409 BANNER_CLOSED', async () => {

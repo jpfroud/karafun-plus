@@ -833,3 +833,20 @@ test('W11 une montée de version change tout le dépôt d’un seul tenant', () 
   // de l'image y est suivie (correctifs de zlib et de zstd).
   tag('SECURITY.md', read('SECURITY.md'));
 });
+
+test('W12 la vérification de l’image attend les en-têtes de sécurité que le serveur envoie', () => {
+  // V21 de test/verifier-image.sh lit les en-têtes de l'image construite (job « Tests » et
+  // publication) : chaque valeur attendue doit être celle de SECURITY_HEADERS (server.js).
+  const server = read('server.js');
+  const start = server.indexOf('const SECURITY_HEADERS = Object.freeze(');
+  assert.ok(start >= 0, 'SECURITY_HEADERS dans server.js');
+  const block = server.slice(start, server.indexOf('});', start));
+  const sent = Object.fromEntries([...block.matchAll(/'([A-Za-z-]+)': '((?:[^'\\]|\\.)*)'/g)]
+    .map(([, name, value]) => [name.toLowerCase(), value.replace(/\\'/g, '\'')]));
+  const image = read('test/verifier-image.sh');
+  const v21 = image.slice(image.indexOf('controle V21'), image.indexOf('# ---', image.indexOf('controle V21')));
+  const expected = Object.fromEntries([...v21.matchAll(/"([a-z-]+)": "([^"]*)"/g)]
+    .map(([, name, value]) => [name, value.replace(/\\u0027/g, '\'')]));
+  assert.deepEqual(Object.keys(expected).sort(), Object.keys(sent).sort(), 'V21 : mêmes en-têtes que le serveur');
+  for (const [name, value] of Object.entries(sent)) assert.equal(expected[name], value, `V21 : ${name}`);
+});

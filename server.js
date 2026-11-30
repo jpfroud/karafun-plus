@@ -2868,7 +2868,10 @@ function syncEveningEnd(now = Date.now()) {
   if (settings.autoNewEvening === false || eveningEnd.keepLock) { eveningEnd.hold = false; return; }
   const decision = guardEveningEnd('sync', () => eveningEndDecision(now), 'check', now);
   if (!decision) return;
-  eveningEnd.hold = DUE_ACTIONS.has(decision.action) && !refusedSplit(decision);
+  // Exécutant en échec (série ouverte) : l'attente cesse et l'envoi continue
+  // (A2, « Une seule garde ») ; la vérification de la minute le retente.
+  const failing = eveningEnd.series?.origin === 'executor';
+  eveningEnd.hold = DUE_ACTIONS.has(decision.action) && !refusedSplit(decision) && !failing;
   if (eveningEnd.hold || decision.action === 'keep') scheduleEveningCheck('sync');
 }
 
@@ -5779,6 +5782,18 @@ function stopQueueClear() {
 // sauvegarde ici : la première sauvegarde obligatoire de startNight suit.
 function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActivityAt = null, now = Date.now(), closedSave = null } = {}) {
   const auto = by === 'auto';
+  // Écritures de la remise à zéro automatique hors sauvegarde de soirée
+  // (tables, Battle) : une panne du disque est notée au journal du serveur et
+  // la remise à zéro va au bout, soirée neuve ouverte (A2, « Sauvegarde en
+  // échec ») ; le bouton, lui, rend l'erreur au bar.
+  const written = (file, write) => {
+    if (!auto) return write();
+    try { return write(); } catch (error) {
+      appLog(`Fin de soirée : écriture de ${file} impossible pendant la remise à zéro automatique (${error.code || error.name}) : ` +
+        'remise à zéro menée à son terme.');
+      return undefined;
+    }
+  };
   const { current, upcoming } = analyze();
   // Vidage resté en attente : ses titres annulés restent protégés s'ils
   // passent sur scène (pas ceux que la remise à zéro annule ci-dessous).
@@ -5866,7 +5881,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   personShareCodes.clear();
   journaledBallots.clear();
   seenJournal.clear();
-  battleVote.reset();
+  written('data/battle-vote.json', () => battleVote.reset());
   // Réglages de la nouvelle soirée avant son premier événement : les règles
   // notées dans evening.started sont celles qui s'appliquent.
   settings.autoPlay = false;
@@ -5900,7 +5915,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // État vivant de la fin de soirée remis à neuf, bouton compris (A2).
   forgetEveningEnd();
   phaseKey = null; presenceAskKey = null; lastSampleAt = 0;
-  ensureSoloGroup();
+  written('data/tables.json', () => ensureSoloGroup());
   journalRoster();
   restartSweep = null;
   restartAwaitingPlay = null;
@@ -5918,7 +5933,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // sauvegarde de la soirée close, encore sur le disque, la refait au
   // démarrage (A3). Le bouton, lui, rend l'erreur au bar.
   if (!closedSave) saveNight({ required: !auto, replaceBoth: true });
-  saveTables();
+  written('data/tables.json', () => saveTables());
   // Les photos ne sont plus nécessaires après deux instantanés sans personnes.
   try { for (const filename of fs.readdirSync(PHOTO_DIR)) fs.unlinkSync(path.join(PHOTO_DIR, filename)); }
   catch (_) { /* nettoyage différé : aucune photo n'est encore visible */ }

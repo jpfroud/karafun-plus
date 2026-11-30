@@ -387,7 +387,7 @@ requete -D "$TMP/page-du-bar.h" -o /dev/null "http://$BAR/staff?key=$KEY" || ech
 requete -D "$TMP/port-clients.h" -o /dev/null "http://$CLI/" || echec "CLI/ en échec"
 verifier_json '
 const attendus = { "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff",
-  "x-frame-options": "DENY", "content-security-policy": "frame-ancestors \u0027none\u0027" };
+  "x-frame-options": "DENY", "content-security-policy": "frame-ancestors \u0027none\u0027; base-uri \u0027none\u0027; object-src \u0027none\u0027" };
 for (const fichier of process.argv.slice(1)) {
   const lignes = fs.readFileSync(fichier, "utf8").split(/\r?\n/), nom = fichier.split("/").pop().replace(/\.h$/, "");
   for (const [entete, valeur] of Object.entries(attendus)) {
