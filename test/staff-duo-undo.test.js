@@ -1078,3 +1078,22 @@ test('remise à zéro pendant que KaraFun est déconnecté, titre sorti de KaraF
   assert.deepEqual(journaled.filter(e => e.ev === 'turn.sent'), [], 'aucun envoi noté au journal de la nouvelle soirée');
   assert.equal(f.staffState().removalPending, 0, 'plus rien à retirer');
 });
+
+// Infobulle de la file du bar (demande du 30 novembre 2026) : solos et duos
+// montés sur scène, invitée comprise, et heure du dernier de chaque ; un duo
+// noté puis retiré par le bar corrige le compte.
+test('solos et duos montés sur scène : compte et heure du dernier, duo noté puis retiré', () => {
+  const { Scheduler } = require('../scheduler');
+  const s = new Scheduler();
+  const a = s.join({ tableId: '1', name: 'Ana', headcount: 2 }), b = s.join({ tableId: '1', name: 'Bob' });
+  const solo = s.recordStage({ ids: [a.id], song: { title: 'Un', entryId: 'e1' } }, 1000);
+  s.recordStage({ ids: [a.id, b.id], kind: 'duo', song: { title: 'Deux', entryId: 'e2' } }, 2000);
+  assert.deepEqual(a.stageCount, { solo: 1, duo: 1, soloAt: 1000, duoAt: 2000 });
+  assert.deepEqual(b.stageCount, { solo: 0, duo: 1, soloAt: null, duoAt: 2000 });
+  s.setStagePeople(solo, [a.id, b.id], 'duo');
+  assert.deepEqual(a.stageCount, { solo: 0, duo: 2, soloAt: null, duoAt: 2000 });
+  assert.deepEqual(b.stageCount, { solo: 0, duo: 2, soloAt: null, duoAt: 2000 });
+  s.setStagePeople(solo, [a.id], 'solo');
+  assert.deepEqual(a.stageCount, { solo: 1, duo: 1, soloAt: 1000, duoAt: 2000 });
+  assert.deepEqual(b.stageCount, { solo: 0, duo: 1, soloAt: null, duoAt: 2000 });
+});

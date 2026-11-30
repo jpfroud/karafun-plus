@@ -417,7 +417,7 @@
     </div>
     <div id="battleBox" class="card" hidden>
       <h2 data-i18n>Battle : toute la salle chante</h2>
-      <p id="battleIntro" class="small muted" data-i18n>Le bar lance un titre collectif. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.</p>
+      <p id="battleIntro" class="small muted" data-i18n>Le bar lance un titre collectif. Au départ, touche « Rejoindre la Battle » sur cette page : ton téléphone sert de micro.</p>
       <p id="battleText" class="small"></p>
       <div id="battleVotes"></div>
       <!-- Battle au repos (E3) : l'explication repliée sous le bouton. -->
@@ -1611,7 +1611,7 @@
     const battle = state?.battle || {};
     if (battle.phase === 'requested' && battle.id) {
       infos.push({ key: `battle-req:${battle.id}:${battle.selectedSong?.songId || ''}`, tone: 'hot', text: [battle.mode === 'staff' ? t('Le bar lance une Battle !') : t('La Battle aura lieu !'),
-        ...(battle.selectedSong ? [`${fullSong(battle.selectedSong)}.`] : []), t('Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.')].join(' ') });
+        ...(battle.selectedSong ? [`${fullSong(battle.selectedSong)}.`] : []), t('Au départ de la Battle, touche « Rejoindre la Battle » sur cette page : ton téléphone sert de micro.')].join(' ') });
     }
     const outcome = battle.lastOutcome;
     if (outcome?.id && Date.now() - Number(outcome.at || 0) < 10 * 60000) {
@@ -3040,7 +3040,7 @@
       const openJoin = offer ? `<div class="queue-open"><button type="button" class="btn small" data-open-join="${esc(entryId)}">${esc(t('Je chante avec {name}', { name: offer.ownerName || t('cette personne') }))}</button></div>` : '';
       const join = !joinable ? '' : requested.has(String(entryId)) ? `<span class="badge">${esc(t('Duo demandé'))}</span>`
         : `<button type="button" class="btn small" data-join-request="${esc(item.id)}" data-join-entry="${esc(entryId)}" data-join-name="${esc(item.name || '')}" data-join-title="${esc(item.title || item.song?.title || '')}" aria-label="${esc(t('Proposer un duo à {name} sur {title}', { name: item.name || t('cette personne'), title: item.title || t('ce titre') }))}">${esc(t('Duo ?'))}</button>${item === nextHelper ? `<span class="tiny muted">${esc(t('réponse avant l’envoi'))}</span>` : ''}`;
-      return `<li class="${mine ? 'me' : ''}${item.afterClosing ? ' after-closing' : ''}${offer ? ' open-offer' : ''}"><span class="num">${esc(item.pos || index + 1)}</span>${cover(item.song || item, 'sm')}<div class="grow"><div class="name">${esc(name)}${mine ? ` <span class="badge">${esc(state?.table?.individual ? t('ta chanson') : t('ta table'))}</span>` : ''}</div><div class="song">${esc(fullSong(item))}${source ? ` · ${esc(source)}` : ''}${inviteTag}${closing}</div></div><div class="queue-actions"><span class="eta">${when ? esc(when) : '—'}</span>${join}</div>${openJoin}</li>`;
+      return `<li class="${mine ? 'me' : ''}${item.afterClosing ? ' after-closing' : ''}${offer ? ' open-offer' : ''}"><span class="num">${esc(item.pos || index + 1)}</span>${cover(item.song || item, 'sm')}<div class="grow"><div class="name">${esc(name)}${mine ? ` <span class="badge">${esc(state?.table?.individual ? t('ta chanson') : t('ta table'))}</span>` : ''}${item.isNew ? ` <span class="badge new" title="${esc(t('Premier passage de la soirée : les premières chansons passent en priorité, deux de suite au plus.'))}">${esc(t('1re fois'))}</span>` : ''}</div><div class="song">${esc(fullSong(item))}${source ? ` · ${esc(source)}` : ''}${inviteTag}${closing}</div></div><div class="queue-actions"><span class="eta">${when ? esc(when) : '—'}</span>${join}</div>${openJoin}</li>`;
     }).join('');
     const localWaiting = waiting.filter(person => ids.has(String(person.id)));
     // Carte « sans chanson » masquée quand elle est vide (E2), toujours en solo.
@@ -3068,7 +3068,7 @@
     $('battleIntro').hidden = idle;
     $('battleText').hidden = idle;
     $('battleHelp').hidden = !idle;
-    $('battleHelpText').textContent = idle ? [t('Le bar lance un titre collectif. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.'),
+    $('battleHelpText').textContent = idle ? [t('Le bar lance un titre collectif. Au départ, touche « Rejoindre la Battle » sur cette page : ton téléphone sert de micro.'),
       battle.minVoters > 1 ? t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.', { n: battle.minVoters })
         : t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.')].join(' ') : '';
     $('battleText').textContent = idle ? '' : battle.phase === 'voting'
@@ -3079,7 +3079,7 @@
         t('La Battle a lieu s’il y a plus de voix pour elle que contre ; le titre en tête gagne.')].join(' ')
       : battle.phase === 'requested' ? [battle.mode === 'staff' ? t('Le bar lance une Battle !') : t('La Battle aura lieu !'),
         ...(selectedTitle ? [`${selectedTitle}.`] : []),
-        t('Elle passera après le prochain chanteur annoncé ; le bar affichera son QR code.')].join(' ')
+        t('Elle passera après le prochain chanteur annoncé ; un bouton « Rejoindre la Battle » apparaîtra alors ici.')].join(' ')
       : battle.cooldownUntil ? t('Un autre vote sera possible dans {n} min.', { n: mins(battle.cooldownUntil) }) : t('Battle en préparation ou en cours. Un nouveau vote sera possible après la pause qui suit la Battle.');
     const voted = new Set(battle.votedPersonIds || []);
     const eligible = new Set(battle.eligiblePersonIds || []);

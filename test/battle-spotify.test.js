@@ -572,3 +572,50 @@ test('après une Battle, deux appuis sur « Lancer le prochain titre » et une a
     assert.equal(f.battleVote.automation.status, 'after', `${when} : le titre suivant attend toujours le bar`);
   }
 });
+
+// ---------------------------------------------------------------- titre devant la Battle
+// Signalé par le gérant le 30 novembre 2026 : « une battle lancée est ajoutée
+// à la file d'attente, après une chanson qui était déjà prévue. Mais elle
+// bloque la lecture de cette chanson qui la précède. Le bouton lecture ne
+// fait plus rien, obligé de démarrer directement depuis KaraFun. »
+test('Battle arrivée dans KaraFun derrière un titre prévu : « Lecture » et la lecture automatique lancent ce titre, jamais une copie sans le mode Battle', async () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const order = [];
+  const alice = aliceLoaded(f);
+  f.battleVote.staffLaunch({ song: BATTLE_SONG });
+  // Titre d'Alice en tête de KaraFun, la Battle juste derrière ; rien ne joue.
+  f.setBridge(fakeBridge(order, [alice, battleItem()]));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued', 'Battle reconnue dans KaraFun');
+  await f.handlers['POST /api/staff/kf'](null, null, { action: 'play' });
+  await settle();
+  assert.deepEqual(order, ['karafun-play'], '« Lecture » lance le titre prévu devant la Battle');
+
+  order.length = 0;
+  f.settings.autoPlay = true;
+  f.settings.playDelaySec = 0;
+  f.sync();
+  await settle();
+  assert.deepEqual(order, ['karafun-play'], 'la lecture automatique lance le titre prévu devant la Battle');
+
+  // Titre d'Alice mis en pause dans KaraFun : « Lecture » le reprend.
+  order.length = 0;
+  f.settings.autoPlay = false;
+  const paused = fakeBridge(order, [alice, battleItem()]);
+  paused.status = { state: 'paused', songPlaying: { queueId: alice.queueId } };
+  f.setBridge(paused);
+  f.sync();
+  await f.handlers['POST /api/staff/kf'](null, null, { action: 'play' });
+  await settle();
+  assert.deepEqual(order, ['karafun-play'], '« Lecture » reprend le titre en pause devant la Battle');
+
+  // Copie du titre de la Battle sans son mode, en tête (ajout en échec) :
+  // « Lecture » ne la lance toujours pas en chanson normale.
+  order.length = 0;
+  f.battleVote.updateAutomation('failed', 'Copie normale');
+  f.setBridge(fakeBridge(order, [plainItem(70, BATTLE_SONG.songId)]));
+  await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /pas le prochain titre/);
+  assert.deepEqual(order, [], 'rien demandé à KaraFun');
+});

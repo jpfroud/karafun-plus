@@ -839,6 +839,23 @@ function queueWorld() {
 const rows = page => page.all('qBody', '.queue-item');
 const badges = row => texts(row.querySelectorAll('.queue-tags .badge'));
 
+// Demande du 30 novembre 2026 : solos et duos déjà chantés par chaque
+// chanteur de la ligne, le nombre sur la ligne et le détail (heure du
+// dernier) au survol ; rien pour qui n'a encore rien chanté.
+test('file du bar : solos et duos déjà chantés, détail et heure du dernier au survol', async () => {
+  const world = queueWorld();
+  const soloAt = Date.now() - 3600000, duoAt = Date.now() - 1200000;
+  world.people.find(p => p.id === 'alice').stages = { solo: 2, duo: 1, soloAt, duoAt };
+  const page = await openPage({ world });
+  const lines = rows(page);
+  const stage = line => line.querySelector('.queue-tags .badge.stage-count');
+  assert.equal(stage(lines[0]).textContent, 'S2 D1');
+  assert.equal(stage(lines[0]).title, `Alice : 2 solos (dernier à ${hhmm(soloAt)}) · 1 duo (dernier à ${hhmm(duoAt)})`);
+  assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
+  assert.equal(stage(lines[4]).title.split('\n')[1], 'Dora : 0 solo · 0 duo');
+  assert.equal(stage(lines[1]), null, 'Dora seule n’a encore rien chanté : pas de repère');
+});
+
 test('file du bar : statuts, badges, doublons, repères et séparateur de fermeture', async () => {
   const world = queueWorld();
   const closing = world.closing;

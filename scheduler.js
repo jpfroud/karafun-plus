@@ -1437,13 +1437,19 @@ class Scheduler {
     return [p.song, ...(p.backlog || [])].filter(Boolean);
   }
 
-  chooseSong(p, song, mode = 'replace') {
+  // `whole` : « remplacer » toute la liste, comme avant le 30 novembre 2026
+  // (rejeu des soirées journalisées avant, test/rejeu-soiree.js).
+  chooseSong(p, song, mode = 'replace', { whole = false } = {}) {
     if (!song || !song.songId) throw new Error('Chanson invalide.');
     if (!['append', 'replace'].includes(mode)) throw new Error('Action sur la liste inconnue.');
     // Entrée du titre. Champ facultatif ajouté ensuite : `settings` (voir setSongSettings).
     const next = { entryId: id(), songId: Number(song.songId), title: String(song.title || '').slice(0, 80), artist: String(song.artist || '').slice(0, 60), img: song.img || null, duration: song.duration || null };
     if (!Number.isSafeInteger(next.songId) || next.songId <= 0 || !next.title) throw new Error('Chanson invalide.');
-    if (mode === 'append' && this.songsOf(p).some(s => s.songId === next.songId)) {
+    // « Remplacer » ne vise que le premier titre (« Remplacer ma prochaine
+    // chanson ») : les suivants restent, sans doublon (signalé le 30 novembre
+    // 2026 : il vidait toute la liste).
+    const others = mode === 'append' ? this.songsOf(p) : whole ? [] : p.backlog || [];
+    if (others.some(s => s.songId === next.songId)) {
       const e = new Error('Cette chanson est déjà dans la liste de ce chanteur.'); e.code = 'ALREADY_LISTED'; throw e;
     }
     if (mode === 'append' && this.songsOf(p).length >= 20) {
@@ -1451,7 +1457,8 @@ class Scheduler {
     }
     // Un titre ajouté, remplacé ou une arrivée ne touchent pas aux lignes
     // placées par le bar : elles gardent leur place (_pick, ordre fixé).
-    const replaced = mode === 'replace' ? this.songsOf(p).map(s => s.entryId) : [];
+    const gone = mode !== 'replace' ? [] : whole ? this.songsOf(p) : [p.song].filter(Boolean);
+    const replaced = gone.map(s => s.entryId);
     // Début de l'attente pour ce titre : ceux qui ont chanté avant ne sont pas
     // passés « devant » cette personne (voir l'anti-série et la patience de
     // _pick). Un titre échangé (retrait du dernier titre puis ajout, sans
@@ -1467,8 +1474,8 @@ class Scheduler {
     else {
       const previous = p.song;
       if (mode === 'replace') {
-        this._songsGone(p, this.songsOf(p));
-        p.backlog = [];
+        this._songsGone(p, gone);
+        if (whole) p.backlog = [];
       }
       p.song = next;
       // « Remplacer ma prochaine chanson » sur un titre retiré de KaraFun qui

@@ -27,9 +27,10 @@ function simulate(mode, seed) {
   const context = `${mode.name}, graine ${seed}`;
   const add = (p, kind = 'append') => {
     const n = nextSong++;
-    if (kind === 'replace') s.songsOf(p).forEach(t => live.delete(t.entryId));
+    // « Remplacer » ne vise que le premier titre (30 novembre 2026).
+    if (kind === 'replace' && p.song) live.delete(p.song.entryId);
     s.chooseSong(p, { songId: n, title: `Titre ${n}`, artist: 'Simulation de soirée' }, kind);
-    live.add(s.songsOf(p).at(-1).entryId);
+    live.add((kind === 'replace' ? s.songsOf(p)[0] : s.songsOf(p).at(-1)).entryId);
   };
   const removeActive = p => s.songsOf(p).forEach(t => live.delete(t.entryId));
   const check = label => {

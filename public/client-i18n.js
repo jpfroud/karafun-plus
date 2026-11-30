@@ -76,7 +76,7 @@ window.CLIENT_TRANSLATIONS = {
       '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.': ['“{title}” was removed from {person}’s list: presence not confirmed {n} time. Check with the bar if needed.', '“{title}” was removed from {person}’s list: presence not confirmed {n} times. Check with the bar if needed.'],
       '« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {person}.': '“{title}” would play after closing time: it was taken out of KaraFun and stays on {person}’s list.',
       '« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {name}.': '“{title}” would play after closing time: it was taken out of KaraFun and stays on {name}’s list.',
-      'Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.': 'Scan the QR code shown by KaraFun: your phone becomes a microphone.',
+      'Au départ de la Battle, touche « Rejoindre la Battle » sur cette page : ton téléphone sert de micro.': 'When the Battle starts, tap “Join the Battle” on this page: your phone becomes a microphone.',
       'Pas de Battle cette fois : la salle a voté contre.': 'No Battle this time: the room voted against it.',
       'Pas de Battle cette fois : pas assez de votants.': 'No Battle this time: not enough voters.',
       'Le bar a écarté la Battle proposée.': 'The bar set the suggested Battle aside.',
@@ -381,8 +381,8 @@ window.CLIENT_TRANSLATIONS = {
 
       // Battle
       'Battle : toute la salle chante': 'Battle: the whole room sings',
-      'Le bar lance un titre collectif. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.':
-        'The bar starts a song for everyone. Scan the QR code shown by KaraFun: your phone becomes a microphone.',
+      'Le bar lance un titre collectif. Au départ, touche « Rejoindre la Battle » sur cette page : ton téléphone sert de micro.':
+        'The bar starts a song for everyone. When it starts, tap “Join the Battle” on this page: your phone becomes a microphone.',
       'Choisis un titre ou « Pas de Battle ».': 'Choose a song or “No Battle”.',
       'Vote ouvert : oui ou non.': 'Vote open: yes or no.',
       'Fin du vote dans {clock}.': 'Vote ends in {clock}.',
@@ -394,7 +394,7 @@ window.CLIENT_TRANSLATIONS = {
         'The Battle happens if more votes are for it than against; the leading song wins.',
       'Le bar lance une Battle !': 'The bar is starting a Battle!',
       'La Battle aura lieu !': 'The Battle is on!',
-      'Elle passera après le prochain chanteur annoncé ; le bar affichera son QR code.': 'It will come after the announced next singer; the bar will show its QR code.',
+      'Elle passera après le prochain chanteur annoncé ; un bouton « Rejoindre la Battle » apparaîtra alors ici.': 'It will come after the announced next singer; a “Join the Battle” button will then appear here.',
       'Un autre vote sera possible dans {n} min.': 'Another vote will be possible in {n} min.',
       'Battle en préparation ou en cours. Un nouveau vote sera possible après la pause qui suit la Battle.':
         'Battle being prepared or under way. A new vote will be possible after the break that follows it.',
@@ -418,6 +418,10 @@ window.CLIENT_TRANSLATIONS = {
       'Qui propose la Battle ?': 'Who is suggesting the Battle?',
       // Rejoindre la Battle (télécommande KaraFun dans un nouvel onglet) et retour
       'Rejoindre la Battle': 'Join the Battle',
+      // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
+      '1re fois': '1st time',
+      'Premier passage de la soirée : les premières chansons passent en priorité, deux de suite au plus.':
+        'First time singing tonight: first songs go first, two in a row at most.',
       'À la fin de la Battle, appuie sur ← Retour pour revenir ici.': 'When the Battle is over, tap ← Back to come back here.',
       'Battle terminée': 'Battle over',
       'Touche ici pour revenir à ta page karaoké.': 'Tap here to get back to your karaoke page.',

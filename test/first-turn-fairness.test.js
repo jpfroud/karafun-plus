@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
+const { FIRST_RUN_MAX } = require('../lib/scheduler/common');
 
 const song = n => ({ songId: n, title: `Titre ${n}`, artist: 'Simulation' });
 const play = s => {
@@ -58,24 +59,36 @@ function nineTitlesFromJournal(options) {
   return s;
 }
 
+// Tour équitable. Depuis le 30 novembre 2026, un duo où l'on est invité ne
+// compte pas comme son passage : pour son propre titre, une personne n'est
+// « déjà passée » qu'après un de ses titres ; invitée d'un duo, dès qu'elle
+// est montée sur scène. Un titre qui ne pouvait pas partir n'est pas un
+// passage sauté : invitée encore au répit (l'un des deux derniers passages),
+// ou chanteur au plafond de deux montées sur scène dans le tour.
 function assertPhysicalTourIsFair(s, passages, context) {
-  const seen = new Set();
+  const own = new Set(), seen = new Set(), apps = new Map(), guests = [];
+  const cap = s._roundCap();
+  const counted = (turn, pid) => pid === turn.ids[0] ? own.has(pid) : seen.has(pid);
+  const resting = turn => guests.slice(-2).some(ids => ids.includes(turn.ids[0]));
+  const capped = turn => cap > 0 && turn.ids.some(pid => (apps.get(pid) || 0) >= cap);
   for (let i = 0; i < passages.length; i++) {
     const current = passages[i];
-    const later = passages.slice(i + 1);
-    const untouchedLater = later.some(turn => turn.ids.every(pid => !seen.has(pid)));
-    if (untouchedLater && !current.ids.every(pid => !seen.has(pid))) {
+    const later = passages.slice(i + 1).filter(turn => !resting(turn) && !capped(turn));
+    const untouchedLater = later.some(turn => turn.ids.every(pid => !counted(turn, pid)));
+    if (untouchedLater && !current.ids.every(pid => !counted(current, pid))) {
       assert.fail(
         `${context} : ${current.name} repasse physiquement avant un duo ou solo entièrement inédit ; ` +
         passages.map(turn => turn.name).join(' → '));
     }
-    const unseenLater = later.some(turn => turn.ids.some(pid => !seen.has(pid)));
-    if (unseenLater && !current.ids.some(pid => !seen.has(pid))) {
+    const unseenLater = later.some(turn => turn.ids.some(pid => !counted(turn, pid)));
+    if (unseenLater && !current.ids.some(pid => !counted(current, pid))) {
       assert.fail(
         `${context} : ${current.name} repasse sans introduire personne avant un premier passage ; ` +
         passages.map(turn => turn.name).join(' → '));
     }
-    current.ids.forEach(pid => seen.add(pid));
+    own.add(current.ids[0]);
+    current.ids.forEach(pid => { seen.add(pid); apps.set(pid, (apps.get(pid) || 0) + 1); });
+    guests.push(current.ids.slice(1));
   }
   assert.equal(seen.size, s.people.size, `${context} : chaque chanteur doit apparaître dans ces neuf titres`);
 }
@@ -229,7 +242,7 @@ for (const options of [
   { tableRotation: true, weightedTables: true },
 ]) {
   const mode = options.tableRotation ? (options.weightedTables ? 'pondérée' : 'stricte') : 'par personnes';
-  test(`une invitée en duo ne rechante pas avant les premiers passages (${mode})`, () => {
+  test(`une invitée en duo garde son premier passage, après l’espacement (${mode})`, () => {
     const s = new Scheduler(options);
     const jp = person(s, '1', 'JP', 2);
     const marine = person(s, '1', 'Marine');
@@ -249,12 +262,18 @@ for (const options of [
     assert.deepEqual(play(s).ids, [jp.id, marine.id]);
     assert.equal(marine.sung, 0, 'l’invitée conserve son tour solo');
     assert.equal(marine.duetGuestCount, 1, 'elle est déjà montée sur scène');
+    // Depuis le 30 novembre 2026, un duo où l'on est invitée ne compte pas
+    // comme son passage : en « Chacun son tour », Marine, qui a demandé son
+    // titre la première, passe dès l'espacement (trois chansons après son
+    // duo) ; dans les modes par table, sa table vient de chanter avec JP et
+    // passe après les autres, comme avant.
+    const expected = options.tableRotation ? 4 : 3;
     const forecast = s.readyView();
     const firstMarine = forecast.findIndex(x => x.ids[0] === marine.id);
-    assert.ok(firstMarine >= 4, `Marine annoncée trop tôt : ${forecast.map(x => x.name)}`);
-    const firstTurns = [play(s), play(s), play(s), play(s)].map(x => x.ids[0]);
-    assert.deepEqual(new Set(firstTurns), new Set([kenny.id, seb.id, leila.id, dam.id]));
-    assert.equal(s.select().ids[0], marine.id);
+    assert.equal(firstMarine, expected, `Marine : ${forecast.map(x => x.name)}`);
+    const turns = Array.from({ length: 5 }, () => play(s).ids[0]);
+    assert.equal(turns.indexOf(marine.id), expected, 'l’envoi suit la file annoncée');
+    assert.deepEqual(new Set(turns.filter(id => id !== marine.id)), new Set([kenny.id, seb.id, leila.id, dam.id]));
   });
 
   test(`une soliste déjà passée ne revient pas en duo avant les autres (${mode})`, () => {
@@ -514,8 +533,9 @@ test('entre deux duos avec nouveaux chanteurs, le partenaire le moins passé cha
   const jp = person(s, '1', 'JP');
   const dam = person(s, '2', 'Dam', 2);
   const leila = person(s, '2', 'Leila');
-  marine.sung = 1;
-  marine.duetGuestCount = 2;
+  // Trois titres de Marine contre un de Dam (un duo où l'on est invité ne
+  // compte pas, depuis le 30 novembre 2026).
+  marine.sung = 3;
   dam.sung = 1;
   s.inviteDuet(marine, jp.id, song(74));
   s.inviteDuet(dam, leila.id, song(75));
@@ -681,21 +701,25 @@ test('36 soirées variées : premier passage physique, invités, arrivées, dép
     arrive(0); arrive(1); arrive(2);
     const played = new Set();
     let turns = 0;
+    let firstRun = 0; // premiers passages de suite juste avant ce choix
     const runTurn = () => {
       const selected = s.select();
       if (!selected) return false;
       const forecast = s.readyView();
       assert.equal(forecast[0]?.entryId, selected.song.entryId,
         `graine ${seed} : la prévision doit annoncer le vrai prochain titre`);
-      const appearance = pid => {
-        const p = s.people.get(pid);
-        return (p.sung || 0) + (p.duetGuestCount || 0);
-      };
+      // Premier passage : aucun de ses titres encore chanté (un duo où l'on
+      // est invité ne compte pas, depuis le 30 novembre 2026). L'invitée
+      // encore au répit (deux passages) ne part pas juste après son duo, et
+      // l'espacement (trois chansons) vaut pour qui vient d'y monter.
+      const appearance = pid => s.people.get(pid).sung || 0;
+      const spaced = q => !q.lastAppearanceTurn || q.lastAppearanceTurn <= s.appearanceSerial - s._spacing();
       const freshReady = s.Q.filter(pid => {
         const p = s.people.get(pid);
         if (!p || p.withdrawnAt || !p.song || p.song.duet?.state === 'pending') return false;
+        if (p.lastGuestTurn === p.lastAppearanceTurn && p.lastAppearanceTurn > s.appearanceSerial - 2) return false;
         const guest = p.song.duet?.state === 'accepted' ? s.people.get(p.song.duet.partnerId) : null;
-        return !appearance(pid) && (!guest || (!guest.withdrawnAt && !appearance(guest.id)));
+        return !appearance(pid) && spaced(p) && (!guest || (!guest.withdrawnAt && !appearance(guest.id) && spaced(guest)));
       });
       // Anti-série (« Intercaler une table qui arrive en nombre ») : quand
       // tous les premiers passages prêts sont de la table qui vient de
@@ -711,7 +735,12 @@ test('36 soirées variées : premier passage physique, invités, arrivées, dép
         return [p.group, guest?.group].some(group => group && lastTable.has(group));
       });
       const first = selected.ids.every(pid => appearance(pid) === 0);
-      if (freshReady.length && !streak) assert.ok(first, `graine ${seed} : retour sur scène avant un premier passage`);
+      // Au plus FIRST_RUN_MAX premiers passages de suite : ensuite une
+      // personne qui a déjà chanté et attend son tour peut passer.
+      if (freshReady.length && !streak && firstRun < FIRST_RUN_MAX) {
+        assert.ok(first, `graine ${seed} : retour sur scène avant un premier passage`);
+      }
+      firstRun = first ? firstRun + 1 : 0;
       if (freshReady.length && streak) {
         assert.ok(first || (selected.borrowedIds?.length > 0 &&
           (selected.groups || [selected.group]).every(group => !lastTable.has(group))),
@@ -739,3 +768,61 @@ test('36 soirées variées : premier passage physique, invités, arrivées, dép
   }
 });
 
+
+// Demande du gérant du 30 novembre 2026 : « s'il y a 10 personnes qui
+// viennent, les gens voient leur chanson reculer de 10 tours ». Les premiers
+// passages restent prioritaires, mais FIRST_RUN_MAX de suite au plus quand une
+// personne qui a déjà chanté attend son tour : elle passe ensuite, la plus
+// ancienne attente d'abord. La file annoncée et les envois le montrent pareil.
+test('arrivées en nombre : au plus deux premiers passages de suite devant une personne qui attend son tour', () => {
+  for (const options of [{}, { tableRotation: true }, { tableRotation: true, weightedTables: true }]) {
+    const s = new Scheduler(options);
+    let n = 1;
+    const regulars = ['H1', 'H2', 'H3', 'H4'].map((name, i) => person(s, `R${i}`, name));
+    regulars.forEach(p => s.chooseSong(p, song(n++)));
+    for (let k = 0; k < regulars.length; k++) play(s);
+    regulars.forEach(p => s.chooseSong(p, song(n++)));
+    const newcomers = Array.from({ length: 6 }, (_, i) => person(s, `N${i}`, `N${i + 1}`));
+    newcomers.forEach(p => s.chooseSong(p, song(n++)));
+    const forecast = s.readyView().map(turn => s.people.get(turn.ids[0]).name);
+    const sent = [];
+    for (let k = 0; k < 10; k++) sent.push(s.people.get(play(s).ids[0]).name);
+    assert.deepEqual(sent, forecast, `${JSON.stringify(options)} : l’envoi suit la file annoncée`);
+    // H3 et H4, premiers passages de la soirée, comptent déjà dans la suite :
+    // H1, qui attendait avant les arrivées, passe d'abord ; ensuite deux
+    // nouveaux au plus avant chaque habitué, la plus ancienne attente d'abord.
+    const kinds = sent.map(name => name.startsWith('N') ? 'N' : 'H').join('');
+    assert.equal(kinds, 'HNNHNNHNNH', `${JSON.stringify(options)} : ${sent.join(' ')}`);
+    assert.deepEqual(sent.filter(name => name.startsWith('H')), ['H1', 'H2', 'H3', 'H4']);
+  }
+});
+
+// Récit du gérant du 30 novembre 2026 : invité en duo en début de soirée, son
+// premier titre a attendu près d'une heure, repoussé par chaque arrivée. Un
+// duo où l'on est invité ne compte pas comme son passage : son titre reste un
+// premier passage, sans partir juste après le duo (deux chansons au moins).
+test('invitée d’un duo en début de soirée : son premier titre n’est plus repoussé par chaque arrivée', () => {
+  const s = new Scheduler();
+  let n = 1;
+  const jp = person(s, 'A', 'JP'), lea = person(s, 'B', 'Léa');
+  const others = ['X1', 'X2', 'X3'].map((name, i) => person(s, `X${i}`, name));
+  const duo = s.inviteDuet(jp, lea.id, song(n++));
+  s.answerDuet(lea, true, duo.entryId);
+  s.chooseSong(lea, song(n++));
+  others.forEach(p => s.chooseSong(p, song(n++)));
+  const order = [];
+  let arrivals = 0;
+  for (let k = 0; k < 12 && !order.some(ids => ids.length === 1 && ids[0] === lea.id); k++) {
+    const sel = play(s);
+    order.push(sel.ids);
+    // Une nouvelle personne arrive pendant chaque chanson.
+    const newcomer = person(s, `N${arrivals}`, `Nouveau ${++arrivals}`);
+    s.chooseSong(newcomer, song(n++));
+  }
+  const duoAt = order.findIndex(ids => ids.includes(jp.id) && ids.includes(lea.id));
+  const ownAt = order.findIndex(ids => ids.length === 1 && ids[0] === lea.id);
+  assert.ok(duoAt >= 0 && ownAt > duoAt, `${order.map(ids => ids.map(id => s.people.get(id).name).join('&')).join(' ')}`);
+  assert.ok(ownAt - duoAt >= 3, 'pas juste après le duo : deux chansons au moins entre les deux');
+  assert.ok(ownAt - duoAt <= 4, `son titre passe peu après, malgré une arrivée par chanson : ${ownAt - duoAt} passages`);
+  assert.equal(lea.duetGuestCount, 1);
+});

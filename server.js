@@ -1010,6 +1010,21 @@ function battleHoldsQueue(reserved = !!sched.reservedNext) {
     !(state === 'waiting' && reserved);
 }
 
+// Titre normal devant une Battle pas encore lancée (sur scène, en pause, ou
+// en tête de la file de KaraFun, la Battle derrière lui) : « Lecture » et la
+// lecture automatique le traitent comme hors Battle (signalé le 30 novembre
+// 2026 : la Battle arrivée derrière un titre prévu bloquait sa lecture). Une
+// copie sans le mode Battle du titre de la Battle n'en est pas un : le bar la
+// passe en mode Battle dans KaraFun ou la retire.
+function songBeforeBattle({ current, upcoming }) {
+  const state = battleVote.automation;
+  if (!state || !['waiting', 'queued', 'manual', 'failed'].includes(state.status)) return false;
+  const item = current || upcoming[0];
+  if (!item || isBattleItem(item)) return false;
+  return tracked.some(tr => !tr.cancelled && String(tr.queueId) === String(item.queueId)) ||
+    Number(item.songId) !== Number(state.songId);
+}
+
 // Ce qui retient l'envoi du prochain titre de la file vers KaraFun (sync()),
 // en dehors de la file de KaraFun elle-même et des délais, ou null :
 // KaraFun déconnecté, message de KaraFun illisible (la file ne voit plus ce
@@ -2530,7 +2545,7 @@ function sync() {
       (!sched.opts.requirePresence || owner.sel.presenceConfirmed || sched.confirmedForTurn(owner.sel.ids)));
     if (settings.autoPlay && !settings.queueClearPending && !blind && !eveningEndHolds() &&
         (!battleVote.automation || battleVote.automation.status === 'released' ||
-          (battleVote.automation.status === 'waiting' && !isBattleItem(upcoming[0]))) &&
+          songBeforeBattle({ current, upcoming })) &&
         present && Date.now() - idleSince >= settings.playDelaySec * 1000) {
       if (closingBlocksStart(null)) noteClosingStop();
       else {
@@ -3360,6 +3375,16 @@ function battleForPhone(battle, tableId, person, managed) {
   return out;
 }
 
+// Premier passage de la soirée (règle 1, rotation.js#_pick), montré à toute
+// la salle (demande du 30 novembre 2026 : « Ah, c'est la première fois qu'il
+// chante ») : personne du passage n'avait chanté un de ses titres avant lui ;
+// un duo où l'on était invité ne compte pas. Envoyé à KaraFun (`sent`), son
+// auteur en compte déjà un.
+function firstPassage(sel, sent) {
+  const owners = new Set(sel.consumedIds || sel.ids.slice(0, 1));
+  return sel.ids.every(pid => (sched.people.get(pid)?.sung || 0) === (sent && owners.has(pid) ? 1 : 0));
+}
+
 // `managed` : personnes gérées par le téléphone qui demande, seules à
 // recevoir leurs messages (voir Scheduler#notify).
 function publicState(person, tableId, managed = null) {
@@ -3385,13 +3410,14 @@ function publicState(person, tableId, managed = null) {
     song: fmtSong(byQid.get(it.queueId)?.sel.song || it), table: byQid.has(it.queueId) ? sched.passageTables(byQid.get(it.queueId).sel.ids).join(' + ') : '',
     // Pistes vocales du titre annoncées par KaraFun (4 chœurs, 5, 6… voix guides).
     tracks: songTracksOf(it),
+    isNew: byQid.has(it.queueId) && firstPassage(byQid.get(it.queueId).sel, true),
   }));
   if (pending) queue.push({ source: 'envoi', ours: true, queueId: null,
     pos: queue.length + 1, eta: firstFreeAt + queue.length * step,
     singer: shownLabel(pending.sel), name: passageNames(pending.sel),
     title: pending.sel.song.title, artist: pending.sel.song.artist,
     ids: pending.sel.ids, kind: pending.sel.kind, song: fmtSong(pending.sel.song), singers: singersOf(pending.sel.ids),
-    table: sched.passageTables(pending.sel.ids).join(' + ') });
+    table: sched.passageTables(pending.sel.ids).join(' + '), isNew: firstPassage(pending.sel, false) });
   // La file affichée montre aussi les titres dont la présence sera demandée
   // plus tard. Seul le prochain reçoit l'alerte et bloque l'envoi réel.
   const ready = sched.presenceView(pending ? (pending.sel.consumedIds || pending.sel.ids) : [], pending ? pending.sel : null);
@@ -3403,8 +3429,7 @@ function publicState(person, tableId, managed = null) {
     qi: v.qi, over: v.over, cap: v.cap, confirmed: v.confirmed, future: !!v.future,
     waitingPresence: presence?.source === 'helper' && presenceMissingIds.size > 0 &&
       v.entryId === presence.song?.entryId,
-    isNew: !v.future && ((sched.people.get(v.ids[0])?.sung || 0) +
-      (sched.people.get(v.ids[0])?.duetGuestCount || 0)) === 0,
+    isNew: !v.future && firstPassage(v, false),
     guaranteed: !v.future && sched.reservedNext?.personId === v.ids[0],
     // Titre retiré de KaraFun pour une priorité du bar : pas un « Pas prêt ».
     deferred: !v.future && sched.isDeferred(sched.people.get(v.ids[0])) &&
@@ -3769,6 +3794,10 @@ function staffState() {
         !(Array.isArray(p.soloDeviceHashes) && p.soloDeviceHashes.length),
       privateNote: p.privateNote || '', bonus: p.bonus || 0,
       appearances: (p.sung || 0) + (p.duetGuestCount || 0),
+      // Solos et duos montés sur scène ce soir, heure du dernier de chaque
+      // (infobulle de la file du bar).
+      stages: p.stageCount ? { solo: p.stageCount.solo || 0, duo: p.stageCount.duo || 0,
+        soloAt: p.stageCount.soloAt || null, duoAt: p.stageCount.duoAt || null } : null,
       presenceSkips: sched.presenceSkipsOf(p), presenceRetry: sched._isPresenceRetry(p),
       photoUrl: p.photo ? `/photo/${p.id}` : null })),
     pending: pending ? { label: shownLabel(pending.sel), title: pending.sel.song.title } : null,
@@ -7392,9 +7421,10 @@ const handlers = {
         battleVote.updateAutomation('resuming');
         sched.note('Le bar lance manuellement le premier titre après la Battle.', 'battle');
         syncAfterChange();
-      } else if (['queued', 'manual', 'failed'].includes(status)) {
+      } else if (['queued', 'manual', 'failed'].includes(status) && !(bridge.ready && songBeforeBattle(analyze()))) {
         // Lancer la Battle depuis cette page, comme depuis KaraFun : le titre
-        // Battle doit être le prochain et rien ne doit être en lecture.
+        // Battle doit être le prochain et rien ne doit être en lecture. Un
+        // titre normal devant elle se lance (ou reprend) comme hors Battle.
         if (!bridge.ready) throw new Error('KaraFun est déconnecté. Reconnecte-le avant de lancer la Battle.');
         const { current, upcoming } = analyze();
         if (current && isBattleItem(current)) throw new Error('La Battle est déjà en cours.');

@@ -167,3 +167,24 @@ test('quarante chansons continues gardent dix passages par personne', () => {
   }
   assert.deepEqual(people.map(p => p.sung), [10, 10, 10, 10]);
 });
+
+// Signalé par le gérant le 30 novembre 2026 : « lorsqu'un client remplaçait
+// un titre de sa chanson par un autre titre, ça effaçait toute sa file de
+// chanson perso ». « Remplacer ma prochaine chanson » ne touche qu'au premier
+// titre ; les suivants (et leurs duos) restent, sans doublon possible.
+test('« Remplacer ma prochaine chanson » ne remplace que le premier titre de la liste', () => {
+  const s = new Scheduler();
+  const a = s.join({ tableId: '1', name: 'Alice', headcount: 1 });
+  const b = s.join({ tableId: '2', name: 'Bob', headcount: 1 });
+  for (const n of [1, 2, 3]) s.chooseSong(a, song(n), 'append');
+  s.inviteDuet(a, b.id, song(4));
+  s.answerDuet(b, true, s.songsOf(a)[3].entryId);
+  const kept = s.songsOf(a).slice(1).map(x => x.entryId);
+  s.chooseSong(a, song(5), 'replace');
+  assert.deepEqual(s.songsOf(a).map(x => x.songId), [5, 2, 3, 4], 'seul le premier titre change');
+  assert.deepEqual(s.songsOf(a).slice(1).map(x => x.entryId), kept, 'les titres suivants restent les mêmes');
+  assert.equal(s.songsOf(a)[3].duet?.state, 'accepted', 'le duo d’un titre suivant reste prévu');
+  assert.throws(() => s.chooseSong(a, song(3), 'replace'), e => e.code === 'ALREADY_LISTED',
+    'un titre déjà plus loin dans la liste n’est pas doublé');
+  assert.deepEqual(s.songsOf(a).map(x => x.songId), [5, 2, 3, 4]);
+});

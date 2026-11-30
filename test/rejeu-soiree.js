@@ -44,6 +44,10 @@
  *   --option clé=valeur    remplace une règle de la soirée (répétable), par exemple
  *                          spacingSongs=2, roundAppearanceCap=0, interleaveArrivals=false,
  *                          pushDelaySec=30 (rejeu libre) : compare les réglages du bar.
+ *                          firstRunMax=0 (sans la protection des habitués face aux
+ *                          arrivées) et guestIsTurn=true (un duo où l'on est invité
+ *                          compte comme son passage) rejouent les règles d'avant le
+ *                          30 novembre 2026, une à une.
  *   --reference <export>   BILAN DES DÉPLACEMENTS : rejoue librement l'export de référence, puis
  *                          l'export donné, avec la version de travail des deux côtés et les
  *                          mêmes options ; colonnes « référence » et « avec gestes ». Les deux
@@ -147,8 +151,11 @@ const EPS = 1e-9;
 // Erreur d'utilisation (fichier, option, version) : message seul, sans trace.
 class UsageError extends Error {}
 // Règles de la soirée qui sont des options de l'ordonnanceur.
+// `firstRunMax` et `guestIsTurn` : réglages de comparaison de l'ordonnanceur
+// (30 novembre 2026), --option firstRunMax=0 ou guestIsTurn=true pour rejouer
+// sans la protection des habitués ou avec l'ancien compte des duos.
 const SCHED_RULES = ['tableRotation', 'weightedTables', 'interleaveArrivals', 'roundAppearanceCap',
-  'spacingSongs', 'requirePresence', 'gap', 'cap'];
+  'spacingSongs', 'requirePresence', 'gap', 'cap', 'firstRunMax', 'guestIsTurn'];
 // Événements du journal que le rejeu sait refaire (les autres sont ignorés).
 const REPLAYED = new Set(['table.opened', 'table.headcount', 'person.joined', 'song.requested',
   'duo.invited', 'duo.answered', 'duo.cancelled', 'duo.left', 'duo.joinRequested', 'duo.joinAnswered',
@@ -1331,8 +1338,16 @@ function applyExternal(ctx, e, upcoming) {
             s.chooseSong(p, song, 'append');
           }
           dropReplaced();
+          // « Remplacer ma prochaine chanson » (depuis le 30 novembre 2026) : le
+          // nouveau titre prend la place du premier, les suivants restent.
+          const added = s.songsOf(p).at(-1);
+          if (e.mode === 'replace' && e.listIndex === 0 && e.listLength > 1 && added && !before.has(added.entryId) &&
+              s.songsOf(p).indexOf(added) > 0) s.reorderSongs(p, added.entryId, 0);
         } else if (duo && partner && !partner.withdrawnAt) s.inviteDuet(p, partner.id, song);
-        else s.chooseSong(p, song, e.mode === 'replace' ? 'replace' : 'append');
+        // Rien d'autre à garder : toute la liste rejouée est remplacée, comme
+        // le « remplacer » d'avant le 30 novembre 2026, qui vidait la liste
+        // (une version plus ancienne ignore `whole`, elle fait de même).
+        else s.chooseSong(p, song, e.mode === 'replace' ? 'replace' : 'append', { whole: true });
         const fresh = s.songsOf(p).find(x => !before.has(x.entryId));
         if (fresh) { ctx.real2rep.set(e.entryId, fresh.entryId); ctx.rep2real.set(fresh.entryId, e.entryId); }
         // Même chanson encore à chanter dans le rejeu : le nouveau titre en est

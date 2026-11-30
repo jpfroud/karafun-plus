@@ -44,7 +44,7 @@ for (const options of [
   { tableRotation: true, weightedTables: true },
 ]) {
   const mode = options.tableRotation ? options.weightedTables ? 'tables pondérées' : 'tables' : 'personnes';
-  test(`capture #5 : Johnny attend après son solo, Yannick passe d'abord (${mode})`, () => {
+  test(`capture #5 : les duos sans titre chanté passent d'abord, Johnny attend après son solo (${mode})`, () => {
     const { s, people } = screenshotFixture(options);
     const factualPast = ['Marine', 'Leila', 'Johnny', 'Sebastiano'];
     for (const ownerName of factualPast) {
@@ -56,9 +56,16 @@ for (const options of [
       s.commit(selected);
       s.songEnded(selected.ids);
     }
-    const first = s.readyView()[0];
-    assert.equal(first.ids[0], people.Yannick.id,
-      `${mode} : Johnny vient de chanter au #3 ; Marine a chanté au #1, donc Yannick & Marine doivent précéder Osark & Johnny`);
+    // Depuis le 30 novembre 2026, un duo où l'on est invité ne compte pas
+    // comme son passage : JP et Dam n'ont encore chanté aucun de leurs
+    // titres, Kenny & JP et Dam & Yannick sont des premiers passages et
+    // partent d'abord (Dam, monté au #2, laisse passer JP, monté au #1).
+    // Yannick, invité de Dam juste avant, laisse ensuite passer Osark &
+    // Johnny (espacement).
+    const view = s.readyView();
+    const first = view[0];
+    assert.deepEqual(view.map(item => item.ids.map(id => s.people.get(id).name).join(' & ')),
+      ['Kenny & JP', 'Dam & Yannick', 'Osark & Johnny', 'Yannick & Marine', 'JP & Marine'], mode);
     assert.equal(s.select().song.entryId, first.entryId, 'l’envoi suit la prévision');
     const osark = s.readyView().findIndex(item => item.ids[0] === people.Osark.id);
     assert.ok(osark > 0, 'Osark garde son titre et passe après un duo moins rapproché');

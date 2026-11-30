@@ -608,13 +608,16 @@ réussie depuis 3 heures, la liste disparaît de la page.
 
 Les tables, les chansons et l'ordre de passage sont conservés. Une fonction apparue après
 la version choisie n'y existe pas. Tant que la soirée n'est pas remplacée par « Nouvelle
-soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.5.0 sont
+soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.6.0 sont
 grisées (« après la soirée seulement ») et refusées : elles ne reprendraient pas toute la
 soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités, le prochain
 annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une
 relance ⏮ pour un titre déjà joué et ignorerait les derniers départs de table et la sortie
 de file notée pendant une alerte de KaraFun ; une v3.4 ignorerait la fin de soirée
-automatique et son bandeau. Ce qui est perdu l'est aussi au retour à une version récente. Après
+automatique et son bandeau ; une v3.5 compterait de nouveau comme son passage un duo où
+une personne était invitée, sans tenir le compte des solos et duos du bar (champs inconnus :
+`lastOwnTurn`, `lastGuestTurn`, `stageCount`). Ce qui est perdu l'est aussi au retour à une
+version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un
 réglage absent est refusée avant remplacement.

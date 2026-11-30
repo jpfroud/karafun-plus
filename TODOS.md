@@ -411,3 +411,29 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Rien.
+
+## Rotation
+
+### Aligner Timefold sur les règles du 30 novembre 2026
+
+**What:** Reporter dans `QueueScore.java` les deux règles du 30 novembre 2026 : premiers passages deux de suite au plus quand un habitué attend (`FIRST_RUN_MAX`, intercalage sur le tour suivant), et un duo où l'on est invité qui ne compte pas comme son passage (premier passage, tour, patience, répit de deux chansons).
+
+**Why:** Le score Java applique encore les anciennes règles. Il ne départage que les choix que `_pick` autorise, et son plan n'est retenu que s'il ne dégrade pas la mesure locale : l'ordre reste juste, mais ses propositions servent moins.
+
+**Context:** `lib/scheduler/rotation.js#_pick` (passedSince, justGuest, guestOnly, _lastOwnTurn) ; `solver.js` envoie `physicalCount` (titres et duos invités confondus) et `pastAppearance` (dernière montée sur scène). Il faudrait envoyer aussi les titres de chacun et le dernier de ses titres. Bilan à refaire avec `--solveur`.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** —
+
+### Bonus étalé d'un auteur qui invite toujours la même personne
+
+**What:** Avec un bonus, un auteur qui invite toujours la même personne voit son duo attendre la fin du tour quand elle a déjà chanté son propre titre dans le tour, et son titre suivant le suit de près (deux chansons d'écart, puis vingt).
+
+**Why:** Depuis le 30 novembre 2026, l'invitée garde son propre tour : la règle du tour pour une invitée déjà montée sur scène (inchangée) renvoie alors le duo en fin de tour. Avant, l'invitée ne chantait plus ses titres, et le cas ne se présentait pas.
+
+**Context:** `test/bar-rotation-feedback.test.js`, « bonus étalé : l'auteur du duo a le bonus » (écarts de Gus). Piste : ne plus compter dans le tour l'invitée d'un duo pour le duo lui-même, essayé puis écarté le 30 novembre (52 essais à reprendre, changement plus large que la demande).
+
+**Effort:** M (humain) / M (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** —

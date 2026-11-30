@@ -866,7 +866,9 @@ test('bonus : pas deux titres de suite de la même personne tant qu’un autre p
   const expected = {
     1: 'Alice Sam Bruno Chloé Chloé Alice Bruno Sam&Chloé Alice Bruno Chloé Alice Bruno',
     2: 'Alice Sam Bruno Chloé Chloé Alice Bruno Sam&Chloé Alice Bruno Chloé Alice Bruno',
-    3: 'Alice Sam Bruno Chloé Chloé Alice Bruno Sam&Chloé Chloé Alice Bruno Alice Bruno',
+    // Avant le 30 novembre 2026, avec +3, Chloé chantait son titre juste
+    // après le duo où elle était invitée : elle attend désormais deux chansons.
+    3: 'Alice Sam Bruno Chloé Chloé Alice Bruno Sam&Chloé Alice Bruno Chloé Alice Bruno',
   };
   for (const level of [1, 2, 3]) {
     const s = new Scheduler();
@@ -1042,11 +1044,15 @@ function duoNight(options, { beaLevel = 0, gusLevel = 0, every = 2, sameTable = 
   if (beaLevel) s.setPersonBonus(bea.id, beaLevel);
   if (gusLevel) s.setPersonBonus(gus.id, gusLevel);
   const at = new Map([['Bea', []], ['Gus', []], ...others.map(p => [p.name, []])]);
+  // Passages de ses propres titres (auteur), à part : un duo où l'on est
+  // invité n'en est pas un depuis le 30 novembre 2026.
+  at.own = new Map([...at.keys()].map(name => [name, []]));
   for (let i = 0; i < passages; i++) {
     const sel = s.select();
     if (!sel) break;
     s.commit(sel); s.songEnded(sel.ids); s.endStage(sel);
     for (const pid of sel.ids) at.get(s.people.get(pid).name).push(i);
+    at.own.get(s.people.get(sel.ids[0]).name).push(i);
     refill();
   }
   return at;
@@ -1103,7 +1109,10 @@ test('bonus étalé : invitée à bonus sur chaque titre, l’espacement est gar
 });
 
 // Gus (+3) invite Bea (sans bonus) un titre sur deux, 20 solistes : Bea ne
-// chante pas plus que les autres (avant, en « Tables à tour de rôle », le duo
+// chante pas plus de ses titres que les autres, et ses duos avec Gus ne lui
+// en coûtent aucun (depuis le 30 novembre 2026 : un duo où l'on est invité
+// n'est pas son passage ; au plus deux montées sur scène par tour) (avant, en
+// « Tables à tour de rôle », le duo
 // retenu en fin de tour laissait passer son titre juste avant : 19 passages
 // contre 11). Les passages de Gus sont étalés : l'invitée reposée d'un bonus
 // reposé ne retient plus son duo par la patience (avant, le duo attendait la
@@ -1119,12 +1128,19 @@ test('bonus étalé : l’auteur du duo a le bonus, l’invitée garde son rythm
     const mean = solo.reduce((a, b) => a + b, 0) / solo.length;
     const late = name => at.get(name).filter(rank => rank >= 70);
     const lateSolo = [...at.keys()].filter(name => name.startsWith('X')).map(name => late(name).length);
-    const label = `${mode} : Gus ${at.get('Gus').length}, Bea ${at.get('Bea').length}, solistes ${solo.join(',')} ; ` +
-      `à partir du 70e : Gus ${late('Gus').length}, Bea ${late('Bea').length}, solistes ${lateSolo.join(',')}`;
+    const beaOwn = at.own.get('Bea'), lateBeaOwn = beaOwn.filter(rank => rank >= 70);
+    const label = `${mode} : Gus ${at.get('Gus').length}, Bea ${at.get('Bea').length} (ses titres ${beaOwn.length}), solistes ${solo.join(',')} ; ` +
+      `à partir du 70e : Gus ${late('Gus').length}, Bea ${late('Bea').length} (ses titres ${lateBeaOwn.length}), solistes ${lateSolo.join(',')}`;
     assert.ok(at.get('Gus').length >= 1.8 * mean, label);
-    assert.ok(at.get('Bea').length - mean <= 2.5, label);
-    assert.ok(late('Bea').length <= Math.max(...lateSolo), label);
-    if (!options.tableRotation) assert.ok(Math.min(...gapsOf(late('Gus'))) >= 6, `${label} ; écarts de Gus ${gapsOf(late('Gus')).join(' ')}`);
+    assert.ok(Math.abs(beaOwn.length - mean) <= 2.5, label);
+    assert.ok(lateBeaOwn.length <= Math.max(...lateSolo), label);
+    assert.ok(at.get('Bea').length <= 2 * Math.max(...solo) + 2, `${label} : deux montées sur scène par tour au plus`);
+    // Bea chante désormais ses titres à chaque tour (avant, ses duos les lui
+    // prenaient : plus aucun après le 48e passage) : le duo de Gus, qui la
+    // ramène après son titre, attend la fin du tour (règle du tour pour une
+    // invitée, inchangée) et le titre suivant de Gus le suit de près, sans
+    // jamais enchaîner (TODOS.md).
+    if (!options.tableRotation) assert.ok(Math.min(...gapsOf(late('Gus'))) >= 2, `${label} ; écarts de Gus ${gapsOf(late('Gus')).join(' ')}`);
   }
 });
 
