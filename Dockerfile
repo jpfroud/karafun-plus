@@ -15,7 +15,7 @@ RUN mvn -B -ntp -f solver/pom.xml verify \
  && cp solver/target/generated-resources/licenses/* LICENCES-JAVA/textes/ \
  && test -s solver/target/karafun-solver.jar
 
-FROM eclipse-temurin:25-jdk@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507 AS jre
+FROM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS jre
 RUN jlink --add-modules java.base,java.xml,java.logging,java.management,jdk.management,jdk.unsupported \
       --strip-debug --no-header-files --no-man-pages --compress=zip-6 \
       --output /solver-runtime \
