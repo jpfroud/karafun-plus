@@ -5694,7 +5694,7 @@ test('D1 : Accueil dans l’ordre du lot D, événement privé coupé : QR indiv
   assert.ok(order.every(i => i >= 0) && order.every((v, i) => !i || v > order[i - 1]), `ordre : ${order}`);
   assert.equal(page.$('privateEventFold').open, false, 'événement privé replié');
   assert.equal(page.$('transferFold').querySelector('summary').textContent, 'Donner un chanteur à un autre téléphone');
-  assert.equal(page.$('tablesHelp').textContent, '« Détails » : nom, places, bonus, personnes à déplacer, départ.');
+  assert.equal(page.$('tablesHelp').textContent, '« Détails » : nom, places, bonus, déplacer, départ.');
   assert.match(page.$('soloistsBox').textContent, /Page perdue : « QR de reprise », puis fais-le scanner par son téléphone\./);
   assert.doesNotMatch(page.doc.body.querySelector('main').textContent, /Laisse le nom vide|Touche une table pour montrer son QR en grand|Dernière activité sur son téléphone d’abord/);
 });
