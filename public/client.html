@@ -637,6 +637,9 @@
     refusedRequest[id] = stateRequest;
     departureRefresh = false;
     saveRefused();
+    // Accès mort (nouveau QR de la table) : personne n'y est ramené, aucun
+    // relevé ne tranchera, le jeton est oublié aussitôt.
+    if (invalidAccess) forgetToken(id);
   }
   const refusedAfter = (id, number) => (refusedRequest[id] ?? 0) >= number;
   const refusedTokens = () => Object.keys(personTokens).filter(id => refusedFollows[id] || follows[id]?.status === 'refused');
@@ -699,13 +702,20 @@
       const refused = refusedFollows[id] && follows[id]?.status !== 'done' ? { status: 'refused', kept: !!refusedFollows[id].kept } : {};
       follows[id] = Object.assign(follows[id] || { status: 'pending', failures: 0 }, { name: row.name, table: row.table }, refused);
     }
-    // Pas de « Qui le garde ? » pour une personne dont le suivi est parti, ni
-    // quand ce téléphone a déjà son soliste (suivi vers « En solo » fait ou en
-    // cours) : les autres suivis partent, et le serveur les refuse.
-    const soloKept = Object.entries(follows).some(([id, entry]) => entry.table?.individual && (entry.status === 'done' || id === followingId));
-    const solos = rows.filter(row => row.table?.individual && String(row.personId) !== followingId && follows[String(row.personId)].status === 'pending');
-    if (!keepQuestion && !soloKept && solos.length >= 2) keepQuestion = solos.map(row => String(row.personId));
+    relocatedIds = moved;
+    askKeepQuestion();
     saveFollows();
+  }
+  // « Qui le garde ? » (un seul soliste par téléphone) : posée dès que deux
+  // personnes ou plus passent « En solo » sans suivi parti ; une personne qui
+  // y passe pendant la question la rejoint. Un suivi « En solo » en cours la
+  // suspend : son succès tranche pour les autres (runFollows).
+  let relocatedIds = new Set();
+  function askKeepQuestion() {
+    if (followingId && follows[followingId]?.table?.individual) return;
+    const solos = Object.keys(follows).filter(id => relocatedIds.has(id) && follows[id].table?.individual && follows[id].status === 'pending');
+    if (keepQuestion) keepQuestion = [...new Set([...keepQuestion, ...solos])];
+    else if (solos.length >= 2) keepQuestion = solos;
   }
   // « Qui le garde ? » tranché pour `id` : les autres ne sont pas suivis (un
   // suivi déjà fait reste fait).
@@ -725,6 +735,10 @@
   }
   async function runFollows() {
     if (following) return;
+    // Même règle qu'au relevé, sans attendre le suivant (suivi refusé, en panne).
+    const asked = String(keepQuestion);
+    askKeepQuestion();
+    if (String(keepQuestion) !== asked) { saveFollows(); renderInfos(); }
     const id = Object.keys(follows).find(key => follows[key].status === 'pending' && !keepQuestion?.includes(key));
     if (!id) { openFollowed(); return; }
     const entry = follows[id];
@@ -739,14 +753,19 @@
       Object.assign(entry, { status: 'done', url: data.url });
       follows[id] = entry;
       forgetToken(id);
-      // Suivi vers « En solo » réussi pendant une question : ce téléphone a son
-      // soliste, les personnes de la question ne sont pas suivies.
-      if (keepQuestion && entry.table?.individual) keepOnly(id);
+      // Suivi vers « En solo » réussi : ce téléphone a son soliste ; les autres
+      // personnes « En solo » en attente ne sont pas suivies (question tranchée).
+      if (entry.table?.individual) {
+        for (const [other, rest] of Object.entries(follows)) if (rest.status === 'pending' && rest.table?.individual) refuseFollow(other, rest, true);
+        keepQuestion = null;
+      }
       next = true;
     } catch (error) {
       // Refus : le jeton est oublié par un relevé parti après lui, jamais
       // d'après un état plus ancien : le bar a pu la ramener ici entre-temps.
-      if (error.status === 403) { refuseFollow(id, entry); next = true; }
+      // Ce téléphone a déjà son soliste (SOLO_DEVICE_USED) : refus gardé,
+      // comme une réponse à « Qui le garde ? ».
+      if (error.status === 403) { refuseFollow(id, entry, error.code === 'SOLO_DEVICE_USED' && !!entry.table?.individual); next = true; }
       // Mise à jour du serveur : attendre sans compter.
       else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
     } finally {
@@ -775,7 +794,8 @@
     if (typingNow()) return;
     // Jeton d'un suivi refusé encore gardé : un seul relevé forcé tranche avant
     // de partir (oublié, ou gardé et page restée si le bar a ramené la personne
-    // ici) ; s'il ne suffit pas, le relevé de 4 s prend le relais.
+    // ici) ; s'il ne suffit pas, le relevé de 4 s prend le relais (accès mort :
+    // ces jetons sont déjà oubliés, refuseFollow).
     if (refusedTokens().length) { if (!departureRefresh) { departureRefresh = true; refresh(); } return; }
     const [, first] = done[0];
     const target = followTarget(first.url, first.table);
@@ -2027,11 +2047,16 @@
       if (number !== stateRequest) return;
       if (error.status === 403) {
         invalidAccess = true;
-        // Accès mort (nouveau QR de la table) : personne n'y est ramené, un
-        // refus oublie son jeton, et une personne suivie voit tout de même sa
-        // page s'ouvrir (relevé forcé avant de partir).
+        // Accès mort (nouveau QR de la table) : aucun suivi ne part plus d'ici
+        // (le serveur vérifie l'accès) et personne n'y est ramené : suivis en
+        // attente refusés, question retirée, jetons refusés oubliés ; une
+        // personne déjà suivie voit tout de même sa page s'ouvrir.
+        for (const [id, entry] of Object.entries(follows)) if (entry.status === 'pending' && id !== followingId) refuseFollow(id, entry, true);
+        keepQuestion = null;
         for (const id of refusedTokens()) forgetToken(id);
+        saveFollows();
         showInvalidLink();
+        renderInfos();
         if (Object.keys(follows).length) openFollowed();
         return;
       }
