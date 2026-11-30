@@ -733,17 +733,16 @@
     renderInfos();
     runFollows();
   }
-  // Ce téléphone a son soliste (suivi « En solo » réussi, ou SOLO_DEVICE_USED) :
-  // les autres personnes « En solo » en attente ne sont pas suivies (question
-  // tranchée).
+  // Suivi « En solo » réussi : ce téléphone a son soliste ; les autres personnes
+  // « En solo » en attente ne sont pas suivies (question tranchée).
   function settleSolos() {
     for (const [other, rest] of Object.entries(follows)) if (rest.status === 'pending' && rest.table?.individual) refuseFollow(other, rest, true);
     keepQuestion = null;
   }
   async function runFollows() {
     if (following) return;
-    // Même règle qu'au relevé, sans attendre le suivant (suivi refusé, en
-    // panne), et la question alerte comme au relevé.
+    // Même règle qu'au relevé, sans attendre le suivant (suivi refusé), et la
+    // question alerte comme au relevé.
     const asked = String(keepQuestion);
     askKeepQuestion();
     if (String(keepQuestion) !== asked) { saveFollows(); if (renderInfos()) signal('info'); }
@@ -767,14 +766,11 @@
       // Refus : le jeton est oublié par un relevé parti après lui, jamais
       // d'après un état plus ancien : le bar a pu la ramener ici entre-temps.
       // Ce téléphone a déjà son soliste (SOLO_DEVICE_USED) : refus gardé,
-      // comme une réponse à « Qui le garde ? ». Accès mort pendant ce suivi :
-      // aucun relevé ne le relancera, toute réponse est un refus gardé.
+      // comme une réponse à « Qui le garde ? » ; les autres « En solo » restent
+      // à suivre (l'un d'eux peut être ce soliste). Accès mort pendant ce
+      // suivi : aucun relevé ne le relancera, toute réponse est un refus gardé.
       const soloUsed = error.status === 403 && error.code === 'SOLO_DEVICE_USED' && !!entry.table?.individual;
-      if (error.status === 403 || invalidAccess) {
-        refuseFollow(id, entry, invalidAccess || soloUsed);
-        if (soloUsed) settleSolos();
-        next = true;
-      }
+      if (error.status === 403 || invalidAccess) { refuseFollow(id, entry, invalidAccess || soloUsed); next = true; }
       // Mise à jour du serveur : attendre sans compter.
       else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
     } finally {
@@ -827,7 +823,7 @@
     if (!opened) location.assign(entry.url);
   }
   // « Alice, Bob et Carol », comme la page du bar.
-  const listNames = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} ${t('et')} ${names.at(-1)}` : names[0] || '';
+  const listNames = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} ${t('et')} ${names[names.length - 1]}` : names[0] || '';
   // Infos des suivis, en tête de la barre d'infos.
   function followInfos() {
     const infos = [];
@@ -1784,6 +1780,9 @@
     // Treize messages de duo (B3, X3) : notification du navigateur, page cachée,
     // étiquetée par la clé du bandeau ; les autres restent dans la barre d'infos.
     for (const info of fresh) if (info.notice && DUO_NOTICES.has(info.notice.kind)) systemNotice(t('Karaoké : duo'), info.text, info.key);
+    // « Qui le garde ? » retient les suivis « En solo » : notifiée comme une
+    // demande à traiter.
+    for (const info of fresh) if (info.keep) systemNotice(t('Karaoké : réponse attendue'), info.text, info.key);
     // Nouveau duo ouvert : vibration, son et, page cachée, notification du
     // navigateur (si permise). Rien pour un duo ouvert sur ce même téléphone
     // (il gère aussi son auteur), ni deux fois en cinq minutes pour le même

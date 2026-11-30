@@ -381,7 +381,8 @@ function boot(options = {}) {
     clearTimeout: id => page.timers.delete(id),
     ...(Notification ? { Notification } : {}),
   };
-  vm.runInNewContext(script, context, { filename: 'client.html' });
+  // noArrayAt : navigateur d'avant Array.prototype.at (Safari 14, Chrome 85).
+  vm.runInNewContext((options.noArrayAt ? 'delete Array.prototype.at;\n' : '') + script, context, { filename: 'client.html' });
 
   page.$ = id => document.getElementById(id);
   page.node = id => { const node = page.$(id); assert.ok(node, `élément #${id} affiché`); return node; };
@@ -6031,6 +6032,7 @@ test('C3 : source fermée, « Qui le garde ? » répondu : jeton de la personne 
 // Suivi « En solo » en cours : nouveau QR, SOLO_DEVICE_USED, panne ; suivis
 // qui attendent derrière lui ; second geste séparé ; question plus annoncée.
 for (const [what, failure] of [['erreur du serveur', [503, { error: 'Sauvegarde impossible : réessaie dans un instant.' }]],
+  ['mise à jour du serveur', [503, { error: 'Mise à jour en cours. Réessaie dans quelques instants.', code: 'SERVER_UPDATING' }]],
   ['refus 403', [403, { error: 'refus', code: 'FOLLOW_REFUSED' }]]]) {
   test(`C3 : Carol suivie, suivi d’Alice vers « En solo » en cours, nouveau QR de la table, puis ${what} : refus gardé, jeton oublié, page de Carol ouverte`, async () => {
     let answer = null;
@@ -6050,7 +6052,7 @@ for (const [what, failure] of [['erreur du serveur', [503, { error: 'Sauvegarde 
   });
 }
 
-test('C3 : suivi d’Alice vers « En solo » en cours refusé SOLO_DEVICE_USED, Bob et Carol y passent aussi : ce téléphone a son soliste, pas de question, refus gardés', async () => {
+test('C3 : suivi d’Alice vers « En solo » en cours refusé SOLO_DEVICE_USED, Bob et Carol y passent aussi : refus gardé, « Qui le garde ? » pour eux (l’un d’eux peut être le soliste de ce téléphone)', async () => {
   let refuse = null;
   let current = BOB_CAROL_HERE({ relocated: [RELOCATED('alice', 'Alice', SOLO)] });
   const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify(THREE) },
@@ -6061,8 +6063,17 @@ test('C3 : suivi d’Alice vers « En solo » en cours refusé SOLO_DEVICE_USED,
   refuse();
   await page.settle();
   assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'aucun suivi enchaîné');
-  assert.deepEqual(KEEP_BUTTONS(page), [], 'pas de question : chaque choix buterait sur le soliste');
-  assert.deepEqual(JSON.parse(page.storage.get('kfRefused:1:secret')), { alice: { kept: true }, bob: { kept: true }, carol: { kept: true } });
+  assert.deepEqual(KEEP_BUTTONS(page), ['Bob', 'Carol']);
+  assert.deepEqual(JSON.parse(page.storage.get('kfRefused:1:secret')), { alice: { kept: true } });
+});
+
+test('C3 : « Qui le garde ? » sans Array.prototype.at (Safari 14, Chrome 85), page cachée : question, notification « réponse attendue »', async () => {
+  const page = await open({ noArrayAt: true, state: BOTH_SOLO(), hidden: true, notification: { permission: 'granted' }, audio: {},
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }), 'kfAlerts:1:secret': '1' } });
+  assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob']);
+  assert.notEqual(page.node('conn').textContent, 'Hors ligne');
+  assert.deepEqual(page.notifications.map(notice => [notice.title, String(notice.body).replace(/[  ]/g, ' ')]),
+    [['Karaoké : réponse attendue', 'Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']]);
 });
 
 test('C3 : suivi d’Alice vers « En solo » en cours quand Bob y passe, puis en panne : rien d’enchaîné, « Qui le garde ? » au relevé suivant', async () => {
