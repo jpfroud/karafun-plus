@@ -619,6 +619,12 @@ automatique et son bandeau. Ce qui est perdu l'est aussi au retour à une versio
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un
 réglage absent est refusée avant remplacement.
 
+Revenue à une version d'avant la v3.5.0, la soirée garde sans effet les déplacements de
+personnes et les refus de duo motivés : `movedFrom` et `why` y sont des champs inconnus,
+et la ligne d'un déplacement, une ligne inconnue de ses statistiques ; un téléphone déplacé retrouve
+sa personne par le QR de reprise du bar ; `sw.js` reste inscrit sur les téléphones, sans
+effet (ni `fetch` ni cache).
+
 Après ce retour, **Vérifier et mettre à jour** réinstalle la dernière version, celle qui
 posait problème : ne le toucher qu'une fois une version corrigée publiée. Une version
 publiée avant ce choix n'a pas la liste ; ce bouton reste alors le moyen de revenir à la
@@ -693,6 +699,13 @@ que la v3.4.0 a mélangé.
   les tables ». Le lendemain, après 8 h et une heure sans titre, la page montre
   « Nouvelle soirée automatique à HH:MM… », et la soirée de la veille est seule dans les
   statistiques. Sinon, fais « Supprimer toutes les tables » et préviens le mainteneur.
+- Les cinq premières minutes, aussi : la fenêtre « Détails » d'une table montre ses
+  personnes et ses compteurs (« 4 titres, dont 1 dans KaraFun »), les tuiles des tables
+  leurs « titres en file », et « Plus » son nouvel ordre ; aucun geste d'essai sur la
+  vraie soirée.
+- La première soirée, aussi : un premier refus de duo avec une réponse, un premier
+  déplacement, et une notification sur un téléphone Android (un iPhone ne vibre pas ; un
+  téléphone verrouillé ne reçoit rien).
 
 ### Procédure manuelle de maintenance
 

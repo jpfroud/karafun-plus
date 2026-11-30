@@ -364,7 +364,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .table-card .table-name-editor { flex: 1 1 130px; min-width: 0; }
 .table-card .table-name-editor input { min-height: 35px; padding: 5px 8px; font-weight: 750; }
 .table-card-head .btn { flex: none; }
-.staff .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .table-card .table-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .table-card .table-actions input { width: 65px; min-height: 36px; }
 .table-card .table-actions .danger { margin-left: auto; }
@@ -530,6 +530,8 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .qr-help { font-size: 18px; font-weight: 750; margin: 8px 0; }
 .sheet-actions { margin: 14px 0; }
 .staff-tabs { display: none; }
+/* Pastille d'onglet, sur les deux pages et à toute largeur (E7) : chiffre en --bg (6,3:1 sur --accent). */
+.tab-badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--bg); font-size: 11px; line-height: 16px; }
 @media (min-width: 900px) {
   #selectMode { display: none; }
 }
@@ -555,7 +557,6 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
     border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 750; }
   .staff-tabs button.on { color: var(--text); background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--accent); }
   .tab-icon { font-size: 21px; line-height: 1; }
-  .tab-badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; line-height: 16px; }
   .tab-dot { position: absolute; top: 7px; left: calc(50% + 9px); width: 11px; height: 11px; border-radius: 50%; background: var(--warn); border: 2px solid var(--bg); }
   .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
   .queue-panel:not(.selecting) .bulk-only, .queue-panel:not(.selecting) .row-pick input { display: none; }

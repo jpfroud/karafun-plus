@@ -354,12 +354,12 @@ const click = (node, target) => node.listeners.click({ target: { closest: select
   assert.equal(page.get('navTableLabel').textContent, 'My table');
   assert.match(page.get('battleText').textContent, /^Choose a song/);
   assert.match(page.get('catalogContent').innerHTML, /Choose a selection\..*Années 80/, 'le catalogue affiché est redessiné');
-  assert.match(page.get('catalogTarget').textContent, /^Choose a song, then who will sing it\./);
-  assert.equal(page.get('searchInput').attributes.placeholder, 'e.g. Queen');
+  assert.equal(page.get('catalogTarget').textContent, 'Tap a song to add it.', 'phrase du Catalogue (E2)');
+  assert.equal(page.get('searchInput').attributes.placeholder, 'Title or artist');
   click(page.get('langSwitch'), selector => selector === '[data-lang]' ? { dataset: { lang: 'fr' } } : null);
   assert.equal(page.storage.get('kfLang'), 'fr');
   assert.equal(page.get('stageLabel').textContent, 'Sur scène');
-  assert.equal(page.get('searchInput').attributes.placeholder, 'Ex. Queen');
+  assert.equal(page.get('searchInput').attributes.placeholder, 'Titre ou artiste');
   assert.match(page.get('catalogContent').innerHTML, /Choisis une sélection\./);
   assert.ok(!page.requests.some(url => /lang/.test(url)), 'la langue reste sur le téléphone');
   console.log('ok - langue du téléphone, choix FR/EN gardé, page redessinée et erreurs du serveur traduites');

@@ -198,7 +198,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   battle = { phase: 'idle', eligiblePersonIds: [], votedPersonIds: [], minVoters: 5, registered: 5 };
   poll(); await settle();
   assert.equal(get('battleBox').hidden, false);
-  assert.match(get('battleText').textContent, /au moins 5 votants/);
+  // Au repos (E3) : l'explication est sous « Comment ça marche ? ».
+  assert.match(get('battleHelpText').textContent, /au moins 5 votants/);
+  assert.equal(get('battleHelp').hidden, false);
+  assert.equal(get('battleText').hidden, true);
   assert.equal((get('battleVotes').innerHTML.match(/data-battle-propose/g) || []).length, 1,
     'un seul bouton Battle pour plusieurs chanteurs sur un téléphone');
   get('battleVotes').listeners.click({ target: { closest: selector => selector === '[data-battle-propose]'

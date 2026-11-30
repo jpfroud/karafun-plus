@@ -142,7 +142,8 @@ class Element {
   setSelectionRange(start, end) { this.selection = [start, end]; }
   // Comme un navigateur : select() donne aussi le focus au champ.
   select() { this.selected = true; this.page.document.activeElement = this; }
-  scrollIntoView(options) { this.scrolled = options || true; }
+  // Un repli (<details>) défilé : ouvert ou non à ce moment (E6).
+  scrollIntoView(options) { this.scrolled = options || true; this.openAtScroll = !!this.open; }
 }
 function selectValue(select) {
   const options = select.descendants().filter(node => node.tag === 'option');
@@ -336,8 +337,27 @@ function boot(options = {}) {
     // Page en http sur le Wi-Fi du bar : ni partage ni presse-papiers.
     ...(options.noClipboard ? {} : { clipboard: { writeText: async text => { if (options.clipboardFails) throw new Error('refusé'); page.copies.push(text); } } }),
   };
+  // Requêtes média (E6, E7) : seules les deux de la page sont simulées, toute
+  // autre lève. Réponse de l'essai (fausse par défaut), puis page.setMedia en
+  // rejoue le changement, comme un téléphone tourné ou une fenêtre réduite.
+  page.media = { '(prefers-reduced-motion: reduce)': !!options.reducedMotion, '(max-height: 599.98px)': !!options.shortScreen };
+  const mediaLists = new Map();
+  const matchMedia = query => {
+    if (!(query in page.media)) throw new Error(`requête média non simulée : ${query}`);
+    if (!mediaLists.has(query)) {
+      const listeners = [];
+      mediaLists.set(query, { media: query, listeners, get matches() { return page.media[query]; },
+        addEventListener: (type, listener) => { if (type === 'change') listeners.push(listener); } });
+    }
+    return mediaLists.get(query);
+  };
+  page.setMedia = async (query, value) => {
+    page.media[query] = value;
+    for (const listener of mediaLists.get(query)?.listeners || []) listener({ matches: value, media: query });
+    await page.settle();
+  };
   const window = {
-    isSecureContext: !!options.secure, history,
+    isSecureContext: !!options.secure, history, matchMedia,
     scrollTo: position => page.scrolls.push({ ...position }),
     addEventListener: (type, listener) => { windowListeners[type] = listener; },
     focus: () => { page.focusWindow++; },
@@ -383,6 +403,8 @@ function boot(options = {}) {
   page.click = async target => {
     assert.ok(target, 'élément à toucher');
     assert.ok(connected(target), 'élément touché encore affiché');
+    // Comme un doigt : une action repliée dans le « ⋯ » d'un titre ne se touche pas (E1).
+    assert.ok(!target.closest('.song-menu')?.hidden, 'action d’un titre touchée sans déplier son « ⋯ »');
     assert.equal(target.disabled, false, 'élément touché actif');
     page.dispatch(target, 'click');
     await page.settle();
@@ -393,7 +415,13 @@ function boot(options = {}) {
     assert.ok(found, `${selector} présent dans #${holder.id || holder.tag}`);
     return found;
   };
-  page.tap = (container, selector) => page.click(page.find(container, selector));
+  // Action d'un titre (E1) : son « ⋯ » est touché d'abord, comme au doigt.
+  page.tap = async (container, selector) => {
+    const target = page.find(container, selector);
+    const menu = target.closest('.song-menu');
+    if (menu?.hidden) await page.click(menu.parent.querySelector('[data-song-more]'));
+    return page.click(target);
+  };
   page.type = async (id, value) => { const input = page.node(id); input.value = value; page.dispatch(input, 'input'); await page.settle(); };
   page.change = async (id, value) => { const select = page.node(id); select.value = value; page.dispatch(select, 'change'); await page.settle(); };
   page.submit = async id => { const form = page.node(id); const event = page.dispatch(form, 'submit'); assert.equal(event.defaultPrevented, true, 'la page ne se recharge pas'); await page.settle(); };
@@ -414,6 +442,23 @@ async function open(options) {
   await page.settle();
   return page;
 }
+// Texte visible d'un bouton : sans ce qui est caché aux lecteurs d'écran (♪ de « ♪ Paroles »).
+const visibleText = node => node.tag === '#text' ? node.textContent
+  : node.attrs?.['aria-hidden'] === 'true' ? '' : node.children.map(visibleText).join('').trim();
+// « ⋯ » du titre `entryId` dans la fiche `personId` : déplié avant de toucher
+// l'une de ses actions (E1). Un titre qui n'a qu'une action la garde à sa place.
+async function openSongMenu(page, personId, entryId, list = 'r') {
+  const card = page.find('peopleList', `[data-person-card="${personId}"]`);
+  const toggle = card.querySelectorAll('[data-song-more]').find(node => node.dataset.songMore === `${list}:${personId}:${entryId}`);
+  if (!toggle) return null;
+  if (toggle.getAttribute('aria-expanded') !== 'true') await page.click(toggle);
+  return toggle;
+}
+// Touche l'action `selector` d'un titre, en dépliant d'abord son « ⋯ ».
+async function tapSongAction(page, personId, entryId, selector, list = 'r') {
+  await openSongMenu(page, personId, entryId, list);
+  await page.tap(page.find('peopleList', `[data-person-card="${personId}"]`), selector);
+}
 // Catalogue : sélections, puis titres de la première, puis un titre.
 async function pickCatalogSong(page, index = 0) {
   await page.tap('catalogContent', '[data-category-index="0"]');
@@ -426,7 +471,7 @@ test('langue : un téléphone en anglais affiche la page en anglais, attributs e
   assert.equal(page.document.documentElement.lang, 'en');
   assert.equal(page.node('stageLabel').textContent, 'On stage', 'texte fixe traduit');
   assert.equal(page.node('nav-table').textContent, 'My table');
-  assert.equal(page.node('searchInput').getAttribute('placeholder'), 'e.g. Queen', 'attribut traduit');
+  assert.equal(page.node('searchInput').getAttribute('placeholder'), 'Title or artist', 'attribut traduit');
   assert.equal(page.node('searchClear').getAttribute('aria-label'), 'Clear the search');
   const [fr, en] = page.node('langSwitch').querySelectorAll('[data-lang]');
   assert.equal(fr.getAttribute('aria-pressed'), 'false');
@@ -968,7 +1013,8 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
   assert.equal(page.node('signalsToggle').textContent, '🔔 Son et vibration : activés');
   assert.equal(page.node('signalsToggle').getAttribute('aria-pressed'), 'true');
   assert.equal(page.node('alertsToggle').textContent, 'Activer les notifications');
-  assert.match(page.node('alertsHelp').textContent, /^Les demandes s’affichent en grand sur cet écran\. Les notifications du navigateur/);
+  // E2 : une seule ligne, que les notifications soient possibles ou non.
+  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.');
 
   page.state.tablePeople[0].needConfirm = true;
   await page.poll();
@@ -1022,7 +1068,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
 test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs silencieux', async () => {
   const plain = await open({ audio: {} });
   assert.equal(plain.node('alertsToggle').hidden, true, 'sans HTTPS : pas de bouton de notification');
-  assert.match(plain.node('alertsHelp').textContent, /^Les demandes s’affichent en grand sur cet écran, avec un son/);
+  assert.equal(plain.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.', 'la même ligne sans notifications (E2)');
   plain.dispatch(plain.document, 'pointerdown');
   plain.dispatch(plain.document, 'pointerdown');
   assert.equal(plain.audio.contexts, 1, 'le premier toucher prépare le son, sans réglage');
@@ -1107,7 +1153,7 @@ test('demandes : fenêtre bloquante, une demande à la fois dans l’ordre, pour
   assert.deepEqual(page.posts.at(-1), ['/api/table/duet/seen', { table: '1', access: 'secret', personId: 'alice', entryId: 'x1' }],
     'invitation affichée : vue');
   assert.equal(page.node('attentionText').textContent,
-    'Sur « Hit ». Seul Zoé dépense son tour ; Alice garde ses propres chansons. Réponds avant son tour, sinon l’invitation expire.');
+    'Sur « Hit ». Alice garde ses propres chansons. Réponds avant le tour de Zoé.');
   assert.equal(page.node('attentionCount').textContent, '1 / 4');
   assert.deepEqual(choices(), ['Accepter', 'Refuser', 'Plus tard (1 min)']);
 
@@ -1321,7 +1367,7 @@ test('infos : chaque message du serveur a son texte, et la fermeture annoncée o
     ['La Battle aura lieu\u00a0! Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.', 'Le bar a écarté la Battle proposée.']);
 });
 
-test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; repères « ⇅ » et « réponse avant l’envoi »', async () => {
+test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans ligne « ⇅ » (E1) ; repère « réponse avant l’envoi »', async () => {
   const state = baseState({ queue: [
     { pos: 1, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } },
     { pos: 2, source: 'helper', id: 'chloe', ids: ['chloe'], name: 'Chloé', title: 'Slow', song: { entryId: 'c1', title: 'Slow' } }] });
@@ -1338,7 +1384,9 @@ test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; rep�
   assert.match(card().textContent, /Envoyé.*duo avec Zoé/s);
   assert.match(card().textContent, /Mien.*duo avec Marc/s);
   assert.equal(card().querySelector('[data-duet-solo="k3"]'), null, 'duo déjà sur scène : plus de retrait');
-  assert.match(card().textContent, /⇅ change l’ordre de ses titres sans perdre sa place dans la file\./);
+  // E1 : « Changer l'ordre » est dans le « ⋯ » de chaque titre ; plus de ligne d'aide.
+  assert.doesNotMatch(card().textContent, /⇅|change l’ordre de ses titres/);
+  assert.equal(card().querySelectorAll('.song-menu [data-reorder-song]').length, 2, 'Changer l’ordre dans la rangée de chaque titre');
   assert.match(card().textContent, /Demande de duo envoyée à Chloé pour « Slow »\. Sans réponse avant l’envoi de son titre, elle expire\./);
   assert.match(page.node('queueList').innerHTML, /data-join-request="bruno"[^]*?réponse avant l’envoi/);
   assert.equal((page.node('queueList').innerHTML.match(/réponse avant l’envoi/g) || []).length, 1, 'seulement le prochain titre');
@@ -1373,7 +1421,8 @@ test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; rep�
   const solo = await open({ state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true },
     tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Un' }, { entryId: 'e2', songId: 2, title: 'Deux' }] })] }),
   path: '/t/Comptoir/secret' });
-  assert.match(solo.node('peopleList').textContent, /⇅ change l’ordre de tes titres sans perdre ta place dans la file\./);
+  assert.doesNotMatch(solo.node('peopleList').textContent, /⇅|change l’ordre de tes titres/, 'en solo non plus, plus de ligne ⇅ (E1)');
+  assert.equal(solo.node('peopleList').querySelectorAll('.song-menu [data-reorder-song]').length, 2);
 });
 
 test('mise à jour : la page cachée continue de se mettre à jour et son titre clignote tant qu’une demande attend', async () => {
@@ -1429,7 +1478,9 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
   const strict = await open({ state: { ...state, rules: { ...state.rules, duoOnly: true } } });
   assert.equal(strict.find('peopleList', '[data-person-card="alice"]').querySelectorAll('[data-duet-cancel]').length, 1,
     'duos uniquement : seule l’invitation en attente s’annule ; un duo accepté ne redevient pas un solo (le titre peut être retiré)');
-  assert.match(card('alice').textContent, /Alice chantera aussi en duo avec Marc sur « Hit »\. Ses propres chansons restent dans sa liste/);
+  // E2 : une phrase, sans « Ses propres chansons restent dans sa liste… ».
+  assert.match(card('alice').textContent, /Alice chantera aussi en duo avec Marc sur « Hit »\./);
+  assert.doesNotMatch(card('alice').textContent, /Ses propres chansons restent/);
   assert.match(card('alice').textContent, /Confirme la présence d’Alice pour son prochain passage\./);
   assert.ok(card('alice').querySelector('[data-confirm-person="alice"]') && card('alice').querySelector('[data-defer-person="alice"]'),
     'présence et report : une seule question, deux réponses');
@@ -1450,7 +1501,7 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
   // peut répondre. » sur le téléphone qui le gère. Le serveur refuse désormais
   // d'inviter une personne partie ; une invitation restée d'une sauvegarde
   // d'une version précédente se répond une fois Dan réactivé.
-  assert.match(card('dan').textContent, /Léa propose un duo sur « Slow » — Lui\..*Pour répondre, demande au bar de réactiver Dan\./s);
+  assert.match(card('dan').textContent, /Léa propose un duo sur « Slow »\..*Pour répondre, demande au bar de réactiver Dan\./s);
   assert.doesNotMatch(card('dan').textContent, /Seul le téléphone/);
   assert.equal(card('dan').querySelector('[data-duet-answer]'), null, 'pas de réponse pour une personne partie');
   assert.equal(card('dan').querySelector('[data-rename-person]'), null);
@@ -1506,6 +1557,7 @@ test('fiches : erreurs du serveur (traduites en anglais), réseau coupé, lien d
   let answer = reply(409, { error: 'Cette chanson est déjà prête dans KaraFun.' });
   let stateAnswer;
   const page = await open({ respond: url => url === '/api/table/song/remove' ? answer : url.startsWith('/api/state?') ? stateAnswer : undefined });
+  await openSongMenu(page, 'alice', 'e1');
   const remove = page.find('peopleList', '[data-remove-song="e1"]');
   await page.click(remove);
   assert.deepEqual(page.toast(), { text: 'Cette chanson est déjà prête dans KaraFun.', bad: true, warn: false, hidden: false });
@@ -2192,10 +2244,12 @@ test('invitation de duo sans réponse : avertie chez l’auteur et l’invité, 
   // Fenêtre de l'invité : répondre avant le tour de l'auteur.
   assert.equal(page.node('attentionTitle').textContent, 'Léa propose un duo à Bob');
   assert.equal(page.node('attentionText').textContent,
-    'Sur « Slow ». Seul Léa dépense son tour ; Bob garde ses propres chansons. Réponds avant son tour, sinon l’invitation expire.');
+    'Sur « Slow ». Bob garde ses propres chansons. Réponds avant le tour de Léa.');
   await page.tap('attentionChoices', '[data-attn="later"]');
   const card = id => page.find('peopleList', `[data-person-card="${id}"]`).textContent;
-  assert.match(card('bob'), /Léa propose un duo sur « Slow »\.\s*Réponds avant son tour, sinon l’invitation expire\./);
+  // E2 : l'avis de la fiche tient en une phrase ; l'échéance est dans la fenêtre.
+  assert.match(card('bob'), /Léa propose un duo sur « Slow »\.\s*AccepterRefuser/);
+  assert.doesNotMatch(card('bob'), /Réponds avant/);
   // Chez l'auteur : sous le titre en attente seulement.
   assert.match(card('alice'), /duo avec Zoé \(invitation pas encore vue\)\s*Sans réponse avant son tour, Alice chantera seul\./);
   assert.equal((card('alice').match(/Sans réponse avant son tour/g) || []).length, 1, 'pas sous le titre solo');
@@ -2221,7 +2275,8 @@ test('invitation de duo sans réponse : avertie chez l’auteur et l’invité, 
     ['Zoé didn’t answer in time: Alice sings “Avant” solo.',
       'Léa’s duet invitation for “Tango” has expired: their turn came before Bob answered. Léa sings it solo.']);
   assert.match(english.find('peopleList', '[data-person-card="alice"]').textContent, /Without an answer before their turn, Alice will sing solo\./);
-  assert.match(english.find('peopleList', '[data-person-card="bob"]').textContent, /Answer before their turn, or the invitation expires\./);
+  assert.match(english.find('peopleList', '[data-person-card="bob"]').textContent, /Léa suggests a duet on “Slow”\./);
+  assert.doesNotMatch(english.find('peopleList', '[data-person-card="bob"]').textContent, /Answer before/, 'E2 : l’échéance est dans la fenêtre');
   assert.match(english.node('queueList').innerHTML, /duet invitation pending/);
 
   // Une personne seule sur son téléphone : à la deuxième personne.
@@ -2361,6 +2416,7 @@ test('réglages de titre : bouton sur chaque titre à venir, fiche, enregistreme
   assert.equal(bobCard.querySelector('[data-song-settings]'), null, 'personne partie : aucun bouton');
   assert.equal(bobCard.querySelector('.tune-badge').textContent, '♭ −1 · guide 50', 'réglages visibles');
 
+  await openSongMenu(page, 'alice', 'e1');
   await page.click(button);
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Réglages · Mon titre');
   assert.equal(page.node('tunePitch').textContent, '0');
@@ -2602,6 +2658,7 @@ test('réglages de titre : en anglais, textes de la fiche et refus traduits', as
   const button = page.find('peopleList', '[data-song-settings="e1"]');
   assert.equal(button.getAttribute('aria-label'), 'Settings for Mon titre');
   assert.equal(page.find('peopleList', '.tune-badge').textContent, '♯ +2 · tempo −10%', 'typographie anglaise');
+  await openSongMenu(page, 'alice', 'e1');
   await page.click(button);
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Settings · Mon titre');
   const body = page.node('songSettingsBody').textContent;
@@ -3875,14 +3932,15 @@ test('table : la page ne montre que les personnes du téléphone, « Voir toute 
   assert.equal(page.node('tableAllButton').textContent, 'Voir toute la table (3)');
   // D15-B : la carte ne liste que ce téléphone ; l'effectif de toute la table
   // est à côté de « Voir toute la table », jamais dans l'en-tête de la carte.
-  assert.equal(page.node('peopleIntro').textContent, 'Les personnes inscrites avec ce téléphone. Pour voir toute la table : « Voir toute la table ».');
+  // E2 : l'intro de « Mes chanteurs » est retirée du balisage.
+  assert.equal(page.$('peopleIntro'), null, 'plus d’intro sous « Mes chanteurs »');
   assert.equal(page.node('peopleCount').textContent, '1 présente · 3 inscrites à la table');
   assert.equal(page.node('tableAllRow').hidden, false);
-  const cardSource = /<div class="card" id="peopleCard">([\s\S]*?)<\/div>\s*<div class="card" id="addPersonBox">/.exec(fs.readFileSync(path.join(__dirname, '..', 'public', 'client.html'), 'utf8'))[1];
+  const cardSource = /<div class="card" id="peopleCard">([\s\S]*?)<\/div>\s*(?:<!--[\s\S]*?-->\s*)?<details class="add-person" id="addPersonBox">/.exec(fs.readFileSync(path.join(__dirname, '..', 'public', 'client.html'), 'utf8'))[1];
   assert.doesNotMatch(/<div class="table-head">[\s\S]*?<ul id="peopleList"/.exec(cardSource)[0], /peopleCount/, 'pas d’effectif de la table dans l’en-tête');
   assert.match(cardSource, /<div class="table-all-row" id="tableAllRow">\s*<button[^>]*id="tableAllButton"[^>]*><\/button>\s*<span id="peopleCount"/,
     'l’effectif suit le bouton « Voir toute la table »');
-  assert.equal(page.find('addPersonBox', 'h3').textContent, 'Ajouter une personne sans téléphone');
+  assert.equal(page.find('addPersonBox', 'summary').textContent, 'Ajouter une personne sans téléphone');
   await page.click(page.node('tableAllButton'));
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Toute la table');
   assert.equal(page.$('tableSearch'), null, 'pas de recherche jusqu’à 8 personnes');
@@ -3913,7 +3971,7 @@ test('table : la page ne montre que les personnes du téléphone, « Voir toute 
   const english = await open({ state, languages: ['en'] });
   assert.equal(english.node('tableAllButton').textContent, 'See the whole table (3)');
   assert.equal(english.node('peopleHeading').textContent, 'My singers');
-  assert.equal(english.node('peopleIntro').textContent, 'The people signed up with this phone. To see everyone: “See the whole table”.');
+  assert.equal(english.$('peopleIntro'), null);
   assert.equal(english.node('peopleCount').textContent, '1 here · 3 signed up at the table');
   await english.tap('langSwitch', '[data-lang="fr"]');
   assert.equal(english.node('peopleCount').textContent, '1 présente · 3 inscrites à la table', 'le changement de langue suit');
@@ -4482,7 +4540,7 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   const page = await open({ state: baseState({ rules: { duoOnly: true } }), respond });
   assert.doesNotMatch(page.node('peopleList').innerHTML, /data-add-song=/, 'pas de bouton « ＋ Chanson »');
   assert.match(page.node('peopleList').innerHTML, /class="btn add-duo primary" data-duet-song="alice"/, 'le duo reste proposé, en bouton principal');
-  assert.match(page.node('infoBar').textContent, /Ce soir, le bar ne prend que des duos : chante à deux/);
+  assert.match(page.node('infoBar').textContent, /Ce soir, le bar ne prend que des duos\./, 'info d’une ligne (E2)');
   const solo = await open({ state: baseState({ rules: { duoOnly: true }, soloInvitationReady: false,
     table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } }), path: '/t/Comptoir/secret' });
   assert.equal(solo.node('quickSongActions').textContent, 'Choisir un duo', 'le bouton dit ce qu’il ouvre');
@@ -4519,7 +4577,7 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   const strictNotice = await open({ state: noticeState({ duoOnly: true }), respond });
   const infoTexts = strictNotice.node('infoBar').querySelectorAll('.info-item').map(item => item.textContent);
   assert.match(infoTexts[0], /Bob/, 'le message passe avant la règle');
-  assert.ok(infoTexts.slice(1).some(text => /ne prend que des duos : chante à deux/.test(text)) ||
+  assert.ok(infoTexts.slice(1).some(text => /ne prend que des duos\./.test(text)) ||
     strictNotice.node('infoBar').querySelector('[data-info-more]'), 'la règle suit');
   assert.equal(strictNotice.node('infoBar').querySelector('[data-info-leave]'), null);
   const freeNotice = await open({ state: noticeState({}), respond });
@@ -4527,12 +4585,12 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   // Règle fermée (×), coupée puis rallumée par le bar : annoncée de nouveau.
   const rule = await open({ state: baseState({ rules: { duoOnly: true } }), respond });
   await rule.tap('infoBar', '[data-info-dismiss="duo-only"]');
-  assert.doesNotMatch(rule.node('infoBar').textContent, /chante à deux/);
+  assert.doesNotMatch(rule.node('infoBar').textContent, /ne prend que des duos/);
   rule.state.rules = { duoOnly: false };
   await rule.poll();
   rule.state.rules = { duoOnly: true };
   await rule.poll();
-  assert.match(rule.node('infoBar').textContent, /chante à deux/, 'règle rallumée : annoncée de nouveau');
+  assert.match(rule.node('infoBar').textContent, /ne prend que des duos/, 'règle rallumée : annoncée de nouveau');
   // Même chose avec un rechargement de l'onglet entre les deux : la fermeture
   // oubliée quand le bar coupe la règle l'est aussi dans le stockage de l'onglet.
   const session = sessionMap();
@@ -4541,7 +4599,7 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   tab.state.rules = { duoOnly: false };
   await tab.poll();
   const reloaded = await open({ state: baseState({ rules: { duoOnly: true } }), respond, session });
-  assert.match(reloaded.node('infoBar').textContent, /chante à deux/, 'rechargée après la coupure : règle annoncée de nouveau');
+  assert.match(reloaded.node('infoBar').textContent, /ne prend que des duos/, 'rechargée après la coupure : règle annoncée de nouveau');
   // Option coupée : la fiche habituelle.
   const free = await open({ state: baseState(), respond });
   assert.match(free.node('peopleList').innerHTML, /data-add-song="alice"/);
@@ -4794,9 +4852,9 @@ test('duo ouvert : × range derrière « +N » un duo absent de « La file », q
   const page = await open({ state: held(), session });
   const texts = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
   assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre »',
-    'Ce soir, le bar ne prend que des duos : chante à deux pour faire monter plus de monde sur scène.']);
+    'Ce soir, le bar ne prend que des duos.']);
   await page.tap('infoBar', '[data-info-dismiss="open:o1"]');
-  assert.deepEqual(texts(), ['Ce soir, le bar ne prend que des duos : chante à deux pour faire monter plus de monde sur scène.'], 'plus en tête');
+  assert.deepEqual(texts(), ['Ce soir, le bar ne prend que des duos.'], 'plus en tête');
   assert.equal(page.find('infoBar', '[data-info-more]').textContent, '+1 autre message', 'rangé derrière « +N »');
   // Plus tard (relectures de l'état, onglet rechargé) : toujours là, et il se rejoint.
   await page.poll();
@@ -5041,8 +5099,8 @@ test('duo ouvert : seule volontaire déjà invitée d’un duo, la mise en garde
 // « Touchez Chercher un duo » de la commande vocale ne trouvait rien (WCAG
 // 2.5.3, l'étiquette visible dans le nom accessible). Chaque bouton à texte
 // d'un titre de « Ma table » a un nom accessible qui commence par ce texte.
-// Passe 5 : « Chercher un duo » est une icône de la rangée ; son étiquette
-// est son infobulle, au début de son nom accessible.
+// Lot E (E1) : toutes les actions d'un titre sont des boutons à texte de la
+// rangée du « ⋯ » ; le ♪ de « ♪ Paroles » est caché aux lecteurs d'écran.
 test('Ma table : le nom accessible des boutons à texte d’un titre commence par leur texte visible, en français et en anglais', async () => {
   const state = baseState();
   state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } },
@@ -5053,17 +5111,17 @@ test('Ma table : le nom accessible des boutons à texte d’un titre commence pa
     const seen = [];
     for (const one of [state, other]) {
       const page = await open({ state: structuredClone(one), languages });
-      for (const button of page.node('peopleList').querySelectorAll('.song-actions button')) {
-        const text = /\p{L}/u.test(button.textContent) ? button.textContent.trim()
-          : button.hasAttribute('data-duet-open') ? button.getAttribute('title') || '' : '';
-        if (!text) continue;
+      for (const button of page.node('peopleList').querySelectorAll('.song-menu button, .song-actions button')) {
+        const text = visibleText(button);
+        if (!/\p{L}/u.test(text)) continue;
         const name = button.getAttribute('aria-label') ?? text;
         seen.push(text);
         assert.ok(name.toLocaleLowerCase().startsWith(text.toLocaleLowerCase()), `${languages[0]} : « ${text} » au début de « ${name} »`);
       }
     }
-    assert.deepEqual([...new Set(seen)].sort(), languages[0] === 'fr' ? ['Annuler duo', 'Chercher un duo', 'Fermer la demande']
-      : ['Cancel duet', 'Close the request', 'Find a duet'], `${languages[0]} : boutons vérifiés`);
+    assert.deepEqual([...new Set(seen)].sort(), languages[0] === 'fr'
+      ? ['Annuler duo', 'Changer l’ordre', 'Chercher un duo', 'Fermer la demande', 'Paroles', 'Retirer', 'Réglages']
+      : ['Cancel duet', 'Change order', 'Close the request', 'Find a duet', 'Lyrics', 'Remove', 'Settings'], `${languages[0]} : boutons vérifiés`);
   }
 });
 
@@ -5143,29 +5201,33 @@ test('Chercher un duo (icône) : rien ne part vers la salle avant la confirmatio
   assert.equal(englishSolo.find('attentionChoices', '[data-attn="yes"]').textContent, 'Yes, find a duet');
 });
 
-// Même relecture : l'icône est nommée sur la carte, comme ⇅, par une ligne
-// sous la liste, tant qu'un titre la porte (pas pendant un duo ouvert : un
-// seul à la fois, ni pour un titre déjà en duo).
-test('Chercher un duo (icône) : une ligne sous la liste dit ce qu’elle fait, en français et en anglais', async () => {
-  const hint = page => page.node('peopleList').querySelector('.duo-hint');
-  const page = await open();
-  assert.ok(hint(page), 'ligne d’explication sous la liste');
-  assert.equal(hint(page).textContent.trim(), 'Chercher un duo : propose le titre à toute la salle, après ta confirmation.');
-  assert.equal(hint(page).querySelector('svg')?.getAttribute('aria-hidden'), 'true', 'la ligne montre l’icône elle-même');
-  const english = await open({ languages: ['en'] });
-  assert.equal(hint(english).textContent.trim(), 'Find a duet: offers the song to the whole room, once you confirm.');
-  // Plus d'icône, plus de ligne : demande déjà ouverte, ou titre déjà en duo.
+// Lot E (E1) : « Chercher un duo » est un bouton à texte de la rangée du
+// « ⋯ » ; les lignes d'aide de ⇅ et de « Chercher un duo » ont disparu. Pas de
+// bouton pendant un duo ouvert (un seul à la fois), ni pour un titre déjà en duo.
+test('E1 : « Chercher un duo » à texte dans le « ⋯ », sans ligne d’aide, en français et en anglais', async () => {
+  const two = baseState();
+  two.tablePeople[0].songs.push({ entryId: 'e2', songId: 2, title: 'Second' });
+  for (const [languages, label] of [[['fr'], 'Chercher un duo'], [['en'], 'Find a duet']]) {
+    const page = await open({ state: structuredClone(two), languages });
+    assert.equal(page.node('peopleList').querySelector('.duo-hint'), null, 'plus de ligne « Chercher un duo »');
+    assert.equal(page.node('peopleList').querySelector('.order-hint'), null, 'plus de ligne ⇅');
+    const button = page.find('peopleList', '.song-menu [data-duet-open="e1"]');
+    assert.equal(visibleText(button), label);
+    assert.equal(button.querySelector('svg'), null, 'un texte, plus une icône');
+  }
   const opened = baseState();
   opened.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', duet: { state: 'open', kind: 'duo' } },
     { entryId: 'e2', songId: 2, title: 'Second' }];
-  assert.equal(hint(await open({ state: opened })), null, 'un seul duo ouvert à la fois : pas d’icône, pas de ligne');
+  assert.equal((await open({ state: opened })).node('peopleList').querySelector('[data-duet-open]'), null, 'un seul duo ouvert à la fois');
   const paired = baseState();
   paired.tablePeople[0].songs[0].duet = { state: 'accepted', kind: 'duo', partnerName: 'Max' };
-  assert.equal(hint(await open({ state: paired })), null, 'titre déjà en duo : pas d’icône, pas de ligne');
-  // La personne gérée par un autre téléphone : ni icône, ni ligne.
-  const other = baseState({ managedIds: [] });
-  assert.equal(other.tablePeople[0].songs.length, 1);
-  assert.equal(hint(await open({ state: other })), null, 'pas gérée ici : pas de ligne');
+  assert.equal((await open({ state: paired })).node('peopleList').querySelector('[data-duet-open]'), null, 'titre déjà en duo');
+  // Personne partie : son titre n'a plus que ♪, gardé à sa place, sans « ⋯ ».
+  const left = baseState();
+  left.tablePeople[0].active = false;
+  const gone = await open({ state: left });
+  assert.equal(gone.node('peopleList').querySelector('[data-song-more]'), null, 'une seule action : pas de « ⋯ »');
+  assert.ok(gone.find('peopleList', '.song-actions [data-lyrics-title="Mon titre"]'), '♪ à sa place');
 });
 
 test('duo ouvert : personne d’autre pour un duo (début de soirée), le titre peut quand même chercher un partenaire', async () => {
@@ -5607,4 +5669,374 @@ test('C3 : barre d’infos rendue ligne par ligne : « Ouvrir sa page » focalis
   assert.ok(page.node('infoBar').querySelector('[data-follow-open="bob"]') === button, 'même nœud');
   assert.ok(page.document.activeElement === button, 'focus gardé');
   assert.ok(page.node('infoBar').querySelector('[data-info-more]'), '« +N autres messages »');
+});
+
+// ---------------------------------------------------------------- lot E, E1
+// Un « ⋯ » par titre, qui déplie une rangée de boutons à texte ; la liste est
+// réécrite toutes les 4 s : état déplié et focus gardés par titre. Nœuds
+// comparés par identité (assert.ok) : un échec n'imprime pas la page simulée.
+const songToggle = (page, key) => page.node('peopleList').querySelectorAll('[data-song-more]').find(node => node.dataset.songMore === key);
+const songRow = (page, key) => page.$(songToggle(page, key).getAttribute('aria-controls'));
+
+test('E1 : « ⋯ » d’un titre : un seul déplié, second toucher et Échap, noms en français et en anglais, gardé au relevé de 4 s, titre déjà prêt', async () => {
+  const state = tuneState();
+  state.tablePeople[0].songs.push({ entryId: 'e2', songId: 4, title: 'Second', artist: 'Moi' });
+  const page = await open({ state });
+  const first = songToggle(page, 'r:alice:e1');
+  assert.equal(first.getAttribute('aria-expanded'), 'false');
+  assert.equal(first.getAttribute('aria-label'), 'Actions pour « Mon titre »');
+  assert.ok(songRow(page, 'r:alice:e1').hidden === true, 'rangée repliée');
+  // La rangée suit le « ⋯ » dans le balisage : Tab va du « ⋯ » à ses boutons.
+  assert.ok(first.parent.children.indexOf(songRow(page, 'r:alice:e1')) === first.parent.children.indexOf(first) + 1, 'rangée juste après le « ⋯ »');
+  await page.click(first);
+  assert.equal(first.getAttribute('aria-expanded'), 'true');
+  assert.ok(songRow(page, 'r:alice:e1').hidden === false, 'rangée dépliée');
+  assert.ok(page.document.activeElement === first, 'focus sur le « ⋯ »');
+  const row = songRow(page, 'r:alice:e1');
+  assert.deepEqual(row.querySelectorAll('button').map(visibleText), ['Paroles', 'Réglages', 'Changer l’ordre', 'Chercher un duo', 'Retirer']);
+  assert.equal(row.querySelector('[data-lyrics-title]').textContent.trim(), '♪ Paroles');
+  assert.equal(row.querySelector('[data-lyrics-title] span').getAttribute('aria-hidden'), 'true', '♪ caché aux lecteurs d’écran');
+  assert.ok(row.querySelectorAll('button').at(-1).classList.contains('danger'), '« Retirer » en dernier, en style danger');
+  // Un autre « ⋯ » déplié : le premier se replie.
+  const second = songToggle(page, 'r:alice:e2');
+  await page.click(second);
+  assert.equal(first.getAttribute('aria-expanded'), 'false');
+  assert.ok(songRow(page, 'r:alice:e1').hidden === true, 'un seul déplié sur la page');
+  // Second toucher : replié, le focus reste sur le « ⋯ ».
+  await page.click(second);
+  assert.equal(second.getAttribute('aria-expanded'), 'false');
+  assert.ok(page.document.activeElement === second, 'focus resté sur le « ⋯ »');
+  // Titre déjà prêt dans la file : le même « ⋯ ».
+  const sent = songToggle(page, 's:alice:k1');
+  assert.ok(sent, 'titre déjà prêt : un « ⋯ »');
+  await page.click(sent);
+  assert.deepEqual(songRow(page, 's:alice:k1').querySelectorAll('button').map(visibleText), ['Paroles', 'Réglages']);
+  // Échap, le focus dans la rangée : replié, focus revenu sur le « ⋯ ».
+  songRow(page, 's:alice:k1').querySelector('[data-song-settings]').focus();
+  page.dispatch(page.document.activeElement, 'keydown', { key: 'Escape' });
+  await page.settle();
+  assert.equal(sent.getAttribute('aria-expanded'), 'false');
+  assert.ok(page.document.activeElement === sent, 'Échap : focus sur le « ⋯ »');
+  // Relevé de 4 s : liste réécrite, le titre reste déplié, focus sur le même bouton.
+  await page.click(first);
+  songRow(page, 'r:alice:e1').querySelector('[data-reorder-song]').focus();
+  await page.poll();
+  assert.ok(songToggle(page, 'r:alice:e1') !== first, 'liste réécrite');
+  assert.equal(songToggle(page, 'r:alice:e1').getAttribute('aria-expanded'), 'true', 'toujours déplié');
+  assert.ok(page.document.activeElement === songRow(page, 'r:alice:e1').querySelector('[data-reorder-song]'), 'focus rendu au même bouton');
+  // En anglais : le nom du « ⋯ » et ceux des boutons, qui disent le titre.
+  const english = await open({ state: tuneState(), languages: ['en'] });
+  const toggle = songToggle(english, 'r:alice:e1');
+  assert.equal(toggle.getAttribute('aria-label'), 'Actions for “Mon titre”');
+  await english.click(toggle);
+  assert.deepEqual(songRow(english, 'r:alice:e1').querySelectorAll('button').map(button => button.getAttribute('aria-label')),
+    ['Lyrics of Mon titre', 'Settings for Mon titre', 'Find a duet for Mon titre', 'Remove Mon titre']);
+});
+
+test('E1 : fenêtre ouverte depuis la rangée puis fermée après le relevé, « Retirer » refusé, titre parti vers KaraFun, position', async () => {
+  const state = tuneState();
+  state.tablePeople[0].songs.push({ entryId: 'e2', songId: 4, title: 'Second', artist: 'Moi' });
+  const page = await open({ state, respond: url => url === '/api/table/song/remove'
+    ? reply(409, { error: 'Cette chanson est déjà prête dans KaraFun.' }) : undefined });
+  const inRow = selector => songRow(page, 'r:alice:e1').querySelector(selector);
+  await page.click(songToggle(page, 'r:alice:e1'));
+  // Réglages, puis ♪ Paroles : la liste est réécrite pendant que la fenêtre est ouverte.
+  for (const selector of ['[data-song-settings]', '[data-lyrics-title]']) {
+    inRow(selector).focus();
+    await page.click(inRow(selector));
+    assert.ok(page.sheetOpen(), `${selector} : fenêtre ouverte`);
+    await page.poll();
+    await page.click(page.find('sheetPanel', '[data-close-sheet]'));
+    assert.ok(page.document.activeElement === inRow(selector), `${selector} : focus rendu à son bouton`);
+  }
+  // « Retirer » refusé : message d'erreur, rangée dépliée, focus sur le bouton, même après le relevé.
+  inRow('[data-remove-song]').focus();
+  await page.click(inRow('[data-remove-song]'));
+  assert.deepEqual(page.toast(), { text: 'Cette chanson est déjà prête dans KaraFun.', bad: true, warn: false, hidden: false });
+  assert.equal(songToggle(page, 'r:alice:e1').getAttribute('aria-expanded'), 'true');
+  assert.ok(page.document.activeElement === inRow('[data-remove-song]'), 'focus sur « Retirer »');
+  await page.poll();
+  assert.equal(songToggle(page, 'r:alice:e1').getAttribute('aria-expanded'), 'true', 'toujours dépliée après le relevé');
+  assert.ok(page.document.activeElement === inRow('[data-remove-song]'), 'focus encore sur « Retirer »');
+  // Le titre part vers KaraFun pendant que sa rangée a le focus : focus sur « ＋ Chanson », état oublié.
+  const alice = page.state.tablePeople[0];
+  alice.inKaraFun.push({ ...alice.songs.shift(), canAdjust: false });
+  await page.poll();
+  assert.equal(songToggle(page, 'r:alice:e1'), undefined, 'titre parti de sa liste');
+  assert.ok(page.document.activeElement === page.find('peopleList', '[data-add-song="alice"]'), 'focus sur « ＋ Chanson » de sa fiche');
+  assert.equal(page.node('peopleList').querySelectorAll('[aria-expanded="true"]').length, 0, 'état déplié oublié');
+  // « Duos uniquement » : le premier bouton de la fiche est « ＋ Duo ».
+  const strict = tuneState({ rules: { duoOnly: true } });
+  strict.tablePeople[0].songs.push({ entryId: 'e2', songId: 4, title: 'Second', artist: 'Moi' });
+  const duo = await open({ state: strict });
+  await duo.click(songToggle(duo, 'r:alice:e1'));
+  songRow(duo, 'r:alice:e1').querySelector('[data-remove-song]').focus();
+  duo.state.tablePeople[0].songs.shift();
+  await duo.poll();
+  assert.ok(duo.document.activeElement === duo.find('peopleList', '[data-duet-song="alice"]'), '« ＋ Duo » en « Duos uniquement »');
+  // Position (E1) : `turn` quand l'état donne la position, `on-stage` sur scène, rien sinon.
+  const line = async extra => (await open({ state: extra })).find('peopleList', '.person-state');
+  const ranked = await line(baseState({ queue: [{ pos: 3, source: 'helper', id: 'alice', ids: ['alice'], name: 'Alice', title: 'Mon titre', song: { entryId: 'e1', title: 'Mon titre' } }] }));
+  assert.ok(ranked.classList.contains('turn') && !ranked.classList.contains('on-stage'), `position : ${ranked.textContent}`);
+  assert.match(ranked.textContent, /dans la file/);
+  const stagedState = baseState();
+  stagedState.tablePeople[0].onStage = true;
+  const staged = await line(stagedState);
+  assert.ok(staged.classList.contains('on-stage') && !staged.classList.contains('turn'), 'sur scène');
+  assert.equal(staged.textContent, 'Sur scène');
+  const idle = await line(baseState());
+  assert.ok(!idle.classList.contains('turn') && !idle.classList.contains('on-stage'), `autre état : ${idle.textContent}`);
+  const leftState = baseState();
+  leftState.tablePeople[0].active = false;
+  const gone = await line(leftState);
+  assert.ok(!gone.classList.contains('turn') && !gone.classList.contains('on-stage'), 'personne partie');
+});
+
+// ---------------------------------------------------------------- lot E, E2 à E7
+test('E2, E7 : textes courts en français et en anglais : intro absente, inscription, duo invité, présence, « Duos uniquement », invitation à une table et en solo', async () => {
+  for (const [languages, words] of [[['fr'], {
+    join: 'Inscris-toi, puis choisis tes chansons.', guest: 'Alice chantera aussi en duo avec Marc sur « Hit ».',
+    presence: 'Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.',
+    duoOnly: 'Ce soir, le bar ne prend que des duos.', table: 'Sur « Slow ». Alice garde ses propres chansons. Réponds avant le tour d’Emma.',
+    solo: 'Sur « Slow ». Tu gardes tes propres chansons. Réponds avant le tour d’Emma.' }], [['en'], {
+    join: 'Sign up, then pick your songs.', guest: 'Alice will also sing a duet with Marc on “Hit”.',
+    presence: 'Confirm they’re here. With no answer by their turn, the song lets the next one go first and comes back right after. For a duet, one answer is enough.',
+    duoOnly: 'Tonight the bar only takes duets.', table: 'On “Slow”. Alice keeps their own songs. Answer before Emma’s turn.',
+    solo: 'On “Slow”. You keep your own songs. Answer before Emma’s turn.' }]]) {
+    const lang = languages[0];
+    const newcomer = await open({ state: baseState({ managedIds: [], tablePeople: [] }), languages });
+    assert.equal(newcomer.node('joinIntro').textContent, words.join, `${lang} : #joinIntro`);
+    const guest = baseState();
+    guest.tablePeople[0].guestDuos = [{ entryId: 'g1', ownerId: 'marc', fromName: 'Marc', song: { title: 'Hit' } }];
+    const page = await open({ state: guest, languages });
+    assert.equal(page.$('peopleIntro'), null, `${lang} : plus d’intro sous « Mes chanteurs »`);
+    const notice = page.find('peopleList', '.notice.ok').textContent;
+    assert.ok(notice.startsWith(words.guest), `${lang} : avis du duo invité : ${notice}`);
+    assert.doesNotMatch(notice, /propres chansons|own songs/, `${lang} : sans la seconde phrase`);
+    const ready = baseState();
+    ready.tablePeople[0].needConfirm = true;
+    assert.equal((await open({ state: ready, languages })).node('attentionText').textContent, words.presence, `${lang} : présence`);
+    const strict = await open({ state: baseState({ rules: { duoOnly: true } }), languages });
+    assert.ok(strict.node('infoBar').querySelectorAll('.info-item p').some(p => p.textContent === words.duoOnly), `${lang} : « Duos uniquement » d’une ligne`);
+    const invited = baseState();
+    invited.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Emma', song: { title: 'Slow' } }];
+    assert.equal((await open({ state: invited, languages })).node('attentionText').textContent, words.table, `${lang} : invitation à une table`);
+    const soloState = baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } });
+    soloState.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Emma', song: { title: 'Slow' } }];
+    const solo = await open({ state: soloState, path: '/t/Comptoir/secret', languages });
+    assert.equal(solo.node('attentionText').textContent, words.solo, `${lang} : invitation en solo`);
+    assert.equal(solo.$('peopleIntro'), null, `${lang} : en solo non plus`);
+  }
+});
+
+test('E7 : pastille de « Ma table » : demandes remises à plus tard comprises, l’étape du refus pas en plus, à 0, 1 et 2, en français et en anglais, en solo', async () => {
+  const two = () => {
+    const state = baseState();
+    state.tablePeople = [person('alice', 'Alice', { invites: [{ entryId: 'x1', fromName: 'Léa', song: { title: 'Slow' } }] }),
+      person('bob', 'Bob', { invites: [{ entryId: 'x2', fromName: 'Max', song: { title: 'Rock' } }] })];
+    state.managedIds = ['alice', 'bob'];
+    return state;
+  };
+  const page = await open({ state: two() });
+  const badge = () => page.node('navTableBadge');
+  const name = () => page.node('nav-table').getAttribute('aria-label');
+  assert.equal(badge().textContent, '2');
+  assert.equal(badge().hidden, false);
+  assert.equal(badge().getAttribute('aria-hidden'), 'true', 'le chiffre est dans le nom de l’onglet');
+  assert.equal(name(), 'Ma table, 2 demandes en attente');
+  await page.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(page.node('attention').hidden, false, 'la seconde demande s’affiche');
+  assert.equal(badge().textContent, '2', 'remise à plus tard : encore comptée');
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  assert.match(page.node('attentionTitle').textContent, /Que dire à Max/, 'étape du refus');
+  assert.equal(badge().textContent, '2', 'l’étape du refus ne compte pas en plus');
+  page.state.tablePeople[1].invites = [];
+  await page.poll();
+  assert.equal(badge().textContent, '1');
+  assert.equal(name(), 'Ma table, 1 demande en attente');
+  page.state.tablePeople[0].invites = [];
+  await page.poll();
+  assert.equal(badge().hidden, true, 'à 0 : masquée');
+  assert.equal(name(), 'Ma table');
+  const english = await open({ state: two(), languages: ['en'] });
+  assert.equal(english.node('nav-table').getAttribute('aria-label'), 'My table, 2 pending requests');
+  english.state.tablePeople[1].invites = [];
+  await english.poll();
+  assert.equal(english.node('nav-table').getAttribute('aria-label'), 'My table, 1 pending request');
+  const soloState = baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } });
+  soloState.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Léa', song: { title: 'Slow' } }];
+  for (const [languages, label, empty] of [[['fr'], 'Mes titres, 1 demande en attente', 'Mes titres'], [['en'], 'My songs, 1 pending request', 'My songs']]) {
+    const solo = await open({ state: structuredClone(soloState), path: '/t/Comptoir/secret', languages });
+    assert.equal(solo.node('nav-table').getAttribute('aria-label'), label);
+    solo.state.tablePeople[0].invites = [];
+    await solo.poll();
+    assert.equal(solo.node('nav-table').getAttribute('aria-label'), empty);
+    assert.equal(solo.node('navTableBadge').hidden, true);
+  }
+});
+
+test('E7 : pastille de connexion masquée à « À jour », visible à « Connexion… », « Hors ligne » et « Lien périmé »', async () => {
+  let answer;
+  const page = boot({ respond: url => url.startsWith('/api/state?') ? answer : undefined });
+  assert.equal(page.node('conn').textContent, 'Connexion…');
+  assert.equal(page.node('conn').hidden, false, 'au chargement');
+  await page.settle();
+  assert.equal(page.node('conn').textContent, 'À jour');
+  assert.equal(page.node('conn').hidden, true, 'à jour : masquée');
+  answer = new TypeError('Failed to fetch');
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'Hors ligne');
+  assert.equal(page.node('conn').hidden, false);
+  answer = undefined;
+  await page.poll();
+  assert.equal(page.node('conn').hidden, true);
+  answer = reply(403, { error: 'Lien de table refusé.', code: 'TABLE_ACCESS' });
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'Lien périmé');
+  assert.equal(page.node('conn').hidden, false);
+});
+
+test('E5 : fiche d’un titre : « Plus de choix » replié, masqué quand aucun de ses boutons n’est visible, rendu au changement de chanteur', async () => {
+  const page = await open();
+  await page.click(page.node('nav-catalog'));
+  await pickCatalogSong(page);
+  const panel = page.node('sheetPanel');
+  assert.deepEqual(panel.querySelectorAll('.sheet-actions button').filter(button => !button.closest('details')).map(button => button.id),
+    ['appendSong', 'duetSongChoice', 'songLyrics'], 'Ajouter, puis Chanter en duo et Voir les paroles');
+  const more = page.node('songMoreChoices');
+  assert.equal(more.hidden, false);
+  assert.equal(more.open, undefined, 'replié');
+  assert.equal(more.querySelector('summary').textContent, 'Plus de choix');
+  assert.ok(more.querySelector('[id="replaceSong"]') && more.querySelector('[id="openDuetChoice"]'), 'Remplacer et duo ouvert dans le repli');
+  // « Duos uniquement », duo ouvert déjà en cours, pas de Battle possible : rien à déplier.
+  const strict = baseState({ rules: { duoOnly: true }, battle: { phase: 'cooldown', eligiblePersonIds: [], votedPersonIds: [], minVoters: 2, registered: 4 } });
+  strict.tablePeople = [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre', duet: { state: 'open', kind: 'duo' } }] }),
+    person('bob', 'Bob')];
+  strict.managedIds = ['alice', 'bob'];
+  const duo = await open({ state: strict });
+  await duo.click(duo.node('nav-catalog'));
+  await pickCatalogSong(duo);
+  assert.equal(duo.node('songPerson').value, 'alice');
+  assert.equal(duo.$('songBattle'), null, 'pas de Battle possible');
+  assert.equal(duo.node('songMoreChoices').hidden, true, 'aucun bouton visible : « Plus de choix » masqué');
+  assert.ok(duo.node('duetSongChoice').classList.contains('primary'), 'le duo reste le bouton principal');
+  await duo.change('songPerson', 'bob');
+  assert.equal(duo.node('openDuetChoice').hidden, false);
+  assert.equal(duo.node('songMoreChoices').hidden, false, 'Bob peut chercher un duo : « Plus de choix » revient');
+});
+
+test('E3, E4 : Battle au repos repliée sous « Comment ça marche ? » ; carte « Sur scène » masquée au Catalogue sauf avec « Rejoindre la Battle »', async () => {
+  const page = await open();
+  assert.equal(page.node('battleBox').hidden, false);
+  assert.ok(page.find('battleVotes', '[data-battle-propose]'), '« Proposer une Battle » visible');
+  assert.equal(page.node('battleIntro').hidden, true);
+  assert.equal(page.node('battleText').hidden, true);
+  const help = page.node('battleHelp');
+  assert.equal(help.hidden, false);
+  assert.equal(help.open, undefined, 'replié');
+  assert.match(help.querySelector('summary').textContent, /^Comment ça marche\s\?$/);
+  assert.match(page.node('battleHelpText').textContent, /^Le bar lance un titre collectif\..*Propose jusqu’à trois titres/);
+  page.state.battle = { ...page.state.battle, phase: 'voting', mode: 'songs', songOptions: [{ songId: 9, title: 'Tube', artist: 'Groupe', votes: 0 }],
+    eligiblePersonIds: ['alice'], closesAt: Date.now() + 60000 };
+  await page.poll();
+  assert.equal(page.node('battleHelp').hidden, true, 'vote : comme avant');
+  assert.equal(page.node('battleIntro').hidden, false);
+  assert.match(page.node('battleText').textContent, /Choisis un titre/);
+  // Carte « Sur scène » : Ma table et La file oui, Catalogue non, sauf avec « Rejoindre la Battle ».
+  const stage = await open();
+  assert.equal(stage.node('stageBox').hidden, false);
+  await stage.click(stage.node('nav-queue'));
+  assert.equal(stage.node('stageBox').hidden, false, 'La file');
+  await stage.click(stage.node('nav-catalog'));
+  assert.equal(stage.node('stageBox').hidden, true, 'Catalogue : masquée');
+  stage.state.battle = { ...stage.state.battle, phase: 'requested', id: 'b1', joinUrl: 'https://www.karafun.fr/1234/' };
+  await stage.poll();
+  assert.equal(stage.node('battleJoin').hidden, false, '« Rejoindre la Battle » affiché');
+  assert.equal(stage.node('stageBox').hidden, false, 'Catalogue avec « Rejoindre la Battle » : visible');
+  stage.state.battle = { ...stage.state.battle, phase: 'cooldown', joinUrl: '' };
+  await stage.poll();
+  assert.equal(stage.node('battleJoin').hidden, true);
+  assert.equal(stage.node('stageBox').hidden, true, 'le lien part : masquée de nouveau');
+  await stage.click(stage.node('nav-table'));
+  assert.equal(stage.node('stageBox').hidden, false);
+});
+
+test('E2 : Catalogue : une phrase, exemple « Titre ou artiste », libellé en .sr-only relié au champ, sans titre « Choisir une chanson », en français et en anglais', async () => {
+  const markup = fs.readFileSync(path.join(root, 'public', 'client.html'), 'utf8');
+  const catalog = markup.slice(markup.indexOf('<section id="tab-catalog"'), markup.indexOf('</section>', markup.indexOf('<section id="tab-catalog"')));
+  assert.doesNotMatch(catalog, /<h2[^>]*>Choisir une chanson<\/h2>/, 'plus de titre dans l’onglet');
+  assert.match(fs.readFileSync(path.join(root, 'public', 'app.css'), 'utf8'), /^\.sr-only \{/m, 'règle commune aux deux pages');
+  for (const [languages, sentence, example, label, tab] of [[['fr'], 'Touche une chanson pour l’ajouter.', 'Titre ou artiste', 'Rechercher un titre ou un artiste', 'Catalogue'],
+    [['en'], 'Tap a song to add it.', 'Title or artist', 'Search for a song or an artist', 'Catalogue']]) {
+    const page = await open({ languages });
+    await page.click(page.node('nav-catalog'));
+    assert.equal(page.node('catalogTarget').textContent, sentence);
+    assert.equal(page.node('searchInput').getAttribute('placeholder'), example);
+    const field = page.find('tab-catalog', 'label[for="searchInput"]');
+    assert.ok(field.classList.contains('sr-only'), 'masqué à l’écran');
+    assert.equal(field.hidden, false, 'jamais hidden');
+    assert.equal(field.textContent, label);
+    assert.equal(page.node('nav-catalog').textContent, tab, 'onglet « Catalogue » (G5)');
+  }
+  const solo = await open({ state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } }), path: '/t/Comptoir/secret' });
+  assert.equal(solo.find('quickSongActions', '[data-quick-song]').textContent, 'Choisir une chanson', 'le bouton du solo garde son texte');
+});
+
+test('E6 : « Faire scanner ma table » replié en lien, focus au titre puis rendu ; « Ajouter une personne sans téléphone » déplié avant le focus ; défilements sans animation avec « moins de mouvement »', async () => {
+  const page = await open({ respond: url => url.startsWith('/api/table/invite?') ? { url: 'https://chant.example.test/t/1/secret', qr: 'data:image/png;base64,AA' } : undefined });
+  const toggle = page.node('inviteToggle');
+  assert.ok(toggle.classList.contains('link-btn'), 'replié : un lien');
+  assert.ok(page.node('inviteBox').classList.contains('folded'), 'replié : sans cadre');
+  await page.click(toggle);
+  assert.equal(page.node('invitePanel').hidden, false);
+  assert.ok(!page.node('inviteBox').classList.contains('folded'), 'déplié : la carte');
+  assert.ok(page.document.activeElement === page.node('inviteHeading'), 'focus sur « Fais scanner ta table »');
+  await page.tap('inviteBox', '[id="inviteClose"]');
+  assert.ok(page.document.activeElement === page.node('inviteToggle'), '✕ : focus rendu à « Faire scanner ma table »');
+  for (const [reducedMotion, behavior] of [[false, 'smooth'], [true, 'auto']]) {
+    const access = await open({ reducedMotion });
+    await access.click(access.node('nav-catalog'));
+    const register = Object.assign(new Element(access, 'button', { 'data-access-go': 'register' }), { parent: access.node('catalogAccessActions') });
+    access.dispatch(register, 'click');
+    await access.settle();
+    const box = access.node('addPersonBox');
+    assert.equal(box.open, true, 'déplié');
+    assert.equal(box.openAtScroll, true, 'déplié avant le défilement');
+    assert.equal(box.scrolled.behavior, behavior, `défilement ${behavior}`);
+    assert.ok(access.document.activeElement === access.node('newName'), 'focus dans le champ du repli ouvert');
+    await access.click(access.node('nav-table'));
+    const scrolls = access.scrolls.length;
+    // « Choisir une chanson » d'une fiche : défilement en haut du Catalogue.
+    await access.tap('peopleList', '[data-add-song="alice"]');
+    const animated = access.scrolls.slice(scrolls).filter(scroll => 'behavior' in scroll);
+    assert.ok(animated.length && animated.every(scroll => scroll.behavior === behavior), `scrollTo ${behavior}`);
+  }
+});
+
+test('E7 : petits écrans : une info puis « +N » sous 600 px de haut, deux au-dessus ; un changement redessine sans requête ; le focus passe à « +N »', async () => {
+  const held = () => baseState({ rules: { duoOnly: true }, queue: [], openDuets: [openDuet('o1', 'Léa', 'Titre')] });
+  const page = await open({ state: held(), shortScreen: true, secure: true, notification: { permission: 'granted' }, audio: {} });
+  const texts = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
+  const more = () => page.node('infoBar').querySelector('[data-info-more]');
+  assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre »']);
+  assert.equal(more()?.textContent, '+1 autre message');
+  await page.click(more());
+  assert.equal(texts().length, 2, '« +N » déplie toutes les infos');
+  await page.tap('infoBar', '[data-info-less]');
+  assert.equal(texts().length, 1);
+  const requests = page.requests.length, vibrations = page.vibrations.length, notifications = page.notifications.length;
+  await page.setMedia('(max-height: 599.98px)', false);
+  assert.equal(texts().length, 2, 'fenêtre agrandie : deux infos');
+  assert.equal(page.requests.length, requests, 'sans lire /api/state');
+  assert.equal(page.vibrations.length, vibrations, 'sans vibration');
+  assert.equal(page.notifications.length, notifications, 'sans notification');
+  await page.setMedia('(max-height: 599.98px)', true);
+  assert.equal(texts().length, 1);
+  // « Je chante avec Léa » focalisé, puis un message du serveur : le duo passe derrière « +N », qui reçoit le focus.
+  page.find('infoBar', '[data-open-join="o1"]').focus();
+  page.state.tablePeople[0].inbox = [{ id: 'n1', kind: 'joinExpired', params: { name: 'Zoé', title: 'Hit', reason: 'sent' }, at: Date.now() }];
+  await page.poll();
+  assert.equal(page.node('infoBar').querySelector('[data-open-join="o1"]'), null, 'le duo est replié');
+  assert.ok(page.document.activeElement === more(), 'focus sur « +N »');
+  assert.equal(more().textContent, '+2 autres messages');
 });

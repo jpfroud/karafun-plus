@@ -16,17 +16,19 @@ window.CLIENT_TRANSLATIONS = {
       // Demandes à traiter, infos, son et vibration (v1.4)
       '🔔 Son et vibration : activés': '🔔 Sound and vibration: on',
       '🔕 Son et vibration : coupés': '🔕 Sound and vibration: off',
-      'Les demandes s’affichent en grand sur cet écran. Les notifications du navigateur préviennent aussi quand la page est en arrière-plan.': 'Requests show up full screen here. Browser notifications also warn you when the page is in the background.',
-      'Les demandes s’affichent en grand sur cet écran, avec un son et une vibration. Garde cette page ouverte pendant la soirée.': 'Requests show up full screen here, with a sound and a vibration. Keep this page open during the evening.',
+      'Garde cette page ouverte : les demandes s’affichent ici.': 'Keep this page open: requests show up here.',
       'Son et vibration activés.': 'Sound and vibration turned on.',
       'Son et vibration coupés.': 'Sound and vibration turned off.',
       'Notifications du navigateur désactivées.': 'Browser notifications turned off.',
       'Le navigateur refuse ses notifications : le son et la vibration restent actifs.': 'The browser refuses notifications: sound and vibration stay on.',
       'Plus tard (1 min)': 'Later (1 min)',
       'Annuler': 'Cancel',
-      'Confirme sa présence. Sans réponse une fois la scène libre, la chanson laisse passer la suivante et revient juste après. Pour un duo, la réponse de l’un des deux suffit.': 'Confirm they are here. Without an answer once the stage is free, the song lets the next one go first and comes back right after. For a duet, one answer is enough.',
+      'Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.': 'Confirm they’re here. With no answer by their turn, the song lets the next one go first and comes back right after. For a duet, one answer is enough.',
       '{from} propose un duo à {name}': '{from} invites {name} to a duet',
-      'Sur « {title} ». Seul {from} dépense son tour ; {name} garde ses propres chansons.': 'On “{title}”. Only {from} uses their turn; {name} keeps their own songs.',
+      'Sur « {title} ».': 'On “{title}”.',
+      '{name} garde ses propres chansons.': '{name} keeps their own songs.',
+      'Tu gardes tes propres chansons.': 'You keep your own songs.',
+      'Réponds avant le tour de {from}.': 'Answer before {from}’s turn.',
       '{name} garde son passage. Réponds avant l’envoi du titre à KaraFun, sinon la demande expire.': '{name} keeps their turn. Answer before the song is sent to KaraFun, or the request expires.',
       'Vote Battle : toute la salle chante !': 'Battle vote: the whole room sings!',
       'Karaoké : réponse attendue': 'Karaoke: answer needed',
@@ -94,8 +96,6 @@ window.CLIENT_TRANSLATIONS = {
       '{guest} ne chantera plus ce duo. Le titre garde sa place ; KaraFun affichera encore les deux noms.': '{guest} will no longer sing this duet. The song keeps its place; KaraFun will still show both names.',
       'Chanter en solo': 'Sing it solo',
       '{name} chantera en solo.': '{name} will sing solo.',
-      '⇅ change l’ordre de tes titres sans perdre ta place dans la file.': '⇅ changes the order of your songs without losing your place in the queue.',
-      '⇅ change l’ordre de ses titres sans perdre sa place dans la file.': '⇅ changes the order of their songs without losing their place in the queue.',
       'Sans réponse avant l’envoi de son titre, elle expire.': 'Without an answer before their song is sent, it expires.',
       'réponse avant l’envoi': 'answer before sending',
       // En-tête, scène et onglets
@@ -120,6 +120,8 @@ window.CLIENT_TRANSLATIONS = {
       'Duo': 'Duet',
       'Sans titre': 'Untitled',
       'Battle collective': 'Group Battle',
+      'Ma table, {n} demande en attente': ['My table, {n} pending request', 'My table, {n} pending requests'],
+      'Mes titres, {n} demande en attente': ['My songs, {n} pending request', 'My songs, {n} pending requests'],
       'Ma table': 'My table',
       'Mes titres': 'My songs',
       'La file': 'Queue',
@@ -141,8 +143,7 @@ window.CLIENT_TRANSLATIONS = {
       'Bienvenue à ta table !': 'Welcome to your table!',
       'Bienvenue à {table} !': 'Welcome to {table}!',
       'Bienvenue': 'Welcome',
-      'Inscris-toi avec ton téléphone. Tu peux aussi inscrire les personnes sans téléphone, qu’elles chantent ou viennent seulement voter pour une Battle.':
-        'Sign up with your phone. You can also sign up people without a phone, whether they sing or only vote for a Battle.',
+      'Inscris-toi, puis choisis tes chansons.': 'Sign up, then pick your songs.',
       'Le bar doit d’abord indiquer combien de personnes sont à cette table.': 'The bar first needs to set how many people are at this table.',
       'Prénom de la première personne': 'First person’s first name',
       'Ton prénom': 'Your first name',
@@ -223,13 +224,8 @@ window.CLIENT_TRANSLATIONS = {
       'Choisir une chanson': 'Choose a song',
       'Choisir un duo': 'Choose a duet',
       'Sélectionne la personne qui chantera. Ce téléphone peut gérer plusieurs personnes.': 'Pick who will sing. This phone can manage several people.',
-      'Ajoute les chansons que tu veux chanter. Les autres personnes venues seules gèrent les leurs.':
-        'Add the songs you want to sing. Other people who came alone manage their own.',
       'Les personnes de la table': 'People at this table',
       'Mes chansons': 'My songs',
-      'Les personnes inscrites avec ce téléphone. Pour voir toute la table : « Voir toute la table ».':
-        'The people signed up with this phone. To see everyone: “See the whole table”.',
-      'Tes chansons sont visibles ici. Les autres personnes ne peuvent pas les modifier.': 'Your songs are shown here. Nobody else can change them.',
       'Mon profil': 'My profile',
       '{n} présente': ['{n} here', '{n} here'],
       '{n} inscrite': ['{n} signed up', '{n} signed up'],
@@ -252,22 +248,20 @@ window.CLIENT_TRANSLATIONS = {
       'duo avec {name} (invitation pas encore vue)': 'duet with {name} (invitation not seen yet)',
       'un autre chanteur': 'another singer',
       'cette chanson': 'this song',
-      'Changer l’ordre de {title}': 'Change the order of {title}',
-      'Ordre': 'Order',
+      'Changer l’ordre de {title}': 'Change order of {title}',
+      'Actions pour « {title} »': 'Actions for “{title}”',
       'Annuler duo sur {title}': 'Cancel duet on {title}',
       'Annuler duo': 'Cancel duet',
       'Retirer {title}': 'Remove {title}',
       'Retirer': 'Remove',
       'Aucune chanson préparée.': 'No songs lined up.',
-      '{name} propose un duo': '{name} suggests a duet',
+      '{name} propose un duo sur « {title} ».': '{name} suggests a duet on “{title}”.',
       'Un chanteur': 'A singer',
-      'sur « {title} »': 'on “{title}”',
       'une chanson': 'a song',
       'Accepter': 'Accept',
       'Refuser': 'Decline',
       'Pour répondre, demande au bar de réactiver {name}.': 'To answer, ask the bar to bring {name} back.',
-      '{name} chantera aussi en duo avec {from} sur « {title} ». Ses propres chansons restent dans sa liste pour un prochain passage.':
-        '{name} will also sing a duet with {from} on “{title}”. Their own songs stay on their list for a later turn.',
+      '{name} chantera aussi en duo avec {from} sur « {title} ».': '{name} will also sing a duet with {from} on “{title}”.',
       'Confirme la présence de {name} pour son prochain passage.': 'Confirm that {name} is here for their next turn.',
       'Je suis là': 'I’m here',
       'Présence confirmée pour ce passage.': 'Presence confirmed for this turn.',
@@ -278,7 +272,7 @@ window.CLIENT_TRANSLATIONS = {
       'Ajouter une chanson pour {name}': 'Add a song for {name}',
       'Chanter en duo': 'Sing a duet',
       'Ce soir, le bar ne prend que des duos : choisis avec qui tu chantes.': 'Tonight the bar only takes duets: choose who you’re singing with.',
-      'Ce soir, le bar ne prend que des duos : chante à deux pour faire monter plus de monde sur scène.': 'Tonight the bar only takes duets: sing in pairs so more people get on stage.',
+      'Ce soir, le bar ne prend que des duos.': 'Tonight the bar only takes duets.',
       'Ajouter un duo pour {name}': 'Add a duet for {name}',
       'Transférer la gestion': 'Transfer',
       'Transférer la gestion de {name}': 'Transfer {name} to another phone',
@@ -365,13 +359,9 @@ window.CLIENT_TRANSLATIONS = {
       'Sélectionne le lien ci-dessous pour le copier.': 'Select the link below to copy it.',
 
       // File des chansons
-      'La file des chansons': 'Song queue',
-      'Les horaires sont estimés ; le prochain annoncé garde sa place.': 'Times are estimates; the announced next singer keeps their place.',
       'Aucune chanson en attente pour le moment.': 'No songs waiting right now.',
       'À notre table, sans chanson': 'At our table, without a song',
       'Mes chansons à choisir': 'My songs to choose',
-      'Personne à notre table n’attend sans chanson.': 'Nobody at our table is waiting without a song.',
-      'Tu n’as pas de chanson à choisir pour le moment.': 'You have no songs to choose right now.',
       'Présence à confirmer': 'Waiting for presence check',
       'Prête dans KaraFun': 'Ready in KaraFun',
       'Ajout en cours': 'Being added',
@@ -415,6 +405,7 @@ window.CLIENT_TRANSLATIONS = {
       'Pas de Battle': 'No Battle',
       '{n} voix': ['{n} vote', '{n} votes'],
       '{n} voix · en tête': ['{n} vote · leading', '{n} votes · leading'],
+      'Comment ça marche ?': 'How does it work?',
       'Proposer une Battle': 'Suggest a Battle',
       'Vote de {name}': '{name}’s vote',
       'Choisir…': 'Choose…',
@@ -450,7 +441,7 @@ window.CLIENT_TRANSLATIONS = {
 
       // Catalogue et choix d'une chanson
       'Tu ne peux pas encore ajouter de chanson depuis ce téléphone.': 'You can’t add songs from this phone yet.',
-      'Choisis un titre, puis son chanteur.': 'Choose a song, then its singer.',
+      'Titre ou artiste': 'Title or artist',
       'Rechercher un titre ou un artiste': 'Search for a song or an artist',
       'Explorer le catalogue': 'Browse the catalogue',
       'Playlists': 'Playlists',
@@ -462,7 +453,7 @@ window.CLIENT_TRANSLATIONS = {
       'Choisis le titre de ton duo : tu choisiras ensuite avec qui chanter.': 'Choose the song for your duet: you’ll pick who to sing with next.',
       'Chansons pour {name}.': 'Songs for {name}.',
       'Chansons pour {name}. Tu pourras changer de chanteur avant de valider.': 'Songs for {name}. You can change the singer before confirming.',
-      'Choisis un titre, puis la personne qui le chantera.': 'Choose a song, then who will sing it.',
+      'Touche une chanson pour l’ajouter.': 'Tap a song to add it.',
       'Explore le catalogue. Pour ajouter un titre, demande au bar ton QR individuel.': 'Browse the catalogue. To add a song, ask the bar for your personal QR code.',
       'Explore le catalogue. Pour ajouter un titre, inscris une personne ou reprends sa gestion avec un code.':
         'Browse the catalogue. To add a song, sign someone up or take them over with a code.',
@@ -532,6 +523,7 @@ window.CLIENT_TRANSLATIONS = {
       'Proposer en Battle': 'Suggest for a Battle',
 
       // Paroles
+      'Plus de choix': 'More options',
       'Voir les paroles': 'See the lyrics',
       'Paroles': 'Lyrics',
       'Paroles de {title}': 'Lyrics of {title}',
@@ -547,7 +539,6 @@ window.CLIENT_TRANSLATIONS = {
 
       // « Pas prêt »
       'C’est bientôt au tour de {name} !': 'It’s nearly {name}’s turn!',
-      'Pas prêt (toilettes, pause…) ? Laisse passer une chanson : le tour est gardé.': 'Not ready (restroom, a break…)? Let one song go first: the turn is kept.',
       'Pas prêt : repousser d’une chanson': 'Not ready: push back one song',
       'Passage repoussé : encore {n} chanson avant {name}.': [
         'Turn pushed back: {n} more song before {name}.',
@@ -605,7 +596,6 @@ window.CLIENT_TRANSLATIONS = {
       ],
       'Après la fermeture': 'After closing time',
       // Invitation de duo sans réponse au tour de son auteur : solo
-      'Réponds avant son tour, sinon l’invitation expire.': 'Answer before their turn, or the invitation expires.',
       'Sans réponse avant ton tour, tu chanteras seul.': 'Without an answer before your turn, you’ll sing solo.',
       'Sans réponse avant son tour, {name} chantera seul.': 'Without an answer before their turn, {name} will sing solo.',
       'invitation de duo en attente': 'duet invitation pending',
@@ -640,7 +630,6 @@ window.CLIENT_TRANSLATIONS = {
         'Phones across the whole room will be alerted: the first person to volunteer sings with you. Without a partner before your turn, you’ll sing solo.',
       'Les téléphones de toute la salle seront prévenus : le premier qui se propose chante avec {name}. Sans partenaire avant son tour, {name} chantera seul.':
         'Phones across the whole room will be alerted: the first person to volunteer sings with {name}. Without a partner before their turn, {name} will sing solo.',
-      'Chercher un duo : propose le titre à toute la salle, après ta confirmation.': 'Find a duet: offers the song to the whole room, once you confirm.',
       '{name} rejoint {person} en duo sur « {title} ».': '{name} joins {person} for a duet on “{title}”.',
       'Personne n’a rejoint le duo de {person} sur « {title} » : {person} le chante en solo.': 'Nobody joined {person}’s duet on “{title}”: {person} sings it solo.',
 
