@@ -124,8 +124,17 @@ class El {
   // Comme dans un navigateur, un bouton désactivé ne réagit pas.
   click() { return this.disabled ? null : dispatch(this, 'click'); }
   focus() { this.ownerDocument.activeElement = this; }
+  // Défilement noté (lot D, D3) : chaque repli <details> qui contient l'élément
+  // est-il ouvert au moment de l'appel ?
+  scrollIntoView(options) {
+    let foldsOpen = true;
+    for (let up = this.parent; up; up = up.parent) if (up.tagName === 'DETAILS' && !up.open) foldsOpen = false;
+    (this.ownerDocument.scrolled ||= []).push({ id: this.id, foldsOpen, options });
+  }
   // Insertion et retrait d'un nœud, comme le vrai DOM (bande des alertes).
   insertBefore(node, ref) {
+    // Comme un navigateur, un nœud déplacé perd le focus (lot D).
+    for (let up = this.ownerDocument.activeElement; up; up = up.parent) if (up === node) { this.ownerDocument.activeElement = null; break; }
     node.remove();
     const at = ref ? this.children.indexOf(ref) : -1;
     this.children.splice(at < 0 ? this.children.length : at, 0, node);
@@ -5669,4 +5678,114 @@ test('C4 : « En solo » : solistes regroupés vers une nouvelle table (« Montr
   await lone.click(lone.in('tBody', '[data-table-more="2"]'));
   assert.match(lone.$('tableSheetPeople').textContent, /Personne à déplacer\./);
   assert.equal(lone.$('tableMoveGo').disabled, true);
+});
+
+
+// ================================================================ lot D : disposition de la page du bar (D1 à D3)
+const idsInOrder = (page, container, ids) => {
+  const root = container === 'main' ? page.doc.body.querySelector('main') : page.$(container);
+  const all = root.querySelectorAll('[id]').map(node => node.id);
+  return ids.map(id => all.indexOf(id));
+};
+
+test('D1 : Accueil dans l’ordre du lot D, événement privé coupé : QR individuel, tables, solistes, puis l’événement et le transfert repliés', async () => {
+  const page = await openPage();
+  const order = idsInOrder(page, 'main', ['soloInviteBlock', 'tableName', 'tBody', 'soloistsBox', 'privateEventFold', 'transferFold']);
+  assert.ok(order.every(i => i >= 0) && order.every((v, i) => !i || v > order[i - 1]), `ordre : ${order}`);
+  assert.equal(page.$('privateEventFold').open, false, 'événement privé replié');
+  assert.equal(page.$('transferFold').querySelector('summary').textContent, 'Donner un chanteur à un autre téléphone');
+  assert.equal(page.$('tablesHelp').textContent, '« Détails » : nom, places, bonus, personnes à déplacer, départ.');
+  assert.match(page.$('soloistsBox').textContent, /Page perdue : « QR de reprise », puis fais-le scanner par son téléphone\./);
+  assert.doesNotMatch(page.doc.body.querySelector('main').textContent, /Laisse le nom vide|Touche une table pour montrer son QR en grand|Dernière activité sur son téléphone d’abord/);
+});
+
+test('D1 : événement privé actif : en tête d’Accueil et déplié ; changement venu d’ailleurs différé pendant une fenêtre ou une saisie ; geste local aussitôt, focus gardé', async () => {
+  const world = baseWorld();
+  world.privateEvent = { enabled: true, url: 'https://bar.example/e/abc', qrUrl: '/qr/event.svg' };
+  const page = await openPage({ world });
+  const first = () => idsInOrder(page, 'main', ['privateEventFold', 'soloInviteBlock']);
+  assert.ok(first()[0] < first()[1], 'actif : en tête');
+  assert.equal(page.$('privateEventFold').open, true, 'déplié à l’ouverture');
+  assert.match(page.$('privateEventFold').querySelector('summary').textContent, /^Événement privé · activé$/);
+  // Replié par le bar : il le reste après deux rafraîchissements.
+  page.$('privateEventFold').open = false;
+  await page.poll(); await page.poll();
+  assert.equal(page.$('privateEventFold').open, false);
+  // Coupé ailleurs pendant qu'une fenêtre est ouverte : rien ne bouge, puis il revient replié à sa place.
+  page.$('shareDialog').showModal();
+  await page.update({ privateEvent: { enabled: false } });
+  assert.ok(first()[0] < first()[1], 'fenêtre ouverte : rien ne bouge');
+  page.$('shareDialog').close();
+  await page.poll();
+  assert.ok(first()[0] > first()[1], 'puis à sa place');
+  assert.equal(page.$('privateEventFold').open, false, 'replié');
+  // Activé ailleurs pendant une saisie : différé, puis en tête et déplié.
+  page.$('tableName').focus();
+  await page.update({ privateEvent: { enabled: true, url: 'https://bar.example/e/abc', qrUrl: '/qr/event.svg' } });
+  assert.ok(first()[0] > first()[1], 'champ focalisé : rien ne bouge');
+  page.doc.activeElement = null;
+  await page.poll();
+  assert.ok(first()[0] < first()[1]);
+  assert.equal(page.$('privateEventFold').open, true);
+  // Geste sur l'interrupteur de cet appareil : aussitôt, focus gardé, bloc ramené à l'écran, encore ouvert.
+  page.replies['/api/staff/private-event'] = () => { page.world.privateEvent = { enabled: false }; return { ok: true }; };
+  const toggle = page.$('privateEventToggle');
+  toggle.focus();
+  toggle.checked = false;
+  page.doc.scrolled = [];
+  await page.change(toggle);
+  assert.ok(first()[0] > first()[1], 'coupé ici : à sa place');
+  assert.ok(page.doc.activeElement === toggle, 'focus sur l’interrupteur');
+  assert.equal(page.$('privateEventFold').open, true, 'il reste ouvert jusqu’à ce que le bar le replie');
+  assert.ok(page.doc.scrolled.some(row => row.id === 'privateEventFold'), 'bloc ramené à l’écran');
+});
+
+test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés des Règles de la soirée, infobulle « trop long »', async () => {
+  const page = await openPage();
+  const sections = page.doc.body.querySelector('main').querySelectorAll('section').filter(node => node.attrs['data-tab'] === 'plus');
+  assert.deepEqual(sections.map(node => node.querySelector('h2').textContent.replace(/\s+\d+$/, '')),
+    ['Battle KaraFun', 'Fermeture du bar', 'KaraFun', 'Spotify pendant les silences', 'Règles de la soirée', 'Accès et QR',
+      'Statistiques et journal', 'Mise à jour', 'Fin de soirée']);
+  const summaries = node => node.querySelectorAll('summary').map(summary => summary.textContent);
+  assert.deepEqual(summaries(sections[0]), ['Avant de montrer le QR KaraFun : vérifications, réglages et notifications', 'Comment ça marche ?']);
+  assert.deepEqual(summaries(sections[1]).at(-1), 'Comment ça marche ?');
+  assert.equal(sections[1].querySelector('.eyebrow').textContent, 'Heure de fermeture');
+  assert.ok(idsInOrder(page, 'kfPanel', ['code', 'auto'])[0] < idsInOrder(page, 'kfPanel', ['code', 'auto'])[1], 'envoi automatique sous le code');
+  assert.deepEqual(summaries(sections[3]).at(-1), 'Comment ça marche ?');
+  assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
+  const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
+  assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
+  assert.deepEqual(['rotationPeople', 'interleaveArrivals'].map(inFold), ['Ordre de passage', 'Ordre de passage']);
+  assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
+  assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
+  assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'staff.html'), 'utf8');
+  assert.match(html, /\(« Plus » › « Règles de la soirée » › « Durée et réglages des titres »\) : ajouté avant la limite/);
+});
+
+test('D3 : goTo et les alertes déplient chaque repli qui contient leur cible avant de la faire défiler', async () => {
+  const staff = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'staff.html'), 'utf8');
+  const targets = [...new Set([...staff.matchAll(/data-alert-goto="([A-Za-z]+)"/g), ...staff.matchAll(/goTo\('[a-z]+', '([A-Za-z]+)'\)/g)].map(m => m[1]))];
+  assert.ok(targets.length >= 6, targets.join(', '));
+  // goTo déplie chaque repli de sa cible (openFolds), avant le défilement.
+  assert.match(staff, /const goTo = \(tab, id\) => \{ setTab\(tab\); openFolds\(\$\(id\)\); \$\(id\)\?\.scrollIntoView/);
+  // Alerte « Saisir le code » : la cible défile, replis ouverts.
+  const world = baseWorld();
+  world.kf = null;
+  const page = await openPage({ world });
+  page.doc.scrolled = [];
+  await page.click(page.in('staffAlerts', '[data-alert-goto="kfPanel"]'));
+  assert.ok(page.doc.scrolled.some(row => row.id === 'kfPanel' && row.foldsOpen), JSON.stringify(page.doc.scrolled));
+  // Une cible dans un repli fermé : déplié au moment du défilement.
+  const fold = page.$('tooLongActions').parent;
+  assert.equal(fold.tagName, 'DETAILS');
+  fold.open = false;
+  page.doc.scrolled = [];
+  page.$('tooLongActions').scrollIntoView({ block: 'start' });
+  assert.deepEqual(page.doc.scrolled.map(row => row.foldsOpen), [false], 'repli fermé noté');
+  for (const id of targets) {
+    let folded = null;
+    for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') folded = up;
+    assert.equal(folded, null, `${id} : cible hors de tout repli, ou dépliée par goTo`);
+  }
 });

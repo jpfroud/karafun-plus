@@ -210,3 +210,68 @@ function moveWorld(count) {
     await browser.close();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Lot D (plan du 8 novembre, D6) : critères absolus en vrai navigateur, sans
+// bandeau. À 390×844 : bas de #battleStatus, de #closingTime (Plus), du bouton
+// du QR individuel et de la première rangée de tables (Accueil) à 773 px au
+// plus ; à 360×640 (écran utile jusqu'à 569 px) : le QR individuel, « Nouvelle
+// table » et #battleStatus à 569 px au plus. À 390 et 360 px, chaque titre de
+// repli visible fait 44 px au moins, en display: list-item. Dans la File, à
+// 390 px : l'aide de glisser cachée sans poignée armée, #solverText caché sauf
+// « Optimisation indisponible ».
+(async () => {
+  const chromium = loadPlaywright();
+  if (!chromium) { skipped('Disposition du lot D de la page du bar en navigateur'); return; }
+  const html = fs.readFileSync(path.join(root, 'public', 'staff.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public', 'app.css'), 'utf8');
+  const browser = await chromium.launch();
+  const state = () => {
+    const base = world();
+    base.tables = [1, 2, 3, 4].map(n => ({ id: String(n), name: `Table ${n}`, headcount: 4, activeCount: 2, count: 2, bonus: 0, songCount: n - 1, sentCount: n === 4 ? 1 : 0,
+      url: `http://192.168.1.20:3000/t/${n}/abc`, qrUrl: `/qr/${n}.svg` }));
+    base.tables.push({ id: 'Comptoir', name: 'En solo', individual: true, headcount: 40, activeCount: 1, count: 1, songCount: 0, sentCount: 0 });
+    base.nextTableId = '5';
+    base.solver = { configured: true, available: false, fallbackLastError: '' };
+    return base;
+  };
+  const measure = (page, id) => page.evaluate(sel => Math.round(document.querySelector(sel).getBoundingClientRect().bottom), id);
+  const line = (label, value, limit) => { console.log(`Mesure : ${label} : ${value} px pour ${limit} au plus (marge ${limit - value} px)`); assert.ok(value <= limit, `${label} : ${value} px pour ${limit} au plus`); };
+  try {
+    for (const [width, height, limit] of [[390, 844, 773], [360, 640, 569]]) {
+      const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true });
+      const page = await context.newPage();
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.pathname === '/staff') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
+        if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: css });
+        if (url.pathname === '/api/staff/state') return route.fulfill({ json: state() });
+        return route.fulfill({ status: url.pathname.startsWith('/api/') ? 200 : 404, json: { ok: true } });
+      });
+      await page.goto(`${BASE}/staff?key=${KEY}#accueil`);
+      await page.waitForSelector('#tBody [data-table-more="4"]');
+      const at = `${width}×${height}`;
+      line(`${at}, Accueil, QR individuel`, await measure(page, '#issueSoloInvitation'), limit);
+      if (width === 360) line(`${at}, Accueil, « Nouvelle table »`, await measure(page, '#createTable'), limit);
+      else line(`${at}, Accueil, première rangée de tables`, await page.evaluate(() => Math.round(Math.max(...[...document.querySelectorAll('#tBody .table-card')].slice(0, 2).map(card => card.getBoundingClientRect().bottom)))), limit);
+      const folds = async tab => page.evaluate(() => [...document.querySelectorAll('summary')].filter(s => s.offsetParent)
+        .map(s => ({ text: s.textContent.trim().slice(0, 30), h: Math.round(s.getBoundingClientRect().height), display: getComputedStyle(s).display })));
+      for (const tab of ['accueil', 'plus', 'scene', 'file']) {
+        await page.locator(`[data-tab-btn="${tab}"]`).tap();
+        for (const fold of await folds(tab)) {
+          assert.ok(fold.h >= 44 && fold.display === 'list-item', `${at}, ${tab} : repli « ${fold.text} » de ${fold.h} px en ${fold.display}`);
+        }
+        if (tab === 'plus') line(`${at}, Plus, bas de #battleStatus`, await measure(page, '#battleStatus'), limit);
+        if (tab === 'plus' && width === 390) line(`${at}, Plus, champ « Heure » de la fermeture`, await measure(page, '#closingTime'), limit);
+        if (tab === 'file' && width === 390) {
+          const hints = await page.evaluate(() => ({ drag: getComputedStyle(document.getElementById('queueHint')).display,
+            solver: getComputedStyle(document.getElementById('solverText')).display }));
+          assert.ok(hints.drag === 'none' && hints.solver !== 'none', `${at} : aide de glisser cachée, phrase du solveur indisponible montrée (${JSON.stringify(hints)})`);
+        }
+      }
+      await context.close();
+    }
+    console.log('ok - disposition du lot D : premiers écrans à 390×844 et 360×640, replis de 44 px, aides de la File');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

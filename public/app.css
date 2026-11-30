@@ -168,11 +168,17 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .queue-panel { grid-column: span 7; }
 .tables-panel { grid-column: span 7; }
 .identity-panel { grid-column: span 5; }
-.evening-panel { grid-column: span 4; }
-.rules-panel { grid-column: span 8; }
+/* Plus, deux par deux au-delà de 1100 px (plan du 8 novembre, D5), rangées de
+   12 colonnes pleines dans l'ordre du balisage : Battle et Fermeture du bar ;
+   KaraFun et Spotify ; Règles de la soirée et Accès et QR ; Statistiques et
+   journal, Mise à jour et Fin de soirée. */
 .battle-panel { grid-column: span 7; }
+.evening-panel { grid-column: span 5; }
+.diagnostics-panel { grid-column: span 7; }
 .spotify-panel { grid-column: span 5; }
-.diagnostics-panel, .access-panel, .journal-panel, .update-panel, .end-panel { grid-column: span 6; }
+.rules-panel { grid-column: span 7; }
+.access-panel { grid-column: span 5; }
+.journal-panel, .update-panel, .end-panel { grid-column: span 6; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .count { display: inline-block; min-width: 32px; padding: 1px 8px; border-radius: 99px; text-align: center; font-size: 15px; color: var(--accent); background: rgba(255,79,163,.13); vertical-align: middle; }
 .live-stage { padding: 11px 0; display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 10px; border-bottom: 1px solid var(--line); }
@@ -679,3 +685,19 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .move-bar #tableMoveStatus { margin: 6px 0 0; }
 .move-bar #tableMoveStatus:empty { display: none; }
 @media (max-height: 479px) { .move-bar.stuck { position: static; } }
+
+/* Lot D (plan du 8 novembre) : titres de repli de 44 px au moins au toucher,
+   toujours sur la page des chanteurs, sous 900 px sur celle du bar. Écrit en
+   fin de fichier pour l'emporter sur les règles de chaque repli ; le summary
+   reste en display: list-item, son triangle dit qu'il se déplie. */
+.client summary { min-height: 44px; padding: 11px 0; }
+@media (max-width: 899px) { .staff summary { min-height: 44px; padding: 11px 0; } }
+/* D4 : sous 650 px, l'aide de glisser seulement une poignée armée, la phrase du
+   solveur seulement quand l'optimisation est indisponible. */
+@media (max-width: 649px) {
+  .staff #queueHint:not(.armed) { display: none; }
+  .staff #solverText:not(.unavailable) { display: none; }
+}
+/* Replis des « Règles de la soirée » (D2) : la marge de leur dernier bloc
+   reste dans le repli ouvert, le même écart entre blocs (14 px) jusqu'à son bas. */
+.rules-panel .disclosure[open] { display: flow-root; }

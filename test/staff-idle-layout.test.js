@@ -301,12 +301,17 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
       // interrupteurs de règle (700), et « Retirer les titres trop longs »
       // touchait (0 px) « Exiger « Je suis là » », au lieu des 14 px entre blocs.
       if (phone) await page.locator('[data-tab-btn="plus"]').tap();
+      // Lot D (D2) : « Retirer les titres trop longs » est le dernier bloc du
+      // repli « Durée et réglages des titres » : ouvert, le même écart au-dessus
+      // et jusqu'au bas du repli.
+      await page.evaluate(() => { document.getElementById('tooLongActions').closest('details').open = true; });
       const rules = await page.evaluate(() => {
         const weight = id => getComputedStyle(document.getElementById(id).closest('label')).fontWeight;
         const actions = document.getElementById('tooLongActions');
         const gap = (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+        const fold = actions.closest('details').getBoundingClientRect();
         return { weights: ['singerSongSettings', 'maxSongOn', 'requirePresence'].map(weight), hidden: actions.hidden,
-          above: gap(actions.previousElementSibling, actions), below: gap(actions, document.getElementById('requirePresence').closest('.row')) };
+          above: gap(actions.previousElementSibling, actions), below: Math.round(fold.bottom - actions.getBoundingClientRect().bottom) };
       });
       assert.deepEqual(rules.weights, ['700', '700', '700'], `${at} : interrupteurs des règles de la soirée en gras`);
       assert.equal(rules.hidden, false, `${at} : « Retirer les 2 titres trop longs » affiché`);
@@ -325,7 +330,10 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
         await page.waitForSelector('#soloistList .soloist-row .identity-photo');
         const disc = await page.evaluate(() => {
           const style = getComputedStyle(document.querySelector('#soloistList .soloist-row .identity-photo'));
-          const panel = getComputedStyle(document.querySelector('#soloistList').closest('.solo-invite-panel')).backgroundColor;
+          // Premier fond non transparent de #soloistList ou de ses ancêtres (lot D : les solistes ont quitté .solo-invite-panel).
+          let host = document.querySelector('#soloistList');
+          while (host && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(host).backgroundColor)) host = host.parentElement;
+          const panel = getComputedStyle(host || document.body).backgroundColor;
           const rgba = text => { const [r, g, b, a = 1] = text.match(/[\d.]+/g).map(Number); return { r, g, b, a }; };
           const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a) });
           const lum = c => [c.r, c.g, c.b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })

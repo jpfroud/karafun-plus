@@ -1071,3 +1071,30 @@ test('C7 : GUIDE-BAR, « Accueil » → « Détails » → « Déplacer vers… 
   assert.match(guide, /Une personne mise « En solo » par erreur/);
   assert.match(guide, /Deux solistes qui sont en fait de la même table/);
 });
+
+// Lot D (plan du 8 novembre, D6) : dans GUIDE-BAR, chaque chemin qui part de
+// l'onglet « Plus » ou « Accueil » (étapes séparées par →) ne cite que des
+// textes entiers de la page du bar : titre de panneau (sans son compteur),
+// titre de repli, bouton, réglage ou lien ; un libellé se compare entier ou
+// sans sa parenthèse finale (« Bonus table »).
+test('D6 : GUIDE-BAR, chemins depuis « Plus » et « Accueil » : chaque étape est un texte entier de staff.html', () => {
+  const guide = flat(read('GUIDE-BAR.md'));
+  const staff = read('public/staff.html');
+  const strip = html => html.replace(/<span class="count"[^>]*>[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '')
+    .replace(/\$\{[^}]*\}/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const texts = new Set();
+  for (const tag of ['h2', 'summary', 'button', 'label', 'a']) {
+    for (const match of staff.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'g'))) {
+      const text = strip(match[1]);
+      if (text) { texts.add(text); texts.add(text.replace(/ \([^()]*\)$/, '')); }
+    }
+  }
+  const paths = [...guide.matchAll(/« (Plus|Accueil) »((?: → « (?:[^«»]|« [^«»]* »)+ »)+)/g)];
+  assert.ok(paths.length >= 15, `${paths.length} chemins relevés`);
+  const wrong = [];
+  for (const [whole, , steps] of paths) {
+    for (const [, step] of steps.matchAll(/→ « ((?:[^«»]|« [^«»]* »)+) »/g)) if (!texts.has(step)) wrong.push(`${step} (dans ${whole})`);
+  }
+  assert.deepEqual(wrong, [], 'étapes qui ne sont pas des textes entiers de la page du bar');
+  assert.ok(!/« Plus » → « Statistiques »(?! et journal)/.test(guide), '« Plus » → « Statistiques » n’est le titre ni le lien de rien');
+});
