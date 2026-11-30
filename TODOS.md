@@ -327,3 +327,63 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Lot C du plan du 8 novembre 2026.
+
+### `npm test` lance la suite hors ligne
+
+**What:** Faire de `npm test` l'entrée de la suite (`node test/run-offline.js`), ou d'un groupe rapide qui finit par la commande de la suite entière et le dit (« Essais rapides seulement : la suite entière est node test/run-offline.js »).
+
+**Why:** `npm test` ne lance que `test/scheduler.test.js` (package.json:10) : 16 essais en 0,2 s, « 16 tests OK », sur 136 fichiers d'essai. Un agent ou un développeur qui tape la commande habituelle croit la recette passée.
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. La suite entière dure 8 à 9 min (506 s le 30 novembre) : `npm test` vers elle doit garder le conseil de CONTRIBUTING (arrière-plan, sortie dans un fichier) ; la CI lance `node test/coverage.js`, pas `npm test`.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### Vérification du poste avant la suite, et fichiers ignorés comptés à la fin
+
+**What:** Une vérification du poste en une commande (par exemple `node test/run-offline.js --verifier-poste`) : Node 26, le Java du jar du solveur, Playwright et Chromium, avec pour chaque manque la commande qui l'installe (celles de `.github/workflows/ci.yml:105-106`, Playwright 1.65.0) ; et une dernière ligne de la suite qui compte les fichiers ignorés (« … OK, 6 fichiers ignorés : Playwright ou Chromium absent »).
+
+**Why:** Sans Playwright, un fichier de mesures en navigateur sort en code 0 avec une ligne « ignoré (Playwright ou Chromium absent) » (essayé le 30 novembre sur `staff-qr-layout`) et la suite finit en « OK » ; CONTRIBUTING renvoie à une ligne `node -e` de ci.yml pour le savoir avant, et aucun document ne dit comment installer Playwright. Avec Java 21, le vrai Timefold s'arrête sur `UnsupportedClassVersionError` (69 > 65) et « L'optimiseur de file s'est arrêté », sans dire qu'il faut Java 25 (constaté pendant le jalon 2). Avec Node 22, `npm ci` n'émet qu'un avertissement `EBADENGINE` et la démo tourne : rien n'arrête avant la suite.
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. La règle « Rien d'ignoré en silence » (`test/playwright-skip.test.js`) garde la ligne « ignoré » et l'annotation de la CI ; la CI échoue déjà avant la suite si Playwright manque. Aucun fichier `.node-version` ni `.nvmrc` : en ajouter un (26) aide les gestionnaires de versions.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### Options de `server.js` : aide, et refus d'une option inconnue
+
+**What:** `node server.js --help` qui liste `--demo`, `--code`, `--port`, `--public-port`, `--no-open`, `--solver`, `--server`, `--print-staff-url` et `--rotate-staff-key` ; une option inconnue refusée en code 2 avant le démarrage, comme `tools/captures-avant-apres.js` ; et, lancé depuis les sources, le message du port déjà pris qui cite `--port`.
+
+**Why:** `arg()` (server.js:70) ignore toute option inconnue : `node server.js --help`, ou `--dmeo`, démarre le mode PC. `--port`, `--no-open` et `--solver` ne sont écrits que dans le code. Port pris : « Le port 3700 est déjà utilisé : le programme tourne peut-être déjà dans une autre fenêtre. », code 1, sur la sortie standard, sans la commande qui contourne (essayé le 30 novembre).
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. Les lanceurs du kit (`.bat`) et l'image passent des options connues : les garder, avec `test/startup-port.test.js` et les essais du mode PC (AGENTS.md, « Cohérence des deux modes ») ; le texte du bar ne cite pas `--port`, réservé au lancement depuis les sources.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Erreurs d'usage des outils de bilan sur la sortie d'erreur
+
+**What:** `test/rejeu-soiree.js` et `test/bilan-deplacements.js` écrivent leurs erreurs d'usage (option inconnue, argument manquant) sur la sortie d'erreur, avec ce qui manque nommé (« export.json attendu ») avant l'usage.
+
+**Why:** Aujourd'hui ces erreurs vont sur la sortie standard, en code 2 : avec `--json > bilan.json`, l'usage finit dans le fichier ; sans argument, `rejeu-soiree` n'affiche que l'usage. Les erreurs de lecture (`Export de soirée introuvable ou illisible : … (ENOENT)`, `--avant : « … » n'est ni un dossier ni une révision git de ce dépôt.`) vont déjà sur la sortie d'erreur, en code 1, comme celles de `tools/captures-avant-apres.js` (code 2 et « rien n'est écrit »).
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. `main()` reçoit déjà `printError` (test/rejeu-soiree.js:2566) ; garder les codes 0, 1 et 2 et adapter les essais qui lisent la sortie.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Version affichée depuis les sources
+
+**What:** Relever la version de `package.json` à chaque publication (étape de `.github/RELEASE.md`), ou afficher « développement, après vX.Y.Z » quand la page et la console ne viennent pas d'un kit publié.
+
+**Why:** `package.json` dit 3.2.0 alors que v3.4.0 est publiée (18 novembre) : la démo, la page du bar et les captures du jalon 2 affichent « v3.2.0 · <commit> » (server.js:41-44 lit `package.json` hors kit).
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. Le kit et l'image lisent leur propre version publiée ; seule la copie de travail est en cause. `FULL_RESTORE_SINCE` et la mise à jour comparent des versions : vérifier qu'aucun essai ne compte sur 3.2.0.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
