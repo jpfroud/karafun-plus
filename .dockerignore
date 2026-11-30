@@ -34,6 +34,7 @@
 !lib/scheduler/common.js
 !lib/scheduler/duets.js
 !lib/scheduler/passages.js
+!lib/scheduler/tables.js
 !lib/scheduler/presence.js
 !lib/scheduler/rotation.js
 !lib/scheduler/solver.js

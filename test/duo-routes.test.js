@@ -178,7 +178,7 @@ test('bar : marquer partie l’invitée d’un duo envoyé garde le titre de son
     names: ['Chloé', 'Bruno'], kind: 'duo', group: chloe.p.group, groups: [chloe.p.group, bruno.p.group] };
   f.setPending({ sel: pendingSel, cancelled: false, before: new Set([41]), at: Date.now() });
   const result = plain(await f.call('POST /api/staff/person/leave', { personId: bruno.p.id }));
-  assert.deepEqual(result, { ok: true, removedFromKaraFun: 0, pendingCancelled: false, keptAsSolo: 2 });
+  assert.deepEqual(result, { ok: true, removedFromKaraFun: 0, pendingCancelled: false, keptAsSolo: 2, songsDropped: 0 });
   assert.deepEqual(bridge.calls, [], 'aucun titre retiré');
   assert.equal(tr.cancelled, undefined);
   assert.deepEqual(plain(tr.sel.ids), [alice.p.id]);
@@ -214,7 +214,7 @@ test('bar : départ de la table de l’invitée d’un duo envoyé garde le titr
     names: ['Chloé', 'Bruno'], kind: 'duo', group: chloe.p.group, groups: [chloe.p.group, bruno.p.group] };
   f.setPending({ sel: pendingSel, cancelled: false, before: new Set([41, 42]), at: Date.now() });
   const result = plain(await f.call('POST /api/staff/table-left', { id: '2' }));
-  assert.deepEqual(result, { ok: true, removedFromKaraFun: 1, pendingCancelled: false, keptAsSolo: 2 });
+  assert.deepEqual(result, { ok: true, removedFromKaraFun: 1, pendingCancelled: false, keptAsSolo: 2, songsDropped: 2 });
   assert.deepEqual(bridge.calls, [['remove', 42]], 'seul le titre de Béa sort de KaraFun');
   assert.equal(solo.cancelled, true);
   assert.equal(tr.cancelled, undefined);
@@ -233,7 +233,7 @@ test('bar : départ de la table de l’invitée d’un duo envoyé garde le titr
   const ownerBridge = fakeBridge([{ queueId: 41, songId: 1, singer: sent.tr.sel.label }]);
   g.setBridge(ownerBridge);
   const own = plain(await g.call('POST /api/staff/table-left', { id: '1' }));
-  assert.deepEqual(own, { ok: true, removedFromKaraFun: 1, pendingCancelled: false });
+  assert.deepEqual(own, { ok: true, removedFromKaraFun: 1, pendingCancelled: false, songsDropped: 1 });
   assert.deepEqual(ownerBridge.calls, [['remove', 41]]);
   assert.equal(sent.tr.cancelled, true);
 });
@@ -327,7 +327,7 @@ test('bar : invitée marquée partie pendant l’envoi de son duo, un seul avis 
     f.setBridge(fakeBridge([]));
     f.setPending({ sel, cancelled: false, before: new Set(), at: Date.now(), attempts: 1, retryAt: null });
     const result = plain(await f.call('POST /api/staff/person/leave', { personId: bruno.p.id }));
-    assert.deepEqual(result, { ok: true, removedFromKaraFun: 0, pendingCancelled: false, keptAsSolo: 1 });
+    assert.deepEqual(result, { ok: true, removedFromKaraFun: 0, pendingCancelled: false, keptAsSolo: 1, songsDropped: 0 });
     assert.deepEqual(plain(alice.p.inbox.map(n => [n.kind, n.params.sent])), [['duoAccepted', null], ['duoLeft', true]], `copie relue : ${restored}`);
     assert.equal(alice.p.song.duet, undefined, 'le titre de la liste est aussi un solo');
     assert.equal(sel.song.duet, undefined);

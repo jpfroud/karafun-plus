@@ -73,6 +73,27 @@ class Scheduler {
   // près (validName, nameRivals, reprise d'une sauvegarde dans night-state.js).
   static NAME_MAX = 24;
   static nameKey(name) { return String(name).toLocaleLowerCase('fr'); }
+  // Tables ouvertes au plus, « En solo » compris (plan du 8 novembre, C2) :
+  // seule la création d'une table est refusée au-delà.
+  static TABLE_LIMIT = 60;
+  // Prénom numéroté libre (« Léa 2 ») : `taken` est l'ensemble des prénoms
+  // pris (nameKey). Le prénom est raccourci par caractère affiché
+  // (Intl.Segmenter) pour tenir dans NAME_MAX avec son numéro : jamais un
+  // émoji coupé, même une suite à liant comme « 👨‍👩‍👧 ». Sert à la reprise
+  // d'une sauvegarde (night-state.js) et au déplacement de table (C1).
+  static numberedName(name, taken = new Set()) {
+    const clean = String(name || '').trim();
+    const segments = typeof Intl?.Segmenter === 'function' ?
+      Array.from(new Intl.Segmenter('fr', { granularity: 'grapheme' }).segment(clean), part => part.segment) :
+      Array.from(clean);
+    for (let n = 2; ; n++) {
+      const suffix = ` ${n}`;
+      const kept = [...segments];
+      while (kept.length && kept.join('').length + suffix.length > Scheduler.NAME_MAX) kept.pop();
+      const next = `${kept.join('').trimEnd()}${suffix}`;
+      if (!taken.has(Scheduler.nameKey(next))) return next;
+    }
+  }
 
   constructor(opts = {}) {
     this.opts = Object.assign({}, DEFAULTS, opts);
@@ -1163,7 +1184,9 @@ class Scheduler {
   table(tableId, create = true) {
     const key = String(tableId).trim().slice(0, 20);
     if (!this.tables.has(key) && create) {
-      this.tables.set(key, { id: key, name: /^\d+$/.test(key) ? `Table ${key}` : key, headcount: null, individual: /^comptoir/i.test(key), createdAt: Date.now() });
+      // `instance` : identifiant de cette ouverture de la table, immuable et
+      // sauvegardé (C1) ; une table reprise sous le même numéro en a un autre.
+      this.tables.set(key, { id: key, name: /^\d+$/.test(key) ? `Table ${key}` : key, headcount: null, individual: /^comptoir/i.test(key), createdAt: Date.now(), instance: id() });
       this._event('table.opened', { tableId: key, individual: this.tables.get(key).individual });
     }
     return this.tables.get(key);
@@ -1217,6 +1240,7 @@ class Scheduler {
     this._event('table.left', { tableId: t.id, personIds: gone.map(p => p.id), songsDropped });
     this.tables.delete(tableId);
     this.note(`${t.name} est partie : ${gone.length} ticket${gone.length > 1 ? 's' : ''} retiré${gone.length > 1 ? 's' : ''}`);
+    return { songsDropped };
   }
 
   // ------------------------------------------------------------------ personnes
@@ -1383,6 +1407,7 @@ class Scheduler {
     this._unpinManual(p.id);
     this._event('person.left', { personId: p.id, by, songsDropped, ...(reason ? { reason } : {}) });
     this.note(`${p.name} a retiré ses chansons ; son identité reste inscrite à la table`);
+    return { songsDropped };
   }
 
   _drop(p, notify) {
@@ -1679,7 +1704,7 @@ class Scheduler {
 
 // La classe est répartie par thème dans lib/scheduler/ : chaque fichier
 // déclare une classe de méthodes, recopiées ici sur Scheduler.prototype.
-for (const part of ['duets', 'presence', 'staff', 'solver', 'rotation', 'passages']) {
+for (const part of ['duets', 'presence', 'staff', 'solver', 'rotation', 'passages', 'tables']) {
   const methods = Object.getOwnPropertyDescriptors(require(`./lib/scheduler/${part}`).prototype);
   for (const [name, descriptor] of Object.entries(methods)) {
     if (name === 'constructor') continue;

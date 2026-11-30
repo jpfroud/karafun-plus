@@ -184,8 +184,13 @@ class Element {
     this.listeners = {};
     this.attributes = { ...attributes };
     this.classList = { toggle() {} };
+    this.children = [];
+    this.parent = null;
   }
   addEventListener(name, listener) { this.listeners[name] = listener; }
+  // Barre d'infos rendue ligne par ligne (C3).
+  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
   getAttribute(name) { return this.attributes[name] ?? null; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   querySelector() { return new Element(); }
@@ -225,6 +230,7 @@ function boot({ languages, language, saved = null, translations = true, respond 
     },
     addEventListener(name, listener) { this.listeners[name] = listener; },
     contains() { return true; },
+    createElement: () => new Element(),
   };
   const storage = new Map(saved ? [['kfLang', saved]] : []);
   const localStorage = { getItem: key => storage.get(key) ?? null,

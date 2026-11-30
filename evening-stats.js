@@ -53,6 +53,9 @@
  */
 
 const { isActivity } = require('./evening-bounds');
+// Tables d'un déplacement (person.moved, C5) : la seule lecture, définie dans
+// evening-split.js (module sans dépendance) et reprise ici.
+const { movedTables } = require('./evening-split');
 
 const FORMAT = 1;
 const IDLE_CUT_MS = 30 * 60000;      // présence estimée : dernier signe + 30 min
@@ -276,6 +279,21 @@ function levelAt(log, t) {
   return level;
 }
 
+
+// Bonus de table d'une personne à chaque instant (C5) : celui de la table où
+// elle était assise, déplacements compris ([heure, niveau], dans l'ordre).
+function seatedBonusLog(p, tables) {
+  const stays = p.tableAt || [];
+  const out = [];
+  stays.forEach(([from, tableId], i) => {
+    const to = i + 1 < stays.length ? stays[i + 1][0] : Infinity;
+    const log = tables.get(String(tableId))?.bonusLog || [];
+    out.push([from, levelAt(log, from)]);
+    for (const [at, level] of log) if (at > from && at < to) out.push([at, level]);
+  });
+  return out;
+}
+
 // Présence pondérée par le bonus de la personne et celui de sa table : chaque
 // niveau ne compte que pendant le temps où il était actif, comme dans
 // l'ordonnanceur qui l'applique à chaque décision de tour. Rend aussi le
@@ -316,7 +334,7 @@ function duration(seconds) {
 // sa part) ou une ligne du bar (by: 'staff'). Une seule liste et un seul motif,
 // pour computeStats et pour citedIds.
 const PRESENCE_KEYS = ['personId', 'requesterId', 'voterId', 'proposerId'];
-const PASSIVE = /^(presence\.(asked|skipped)|staff\.|table\.|turn\.|person\.(left|joined|bonus)|song\.removed|duo\.(joinExpired|inviteExpired|improvised)|notice\.)/;
+const PASSIVE = /^(presence\.(asked|skipped)|staff\.|table\.|turn\.|person\.(left|joined|bonus|moved)|song\.removed|duo\.(joinExpired|inviteExpired|improvised)|notice\.)/;
 // Un identifiant ne nomme quelqu'un que si c'est une chaîne non vide.
 const isId = value => typeof value === 'string' && value !== '';
 const isLine = e => !!e && typeof e === 'object' && typeof e.ev === 'string';
@@ -582,7 +600,7 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
     joinCancelled: 0, joinExpired: 0, inviteExpired: 0, improvised: 0, improvisedCancelled: 0, improvisedReplaced: 0, left: 0,
     openRequests: 0, openAccepted: 0, openExpired: 0, openClosed: 0 };
   const staff = { moves: 0, priorities: 0, undo: 0, recalculate: 0, removedSongs: 0, queueCleared: 0, absent: 0,
-    play: 0, next: 0, restarts: 0, bonus: 0, settings: 0 };
+    play: 0, next: 0, restarts: 0, bonus: 0, settings: 0, tableMoves: 0 };
   const closing = { sets: 0, closingAt: null, reachedAt: null, pulled: 0, refused: 0, unsungAtClose: null, cleared: 0 };
   const spotify = { actions: 0, resumes: 0, pauses: 0, silences: [], open: null };
   const autoplay = { held: 0, released: 0 };
@@ -683,6 +701,20 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
         break;
       }
       case 'person.left': leave(personOf(e.personId, t), t, e.by === 'staff' ? 'staff' : 'self'); break;
+      // Déplacement de table par le bar (C5) : la personne est rangée à sa
+      // table finale, son bonus de table suit la table de chaque instant. Une
+      // personne partie qui suit les personnes déplacées n'est pas comptée.
+      case 'person.moved': {
+        const p = personOf(e.personId, t);
+        const moved = movedTables(e);
+        if (!p || !moved || !tableOk(moved.to)) break;
+        p.tableAt ||= [[-Infinity, p.tableId ?? moved.from]];
+        p.tableAt.push([t, moved.to]);
+        p.tableId = moved.to;
+        tableOf(moved.to);
+        if (p.explicitLeft == null) { staff.tableMoves++; p.tableMoves = (p.tableMoves || 0) + 1; }
+        break;
+      }
       case 'person.reactivated': {
         const p = personOf(e.personId, t);
         if (!p) break;
@@ -1210,7 +1242,8 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
     p.leftAt = p.intervals.length ? p.intervals.at(-1)[1] : null;
     p.leftEstimated = p.intervals.length ? p.intervals.at(-1)[2] : false;
     const table = p.tableId != null ? tables.get(String(p.tableId)) : null;
-    const { weightedMs, bonusMs } = weightedPresence(p.intervals, p.bonusLog, table?.bonusLog || [], offline);
+    // Personne déplacée (C5) : le bonus de la table où elle était à chaque instant.
+    const { weightedMs, bonusMs } = weightedPresence(p.intervals, p.bonusLog, p.tableAt ? seatedBonusLog(p, tables) : table?.bonusLog || [], offline);
     p.bonusMs = bonusMs;
     // Bonus moyen sur la présence ; sans présence, le dernier niveau connu.
     p.weight = p.presenceMs > 0 ? weightedMs / p.presenceMs : bonusWeight(p.bonus) * bonusWeight(table?.bonus || 0);
@@ -1253,6 +1286,8 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
       appearancesPerHour: hours > 0 ? round((own.length + guest.length) / hours, 2) : null,
       turnsPerDemandHour: p.demandMs > 0 ? round(own.length / (p.demandMs / 3600000), 2) : null,
       bonus: p.bonus, weight: round(p.weight, 3), bonusSec: sec(p.bonusMs),
+      // Déplacements de table par le bar (C5), seulement s'il y en a eu.
+      ...(p.tableMoves ? { tableMoves: p.tableMoves } : {}),
       waits: { n: myWaits.length, avgSec: round(mean(myWaits)), medianSec: round(median(myWaits)),
         maxSec: myWaits.length ? Math.max(...myWaits) : null, minSec: myWaits.length ? Math.min(...myWaits) : null },
       // Sans monter sur scène, comme invitée aussi (définition stageWait).
@@ -1564,6 +1599,12 @@ function pseudonyms(meta, stats, events = []) {
   const tableOrder = stats.tables.map(tb => tb.id);
   for (const id of Object.keys(meta.tables || {})) if (!tableOrder.includes(id)) tableOrder.push(id);
   for (const s of stats.singers) if (s.tableId != null && !tableOrder.includes(String(s.tableId))) tableOrder.push(String(s.tableId));
+  // Tables d'un déplacement (C5) : une source vidée, ou fermée depuis, a aussi
+  // sa clé (T…), dans l'ordre des lignes.
+  for (const e of events) {
+    const moved = movedTables(e);
+    if (moved) for (const id of [moved.from, moved.to]) if (!tableOrder.includes(id)) tableOrder.push(id);
+  }
   tableOrder.forEach((id, i) => tables.set(String(id), `T${i + 1}`));
   return { people, tables };
 }
@@ -1608,4 +1649,4 @@ function exportEvening({ meta = {}, events = [], now = Date.now(), live = false,
   };
 }
 
-module.exports = { computeStats, citedIds, insights, exportEvening, jain, median, duration, CAUSES, DEFINITIONS, FORMAT };
+module.exports = { computeStats, citedIds, movedTables, insights, exportEvening, jain, median, duration, CAUSES, DEFINITIONS, FORMAT };

@@ -1823,7 +1823,8 @@ const figer = require('./figer-resume');
 // Champs nouveaux de computeStats ou d'exportEvening, absents de 1c15d72 :
 // chemin depuis « stats. » ou « export. », « [] » pour tout élément d'une
 // liste (par exemple 'stats.singers[].reported').
-const NOUVEAUX_CHAMPS = [];
+// Lot C : déplacements de table par le bar (C5), 0 sans déplacement.
+const NOUVEAUX_CHAMPS = ['stats.global.staff.tableMoves', 'export.stats.global.staff.tableMoves'];
 
 const ORIGINAL_TZ = process.env.TZ;
 const ORIGINAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -2098,7 +2099,9 @@ const NOT_CITING_TYPES = new Map([
   ...['person.seen', 'person.joined', 'person.left', 'person.bonus', 'notice.sent', 'presence.asked', 'presence.skipped',
     'song.removed', 'duo.inviteExpired', 'duo.joinExpired', 'duo.improvisedCancelled', 'duo.improvisedReplaced', 'staff.absent',
     'staff.move', 'staff.next', 'staff.play', 'staff.queueClearStopped', 'staff.queueCleared', 'staff.recalculate', 'staff.undo',
-    'table.bonus', 'table.headcount', 'table.left', 'table.opened', 'table.renamed', 'turn.sent', 'turn.unsent'].map(type => [type, 'passif']),
+    'table.bonus', 'table.headcount', 'table.left', 'table.opened', 'table.renamed', 'turn.sent', 'turn.unsent',
+    // Déplacement de table par le bar (lot C) : geste du bar, by: 'staff'.
+    'person.moved'].map(type => [type, 'passif']),
   ...['app.started', 'app.stopped', 'autoplay.held', 'autoplay.released', 'battle.automation', 'battle.cooldownLifted',
     'battle.decided', 'battle.external', 'battle.resolved', 'battle.staffLaunch', 'closing.cleared', 'closing.reached', 'closing.set',
     'defer.requested', 'duo.left', 'duo.openExpired', 'evening.closed', 'evening.started', 'karafun.renamed',
@@ -2120,6 +2123,7 @@ const NOT_ACTIVITY_TYPES = [
   'song.settingsCaughtUp', 'song.settingsReset', 'songLength.refused', 'songLength.removed', 'spotify', 'staff.absent',
   'staff.move', 'staff.next', 'staff.play', 'staff.queueClearStopped', 'staff.queueCleared', 'staff.recalculate', 'staff.undo',
   'stage.ended', 'stage.restarted', 'table.bonus', 'table.headcount', 'table.left', 'table.renamed', 'turn.sent', 'turn.unsent',
+  'person.moved',
 ];
 
 // Relevé des types écrits : journal.append('…') et this.append('…')
@@ -2793,4 +2797,62 @@ test('A2 : chaque cause que journalOutlook et notePhase écrivent a son nom dans
   for (const m of server.matchAll(/notePhase\([^,()]+,\s*'([a-z-]+)'\)/g)) causes.add(m[1]);
   assert.ok(causes.has('evening-end'));
   for (const cause of causes) assert.ok(cause in CAUSES, `CAUSES sans « ${cause} »`);
+});
+
+// ---------------------------------------------------------------- lot C : person.moved (C5)
+test('C5 : person.moved range la personne à sa table finale, compte staff.tableMoves sans la personne partie qui suit', () => {
+  const T = m => at(m);
+  let seq = 0;
+  const e = (m, ev, fields = {}) => ({ v: 1, seq: ++seq, t: T(m), ev, boot: 'b1', ...fields });
+  const events = [
+    e(0, 'evening.started', { rules: {} }), e(0, 'app.started', { restored: false, offlineMs: 0 }),
+    e(0, 'table.opened', { tableId: '4', individual: false }), e(0, 'table.opened', { tableId: '5', individual: false }),
+    e(1, 'person.joined', { personId: 'pA', tableId: '4' }), e(1, 'person.joined', { personId: 'pB', tableId: '4' }),
+    e(1, 'person.joined', { personId: 'pC', tableId: '5' }),
+    e(2, 'song.requested', { personId: 'pA', entryId: 'a1', title: 'Toxic', replacedEntryIds: [] }),
+    e(3, 'person.left', { personId: 'pB', by: 'staff', songsDropped: 0 }),
+    e(10, 'person.moved', { personId: 'pA', tableIds: ['4', '5'], by: 'staff' }),
+    e(10, 'person.moved', { personId: 'pB', tableIds: ['4', '5'], by: 'staff' }),
+    e(20, 'stage.started', { queueId: 1, entryId: 'a1', ids: ['pA'], source: 'queue' }),
+  ];
+  const meta = { eveningId: 'e', startedAt: T(0), endedAt: T(60), timezone: 'Europe/Paris' };
+  const stats = computeStats({ meta, events, now: T(60) });
+  assert.equal(stats.global.staff.tableMoves, 1, 'la personne partie qui suit ne compte pas');
+  const singer = id => stats.singers.find(p => p.id === id);
+  assert.deepEqual([singer('pA').tableId, singer('pB').tableId], ['5', '5'], 'table finale');
+  assert.equal(singer('pA').tableMoves, 1);
+  assert.equal(singer('pC').tableMoves, undefined, 'rien sans déplacement');
+  // movedTables : seulement tableIds, deux chaînes non vides.
+  const { movedTables } = require('../evening-stats');
+  assert.deepEqual(movedTables({ ev: 'person.moved', tableIds: ['4', '5'] }), { from: '4', to: '5' });
+  for (const broken of [{ ev: 'person.moved', tableIds: ['4'] }, { ev: 'person.moved', tableId: '5' }, { ev: 'person.moved', tableIds: ['', '5'] },
+    { ev: 'person.joined', tableIds: ['4', '5'] }, null]) assert.equal(movedTables(broken), null, JSON.stringify(broken));
+  // Export : la ligne ne nomme une table que sous tableIds, anonymisée (T…), même nommée « Anniv Julie ».
+  const named = events.map(line => line.tableIds ? { ...line, tableIds: ['Anniv Julie', '5'] } : line.tableId === '4' ? { ...line, tableId: 'Anniv Julie' } : line);
+  const data = exportEvening({ meta, events: named, now: T(60) });
+  const text = JSON.stringify(data);
+  assert.ok(!text.includes('Anniv Julie'), 'nom de table anonymisé');
+  assert.ok(data.events.filter(line => line.ev === 'person.moved').every(line => line.tableIds.every(id => /^T\d+$/.test(id))));
+});
+
+test('C5 : poids de présence : le bonus de la table de chaque instant suit un déplacement', () => {
+  const T = m => at(m);
+  let seq = 0;
+  const e = (m, ev, fields = {}) => ({ v: 1, seq: ++seq, t: T(m), ev, boot: 'b1', ...fields });
+  const base = [
+    e(0, 'evening.started', { rules: {} }), e(0, 'app.started', { restored: false, offlineMs: 0 }),
+    e(0, 'table.opened', { tableId: '4', individual: false }), e(0, 'table.opened', { tableId: '1', individual: false }),
+    e(0, 'table.bonus', { tableId: '4', level: 1 }),
+    e(0, 'person.joined', { personId: 'pA', tableId: '4' }),
+    e(1, 'song.requested', { personId: 'pA', entryId: 'a1', title: 'Toxic', replacedEntryIds: [] }),
+    e(5, 'stage.started', { queueId: 1, entryId: 'a1', ids: ['pA'], source: 'queue' }),
+    e(9, 'stage.ended', { queueId: 1 }),
+  ];
+  const meta = { eveningId: 'e', startedAt: T(0), endedAt: T(60), timezone: 'Europe/Paris' };
+  const stay = computeStats({ meta, events: base, now: T(60) }).singers.find(p => p.id === 'pA');
+  const moved = computeStats({ meta, events: [...base, e(30, 'person.moved', { personId: 'pA', tableIds: ['4', '1'], by: 'staff' })], now: T(60) })
+    .singers.find(p => p.id === 'pA');
+  assert.ok(stay.weight > moved.weight, `${stay.weight} > ${moved.weight} : sans bonus après le déplacement`);
+  assert.ok(moved.weight > 1, 'le bonus de Table 4 compte avant le déplacement');
+  assert.equal(moved.tableId, '1');
 });

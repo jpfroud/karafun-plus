@@ -1055,3 +1055,19 @@ test('A6 : TODOS.md, « Essai à blanc de la réparation des soirées » : le do
   assert.ok(entree.includes(`\`${volume}\``), `TODOS.md, « Essai à blanc… » : volume Docker ${volume} (docker run, sans compose, ne préfixe pas la clé ${cle[1]})`);
   assert.ok(entree.includes('« 0 soirée lue »'), 'TODOS.md, « Essai à blanc… » : l’aperçu dit combien de soirées il a lues (« 0 soirée lue »)');
 });
+
+// Lot C (plan du 8 novembre, C7) : le chemin du guide existe sur la page du
+// bar, libellé par libellé : l'onglet « Accueil », le bouton « Détails » des
+// tuiles et le libellé « Déplacer vers… » de la fenêtre.
+test('C7 : GUIDE-BAR, « Accueil » → « Détails » → « Déplacer vers… » : chaque étape est un libellé de la page du bar', () => {
+  const guide = flat(read('GUIDE-BAR.md'));
+  assert.match(guide, /### Déplacer des personnes, regrouper ou séparer des tables/);
+  assert.match(guide, /« Accueil » → « Détails » → « Déplacer vers… »/);
+  const staff = read('public/staff.html');
+  assert.match(staff, />Accueil</, 'onglet « Accueil »');
+  assert.match(staff, /data-table-more="\$\{esc\(t\.id\)\}"[^>]*>Détails<\/button>/, 'bouton « Détails » des tuiles');
+  assert.match(staff, /<label class="field" for="tableMoveTarget">Déplacer vers…<\/label>/, 'libellé « Déplacer vers… »');
+  // Les cas de la demande du gérant : soliste mis en solo par erreur, deux solistes de la même table.
+  assert.match(guide, /Une personne mise « En solo » par erreur/);
+  assert.match(guide, /Deux solistes qui sont en fait de la même table/);
+});

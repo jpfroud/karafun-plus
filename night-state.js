@@ -362,6 +362,8 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   object(data.opts, 'règles');
   const tmp = new Scheduler(data.opts);
   const tmpAccess = new TableAccess();
+  const warnings = [];
+  const newInstances = new Set();
   for (const row of list(data.tables, 'tables')) {
     object(row, 'table');
     const key = TableAccess.key(row.id);
@@ -369,8 +371,16 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     if (typeof row.name !== 'string' || !row.name.trim() || row.name.length > 40 ||
       (row.headcount !== null && (!Number.isInteger(row.headcount) || row.headcount < 1 || row.headcount > 40))) fail('table mal formée');
     tmpAccess.restore(key, row.secret);
+    // `instance` (plan du 8 novembre, C1) : identifiant de cette ouverture de
+    // la table. Absente ou abîmée (sauvegarde d'avant le jalon 2, retour à une
+    // version plus ancienne) : une neuve, et chaque `movedFrom` qui nomme la
+    // table est retiré plus bas, sans quoi la source ouverte passerait pour
+    // reprise sous le même numéro.
+    const instance = typeof row.instance === 'string' && /^[a-f0-9]{12}$/.test(row.instance) ? row.instance : null;
+    if (!instance) newInstances.add(key);
     tmp.tables.set(key, { id: key, name: row.name, headcount: row.headcount,
-      individual: !!row.individual, createdAt: Number(row.createdAt) || Date.now() });
+      individual: !!row.individual, createdAt: Number(row.createdAt) || Date.now(),
+      instance: instance || crypto.randomBytes(6).toString('hex') });
   }
   for (const p of list(data.people, 'personnes')) {
     object(p, 'personne');
@@ -417,6 +427,20 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     // Abîmé ou absent (sauvegarde d'avant ce champ) : la fiche est libérée.
     if (person.withdrawnBy !== undefined && person.withdrawnBy !== 'self' && person.withdrawnBy !== 'staff') delete person.withdrawnBy;
     if (person.lastActionAt !== undefined && !Number.isFinite(person.lastActionAt)) delete person.lastActionAt;
+    // Déplacement de table (C1) : `movedFrom` abîmé retiré, jamais un échec ;
+    // de même s'il nomme une table reprise sans `instance` valide.
+    if (person.movedFrom !== undefined) {
+      const moved = person.movedFrom;
+      const valid = moved && typeof moved === 'object' && typeof moved.tableId === 'string' &&
+        typeof moved.instance === 'string' && Number.isFinite(moved.at);
+      if (!valid) {
+        warnings.push(`déplacement de table abîmé de la personne ${p.id}, retiré`);
+        delete person.movedFrom;
+      } else if (newInstances.has(TableAccess.key(moved.tableId))) {
+        warnings.push(`déplacement de table de la personne ${p.id} retiré : la table ${moved.tableId} reprise sans identifiant d'instance`);
+        delete person.movedFrom;
+      } else person.movedFrom = { tableId: moved.tableId, instance: moved.instance, at: moved.at };
+    }
     if (p.photo != null) {
       const photo = object(p.photo, 'photo');
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type)) fail('photo mal formée');
@@ -501,7 +525,6 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // le plus) ; une personne du tour inconnue est oubliée, comme celles des
   // crédits de tour. Chaque réparation est rendue (warnings), pour le journal
   // du serveur.
-  const warnings = [];
   const restoredAt = Date.now();
   for (const p of tmp.people.values()) {
     // Début d'attente au-delà du compteur (sauvegarde entre un passage annulé
@@ -536,20 +559,14 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // soliste n'affiche plus son groupe. Une personne présente garde son prénom
   // avant une personne partie ; l'autre prend un numéro libre (« Léa 2 »), le
   // prénom raccourci caractère par caractère (jamais un emoji coupé en deux).
-  const { nameKey, NAME_MAX } = Scheduler;
-  const numbered = (name, n) => {
-    const chars = Array.from(name);
-    while (chars.join('').length + ` ${n}`.length > NAME_MAX) chars.pop();
-    return `${chars.join('').trimEnd()} ${n}`;
-  };
+  const { nameKey } = Scheduler;
   const solos = [...tmp.people.values()].filter(p => tmp.tables.get(p.tableId).individual)
     .sort((a, b) => !!a.withdrawnAt - !!b.withdrawnAt);
   const taken = new Set(solos.map(p => nameKey(p.name)));
   const kept = new Set(), renamed = [];
   for (const p of solos) {
     if (!kept.has(nameKey(p.name))) { kept.add(nameKey(p.name)); continue; }
-    let n = 2, next;
-    do next = numbered(p.name, n++); while (taken.has(nameKey(next)));
+    const next = Scheduler.numberedName(p.name, taken);
     warnings.push(`soliste « ${p.name} » renommé « ${next} » : même prénom qu’un autre soliste`);
     renamed.push([p.name, next]);
     taken.add(nameKey(next));

@@ -3197,3 +3197,65 @@ test('A7 : outils, une même interface : le script extrait en CRLF (git sous Win
   assert.doesNotMatch(out.join('\n'), /\r/);
   assert.equal(out.join('\n'), (await lancer(['--aide'])).out);
 });
+
+// ---------------------------------------------------------------- lot C : person.moved (C5)
+const parisAt = hhmmss => Date.parse(`2026-10-15T${hhmmss}+02:00`);
+function withMoves(moves) {
+  const raw = structuredClone(ev.raw);
+  const add = adder(raw.events);
+  for (const [t, personId, from, to] of moves) add(t, 'person.moved', { personId, tableIds: [from, to], by: 'staff' });
+  return rejeu.loadEvening(raw);
+}
+// Espion sur l'ordonnanceur de la version de travail (même module que celui du rejeu).
+function spyMoves() {
+  const { Scheduler } = require('../scheduler');
+  const move = Scheduler.prototype.moveToTable, regroup = Scheduler.prototype._regroupState;
+  const calls = [];
+  let liveRenames = 0;
+  Scheduler.prototype.moveToTable = function (...args) { calls.push({ ids: args[0].length, to: args[1], from: args[2]?.from }); return move.apply(this, args); };
+  Scheduler.prototype._regroupState = function (state, steps) {
+    if (state && 'groupDepartures' in state) liveRenames += steps.filter(step => step.op === 'rename').length;
+    return regroup.call(this, state, steps);
+  };
+  return { calls, renames: () => liveRenames, restore() { Scheduler.prototype.moveToTable = move; Scheduler.prototype._regroupState = regroup; } };
+}
+
+test('C5 : rejeu --gestes : une fusion écrite en quatre person.moved refaite par un seul moveToTable, son rename une seule fois ; sans l’option, signalée', async () => {
+  const merged = withMoves(['S05', 'S06', 'S07', 'S08'].map(key => [parisAt('22:00:00'), key, 'T4', 'T1']));
+  const spy = spyMoves();
+  let res;
+  try { res = await rejeu.runFree(merged, { gestures: true }); } finally { spy.restore(); }
+  assert.deepEqual(spy.calls, [{ ids: 4, to: 'T1', from: 'T4' }]);
+  assert.equal(spy.renames(), 1, 'rename de la source vidée appliqué une seule fois à l’état courant');
+  assert.deepEqual(res.gestures, { 'person.moved': 4 });
+  assert.equal(res.notReplayed['person.moved'], undefined);
+  assert.match(rejeu.report(res, { short: true }), /gestes du bar rejoués \(--gestes\) : person\.moved×4/);
+  const plain = await rejeu.runFree(merged);
+  assert.equal(plain.notReplayed['person.moved'], 4, 'sans --gestes : non rejoué, signalé');
+});
+
+test('C5 : rejeu --gestes : deux gestes de suite vers deux cibles, deux appels ; ancienne version sans moveToTable : non rejoué, avertissement', async () => {
+  const two = withMoves([[parisAt('22:00:00'), 'S05', 'T4', 'T1'], [parisAt('22:00:00'), 'S06', 'T4', 'T3']]);
+  const spy = spyMoves();
+  try { await rejeu.runFree(two, { gestures: true }); } finally { spy.restore(); }
+  assert.deepEqual(spy.calls, [{ ids: 1, to: 'T1', from: 'T4' }, { ids: 1, to: 'T3', from: 'T4' }]);
+  const { Scheduler } = require('../scheduler');
+  const move = Scheduler.prototype.moveToTable;
+  delete Scheduler.prototype.moveToTable;
+  let old;
+  try { old = await rejeu.runFree(two, { gestures: true }); } finally { Scheduler.prototype.moveToTable = move; }
+  assert.equal(old.notReplayed['person.moved'], 2);
+  assert.ok(old.warnings.some(w => /déplacements de table non rejoués : .* n'a pas moveToTable/.test(w)), old.warnings.join(' | '));
+  assert.deepEqual(old.gestures, {});
+});
+
+test('C5 : « même table deux fois de suite » compté à la table du moment', () => {
+  const passages = [{ owner: 'A', start: 1, ids: ['A'], readyAt: 0, waitSec: 0 }, { owner: 'B', start: 2, ids: ['B'], readyAt: 0, waitSec: 0 },
+    { owner: 'C', start: 3, ids: ['C'], readyAt: 0, waitSec: 0 }];
+  // B est à T1 au moment de son passage, puis déplacé vers T2 ; C est à T3.
+  const seats = { A: [[0, 'T1']], B: [[0, 'T1'], [5, 'T2']], C: [[0, 'T3']] };
+  const groupAt = (key, at) => seats[key].filter(([t]) => t <= at).at(-1)[1];
+  assert.equal(rejeu.analyse(passages, groupAt).tableRepeats, 1, 'A puis B, tous deux à T1 à leur passage');
+  const finalTable = key => seats[key].at(-1)[1];
+  assert.equal(rejeu.analyse(passages, finalTable).tableRepeats, 0, 'à la table finale, la reprise ne se voyait pas');
+});

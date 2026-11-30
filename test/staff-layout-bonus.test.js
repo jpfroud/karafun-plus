@@ -105,3 +105,108 @@ const measure = page => page.evaluate(() => {
     await browser.close();
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+// Lot C (plan du 8 novembre, C4 et C6) : fenêtre « Détails » d'une table,
+// mesurée dans un vrai navigateur. À 360×640, six personnes : rien ne
+// déborde, chaque ligne fait 44 px au moins, « Déplacer vers… » s'atteint ;
+// une case cochée, « Déplacer » est entier à l'écran sans défiler, à la même
+// place quand la case « Fermer » apparaît ; neuf personnes, Tab jusqu'à la
+// dernière ligne : l'élément focalisé reste au-dessus de la barre collée ;
+// après un déplacement, la ligne d'état reste à l'écran. À 740×360, la barre
+// ne colle pas, et « Déplacer » s'atteint en faisant défiler.
+function moveWorld(count) {
+  const base = world();
+  const names = ['Jean-Baptiste Lefèvre', 'Léa', 'Max', 'Zoé', 'Inès', 'Maud', 'Tom', 'Ana', 'Bob'];
+  base.tables = [{ id: '4', name: 'Table 4', headcount: 10, activeCount: count, count, bonus: 0, songCount: 3, sentCount: 1,
+    url: 'http://192.168.1.20:3000/t/4/abc', qrUrl: '/qr/4.svg' },
+  { id: '5', name: 'Table 5', headcount: 4, activeCount: 1, count: 1, bonus: 0, songCount: 0, sentCount: 0 }];
+  base.people = names.slice(0, count).map((name, i) => ({ id: `p${i}`, name, tableId: '4', active: true, songCount: i ? 0 : 3, sentCount: i ? 0 : 1, sung: 0 }));
+  base.people.push({ id: 'z', name: 'Zed', tableId: '5', active: true, songCount: 0, sentCount: 0, sung: 0 });
+  base.nextTableId = '1';
+  base.tableLimit = 60;
+  return base;
+}
+
+(async () => {
+  const chromium = loadPlaywright();
+  if (!chromium) { skipped('Fenêtre « Détails » et « Déplacer vers… » en navigateur'); return; }
+  const html = fs.readFileSync(path.join(root, 'public', 'staff.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public', 'app.css'), 'utf8');
+  const browser = await chromium.launch();
+  const open = async (width, height, count, reply = { ok: true }) => {
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    page.on('dialog', dialog => dialog.accept());
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/staff') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
+      if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: css });
+      if (url.pathname === '/api/staff/state') return route.fulfill({ json: moveWorld(count) });
+      if (url.pathname === '/api/staff/people/move') return route.fulfill({ json: reply });
+      return route.fulfill({ status: url.pathname.startsWith('/api/') ? 200 : 404, json: { ok: true } });
+    });
+    await page.goto(`${BASE}/staff?key=${KEY}#accueil`);
+    await page.click('[data-table-more="4"]');
+    await page.waitForSelector('#tableSheet[open] [data-move-pick="p0"]');
+    return { context, page };
+  };
+  const inView = (page, selector) => page.evaluate(sel => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right),
+      inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth };
+  }, selector);
+  try {
+    // 360×640, six personnes.
+    let { context, page } = await open(360, 640, 6);
+    const layout = await page.evaluate(() => {
+      const dialog = document.getElementById('tableSheet');
+      return { rows: [...dialog.querySelectorAll('.pick-row')].map(row => Math.round(row.getBoundingClientRect().height)),
+        overflow: dialog.scrollWidth > dialog.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth,
+        focus: document.activeElement?.id };
+    });
+    assert.equal(layout.overflow, false, '360×640 : rien ne déborde');
+    assert.ok(layout.rows.length === 6 && layout.rows.every(h => h >= 44), `lignes de 44 px au moins : ${layout.rows}`);
+    assert.equal(layout.focus, 'tableSheetTitle', 'focus au titre : pas de clavier');
+    await page.locator('#tableMoveTarget').scrollIntoViewIfNeeded();
+    assert.ok((await inView(page, '#tableMoveTarget')).inside, '« Déplacer vers… » s’atteint');
+    await page.locator('[data-move-pick="p0"]').scrollIntoViewIfNeeded();
+    await page.check('[data-move-pick="p0"]');
+    await page.selectOption('#tableMoveTarget', '5');
+    const before = await inView(page, '#tableMoveGo');
+    assert.ok(before.inside, `une case cochée : « Déplacer » entier à l’écran (${JSON.stringify(before)})`);
+    for (let i = 1; i < 6; i++) await page.check(`[data-move-pick="p${i}"]`);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('tableMoveCloseRow')).visibility), 'visible');
+    const after = await inView(page, '#tableMoveGo');
+    assert.equal(after.top, before.top, '« Déplacer » ne bouge pas quand « Fermer » apparaît');
+    await context.close();
+    // Neuf personnes : filtre focalisé, puis Tab jusqu'à la dernière ligne.
+    ({ context, page } = await open(360, 640, 9));
+    await page.check('[data-move-pick="p0"]');
+    await page.focus('#tableSheetFilter');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Tab');
+    const focused = await page.evaluate(() => {
+      const a = document.activeElement.getBoundingClientRect(), bar = document.getElementById('tableMoveBar').getBoundingClientRect();
+      return { id: document.activeElement.dataset.movePick || document.activeElement.id, bottom: Math.round(a.bottom), barTop: Math.round(bar.top) };
+    });
+    assert.ok(focused.bottom <= focused.barTop + 1, `élément focalisé au-dessus de la barre collée (${JSON.stringify(focused)})`);
+    await context.close();
+    // Après un déplacement réussi, la ligne d'état reste à l'écran.
+    ({ context, page } = await open(360, 640, 6, { ok: true, message: 'Jean-Baptiste Lefèvre est maintenant à Table 5.', target: { id: '5', created: false }, source: { id: '4', closed: false } }));
+    await page.check('[data-move-pick="p0"]');
+    await page.selectOption('#tableMoveTarget', '5');
+    await page.click('#tableMoveGo');
+    await page.waitForFunction(() => /maintenant à Table 5/.test(document.getElementById('tableMoveStatus').textContent));
+    assert.ok((await inView(page, '#tableMoveStatus')).inside, 'ligne d’état à l’écran après le déplacement');
+    await context.close();
+    // 740×360 : la barre ne colle pas, « Déplacer » s'atteint en faisant défiler.
+    ({ context, page } = await open(740, 360, 6));
+    await page.check('[data-move-pick="p0"]');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('tableMoveBar')).position), 'static');
+    await page.locator('#tableMoveGo').scrollIntoViewIfNeeded();
+    assert.ok((await inView(page, '#tableMoveGo')).inside, '740×360 : « Déplacer » atteint en faisant défiler');
+    await context.close();
+    console.log('ok - « Détails » à 360×640 et 740×360 : lignes de 44 px, « Déplacer » à l’écran et immobile, focus au-dessus de la barre collée, ligne d’état visible');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

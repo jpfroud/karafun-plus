@@ -223,6 +223,7 @@ function makeAudio(log, { state = 'running', fail = false, refuse = false } = {}
 
 function boot(options = {}) {
   const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [], workerRegistrations: [],
+    opened: [], assigned: [],
     shares: [], copies: [], scrolls: [], focusWindow: 0, audio: { contexts: 0, resumes: 0, oscillators: [], toSpeaker: 0 } };
   page.state = options.state || baseState();
   const storage = new Map(Object.entries(options.storage || {}));
@@ -340,7 +341,9 @@ function boot(options = {}) {
     scrollTo: position => page.scrolls.push({ ...position }),
     addEventListener: (type, listener) => { windowListeners[type] = listener; },
     focus: () => { page.focusWindow++; },
-    open() {},
+    // Onglet d'une personne déplacée (C3) : options.openBlocked, comme le
+    // navigateur intégré d'une application, rend null.
+    open: (url, name) => { page.opened.push([url, name]); return options.openBlocked ? null : {}; },
     ...(options.translations === false ? {} : { CLIENT_TRANSLATIONS: TRANSLATIONS }),
     ...(Notification ? { Notification } : {}),
     ...(AudioContext ? { AudioContext } : {}),
@@ -350,7 +353,7 @@ function boot(options = {}) {
   const context = {
     document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, Date: options.clock || Date,
     location: { pathname: options.path || '/t/1/secret', search: options.search || '',
-      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}` },
+      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url) },
     // Navigateur sans Intl.Segmenter : la coupe du petit mot se fait par points de code.
     ...(options.noSegmenter ? { Intl: Object.fromEntries(Object.getOwnPropertyNames(Intl).filter(name => name !== 'Segmenter').map(name => [name, Intl[name]])) } : {}),
     setInterval: fn => { poll = fn; return 1; },
@@ -1146,8 +1149,13 @@ test('demandes : fenêtre bloquante, une demande à la fois dans l’ordre, pour
 test('demandes : vote par titre, refus d’invitation, lien refusé et changement de langue', async () => {
   const state = baseState({ battle: { id: 'b2', phase: 'voting', mode: 'songs', eligiblePersonIds: ['alice'], votedPersonIds: [],
     closesAt: Date.now() + 65000, songOptions: [{ songId: 9, title: 'Tube', artist: 'Groupe', votes: 0 }], minVoters: 2, registered: 4 } });
-  const page = await open({ state, respond: url => url === '/api/table/battle/vote'
-    ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined });
+  // Lien refusé (C3) : un refus TABLE_ACCESS d'une action fait d'abord relire
+  // l'état ; le lien n'est périmé que si cette lecture est refusée elle aussi.
+  let revoked = false;
+  const page = await open({ state, respond: url => {
+    if (url === '/api/table/battle/vote') { revoked = true; return reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }); }
+    return revoked && url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined;
+  } });
   assert.match(page.node('attentionText').textContent, /^Choisis un titre ou « Pas de Battle »\. Fin du vote dans 1:0\d\.$/);
   assert.deepEqual(page.node('attentionChoices').querySelectorAll('button').map(button => button.textContent), ['Tube — Groupe', 'Pas de Battle', 'Plus tard (1 min)']);
   await later(10000, () => page.runTimers(1000));
@@ -1156,6 +1164,7 @@ test('demandes : vote par titre, refus d’invitation, lien refusé et changemen
   assert.equal(page.node('attentionTitle').textContent, 'Battle vote: the whole room sings!', 'la fenêtre suit la langue');
   assert.equal(page.document.title, '(1) Karaoke — my table');
   await page.tap('attentionChoices', '[data-choice="none"]');
+  await page.settle();
   assert.equal(page.node('attention').hidden, true, 'lien refusé : la fenêtre se ferme');
   assertInvalidLink(page, { who: 'Expired link', conn: 'Expired link', text: 'This link no longer works: the evening is over or its QR code changed. Scan your table’s QR code, or ask the bar for a new one.' });
 
@@ -1495,7 +1504,8 @@ test('fiches : répondre, annuler, retirer, confirmer, avec le message de chaque
 
 test('fiches : erreurs du serveur (traduites en anglais), réseau coupé, lien de table refusé', async () => {
   let answer = reply(409, { error: 'Cette chanson est déjà prête dans KaraFun.' });
-  const page = await open({ respond: url => url === '/api/table/song/remove' ? answer : undefined });
+  let stateAnswer;
+  const page = await open({ respond: url => url === '/api/table/song/remove' ? answer : url.startsWith('/api/state?') ? stateAnswer : undefined });
   const remove = page.find('peopleList', '[data-remove-song="e1"]');
   await page.click(remove);
   assert.deepEqual(page.toast(), { text: 'Cette chanson est déjà prête dans KaraFun.', bad: true, warn: false, hidden: false });
@@ -1512,7 +1522,13 @@ test('fiches : erreurs du serveur (traduites en anglais), réseau coupé, lien d
   assert.equal(page.toast().text, 'Lien de table invalide.', '403 sans code : message de lien');
   assert.equal(page.node('fatalBox').hidden, true);
   answer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  // La page relit d'abord l'état (C3) : accepté, elle reste ; refusé, lien périmé.
   await page.tap('peopleList', '[data-remove-song="e1"]');
+  await page.settle();
+  assert.equal(page.node('fatalBox').hidden, true, 'l’état se lit encore : la page reste');
+  stateAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  await page.tap('peopleList', '[data-remove-song="e1"]');
+  await page.settle();
   assertInvalidLink(page);
 
   const english = await open({ languages: ['en'], respond: url => url === '/api/table/song/remove'
@@ -1747,8 +1763,10 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   state.managedIds = ['alice', 'bob'];
   let proposeAnswer = { ok: true, battle: { phase: 'requested' } };
   let searchAnswer = null;
+  let stateAnswer;
   const songs = [1, 2, 3, 4].map(n => ({ songId: 40 + n, title: `Titre ${n}`, artist: 'Groupe' }));
   const page = await open({ state, respond: url => {
+    if (url.startsWith('/api/state?')) return stateAnswer;
     if (url.startsWith('/api/search?')) return searchAnswer || (url.includes('q=xyz') ? [] : songs);
     if (url === '/api/table/battle/propose') return proposeAnswer;
     return undefined;
@@ -1810,7 +1828,9 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   await search('Queen');
   assert.equal(page.node('battleSearchResults').textContent, 'Recherche KaraFun indisponible.');
   searchAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  stateAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }); // QR révoqué : la relecture de l'état est refusée aussi (C3)
   await search('Queen');
+  await page.settle();
   assertInvalidLink(page);
 });
 
@@ -5464,4 +5484,127 @@ test('B3 : notifications des treize messages de duo : inscription /sw.js en cont
   back.document.hidden = false;
   await back.runTimers(3000);
   assert.equal(back.notifications.length, 0);
+});
+
+
+// ================================================================ déplacement de table (plan du 8 novembre, C3)
+const RELOCATED = (personId, name, table) => ({ personId, name, table });
+const ANNIV = { id: 'Anniv Julie', name: 'Anniv Julie', individual: false };
+const SOLO = { id: 'Comptoir', name: 'En solo', individual: true };
+const followUrl = id => `/t/${encodeURIComponent(id)}/acces-neuf`;
+const infoTexts = page => page.node('infoBar').querySelectorAll('.info-item').map(item => item.querySelector('p').textContent.replace(/[\u00a0\u202f]/g, ' '));
+const follows = page => page.posts.filter(([url]) => url === '/api/table/person/follow');
+
+test('C3 : personne seule déplacée : un seul follow, jeton recopié sous la nouvelle table, page ouverte dans cet onglet', async () => {
+  const state = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] });
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), 'kfAlerts:1:secret': '1' },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+  assert.deepEqual(follows(page).map(([, body]) => body), [{ table: '1', access: 'secret', token: 'jeton-a' }]);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:Anniv Julie:acces-neuf')), { alice: 'jeton-a' });
+  assert.equal(page.storage.get('kfAlerts:Anniv Julie:acces-neuf'), '1', 'notifications recopiées');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton oublié pour cette table');
+  assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
+  assert.equal(page.node('infoBar').attrs['aria-atomic'], 'false');
+});
+
+test('C3 : une personne déplacée parmi deux : « Ouvrir sa page », sans × avant le premier usage, onglet nommé, repli dans cet onglet', async () => {
+  const state = baseState({ relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
+  for (const blocked of [false, true]) {
+    const page = await open({ state, openBlocked: blocked, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+      respond: url => url === '/api/table/person/follow' ? { url: followUrl('5'), personId: 'bob' } : undefined });
+    assert.equal(follows(page).length, 1);
+    assert.deepEqual(page.assigned, [], 'Alice reste gérée ici : pas d’ouverture d’office');
+    assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5 : ses demandes (duo, « Je suis là ») s’affichent sur sa page.']);
+    const line = page.node('infoBar').querySelector('[data-follow-open="bob"]').parent.parent;
+    assert.equal(line.querySelector('[data-info-dismiss]'), null, 'pas de × avant « Ouvrir sa page »');
+    await page.tap('infoBar', '[data-follow-open="bob"]');
+    assert.deepEqual(page.opened, [['/t/5/acces-neuf', 'kf-person-bob']]);
+    assert.deepEqual(page.assigned, blocked ? ['/t/5/acces-neuf'] : [], blocked ? 'onglet refusé : ouverte dans cet onglet' : 'nouvel onglet');
+    assert.ok(page.node('infoBar').querySelector('[data-info-dismiss]'), '× après le premier usage');
+    await page.poll();
+    assert.equal(follows(page).length, 1, 'un seul follow');
+  }
+});
+
+test('C3 : follow refusé (403) : jeton oublié, QR de reprise ; panne réseau : jeton gardé, nouvel essai, QR de reprise au troisième', async () => {
+  const state = baseState({ relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
+  let answer = reply(403, { error: 'Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.', code: 'FOLLOW_REFUSED' });
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? answer : undefined });
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { alice: 'jeton-a' });
+  assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.']);
+  const broken = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? answer : undefined, session: new Map() && undefined });
+  answer = new Error('réseau');
+  const fresh = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? answer : undefined });
+  assert.deepEqual(JSON.parse(fresh.storage.get('kfPeople:1:secret')), { alice: 'jeton-a', bob: 'jeton-b' }, 'jeton gardé pendant le suivi');
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5.']);
+  answer = reply(503, { error: 'Mise à jour en cours. Réessaie dans quelques instants.', code: 'SERVER_UPDATING' });
+  await fresh.poll(); await fresh.poll();
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5.'], 'une mise à jour ne compte pas');
+  answer = new Error('réseau');
+  await fresh.poll(); await fresh.poll();
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.'], 'trois échecs');
+  answer = { url: followUrl('5'), personId: 'bob' };
+  await fresh.poll();
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5 : ses demandes (duo, « Je suis là ») s’affichent sur sa page.']);
+  assert.ok(broken);
+});
+
+test('C3 : deux personnes de ce téléphone vers « En solo » : « Qui le garde ? » sans ×, aucun follow avant le choix, un seul après', async () => {
+  const state = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)] });
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  assert.equal(follows(page).length, 0);
+  assert.deepEqual(infoTexts(page), ['Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']);
+  assert.equal(page.node('infoBar').querySelector('[data-info-dismiss]'), null);
+  assert.equal(page.node('infoBar').querySelector('[data-follow-keep="alice"]').attrs['aria-label'], 'Alice garde ce téléphone');
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a']);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:Comptoir:acces-neuf')), { alice: 'jeton-a' });
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'ce téléphone ne gère plus personne ici : la page gardée s’ouvre');
+  const carried = JSON.parse(page.storage.get('kfFollow:Comptoir:acces-neuf') || 'null');
+  assert.equal(carried, null, 'même page : rien à recopier');
+});
+
+test('C3 : source fermée : seulement la barre d’infos du suivi sur l’écran du lien périmé, puis plus de relevé ; message tableMoved', async () => {
+  let closed = { relocated: [RELOCATED('alice', 'Alice', { id: '5', name: 'Table 5', individual: false })], tableClosed: true };
+  let followAnswer = new Error('réseau');
+  const page = await open({ storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }) },
+    respond: url => url.startsWith('/api/state?') ? closed : url === '/api/table/person/follow' ? followAnswer : undefined });
+  assert.equal(page.node('fatalBox').hidden, false);
+  assert.equal(page.node('stageWho').textContent, 'Lien périmé');
+  assert.deepEqual(infoTexts(page), ['Alice est maintenant à Table 5.']);
+  followAnswer = { url: followUrl('5'), personId: 'alice' };
+  await page.poll();
+  assert.deepEqual(page.assigned, ['/t/5/acces-neuf']);
+  closed = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  const before = page.requests.length;
+  await page.poll(); await page.poll();
+  assert.ok(page.requests.length - before <= 1, 'plus de relevé une fois le lien périmé');
+  // Message tableMoved, sur la page qui gère désormais la personne.
+  const moved = baseState();
+  moved.tablePeople[0].inbox = [{ id: 'n1', kind: 'tableMoved', at: Date.now(), params: { table: 'Table 1', individual: false } },
+    { id: 'n2', kind: 'tableMoved', at: Date.now(), params: { table: 'En solo', individual: true } }];
+  const target = await open({ state: moved });
+  assert.deepEqual(infoTexts(target), ['Le bar a déplacé Alice à Table 1, avec ses chansons.', 'Le bar a mis Alice en solo, avec ses chansons.']);
+});
+
+test('C3 : barre d’infos rendue ligne par ligne : « Ouvrir sa page » focalisé, une autre info arrive, même nœud et focus gardé', async () => {
+  const state = baseState({ relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('5'), personId: 'bob' } : undefined });
+  const button = page.node('infoBar').querySelector('[data-follow-open="bob"]');
+  button.focus();
+  page.state.closing = { at: Date.now() + 3600000 };
+  page.state.tablePeople[0].inbox = [{ id: 'n1', kind: 'inviteExpired', at: Date.now(), params: { name: 'Zoé', title: 'Toxic' } },
+    { id: 'n2', kind: 'inviteExpired', at: Date.now(), params: { name: 'Max', title: 'Halo' } }];
+  await page.poll();
+  // Nœuds comparés par identité : un échec n'imprime pas toute la page simulée.
+  assert.ok(page.node('infoBar').querySelector('[data-follow-open="bob"]') === button, 'même nœud');
+  assert.ok(page.document.activeElement === button, 'focus gardé');
+  assert.ok(page.node('infoBar').querySelector('[data-info-more]'), '« +N autres messages »');
 });

@@ -37,6 +37,18 @@ window.CLIENT_TRANSLATIONS = {
       // puis les deux.
       '{name} ne chantera pas « {title} » avec {person} : « {why} ». {person} le chantera en solo.': '{name} won’t sing “{title}” with {person}: “{why}”. {person} will sing it solo.',
       '{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». {person} le chantera en solo.': '{name} won’t sing “{title}” with {person}: “{why}” · “{message}”. {person} will sing it solo.',
+      // Déplacement de table par le bar (plan du 8 novembre, C3)
+      '{names} passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?': '{names} are going solo: this phone keeps only one person. Who keeps it?',
+      'et': 'and',
+      '{name} garde ce téléphone': '{name} keeps this phone',
+      '{name} est maintenant en solo.': '{name} is now solo.',
+      '{name} est maintenant à {table}.': '{name} is now at {table}.',
+      'Demande au bar son QR de reprise.': 'Ask the bar for their recovery QR.',
+      '{name} est maintenant en solo : ses demandes (duo, « Je suis là ») s’affichent sur sa page.': '{name} is now solo: their requests (duets, “I’m here”) show on their page.',
+      '{name} est maintenant à {table} : ses demandes (duo, « Je suis là ») s’affichent sur sa page.': '{name} is now at {table}: their requests (duets, “I’m here”) show on their page.',
+      'Ouvrir sa page': 'Open their page',
+      'Le bar a mis {person} en solo, avec ses chansons.': 'The bar switched {person} to solo, songs included.',
+      'Le bar a déplacé {person} à {table}, avec ses chansons.': 'The bar moved {person} to {table}, songs included.',
       'Que dire à {from} ?': 'What to tell {from}?',
       'Que répondre ?': 'What to reply?',
       'Je ne la connais pas bien': 'I don’t know this song well',
@@ -808,6 +820,9 @@ window.CLIENT_TRANSLATIONS = {
       'Réglage de titre inconnu.': 'Unknown song setting.',
       'La voix guide va de 0 (coupée) à 100.': 'Guide vocals go from 0 (off) to 100.',
       'Les chœurs vont de 0 (coupés) à 100.': 'Backing vocals go from 0 (off) to 100.',
+      // Déplacement de table (plan du 8 novembre, C3)
+      'Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.': 'This phone can’t take this person over: ask the bar for their recovery QR.',
+      'Sauvegarde impossible : réessaie dans un instant.': 'Couldn’t save: try again in a moment.',
     },
     errorPatterns: [
       [/^(.+) a déjà (\d+) chanteurs? inscrits? pour (\d+) personnes?\. Si vous êtes plus nombreux, demande au bar d'ajuster\.$/,
@@ -827,6 +842,9 @@ window.CLIENT_TRANSLATIONS = {
       [/^La tonalité va de (\S+) à (\S+) demi-tons, par pas de (\d+)\.$/, 'The key goes from {1} to {2} semitones, in steps of {3}.'],
       [/^Le tempo va de (\S+) % à (\S+) %\.$/, 'The tempo goes from {1}% to {2}%.'],
       [/^Le tempo va de (\S+) % à (\S+) %, par pas de (\d+)\.$/, 'The tempo goes from {1}% to {2}%, in steps of {3}.'],
+      // Action envoyée à l'ancienne table par le téléphone d'une personne déplacée (C3, PERSON_MOVED)
+      [/^(.+) est maintenant en solo\.$/, '{1} is now solo.'],
+      [/^(.+) est maintenant à (.+)\.$/, '{1} is now at {2}.'],
     ],
   },
 };

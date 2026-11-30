@@ -603,3 +603,34 @@ try {
   assert.ok(Array.isArray(runtime.warnings));
   console.log('ok - B2 : petit mot du refus jamais sauvegardé (instantané et fichiers), gardé en mémoire ; à la reprise why gardé, why inconnu retiré, avis d’un seul petit mot redevenu { name, title }');
 }
+
+{
+  // C5 (plan du 8 novembre, lot C) : l'instance de chaque table est gardée,
+  // neuve pour une table qui n'en a pas (sauvegarde d'avant le jalon 2) ; un
+  // movedFrom abîmé, ou qui nomme une table reprise sans instance, est retiré
+  // avec un avertissement, sans empêcher la reprise.
+  const sched = new Scheduler({ solverEnabled: false });
+  const access = new TableAccess();
+  for (const id of ['4', '5', '6']) { sched.table(id); sched.setHeadcount(id, 3); access.issue(id); }
+  const lea = sched.join({ tableId: '4', name: 'Léa' });
+  const max = sched.join({ tableId: '4', name: 'Max' });
+  const tom = sched.join({ tableId: '6', name: 'Tom' });
+  sched.moveToTable([lea.id], '5', { from: '4' });
+  sched.moveToTable([tom.id], '5', { from: '6' });
+  const instances = Object.fromEntries([...sched.tables.values()].map(t => [t.id, t.instance]));
+  const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings() })));
+  assert.equal(saved.scheduler.tables.find(t => t.id === '4').instance, instances['4'], 'instance sauvegardée');
+  delete saved.scheduler.tables.find(t => t.id === '6').instance;
+  saved.scheduler.people.find(p => p.id === max.id).movedFrom = { tableId: 4, instance: 'x', at: 'hier' };
+  const resumed = new Scheduler({ solverEnabled: false });
+  const runtime = restoreNight(saved, { scheduler: resumed, access: new TableAccess(), settings: settings() });
+  assert.equal(resumed.tables.get('4').instance, instances['4']);
+  assert.equal(resumed.tables.get('5').instance, instances['5']);
+  assert.match(resumed.tables.get('6').instance, /^[a-f0-9]{12}$/);
+  assert.notEqual(resumed.tables.get('6').instance, instances['6']);
+  assert.deepEqual(resumed.people.get(lea.id).movedFrom, lea.movedFrom, 'movedFrom valable gardé');
+  assert.equal(resumed.people.get(tom.id).movedFrom, undefined, 'il nommait une table reprise sans instance');
+  assert.equal(resumed.people.get(max.id).movedFrom, undefined, 'abîmé');
+  assert.equal(runtime.warnings.filter(w => /déplacement de table/.test(w)).length, 2);
+  console.log('ok - C5 : instance des tables gardée, neuve sans instance ; movedFrom abîmé ou d’une table reprise sans instance retiré, avec avertissement');
+}

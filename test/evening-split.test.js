@@ -1343,3 +1343,23 @@ test('A7 : propriétés : une exception de citedIds nomme la graine, le journal,
     return true;
   });
 });
+
+// ---------------------------------------------------------------- lot C : person.moved (C5)
+test('C5 : réparation : une personne déplacée avant la coupure est reportée à la table du déplacement ; un déplacement après la coupure vers une table de la veille la fait reporter', () => {
+  const moved = journal([
+    ...deuxNuits([]).filter(e => e.t < P('2026-10-16T08:00')).map(e => [e.t, e.ev, Object.fromEntries(Object.entries(e).filter(([k]) => !['v', 'seq', 't', 'ev', 'boot'].includes(k)))]),
+    [P('2026-10-15T23:30'), 'person.moved', { personId: 'b', tableIds: ['1', '2'], by: 'staff' }],
+    [P('2026-10-16T19:00'), 'song.requested', { personId: 'b', entryId: 'e9', mode: 'append' }],
+    [P('2026-10-16T19:01'), 'person.joined', { personId: 'd', tableId: 'Comptoir' }],
+    [P('2026-10-16T19:02'), 'person.moved', { personId: 'd', tableIds: ['Comptoir', '1'], by: 'staff' }],
+  ].sort((x, y) => x[0] - y[0]));
+  const meta = metaOf(moved, { people: [...PEOPLE, ['d', '1']], tables: TABLES });
+  const { pieces } = plan(moved, meta, { at: 1 });
+  assert.equal(pieces.length, 2);
+  const second = pieces[1];
+  const joined = second.carried.filter(e => e.ev === 'person.joined').map(e => [e.personId, e.tableId]);
+  assert.deepEqual(joined.find(([id]) => id === 'b'), ['b', '2'], 'b reporté à Table 2, où le déplacement l’a menée');
+  const opened = second.carried.filter(e => e.ev === 'table.opened').map(e => e.tableId);
+  assert.ok(opened.includes('1'), 'Table 1 de la veille reportée : un déplacement du morceau y fait arriver d');
+  assert.ok(Object.keys(second.meta.tables).includes('1'));
+});

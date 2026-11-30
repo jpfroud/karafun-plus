@@ -3747,19 +3747,26 @@ function staffState() {
     soloInvitations: soloInvitations.view(),
     privateEvent: privateEventView(),
     phoneBase: phoneBase(), ips, port: PORT, staffKey: STAFF_KEY,
+    // « Nouvelle table » (C2) : numéro et limite donnés par le serveur.
+    nextTableId: sched.nextTableId(), tableLimit: Scheduler.TABLE_LIMIT,
     tables: [...sched.tables.values()].map(t => ({ ...t,
       url: access.get(t.id) ? access.url(phoneBase(), t.id) : null,
       qrUrl: access.get(t.id) ? `/qr/${encodeURIComponent(t.id)}.svg` : null,
       count: sched.tableSingers(t.id).length,
       activeCount: sched.tableSingers(t.id).filter(countsAsPresent).length,
-      inQueue: sched.tableSingers(t.id).filter(p => sched.Q.includes(p.id)).length })),
+      inQueue: sched.tableSingers(t.id).filter(p => sched.Q.includes(p.id)).length,
+      ...songCounts(sched.tableSingers(t.id), current) })),
     people: [...sched.people.values()].map(p => ({ id: p.id, name: p.name, tableId: p.tableId,
       sung: p.sung, inQueue: sched.Q.includes(p.id), lastSeen: p.lastSeen,
       // Dernière activité sur son téléphone (page visible ou action), à
       // comparer à `now` (heure du serveur). Réservé au bar.
       lastActiveAt: Math.max(Number(p.lastSeen) || 0, Number(p.lastActionAt) || 0) || null,
       joinedAt: p.joinedAt, nameRequired: !!p.nameRequired, viaEvent: !!p.viaEvent,
-      active: !p.withdrawnAt, songCount: sched.songsOf(p).length,
+      active: !p.withdrawnAt, songCount: sched.songsOf(p).length, sentCount: songCounts([p], current).sentCount,
+      // Soliste déplacé par le bar qu'aucun téléphone ne gère encore (C2) :
+      // repère « sans téléphone » de « Solistes ».
+      noPhone: !p.withdrawnAt && !!p.movedFrom && !!sched.table(p.tableId, false)?.individual &&
+        !(Array.isArray(p.soloDeviceHashes) && p.soloDeviceHashes.length),
       privateNote: p.privateNote || '', bonus: p.bonus || 0,
       appearances: (p.sung || 0) + (p.duetGuestCount || 0),
       presenceSkips: sched.presenceSkipsOf(p), presenceRetry: sched._isPresenceRetry(p),
@@ -4363,7 +4370,7 @@ function withoutHistory(person) {
   const ballot = battleVote.ballot;
   return !person.sung && !person.duetGuestCount && !person.lastAppearanceTurn && !sched.roundPeople.has(id) &&
     !sched.songsOf(person).length && !sched.Q.includes(id) &&
-    ![pending?.sel, ...tracked.map(tr => tr.sel)].some(sel => sel?.ids?.includes(id)) &&
+    !liveReceipts().some(sel => sel.ids?.includes(id)) &&
     !person.duet && !person.duetOf && !person.invite && !sched.duetCooldowns.has(id) &&
     ![...sched.people.values()].some(owner => sched.songsOf(owner).some(song =>
       Array.isArray(song.duoRequests) && song.duoRequests.some(row => row?.fromId === id))) &&
@@ -4607,6 +4614,10 @@ function personAtTable(body, { passive = false } = {}) {
   const t = tableByAccess(body.table, body.access);
   const p = sched.people.get(String(body.personId || ''));
   if (!p || p.tableId !== t.id) {
+    // Personne déplacée depuis cette table (C3), par son propre téléphone :
+    // le refus dit où elle est. Sans son jeton, le refus d'aujourd'hui.
+    const moved = movedFromTable(body.token, t.id);
+    if (moved && (!p || moved === p)) throw personMovedError(moved);
     const e = new Error('Chanteur inconnu à cette table.'); e.code = 'NO_PERSON'; throw e;
   }
   if (p.withdrawnAt) throw personLeftError();
@@ -4616,6 +4627,183 @@ function personAtTable(body, { passive = false } = {}) {
   }
   if (!passive) claimActivity(body, p);
   return p;
+}
+
+// Reçus tenus par le serveur (plan du 8 novembre, C2) : le titre en route
+// (`pending`) et ceux suivis dans KaraFun ou sur scène (`tracked`).
+// people/move les passe à moveToTable, qui réécrit leurs groupes ; une autre
+// source de reçus y entre aussi (garde de test/table-move.test.js).
+function liveReceipts() {
+  return [pending?.sel, ...tracked.map(tr => tr.sel)].filter(Boolean);
+}
+
+// Titres d'une personne ou d'une table (C2), pour staffState comme pour les
+// réponses de départ : `songCount`, ceux de la liste ; `sentCount`, ceux qui
+// partent aussi au départ, dans KaraFun pas encore commencés ni annulés, et
+// le titre en route, dont elle est l'auteur. Le titre sur scène n'y est pas,
+// ni le duo d'un auteur d'une autre table, qui reste à cet auteur
+// (keepSentDuosOfLeavers).
+function songCounts(people, current = routeRead(() => analyze().current, null)) {
+  const ids = new Set(people.map(person => person.id));
+  const songCount = people.reduce((n, person) => n + sched.songsOf(person).length, 0);
+  let sentCount = tracked.filter(tr => !tr.cancelled && notYetPlayed(tr) && !isOnStage(tr, current) &&
+    ids.has(tr.sel.ids[0])).length;
+  // Le titre en route reste dans la liste de son auteur jusqu'à l'accusé de
+  // KaraFun (_commit) : il n'est compté qu'une fois.
+  if (pending && !pending.cancelled && ids.has(pending.sel.ids[0])) {
+    const author = sched.people.get(pending.sel.ids[0]);
+    const entryId = pending.sel.song?.entryId;
+    if (!(entryId && author && sched.songsOf(author).some(song => song.entryId === entryId))) sentCount++;
+  }
+  return { songCount, sentCount };
+}
+
+// Téléphone d'une personne déplacée (C3) : son jeton est valable, elle est
+// présente, et son dernier déplacement part de la table présentée.
+function movedFromTable(token, tableId) {
+  const p = typeof token === 'string' && token ? sched.person(token) : null;
+  const key = TableAccess.key(tableId ?? '');
+  return p && !p.withdrawnAt && p.movedFrom?.tableId === key && p.tableId !== key ? p : null;
+}
+
+// Source encore ouverte : la même instance qu'au déplacement. Une table du
+// même numéro ouverte depuis compte comme une source fermée.
+function movedSourceOpen(p) {
+  const t = sched.table(p.movedFrom.tableId, false);
+  return !!t && t.instance === p.movedFrom.instance;
+}
+
+function movedTarget(p) {
+  const t = sched.table(p.tableId, false);
+  return { id: t?.id || p.tableId, name: t?.name || p.tableId, individual: !!t?.individual };
+}
+
+function personMovedError(p) {
+  const t = movedTarget(p);
+  const e = new Error(t.individual ? `${p.name} est maintenant en solo.` : `${p.name} est maintenant à ${t.name}.`);
+  e.code = 'PERSON_MOVED'; e.status = 409;
+  return e;
+}
+
+function followRefused() {
+  const e = new Error('Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.');
+  e.code = 'FOLLOW_REFUSED';
+  return e;
+}
+
+// Suivi d'un téléphone (C3) : la personne est tirée du seul jeton. La source
+// ouverte demande son accès et, si elle est individuelle, le téléphone actuel
+// de la personne ; une source fermée, rien de plus. Vers « En solo », un seul
+// soliste par téléphone, et le cookie posé est sauvegardé avant la réponse.
+function followPerson(body, req, res) {
+  const p = movedFromTable(body.token, body.table);
+  if (!p || (body.personId !== undefined && String(body.personId) !== p.id)) throw followRefused();
+  if (movedSourceOpen(p)) {
+    const source = sched.table(p.movedFrom.tableId, false);
+    if (!access.verify(source.id, body.access)) throw followRefused();
+    if (source.individual && !currentSoloDevice(req, p)) throw followRefused();
+  }
+  const target = sched.table(p.tableId, false);
+  if (!target || !access.get(target.id)) throw followRefused();
+  if (target.individual) {
+    const owner = activeSoloDeviceOwner(req);
+    if (owner && owner.id !== p.id) throw soloDeviceError('SOLO_DEVICE_USED');
+    const oldHashes = p.soloDeviceHashes?.slice();
+    const hadCookie = res.hasHeader('Set-Cookie');
+    const oldCookie = res.getHeader('Set-Cookie');
+    bindSoloDevice(req, res, p);
+    try {
+      saveNight({ required: true });
+    } catch (error) {
+      if (oldHashes) p.soloDeviceHashes = oldHashes; else delete p.soloDeviceHashes;
+      if (hadCookie) res.setHeader('Set-Cookie', oldCookie); else res.removeHeader('Set-Cookie');
+      const e = new Error('Sauvegarde impossible : réessaie dans un instant.');
+      e.status = 503;
+      throw e;
+    }
+    res.nightAlreadySaved = true;
+    sched.version++;
+  }
+  // Chemin de la même origine, jamais tiré de phoneBase() : en mode PC, une
+  // adresse absolue peut mener à une autre origine où le jeton n'existe pas.
+  return { url: `/t/${encodeURIComponent(target.id)}/${access.get(target.id)}`, personId: p.id };
+}
+
+// « Déplacer vers… » de la fenêtre Détails (C2) : forme du corps vérifiée
+// avant moveToTable, refus pendant l'envoi d'un titre d'une personne déplacée,
+// QR de la nouvelle table dans le même pas, puis fermeture de la source
+// demandée.
+function moveRequestError(field) {
+  const e = new Error(`Requête invalide (${field}) : recharge la page du bar, puis refais le geste.`);
+  e.code = 'BAD_REQUEST'; e.status = 400;
+  return e;
+}
+
+function moveConflict(code, message) {
+  const e = new Error(message);
+  e.code = code; e.status = 409;
+  return e;
+}
+
+const joinNames = list => list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list.at(-1)}` : (list[0] || '');
+
+function movePeople(body) {
+  if (typeof body.from !== 'string') throw moveRequestError('from');
+  if ('to' in body && typeof body.to !== 'string') throw moveRequestError('to');
+  if ('newTable' in body && typeof body.newTable !== 'boolean') throw moveRequestError('newTable');
+  if ('closeSource' in body && typeof body.closeSource !== 'boolean') throw moveRequestError('closeSource');
+  const newTable = body.newTable === true;
+  if (newTable === ('to' in body)) throw moveRequestError('to');
+  const to = newTable ? null : body.to;
+  const ids = body.personIds;
+  const receipts = liveReceipts();
+  const refused = sched.moveRefusal(ids, to, { from: body.from, newTable, receipts });
+  if (refused) {
+    const e = new Error(refused.message);
+    e.code = refused.code; e.status = refused.code === 'BAD_REQUEST' ? 400 : 409;
+    throw e;
+  }
+  if (pending && pending.sel.ids.some(id => ids.includes(id))) {
+    if (recoveredPending) {
+      throw moveConflict('MOVE_UNCONFIRMED', 'Un envoi interrompu est à vérifier dans KaraFun (alerte en haut de la page) : rien n\'a été déplacé. Vérifie-le, puis refais ce déplacement.');
+    }
+    const singer = sched.people.get(pending.sel.ids[0])?.name || pending.sel.names?.[0] || '';
+    throw moveConflict('MOVE_SENDING', `« ${pending.sel.song?.title || '?'} » de ${singer} part vers KaraFun : rien n'a été déplacé. Refais ce déplacement dans un instant.`);
+  }
+  const source = sched.table(TableAccess.key(body.from), false);
+  if (body.closeSource === true) {
+    if (source.individual) throw moveRequestError('closeSource');
+    const staying = sched.tableSingers(source.id).filter(p => !p.withdrawnAt && !ids.includes(p.id));
+    if (staying.length) {
+      throw moveConflict('CLOSE_SOURCE_NOT_EMPTY', `${source.name} ne sera pas vide : rien n'a été déplacé. Coche toutes ses personnes, ou décoche « Fermer ${source.name} une fois vide ».`);
+    }
+  }
+  const done = sched.moveToTable(ids, to, { from: body.from, newTable, by: 'staff', receipts });
+  // Une table sans secret ferait échouer toutes les sauvegardes : son QR
+  // vient dans le même pas, quoi qu'il arrive ensuite.
+  if (!access.get(done.target.id)) access.issue(done.target.id);
+  let closed = false;
+  if (body.closeSource === true) {
+    soloInvitations.revokeTable(source.id);
+    access.revoke(source.id);
+    sched.tableLeft(source.id);
+    closed = true;
+  }
+  saveTables();
+  syncAfterChange();
+  const names = done.moved.map(p => p.name);
+  const where = done.target.individual ? 'en solo' : `à ${done.target.name}`;
+  let message = `${joinNames(names)} ${names.length > 1 ? 'sont' : 'est'} maintenant ${where}.`;
+  if (done.followers.length) {
+    message += ` ${joinNames(done.followers.map(p => p.name))} (partie${done.followers.length > 1 ? 's' : ''}) sui${done.followers.length > 1 ? 'vent' : 't'} aussi.`;
+  }
+  if (done.renamed.length) message += done.renamed.map(r => ` ${r.before} (partie) s'appelle maintenant ${r.name}.`).join('');
+  if (done.target.individual && names.length > 1) {
+    message += ' Un téléphone ne garde qu\'une personne : dans « Solistes », donne un « QR de reprise » à chaque soliste marqué « sans téléphone ».';
+  }
+  return { ok: true, moved: done.moved, followers: done.followers, renamed: done.renamed,
+    target: { id: done.target.id, name: done.target.name, individual: done.target.individual, created: done.target.created },
+    source: { id: source.id, name: source.name, closed }, message };
 }
 
 const sha256 = value => crypto.createHash('sha256').update(String(value)).digest();
@@ -5691,8 +5879,7 @@ function clearQueue() {
   // et dans le cycle noté au choix de ces titres : sinon un titre qui
   // fermait le cycle, retiré sans être chanté, rendait le cycle d'avant le
   // vidage, et sa table passait devant les autres (relecture, passe 12).
-  for (const sel of [...tracked.map(tr => tr.sel), pending?.sel]) {
-    if (!sel) continue;
+  for (const sel of liveReceipts()) {
     if (Array.isArray(sel.firstCycle)) sel.firstCycle = [];
     if (Array.isArray(sel.cycleClosing)) sel.cycleClosing = [];
     const credit = sel.turnCredit;
@@ -5841,8 +6028,8 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // être chanté, un titre de la soirée close rendait son tour et son cycle
   // des premiers passages aux tables rouvertes avec les mêmes numéros, qui
   // passaient pour déjà servies (relecture, passe 13).
-  for (const sel of [...tracked.map(tr => tr.sel), pending?.sel]) {
-    if (sel?.turnCredit) sel.turnCredit.rolledBack = true;
+  for (const sel of liveReceipts()) {
+    if (sel.turnCredit) sel.turnCredit.rolledBack = true;
   }
   for (const tr of tracked) delete tr.uncommitted;
   for (const tableId of sched.tables.keys()) access.revoke(tableId);
@@ -5996,6 +6183,7 @@ const handlers = {
   },
   'POST /api/table/person/share': async (req, res, body) => createPersonShareCode(personAtTable(body)),
   'POST /api/table/person/claim': async (req, res, body) => claimPersonDurably(body, req, res),
+  'POST /api/table/person/follow': async (req, res, body) => followPerson(body, req, res),
   'POST /api/table/person/rename': async (req, res, body) => {
     const p = personAtTable(body);
     try {
@@ -6450,6 +6638,13 @@ const handlers = {
         sched.tableSingers(id).length) {
       throw new Error('Le mode individuel ne peut pas changer après l’inscription de chanteurs. Crée un autre groupe.');
     }
+    // 60 tables au plus, « En solo » compris (C2) : seule la création est
+    // refusée, les places d'une table qui existe changent encore.
+    if (!existing && sched.tables.size >= Scheduler.TABLE_LIMIT) {
+      const e = new Error(`La limite de ${Scheduler.TABLE_LIMIT} tables est atteinte : marque partie une table qui n'est plus là (« Détails » → « Table partie »), puis réessaie.`);
+      e.code = 'TABLE_LIMIT'; e.status = 409;
+      throw e;
+    }
     const t = existing || sched.table(id);
     if (!access.get(t.id)) access.issue(t.id);
     if (body.headcount) sched.setHeadcount(t.id, body.headcount, 'staff');
@@ -6540,6 +6735,8 @@ const handlers = {
     }
     const people = sched.tableSingers(tableId);
     const ids = new Set(people.map(person => person.id));
+    // Titres retirés au départ, comptés avant lui comme sur la tuile (C2).
+    const counts = songCounts(people);
     // Invités de duos d'autres tables : le titre de l'auteur reste en solo.
     const { upcomingTracks, keptAsSolo } = keepSentDuosOfLeavers(ids);
     if (pending?.sel.ids.some(id => ids.has(id))) pending.cancelled = true;
@@ -6552,8 +6749,9 @@ const handlers = {
     removeLeaversTracks(upcomingTracks, ids);
     syncAfterChange();
     return { ok: true, removedFromKaraFun: upcomingTracks.length, pendingCancelled: !!pending?.cancelled,
-      ...(keptAsSolo ? { keptAsSolo } : {}) };
+      ...(keptAsSolo ? { keptAsSolo } : {}), songsDropped: counts.songCount + counts.sentCount };
   },
+  'POST /api/staff/people/move': async (req, res, body) => movePeople(body),
   'POST /api/staff/tables-clear': async (req, res, body) => {
     if (body.confirmation !== 'SUPPRIMER TOUTES LES TABLES') {
       throw new Error('Confirme la remise à zéro de toutes les tables.');
@@ -6804,6 +7002,7 @@ const handlers = {
       return { ok: true, removedFromKaraFun: 0, pendingCancelled: false,
         message: `Place « ${p.name} » sans prénom retirée : s’il est encore là, il rescanne le QR de l’événement.` };
     }
+    const counts = songCounts([p]);
     // Invitée d'un duo déjà chargé : le titre reste dans KaraFun, au nom de
     // son auteur seul.
     const { upcomingTracks, keptAsSolo } = keepSentDuosOfLeavers(new Set([p.id]));
@@ -6812,7 +7011,7 @@ const handlers = {
     removeLeaversTracks(upcomingTracks, new Set([p.id]));
     syncAfterChange();
     return { ok: true, removedFromKaraFun: upcomingTracks.length, pendingCancelled: !!pending?.cancelled,
-      ...(keptAsSolo ? { keptAsSolo } : {}) };
+      ...(keptAsSolo ? { keptAsSolo } : {}), songsDropped: counts.songCount + counts.sentCount };
   },
   // Bandeau X1 (A2) : « OK » et « Les garder » le ferment sur tous les
   // appareils, seulement s'il est celui que la page affichait.
@@ -6872,7 +7071,7 @@ const handlers = {
     if (dismissed) return { ok: true, message: dismissed };
     // Alerte déjà fermée (second appareil, page en retard, double appui) :
     // un passage déjà envoyé l'a peut-être fermée ; sinon, la même suite.
-    const sent = [pending?.sel, ...tracked.map(tr => tr.sel)].find(sel => sel?.ids?.includes(p.id));
+    const sent = liveReceipts().find(sel => sel.ids?.includes(p.id));
     if (sent) return { ok: true, message: `Alerte déjà fermée pour ${ref} : son passage « ${sent.song?.title || '?'} » est déjà dans KaraFun.` };
     return { ok: true, message: `Alerte déjà fermée pour ${ref}. ${sched.presenceFollowUp(p)}` };
   },
@@ -7264,16 +7463,29 @@ const server = http.createServer(async (req, res) => {
           view.managedIds = [me.id];
           return send(res, 200, view);
         }
-        const t = tableByAccess(u.searchParams.get('table'), u.searchParams.get('access'));
         let headerTokens = [];
         try {
           const parsed = JSON.parse(String(req.headers['x-person-tokens'] || '[]'));
           if (Array.isArray(parsed)) headerTokens = parsed.filter(token => typeof token === 'string');
         } catch (_) { /* Une liste mal formée ne donne aucun accès. */ }
+        const presented = [...u.searchParams.getAll('token'), ...headerTokens].slice(0, 40);
+        // Personnes déplacées par le bar depuis cette table (C3), calculées
+        // avant le contrôle d'accès : une source fermée, ou reprise sous le
+        // même numéro, répond seulement { relocated, tableClosed: true }.
+        // Une source ouverte demande son accès, et « En solo » le téléphone
+        // actuel de la personne. Aucun secret dans la réponse.
+        const tableParam = u.searchParams.get('table');
+        const movedHere = [...new Set(presented.map(token => movedFromTable(token, tableParam)).filter(Boolean))];
+        const closedMoves = movedHere.filter(person => !movedSourceOpen(person));
+        const relocatedView = list => list.map(person => ({ personId: person.id, name: person.name, table: movedTarget(person) }));
+        if (closedMoves.length) return send(res, 200, { relocated: relocatedView(closedMoves), tableClosed: true });
+        const t = tableByAccess(tableParam, u.searchParams.get('access'));
         const soloOwner = t.individual ? soloDeviceOwner(req) : null;
-        const owned = [...u.searchParams.getAll('token'), ...headerTokens].slice(0, 40).map(token => sched.person(token))
+        const owned = presented.map(token => sched.person(token))
           .filter(person => person && person.tableId === t.id && (!t.individual || person.id === soloOwner?.id));
         const view = publicState(owned[0] || null, t.id, new Set(owned.map(person => person.id)));
+        const relocated = movedHere.filter(person => !t.individual || currentSoloDevice(req, person));
+        if (relocated.length) view.relocated = relocatedView(relocated);
         if (t.individual) view.soloInvitationReady = !!soloInvitations.verify(u.searchParams.get('invitation'), t.id);
         if (u.searchParams.has('reprise')) {
           const target = transferTarget(u.searchParams.get('reprise'), t);
@@ -7436,11 +7648,19 @@ const server = http.createServer(async (req, res) => {
         claimActivity(body, me);
       }
       // Routes qui créent ou rattachent une personne : pas encore de téléphone associé.
+      // `follow` (C3) fait son propre contrôle : une source fermée a son QR
+      // révoqué, et « En solo » ne retrouve plus un soliste parti à une table.
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
-        '/api/table/solo/open', '/api/table/enter'].includes(p)) {
+        '/api/table/solo/open', '/api/table/enter', '/api/table/person/follow'].includes(p)) {
+        // Téléphone d'une personne déplacée depuis cette table (C3) : source
+        // fermée ou reprise sous le même numéro, le refus dit où elle est,
+        // avec le jeton seul, avant le contrôle d'accès.
+        const moved = movedFromTable(body.token, body.table);
+        if (moved && !movedSourceOpen(moved)) throw personMovedError(moved);
         const table = tableByAccess(body.table, body.access);
         if (table.individual) {
           const owner = soloDeviceOwner(req);
+          if (moved && currentSoloDevice(req, moved)) throw personMovedError(moved);
           if (!owner || owner.id !== String(body.personId || '')) throw soloDeviceError('SOLO_DEVICE_ACCESS');
         }
       }
@@ -7476,7 +7696,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
     }
     send(res, ['TABLE_ACCESS', 'PERSON_ACCESS', 'PERSON_LEFT', 'SOLO_DEVICE_USED', 'SOLO_DEVICE_ACCESS', 'SOLO_INVITATION', 'SOLO_KEY_REVOKED',
-      'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL'].includes(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400, { error: e.message, code: e.code || null,
+      'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED'].includes(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400, { error: e.message, code: e.code || null,
       ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}) });
   }
 });

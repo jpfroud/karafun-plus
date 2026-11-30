@@ -133,6 +133,17 @@ function assign(lines, cuts) {
   return pieces;
 }
 
+// Tables d'un déplacement par le bar (plan du 8 novembre, C5) : la ligne
+// person.moved porte `tableIds: [source, cible]`, une clé que toutes les
+// versions publiées anonymisent. Une seule lecture, ici (module sans
+// dépendance), pour computeStats (evening-stats.js, qui la reprend), la
+// réparation (A4) et le rejeu ; null si la ligne est abîmée.
+function movedTables(e) {
+  const ids = Array.isArray(e?.tableIds) ? e.tableIds : [];
+  const ok = id => typeof id === 'string' && id.length > 0;
+  return e?.ev === 'person.moved' && ok(ids[0]) && ok(ids[1]) ? { from: ids[0], to: ids[1] } : null;
+}
+
 // Personnes et tables d'un morceau (meta filtrée). Avec des lignes reportées,
 // comme computeStats les crée : reportées, inscrites ou ouvertes dans le
 // morceau, citées, et les tables où une inscription fait arriver quelqu'un.
@@ -145,6 +156,8 @@ function membersOf(lines, citedIds) {
     if (!withCarried) {
       for (const id of namedPeople(e)) people.add(id);
       if (isId(e.tableId)) tables.add(e.tableId);
+      const moved = movedTables(e);
+      if (moved) { tables.add(moved.from); tables.add(moved.to); }
       continue;
     }
     if (!isTrue(e.carried)) for (const id of citedOf(citedIds, e)) people.add(id);
@@ -152,6 +165,8 @@ function membersOf(lines, citedIds) {
       if (isId(e.personId)) people.add(e.personId);
       if (isId(e.tableId)) tables.add(e.tableId);
     } else if (e.ev === 'table.opened' && isId(e.tableId)) tables.add(e.tableId);
+    // Un déplacement du morceau qui fait arriver quelqu'un à une table la cite.
+    else if (!isTrue(e.carried) && movedTables(e)) tables.add(movedTables(e).to);
   }
   return { people, tables };
 }
@@ -253,6 +268,11 @@ class Known {
       // Table à la coupure : celle de la dernière inscription (lot C : et des
       // déplacements, person.moved).
       case 'person.joined': if (isId(e.personId) && isId(e.tableId)) this.person(e.personId).tableId = e.tableId; break;
+      case 'person.moved': {
+        const moved = movedTables(e);
+        if (isId(e.personId) && moved) { this.person(e.personId).tableId = moved.to; this.table(moved.to); }
+        break;
+      }
       case 'person.bonus': if (isId(e.personId)) this.person(e.personId).bonus = levelOf(e.level); break;
       default: break;
     }
@@ -339,6 +359,9 @@ function planSplit({ meta = {}, events = [], cuts = [], citedIds, generation, at
           if (!isLine(e) || isTrue(e.carried)) continue;
           for (const person of citedOf(citedIds, e)) cited.add(person);
           if (e.ev === 'person.joined' && isId(e.tableId)) arrivals.add(e.tableId);
+          // Un déplacement du morceau fait arriver quelqu'un à sa cible (lot C).
+          const moved = movedTables(e);
+          if (moved) arrivals.add(moved.to);
         }
         carried = known.carried({ start: pieceStart, boot, cited, arrivals });
       }
@@ -377,4 +400,4 @@ function splitFingerprint(from, k, j) {
   return ((hash ^ (hash >>> 16)) & 0xffff).toString(16).padStart(4, '0');
 }
 
-module.exports = { SPLIT_RULE, planSplit, pieceJournal, pieceMeta, splitFingerprint };
+module.exports = { SPLIT_RULE, planSplit, pieceJournal, pieceMeta, splitFingerprint, movedTables };

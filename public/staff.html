@@ -295,14 +295,14 @@
   <button type="button" data-tab-btn="reperes"><span class="tab-icon" aria-hidden="true">👀</span><span>Repères</span></button>
   <button type="button" data-tab-btn="plus"><span class="tab-icon" aria-hidden="true">⚙️</span><span>Plus</span><span class="tab-dot" id="tabDotPlus" hidden></span></button>
 </nav>
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
 <!-- Fenêtres des QR : le focus va au titre (autofocus, tabindex="-1"), jamais au champ du lien. Sur iPhone, un
      champ de moins de 16 px focalisé pendant un toucher fait zoomer la page et cache une partie du QR. Un
      élément focalisé plus bas (« Fermer », le lien) ferait défiler la fenêtre à l'ouverture : titre et haut
      du QR sortiraient de l'écran d'un téléphone. -->
 <dialog id="shareDialog" class="staff-dialog" aria-labelledby="shareTitle"><div class="section-heading"><h2 id="shareTitle" tabindex="-1" autofocus>Donner un chanteur à un autre téléphone</h2></div><p class="small" id="shareHelp">Fais scanner ce QR code par le nouveau téléphone : il propose aussitôt de récupérer ce chanteur. L’ancien téléphone perd seulement ce chanteur.</p><div class="staff-qr solo-invite-qr" id="shareQrBox" hidden><img id="shareQr" alt="QR code de transfert du chanteur"></div><input id="shareUrl" class="solo-invite-url" readonly aria-label="Lien de transfert à envoyer" hidden><div class="row wrap" id="shareLinkActions" hidden><button type="button" class="btn small" id="shareCopy">Copier le lien</button></div><p class="small muted" id="shareCodeHelp">Sans appareil photo : sur la page de la table, toucher « Voir toute la table », puis « C’est moi » à côté du prénom, et saisir ce code.</p><div id="shareCode" class="share-code"></div><p class="small muted" id="shareExpires"></p><button type="button" class="btn small primary" id="shareClose">Fermer</button></dialog>
 <dialog id="soloInviteDialog" class="staff-dialog" aria-labelledby="soloInviteTitle"><h2 id="soloInviteTitle" tabindex="-1" autofocus>QR pour une personne seule</h2><p class="small">Montre ce QR à une seule personne. Dès son inscription, il ne fonctionnera plus pour créer un autre profil.</p><div class="staff-qr solo-invite-qr"><img id="soloInviteQr" alt="QR individuel d’inscription"></div><p class="small muted" id="soloInviteExpires"></p><input id="soloInviteUrl" class="solo-invite-url" readonly aria-label="Lien individuel d’inscription"><div class="row wrap"><button type="button" class="btn small" id="soloInviteCopy">Copier le lien</button><button type="button" class="btn small primary" id="soloInviteClose">Fermer</button></div></dialog>
-<dialog id="tableQrDialog" class="staff-dialog qr-dialog" aria-labelledby="tableQrName"><h2 id="tableQrName" tabindex="-1" autofocus>Table</h2><div class="staff-qr big-qr"><img id="tableQrImg" alt="QR code de la table"></div><p class="qr-help">Scannez ce QR avec l’appareil photo du téléphone pour inscrire les chanteurs de la table.</p><p class="small muted">Un chanteur est déjà inscrit sur le téléphone d’un ami ? Le bar peut le donner à ce téléphone : Accueil › « Donner un chanteur à un autre téléphone ».</p><input id="tableQrUrl" class="solo-invite-url" readonly aria-label="Lien de la table"><div class="row wrap"><button type="button" class="btn small" id="tableQrCopy">Copier le lien</button><a class="btn small" id="tableQrPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small primary" id="tableQrClose">Fermer</button></div></dialog>
+<dialog id="tableQrDialog" class="staff-dialog qr-dialog" aria-labelledby="tableQrName"><h2 id="tableQrName" tabindex="-1" autofocus>Table</h2><p class="small" id="tableQrNote" role="status"></p><div class="staff-qr big-qr"><img id="tableQrImg" alt="QR code de la table"></div><p class="qr-help">Scannez ce QR avec l’appareil photo du téléphone pour inscrire les chanteurs de la table.</p><p class="small muted">Un chanteur est déjà inscrit sur le téléphone d’un ami ? Le bar peut le donner à ce téléphone : Accueil › « Donner un chanteur à un autre téléphone ».</p><input id="tableQrUrl" class="solo-invite-url" readonly aria-label="Lien de la table"><div class="row wrap"><button type="button" class="btn small" id="tableQrCopy">Copier le lien</button><a class="btn small" id="tableQrPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small primary" id="tableQrClose">Fermer</button></div></dialog>
 <dialog id="songSheet" class="staff-dialog song-sheet" aria-labelledby="songSheetTitle"><h2 id="songSheetTitle">Réglages du titre</h2><p class="small muted" id="songSheetInfo"></p>
   <input type="hidden" id="songSheetValue" data-autosave="songSettings">
   <p class="small notice-line" id="songSheetNote" role="status" hidden></p>
@@ -310,11 +310,22 @@
   <div class="row wrap sheet-actions"><button type="button" class="btn small" id="songSheetReset" data-tune-reset>Réinitialiser</button><span class="save-status" id="songSheetStatus" aria-live="polite"></span></div>
   <p class="tiny muted">Chaque changement s’enregistre seul. Titre pas encore dans KaraFun : réglages envoyés avec lui ; déjà chargé : remplacés dans KaraFun, ou appliqués au début du titre si KaraFun ne le permet pas.</p>
   <button type="button" class="btn small primary" id="songSheetClose">Fermer</button></dialog>
-<dialog id="tableSheet" class="staff-dialog" aria-labelledby="tableSheetTitle"><h2 id="tableSheetTitle">Table</h2><p class="small muted" id="tableSheetInfo"></p>
+<dialog id="tableSheet" class="staff-dialog" aria-labelledby="tableSheetTitle"><h2 id="tableSheetTitle" tabindex="-1" autofocus>Table</h2><p class="small muted" id="tableSheetInfo"></p>
   <label class="field" for="tableSheetName">Nom affiché (1 à 40 caractères)</label><div class="row wrap"><input id="tableSheetName" type="text" maxlength="40" data-autosave="tableRename"><span class="save-status" id="tableSheetNameStatus" aria-live="polite"></span></div>
   <div id="tableSheetHcRow"><label class="field" for="tableSheetHc">Places (1 à 40)</label><div class="row wrap"><input id="tableSheetHc" type="number" inputmode="numeric" min="1" max="40" data-autosave="tableHc"><span class="save-status" id="tableSheetHcStatus" aria-live="polite"></span></div></div>
   <label class="field" for="tableSheetBonus">Bonus table (réservé au bar, jamais montré aux clients)</label><select id="tableSheetBonus" aria-describedby="tableSheetBonusHelp"></select>
   <p class="tiny muted" id="tableSheetBonusHelp"></p>
+  <!-- Personnes de la table et « Déplacer vers… » (plan du 8 novembre, C4). -->
+  <p class="field" id="tableSheetPeopleTitle">Personnes</p>
+  <input id="tableSheetFilter" type="search" placeholder="Chercher un prénom" aria-label="Chercher une personne de la table" hidden>
+  <div id="tableSheetPeople" class="pick-list" aria-labelledby="tableSheetPeopleTitle"></div>
+  <div id="tableMoveBar" class="move-bar">
+    <label class="field" for="tableMoveTarget">Déplacer vers…</label>
+    <div class="row wrap"><select id="tableMoveTarget"></select><button type="button" class="btn small primary" id="tableMoveGo">Déplacer</button></div>
+    <div class="move-close" id="tableMoveCloseRow"><label class="switch"><input type="checkbox" id="tableMoveClose"> <span id="tableMoveCloseLabel">Fermer la table une fois vide</span></label></div>
+    <p class="small" id="tableMoveStatus" role="status"></p>
+    <button type="button" class="btn small" id="tableMoveQr" hidden>Montrer le QR</button>
+  </div>
   <div class="row wrap sheet-actions"><button type="button" class="btn small" id="tableSheetQr">Montrer le QR</button><a class="btn small" id="tableSheetPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small danger" id="tableSheetLeft">Table partie</button></div>
   <button type="button" class="btn small primary" id="tableSheetClose">Fermer</button></dialog>
 <!-- « Priorité » avant un titre déjà chargé dans KaraFun : trois choix, Annuler ne change rien. Textes posés par askPriority. -->
@@ -488,7 +499,11 @@
     try {
       const result = await post(path, body);
       if (result?.ok === false) toast(result.message || 'Action refusée', true);
-      else if (result?.message || ok) toast(result?.message || ok);
+      else {
+        // `ok` peut se faire de la réponse (nombre de titres retirés, C4).
+        const text = result?.message || (typeof ok === 'function' ? ok(result) : ok);
+        if (text) toast(text);
+      }
       load();
     } catch (e) {
       // Panne ou refus : la requête a pu arriver, l'état est relu.
@@ -1106,7 +1121,9 @@
   const photoHtml = (p, name, cls = 'identity-photo') => p?.photoUrl ?
     `<img class="${cls}" src="${esc(p.photoUrl)}" alt="Photo de ${esc(name)}">` : `<span class="${cls} identity-avatar" aria-hidden="true">${initial(name)}</span>`;
   // QR ouvert, prénom pas encore donné : le prénom affiché est provisoire (« Solo 3 »).
-  const nameBadge = p => (p?.nameRequired ? '<span class="badge name-missing" title="QR ouvert, prénom pas encore saisi sur son téléphone">prénom à saisir</span>' : '') + previousBadge([p?.id]);
+  const nameBadge = p => (p?.nameRequired ? '<span class="badge name-missing" title="QR ouvert, prénom pas encore saisi sur son téléphone">prénom à saisir</span>' : '') +
+    // Soliste déplacé par le bar qu'aucun téléphone ne gère encore (C4) : son « QR de reprise ».
+    (p?.noPhone ? '<span class="badge wait" title="Déplacé en solo par le bar : donne-lui son « QR de reprise »">sans téléphone</span>' : '') + previousBadge([p?.id]);
   // Personne d'avant la coupure du bandeau du découpage (previousEvening) :
   // le bar voit qui « Retirer les personnes de la soirée précédente » retirerait.
   const previousBadge = ids => ids.some(id => id != null && (S?.previousEvening || []).some(p => p.id === id))
@@ -1204,7 +1221,7 @@
     // table s'écrit une fois, sous son nom, pas sous chacun de ses chanteurs.
     const row = p => `<div class="identity-row${p.active ? '' : ' gone'}" data-identity-person="${esc(p.id)}">
       ${photoHtml(p, p.name)}
-      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}<span class="tiny muted">${p.active ? `${p.songCount} titre${p.songCount > 1 ? 's' : ''} · ${p.sung} passage${p.sung > 1 ? 's' : ''}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
+      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}<span class="tiny muted">${p.active ? `${plural(songsTotal(p), 'titre')} · ${plural(p.sung, 'passage')}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
       <span class="identity-note"><input data-identity-note data-autosave="note" data-autosave-id="${esc(p.id)}" type="text" maxlength="140" value="${esc(p.privateNote || '')}" placeholder="Repère, ex. t-shirt rouge" aria-label="Repère privé de ${esc(p.name)}"><span class="save-status" data-save-status="note:${esc(p.id)}" aria-live="polite"></span></span>
       <div class="identity-actions"><select data-person-bonus class="identity-bonus" title="Bonus ou malus, réservé au bar. ${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}" aria-label="Bonus ou malus de ${esc(p.name)}">${bonusOptions(p.bonus)}</select><button type="button" class="btn small" data-identity-share ${p.active ? '' : 'disabled'} title="Donner ce chanteur à un autre téléphone">Transférer</button>${p.active ? '<button type="button" class="btn small danger" data-identity-leave title="Marquer parti">Parti</button>' : '<button type="button" class="btn small" data-identity-reactivate>Réactiver</button>'}</div>
     </div>`;
@@ -1242,9 +1259,9 @@
     const placeholder = person?.viaEvent && person.nameRequired && !person.songCount;
     if (event.target.closest('[data-identity-leave]') && confirm(placeholder
       ? `Retirer la place « ${person.name} » ? Sans prénom ni titre, elle disparaît : il n’y aura rien à réactiver.`
-      : 'Marquer ce chanteur comme parti ? Ses titres en attente seront retirés, mais sa fiche restera inscrite.')) {
+      : `Marquer ${person?.name || 'ce chanteur'} comme parti ? ${leaveTitles(person)} Sa fiche restera inscrite.`)) {
       act('/api/staff/person/leave', { personId, ...(placeholder ? { expectPlaceholder: true } : {}) },
-        'Chanteur marqué parti ; ses titres en attente ont été retirés');
+        result => leftTitles('Personne marquée partie', result?.songsDropped));
     }
     if (event.target.closest('[data-identity-reactivate]')) {
       act('/api/staff/person/reactivate', { personId }, 'Personne réactivée, historique conservé');
@@ -1510,6 +1527,18 @@
   const DAY_FMT = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const dayOf = t => { const date = new Date(t); return isNaN(date) ? String(date) : DAY_FMT.format(date); };
   const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+  // Titres d'une table ou d'une personne (C2, C4) : la liste et KaraFun, le
+  // même total sur la tuile, dans « Détails », les confirmations de départ et
+  // le message de fin.
+  const songsTotal = x => (Number(x?.songCount) || 0) + (Number(x?.sentCount) || 0);
+  const sentPart = x => Number(x?.sentCount) ? `, dont ${x.sentCount} dans KaraFun` : '';
+  const titlesLine = x => songsTotal(x) ? `${plural(songsTotal(x), 'titre')}${sentPart(x)}` : '';
+  const leaveTitles = x => {
+    const n = songsTotal(x);
+    return !n ? 'Aucun titre en attente.' :
+      `${plural(n, 'titre')} ${n > 1 ? 'seront retirés' : 'sera retiré'} de la file${Number(x.sentCount) ? ` (dont ${x.sentCount} déjà dans KaraFun)` : ''}.`;
+  };
+  const leftTitles = (who, n) => Number(n) ? `${who} : ${plural(Number(n), 'titre')} ${Number(n) > 1 ? 'retirés' : 'retiré'} de la file.` : `${who}, sans titre en attente.`;
   const EVENING_RULE = 'Vérifie la file, puis « Supprimer toutes les tables » si la soirée précédente est encore là.';
   const SUSPENDED_CHECK = 'Envoi automatique suspendu : vérifie la file de KaraFun, puis réactive l’envoi.';
   const statsOf = id => `/stats${kq ? `${kq}&` : '?'}evening=${encodeURIComponent(id || '')}`;
@@ -1669,8 +1698,8 @@
       presentPending.add(personId);
       act('/api/staff/person/present', { personId }, 'Alerte fermée').finally(() => presentPending.delete(personId));
     }
-    if (event.target.closest('[data-gone-leave]') && confirm('Marquer cette personne comme partie ? Ses titres restants seront retirés, sa fiche conservée.')) {
-      act('/api/staff/person/leave', { personId }, 'Personne marquée partie ; ses titres restants ont été retirés');
+    if (event.target.closest('[data-gone-leave]') && confirm(`Marquer ${personOf(personId)?.name || 'cette personne'} comme partie ? ${leaveTitles(personOf(personId))} Sa fiche reste inscrite.`)) {
+      act('/api/staff/person/leave', { personId }, result => leftTitles('Personne marquée partie', result?.songsDropped));
     }
   });
 
@@ -1970,23 +1999,31 @@
       const idle = t.individual ? S.people.filter(p => p.tableId === t.id && !p.nameRequired && activityOf(p)?.level).length : 0;
       const occupancy = t.individual ? `${t.activeCount} soliste${t.activeCount === 1 ? '' : 's'}${idle ? ` · ${idle} sans nouvelles` : ''}` :
         `${t.activeCount} actif${t.activeCount === 1 ? '' : 's'} / ${t.count} inscrit${t.count === 1 ? '' : 's'} / ${t.headcount || '—'} places`;
+      // Titres en file (C4) : le total de la liste et de KaraFun.
+      const total = songsTotal(t);
+      const songs = `<span class="table-songs${total ? '' : ' muted'}">${total ? `${plural(total, 'titre')} en file${sentPart(t)}` : 'Aucun titre en file'}</span>`;
       const tile = t.individual ?
-        `<button type="button" class="table-tile solo" data-solo-invite><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span><span class="table-tile-cta">QR individuel</span></button>` :
-        `<button type="button" class="table-tile" data-table-qr="${esc(t.id)}" ${t.url && t.qrUrl ? '' : 'disabled'}><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span><span class="table-tile-cta">${t.url && t.qrUrl ? 'Montrer le QR' : 'QR indisponible'}</span></button>`;
+        `<button type="button" class="table-tile solo" data-solo-invite><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span>${songs}<span class="table-tile-cta">QR individuel</span></button>` :
+        `<button type="button" class="table-tile" data-table-qr="${esc(t.id)}" ${t.url && t.qrUrl ? '' : 'disabled'}><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span>${songs}<span class="table-tile-cta">${t.url && t.qrUrl ? 'Montrer le QR' : 'QR indisponible'}</span></button>`;
       return `<div class="table-card" data-table-card="${esc(t.id)}">${tile}<button type="button" class="btn small table-more" data-table-more="${esc(t.id)}" aria-label="Détails de ${esc(t.name)}">Détails</button></div>`;
     }).join(''));
-    if (document.activeElement !== $('tableName')) {
-      const used = new Set(S.tables.map(t => t.id));
-      let n = 1; while (used.has(String(n))) n++;
-      $('tableName').placeholder = `Table ${n}`;
-    }
+    // Numéro de « Nouvelle table » donné par le serveur (nextTableId, C2).
+    if (document.activeElement !== $('tableName')) $('tableName').placeholder = `Table ${S.nextTableId || 1}`;
     renderTableSheet();
     renderTableQr();
+    // Après un déplacement qui ferme sa source : « Détails » de la table cible.
+    if (focusDetailsOf) {
+      const button = [...$('tBody').querySelectorAll('[data-table-more]')].find(b => b.dataset.tableMore === focusDetailsOf);
+      if (button) { focusDetailsOf = null; button.focus(); }
+    }
   }
-  function showTableQr(tableId) {
+  // `note` : message d'un déplacement qui vient de créer cette table (C4),
+  // vide quand le QR s'ouvre autrement.
+  function showTableQr(tableId, note = '') {
     const t = tableOf(tableId);
     if (!t?.url || !t.qrUrl) return toast('Cette table n’a pas encore de QR.', true);
     $('tableQrDialog').dataset.tableId = t.id;
+    $('tableQrNote').textContent = note;
     renderTableQr();
     openDialog('tableQrDialog');
   }
@@ -2005,8 +2042,11 @@
   function openTableSheet(tableId) {
     const sheet = $('tableSheet');
     sheet.dataset.tableId = tableId;
-    // Valeurs de la table ouverte écrites avant l'ouverture : la fenêtre donne
-    // ensuite le focus au nom, que le rafraîchissement ne réécrit plus.
+    if (moveState.tableId !== tableId) resetMove(tableId);
+    moveState.status = '';
+    moveState.qrFor = null;
+    // Valeurs de la table ouverte écrites avant l'ouverture. Le focus va au
+    // titre (autofocus) : sur un téléphone, le clavier ne couvre pas la liste.
     for (const id of ['tableSheetName', 'tableSheetHc']) { $(id).dataset.autosaveId = tableId; syncField($(id)); }
     openDialog('tableSheet');
     renderTableSheet();
@@ -2031,7 +2071,144 @@
     $('tableSheetQr').hidden = $('tableSheetPage').hidden = !!t.individual || !t.url;
     $('tableSheetPage').href = t.url || '#';
     $('tableSheetLeft').hidden = t.id === 'Comptoir' && !!t.individual;
+    renderTablePeople(t);
   }
+
+  // ------------------------------------------------------------ déplacer des personnes (C4)
+  // Fenêtre « Détails » d'une table ou d'« En solo » : ses personnes, cases
+  // gardées par identifiant pour la table ouverte (comme selectedLines dans la
+  // File), cible et case « Fermer » gardées ; « Déplacer » envoie le geste.
+  // Sert aussi à réparer l'accueil : un soliste rejoint sa table, deux
+  // solistes de la même table se regroupent dans une nouvelle table.
+  const NEW_TABLE = '__new';
+  const moveState = { tableId: null, picked: new Set(), target: '', close: false, status: '', bad: false, qrFor: null, busy: false };
+  let focusDetailsOf = null;
+  let focusAfterQr = null;
+  const tableLabel = id => /^\d+$/.test(String(id)) ? `Table ${id}` : String(id);
+  const bonusName = level => Number(level) ? (Number(level) > 0 ? `+${Number(level)}` : `−${Math.abs(Number(level))}`) : 'Aucun';
+  function resetMove(tableId) {
+    Object.assign(moveState, { tableId, picked: new Set(), target: '', close: false, status: '', bad: false, qrFor: null, busy: false });
+    $('tableSheetFilter').value = '';
+  }
+  const tablePeopleOf = t => S.people.filter(p => p.tableId === t.id);
+  function moveTargets(t) {
+    const others = S.tables.filter(x => x.id !== t.id && !(t.individual && x.individual));
+    return [['', 'Choisir une table'], ...others.map(x => [x.id, x.name]), [NEW_TABLE, `Nouvelle table (${tableLabel(S.nextTableId || 1)})`]];
+  }
+  function renderTablePeople(t) {
+    const people = tablePeopleOf(t);
+    const present = people.filter(p => p.active), gone = people.filter(p => !p.active);
+    // Une personne partie, ou qui n'est plus à cette table, sort de la sélection.
+    for (const id of [...moveState.picked]) if (!present.some(p => p.id === id)) moveState.picked.delete(id);
+    const filterOn = present.length > 8;
+    $('tableSheetFilter').hidden = !filterOn;
+    const query = filterOn ? $('tableSheetFilter').value.trim().toLocaleLowerCase('fr') : '';
+    const shown = present.filter(p => !query || p.name.toLocaleLowerCase('fr').includes(query));
+    const rows = shown.map(p => `<label class="pick-row"><input type="checkbox" data-move-pick="${esc(p.id)}" ${moveState.picked.has(p.id) ? 'checked' : ''}><span><strong>${esc(p.name)}</strong>${previousBadge([p.id])}${titlesLine(p) ? ` <span class="tiny muted">${esc(titlesLine(p))}</span>` : ''}</span></label>`).join('');
+    const empty = !present.length ? '<p class="small muted">Personne à déplacer.</p>' : !shown.length ? '<p class="small muted">Personne à ce nom.</p>' : '';
+    patch($('tableSheetPeople'), rows + empty + gone.map(p => `<p class="small muted gone-row">${esc(p.name)} · partie</p>`).join(''));
+    const options = moveTargets(t);
+    if (!options.some(([value]) => value === moveState.target)) moveState.target = '';
+    const select = $('tableMoveTarget');
+    const html = options.map(([value, label]) => `<option value="${esc(value)}" ${value === moveState.target ? 'selected' : ''}>${esc(label)}</option>`).join('');
+    if (document.activeElement !== select && rendered.get(select) !== html) { select.innerHTML = html; rendered.set(select, html); }
+    // « Fermer {table} une fois vide » : toutes les personnes présentes
+    // cochées, jamais pour « En solo » ; sa ligne garde sa place cachée.
+    const closable = !t.individual && present.length > 0 && present.every(p => moveState.picked.has(p.id));
+    if (!closable) moveState.close = false;
+    $('tableMoveCloseRow').style.visibility = closable ? 'visible' : 'hidden';
+    $('tableMoveCloseLabel').textContent = `Fermer ${t.name} une fois vide`;
+    $('tableMoveClose').checked = moveState.close;
+    $('tableMoveGo').disabled = !moveState.picked.size || !moveState.target || moveState.busy;
+    $('tableMoveStatus').textContent = moveState.status;
+    $('tableMoveStatus').className = moveState.bad ? 'small notice-line' : 'small';
+    $('tableMoveQr').hidden = !moveState.qrFor;
+    // Barre collée au bas de la fenêtre dès qu'une case est cochée ou qu'un
+    // message reste : « Déplacer » et la ligne d'état restent à l'écran.
+    const stuck = moveState.picked.size > 0 || !!moveState.status;
+    $('tableMoveBar').classList.toggle('stuck', stuck);
+    const bar = $('tableMoveBar').offsetHeight;
+    $('tableSheet').style.scrollPaddingBottom = stuck && bar ? `${bar}px` : '';
+  }
+  function moveConfirmText(t, people, target) {
+    const names = listNames(people.map(p => p.name));
+    const several = people.length > 1;
+    const dest = target === NEW_TABLE ? null : tableOf(target);
+    const destName = dest ? dest.name : tableLabel(S.nextTableId || 1);
+    const where = !dest ? `vers une nouvelle table, ${destName}` : dest.individual ? 'en solo' : `vers ${destName}`;
+    const total = people.reduce((n, p) => n + songsTotal(p), 0), sent = people.reduce((n, p) => n + (Number(p.sentCount) || 0), 0);
+    const lines = [`Déplacer ${names} ${where} ?`];
+    if (total) lines.push(`${several ? 'Leurs titres les suivent' : 'Ses titres la suivent'} : ${plural(total, 'titre')}${sent ? `, dont ${sent} déjà dans KaraFun` : ''}.`);
+    lines.push(dest?.individual && several ? 'En solo, chacun gère ses titres sur son propre téléphone : un téléphone qui gère plusieurs de ces personnes demande laquelle il garde. Les autres seront marquées « sans téléphone » dans « Solistes » : donne à chacune son « QR de reprise ».'
+      : several ? 'Leurs téléphones suivent tout seuls.' : 'Son téléphone suit tout seul.');
+    const people0 = tablePeopleOf(t), gone = people0.filter(p => !p.active);
+    if (!t.individual && gone.length && people0.filter(p => p.active).every(p => people.includes(p))) {
+      lines.push(`${t.name} sera vide : ${gone.length > 1 ? `ses ${gone.length} personnes parties suivent aussi` : 'sa personne partie suit aussi'}.`);
+    }
+    const from = Number(t.bonus) || 0, to = Number(dest?.bonus) || 0;
+    if (from !== to) lines.push(`${names} ${several ? 'prennent' : 'prend'} le bonus de ${destName} (${bonusName(to)}) au lieu de celui de ${t.name} (${bonusName(from)}). ${several ? 'Leurs bonus personnels restent.' : 'Son bonus personnel reste.'}`);
+    return lines.join('\n\n');
+  }
+  async function sendMove() {
+    const t = tableOf(moveState.tableId);
+    if (!t || moveState.busy) return;
+    const people = tablePeopleOf(t).filter(p => p.active && moveState.picked.has(p.id));
+    if (!people.length || !moveState.target) return;
+    if (!confirm(moveConfirmText(t, people, moveState.target))) return;
+    const body = { from: t.id, personIds: people.map(p => p.id), ...(moveState.target === NEW_TABLE ? { newTable: true } : { to: moveState.target }),
+      ...(moveState.close ? { closeSource: true } : {}) };
+    moveState.busy = true;
+    renderTableSheet();
+    let result = null;
+    try {
+      result = await post('/api/staff/people/move', body);
+      moveState.picked.clear();
+      Object.assign(moveState, { status: result.message || '', bad: false, qrFor: result.target?.created ? result.target.id : null, close: false });
+    } catch (e) {
+      Object.assign(moveState, { status: e.message || 'Connexion perdue : réessaie dans un instant.', bad: true, qrFor: null });
+    } finally {
+      moveState.busy = false;
+    }
+    if (result?.source?.closed) {
+      // La source fermée disparaît avec sa tuile : la fenêtre se ferme, et le
+      // message passe par le toast, écrit après close() (fenêtre ouverte, le
+      // toast serait inerte). Vers « Nouvelle table », son QR s'ouvre aussitôt,
+      // avec le message sous son titre.
+      moveState.status = '';
+      $('tableSheet').close();
+      await load();
+      if (result.target?.created) {
+        focusAfterQr = result.target.id;
+        showTableQr(result.target.id, result.message);
+      } else {
+        toast(result.message);
+        focusDetailsOf = result.target?.id || null;
+        renderTables();
+      }
+      return;
+    }
+    await load();
+    renderTableSheet();
+  }
+  $('tableSheetPeople').addEventListener('change', event => {
+    const box = event.target?.closest?.('[data-move-pick]');
+    if (!box) return;
+    if (box.checked) moveState.picked.add(box.dataset.movePick); else moveState.picked.delete(box.dataset.movePick);
+    // Le geste suivant commence : le message du précédent s'efface.
+    moveState.status = ''; moveState.qrFor = null;
+    renderTableSheet();
+  });
+  $('tableSheetFilter').addEventListener('input', () => renderTableSheet());
+  $('tableMoveTarget').onchange = () => { moveState.target = $('tableMoveTarget').value; renderTableSheet(); };
+  $('tableMoveClose').onchange = () => { moveState.close = $('tableMoveClose').checked; };
+  $('tableMoveGo').onclick = () => sendMove();
+  $('tableMoveQr').onclick = () => {
+    const id = moveState.qrFor;
+    if (!id) return;
+    keepStep = true;
+    try { $('tableSheet').close(); } finally { keepStep = false; }
+    showTableQr(id);
+  };
   $('tBody').addEventListener('click', event => {
     if (event.target?.closest?.('[data-solo-invite]')) return $('issueSoloInvitation').onclick();
     const qr = event.target?.closest?.('[data-table-qr]');
@@ -2041,7 +2218,13 @@
   });
   $('tableQrCopy').onclick = () => copyText($('tableQrUrl'), 'Lien de la table copié', 'Sélectionne le lien pour le copier.', true);
   $('tableQrClose').onclick = () => $('tableQrDialog').close();
-  $('tableQrDialog').addEventListener('close', () => { delete $('tableQrDialog').dataset.tableId; });
+  $('tableQrDialog').addEventListener('close', () => {
+    delete $('tableQrDialog').dataset.tableId;
+    $('tableQrNote').textContent = '';
+    // QR d'une table que « Déplacer » vient de créer en fermant la source :
+    // le focus va à son bouton « Détails ».
+    if (focusAfterQr) { focusDetailsOf = focusAfterQr; focusAfterQr = null; renderTables(); }
+  });
   $('tableSheetClose').onclick = () => { flushAll(); $('tableSheet').close(); };
   $('tableSheetQr').onclick = () => {
     const id = $('tableSheet').dataset.tableId;
@@ -2056,9 +2239,9 @@
   };
   $('tableSheetLeft').onclick = () => {
     const t = tableOf($('tableSheet').dataset.tableId);
-    if (t && confirm(`${t.name} est partie ? Ses tickets seront retirés.`)) {
+    if (t && confirm(`${t.name} est partie ? ${leaveTitles(t)}`)) {
       $('tableSheet').close();
-      act('/api/staff/table-left', { id: t.id }, 'Table retirée');
+      act('/api/staff/table-left', { id: t.id }, result => leftTitles(`${t.name} partie`, result?.songsDropped));
     }
   };
 
@@ -2943,8 +3126,8 @@
   $('createTable').onclick = () => {
     if (!S) return;
     const used = new Set(S.tables.map(t => t.id));
-    let n = 1; while (used.has(String(n))) n++;
-    const id = $('tableName').value.trim() || String(n);
+    // Numéro libre donné par le serveur (nextTableId, C2).
+    const id = $('tableName').value.trim() || String(S.nextTableId || 1);
     const headcount = Number($('tableHeadcount').value);
     if (id.length > 20) return toast('Le nom de table est trop long.', true);
     // « Comptoir… » désigne le groupe « En solo » (identifiant interne) : un
@@ -2953,7 +3136,8 @@
     if (used.has(id)) return toast('Cette table existe déjà.', true);
     const sameName = S.tables.find(t => String(t.name || '').toLocaleLowerCase('fr') === id.toLocaleLowerCase('fr'));
     if (sameName) return toast(`Une table s’appelle déjà « ${sameName.name} ».`, true);
-    if (S.tables.length >= 60) return toast('La limite de 60 tables est atteinte.', true);
+    const limit = S.tableLimit || 60;
+    if (S.tables.length >= limit) return toast(`La limite de ${limit} tables est atteinte : marque partie une table qui n'est plus là (« Détails » → « Table partie »), puis réessaie.`, true);
     if (!Number.isInteger(headcount) || headcount < 1 || headcount > 40) return toast('Indique entre 1 et 40 personnes.', true);
     act('/api/staff/table', { id, headcount }, 'Table ajoutée');
     $('tableName').value = '';
@@ -3074,8 +3258,8 @@
     const personId = row.dataset.historyPerson;
     const person = personOf(personId);
     if (event.target.closest('[data-history-leave]') &&
-        confirm(`Marquer ${person?.name || 'cette personne'} comme partie ? Ses titres en attente seront retirés, sa fiche reste inscrite.`)) {
-      act('/api/staff/person/leave', { personId }, 'Personne marquée partie ; ses titres en attente ont été retirés');
+        confirm(`Marquer ${person?.name || 'cette personne'} comme partie ? ${leaveTitles(person)} Sa fiche reste inscrite.`)) {
+      act('/api/staff/person/leave', { personId }, result => leftTitles('Personne marquée partie', result?.songsDropped));
     }
     // Repère : ouvre l'écran Repères sur cette personne.
     if (event.target.closest('[data-history-note]')) {

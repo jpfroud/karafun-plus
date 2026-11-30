@@ -54,6 +54,8 @@
   .client .info-actions .btn { min-height: 38px; min-width: 0; background: rgba(0,0,0,.18); border-color: rgba(0,0,0,.25); color: inherit; white-space: normal; }
   .client .info-close { appearance: none; border: 0; background: rgba(0,0,0,.18); color: inherit; flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 22px; line-height: 1; cursor: pointer; }
   .client .info-more { justify-self: end; background: var(--surface-2); }
+  /* Une ligne par info (C3) : le conteneur ne compte pas dans la grille. */
+  .client .info-line { display: contents; }
   @media (prefers-reduced-motion: no-preference) { .client .info-item.hot { animation: info-pulse 1.6s ease-in-out 3; } }
   @keyframes info-pulse { 50% { box-shadow: 0 0 0 6px rgba(255,79,163,.35), 0 8px 28px rgba(0,0,0,.4); } }
   /* Demande qui attend une réponse : elle passe devant tout le reste. */
@@ -271,7 +273,7 @@
   </div>
 </header>
 
-<div id="infoBar" class="info-bar" role="status" aria-live="polite" hidden></div>
+<div id="infoBar" class="info-bar" role="status" aria-live="polite" aria-atomic="false" hidden></div>
 
 <div class="stagebox">
   <section class="card stage" aria-labelledby="stageLabel">
@@ -552,6 +554,177 @@
     memory.dismissed = memory.dismissed.slice(-200);
     memory.seen = memory.seen.slice(-200);
     try { sessionStore()?.setItem(attentionKey, JSON.stringify(memory)); } catch (_) { /* Gardé pour cette page seulement. */ }
+  }
+
+  // ------------------------------------------------------------ déplacement de table (C3)
+  // Personnes que le bar a déplacées depuis cette table : le téléphone les suit
+  // sans rescanner. Chaque suivi (message, adresse rendue par le serveur,
+  // question « Qui le garde ? ») est gardé dans la mémoire de l'onglet.
+  const followKey = `kfFollow:${tableId}:${access}`;
+  let follows = {};
+  let keepQuestion = null;
+  let following = false;
+  let closedSource = false;
+  let followedAway = false;
+  try {
+    const saved = JSON.parse(sessionStore()?.getItem(followKey) || 'null');
+    if (saved && typeof saved === 'object') {
+      if (saved.follows && typeof saved.follows === 'object') follows = saved.follows;
+      if (Array.isArray(saved.keepQuestion)) keepQuestion = saved.keepQuestion.map(String);
+    }
+  } catch (_) { /* Rien de gardé. */ }
+  function saveFollows(key = followKey, value = { follows, keepQuestion }) {
+    try { sessionStore()?.setItem(key, JSON.stringify(value)); } catch (_) { /* Gardé pour cette page seulement. */ }
+  }
+  const followPending = id => follows[id]?.status === 'pending' || !!keepQuestion?.includes(String(id));
+  // Table et accès de la page rendue par `follow` : décodés comme cette page
+  // lit les siens (le serveur encode l'identifiant de la table).
+  function followTarget(url, table) {
+    const match = /^\/t\/[^/]+\/([^/?#]+)/.exec(String(url || ''));
+    return match ? { id: String(table?.id ?? ''), access: decodeURIComponent(match[1]) } : null;
+  }
+  // Jeton copié sous la clé de la nouvelle table, puis oublié ici ; choix des
+  // notifications et du son recopiés si la nouvelle page n'en a pas ; « Plus
+  // tard » encore valables et infos fermées recopiés dans la mémoire de l'onglet.
+  function copyToTable(id, url, table) {
+    const target = followTarget(url, table);
+    if (!target) return;
+    const key = suffix => `${suffix}:${target.id}:${target.access}`;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key('kfPeople')) || '{}');
+      const tokens = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+      tokens[id] = personTokens[id];
+      localStorage.setItem(key('kfPeople'), JSON.stringify(tokens));
+      if (localStorage.getItem(key('kfAlerts')) === null) localStorage.setItem(key('kfAlerts'), alertsEnabled ? '1' : '0');
+      if (localStorage.getItem(key('kfSignals')) === null) localStorage.setItem(key('kfSignals'), signalsOn ? '1' : '0');
+    } catch (_) { /* Stockage désactivé : « Ouvrir sa page » reste possible. */ }
+    try {
+      const store = sessionStore();
+      const other = JSON.parse(store?.getItem(key('kfAttention')) || 'null') || {};
+      const now = Date.now();
+      const snoozed = { ...(other.snoozed && typeof other.snoozed === 'object' ? other.snoozed : {}) };
+      for (const [item, until] of Object.entries(memory.snoozed)) if (until > now) snoozed[item] = until;
+      store?.setItem(key('kfAttention'), JSON.stringify({ snoozed, dismissed: [...new Set([...list(other.dismissed), ...memory.dismissed])].slice(-200),
+        seen: list(other.seen) }));
+    } catch (_) { /* Rien de recopié. */ }
+  }
+  function forgetToken(id) {
+    delete personTokens[id];
+    try { localStorage.setItem(tokensKey, JSON.stringify(personTokens)); } catch (_) { /* Rien à oublier. */ }
+  }
+  // Une lecture de l'état qui rend `relocated` : un suivi par personne de ce
+  // téléphone. Plusieurs personnes vers « En solo » dans le même état : aucun
+  // suivi avant de savoir qui garde le téléphone (un seul soliste par téléphone).
+  function noteRelocated(data) {
+    const rows = list(data?.relocated).filter(row => personTokens[String(row.personId)]);
+    for (const row of rows) {
+      const id = String(row.personId);
+      follows[id] = { ...(follows[id] || { status: 'pending', failures: 0 }), name: row.name, table: row.table };
+    }
+    const solos = rows.filter(row => row.table?.individual && follows[String(row.personId)].status === 'pending');
+    if (!keepQuestion && solos.length >= 2) keepQuestion = solos.map(row => String(row.personId));
+    saveFollows();
+  }
+  function keepPhone(id) {
+    if (!keepQuestion?.includes(id)) return;
+    for (const other of keepQuestion) {
+      if (other === id || !follows[other]) continue;
+      follows[other].status = 'refused';
+      follows[other].kept = true;
+      forgetToken(other);
+    }
+    keepQuestion = null;
+    saveFollows();
+    renderInfos();
+    runFollows();
+  }
+  async function runFollows() {
+    if (following) return;
+    const id = Object.keys(follows).find(key => follows[key].status === 'pending' && !keepQuestion?.includes(key));
+    if (!id) { openFollowed(); return; }
+    const entry = follows[id];
+    if (!personTokens[id]) { entry.status = 'refused'; saveFollows(); renderInfos(); return; }
+    following = true;
+    let next = false;
+    try {
+      const data = await request('/api/table/person/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table: tableId, access, token: personTokens[id] }) });
+      copyToTable(id, data.url, entry.table);
+      Object.assign(entry, { status: 'done', url: data.url });
+      forgetToken(id);
+      next = true;
+    } catch (error) {
+      if (error.status === 403) { entry.status = 'refused'; forgetToken(id); next = true; }
+      // Mise à jour du serveur : attendre sans compter.
+      else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
+    } finally {
+      following = false;
+      saveFollows();
+      renderInfos();
+    }
+    if (next) runFollows();
+  }
+  // Pas d'ouverture d'office pendant une saisie : fenêtre ouverte, fiche
+  // ouverte ou champ qui a le focus (petit mot d'un refus, recherche).
+  function typingNow() {
+    const active = document.activeElement;
+    return !$('attention').hidden || !$('sheet').hidden || ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(active?.tagName || '').toUpperCase());
+  }
+  // Toutes les personnes de ce téléphone ont changé de table et chaque suivi
+  // a réussi : la page de la première s'ouvre dans cet onglet, et les messages
+  // des autres l'y suivent (mémoire de l'onglet).
+  function openFollowed() {
+    if (followedAway || following || keepQuestion) return;
+    const entries = Object.entries(follows);
+    const done = entries.filter(([, entry]) => entry.status === 'done' && entry.url);
+    if (!done.length || entries.some(([, entry]) => entry.status === 'pending' || (entry.status === 'refused' && !entry.kept))) return;
+    if (!closedSource && managedIds().size) return;
+    if (typingNow()) return;
+    const [, first] = done[0];
+    const target = followTarget(first.url, first.table);
+    if (target) {
+      const carried = Object.fromEntries(entries.filter(([, entry]) => entry.url !== first.url).map(([id, entry]) => [id, { ...entry }]));
+      if (Object.keys(carried).length) saveFollows(`kfFollow:${target.id}:${target.access}`, { follows: carried, keepQuestion: null });
+    }
+    followedAway = true;
+    follows = {};
+    saveFollows();
+    location.assign(first.url);
+  }
+  function openPersonPage(id) {
+    const entry = follows[id];
+    if (!entry?.url) return;
+    entry.opened = true;
+    saveFollows();
+    renderInfos();
+    const opened = window.open(entry.url, `kf-person-${id}`);
+    if (!opened) location.assign(entry.url);
+  }
+  // Infos des suivis, en tête de la barre d'infos.
+  function followInfos() {
+    const infos = [];
+    if (keepQuestion?.length) {
+      const people = keepQuestion.map(id => ({ id, name: follows[id]?.name || '' }));
+      infos.push({ key: 'follow-keep', tone: 'hot', noClose: true, keep: people,
+        text: t('{names} passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?',
+          { names: people.map(person => person.name).join(` ${t('et')} `) }) });
+    }
+    for (const [id, entry] of Object.entries(follows)) {
+      if (keepQuestion?.includes(id)) continue;
+      const where = entry.table?.individual ? t('{name} est maintenant en solo.', { name: entry.name }) :
+        t('{name} est maintenant à {table}.', { name: entry.name, table: entry.table?.name || '' });
+      const recovery = t('Demande au bar son QR de reprise.');
+      if (entry.status === 'done') {
+        const text = entry.table?.individual ? t('{name} est maintenant en solo : ses demandes (duo, « Je suis là ») s’affichent sur sa page.', { name: entry.name }) :
+          t('{name} est maintenant à {table} : ses demandes (duo, « Je suis là ») s’affichent sur sa page.', { name: entry.name, table: entry.table?.name || '' });
+        infos.push({ key: `follow:${id}`, dismissKey: `follow:${id}:done`, text, follow: id, followed: true, noClose: !entry.opened });
+      } else if (entry.status === 'refused') {
+        infos.push({ key: `follow:${id}`, dismissKey: `follow:${id}:refused`, followed: true, text: `${where} ${recovery}` });
+      } else {
+        infos.push({ key: `follow:${id}`, dismissKey: `follow:${id}:pending`, followed: true, text: (entry.failures || 0) >= 3 ? `${where} ${recovery}` : where });
+      }
+    }
+    return infos.filter(info => !memory.dismissed.includes(info.dismissKey || info.key));
   }
 
   // Langue de la page des chanteurs (la page du bar reste en français). Par
@@ -1154,7 +1327,7 @@
       await refresh();
       if (message) toast(message);
     } catch (error) {
-      if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); return; }
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
       attentionBusy = false;
       buttons().forEach(node => { node.disabled = false; });
       syncDeclineSend();
@@ -1225,7 +1398,6 @@
   // messages du serveur (duo refusé, demande expirée…) et duos ouverts des
   // autres. Deux au plus (voir renderInfos), puis « +N ». Un message fermé ne
   // revient pas, même après un rechargement.
-  let infoShown = '';
   let infoExpanded = false;
   let infoItems = [];
   const acked = new Set();
@@ -1234,6 +1406,9 @@
     const p = notice.params || {};
     const values = { name: p.name || t('Quelqu’un'), title: p.title || t('ce titre'), person: person.name };
     switch (notice.kind) {
+      // Déplacement par le bar (C3), sur la page qui gère désormais la personne.
+      case 'tableMoved': return p.individual ? t('Le bar a mis {person} en solo, avec ses chansons.', values) :
+        t('Le bar a déplacé {person} à {table}, avec ses chansons.', { ...values, table: p.table || '' });
       case 'duoCancelled': return t('{name} a annulé le duo avec {person} sur « {title} ».', values);
       case 'duoRefused': {
         // Réponse toute faite traduite, sans son émoji ; petit mot cité tel quel
@@ -1281,7 +1456,8 @@
   }
 
   function collectInfos() {
-    const infos = [];
+    const infos = followInfos();
+    if (closedSource) return infos;
     const people = managedPeople();
     // Duos ouverts des autres (« Qui veut chanter en duo avec moi ? ») : un
     // bandeau chacun, du plus récent au plus ancien comme le serveur les
@@ -1361,6 +1537,49 @@
   const OPEN_SIGNAL_MS = 5 * 60000;
   const openSignalAt = new Map();
 
+  // Barre d'infos rendue info par info (C3) : une ligne par clé, réécrite
+  // seule quand elle change. Une ligne réécrite rend le focus au même bouton,
+  // sinon au premier bouton de la ligne ; une ligne inchangée garde son nœud.
+  const infoLines = new Map();
+  const inside = (node, target) => { for (let n = target; n; n = n.parentNode || n.parent) if (n === node) return true; return false; };
+  const buttonMark = button => button ? Object.entries(button.dataset || {}).map(([name, value]) => `${name}=${value}`).join('&') : '';
+  function renderInfoLines(lines) {
+    const bar = $('infoBar');
+    const active = document.activeElement;
+    let refocus = null;
+    for (const line of lines) {
+      let entry = infoLines.get(line.key);
+      if (!entry) {
+        const node = document.createElement('div');
+        node.className = 'info-line';
+        node.dataset.infoKey = line.key;
+        entry = { node, html: null };
+        infoLines.set(line.key, entry);
+      }
+      if (entry.html === line.html) continue;
+      const focused = entry.html !== null && inside(entry.node, active) ? buttonMark(active) : null;
+      entry.node.innerHTML = line.html;
+      entry.html = line.html;
+      if (focused !== null) {
+        const buttons = [...entry.node.querySelectorAll('button')];
+        refocus = buttons.find(button => buttonMark(button) === focused) || buttons[0] || null;
+      }
+    }
+    const wanted = lines.map(line => infoLines.get(line.key).node);
+    for (const [key, entry] of infoLines) if (!lines.some(line => line.key === key)) { entry.node.remove(); infoLines.delete(key); }
+    const current = [...bar.children];
+    let same = 0;
+    while (same < wanted.length && current[same] === wanted[same]) same++;
+    for (const node of current.slice(same)) if (node.parentNode === bar || node.parent === bar) node.remove();
+    for (const node of wanted.slice(same)) bar.appendChild(node);
+    if (refocus) refocus.focus();
+    else if (active && active !== document.activeElement && inside(bar, active)) active.focus?.();
+    // La partie collée en haut (en-tête et barre d'infos) ne cache pas le
+    // champ ou le bouton atteint au clavier.
+    const root = document.documentElement;
+    if (root?.style) root.style.scrollPaddingTop = `${62 + (bar.hidden ? 0 : Number(bar.offsetHeight) || 0) + 12}px`;
+  }
+
   // Renvoie vrai si une info à signaler vient d'apparaître.
   function renderInfos() {
     const infos = collectInfos();
@@ -1374,24 +1593,30 @@
     // (seul moyen de rejoindre un duo retenu en « Duos uniquement »), et un
     // duo déjà rangé n'a plus de ×.
     const opens = infos.filter(info => info.open && !info.stowed);
-    const head = [...infos.filter(info => info.tone === 'hot'), ...infos.filter(info => info.notice), ...opens.slice(0, 1),
-      ...infos.filter(info => !info.open && !info.notice && info.tone !== 'hot')];
+    // Suivis d'une personne déplacée (C3) : juste après ce qui presse, pour que
+    // « Ouvrir sa page » ne passe jamais derrière « +N ».
+    const head = [...infos.filter(info => info.tone === 'hot'), ...infos.filter(info => info.followed && info.tone !== 'hot'),
+      ...infos.filter(info => info.notice), ...opens.slice(0, 1),
+      ...infos.filter(info => !info.open && !info.notice && !info.followed && info.tone !== 'hot')];
     const ordered = [...head, ...opens.slice(1), ...infos.filter(info => info.stowed)];
     // Repliés, ce qui reste caché : « +N », ou « Replier » une fois dépliés.
     const folded = ordered.length - Math.min(head.length, 2);
     const shown = infoExpanded ? ordered : head.slice(0, 2);
     const more = ordered.length - shown.length;
-    const html = shown.map(info => `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}</p><div class="info-actions">${info.open
+    const lines = shown.map(info => ({ key: info.key, html: `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}</p><div class="info-actions">${info.keep
+      ? info.keep.map(person => `<button type="button" class="btn small" data-follow-keep="${esc(person.id)}" aria-label="${esc(t('{name} garde ce téléphone', { name: person.name }))}">${esc(person.name)}</button>`).join('') : ''}${info.follow
+      ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${info.open
       ? `<button type="button" class="btn small" data-open-join="${esc(info.open.entryId)}">${esc(t('Je chante avec {name}', { name: info.open.ownerName || t('cette personne') }))}</button>` : ''}${info.defer
       ? `<button type="button" class="btn small" data-info-defer="${esc(info.defer)}">${esc(t('Pas prêt'))}</button>` : ''}${info.leave
-      ? `<button type="button" class="btn small" data-info-leave="${esc(info.key)}">${esc(t('Je ne chante pas ce duo'))}</button>` : ''}${info.stowed ? ''
-      : `<button type="button" class="info-close" data-info-dismiss="${esc(info.key)}" aria-label="${esc(t('Masquer ce message'))}">×</button>`}</div></div>`).join('')
-      // Rien d'affiché (seulement des duos ouverts rangés par ×) : la pastille
-      // dit ce qu'elle replie, il n'y a pas de message dont ce serait « l'autre ».
-      + (more > 0 ? `<button type="button" class="btn small ghost info-more" data-info-more>${esc(shown.length
-        ? tp(more, '+{n} autre message', '+{n} autres messages') : tp(more, '{n} message masqué', '{n} messages masqués'))}</button>`
-        : infoExpanded && folded > 0 ? `<button type="button" class="btn small ghost info-more" data-info-less>${esc(t('Replier les messages'))}</button>` : '');
-    if (html !== infoShown) { $('infoBar').innerHTML = html; infoShown = html; }
+      ? `<button type="button" class="btn small" data-info-leave="${esc(info.key)}">${esc(t('Je ne chante pas ce duo'))}</button>` : ''}${info.stowed || info.noClose ? ''
+      : `<button type="button" class="info-close" data-info-dismiss="${esc(info.key)}" aria-label="${esc(t('Masquer ce message'))}">×</button>`}</div></div>` }));
+    // Rien d'affiché (seulement des duos ouverts rangés par ×) : la pastille
+    // dit ce qu'elle replie, il n'y a pas de message dont ce serait « l'autre ».
+    const pill = more > 0 ? `<button type="button" class="btn small ghost info-more" data-info-more>${esc(shown.length
+      ? tp(more, '+{n} autre message', '+{n} autres messages') : tp(more, '{n} message masqué', '{n} messages masqués'))}</button>`
+      : infoExpanded && folded > 0 ? `<button type="button" class="btn small ghost info-more" data-info-less>${esc(t('Replier les messages'))}</button>` : '';
+    if (pill) lines.push({ key: '__more', html: pill });
+    renderInfoLines(lines);
     $('infoBar').hidden = !infos.length;
     $('infoBar').classList.toggle('expanded', infoExpanded && folded > 0);
     infoItems = infos;
@@ -1426,13 +1651,17 @@
     const dismiss = event.target.closest('[data-info-dismiss]');
     const info = infoItems.find(item => item.key === (dismiss || event.target.closest('[data-info-leave]'))?.dataset[dismiss ? 'infoDismiss' : 'infoLeave']);
     if (dismiss && info) {
-      memory.dismissed.push(info.key);
+      memory.dismissed.push(info.dismissKey || info.key);
       saveMemory();
       if (info.notice) ackNotice(info.notice.personId, info.notice.id);
       renderInfos();
       return;
     }
     if (info?.leave) { confirmLeave(info.leave); return; }
+    const keep = event.target.closest('[data-follow-keep]');
+    if (keep) { keepPhone(keep.dataset.followKeep); return; }
+    const follow = event.target.closest('[data-follow-open]');
+    if (follow) { openPersonPage(follow.dataset.followOpen); return; }
     if (event.target.closest('[data-info-more]')) { infoExpanded = true; renderInfos(); return; }
     if (event.target.closest('[data-info-less]')) { infoExpanded = false; renderInfos(); return; }
     const defer = event.target.closest('[data-info-defer]');
@@ -1563,6 +1792,9 @@
       const error = failure(() => serverText(data.error) || (response.status === 403 ? t('Lien de table invalide.') : t('Une erreur est survenue.')));
       error.status = response.status;
       error.code = data.code;
+      // Action envoyée à l'ancienne table par une personne déplacée (C3) : la
+      // page relit l'état aussitôt, et suit.
+      if (data.code === 'PERSON_MOVED') setTimeout(() => refresh(), 0);
       // Prénom déjà pris : sa personne se reprend-elle d'ici (code à 4 chiffres) ?
       error.recoverable = data.recoverable === true;
       // Délai annoncé par le serveur avant un nouvel essai (429), en secondes.
@@ -1603,6 +1835,19 @@
         headers: { 'x-person-tokens': JSON.stringify(credentials), 'x-page-visible': document.hidden ? '0' : '1' },
       });
       if (number !== stateRequest) return;
+      // Source fermée par le bar (C3) : seulement la barre d'infos des suivis,
+      // au-dessus de l'écran du lien périmé ; relue toutes les 4 s jusqu'à la
+      // fin des suivis, puis plus rien, comme un lien périmé.
+      if (data.tableClosed) {
+        closedSource = true;
+        state = { managedIds: [] };
+        noteRelocated(data);
+        showInvalidLink();
+        renderInfos();
+        runFollows();
+        if (!Object.keys(follows).some(followPending)) invalidAccess = true;
+        return;
+      }
       state = data;
       // Écart entre l'horloge du serveur et celle du téléphone (barre de lecture).
       clockSkew = Number.isFinite(data.now) ? data.now - Date.now() : 0;
@@ -1626,9 +1871,12 @@
       // d'événement plus actif ».
       if (eventPlaceId && (list(data.tablePeople).some(person => String(person.id) === eventPlaceId && !person.nameRequired)
         || (granted.size && !granted.has(eventPlaceId)))) rememberEventPlace('');
+      // Personnes déplacées (C3) notées avant l'oubli des jetons absents de
+      // `managedIds` : elles gardent le leur pendant le suivi.
+      noteRelocated(data);
       let changed = false;
       const movedAway = [];
-      for (const id of Object.keys(personTokens)) if (!granted.has(id)) {
+      for (const id of Object.keys(personTokens)) if (!granted.has(id) && !followPending(id)) {
         delete personTokens[id]; changed = true;
         const person = list(data.tablePeople).find(item => String(item.id) === id && item.active !== false);
         if (person) movedAway.push(person.name);
@@ -1644,6 +1892,7 @@
       render();
       setConnection(() => t('À jour'), 'ok');
       openPersonalEntry();
+      if (Object.keys(follows).length) runFollows();
     } catch (error) {
       if (number !== stateRequest) return;
       if (error.status === 403) { invalidAccess = true; return showInvalidLink(); }
@@ -2484,7 +2733,7 @@
         }
       }
     } catch (error) {
-      if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); return; }
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
       if (tuneDrafts.get(key) === draft && draft.seq === seq && draft.state === 'saving') {
         Object.assign(draft, { state: 'error', error: error.message });
         // Fiche fermée (ou ouverte sur un autre titre) : le refus ne passe pas inaperçu.
@@ -2670,7 +2919,7 @@
     if (button) button.disabled = true;
     try { await work(); }
     catch (error) {
-      if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); }
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); }
       else toast(error.message, true);
     } finally { if (button) button.disabled = false; }
   }
@@ -3258,7 +3507,7 @@
           : `<p>${esc(t('Aucun titre trouvé.'))}</p>`;
       }).catch(error => {
         if (number !== searchNumber) return;
-        if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); return; }
+        if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
         resultsNode.textContent = error.message || t('Recherche indisponible.');
       });
     };

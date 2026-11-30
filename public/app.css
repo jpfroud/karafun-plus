@@ -666,3 +666,16 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 @media (min-width: 900px) { .queue-head, .queue-item { grid-template-columns: 46px 24px minmax(0,1.05fr) minmax(0,1.15fr) 44px 220px; } }
 /* Après le nom du titre, qui garde la priorité dans la cellule coupée à droite. */
 .queue-item .song-cell .badge.tune { font-size: 10px; padding: 1px 5px; margin-left: 2px; vertical-align: 1px; }
+
+/* Fenêtre « Détails » : personnes et « Déplacer vers… » (plan du 8 novembre, C4). */
+.table-songs { display: block; font-size: 12px; color: var(--text); }
+.table-songs.muted { color: var(--muted); }
+#tableSheet .pick-row { min-height: 44px; }
+#tableSheet .gone-row { margin: 4px 0; }
+.move-bar { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; background: var(--surface); }
+.move-bar.stuck { position: sticky; bottom: 0; z-index: 1; }
+.move-bar select { flex: 1 1 140px; min-width: 0; }
+.move-bar .move-close { display: flex; min-height: 44px; align-items: center; }
+.move-bar #tableMoveStatus { margin: 6px 0 0; }
+.move-bar #tableMoveStatus:empty { display: none; }
+@media (max-height: 479px) { .move-bar.stuck { position: static; } }
