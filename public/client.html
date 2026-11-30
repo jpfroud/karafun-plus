@@ -650,16 +650,17 @@
   function noteRelocated(data) {
     const rows = list(data?.relocated).filter(row => personTokens[String(row.personId)]);
     // Personne ramenée ici par le bar (de nouveau dans `managedIds`) : son
-    // suivi en attente n'a plus lieu d'être, son jeton reste. La question
-    // « Qui le garde ? » est refaite si l'un des siens est revenu ou n'est
-    // plus annoncé.
+    // suivi, en attente ou refusé, n'a plus lieu d'être, et son jeton reste.
+    // La question « Qui le garde ? » est refaite si l'un des siens est revenu
+    // ou n'est plus annoncé.
     const here = new Set(list(data?.managedIds).map(String));
     const moved = new Set(rows.map(row => String(row.personId)));
-    for (const [id, entry] of Object.entries(follows)) if (entry.status === 'pending' && here.has(id)) delete follows[id];
+    for (const [id, entry] of Object.entries(follows)) if (entry.status !== 'done' && here.has(id)) delete follows[id];
     if (keepQuestion?.some(id => here.has(id) || !moved.has(id))) keepQuestion = null;
     for (const row of rows) {
       const id = String(row.personId);
-      follows[id] = { ...(follows[id] || { status: 'pending', failures: 0 }), name: row.name, table: row.table };
+      // Sur place : un follow en cours garde la même entrée (runFollows).
+      follows[id] = Object.assign(follows[id] || { status: 'pending', failures: 0 }, { name: row.name, table: row.table });
     }
     const solos = rows.filter(row => row.table?.individual && follows[String(row.personId)].status === 'pending');
     if (!keepQuestion && solos.length >= 2) keepQuestion = solos.map(row => String(row.personId));
@@ -671,7 +672,7 @@
       if (other === id || !follows[other]) continue;
       follows[other].status = 'refused';
       follows[other].kept = true;
-      forgetToken(other);
+      // Jeton oublié au relevé suivant (refresh), sauf si le bar l'a ramené ici.
     }
     keepQuestion = null;
     saveFollows();
@@ -691,13 +692,13 @@
         body: JSON.stringify({ table: tableId, access, token: personTokens[id] }) });
       copyToTable(id, data.url, entry.table);
       Object.assign(entry, { status: 'done', url: data.url });
+      follows[id] = entry;
       forgetToken(id);
       next = true;
     } catch (error) {
-      // Ramenée ici pendant le suivi (le bar a défait le geste) : rien à
-      // suivre, et son jeton reste ; sinon, refus et jeton oublié.
-      if (error.status === 403 && manages(id)) { delete follows[id]; next = true; }
-      else if (error.status === 403) { entry.status = 'refused'; forgetToken(id); next = true; }
+      // Refus : le jeton est oublié au relevé suivant (refresh), jamais d'après
+      // l'état d'avant la requête : le bar a pu la ramener ici entre-temps.
+      if (error.status === 403) { entry.status = 'refused'; next = true; }
       // Mise à jour du serveur : attendre sans compter.
       else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
     } finally {

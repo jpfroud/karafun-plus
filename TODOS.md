@@ -152,6 +152,18 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P3
 **Depends on:** Lot C du plan du 8 novembre 2026. Revient dans le lot C avant la livraison si l'aller-retour du bilan C6 (cas 5) est refusé dans l'un des trois réglages, sans défaut du code en cause. Bilan du 30 novembre 2026 : cas 5 dans les seuils dans les trois réglages (18 indicateurs égaux, personne n'y perd) : X2 reste reporté.
 
+### Déplacements de table : cas restants des relectures du jalon 2
+
+**What:** Cinq cas laissés par les relectures `review` du 30 novembre : (1) une personne déplacée deux fois depuis « En solo » (vers une table, puis cette table fusionnée ailleurs) qui rescanne son QR obtient une seconde place, car `movedSoloPerson` ne regarde que le dernier `movedFrom` ; (2) sa clé personnelle ouverte sur un autre téléphone après un déplacement répond 409 PERSON_MOVED, et la page montre « … est maintenant à Table N. » avec un « Réessayer » inutile ; (3) un lien ou un QR de reprise créé avant un déplacement ne vaut plus après (« a expiré ou a déjà servi ») ; (4) « Table N » en double quand le formulaire crée le numéro N alors qu'une table renommée porte ce nom, et `tables-create` saute des numéros à la limite sans le dire ; (5) une page de téléphone chargée avant une mise à jour faite en pleine soirée ne suit pas un déplacement.
+
+**Why:** Chacun peut faire perdre une personne à un téléphone ou créer une seconde fiche. Le bar le rattrape (QR de reprise, « Table partie »), mais la page ne dit pas toujours quoi faire.
+
+**Context:** Relevés après la correction des défauts bloquants des mêmes relectures (PR #79). Pistes : (1) retrouver la personne par ce qui l'identifie (téléphone actuel « En solo », clé vivante), avec un essai de deux déplacements ; (2) un message qui finit par « Demande au bar un QR de reprise. » et « Réessayer » caché, comme pour SOLO_KEY_REVOKED ; (3) accepter le lien d'une personne partie de cette table (même instance) et répondre par la nouvelle table ; (4) comparer le nom affiché (`nameKey`) à la création et rendre le nombre de tables créées ; (5) l'installation se fait bar fermé (GUIDE-BAR), sinon un en-tête qui annonce le suivi.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
 ### Liste de « Détails » redessinée même quand une case a le focus
 
 **What:** La liste des personnes de « Détails » se redessine à chaque état, même quand une de ses cases a le focus, puis rend le focus à la case de la même personne (`data-move-pick`).

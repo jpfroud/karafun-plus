@@ -1402,8 +1402,11 @@ function applyExternal(ctx, e, upcoming) {
         // elle (« Fermer » une table vidée par un déplacement).
         const gone = Array.isArray(e.personIds) ? e.personIds.map(pid).filter(Boolean) : null;
         const stay = gone ? s.tableSingers(e.tableId).filter(p => !gone.includes(p.id)) : [];
-        if (!stay.length) { s.tableLeft(e.tableId); return true; }
-        for (const id of gone) { const p = s.people.get(id); if (p && !p.withdrawnAt) s.leave(p, 'staff'); }
+        if (stay.length === 0) s.tableLeft(e.tableId);
+        // Les personnes listées partent toutes, y compris celles que le
+        // rejeu a laissées à une autre table (déplacement vers celle-ci
+        // non rejoué), comme sentGesture le compte déjà.
+        for (const id of gone || []) { const p = s.people.get(id); if (p && !p.withdrawnAt) s.leave(p, 'staff'); }
         return true;
       }
       case 'person.left': { const p = P(e.personId); if (!p) return false; s.leave(p, e.by || 'self'); return true; }

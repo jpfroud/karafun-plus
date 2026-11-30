@@ -148,6 +148,11 @@ test('C6 : refus d’options (aide, code 2), sorties hors du dépôt', async () 
   [c, text] = await refused(['--ecrire', path.join(__dirname, 'bilan-exports')]);
   assert.equal(c, 2); assert.match(text, /--ecrire hors du dépôt/);
   assert.equal(fs.existsSync(path.join(__dirname, 'bilan-exports')), false, 'rien d’écrit dans le dépôt');
+  // Un dossier du dépôt dont le nom commence par « .. » reste dans le dépôt.
+  const dotted = path.join(__dirname, '..', '..exports');
+  [c, text] = await refused(['--ecrire', dotted]);
+  assert.equal(fs.existsSync(dotted), false, 'rien d’écrit dans « ..exports »');
+  assert.equal(c, 2); assert.match(text, /--ecrire hors du dépôt/);
   [c, text] = await refused(['--inconnue']);
   assert.equal(c, 2);
   [c] = await refused(['--aide']);

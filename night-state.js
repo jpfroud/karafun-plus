@@ -449,7 +449,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
       } else if (newInstances.has(movedKey)) {
         warnings.push(`déplacement de table de la personne ${p.id} retiré : la table ${moved.tableId} reprise sans identifiant d'instance`);
         delete person.movedFrom;
-      } else person.movedFrom = { tableId: moved.tableId, instance: moved.instance, at: moved.at };
+      } else person.movedFrom = { tableId: movedKey, instance: moved.instance, at: moved.at };
     }
     if (p.photo != null) {
       const photo = object(p.photo, 'photo');

@@ -5588,11 +5588,14 @@ test('C3 : une personne déplacée parmi deux : « Ouvrir sa page », sans × av
   }
 });
 
-test('C3 : follow refusé (403) : jeton oublié, QR de reprise ; panne réseau : jeton gardé, nouvel essai, QR de reprise au troisième', async () => {
+test('C3 : follow refusé (403) : jeton oublié au relevé suivant, QR de reprise ; panne réseau : jeton gardé, nouvel essai, QR de reprise au troisième', async () => {
   const state = baseState({ relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
   let answer = reply(403, { error: 'Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.', code: 'FOLLOW_REFUSED' });
   const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
     respond: url => url === '/api/table/person/follow' ? answer : undefined });
+  // Le refus n'oublie pas le jeton d'après l'état d'avant la requête : le
+  // relevé suivant tranche (Bob n'est pas revenu ici).
+  await page.poll();
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { alice: 'jeton-a' });
   assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.']);
   const broken = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
@@ -5646,6 +5649,34 @@ test('C3 : « Qui le garde ? » puis Bob ramené par le bar : question retirée,
   assert.ok(!infoTexts(page).some(text => /Qui le garde|Bob est maintenant/.test(text)), infoTexts(page).join(' | '));
   assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'Alice seule suivie');
   assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'Bob reste géré par ce téléphone');
+});
+
+test('C3 : « Qui le garde ? » répondu avant le relevé qui voit Bob ramené : jeton de Bob gardé, aucun avis pour lui', async () => {
+  let current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) :
+      url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  // Le bar ramène Bob ici ; « Alice » est touché avant que la page ne le relise.
+  current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  await page.poll();
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'Bob reste géré par ce téléphone');
+  assert.ok(!infoTexts(page).some(text => /Bob/.test(text)), infoTexts(page).join(' | '));
+});
+
+test('C3 : relevé de 4 s pendant le follow : le succès va à l’entrée suivie, page ouverte, aucun « QR de reprise »', async () => {
+  let release = null;
+  const held = new Promise(resolve => { release = resolve; });
+  const page = await open({ state: baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] }),
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }) },
+    respond: url => url === '/api/table/person/follow' ? held : undefined });
+  await page.poll();
+  release({ url: followUrl('Anniv Julie'), personId: 'alice' });
+  await page.settle();
+  assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf'], 'sa page s’ouvre');
+  assert.ok(!infoTexts(page).some(text => /QR de reprise/.test(text)), infoTexts(page).join(' | '));
 });
 
 test('C3 : source fermée : seulement la barre d’infos du suivi sur l’écran du lien périmé, puis plus de relevé ; message tableMoved', async () => {

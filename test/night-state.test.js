@@ -652,5 +652,11 @@ try {
     assert.equal(resumed.people.get(lea.id).movedFrom, undefined, `table « ${tableId} » : movedFrom retiré`);
     assert.equal(runtime.warnings.filter(w => /déplacement de table/.test(w)).length, 1);
   }
-  console.log('ok - C5 : movedFrom d’une table au nom invalide retiré avec avertissement, sans échec de la reprise');
+  // Nom de table à normaliser (« 4 » entouré d'espaces) : gardé sous sa clé.
+  const spaced = structuredClone(saved);
+  spaced.scheduler.people.find(p => p.id === lea.id).movedFrom.tableId = ' 4 ';
+  const kept = new Scheduler({ solverEnabled: false });
+  restoreNight(spaced, { scheduler: kept, access: new TableAccess(), settings: settings() });
+  assert.equal(kept.people.get(lea.id).movedFrom?.tableId, '4', 'clé normalisée gardée');
+  console.log('ok - C5 : movedFrom d’une table au nom invalide retiré avec avertissement, sans échec de la reprise ; nom à normaliser gardé sous sa clé');
 }

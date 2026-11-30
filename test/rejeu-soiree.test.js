@@ -3232,6 +3232,21 @@ test('C5 : « Fermer » une table vidée par un déplacement : sans --gestes, se
   assert.ok(after.length > 0, 'les personnes déplacées chantent encore après la fermeture de leur table');
 });
 
+test('C5 : table fermée avec des personnes qui y étaient arrivées par un déplacement non rejoué : elles partent aussi (table.left)', async () => {
+  const keys = ['S05', 'S06', 'S07', 'S08'];
+  const raw = structuredClone(ev.raw);
+  const add = adder(raw.events);
+  for (const key of keys) add(parisAt('22:00:00'), 'person.moved', { personId: key, tableIds: ['T4', 'T1'], by: 'staff' });
+  // T1 marquée partie avec tout son monde, S05 à S08 compris.
+  add(parisAt('22:30:00'), 'table.left', { tableId: 'T1', personIds: ['S01', 'S02', ...keys], songsDropped: 0 });
+  const res = await rejeu.runFree(rejeu.loadEvening(raw));
+  // Leur file d'avant part avec eux ; seuls les titres qu'ils redemandent
+  // ensuite (dans la soirée vécue) peuvent encore passer.
+  const later = new Set(raw.events.filter(e => e.ev === 'song.requested' && e.t > parisAt('22:30:00') && keys.includes(e.personId)).map(e => e.title));
+  const after = res.passages.filter(p => p.start > parisAt('22:30:00') && p.ids.some(id => keys.includes(id)));
+  assert.deepEqual(after.filter(p => !later.has(p.title)).map(p => `${p.ids.join('+')} ${p.title}`), [], 'partis avec la table : rien de leur file d’avant');
+});
+
 test('C5 : rejeu --gestes : une fusion écrite en quatre person.moved refaite par un seul moveToTable, son rename une seule fois ; sans l’option, signalée', async () => {
   const merged = withMoves(['S05', 'S06', 'S07', 'S08'].map(key => [parisAt('22:00:00'), key, 'T4', 'T1']));
   const spy = spyMoves();
