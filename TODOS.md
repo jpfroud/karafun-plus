@@ -150,7 +150,19 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** Lot C du plan du 8 novembre 2026. Revient dans le lot C avant la livraison si l'aller-retour du bilan C6 (cas 5) est refusé dans l'un des trois réglages, sans défaut du code en cause.
+**Depends on:** Lot C du plan du 8 novembre 2026. Revient dans le lot C avant la livraison si l'aller-retour du bilan C6 (cas 5) est refusé dans l'un des trois réglages, sans défaut du code en cause. Bilan du 30 novembre 2026 : cas 5 dans les seuils dans les trois réglages (18 indicateurs égaux, personne n'y perd) : X2 reste reporté.
+
+### Liste de « Détails » redessinée même quand une case a le focus
+
+**What:** La liste des personnes de « Détails » se redessine à chaque état, même quand une de ses cases a le focus, puis rend le focus à la case de la même personne (`data-move-pick`).
+
+**Why:** Trouvé par `/qa` le 30 novembre 2026 (ISSUE-001, faible, UX). `patch()` de `staff.html` ne réécrit pas un conteneur dont un `<input>` a le focus, une garde faite pour les champs de saisie ; une case cochée en est un. Tant qu'elle garde le focus, la liste ne suit plus : un titre ajouté ou envoyé ne change pas le compteur, et une personne partie ou déplacée ailleurs reste cochable (le serveur refuse alors le déplacement avec un message clair). C4 veut la liste redessinée à chaque état (2 s).
+
+**Context:** Pour reproduire : « Détails » d'une table, toucher une case (le focus y reste), ajouter un titre pour cette personne depuis son téléphone : la ligne ne change pas pendant deux rafraîchissements, puis se met à jour dès que le focus quitte la liste. Dans le parcours courant, toucher « Déplacer » sort le focus de la liste et la liste suit. Rapport : `.gstack/qa-reports/run-20261130T110700Z/`.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Lot C du plan du 8 novembre 2026.
 
 ### Contrôle du protocole KaraFun
 
