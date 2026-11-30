@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { test, after } = require('node:test');
 const bilan = require('./bilan-deplacements');
 const rejeu = require('./rejeu-soiree');
@@ -107,7 +108,27 @@ test('C6 : reprise : une source chargée modifiée fait refaire le cas, un fichi
   assert.match(lines.at(-1), /cas 1 · Compromis : refusé \(indice de Jain en baisse de plus de 0,02\)/, 'après le récapitulatif');
 });
 
-test('C6 : cas 5 rejoué sans Timefold de bout en bout ; refus d’options (aide, code 2)', async () => {
+test('C6 : reprise : une source chargée hors du dépôt (autre lecteur sous Windows) et modifiée fait refaire le cas', async () => {
+  const out = path.join(tmp, 'reprise-hors-depot');
+  const loaded = path.join(tmp, 'source-hors-depot.js');
+  fs.writeFileSync(loaded, 'module.exports = 1;\n');
+  let calls = 0;
+  const replay = async () => { calls++; const r = await sampleResult(); r.solver = true; r.timefold = { asked: 1, ok: 1, failed: 0, ceiling: 0 }; return r; };
+  // Dépôt sur D:\a, dossier temporaire sur C: : path.relative rend un chemin absolu.
+  const filesOf = () => [loaded];
+  const cas = [bilan.CAS_15_OCTOBRE[0]];
+  await bilan.bilan({ raw, cases: cas, out, solver: true, print: () => {}, replay, filesOf });
+  fs.writeFileSync(loaded, 'module.exports = 2;\n');
+  await bilan.bilan({ raw, cases: cas, out, solver: true, print: () => {}, replay, filesOf });
+  assert.equal(calls, 18, 'source modifiée : le cas est refait');
+});
+
+// Le côté « sans déplacement » du rejeu par défaut lit 1c15d72 par git : la CI
+// clone sans historique (actions/checkout, profondeur 1), où ce rejeu de bout
+// en bout ne se fait pas ; il se fait partout où l'historique est là.
+const BEFORE_HERE = spawnSync('git', ['cat-file', '-e', '1c15d72^{commit}'], { cwd: path.join(__dirname, '..'), stdio: 'ignore' }).status === 0;
+
+test('C6 : cas 5 rejoué sans Timefold de bout en bout', { skip: !BEFORE_HERE && '1c15d72 absent : clone sans historique (CI)' }, async () => {
   const casFile = path.join(tmp, 'cas5.json');
   fs.writeFileSync(casFile, JSON.stringify([bilan.CAS_15_OCTOBRE[4]]));
   const out = path.join(tmp, 'cas5');
@@ -116,11 +137,17 @@ test('C6 : cas 5 rejoué sans Timefold de bout en bout ; refus d’options (aide
   assert.equal(code, 0, lines.join('\n'));
   assert.equal(lines.filter(line => /^\[\d+\/9\] cas 5 · /.test(line)).length, 9, 'une ligne d’avancement par rejeu');
   assert.match(fs.readFileSync(path.join(out, 'recapitulatif.txt'), 'utf8'), /^cas 5 · Chacun son tour : /m);
+});
+
+test('C6 : refus d’options (aide, code 2), sorties hors du dépôt', async () => {
   const refused = async argv => { const out2 = []; const c = await bilan.main(argv, line => out2.push(line), line => out2.push(line)); return [c, out2.join('\n')]; };
   let [c, text] = await refused([FIXTURE, '--sortie', path.join(tmp, 'x')]);
   assert.equal(c, 2); assert.match(text, /un export demande ses cas : --cas-fichier <cas\.json>/); assert.match(text, /node test\/bilan-deplacements\.js --sortie/);
   [c, text] = await refused(['--sortie', path.join(__dirname, 'bilan-sortie')]);
   assert.equal(c, 2); assert.match(text, /--sortie hors du dépôt/);
+  [c, text] = await refused(['--ecrire', path.join(__dirname, 'bilan-exports')]);
+  assert.equal(c, 2); assert.match(text, /--ecrire hors du dépôt/);
+  assert.equal(fs.existsSync(path.join(__dirname, 'bilan-exports')), false, 'rien d’écrit dans le dépôt');
   [c, text] = await refused(['--inconnue']);
   assert.equal(c, 2);
   [c] = await refused(['--aide']);

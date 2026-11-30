@@ -634,3 +634,23 @@ try {
   assert.equal(runtime.warnings.filter(w => /déplacement de table/.test(w)).length, 2);
   console.log('ok - C5 : instance des tables gardée, neuve sans instance ; movedFrom abîmé ou d’une table reprise sans instance retiré, avec avertissement');
 }
+
+{
+  // C5 : movedFrom qui nomme une table au nom invalide ('', « a/b », plus de 20
+  // caractères) : retiré avec un avertissement, jamais un échec de la reprise.
+  const sched = new Scheduler({ solverEnabled: false });
+  const access = new TableAccess();
+  for (const id of ['4', '5']) { sched.table(id); sched.setHeadcount(id, 3); access.issue(id); }
+  const lea = sched.join({ tableId: '4', name: 'Léa' });
+  sched.moveToTable([lea.id], '5', { from: '4' });
+  const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings() })));
+  for (const tableId of ['', 'a/b', 'x'.repeat(21)]) {
+    const copy = structuredClone(saved);
+    copy.scheduler.people.find(p => p.id === lea.id).movedFrom.tableId = tableId;
+    const resumed = new Scheduler({ solverEnabled: false });
+    const runtime = restoreNight(copy, { scheduler: resumed, access: new TableAccess(), settings: settings() });
+    assert.equal(resumed.people.get(lea.id).movedFrom, undefined, `table « ${tableId} » : movedFrom retiré`);
+    assert.equal(runtime.warnings.filter(w => /déplacement de table/.test(w)).length, 1);
+  }
+  console.log('ok - C5 : movedFrom d’une table au nom invalide retiré avec avertissement, sans échec de la reprise');
+}

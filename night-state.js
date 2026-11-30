@@ -34,8 +34,10 @@ const DAY_MS = 24 * 3600 * 1000;
 // v3.4 ignorerait ; et, publiés avec elle, le motif d'un refus de duo
 // (`params.why` d'un message, jamais le petit mot), l'instance d'une
 // ouverture de table (`tables[].instance`) et la table quittée par une
-// personne déplacée (`movedFrom`), qu'une version plus ancienne garde sans
-// s'en servir.
+// personne déplacée (`movedFrom`). Une version plus ancienne garde `why` et
+// `movedFrom` sans s'en servir, mais perd `instance` : revenue à celle-ci,
+// chaque `movedFrom` est retiré (restoreNight), et un téléphone déplacé
+// retrouve sa personne par le QR de reprise du bar.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
@@ -435,12 +437,16 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     // de même s'il nomme une table reprise sans `instance` valide.
     if (person.movedFrom !== undefined) {
       const moved = person.movedFrom;
-      const valid = moved && typeof moved === 'object' && typeof moved.tableId === 'string' &&
+      // Table au nom invalide ('', « a/b », plus de 20 caractères) : abîmé
+      // comme le reste, jamais l'échec de toute la reprise.
+      let movedKey = null;
+      try { movedKey = typeof moved?.tableId === 'string' ? TableAccess.key(moved.tableId) : null; } catch (_) { movedKey = null; }
+      const valid = moved && typeof moved === 'object' && movedKey !== null &&
         typeof moved.instance === 'string' && Number.isFinite(moved.at);
       if (!valid) {
         warnings.push(`déplacement de table abîmé de la personne ${p.id}, retiré`);
         delete person.movedFrom;
-      } else if (newInstances.has(TableAccess.key(moved.tableId))) {
+      } else if (newInstances.has(movedKey)) {
         warnings.push(`déplacement de table de la personne ${p.id} retiré : la table ${moved.tableId} reprise sans identifiant d'instance`);
         delete person.movedFrom;
       } else person.movedFrom = { tableId: moved.tableId, instance: moved.instance, at: moved.at };

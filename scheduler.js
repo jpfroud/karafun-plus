@@ -1240,7 +1240,6 @@ class Scheduler {
     this._event('table.left', { tableId: t.id, personIds: gone.map(p => p.id), songsDropped });
     this.tables.delete(tableId);
     this.note(`${t.name} est partie : ${gone.length} ticket${gone.length > 1 ? 's' : ''} retiré${gone.length > 1 ? 's' : ''}`);
-    return { songsDropped };
   }
 
   // ------------------------------------------------------------------ personnes
@@ -1407,7 +1406,6 @@ class Scheduler {
     this._unpinManual(p.id);
     this._event('person.left', { personId: p.id, by, songsDropped, ...(reason ? { reason } : {}) });
     this.note(`${p.name} a retiré ses chansons ; son identité reste inscrite à la table`);
-    return { songsDropped };
   }
 
   _drop(p, notify) {

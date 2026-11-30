@@ -10,7 +10,7 @@
  *   --sortie <dossier>     bilan entier : dossier hors du dépôt, un par soirée ; il reçoit
  *                          cas1-gestes.json…, cas1-reference.json…, cas<n>-tableaux.txt (les six
  *                          tableaux du cas), recapitulatif.txt et reprise/ (cas déjà faits)
- *   --ecrire <dossier>     seulement les exports des cas, sans rejeu, puis l'arrêt
+ *   --ecrire <dossier>     seulement les exports des cas, sans rejeu, puis l'arrêt (hors du dépôt)
  *   --cas-fichier <json>   cas d'une autre soirée, au format de CAS_15_OCTOBRE (un cas
  *                          impossible sur cette soirée : "sans objet") ; obligatoire avec un export
  *   --soiree <k>           soirée k d'un export qui en mêle plusieurs (test/rejeu-soiree.js)
@@ -162,7 +162,7 @@ function loadedFiles() {
     .map(f => path.relative(ROOT, f)).sort();
 }
 function fingerprint(exportsText, options, files) {
-  return sha(JSON.stringify({ exportsText, options, before: BEFORE, files: files.map(f => [f, fileSha(path.join(ROOT, f))]) }));
+  return sha(JSON.stringify({ exportsText, options, before: BEFORE, files: files.map(f => [f, fileSha(path.resolve(ROOT, f))]) }));
 }
 
 // ------------------------------------------------------------------ classement
@@ -333,6 +333,8 @@ function parseArgs(argv) {
   if (o.file && !o.casFile) throw new UsageError('un export demande ses cas : --cas-fichier <cas.json>');
   const inside = dir => { const rel = path.relative(ROOT, path.resolve(dir)); return !rel.startsWith('..') && !path.isAbsolute(rel); };
   if (o.out && inside(o.out)) throw new UsageError('--sortie hors du dépôt : les exports et les tableaux ne s\'y versionnent pas');
+  // Les exports d'un vrai export portent des prénoms et des noms de table.
+  if (o.write && inside(o.write)) throw new UsageError('--ecrire hors du dépôt : les exports ne s\'y versionnent pas');
   return o;
 }
 

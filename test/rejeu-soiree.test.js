@@ -3220,6 +3220,18 @@ function spyMoves() {
   return { calls, renames: () => liveRenames, restore() { Scheduler.prototype.moveToTable = move; Scheduler.prototype._regroupState = regroup; } };
 }
 
+test('C5 : « Fermer » une table vidée par un déplacement : sans --gestes, ses personnes déplacées ne partent pas avec elle (table.left rejoué par personIds)', async () => {
+  const keys = ['S05', 'S06', 'S07', 'S08'];
+  const raw = structuredClone(ev.raw);
+  const add = adder(raw.events);
+  for (const key of keys) add(parisAt('22:00:00'), 'person.moved', { personId: key, tableIds: ['T4', 'T1'], by: 'staff' });
+  // « Fermer T4 une fois vide » : la ligne table.left n'emmène personne.
+  add(parisAt('22:00:01'), 'table.left', { tableId: 'T4', personIds: [], songsDropped: 0 });
+  const res = await rejeu.runFree(rejeu.loadEvening(raw));
+  const after = res.passages.filter(p => p.start > parisAt('22:00:01') && p.ids.some(id => keys.includes(id)));
+  assert.ok(after.length > 0, 'les personnes déplacées chantent encore après la fermeture de leur table');
+});
+
 test('C5 : rejeu --gestes : une fusion écrite en quatre person.moved refaite par un seul moveToTable, son rename une seule fois ; sans l’option, signalée', async () => {
   const merged = withMoves(['S05', 'S06', 'S07', 'S08'].map(key => [parisAt('22:00:00'), key, 'T4', 'T1']));
   const spy = spyMoves();

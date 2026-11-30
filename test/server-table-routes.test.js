@@ -1588,6 +1588,30 @@ test('C3 : follow depuis et vers « En solo » : téléphone actuel, un soliste 
   assert.equal((await post(f, '/api/table/person/follow', { ...t4, token: tom.token })).status, 200, 'réessai au prochain état');
 });
 
+test('C3 : reprise à une table ordinaire puis retour « En solo » : l’ancien téléphone ne redevient pas le sien', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4');
+  const { tb, invite } = openSolo(f);
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
+  await moveTo(f, { from: tb.table, personIds: [sam.personId], to: '4' });
+  // À la table 4, un autre téléphone reprend Sam par un code : nouveau jeton.
+  const share = await post(f, '/api/table/person/share', { ...t4, personId: sam.personId, token: sam.token });
+  assert.equal(share.status, 200, share.text);
+  const claimed = await post(f, '/api/table/person/claim', { ...t4, personId: sam.personId, code: share.body.code });
+  assert.equal(claimed.status, 200, claimed.text);
+  await moveTo(f, { from: '4', personIds: [sam.personId], to: tb.table });
+  assert.equal(plain(f.staffState().people.find(p => p.id === sam.personId)).noPhone, true, 'aucun téléphone ne la gère encore');
+  // L'ancien téléphone, écarté par la reprise : ni son jeton, ni le suivi.
+  let r = await post(f, '/api/table/enter', { ...tb }, { cookie: sam.cookie });
+  assert.equal(r.body.token, undefined, `ancien téléphone : ${r.text}`);
+  r = await post(f, '/api/table/person/follow', { ...t4, token: sam.token }, { cookie: sam.cookie });
+  assert.equal(r.body.code, 'FOLLOW_REFUSED', 'ancien jeton');
+  // Le téléphone qui la gère la suit et devient son téléphone « En solo ».
+  r = await post(f, '/api/table/person/follow', { ...t4, token: claimed.body.token });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(plain(f.staffState().people.find(p => p.id === sam.personId)).noPhone, false);
+});
+
 test('C3 : contrôle général des routes de table : PERSON_MOVED pour une personne déplacée, rien ne change', async () => {
   const routes = [...source.matchAll(/^ {2}'POST (\/api\/table\/[^']+)'/gm)].map(m => m[1]);
   const ownControl = JSON.parse(source.match(/'\/api\/table\/solo\/open', '\/api\/table\/enter', '\/api\/table\/person\/follow'\]/) ?

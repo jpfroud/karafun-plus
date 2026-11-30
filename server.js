@@ -4258,6 +4258,19 @@ function keyTarget(key, table) {
   const holder = keyHolder(key, table);
   return holder && !holder.withdrawnAt && !holder.soloKeyRevoked ? holder : null;
 }
+// Personne déplacée par le bar hors de cette place « En solo » (C3), encore
+// présente : son téléphone actuel (sans `key`) ou sa clé personnelle encore
+// vivante la retrouve au rescan du QR, au lieu d'une seconde place.
+function movedSoloPerson(req, table, key = undefined) {
+  if (!table.individual) return null;
+  const hash = key === undefined ? null : SoloInvitations.digest(key);
+  if (key !== undefined && !hash) return null;
+  const digest = hash ? Buffer.from(hash, 'hex') : null;
+  return [...sched.people.values()].find(person => !person.withdrawnAt &&
+    person.movedFrom?.tableId === table.id && person.tableId !== table.id &&
+    (digest ? !person.soloKeyRevoked && typeof person.soloKeyHash === 'string' && /^[a-f0-9]{64}$/.test(person.soloKeyHash) &&
+      crypto.timingSafeEqual(Buffer.from(person.soloKeyHash, 'hex'), digest) : currentSoloDevice(req, person))) || null;
+}
 
 function soloKeyRevokedError() {
   const error = new Error('Ce QR personnel n’est plus valable. Demande au bar un QR de reprise.');
@@ -4490,6 +4503,15 @@ function openSoloInvitation(req, res, body) {
     const claimed = claimPersonDurably({ table: body.table, access: body.access, key: body.invitation }, req, res);
     return { ...claimed, nameRequired: true, recovered: true };
   }
+  // Clé d'une personne déplacée par le bar hors d'« En solo » (C3) : son
+  // téléphone actuel la retrouve ; un autre navigateur apprend où elle est,
+  // sans seconde place (le bar lui donne un QR de reprise).
+  const moved = movedSoloPerson(req, t, body.invitation);
+  if (moved) {
+    if (!currentSoloDevice(req, moved)) throw personMovedError(moved);
+    moved.lastActionAt = Date.now();
+    return { id: moved.id, token: moved.token, nameRequired: false };
+  }
   // QR personnel d'une personne marquée partie, sur ce navigateur ou un
   // autre : le dire (comme le QR de l'événement), pas « invitation utilisée ».
   // Revenue depuis, sa clé est morte : le bar lui donne un QR de reprise.
@@ -4533,6 +4555,13 @@ function enterPrivateEvent(req, res, body) {
     return { id: owner.id, token: owner.token, nameRequired: !!owner.nameRequired, resumed: true };
   };
   if (owner && !owner.withdrawnAt && !owner.nameRequired) return resume();
+  // Déplacée par le bar hors d'« En solo » (C3) : ce navigateur, son
+  // téléphone actuel, la retrouve puis la suit ; jamais une seconde place.
+  const moved = owner ? null : movedSoloPerson(req, t);
+  if (moved) {
+    moved.lastActionAt = Date.now();
+    return { id: moved.id, token: moved.token, nameRequired: false, resumed: true };
+  }
   // Le secret n'est donné que pour « En solo » (Comptoir, voir
   // privateEventView) : un autre groupe individuel le refuse.
   if (!t.individual || t.id !== 'Comptoir' || !privateEvent.verify(body.event)) {
@@ -4905,6 +4934,10 @@ function claimPerson(body, req, res) {
   sched.byToken.delete(p.token);
   p.token = crypto.randomBytes(16).toString('hex');
   sched.byToken.set(p.token, p.id);
+  // À une table ordinaire, la reprise écarte aussi les téléphones « En solo »
+  // d'avant un déplacement (C3) : remise en solo par le bar, la personne
+  // retrouverait sinon l'ancien téléphone comme téléphone actuel.
+  if (!t.individual) delete p.soloDeviceHashes;
   if (t.individual) {
     if (goneOwner && goneOwner.id !== p.id && ownEventPlaceholder(req, goneOwner)) {
       // Jamais deux places actives pour un navigateur : la place provisoire
@@ -6717,7 +6750,11 @@ const handlers = {
   },
   'POST /api/staff/tables-create': async (req, res, body) => {
     const n = Math.max(1, Math.min(60, parseInt(body.count, 10) || 10));
+    // 60 tables au plus, « En solo » compris (C2) : les numéros qui manquent
+    // ne sont créés que dans la place qui reste, « En solo » réservé.
+    let room = Scheduler.TABLE_LIMIT - sched.tables.size - (sched.table('Comptoir', false) ? 0 : 1);
     for (let i = 1; i <= n; i++) {
+      if (!sched.table(String(i), false)) { if (room <= 0) continue; room--; }
       const t = sched.table(String(i));
       if (!access.get(t.id)) access.issue(t.id);
       if (body.headcount) sched.setHeadcount(t.id, body.headcount, 'staff');

@@ -472,7 +472,9 @@ test('préparer les tables : QR émis, effectif réglé, bornes respectées', as
   assert.ok(g.sched.table('10', false) && !g.sched.table('11', false), '10 tables par défaut');
   const h = harness();
   await h.call('POST /api/staff/tables-create', { count: 500 });
-  assert.ok(h.sched.table('60', false) && !h.sched.table('61', false), '60 tables au plus');
+  // 60 tables au plus, « En solo » compris (C2, Scheduler.TABLE_LIMIT).
+  assert.equal(h.sched.tables.size, 60, '60 tables au plus, « En solo » compris');
+  assert.ok(h.sched.table('59', false) && !h.sched.table('60', false) && h.sched.table('Comptoir', false));
 });
 
 test('invitation En solo : lien et QR à usage unique, secret absent de l’état du bar', async () => {

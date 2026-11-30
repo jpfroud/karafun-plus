@@ -649,6 +649,14 @@
   // suivi avant de savoir qui garde le téléphone (un seul soliste par téléphone).
   function noteRelocated(data) {
     const rows = list(data?.relocated).filter(row => personTokens[String(row.personId)]);
+    // Personne ramenée ici par le bar (de nouveau dans `managedIds`) : son
+    // suivi en attente n'a plus lieu d'être, son jeton reste. La question
+    // « Qui le garde ? » est refaite si l'un des siens est revenu ou n'est
+    // plus annoncé.
+    const here = new Set(list(data?.managedIds).map(String));
+    const moved = new Set(rows.map(row => String(row.personId)));
+    for (const [id, entry] of Object.entries(follows)) if (entry.status === 'pending' && here.has(id)) delete follows[id];
+    if (keepQuestion?.some(id => here.has(id) || !moved.has(id))) keepQuestion = null;
     for (const row of rows) {
       const id = String(row.personId);
       follows[id] = { ...(follows[id] || { status: 'pending', failures: 0 }), name: row.name, table: row.table };
@@ -686,7 +694,10 @@
       forgetToken(id);
       next = true;
     } catch (error) {
-      if (error.status === 403) { entry.status = 'refused'; forgetToken(id); next = true; }
+      // Ramenée ici pendant le suivi (le bar a défait le geste) : rien à
+      // suivre, et son jeton reste ; sinon, refus et jeton oublié.
+      if (error.status === 403 && manages(id)) { delete follows[id]; next = true; }
+      else if (error.status === 403) { entry.status = 'refused'; forgetToken(id); next = true; }
       // Mise à jour du serveur : attendre sans compter.
       else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
     } finally {
@@ -1629,8 +1640,8 @@
     for (const node of current.slice(same)) if (node.parentNode === bar || node.parent === bar) node.remove();
     for (const node of wanted.slice(same)) bar.appendChild(node);
     if (leaving && infoLines.get('__more')) refocus = infoLines.get('__more').node.querySelector('button');
-    if (refocus) refocus.focus();
-    else if (active && active !== document.activeElement && inside(bar, active)) active.focus?.();
+    if (refocus) refocus.focus({ preventScroll: true });
+    else if (active && active !== document.activeElement && inside(bar, active)) active.focus?.({ preventScroll: true });
     // La partie collée en haut (en-tête et barre d'infos) ne cache pas le
     // champ ou le bouton atteint au clavier.
     const root = document.documentElement;
@@ -2622,7 +2633,8 @@
     // Titre parti de sa liste (vers KaraFun, retiré) : son état déplié est oublié.
     if (!menuKeys.has(songMenuOpen)) songMenuOpen = '';
     const target = mark && findMark(mark);
-    if (target && document.activeElement !== target) target.focus();
+    // Relevé de 4 s : focus rendu sans ramener la page vers lui.
+    if (target && document.activeElement !== target) target.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------- réglages de titre

@@ -1115,7 +1115,7 @@ function sentGesture(ctx, e, sel) {
     s.leaveSentDuet(sel, gid, { by: byOwner ? 'owner' : ['owner', 'staff'].includes(e.by) ? e.by : 'guest' });
     return { handled: true, cancel: false };
   }
-  const ids = e.ev === 'table.left' ? s.tableSingers(e.tableId).map(p => p.id) :
+  const ids = e.ev === 'table.left' ? (Array.isArray(e.personIds) ? e.personIds.map(pid).filter(Boolean) : s.tableSingers(e.tableId).map(p => p.id)) :
     e.ev === 'person.left' && e.by === 'staff' && pid(e.personId) ? [pid(e.personId)] : [];
   if (!sel.ids.some(id => ids.includes(id))) return none;
   if (ids.includes(sel.ids[0])) return { handled: false, cancel: true };
@@ -1395,7 +1395,17 @@ function applyExternal(ctx, e, upcoming) {
         if (from !== to) s.reorderSongs(p, id, to);
         return true;
       }
-      case 'table.left': s.tableLeft(e.tableId); return true;
+      case 'table.left': {
+        // Personnes parties avec la table (personIds de la ligne) : une
+        // personne déplacée dont le geste n'est pas rejoué (sans --gestes,
+        // version d'avant moveToTable) reste assise au lieu de partir avec
+        // elle (« Fermer » une table vidée par un déplacement).
+        const gone = Array.isArray(e.personIds) ? e.personIds.map(pid).filter(Boolean) : null;
+        const stay = gone ? s.tableSingers(e.tableId).filter(p => !gone.includes(p.id)) : [];
+        if (!stay.length) { s.tableLeft(e.tableId); return true; }
+        for (const id of gone) { const p = s.people.get(id); if (p && !p.withdrawnAt) s.leave(p, 'staff'); }
+        return true;
+      }
       case 'person.left': { const p = P(e.personId); if (!p) return false; s.leave(p, e.by || 'self'); return true; }
       case 'person.reactivated': { const p = P(e.personId); if (!p) return false; p.withdrawnAt = null; return true; }
       case 'person.bonus': if (!pid(e.personId)) return false; s.setPersonBonus(pid(e.personId), e.level); return true;

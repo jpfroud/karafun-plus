@@ -128,7 +128,7 @@ class Element {
     for (let node = this; node; node = node.parent) if (node.tag !== '#body' && matches(node, selector)) return node;
     return null;
   }
-  focus() { this.focusCount++; this.page.document.activeElement = this; }
+  focus(options) { this.focusCount++; this.focusOptions = options; this.page.document.activeElement = this; }
   appendChild(child) { child.parent = this; child.detached = false; this.children.push(child); return child; }
   remove() {
     if (!this.parent) return;
@@ -5632,6 +5632,22 @@ test('C3 : deux personnes de ce téléphone vers « En solo » : « Qui le garde
   assert.equal(carried, null, 'même page : rien à recopier');
 });
 
+test('C3 : « Qui le garde ? » puis Bob ramené par le bar : question retirée, Alice seule suivie, jeton de Bob gardé', async () => {
+  let current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) :
+      url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  assert.deepEqual(infoTexts(page), ['Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']);
+  // Le bar ramène Bob à cette table avant le choix : la question n'a plus lieu d'être.
+  current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  await page.poll();
+  await page.settle();
+  assert.ok(!infoTexts(page).some(text => /Qui le garde|Bob est maintenant/.test(text)), infoTexts(page).join(' | '));
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'Alice seule suivie');
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'Bob reste géré par ce téléphone');
+});
+
 test('C3 : source fermée : seulement la barre d’infos du suivi sur l’écran du lien périmé, puis plus de relevé ; message tableMoved', async () => {
   let closed = { relocated: [RELOCATED('alice', 'Alice', { id: '5', name: 'Table 5', individual: false })], tableClosed: true };
   let followAnswer = new Error('réseau');
@@ -5724,6 +5740,7 @@ test('E1 : « ⋯ » d’un titre : un seul déplié, second toucher et Échap, 
   assert.ok(songToggle(page, 'r:alice:e1') !== first, 'liste réécrite');
   assert.equal(songToggle(page, 'r:alice:e1').getAttribute('aria-expanded'), 'true', 'toujours déplié');
   assert.ok(page.document.activeElement === songRow(page, 'r:alice:e1').querySelector('[data-reorder-song]'), 'focus rendu au même bouton');
+  assert.equal(page.document.activeElement.focusOptions?.preventScroll, true, 'focus rendu sans faire défiler la page');
   // En anglais : le nom du « ⋯ » et ceux des boutons, qui disent le titre.
   const english = await open({ state: tuneState(), languages: ['en'] });
   const toggle = songToggle(english, 'r:alice:e1');
@@ -6038,5 +6055,6 @@ test('E7 : petits écrans : une info puis « +N » sous 600 px de haut, deux au-
   await page.poll();
   assert.equal(page.node('infoBar').querySelector('[data-open-join="o1"]'), null, 'le duo est replié');
   assert.ok(page.document.activeElement === more(), 'focus sur « +N »');
+  assert.equal(more().focusOptions?.preventScroll, true, '« +N » pris sans faire défiler la page');
   assert.equal(more().textContent, '+2 autres messages');
 });

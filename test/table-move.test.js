@@ -127,6 +127,13 @@ test('C1 : refus, code et texte exacts, rien ne change, aucune table créée ni 
   assert.equal(lea.tableId, '5');
 });
 
+test('C1 : nextTableId saute un numéro dont le nom « Table N » est pris par une table renommée', () => {
+  const { s } = night();
+  for (const id of ['1', 'Terrasse']) s.table(id);
+  s.renameTable('Terrasse', 'Table 2');
+  assert.equal(s.nextTableId(), '3', '« Nouvelle table » ne double pas le nom « Table 2 »');
+});
+
 test('C1 : nextTableId rend le plus petit numéro libre, jamais celui d’une table qui existe', () => {
   const { s } = night();
   for (const id of ['1', '2', '4', 'Comptoir', 'Zinc']) s.table(id);
