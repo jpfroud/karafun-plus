@@ -472,7 +472,7 @@ La file reprend sa soirée en quelques secondes. Redonne ensuite le nouveau lien
 
 ## 14. Ouverture du bar chaque soir
 
-Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
+Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. Rien à faire non plus à la fermeture : la soirée se clôt seule le matin, à partir de 8 h, après une heure sans titre (GUIDE-BAR.md, « Fin de soirée automatique, le matin »). La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
 
 1. Sur le PC du bar, lance KaraFun lui-même, jamais `KaraFun Plus.exe`, qui ouvrirait une seconde file. Active ensuite sa Télécommande.
 2. Ouvre la page du bar par son lien (section 13).

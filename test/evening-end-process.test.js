@@ -590,6 +590,7 @@ fs.writeFileSync = function (file, ...rest) {
           `bandeau du découpage, envoi suspendu :\n${journalServeur(dir).slice(before).join('\n')}`);
         assert.deepEqual(state.previousEvening.map(p => p.name), ['Alice', 'Bruno']);
         // Deux rafraîchissements de la file : rien ne part ni ne se lance.
+        // gstack-timing-ok: attente fixe voulue, l'essai vérifie qu'il ne se passe rien pendant deux rafraîchissements (aucun signal à attendre).
         await sleep(4500);
         assert.deepEqual([fake.state().queue.map(q => q.queueId), fake.state().state === 'playing'], [sent, false], 'ni ajout ni lancement avant le geste du bar');
         const call = (route, body) => fetch(`${base}${route}?key=${encodeURIComponent(key)}`, { method: 'POST',

@@ -630,11 +630,12 @@ let permissionPause = false;
 // l'enveloppe de la sauvegarde). hold : envois retenus ; checking : une
 // vérification attend son tour (setImmediate) ; morning : M du morceau en
 // cours ; series : exceptions de la garde ; delay : retard de la remise à
-// zéro ; keepLock : découpage impossible déjà constaté ; logged : lignes
-// écrites une seule fois. forgetEveningEnd() remet chaque champ.
+// zéro ; keepLock : découpage impossible déjà constaté ; refusedCut : coupure
+// refusée par le journal ({ id, cut }), ni retentée ni attendue ; logged :
+// lignes écrites une seule fois. forgetEveningEnd() remet chaque champ.
 function freshEveningEnd() {
   return { hold: false, checking: false, morning: null, series: null, delay: null, clockJump: false, keepLock: null,
-    repairFailed: false, logged: new Set() };
+    repairFailed: false, refusedCut: null, logged: new Set() };
 }
 const eveningEnd = freshEveningEnd();
 function forgetEveningEnd() { Object.assign(eveningEnd, freshEveningEnd()); }
@@ -2744,21 +2745,38 @@ function followClock(now) {
   }
   eveningClock = { wall: now, uptime: up };
 }
+// Dernier `t` du morceau en cours (clockBehindOf, à chaque sync()), relevé
+// au fil des lignes ajoutées : le journal n'y fait que des ajouts, et un
+// découpage ou une nouvelle soirée donne un autre tableau, relu en entier.
+const latestSeen = { events: null, length: 0, t: -Infinity };
+function latestEventAt(events) {
+  if (latestSeen.events !== events || events.length < latestSeen.length) Object.assign(latestSeen, { events, length: 0, t: -Infinity });
+  for (let i = latestSeen.length; i < events.length; i++) {
+    const e = events[i];
+    if (e && Number.isFinite(e.t) && e.t > latestSeen.t) latestSeen.t = e.t;
+  }
+  latestSeen.length = events.length;
+  return latestSeen.t;
+}
+
 // Heure du PC reculée (A2) : sous la plus grande heure du morceau en cours.
 // 24 h au plus, rien n'est clos tant qu'elle dure ; au-delà, comme après un
-// saut, la soirée en cours ne sera que découpée. Une ligne, une fois.
+// saut, la soirée en cours ne sera que découpée. Une ligne, une fois (le
+// texte n'est fait que pour cette ligne).
 function clockBehindOf(events, now) {
-  let latest = -Infinity;
-  for (const e of events) if (e && Number.isFinite(e.t) && e.t > latest) latest = e.t;
+  const latest = latestEventAt(events);
   if (!(latest > now)) return false;
-  const minutes = Math.round((latest - now) / 60000);
+  const minutes = () => Math.round((latest - now) / 60000);
   if (latest - now <= EVENING_DAY_MS) {
-    const day = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', timeZone: eveningZone() }).format(latest);
-    logEveningOnce(`recul ${journal.id}`,
-      `Fin de soirée : horloge du PC reculée de ${minutes} min, rien n’est clos avant le ${day} à ${eveningHhmm(latest)}.`);
+    const key = `recul ${journal.id}`;
+    if (!eveningEnd.logged.has(key)) {
+      const day = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', timeZone: eveningZone() }).format(latest);
+      logEveningOnce(key, `Fin de soirée : horloge du PC reculée de ${minutes()} min, rien n’est clos avant le ${day} à ${eveningHhmm(latest)}.`);
+    }
     return true;
   }
-  logEveningOnce(`recul long ${journal.id}`, `Fin de soirée : horloge du PC reculée de ${minutes} min, la soirée en cours ne sera que découpée.`);
+  const key = `recul long ${journal.id}`;
+  if (!eveningEnd.logged.has(key)) logEveningOnce(key, `Fin de soirée : horloge du PC reculée de ${minutes()} min, la soirée en cours ne sera que découpée.`);
   eveningEnd.clockJump = true;
   return false;
 }
@@ -2832,7 +2850,10 @@ function eveningEndFailed(error, call, origin, now = Date.now()) {
     series.noted = true;
   } else {
     series.cut = true;
+    // Coupure pour de bon : un envoi en pause des droits KaraFun ne repart
+    // pas à leur retour.
     setAuto(false);
+    permissionPause = false;
     effect = 'envoi automatique coupé, alerte au bar';
   }
   const trace = errorTrace(error);
@@ -2843,12 +2864,19 @@ function eveningEndFailed(error, call, origin, now = Date.now()) {
 }
 
 // Calcul de sync() (A2, « Dans sync() ») : sans effet, sauf l'attente.
-function syncEveningEnd() {
+function syncEveningEnd(now = Date.now()) {
   if (settings.autoNewEvening === false || eveningEnd.keepLock) { eveningEnd.hold = false; return; }
-  const decision = guardEveningEnd('sync', () => eveningEndDecision(Date.now()));
+  const decision = guardEveningEnd('sync', () => eveningEndDecision(now), 'check', now);
   if (!decision) return;
-  eveningEnd.hold = DUE_ACTIONS.has(decision.action);
+  eveningEnd.hold = DUE_ACTIONS.has(decision.action) && !refusedSplit(decision);
   if (eveningEnd.hold || decision.action === 'keep') scheduleEveningCheck('sync');
+}
+
+// Découpage déjà refusé par le journal pour ce morceau et cette coupure :
+// tous ses refus durent jusqu'au prochain démarrage (A2, runAutoSplit).
+function refusedSplit(decision) {
+  const refused = eveningEnd.refusedCut;
+  return decision.action === 'split' && !!refused && refused.id === journal.id && refused.cut === decision.over?.at;
 }
 
 // Une seule vérification à la fois, hors de la requête en cours.
@@ -2862,14 +2890,18 @@ function checkEveningEnd(now = Date.now(), call = 'minute') {
   followClock(now);
   const decision = guardEveningEnd(call, () => eveningEndDecision(now, { withMorning: true }), 'check', now);
   if (!decision) return null;
-  // Interrupteur coupé (A2) : une note par matin le dit, gardée avec ce matin.
-  if (settings.autoNewEvening === false && decision.over && !eveningEnd.logged.has(`matin ${eveningEnd.morning}`)) {
-    eveningEnd.logged.add(`matin ${eveningEnd.morning}`);
+  // Interrupteur coupé (A2) : une note par matin le dit, gardée avec le jour
+  // de la vérification (la soirée non close passe plusieurs matins).
+  const today = settings.autoNewEvening === false && decision.over ? `matin ${eveningDay(now)}` : null;
+  if (today && !eveningEnd.logged.has(today)) {
+    eveningEnd.logged.add(today);
     sched.note(`Soirée du ${eveningDay(decision.over.firstActivityAt)} non close : nouvelle soirée automatique coupée.`, 'staff');
   }
   switch (decision.action) {
     case 'reset': return guardEveningEnd(call, () => runAutoReset(decision, now), 'runAutoReset', now) && decision;
-    case 'split': return guardEveningEnd(call, () => runAutoSplit(decision, now), 'runAutoSplit', now) && decision;
+    case 'split':
+      if (refusedSplit(decision)) { eveningEnd.hold = false; return decision; }
+      return guardEveningEnd(call, () => runAutoSplit(decision, now), 'runAutoSplit', now) && decision;
     case 'keep': return guardEveningEnd(call, () => keepMixedEvening(decision, now), 'holdPreviousEvening', now) && decision;
     case 'banner': return guardEveningEnd(call, () => holdPreviousEvening(now), 'holdPreviousEvening', now) && decision;
     case 'expire':
@@ -2880,6 +2912,9 @@ function checkEveningEnd(now = Date.now(), call = 'minute') {
     case 'wait':
       eveningEnd.hold = true;
       noteEveningDelay(decision, now);
+      // Sauvegarde en panne : retentée à chaque vérification, car sync() ne
+      // sauvegarde qu'avec KaraFun connecté ; réussie, la fin suit à la prochaine.
+      if (decision.reason === 'save') saveNight();
       return decision;
     default:
       eveningEnd.hold = false;
@@ -3003,6 +3038,7 @@ function runAutoSplit({ over }, now) {
   const before = journal.id;
   const result = journal.splitAt(cut, { summarize: summarizeEvening });
   if (!result || result.refused) {
+    if (result) eveningEnd.refusedCut = { id: before, cut };
     const key = `refus ${before} ${cut}`;
     if (!eveningEnd.logged.has(key)) {
       eveningEnd.logged.add(key);
@@ -3057,6 +3093,7 @@ function keepMixedEvening(decision, now) {
   const kind = eveningEnd.repairFailed ? 'repair-failed' : 'split-off';
   eveningEnd.keepLock = { kind, since: now };
   setAuto(false);
+  permissionPause = false; // pas de reprise au retour des droits KaraFun
   appLog(`Fin de soirée : découpage coupé (${kind === 'split-off' ? 'KARAOKE_REPAIR=off' : 'réparation du démarrage en échec'}) ` +
     `pour la soirée ${journal.id}, fin de soirée à ${eveningStamp(decision.over.at)} : envoi automatique coupé.`);
   if (kind === 'split-off') {
@@ -5876,7 +5913,11 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
     appLog(`Fin de soirée : remise à zéro à ${eveningStamp(now, zone)} : soirée ${closed?.id ?? '?'} archivée (fin ${eveningStamp(at, zone)}), ` +
       `soirée ${journal.id} ouverte ; envoi automatique ${stopAuto ? 'suspendu' : 'inchangé'}.`);
   } else sched.note('Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.', 'staff');
-  if (!closedSave) saveNight({ required: true, replaceBoth: true });
+  // Sauvegarde en panne pendant la remise à zéro automatique : elle va au
+  // bout (tables écrites), la panne reste affichée et l'envoi coupé ; la
+  // sauvegarde de la soirée close, encore sur le disque, la refait au
+  // démarrage (A3). Le bouton, lui, rend l'erreur au bar.
+  if (!closedSave) saveNight({ required: !auto, replaceBoth: true });
   saveTables();
   // Les photos ne sont plus nécessaires après deux instantanés sans personnes.
   try { for (const filename of fs.readdirSync(PHOTO_DIR)) fs.unlinkSync(path.join(PHOTO_DIR, filename)); }
@@ -6776,7 +6817,9 @@ const handlers = {
     let ignored = 0;
     for (const id of ids) {
       const p = sched.people.get(id);
-      if (!p || p.withdrawnAt) ignored++;
+      // Fiche « prénom à saisir » (QR individuel ouvert) : jamais d'avant la
+      // coupure (previousPeople), ni une personne gardée.
+      if (!p || p.withdrawnAt || p.nameRequired) ignored++;
       else if (still.has(id)) leavers.push(p);
       else kept.push(p.name);
     }
@@ -7159,7 +7202,7 @@ const server = http.createServer(async (req, res) => {
             'scanne le QR de « Plus » → « Accès et QR » → « Accès du bar depuis un téléphone ».', 'text/plain; charset=utf-8');
         }
         if (!isLocal(req) || req.socket.localPort === PUBLIC_PORT) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
-        res.writeHead(302, { Location: `/staff?key=${STAFF_KEY}`, 'Referrer-Policy': 'no-referrer' }); return res.end();
+        return send(res, 302, '', 'text/plain; charset=utf-8', { Location: `/staff?key=${STAFF_KEY}` });
       }
       // Sonde de disponibilité (deux modes) : port du bar seulement, sans clé.
       if (p === '/readyz') {

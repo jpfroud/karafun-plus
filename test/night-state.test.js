@@ -491,12 +491,16 @@ try {
     const where = path.join(clockDir, 'soiree');
     const store = new NightStateStore(where);
     const snapshot = { version: 1, essai: 'horloge' };
-    assert.equal(store.save(snapshot, { clock: { uptime: 123000, clockJump: true } }), true);
-    assert.equal(store.save(snapshot, { clock: { uptime: 456000, clockJump: false } }), false, 'même soirée : pas réécrite pour l’horloge');
+    assert.equal(store.save(snapshot, { clock: { uptime: 123000, clockJump: false } }), true);
+    assert.equal(store.save(snapshot, { clock: { uptime: 456000, clockJump: false } }), false, 'même soirée, même saut : pas réécrite pour l’uptime');
+    // Un saut qui change est écrit même sans autre changement : il doit survivre au redémarrage.
+    assert.equal(store.save(snapshot, { clock: { uptime: 456000, clockJump: true } }), true, 'saut apparu : réécrite');
     const reread = new NightStateStore(where);
     reread.load();
     assert.ok(Number.isFinite(reread.lastClock.savedAt));
-    assert.deepEqual({ uptime: reread.lastClock.uptime, clockJump: reread.lastClock.clockJump }, { uptime: 123000, clockJump: true });
+    assert.deepEqual({ uptime: reread.lastClock.uptime, clockJump: reread.lastClock.clockJump }, { uptime: 456000, clockJump: true });
+    assert.equal(reread.save(snapshot, { clock: { uptime: 500000, clockJump: true } }), false, 'relue : même saut, pas réécrite');
+    assert.equal(reread.save(snapshot, { clock: { uptime: 500000, clockJump: false } }), true, 'saut levé : réécrite');
     const old = new NightStateStore(path.join(clockDir, 'ancienne'));
     old.save(snapshot);
     const legacy = new NightStateStore(path.join(clockDir, 'ancienne'));
@@ -538,8 +542,11 @@ try {
     assert.deepEqual(out.warnings, [AUTO_CLOSE], JSON.stringify(broken));
   }
   assert.deepEqual(restore(copy => { copy.settings.autoClose = 'oui'; }).warnings, [AUTO_CLOSE]);
-  // Sans résumé : openedAt, titles et singers à null restent valables.
+  // Sans résumé : openedAt, titles et singers à null restent valables, comme
+  // eveningId à null (soirée archivée sans identifiant connu).
   assert.deepEqual(restore(copy => Object.assign(copy.settings.autoClose, { openedAt: null, titles: null, singers: null })).warnings, []);
+  const anonymous = restore(copy => { copy.settings.autoClose.eveningId = null; });
+  assert.deepEqual([anonymous.settings.autoClose?.eveningId, anonymous.warnings], [null, []], 'eveningId null : gardé');
   // Plus de 24 h, ou soirée commencée plus de 60 s après `at` : retiré sans avertissement.
   for (const edit of [copy => { copy.settings.autoClose.at = now - 25 * 3600000; },
     copy => { copy.evening.startedAt = copy.settings.autoClose.at + 61000; }]) {

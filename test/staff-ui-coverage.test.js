@@ -80,7 +80,11 @@ class El {
     for (const [name, value] of Object.entries(this.dataset)) attrs[`data-${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`] = value;
     return `<${tag}${Object.entries(attrs).map(([name, value]) => ` ${name}="${value}"`).join('')}>${this.innerHTML}</${tag}>`;
   }
+  // Comme dans un navigateur, les nœuds remplacés quittent le document (le
+  // focus d'un bouton réécrit retombe sur le corps de la page).
+  detachChildren() { for (const child of this.children) if (child instanceof El) child.parent = null; }
   set innerHTML(source) {
+    this.detachChildren();
     this._html = String(source);
     this._text = undefined;
     this._noneSelected = false;
@@ -90,7 +94,7 @@ class El {
     if (this._text !== undefined) return this._text;
     return this.children.map(child => typeof child === 'string' ? decode(child) : child.textContent).join('');
   }
-  set textContent(text) { this._text = String(text); this._html = undefined; this.children = []; }
+  set textContent(text) { this.detachChildren(); this._text = String(text); this._html = undefined; this.children = []; }
   *descendants() {
     for (const child of this.children) if (child instanceof El) { yield child; yield* child.descendants(); }
   }
@@ -5014,6 +5018,13 @@ test('Plus : « Duos uniquement » s’enregistre seul ; « Options par défaut 
   assert.match(page.confirms.at(-1), /restera coupé : la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau\./);
   delete page.world.persistenceError;
   delete page.world.autoBlocked;
+  // « Nouvelle soirée automatique le matin » coupée : la remise la rallume, la confirmation le dit.
+  assert.doesNotMatch(page.confirms.at(-1), /nouvelle soirée automatique/i);
+  page.world.autoNewEvening = false;
+  await page.poll();
+  await page.click(page.$('resetSettings'));
+  assert.match(page.confirms.at(-1), /La nouvelle soirée automatique du matin sera rallumée\./);
+  delete page.world.autoNewEvening;
   delete page.world.closing;
   await page.poll();
   await page.click(page.$('resetSettings'));
@@ -5236,6 +5247,12 @@ test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, 
     await page.update({ autoClose: resetBanner(extra) });
     assert.ok(bannerText(page).includes(` ${sentence} Les QR de tables`), sentence);
   }
+  // Soirée archivée sans identifiant connu (eveningId null) : pas de lien vers ses statistiques.
+  await page.update({ autoClose: resetBanner({ eveningId: null }) });
+  assert.deepEqual(bannerButtons(page), ['OK']);
+  await page.update({ autoClose: splitBanner({ eveningId: null, autoStopped: true }), settings: { ...world.settings, auto: false } });
+  assert.deepEqual(bannerButtons(page), ['Envoi automatique']);
+  await page.update({ settings: world.settings });
   await page.update({ autoClose: resetBanner({ privateEvent: true }), settings: { ...world.settings, autoPlay: true } });
   assert.match(bannerText(page), /ne servent plus\. Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau\.$/);
   // Envoi suspendu : la phrase vient après l'heure, « Envoi automatique » remplace « OK ».
@@ -5364,6 +5381,42 @@ test('A2 : bandeau du découpage, repère « soirée précédente » et fenêtre
   await page.update({ autoClose: splitBanner({ autoStopped: false }) });
   assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
   assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
+});
+
+test('A2 : « Les garder », boutons du bandeau tous inactifs pendant la réponse : refusé, le focus revient au même bouton ; réussi, il va à la ligne qui prend sa place', async () => {
+  const page = await openPage({ world: { ...baseWorld(), autoClose: splitBanner(), previousEvening: previous(),
+    maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 2, title: 'A' }] } });
+  page.replies['/api/staff/auto-close/ack'] = { status: 409, error: 'Bandeau déjà fermé.', code: 'BANNER_CLOSED' };
+  let keep = bannerLine(page).querySelector('[data-banner-ack]');
+  keep.focus();
+  await page.click(keep);
+  // Nœuds comparés par === : le message d'un assert.equal raté imprimerait tout le faux DOM.
+  const focused = () => `${page.doc.activeElement?.tagName} ${JSON.stringify(page.doc.activeElement?.dataset)}`;
+  assert.ok(page.doc.activeElement === bannerLine(page).querySelector('[data-banner-ack]'), `refus : focus rendu à « Les garder » (${focused()})`);
+  page.replies['/api/staff/auto-close/ack'] = () => { page.world.autoClose = null; page.world.previousEvening = []; return { ok: true }; };
+  keep = bannerLine(page).querySelector('[data-banner-ack]');
+  keep.focus();
+  await page.click(keep);
+  assert.equal(bannerLine(page), null);
+  assert.ok(page.doc.activeElement === page.in('staffAlerts', '[data-gone-present]'), `focus à la ligne qui prend sa place (${focused()})`);
+});
+
+test('A2 : #previousDialog garde le bandeau de son ouverture : bandeau changé ou fermé pendant la fenêtre, le retrait part avec cet at et le refus du serveur s’affiche', async () => {
+  const page = await openPage({ world: { ...baseWorld(), autoClose: splitBanner(), previousEvening: previous() }, dialogFocus: true });
+  const leave = '/api/staff/auto-close/leave-previous';
+  page.replies[leave] = { status: 409, error: 'Le bandeau a changé : personne n’a été retiré.', code: 'BANNER_CHANGED' };
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.update({ autoClose: splitBanner({ at: AT + 60000 }) });
+  await page.click(page.$('previousConfirm'));
+  assert.deepEqual(page.lastPost(leave).body, { personIds: ['alice', 'bruno'], at: AT }, 'at de l’ouverture, pas celui du nouveau bandeau');
+  assert.deepEqual(page.toast(), { text: 'Le bandeau a changé : personne n’a été retiré.', bad: true });
+  page.replies[leave] = { status: 409, error: 'Bandeau déjà fermé : rien n’a été retiré.', code: 'BANNER_CLOSED' };
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.update({ autoClose: null });
+  await page.click(page.$('previousConfirm'));
+  assert.equal(page.postsTo(leave).length, 2, 'envoyé même sans bandeau : le serveur répond');
+  assert.equal(page.lastPost(leave).body.at, AT + 60000);
+  assert.deepEqual(page.toast(), { text: 'Bandeau déjà fermé : rien n’a été retiré.', bad: true });
 });
 
 test('A2 : alertes de fin de soirée : texte exact, consigne, envoi coupé, bouton vers le panneau et focus sur son titre, aucun « × »', async () => {

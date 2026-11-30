@@ -88,6 +88,7 @@ function harness({ persistent = false, memory = memoryDisk(), loaded = null, env
       repairClosedEvenings: typeof repairClosedEvenings === 'function' ? repairClosedEvenings : undefined,
       startupRepair: () => (typeof startupRepair === 'undefined' ? undefined : startupRepair),
       checkEveningEnd: typeof checkEveningEnd === 'function' ? checkEveningEnd : undefined,
+      syncEveningEnd: typeof syncEveningEnd === 'function' ? syncEveningEnd : undefined,
       eveningEnd: typeof eveningEnd === 'object' ? eveningEnd : undefined,
       eveningIssue: typeof eveningIssue === 'function' ? eveningIssue : undefined, sendStop,
       handle: server.listeners('request')[0], getTracked: () => tracked, getPending: () => pending,
@@ -1296,6 +1297,25 @@ test('A2 : remise à zéro du matin : soirée close par « auto » datée de C, 
   assert.ok(serverLog(f).some(line => /Fin de soirée : remise à zéro à .* archivée/.test(line)));
 });
 
+test('A2 : remise à zéro du matin, sauvegarde de soirée en panne : la remise à zéro va au bout (soirée neuve, bandeau reset, tables écrites), panne de sauvegarde notée, ni alerte check-failed ni note de panne', async () => {
+  const { f } = await firstNight();
+  const before = f.journal.id;
+  const cut = morningOf(f);
+  f.night.fail = 'Disque plein';
+  const out = f.checkEveningEnd(cut + DAY, 'minute');
+  assert.equal(out?.action, 'reset');
+  assert.notEqual(f.journal.id, before, 'soirée neuve');
+  assert.equal(f.settings.autoClose?.kind, 'reset');
+  assert.equal(f.eveningIssue(), null, 'aucune alerte check-failed');
+  assert.equal(f.eveningEnd.series, null);
+  // Notes de la soirée neuve : celle de la remise à zéro, seule.
+  assert.deepEqual(plain(notesOf(f).map(note => note.replace(/\(\d\d:\d\d\).*/, '…'))), ['Nouvelle soirée automatique …']);
+  assert.equal(f.staffState().persistenceError, 'Disque plein');
+  assert.ok(serverLog(f).some(line => line.startsWith('ERREUR sauvegarde de soirée : Disque plein.')));
+  const tables = lireJson(f.memory, 'data/tables.json').tables;
+  assert.deepEqual(tables.map(t => t.individual === true), [true], 'tables de la soirée neuve écrites (« En solo » seule)');
+});
+
 test('A2 : attente : mise à jour en cours, envois retenus (sendStop « evening-end »), alerte et note des 2 h ; interrupteur coupé, l’attente cesse', async () => {
   const { f } = await firstNight();
   const cut = morningOf(f);
@@ -1314,10 +1334,28 @@ test('A2 : attente : mise à jour en cours, envois retenus (sendStop « evening-
   f.setBridge(null);
 });
 
+test('A2 : attente d’une sauvegarde en panne, KaraFun absent : chaque vérification retente la sauvegarde ; réparée, la remise à zéro suit', async () => {
+  const { f } = await firstNight();
+  const before = f.journal.id;
+  const cut = morningOf(f);
+  f.night.fail = 'Disque plein';
+  f.setBridge({ ready: true, queue: [], status: { state: 'idle' }, permissions: {}, add() {}, remove() {}, play() {} });
+  f.sync();
+  f.setBridge(null);
+  assert.equal(f.staffState().persistenceError, 'Disque plein');
+  assert.deepEqual([f.checkEveningEnd(cut + DAY, 'minute').action, f.checkEveningEnd(cut + DAY, 'minute').reason], ['wait', 'save']);
+  f.night.fail = null;
+  assert.equal(f.checkEveningEnd(cut + DAY + 60000, 'minute').action, 'wait');
+  assert.equal(f.staffState().persistenceError, null, 'sauvegarde retentée par la vérification');
+  assert.equal(f.checkEveningEnd(cut + DAY + 120000, 'minute').action, 'reset');
+  assert.notEqual(f.journal.id, before);
+});
+
 test('A2 : garde : exception avant le matin, rien de coupé ; à partir de M, envoi coupé une fois, alerte check-failed, ligne sans le message ; réussite, série close', async () => {
   const { f } = await firstNight();
   f.settings.auto = true;
   // M gardé par une vérification réussie : le prochain 8 h après la table « 1 ».
+  // gstack-timing-ok: horloge réelle voulue (« avant M ») ; seul un lancement à quelques millisecondes de 8 h la fausserait.
   assert.equal(f.checkEveningEnd(Date.now(), 'minute').action, 'none');
   const morning = f.eveningEnd.morning;
   assert.ok(Number.isFinite(morning) && morning > Date.now());
@@ -1377,6 +1415,33 @@ test('A2 : découpage impossible (KARAOKE_REPAIR=off) : keep, envoi coupé une f
   assert.equal(f.settings.auto, true, 'verrou posé : pas de seconde coupure');
 });
 
+test('A2 : envoi coupé par la fin de soirée (découpage impossible, garde en panne) pendant une pause des droits KaraFun : le retour des droits ne le rallume pas', async () => {
+  const bridge = addToQueue => ({ ready: true, queue: [], status: { state: 'idle' }, permissions: { addToQueue }, add() {}, remove() {}, play() {} });
+  for (const scenario of ['découpage impossible', 'garde en panne']) {
+    const { f, pA } = await firstNight(scenario === 'découpage impossible' ? { env: { KARAOKE_REPAIR: 'off' } } : {});
+    const cut = morningOf(f);
+    f.settings.auto = true;
+    f.setBridge(bridge(false));
+    f.sync();
+    assert.equal(f.settings.auto, false, `${scenario} : droits perdus, envoi en pause`);
+    if (scenario === 'découpage impossible') {
+      f.journal.append('song.requested', { personId: pA, entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+      assert.equal(f.checkEveningEnd(cut + 2 * 3600000, 'minute').action, 'keep');
+    } else {
+      f.checkEveningEnd(Date.now(), 'minute');
+      const events = f.journal.current.events;
+      Object.defineProperty(f.journal.current, 'events', { configurable: true, get() { throw new TypeError('boum'); } });
+      assert.equal(f.checkEveningEnd(f.eveningEnd.morning + 60000, 'minute'), null);
+      assert.equal(f.eveningIssue().kind, 'check-failed');
+      Object.defineProperty(f.journal.current, 'events', { configurable: true, writable: true, value: events });
+    }
+    f.setBridge(bridge(true));
+    f.sync();
+    assert.equal(f.settings.auto, false, `${scenario} : droits retrouvés, l’envoi reste coupé`);
+    f.setBridge(null);
+  }
+});
+
 test('A2 : settings.auto ne s’écrit que dans setAuto (garde statique)', () => {
   const writes = source.split('\n').map((text, i) => ({ text, line: i + 1 })).filter(({ text }) => /\bsettings\.auto\s*=(?!=)/.test(text));
   const inside = source.slice(0, source.indexOf('function setAuto(')).split('\n').length;
@@ -1419,9 +1484,14 @@ test('A2 : interrupteur « Nouvelle soirée automatique le matin » : route des 
   assert.equal(f.checkEveningEnd(cut + DAY, 'minute').action, 'none');
   assert.match(notesOf(f).at(-1), /^Soirée du \S+ \d+ \S+ non close : nouvelle soirée automatique coupée\.$/);
   f.checkEveningEnd(cut + DAY + 60000, 'minute');
-  assert.equal(notesOf(f).filter(msg => msg.endsWith('non close : nouvelle soirée automatique coupée.')).length, 1, 'une note par matin');
+  const unclosed = () => notesOf(f).filter(msg => msg.endsWith('non close : nouvelle soirée automatique coupée.')).length;
+  assert.equal(unclosed(), 1, 'une note par matin');
+  // Le matin suivant, toujours coupé : une nouvelle note.
+  f.checkEveningEnd(cut + 2 * DAY, 'minute');
+  f.checkEveningEnd(cut + 2 * DAY + 60000, 'minute');
+  assert.equal(unclosed(), 2, 'une note le matin suivant');
   assert.equal((await call(f, 'POST', staff(f, '/api/staff/settings'), { body: { autoNewEvening: true } })).status, 200);
-  assert.equal(f.checkEveningEnd(cut + DAY + 120000, 'minute').action, 'reset');
+  assert.equal(f.checkEveningEnd(cut + 2 * DAY + 120000, 'minute').action, 'reset');
 });
 
 // Bandeau du découpage avec trois personnes d'avant C (Bruno et Chloé à la
@@ -1435,6 +1505,26 @@ async function splitBanner() {
   assert.equal(f.checkEveningEnd(cut + 2 * 3600000, 'minute').action, 'split');
   return { f, pA, pB, pC, pL, cut, banner: f.settings.autoClose };
 }
+
+test('A2 : découpage refusé par le journal (coupure refusée) : une ligne au journal du serveur, ni recoupe aux vérifications suivantes ni envois retenus par sync()', async () => {
+  const { f, pA } = await firstNight();
+  const cut = morningOf(f);
+  f.journal.append('song.requested', { personId: pA, entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+  let asked = 0;
+  f.journal.splitAt = () => { asked++; return { refused: 'cut' }; };
+  f.checkEveningEnd(cut + 2 * 3600000, 'minute');
+  assert.equal(asked, 1, 'découpage demandé');
+  f.checkEveningEnd(cut + 2 * 3600000 + 60000, 'minute');
+  assert.equal(asked, 1, 'coupure refusée : pas retentée');
+  assert.equal(f.eveningEnd.hold, false);
+  f.setBridge({ ready: true, permissions: {} });
+  f.syncEveningEnd(cut + 2 * 3600000 + 120000);
+  assert.equal(f.eveningEnd.hold, false, 'aucun envoi retenu par sync()');
+  assert.notEqual(f.sendStop(), 'evening-end');
+  f.setBridge(null);
+  assert.equal(serverLog(f).filter(line => line.startsWith('Fin de soirée : recoupe refusée (cut)')).length, 1);
+  assert.equal(f.settings.autoClose, undefined, 'aucun bandeau');
+});
 
 test('A2 : « OK » du bandeau (auto-close/ack) : un autre at, mal formé compris, ne ferme rien (409 BANNER_CHANGED) ; le bon le ferme ; ensuite 409 BANNER_CLOSED', async () => {
   const { f } = await firstNight();
@@ -1482,9 +1572,12 @@ test('A2 : previousEvening et « Retirer les personnes de la soirée précédent
   const left = f.journal.current.events.filter(e => e.ev === 'person.left');
   assert.deepEqual(left.map(e => [e.personId, e.by, e.reason]), [[pB, 'staff', 'previous-evening']]);
   assert.deepEqual(plain(f.staffState().previousEvening).map(row => row.name), ['Aline'], 'les nombres du bandeau suivent');
-  // Second envoi après une panne réseau : rien de plus.
-  const twice = await leave({ at: banner.at, personIds: [pB, 'inconnu'] });
-  assert.deepEqual(twice.body, { removed: 0, titles: 0, kept: [], ignored: 2 });
+  // Second envoi après une panne réseau : rien de plus. Une fiche « prénom à
+  // saisir » (QR individuel ouvert) n'est pas une personne gardée : ignorée.
+  const placeholder = f.sched.join({ tableId: '2', name: 'Solo 9', nameRequired: true }).id;
+  const twice = await leave({ at: banner.at, personIds: [pB, 'inconnu', placeholder] });
+  assert.deepEqual(twice.body, { removed: 0, titles: 0, kept: [], ignored: 3 });
+  assert.equal(f.sched.people.get(placeholder).withdrawnAt, null);
   // Bandeau fermé (« Les garder »), puis bandeau d'une autre sorte.
   assert.equal((await call(f, 'POST', staff(f, '/api/staff/auto-close/ack'), { body: { at: banner.at } })).status, 200);
   assert.deepEqual(plain(f.staffState().previousEvening), [], 'rien sans bandeau du découpage');
@@ -1558,7 +1651,7 @@ test('A3 : sauvegarde d’une soirée déjà close (arrêt entre la clôture et 
   const banner = g.settings.autoClose;
   assert.deepEqual([banner.kind, banner.closedAt, banner.eveningId, banner.privateEvent], ['reset', cut, closedId, false]);
   assert.ok(banner.at >= g.journal.current.meta.startedAt, 'bandeau daté après le début de la nouvelle soirée');
-  assert.equal(banner.titles, g.journal.summary(closedId)?.global?.songs ?? null, 'titres tirés du résumé de la soirée close');
+  assert.equal(banner.titles, 0, 'titres tirés du résumé de la soirée close : aucun chanté');
   const h = harness({ persistent: true, memory: g.memory, loaded: plain(g.saves.at(-1)) });
   h.startNight();
   assert.deepEqual(plain(h.settings.autoClose), plain(banner), 'bandeau gardé au démarrage suivant');

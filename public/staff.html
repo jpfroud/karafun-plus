@@ -1456,15 +1456,25 @@
   // boutons restent, et un lecteur d'écran ne lit qu'elle (aria-atomic
   // false). La ligne réécrite qui avait le focus le rend au même bouton
   // (mêmes data-*), sinon à son premier bouton ou lien ; celle qui part le
-  // donne à la ligne qui prend sa place, sinon à celle d'avant.
+  // donne à la ligne qui prend sa place, sinon à celle d'avant. Ligne
+  // réécrite sans bouton actif (réponse attendue) : bandFocus la retient, et
+  // les bandes suivantes lui rendent le focus, tant qu'il est resté sur le
+  // corps de la page.
   let band = [];
+  let bandFocus = null;
   const actionsOf = el => [...el.querySelectorAll('button, a')].filter(node => !node.disabled);
   const dataOf = node => JSON.stringify(Object.entries(node.dataset || {}).sort());
   function renderBand(lines) {
     const box = $('staffAlerts');
     const active = document.activeElement;
-    const had = active ? band.findIndex(line => line.el.contains(active)) : -1;
-    const focusData = had >= 0 ? [active.tagName, dataOf(active)] : null;
+    let had = active ? band.findIndex(line => line.el.contains(active)) : -1;
+    let focusData = had >= 0 ? [active.tagName, dataOf(active)] : null;
+    const waiting = had < 0 && !!bandFocus && (!active || active === document.body);
+    if (waiting) {
+      had = band.findIndex(line => line.key === bandFocus.key);
+      focusData = bandFocus.data;
+    }
+    bandFocus = null;
     const wanted = lines.map(([key]) => key);
     let kept = band.filter(line => wanted.includes(line.key));
     // Lignes gardées dans un autre ordre (personnes peut-être parties
@@ -1485,9 +1495,11 @@
     });
     const lost = had >= 0 && !next.includes(band[had]);
     next.forEach((line, i) => {
-      if (!patch(line.el, lines[i][1]) || had < 0 || line !== band[had]) return;
+      if ((!patch(line.el, lines[i][1]) && !waiting) || had < 0 || line !== band[had]) return;
       const actions = actionsOf(line.el);
-      (actions.find(node => node.tagName === focusData[0] && dataOf(node) === focusData[1]) || actions[0])?.focus?.();
+      const target = actions.find(node => node.tagName === focusData[0] && dataOf(node) === focusData[1]) || actions[0];
+      if (target) target.focus?.();
+      else bandFocus = { key: line.key, data: focusData };
     });
     // Sans autre ligne à bouton, le focus retombe sur le document.
     if (lost) [next[had], next[had - 1]].map(line => line && actionsOf(line.el)[0]).find(Boolean)?.focus?.();
@@ -1526,6 +1538,7 @@
     if (!S.settings?.autoPlay) sentences.push('Lecture automatique coupée : rallume-la sur l’écran Scène.');
     const busy = bannerPending === banner.at ? ' disabled' : '';
     const first = previous.length ? `<button type="button" class="btn small danger" data-banner-leave${busy}>Retirer les personnes de la soirée précédente</button>`
+      : !banner.eveningId ? '' // soirée archivée sans identifiant connu : pas de statistiques à ouvrir
       : `<a class="btn small" data-banner-stats href="${esc(statsOf(banner.eveningId))}" target="_blank" rel="noopener">Voir les statistiques</a>`;
     const second = suspended ? '<button type="button" class="btn small" data-alert-goto="auto">Envoi automatique</button>'
       : `<button type="button" class="btn small" data-banner-ack${busy}>${previous.length ? 'Les garder' : 'OK'}</button>`;
@@ -1663,9 +1676,9 @@
 
   // Boutons du bandeau X1 : inactifs de leur toucher à la réponse, puis,
   // après un succès, jusqu'au rafraîchissement qui suit ; un refus (409) ou
-  // une panne le dit dans le toast, puis l'état est relu.
-  async function bannerAction(path, body, message) {
-    const at = S?.autoClose?.at;
+  // une panne le dit dans le toast, puis l'état est relu. at : le bandeau
+  // affiché au geste (celui de l'ouverture pour la fenêtre du retrait).
+  async function bannerAction(path, body, message, at = S?.autoClose?.at) {
     if (at == null || bannerPending != null) return;
     bannerPending = at;
     renderAlerts();
@@ -1687,8 +1700,10 @@
     return [done, stay].filter(Boolean).join(' ');
   }
   // Fenêtre « Retirer les personnes de la soirée précédente ? » : la liste
-  // est faite à l'ouverture, toutes cochées ; le serveur revérifie chacune.
+  // est faite à l'ouverture, toutes cochées, avec le bandeau de ce moment
+  // (previousAt) ; le serveur revérifie chacune et refuse un autre bandeau.
   let previousShown = [];
+  let previousAt = null;
   const titlesText = p => !p.titles ? '' : `${plural(p.titles, 'titre')}${p.inKaraFun ? `, dont ${p.inKaraFun} dans KaraFun` : ''}`;
   function renderPreviousChoice() {
     const checked = previousShown.filter(p => $('previousList').querySelector(`[data-previous="${CSS.escape(p.id)}"]`)?.checked);
@@ -1702,6 +1717,7 @@
   }
   function openPrevious() {
     if (!S?.autoClose || bannerPending != null) return;
+    previousAt = S.autoClose.at;
     previousShown = (S.previousEvening || []).slice();
     $('previousList').innerHTML = previousShown.map(p => `<label class="pick-row"><input type="checkbox" data-previous="${esc(p.id)}" checked><span><strong>${esc(p.name)}</strong> <span class="muted">${esc(p.table || '')}</span>${p.titles ? ` <span class="tiny muted">${esc(titlesText(p))}</span>` : ''}</span></label>`).join('');
     renderPreviousChoice();
@@ -1714,7 +1730,7 @@
   $('previousConfirm').onclick = () => {
     const personIds = renderPreviousChoice().map(p => p.id);
     $('previousDialog').close();
-    if (personIds.length) bannerAction('/api/staff/auto-close/leave-previous', { personIds }, leftMessage);
+    if (personIds.length) bannerAction('/api/staff/auto-close/leave-previous', { personIds }, leftMessage, previousAt);
   };
 
   // Invitation de duo sans réponse sur un titre encore prévu : il garde sa
@@ -2741,7 +2757,8 @@
         ? (S.closing.passed ? (S.closing.afterCount > 1 ? `Les ${S.closing.afterCount} titres retenus par la fermeture repartiront vers KaraFun`
           : 'Le titre retenu par la fermeture repartira vers KaraFun')
           : S.closing.afterCount > 1 ? `Les ${S.closing.afterCount} titres prévus après l’heure de fermeture partiront aussi vers KaraFun`
-          : 'Le titre prévu après l’heure de fermeture partira aussi vers KaraFun') + ' : vide la file d’abord si la soirée est finie.' : ''].filter(Boolean).join(' ');
+          : 'Le titre prévu après l’heure de fermeture partira aussi vers KaraFun') + ' : vide la file d’abord si la soirée est finie.' : '',
+      S.autoNewEvening === false ? 'La nouvelle soirée automatique du matin sera rallumée.' : ''].filter(Boolean).join(' ');
     if (!confirm(`Remettre toutes les options à leur valeur d’origine ?${now ? ` ${now}` : ''} Délais, cases cochées, règles de rotation, Battle, « Je suis là » et durée des titres reviennent aussi par défaut, comme les automatismes Spotify. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.`)) return;
     try {
       const result = await post('/api/staff/settings-reset', { confirmation: 'OPTIONS PAR DÉFAUT' });

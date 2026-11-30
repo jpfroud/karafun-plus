@@ -380,6 +380,8 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .identity-who > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Titres et passages, dernière activité : ils passent à la ligne pour que l'heure reste lisible. */
 .identity-who > span { overflow-wrap: break-word; }
+/* Repères « prénom à saisir », « soirée précédente » : à la taille de leur texte, pas étirés sur la colonne. */
+.identity-who > .badge { justify-self: start; }
 .identity-row [data-identity-note] { min-width: 0; }
 .identity-actions { display: flex; gap: 5px; }
 .identity-actions button { white-space: nowrap; }

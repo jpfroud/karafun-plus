@@ -1264,6 +1264,15 @@ test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes 
       else assert.equal(r.headers[name], value, `${label} : ${name}`);
     }
   }
+  // Page du bar sur le PC : la redirection de « / » vers /staff porte les mêmes.
+  const entry = await call(pc, 'GET', '/', { headers: { host: `localhost:${pc.PORT}` } });
+  assert.equal(entry.status, 302);
+  assert.match(entry.headers.location, /^\/staff\?key=/);
+  assert.equal(entry.headers['referrer-policy'], 'no-referrer');
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (name === 'strict-transport-security') assert.equal(name in entry.headers, false, `PC GET / 302 : ${name}`);
+    else assert.equal(entry.headers[name], value, `PC GET / 302 : ${name}`);
+  }
 });
 
 test('T14 proxy de confiance : chaque téléphone compté par x-real-ip, sur les deux ports', async () => {

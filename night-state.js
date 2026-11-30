@@ -324,7 +324,8 @@ function restoreEveningEnd(settings, evening, warnings) {
     const count = value => value === null || (Number.isInteger(value) && value >= 0);
     const broken = typeof banner !== 'object' || Array.isArray(banner) || !['reset', 'split'].includes(banner.kind) ||
       !Number.isFinite(banner.at) || !Number.isFinite(banner.closedAt) || !(banner.openedAt === null || Number.isFinite(banner.openedAt)) ||
-      typeof banner.eveningId !== 'string' || !EVENING_ID.test(banner.eveningId) || !count(banner.titles) || !count(banner.singers) ||
+      !(banner.eveningId === null || (typeof banner.eveningId === 'string' && EVENING_ID.test(banner.eveningId))) ||
+      !count(banner.titles) || !count(banner.singers) ||
       typeof banner.autoStopped !== 'boolean' || typeof banner.privateEvent !== 'boolean';
     const startedAt = Number.isFinite(evening?.startedAt) ? evening.startedAt : null;
     if (broken) {
@@ -851,6 +852,7 @@ class NightStateStore {
     this.sequence = 0;
     this.lastDigest = null;
     this.lastClock = null; // base de l'horloge de la sauvegarde lue (load)
+    this.lastJump = false; // clockJump de la dernière enveloppe lue ou écrite
   }
 
   slot(seq) { return `${this.prefix}-${seq % 2 ? 'b' : 'a'}.json`; }
@@ -874,6 +876,7 @@ class NightStateStore {
     valid.sort((a, b) => b.sequence - a.sequence);
     this.sequence = valid[0].sequence;
     this.lastDigest = valid[0].checksum;
+    this.lastJump = valid[0].clockJump === true;
     // Base de l'horloge de la dernière écriture (A2, « Saut d'horloge ») :
     // savedAt, uptime et clockJump, hors de la soirée et de son empreinte.
     // Une enveloppe d'une version antérieure n'a ni uptime ni clockJump.
@@ -884,11 +887,13 @@ class NightStateStore {
   }
 
   // clock : { uptime, clockJump } que le serveur passe (os.uptime() × 1 000 et
-  // le saut en cours), gardés dans l'enveloppe à côté de savedAt.
+  // le saut en cours), gardés dans l'enveloppe à côté de savedAt. Même
+  // soirée : l'uptime seul ne réécrit rien, un saut qui change si (A2).
   save(snapshot, { force = false, clock = null } = {}) {
     const payload = clone(snapshot);
     const checksum = digest(payload);
-    if (!force && checksum === this.lastDigest) return false;
+    const jump = !!clock && Number.isFinite(clock.uptime) && clock.clockJump === true;
+    if (!force && checksum === this.lastDigest && jump === this.lastJump) return false;
     const sequence = this.sequence + 1;
     const target = this.slot(sequence);
     const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -911,6 +916,7 @@ class NightStateStore {
     }
     this.sequence = sequence;
     this.lastDigest = checksum;
+    this.lastJump = jump;
     return true;
   }
 }

@@ -210,7 +210,7 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **Why:** Seul `esc()` protège aujourd'hui des prénoms hostiles : un oubli exécuterait du script dans la page du bar, qui tient la clé. `base-uri 'none'` (plan du 8 novembre, règle « En-têtes de sécurité ») ne bloque que le détournement par `<base>`.
 
-**Context:** Reporté par la relecture CEO du 9 novembre 2026, section 3 (S3.9). `server.js` pose les en-têtes dans `SERVER_HEADERS` (`server.js:277-278`), par `send()`. Chaque page n'a qu'un script en ligne (`client.html` charge aussi `/client-i18n.js`) ; `print.html` a une poignée d'événement en ligne à retirer (`onclick`). Recenser les styles en ligne et l'origine des pochettes (`coverUrl`, `server.js`) avant de fixer `style-src` et `img-src`. Tester les deux modes.
+**Context:** Reporté par la relecture CEO du 9 novembre 2026, section 3 (S3.9). `server.js` pose les en-têtes dans `SECURITY_HEADERS` (`server.js:281`), par `send()`. Chaque page n'a qu'un script en ligne (`client.html` charge aussi `/client-i18n.js`) ; `print.html` a une poignée d'événement en ligne à retirer (`onclick`). Recenser les styles en ligne et l'origine des pochettes (`coverUrl`, `server.js`) avant de fixer `style-src` et `img-src`. Tester les deux modes.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3
