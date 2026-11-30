@@ -332,7 +332,10 @@ function parseArgs(argv) {
   if (!o.out && !o.write) throw new UsageError('--sortie <dossier> ou --ecrire <dossier> attendu');
   if (o.out && o.write) throw new UsageError('--sortie et --ecrire ne vont pas ensemble');
   if (o.file && !o.casFile) throw new UsageError('un export demande ses cas : --cas-fichier <cas.json>');
-  // Dans le dépôt, liens symboliques résolus (tools/dans-le-depot.js).
+  // Dans le dépôt, liens symboliques résolus (tools/dans-le-depot.js) ; le
+  // chemin vérifié est celui où l'outil écrit (normalisé une fois : « lien/.. »).
+  if (o.out) o.out = path.resolve(o.out);
+  if (o.write) o.write = path.resolve(o.write);
   const inside = dir => insideRepo(ROOT, dir);
   if (o.out && inside(o.out)) throw new UsageError('--sortie hors du dépôt : les exports et les tableaux ne s\'y versionnent pas');
   // Les exports d'un vrai export portent des prénoms et des noms de table.

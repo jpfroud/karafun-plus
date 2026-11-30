@@ -164,6 +164,18 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P2
 **Depends on:** Rien.
 
+### Suivi d'une personne déplacée : cas rares laissés par les relectures
+
+**What:** (1) Deux onglets de la même table ouverts en même temps : chacun garde sa copie des refus (`kfRefused`), comme des jetons (`kfPeople`), et peut effacer ceux de l'autre. (2) Un refus est attaché à la personne, pas au déplacement : une page fermée avant que le refus soit tranché, rouverte après un nouveau déplacement de la même personne, refuse ce nouveau suivi. (3) Table quittée fermée ou nouveau QR pendant une saisie : la page suivie ne s'ouvre pas d'office (« Ouvrir sa page » reste). (4) `tools/dans-le-depot.js` ne résout pas un lien symbolique pendant : rien n'est écrit dans le dépôt, mais `mkdir` échoue sur un ENOENT brut au lieu du refus. (5) Cases sans essai : relevé parti avant un 403, départ après un 403, onglet neuf après un 403, source fermée pour la personne non gardée.
+
+**Why:** Chacun est rare et se rattrape (QR de reprise du bar, « Ouvrir sa page »). Aucun n'ouvre une page à une autre personne ni ne perd un titre.
+
+**Context:** Relectures `review` du 30 novembre (PR #79) sur les jetons des suivis refusés. Pistes : (1) relire le stockage avant chaque écriture ; (2) `/api/state` donnerait `movedFrom.at`, et le refus noterait ce déplacement ; (3) rappeler `openFollowed` à la fermeture de la fiche ou à la sortie du champ ; (4) `fs.lstatSync` puis `readlinkSync` pour un lien pendant.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
 ### Liste de « Détails » redessinée même quand une case a le focus
 
 **What:** La liste des personnes de « Détails » se redessine à chaque état, même quand une de ses cases a le focus, puis rend le focus à la case de la même personne (`data-move-pick`).

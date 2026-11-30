@@ -167,6 +167,9 @@ test('C6 : un lien symbolique vers le dépôt ne fait pas sortir du dépôt (--e
     // parseArgs seul : rien n'est écrit, même si la garde laissait passer.
     assert.throws(() => bilan.parseArgs(['--ecrire', path.join(link, 'exports-x')]), /--ecrire hors du dépôt/);
     assert.throws(() => bilan.parseArgs(['--sortie', path.join(link, 'tableaux-x')]), /--sortie hors du dépôt/);
+    // « lien/.. » : le dossier vérifié est celui où l'outil écrit (chemin normalisé une fois).
+    const through = `${link}${path.sep}..${path.sep}exports-y`;
+    assert.equal(bilan.parseArgs(['--ecrire', through]).write, path.join(links, 'exports-y'));
   } finally {
     fs.unlinkSync(link);
     fs.rmdirSync(links);
