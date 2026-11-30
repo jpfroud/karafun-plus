@@ -46,6 +46,16 @@ function populatedNight() {
   second.deferral = { entryId: 'e1', total: 0, until: now + 60000, afterPriority: true, endedFor: third.id, endedAt: now };
   scheduler.reservedNext = { personId: third.id, reservedAt: now, byStaff: true, borrowable: true, pulledBack: now,
     then: { personId: first.id, reservedAt: now, pulled: true, forId: third.id, forAt: now, retry: true, back: true } };
+  // Jalon 2 (publié avec le jalon 1 sous la v3.5.0) : refus motivé (`why` ;
+  // le petit mot reste en mémoire, snapshotNight le retire), ouverture de
+  // table (`instance`) et personne déplacée (`movedFrom`, avec l'instance de
+  // la table quittée).
+  scheduler.table('2'); scheduler.setHeadcount('2', 2); access.issue('2');
+  const guest = scheduler.join({ tableId: '2', name: 'S04' });
+  const mover = scheduler.join({ tableId: '2', name: 'S05' });
+  const invite = scheduler.inviteDuet(third, guest.id, { songId: 45, title: 'T4', artist: 'A' });
+  scheduler.answerDuet(guest, false, invite.entryId, { reason: 'tooHard', message: 'Une autre fois !' });
+  scheduler.moveToTable([mover.id], '1', { from: '2' });
   const pending = { sel: next, before: new Set([7]), at: now, attempts: 1, retryAt: null };
   const tracked = [{ queueId: 7, sel: turn, addedAt: now, startedAt: now, awaitingPlay: true }];
   // Fin de soirée automatique (v3.5.0) : bandeau complet, marque durable d'un
@@ -90,7 +100,10 @@ test('chaque champ sauvegardé d’une soirée remplie est repris depuis FULL_RE
   for (const known of ['.scheduler.firstCycle', '.scheduler.reservedNext.then.personId', '.scheduler.reservedNext.pulledBack',
     '.scheduler.stageHistory[].turn', '.scheduler.people[].deferral.afterPriority',
     '.tracked[].awaitingPlay', '.pending.sel.departures', '.tracked[].sel.departures',
-    '.settings.autoClose.kind', '.settings.autoClose.privateEvent', '.settings.splitHandledAt', '.settings.autoNewEvening']) assert.ok(expected.includes(known), known);
+    '.settings.autoClose.kind', '.settings.autoClose.privateEvent', '.settings.splitHandledAt', '.settings.autoNewEvening',
+    '.scheduler.tables[].instance', '.scheduler.people[].movedFrom.instance', '.scheduler.people[].inbox[].params.why']) assert.ok(expected.includes(known), known);
+  // Le petit mot d'un refus n'entre jamais dans la sauvegarde (F7).
+  assert.deepEqual(expected.filter(item => /\.message$/.test(item)), [], 'aucun petit mot sauvegardé');
 });
 
 test('FULL_RESTORE_SINCE ne descend jamais sous la plus haute version des fichiers de chemins', () => {

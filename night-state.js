@@ -31,7 +31,11 @@ const DAY_MS = 24 * 3600 * 1000;
 // soirée automatique : le bandeau de fin de soirée (`settings.autoClose`), la
 // marque durable d'un découpage (`settings.splitHandledAt`) et l'interrupteur
 // « Nouvelle soirée automatique le matin » (`settings.autoNewEvening`), qu'une
-// v3.4 ignorerait.
+// v3.4 ignorerait ; et, publiés avec elle, le motif d'un refus de duo
+// (`params.why` d'un message, jamais le petit mot), l'instance d'une
+// ouverture de table (`tables[].instance`) et la table quittée par une
+// personne déplacée (`movedFrom`), qu'une version plus ancienne garde sans
+// s'en servir.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js

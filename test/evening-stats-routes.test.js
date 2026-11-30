@@ -762,6 +762,42 @@ async function firstNight(options = {}) {
   return { f, pA: alice.personId, pB: bruno.personId };
 }
 
+// Étape de sauvegarde du jalon 2 (C1) : après un retour arrière, une version
+// d'avant le jalon 2 refait les tables sans `instance` mais garde les
+// personnes entières, `movedFrom` compris. Revenue au jalon 2, la table
+// reprise reçoit une instance neuve et le `movedFrom` qui la nomme est retiré :
+// sans cela, la table passerait pour reprise sous le même numéro et ses
+// téléphones ne recevraient que { relocated, tableClosed: true }.
+test('C1 : table reprise sans instance après un retour arrière : movedFrom qui la nomme retiré avec un avertissement, sa page rend son état, sans tableClosed', async () => {
+  const f = harness({ persistent: true });
+  f.startNight();
+  const alice = await joinWithSong(f, '1', 'Alice', 101);
+  const bruno = await joinWithSong(f, '1', 'Bruno', 102);
+  f.sched.table('2').headcount = 4;
+  f.access.issue('2');
+  const moved = await call(f, 'POST', staff(f, '/api/staff/people/move'), { body: { personIds: [alice.personId], from: '1', to: '2' } });
+  assert.equal(moved.status, 200, moved.text);
+  const loaded = plain(f.saves.at(-1));
+  const saved = loaded.scheduler.people.find(p => p.id === alice.personId);
+  assert.equal(saved.movedFrom?.tableId, '1', 'déplacement sauvegardé');
+  // Sauvegarde réécrite par une version d'avant le jalon 2 : tables sans instance.
+  for (const table of loaded.scheduler.tables) delete table.instance;
+  const start = serverLog(f).length;
+  const g = harness({ persistent: true, memory: f.memory, loaded });
+  g.startNight();
+  const person = g.sched.people.get(alice.personId);
+  assert.equal(person.tableId, '2');
+  assert.equal(person.movedFrom, undefined, 'movedFrom qui nomme une table reprise sans instance : retiré');
+  assert.match(g.sched.table('1', false).instance, /^[a-f0-9]{12}$/, 'instance neuve');
+  assert.ok(serverLog(g).slice(start).some(line => /déplacement de table de la personne .* retiré : la table 1 reprise sans identifiant d'instance/.test(line)),
+    `avertissement au journal du serveur : ${serverLog(g).slice(start).join(' | ')}`);
+  const state = await call(g, 'GET', `/api/state?table=1&access=${encodeURIComponent(bruno.access)}`, { port: g.PUBLIC_PORT,
+    headers: { 'x-person-tokens': JSON.stringify([alice.token, bruno.token]) } });
+  assert.equal(state.status, 200, state.text);
+  assert.equal(state.body.tableClosed, undefined, 'la page de la table rend son état');
+  assert.ok(state.body.tablePeople.some(p => p.id === bruno.personId), 'Bruno garde sa page');
+});
+
 test('A3 : startNight() répare la soirée en cours avant journal.open : soirée de deux nuits sauvegardée, premier morceau archivé, la soirée reprise à son dernier morceau, un seul app.started, résultat gardé pour la vérification de démarrage', async () => {
   const { f, pA, pB } = await firstNight();
   const id = f.journal.id;
