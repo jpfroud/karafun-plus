@@ -44,7 +44,13 @@
  *   --option clé=valeur    remplace une règle de la soirée (répétable), par exemple
  *                          spacingSongs=2, roundAppearanceCap=0, interleaveArrivals=false,
  *                          pushDelaySec=30 (rejeu libre) : compare les réglages du bar.
- *   --gestes               refait aussi les déplacements et « Priorité » du bar (staff.move)
+ *   --reference <export>   BILAN DES DÉPLACEMENTS : rejoue librement l'export de référence, puis
+ *                          l'export donné, avec la version de travail des deux côtés et les
+ *                          mêmes options ; colonnes « référence » et « avec gestes ». Les deux
+ *                          exports ont les mêmes personnes et les mêmes titres (exports de
+ *                          node test/bilan-deplacements.js --ecrire <dossier>).
+ *   --gestes               refait aussi les déplacements et « Priorité » du bar (staff.move),
+ *                          les déplacements de table (person.moved) et leurs annulations
  *                          à leurs heures réelles, à la même place de la file rejouée
  *                          (comme POST /api/staff/move), et leurs annulations (staff.undo,
  *                          staff.recalculate) : pour juger un changement des gestes du bar.
@@ -132,6 +138,8 @@ const eveningStats = require('../evening-stats');
 // réparation du bar, modules purs.
 const { splitPlan, karaokeOf, openingLabel } = require('../evening-journal');
 const { pieceJournal } = require('../evening-split');
+// Tables d'un déplacement (person.moved, C5) : la seule lecture, celle des statistiques.
+const { movedTables } = eveningStats;
 
 const ROOT = path.join(__dirname, '..');
 const jarsIn = dir => [path.join(dir, 'solver', 'target', 'karafun-solver.jar'), path.join(dir, 'solver', 'karafun-solver.jar')];
@@ -151,7 +159,9 @@ const REPLAYED = new Set(['table.opened', 'table.headcount', 'person.joined', 's
 const NOT_REPLAYED = new Set(['staff.move', 'staff.undo', 'staff.recalculate', 'defer.requested',
   'duo.improvised', 'duo.improvisedCancelled', 'duo.improvisedReplaced', 'presence.skipped',
   'turn.unsent', 'staff.queueCleared',
-  'staff.absent']);
+  'staff.absent',
+  // Déplacement de table (C5) : refait seulement avec --gestes (replayMove).
+  'person.moved']);
 // Gestes du bar sur l'ordre de la file : rejoués seulement avec --gestes.
 const STAFF_GESTURES = new Set(['staff.move', 'staff.undo', 'staff.recalculate']);
 // File KaraFun du rejeu : son empreinte ne change jamais (annulation des gestes).
@@ -170,9 +180,9 @@ const SONG_GAP_MS = 20000; // temps entre deux titres compté par la fermeture a
 const BATTLE_PRE_GAP_MS = 132000; // scène libre → début d'une Battle (téléphones qui rejoignent), sans mesure
 const BATTLE_STAGE_WINDOW_MS = 60000; // écart toléré entre le « playing » d'une Battle et sa scène
 const UNCONFIRMED_MS = 15000;  // tentative d'envoi → send.unconfirmed (server.js)
-// Causes notées par journalOutlook (server.js), des plus prioritaires
-// jusqu'au droit d'ajout manquant.
-const BLOCKER_PRIORITY = ['queue-clear', 'restart', 'closing', 'recovered-pending', 'permission'];
+// Causes notées par journalOutlook (server.js), des plus prioritaires (fin de
+// soirée en attente, A2) jusqu'au droit d'ajout manquant.
+const BLOCKER_PRIORITY = ['evening-end', 'queue-clear', 'restart', 'closing', 'recovered-pending', 'permission'];
 const SYNC_SLACK_MS = 5000;    // retard possible de sync() sur ce délai
 const DEFAULT_SONG_SEC = 200;   // titre ou passage hors file sans durée connue
 const DEFAULT_BATTLE_SEC = 260; // Battle sans fin notée
@@ -902,6 +912,10 @@ function makeContext(ev, opts) {
     notes: [], ignored: {}, notReplayed: {}, gestures: opts.gestures ? {} : null, barGestures: [],
     decisions: [], budget: opts.budget || SOLVER_TIME_MS, moves: 0, solver: null, jar: null,
     solverDir: null, code, warnings, plans: { asked: 0, ok: 0, failed: 0, lastError: null, ceiling: 0, retried: 0 }, unapplied: new Set(), aliases: new Map(), added: new Map(),
+    // Déplacements de table (C5) : lignes déjà refaites avec leur bloc, blocs
+    // refusés pour un duo dans KaraFun (refaits dès que possible), tables de
+    // chaque instant données par le rejeu, titres envoyés du rejeu (reçus).
+    moveDone: new Set(), pendingMoves: [], seatMoves: [], liveSels: () => [],
     requestedAt: new Map(ev.events.filter(e => e.ev === 'song.requested').map(e => [e.entryId, e.t])) };
   const jar = resolveJar(opts.solver, code);
   if (jar) {
@@ -1101,7 +1115,7 @@ function sentGesture(ctx, e, sel) {
     s.leaveSentDuet(sel, gid, { by: byOwner ? 'owner' : ['owner', 'staff'].includes(e.by) ? e.by : 'guest' });
     return { handled: true, cancel: false };
   }
-  const ids = e.ev === 'table.left' ? s.tableSingers(e.tableId).map(p => p.id) :
+  const ids = e.ev === 'table.left' ? (Array.isArray(e.personIds) ? e.personIds.map(pid).filter(Boolean) : s.tableSingers(e.tableId).map(p => p.id)) :
     e.ev === 'person.left' && e.by === 'staff' && pid(e.personId) ? [pid(e.personId)] : [];
   if (!sel.ids.some(id => ids.includes(id))) return none;
   if (ids.includes(sel.ids[0])) return { handled: false, cancel: true };
@@ -1161,6 +1175,80 @@ function undoGesture(ctx, e) {
   return s.undoLastManualChange(change.id, REPLAY_NATIVE);
 }
 
+// Déplacement de table par le bar (C5, --gestes) : les person.moved qui se
+// suivent dans le journal, avec la même source, la même cible (movedTables)
+// et le même auteur, sont refaits par un seul moveToTable, avec `from` à la
+// source, les personnes présentes du bloc (moveToTable ajoute lui-même les
+// personnes parties qui suivent) et les titres envoyés du rejeu en reçus,
+// comme au serveur. Un bloc que le rejeu ne refait pas (sans --gestes,
+// ancienne version sans moveToTable) sort du journal rejoué : sinon
+// evening-stats.js déplacerait des personnes que le rejeu n'a pas déplacées.
+function moveBlock(ctx, e) {
+  const head = movedTables(e);
+  const all = ctx.ev.events;
+  const block = [e];
+  if (!head) return block;
+  for (let k = all.indexOf(e) + 1; k > 0 && k < all.length; k++) {
+    const next = movedTables(all[k]);
+    if (!next || next.from !== head.from || next.to !== head.to || all[k].by !== e.by) break;
+    block.push(all[k]);
+  }
+  return block;
+}
+function replayMove(ctx, e) {
+  if (ctx.moveDone.has(e)) return !ctx.unapplied.has(e);
+  const s = ctx.s;
+  const moved = movedTables(e);
+  const block = moveBlock(ctx, e);
+  block.forEach(x => ctx.moveDone.add(x));
+  const notReplayed = why => {
+    for (const x of block) ctx.unapplied.add(x);
+    ctx.notReplayed['person.moved'] = (ctx.notReplayed['person.moved'] || 0) + block.length;
+    if (why) note(ctx, `déplacement de table non rejoué (${why}) : ${block.map(x => x.personId).join(', ')}`);
+    return false;
+  };
+  if (!ctx.gestures) return notReplayed(null);
+  if (typeof s.moveToTable !== 'function') {
+    const warning = `déplacements de table non rejoués : ${ctx.code.label} n'a pas moveToTable (lignes hors du journal rejoué)`;
+    if (!ctx.warnings.includes(warning)) ctx.warnings.push(warning);
+    return notReplayed('version sans déplacement de table');
+  }
+  if (!moved) return notReplayed('ligne abîmée');
+  const ids = block.map(x => ctx.key2pid.get(x.personId)).filter(pid => {
+    const p = s.people.get(pid);
+    return p && !p.withdrawnAt && p.tableId === moved.from;
+  });
+  if (!ids.length) return notReplayed('personne présente à la source dans le rejeu');
+  const job = { e, block, ids, moved, at: clock.now };
+  return tryMove(ctx, job, false) || job.waiting === true;
+}
+function tryMove(ctx, job, retry) {
+  const s = ctx.s;
+  try {
+    const done = s.moveToTable(job.ids, job.moved.to, { from: job.moved.from, by: job.e.by || 'staff', receipts: ctx.liveSels() });
+    for (const row of [...done.moved, ...done.followers]) ctx.seatMoves.push([clock.now, keyOf(ctx, row.id), job.moved.to]);
+    if (ctx.gestures) ctx.gestures['person.moved'] = (ctx.gestures['person.moved'] || 0) + job.block.length;
+    if (retry) note(ctx, `déplacement de ${job.block.map(x => x.personId).join(', ')} refait après le duo dans KaraFun`);
+    return true;
+  } catch (err) {
+    // Duo de la source encore dans KaraFun (C1) : refait dès qu'il le permet.
+    if (err.code === 'MOVE_DUO_SENT') {
+      if (!retry) { job.waiting = true; ctx.pendingMoves.push(job); note(ctx, `déplacement retenu : ${err.message}`); }
+      return false;
+    }
+    if (retry) ctx.pendingMoves.splice(ctx.pendingMoves.indexOf(job), 1);
+    for (const x of job.block) ctx.unapplied.add(x);
+    ctx.notReplayed['person.moved'] = (ctx.notReplayed['person.moved'] || 0) + job.block.length;
+    note(ctx, `déplacement de table non rejoué (${err.code || err.message}) : ${job.block.map(x => x.personId).join(', ')}`);
+    return false;
+  }
+}
+function retryMoves(ctx) {
+  for (const job of [...ctx.pendingMoves]) {
+    if (tryMove(ctx, job, true)) ctx.pendingMoves.splice(ctx.pendingMoves.indexOf(job), 1);
+  }
+}
+
 function applyExternal(ctx, e, upcoming) {
   const s = ctx.s;
   const pid = k => ctx.key2pid.get(k);
@@ -1172,6 +1260,8 @@ function applyExternal(ctx, e, upcoming) {
     note(ctx, notReplayedNote(e, why));
     return false;
   };
+  retryMoves(ctx);
+  if (e.ev === 'person.moved') return replayMove(ctx, e);
   if (ctx.gestures && STAFF_GESTURES.has(e.ev)) {
     try { replayGesture(ctx, e); } catch (err) { return skip(err.message); }
     ctx.gestures[e.ev] = (ctx.gestures[e.ev] || 0) + 1;
@@ -1305,7 +1395,20 @@ function applyExternal(ctx, e, upcoming) {
         if (from !== to) s.reorderSongs(p, id, to);
         return true;
       }
-      case 'table.left': s.tableLeft(e.tableId); return true;
+      case 'table.left': {
+        // Personnes parties avec la table (personIds de la ligne) : une
+        // personne déplacée dont le geste n'est pas rejoué (sans --gestes,
+        // version d'avant moveToTable) reste assise au lieu de partir avec
+        // elle (« Fermer » une table vidée par un déplacement).
+        const gone = Array.isArray(e.personIds) ? e.personIds.map(pid).filter(Boolean) : null;
+        const stay = gone ? s.tableSingers(e.tableId).filter(p => !gone.includes(p.id)) : [];
+        if (stay.length === 0) s.tableLeft(e.tableId);
+        // Les personnes listées partent toutes, y compris celles que le
+        // rejeu a laissées à une autre table (déplacement vers celle-ci
+        // non rejoué), comme sentGesture le compte déjà.
+        for (const id of gone || []) { const p = s.people.get(id); if (p && !p.withdrawnAt) s.leave(p, 'staff'); }
+        return true;
+      }
       case 'person.left': { const p = P(e.personId); if (!p) return false; s.leave(p, e.by || 'self'); return true; }
       case 'person.reactivated': { const p = P(e.personId); if (!p) return false; p.withdrawnAt = null; return true; }
       case 'person.bonus': if (!pid(e.personId)) return false; s.setPersonBonus(pid(e.personId), e.level); return true;
@@ -1396,6 +1499,7 @@ async function runForced(evening, opts = {}) {
     const sels = new Map(); // entryId réel → passage engagé
     const started = new Set(); // passages engagés déjà lancés
     let current = null, upcoming = null, reservation = null;
+    ctx.liveSels = () => [upcoming?.sel || upcoming, current?.sel].filter(sel => sel && Array.isArray(sel.ids));
     // Battle suivie par l'application qui retient la file (server.js,
     // battleHoldsQueue) : de la décision (ou de son arrivée dans KaraFun) à
     // « released » ou « resuming », sauf en attente d'envoi quand un passage
@@ -1610,6 +1714,7 @@ async function runFree(evening, opts = {}) {
     let closingAt = Infinity;
     const stages = [];
     let current = null, upcoming = null, lastEnd = 0;
+    ctx.liveSels = () => [upcoming?.sel || upcoming, current?.sel].filter(sel => sel && Array.isArray(sel.ids));
     let battle = 'none', battleNow = null, afterUntil = null;
     const releaseAfter = () => { battle = 'none'; battleNow = null; afterUntil = null; };
     // Prochaine Battle de la file : une Battle du bar d'abord, dans l'ordre
@@ -1929,7 +2034,11 @@ function analyse(passages, groupOf = () => null) {
   // Reprises de table : deux passages de la file de suite pour le même groupe
   // (ce que Timefold cherche d'abord à éviter).
   let tableRepeats = 0;
-  passages.forEach((p, k) => { if (k && groupOf(p.owner) != null && groupOf(p.owner) === groupOf(passages[k - 1].owner)) tableRepeats++; });
+  passages.forEach((p, k) => {
+    if (!k) return;
+    const group = groupOf(p.owner, p.start);
+    if (group != null && group === groupOf(passages[k - 1].owner, passages[k - 1].start)) tableRepeats++;
+  });
   return { rounds: rounds.map(r => ({ index: r.index, start: r.start, end: r.end, passages: r.passages.length,
     minutes: r.end != null ? Math.round((r.end - r.start) / 6000) / 10 : null })),
   longestRoundMin: longestRoundMs == null ? null : Math.round(longestRoundMs / 6000) / 10,
@@ -1954,10 +2063,23 @@ function balanceOf(stats) {
     stage60: Object.values(people).filter(p => p.stageMaxSec >= 3600).length, people };
 }
 
-const groupOf = ev => key => {
-  const table = ev.people.get(key)?.table;
-  return table == null ? null : ev.tables.get(table)?.individual ? `solo:${key}` : table;
+// Groupe d'une personne au moment d'un passage (C5) : sa table d'inscription,
+// puis ses déplacements de table (`moves` : [heure, clé, table], ceux du
+// journal pour la soirée réelle, ceux du rejeu pour le rejeu). Sans aucun
+// déplacement, la table de l'export, comme avant.
+const groupOf = (ev, moves = []) => {
+  const groupIn = (key, table) => table == null ? null : ev.tables.get(table)?.individual ? `solo:${key}` : table;
+  if (!moves.length) return key => groupIn(key, ev.people.get(key)?.table);
+  const joined = new Map();
+  for (const e of ev.events) if (e.ev === 'person.joined' && e.personId != null && e.tableId != null && !joined.has(e.personId)) joined.set(e.personId, e.tableId);
+  return (key, at = Infinity) => {
+    let table = joined.get(key) ?? ev.people.get(key)?.table;
+    for (const [t, who, to] of moves) if (who === key && t <= at) table = to;
+    return groupIn(key, table);
+  };
 };
+// Déplacements de la soirée réelle, lus dans le journal (movedTables).
+const realMoves = ev => ev.events.filter(e => movedTables(e) && e.personId != null).map(e => [e.t, e.personId, movedTables(e).to]);
 
 function finish(ctx, mode, passages, order, journal = null) {
   const ev = ctx.ev;
@@ -2000,7 +2122,7 @@ function finish(ctx, mode, passages, order, journal = null) {
     waits: { real: summary(real.map(w => w.waitSec)), replay: summary(passages.map(w => w.waitSec)) },
     stageWaits: { real: stageWaitsOf(ev.events), replay: replayStageWaits },
     balance: { real: balanceOf(statsOf(ev.events)), replay: journal ? balanceOf(statsOf(journal)) : null },
-    analysis: analyse(passages, groupOf(ev)), realAnalysis: analyse(real, groupOf(ev)), notes: ctx.notes, warnings,
+    analysis: analyse(passages, groupOf(ev, ctx.seatMoves)), realAnalysis: analyse(real, groupOf(ev, realMoves(ev))), notes: ctx.notes, warnings,
     ignored: ctx.ignored, notReplayed: ctx.notReplayed, gestures: ctx.gestures, unreadable: ev.skipped };
 }
 
@@ -2040,6 +2162,37 @@ async function runCompare(evening, opts = {}) {
   } catch (_) { /* dossier sans evening-stats.js */ }
   return { mode: 'avant-après', before, after, timezone: ev.timezone, names: after.names, statsDiffer,
     sameCode: code.Scheduler === Scheduler, unreadable: ev.skipped };
+}
+
+// Bilan des déplacements (plan du 8 novembre, C6, --reference) : l'export de
+// référence (chacun assis dès son arrivée là où le geste le mène) puis
+// l'export donné, rejoués librement par la version de travail, avec les mêmes
+// options. Les deux exports ont les mêmes personnes et les mêmes titres :
+// sinon l'outil s'arrête avant tout rejeu. Même structure que runCompare.
+function sameEvening(gestes, reference, files) {
+  const people = ev => new Set([...ev.people.keys()]);
+  const titles = ev => new Set(ev.events.filter(e => e.ev === 'song.requested').map(e => `${e.personId}\u0000${e.title ?? ''}`));
+  const redo = 'refais les deux exports avec node test/bilan-deplacements.js --ecrire <dossier>.';
+  for (const [one, other, file] of [[gestes, reference, files[0]], [reference, gestes, files[1]]]) {
+    const extra = [...people(one)].find(key => !people(other).has(key));
+    if (extra) throw new UsageError(`--reference : personnes différentes (${extra} seulement dans ${file}) : ${redo}`);
+  }
+  for (const [one, other, file] of [[gestes, reference, files[0]], [reference, gestes, files[1]]]) {
+    const extra = [...titles(one)].find(key => !titles(other).has(key));
+    if (extra) {
+      const [key, title] = extra.split('\u0000');
+      throw new UsageError(`--reference : titres différents (« ${title} » de ${key} seulement dans ${file}) : ${redo}`);
+    }
+  }
+}
+async function runReference(evening, reference, opts = {}) {
+  const ev = asEvening(evening), ref = asEvening(reference);
+  sameEvening(ev, ref, [opts.files?.[0] || 'l’export donné', opts.files?.[1] || 'l’export de référence']);
+  const side = { solver: opts.solver, budget: opts.budget, moves: opts.moves, options: opts.options, gestures: opts.gestures };
+  const before = await runFree(ref, side);
+  const after = await runFree(ev, side);
+  return { mode: 'référence', before, after, timezone: ev.timezone, names: after.names, statsDiffer: false, sameCode: true,
+    unreadable: ev.skipped };
 }
 
 // Indicateurs du bilan : valeur réelle, avant, après ; sens du mieux et écart
@@ -2123,6 +2276,11 @@ const effort = t => !t ? '' : `, ${t.moves ? `${count(t.moves)} mouvements` : `$
   (t.retried ? ', chaque calcul fait deux fois (solveur qui pouvait couper sa recherche)' : '');
 function compareReport(cmp, { short = false } = {}) {
   const { before, after } = cmp;
+  // --reference (C6) : colonnes « référence » et « avec gestes », la colonne
+  // « réel » montre l'export de référence tel qu'il est écrit, sans les lignes
+  // qui comparent deux versions de code.
+  const reference = cmp.mode === 'référence';
+  const [colA, colB] = reference ? ['référence', 'avec gestes'] : ['avant', 'après'];
   const nm = k => cmp.names[k] || k;
   const T = t => timeOf(t, cmp.timezone);
   const fmt = (v, ind) => v == null ? '—' : ind.digits ? v.toFixed(ind.digits).replace('.', ',') : String(v).replace('.', ',');
@@ -2133,12 +2291,14 @@ function compareReport(cmp, { short = false } = {}) {
   const tag = r => r.solver ? `[Timefold${effort(r.timefold)}]` : r.timefold ? `[Timefold sans plan, 0/${r.timefold.asked}]` : '[sans Timefold]';
   const side = r => `${r.code} ${tag(r)} ; ` +
     `ordre vécu refait : ${r.fidelity.samePosition}/${r.fidelity.songsReal} titres au même rang`;
-  out.push('BILAN AVANT / APRÈS : la même soirée rejouée par deux versions, mesurée par evening-stats.js');
-  out.push(`  avant : ${side(before)}`);
-  out.push(`  après : ${side(after)}`);
+  out.push(reference ? 'BILAN DES DÉPLACEMENTS : l\'export de référence et l\'export avec gestes, rejoués par la version de travail, mesurés par evening-stats.js' :
+    'BILAN AVANT / APRÈS : la même soirée rejouée par deux versions, mesurée par evening-stats.js');
+  out.push(`  ${colA} : ${side(before)}`);
+  out.push(`  ${colB} : ${side(after)}`);
   if (Object.keys(after.options).length) out.push(`  options : ${Object.entries(after.options).map(([k, v]) => `${k}=${v}`).join(', ')}`);
-  out.push('  réel  : la soirée vécue (gestes du bar compris, version de ce soir-là), pour repère ; le verdict compare avant et après');
-  for (const w of [...before.warnings.map(w => `avant : ${w}`), ...after.warnings.map(w => `après : ${w}`)]) out.push(`  ATTENTION ${w}`);
+  out.push(reference ? '  réel  : l\'export de référence tel qu\'il est écrit, pour repère ; le verdict compare référence et avec gestes' :
+    '  réel  : la soirée vécue (gestes du bar compris, version de ce soir-là), pour repère ; le verdict compare avant et après');
+  for (const w of [...before.warnings.map(w => `${colA} : ${w}`), ...after.warnings.map(w => `${colB} : ${w}`)]) out.push(`  ATTENTION ${w}`);
   // Timefold lancé sans plan rendu (jar ou Java en cause) : à réparer, pas à
   // relancer avec --solveur, et jamais lu comme l'apport de Timefold.
   const broken = [['avant', before], ['après', after]].filter(([, r]) => !r.solver && r.timefold);
@@ -2169,20 +2329,21 @@ function compareReport(cmp, { short = false } = {}) {
       'un changement des seules statistiques ne se voit pas ici');
   }
   const f = before.fidelity;
-  if (before.solver && f.songsReal && f.samePosition < f.songsReal * 0.9) {
+  if (!reference && before.solver && f.songsReal && f.samePosition < f.songsReal * 0.9) {
     out.push(`  ATTENTION la version « avant » ne refait que ${f.samePosition}/${f.songsReal} titres au rang vécu : ` +
       'si c\'était la version de la soirée, le rejeu s\'en écarte ; bilan à lire avec prudence');
   }
   out.push('');
   const width = 46;
-  out.push(`${''.padEnd(width)}${'réel'.padStart(8)}${'avant'.padStart(8)}${'après'.padStart(8)}  verdict`);
+  const colWidth = reference ? 13 : 8;
+  out.push(`${''.padEnd(width)}${'réel'.padStart(8)}${colA.padStart(colWidth)}${colB.padStart(colWidth)}  verdict`);
   let up = 0, down = 0, same = 0;
   for (const ind of INDICATORS) {
     if (ind.group) out.push(ind.group);
-    const r = ind.real(after), a = ind.get(before), b = ind.get(after);
+    const r = ind.real(reference ? before : after), a = ind.get(before), b = ind.get(after);
     const v = verdict(ind, a, b);
     if (v === 'mieux') up++; else if (v === 'MOINS BIEN') down++; else if (v === '=') same++;
-    out.push(`  ${ind.label.padEnd(width - 2)}${fmt(r, ind).padStart(8)}${fmt(a, ind).padStart(8)}${fmt(b, ind).padStart(8)}  ${v}`);
+    out.push(`  ${ind.label.padEnd(width - 2)}${fmt(r, ind).padStart(8)}${fmt(a, ind).padStart(colWidth)}${fmt(b, ind).padStart(colWidth)}  ${v}`);
   }
   const changes = peopleChanges(cmp);
   const losers = changes.filter(c => c.worse), winners = changes.filter(c => c.better && !c.worse);
@@ -2345,7 +2506,7 @@ function traceLines(res, d) {
 // ------------------------------------------------------------------ CLI
 function parseArgs(argv) {
   const o = { file: null, free: false, solver: false, budget: null, moves: null, traces: [], json: null, options: {}, short: false,
-    before: null, solverBefore: null, keys: false, names: false, soiree: null, gestures: false };
+    before: null, solverBefore: null, keys: false, names: false, soiree: null, gestures: false, reference: null };
   const value = (k, name) => {
     if (argv[k] == null || argv[k].startsWith('--')) throw new Error(`${name} attend une valeur`);
     return argv[k];
@@ -2354,6 +2515,7 @@ function parseArgs(argv) {
     const a = argv[k];
     if (a === '--libre') o.free = true;
     else if (a === '--avant') o.before = value(++k, '--avant');
+    else if (a === '--reference') o.reference = value(++k, '--reference');
     else if (a === '--solveur-avant') o.solverBefore = value(++k, '--solveur-avant');
     else if (a === '--solveur') o.solver = argv[k + 1] && !argv[k + 1].startsWith('--') && /\.jar$/i.test(argv[k + 1]) ? argv[++k] : true;
     else if (a === '--budget') { const raw = value(++k, '--budget'); o.budget = /^\d+$/.test(raw) ? Number(raw) : NaN; }
@@ -2390,6 +2552,8 @@ function parseArgs(argv) {
   if (o.solverBefore && !o.before) throw new Error('--solveur-avant va avec --avant');
   if (o.solverBefore && !o.solver) throw new Error('--solveur-avant demande aussi --solveur : les deux versions avec Timefold');
   if (o.before && o.traces.length) throw new Error('--trace détaille un seul rejeu : le lancer sans --avant');
+  if (o.reference && o.before) throw new Error('--reference compare deux exports avec la version de travail : la lancer sans --avant.');
+  if (o.reference && o.traces.length) throw new Error('--trace détaille un seul rejeu : le lancer sans --reference.');
   if (o.names && o.keys) throw new Error('--prenoms et --cles ne vont pas ensemble : --prenoms montre les prénoms, --cles les remplace par les clés S01…');
   return o;
 }
@@ -2433,7 +2597,17 @@ async function main(argv = process.argv.slice(2), print = console.log, printErro
       for (const tb of ev.tables.values()) tb.name = tb.key;
     }
     let res, text;
-    if (o.before) {
+    if (o.reference) {
+      // --cles, --prenoms et --soiree valent pour les deux exports.
+      const ref = loadEvening(soireeOf(readExport(o.reference), o.soiree));
+      if (!o.names) {
+        for (const p of ref.people.values()) p.name = p.key;
+        for (const tb of ref.tables.values()) tb.name = tb.key;
+      }
+      res = await runReference(ev, ref, { solver: o.solver, budget: o.budget, moves: o.moves, options: o.options, gestures: o.gestures,
+        files: [path.basename(o.file), path.basename(o.reference)] });
+      text = compareReport(res, { short: o.short });
+    } else if (o.before) {
       res = await runCompare(ev, { budget: o.budget, moves: o.moves, options: o.options, gestures: o.gestures,
         // Timefold des deux côtés : le jar de chaque version (un jar donné pour
         // la version de travail ne vaut pas pour l'autre).
@@ -2456,7 +2630,8 @@ async function main(argv = process.argv.slice(2), print = console.log, printErro
   }
 }
 
-module.exports = { loadEvening, readExport, soireeOf, soireesOf, runForced, runFree, runCompare, report, compareReport, analyse,
+module.exports = { loadEvening, readExport, soireeOf, soireesOf, runForced, runFree, runCompare, runReference, report, compareReport, analyse,
+  peopleChanges, INDICATORS, verdict,
   computeWaits, replayJournal, BLOCKER_PRIORITY, UNCONFIRMED_MS,
   stageWaitsOf, passagesFromEvents, balanceOf, summary, main, parseArgs, timeOf, UsageError };
 if (require.main === module) main().then(code => { process.exitCode = code; }, err => { console.error(err); process.exitCode = 1; });

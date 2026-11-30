@@ -31,7 +31,8 @@ test('« Annuler duo » sans titre précis ne supprime jamais le duo d’un autr
   s.cancelDuet(bruno, withBruno.entryId);
   assert.equal(withBruno.duet, undefined);
   assert.equal(brunoOwn.duet.state, 'accepted');
-  assert.deepEqual(kinds(alice), ['duoLeft']);
+  // L'invitant a d'abord été prévenu de l'acceptation (plan du 8 novembre, B1).
+  assert.deepEqual(kinds(alice), ['duoAccepted', 'duoLeft']);
   assert.ok(s.log.some(l => l.msg === 'Bruno se retire du duo avec Alice sur « Un » : Alice le chantera en solo'));
   assert.throws(() => s.cancelDuet(bruno, 'inconnu'), { message: 'Duo introuvable.' });
 });
@@ -49,7 +50,8 @@ test('invitée d’un duo accepté : se retirer avant l’envoi ne change aucun 
   assert.equal(duo.duet, undefined, 'titre redevenu le solo d’Alice');
   assert.equal(counters(), before, 'aucun crédit à rendre avant l’envoi');
   assert.deepEqual(alice.deferral.ids, [alice.id], 'le report n’attend plus Bruno');
-  assert.deepEqual(alice.inbox.map(n => [n.kind, n.params]), [['duoLeft', { name: 'Bruno', title: 'Un', sent: false }]]);
+  assert.deepEqual(alice.inbox.map(n => [n.kind, n.params]), [['duoAccepted', { name: 'Bruno', title: 'Un' }],
+    ['duoLeft', { name: 'Bruno', title: 'Un', sent: false }]]);
   assert.deepEqual(events.filter(([type]) => type === 'duo.left').map(([, f]) => f),
     [{ ownerId: alice.id, guestId: bruno.id, entryId: duo.entryId, sent: false }]);
   assert.throws(() => s.leaveDuet(bruno, alice.id, duo.entryId), { message: 'Duo introuvable.' });

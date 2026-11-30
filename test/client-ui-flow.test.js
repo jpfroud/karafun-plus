@@ -20,6 +20,10 @@ class Element {
     this.classList = { toggle() {} };
   }
   addEventListener(name, listener) { this.listeners[name] = listener; }
+  // Barre d'infos rendue ligne par ligne (C3).
+  get children() { return this._children || (this._children = []); }
+  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  remove() { if (this.parent) this.parent._children = this.parent.children.filter(child => child !== this); this.parent = null; }
   set innerHTML(value) { this._innerHTML = value; this.htmlWrites = (this.htmlWrites || 0) + 1; }
   get innerHTML() { return this._innerHTML; }
   setAttribute() {}
@@ -35,6 +39,7 @@ const tabs = ['table', 'queue', 'catalog'].map(name => Object.assign(get(`nav-${
 const document = {
   title: '', activeElement: null, listeners: {},
   getElementById: get,
+  createElement: () => new Element(),
   body: { children: [] }, // fenêtres modales : fond rendu inerte
   querySelectorAll(selector) { return selector === '.tabs button' ? tabs : []; },
   addEventListener(name, listener) { this.listeners[name] = listener; },
@@ -183,7 +188,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   battle = { ...battle, phase: 'requested' };
   poll(); await settle();
   assert.equal(get('attention').hidden, true, 'rien à répondre une fois la Battle décidée');
-  assert.match(get('infoBar').innerHTML, /La Battle aura lieu\u00a0! Scanne le QR code/, 'la Battle décidée est annoncée en haut');
+  assert.match(get('infoBar').children.map(line => line.innerHTML).join(''), /La Battle aura lieu\u00a0! Scanne le QR code/, 'la Battle décidée est annoncée en haut');
   assert.match(get('battleText').textContent, /La Battle aura lieu/);
   managedIds = ['alice', 'bob'];
   battle = { phase: 'idle', eligiblePersonIds: [], votedPersonIds: [], minVoters: 5, registered: 4 };
@@ -193,7 +198,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   battle = { phase: 'idle', eligiblePersonIds: [], votedPersonIds: [], minVoters: 5, registered: 5 };
   poll(); await settle();
   assert.equal(get('battleBox').hidden, false);
-  assert.match(get('battleText').textContent, /au moins 5 votants/);
+  // Au repos (E3) : l'explication est sous « Comment ça marche ? ».
+  assert.match(get('battleHelpText').textContent, /au moins 5 votants/);
+  assert.equal(get('battleHelp').hidden, false);
+  assert.equal(get('battleText').hidden, true);
   assert.equal((get('battleVotes').innerHTML.match(/data-battle-propose/g) || []).length, 1,
     'un seul bouton Battle pour plusieurs chanteurs sur un téléphone');
   get('battleVotes').listeners.click({ target: { closest: selector => selector === '[data-battle-propose]'

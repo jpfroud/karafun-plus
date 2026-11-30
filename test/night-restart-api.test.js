@@ -211,6 +211,22 @@ NightStateStore.prototype.save = function(snapshot, options) {
     const latest = snapshots.map(file => JSON.parse(fs.readFileSync(file, 'utf8')))
       .sort((a, b) => b.sequence - a.sequence)[0];
     assert.equal(latest.payload.scheduler.people.filter(person => person.photo?.file).length, 39);
+    // Refus de duo motivé (plan du 8 novembre, B4) : juste après un refus avec
+    // un petit mot repère, aucun des deux fichiers de sauvegarde ne le contient.
+    const MARK = 'repère-petit-mot-crash';
+    for (const [songId, decline] of [[803, { reason: 'notNow', message: `${MARK}-1` }], [804, { message: `${MARK}-2` }]]) {
+      await first.ok('/api/table/duet', { table: 'R2', access: access2, personId: bob.id, token: bob.token,
+        partnerId: alice.id, song: { songId, title: `Refus ${songId}`, artist: 'Démo' } });
+      await first.ok('/api/table/duet/answer', { table: 'R1', access: access1, personId: alice.id, token: alice.token,
+        accept: false, ...decline });
+    }
+    const bobInbox = async session => (await session.ok('/api/state?' + new URLSearchParams({ table: 'R2', access: access2, token: bob.token })))
+      .tablePeople.find(person => person.id === bob.id).inbox.filter(notice => notice.kind === 'duoRefused').map(notice => notice.params);
+    assert.deepEqual(await bobInbox(first), [{ name: 'Alice', title: 'Refus 803', why: 'notNow', message: `${MARK}-1` },
+      { name: 'Alice', title: 'Refus 804', message: `${MARK}-2` }]);
+    for (const name of ['soiree-a.json', 'soiree-b.json']) {
+      assert.ok(!fs.readFileSync(path.join(sandbox, 'data', name), 'utf8').includes(MARK), `${name} sans le petit mot`);
+    }
     const pendingSolo = await first.ok('/api/staff/solo-invite', { tableId: 'Comptoir' });
     const pendingSoloToken = new URL(pendingSolo.url).searchParams.get('invitation');
     assert.ok(pendingSoloToken);
@@ -247,6 +263,9 @@ NightStateStore.prototype.save = function(snapshot, options) {
     assert.equal(restored.songs.length, 2);
     assert.equal(restored.songs.find(song => song.songId === 802).duet.state, 'accepted');
     assert.equal(restored.confirmed, true, 'La confirmation de présence survit au crash.');
+    // Arrêt brutal puis redémarrage dans les 30 min : l'avis garde why sans
+    // message, et un refus fait d'un seul petit mot redevient le refus sans raison.
+    assert.deepEqual(await bobInbox(second), [{ name: 'Alice', title: 'Refus 803', why: 'notNow' }, { name: 'Alice', title: 'Refus 804' }]);
     console.log('ok - crash : file, duo, présence, téléphone, QR et 39 photos de 400 Kio restaurés');
 
     await second.ok('/api/staff/table', { id: 'Comptoir', headcount: 2, individual: true });

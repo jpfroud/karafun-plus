@@ -147,6 +147,26 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   identifiant de demande et, pour une version choisie, son numéro : l'agent
   vérifie ce numéro sur le dépôt officiel, avec l'empreinte de son image.
 
+## Page du bar sur le PC (mode PC)
+
+- **Boucle locale.** Sans clé, la page du bar ne s'ouvre que sur le PC, par
+  `http://localhost:<port>/` (ou `127.0.0.1`, `[::1]`) : le serveur exige
+  aussi un en-tête `Host` de la boucle locale, au port du bar (sans port si
+  c'est le port 80). Une page dont le nom de domaine pointe vers 127.0.0.1
+  (rebinding DNS) reçoit « Adresse refusée », sans la clé, et n'a pas le
+  catalogue de la boucle locale.
+- **Requêtes d'un autre site.** Une page d'un autre site ouverte sur le PC du
+  bar envoie, elle, un `Host` de la boucle locale. Le catalogue KaraFun de la
+  boucle locale ne répond donc qu'à la page du bar elle-même
+  (`Sec-Fetch-Site` absent, `same-origin` ou `none`, et `Origin` absente ou
+  celle de la page du bar) ; sinon, il demande un QR de table, comme à un
+  téléphone, et rien ne part vers KaraFun.
+- **En-têtes.** Chaque réponse porte `Content-Security-Policy: frame-ancestors
+  'none'; base-uri 'none'; object-src 'none'`, `X-Frame-Options: DENY` et
+  `X-Content-Type-Options: nosniff`, dans les deux modes. Le mode serveur y
+  ajoute `Strict-Transport-Security` ; le PC parle HTTP. La politique complète
+  (`script-src` par empreinte) attend dans `TODOS.md`.
+
 ## Risques connus et acceptés
 
 - **Socket.IO 2.x** : le client parle le protocole historique de la

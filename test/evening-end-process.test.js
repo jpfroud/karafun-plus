@@ -182,7 +182,63 @@ async function premiereSoiree(dir, port, env) {
   return id;
 }
 
+// Soirée faite par les routes du bar et des tables (A7, « Scénarios du qa ») :
+// la table `table` à 4 places, une personne par prénom avec un titre du
+// catalogue du faux KaraFun (`titres`, indices de CATALOG).
+async function soireeParRoutes(base, key, { table = '1', prenoms = ['Alice', 'Bruno'], titres = [0, 1] } = {}) {
+  const { CATALOG } = require('../fake-karafun');
+  const post = async (route, body) => {
+    const response = await fetch(`${base}${route}${route.startsWith('/api/staff/') ? `?key=${encodeURIComponent(key)}` : ''}`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`${route} : ${response.status} ${JSON.stringify(value)}`);
+    return value;
+  };
+  await post('/api/staff/table', { id: table, headcount: 4 });
+  const url = (await etat(base, key)).tables.find(t => t.id === table).url;
+  const access = new URL(url).pathname.split('/').pop();
+  const people = [];
+  for (const [i, name] of prenoms.entries()) {
+    const joined = await post('/api/table/person', { table, access, name });
+    const song = CATALOG[titres[i]];
+    await post('/api/table/song', { table, access, personId: joined.id, token: joined.token,
+      song: { songId: song.songId, title: song.title, artist: song.artist } });
+    people.push({ id: joined.id, name, title: song.title });
+  }
+  return { access, people, post };
+}
+
+// Heures (ms depuis 1970) d'une sauvegarde ou d'un journal : de 2017 à 2042.
+const instant = value => typeof value === 'number' && value > 1.5e12 && value < 2.3e12;
+const decaler = (value, ms) => instant(value) ? value + ms : Array.isArray(value) ? value.map(item => decaler(item, ms)) :
+  value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, decaler(item, ms)])) : value;
+// Copie arrêtée, antidatée de `ms` (sauvegarde et journal de la soirée en
+// cours) : elle redémarre comme ce temps plus tard. Les lignes au-delà de
+// `garderApres` (seq) et les personnes et tables de `garder` restent à leur
+// heure : l'activité de la dernière heure d'une soirée reprise après C.
+function antidater(dir, ms, { garderApres = Infinity, garder = { tables: [], personnes: [] } } = {}) {
+  const store = new NightStateStore(path.join(dir, 'data', 'soiree'));
+  const saved = store.load();
+  const id = saved.evening.id;
+  const shifted = decaler(saved, -ms);
+  const restore = (field, kept) => {
+    shifted.scheduler[field] = shifted.scheduler[field].map((row, i) => kept.includes(saved.scheduler[field][i].id) ? saved.scheduler[field][i] : row);
+  };
+  restore('people', garder.personnes);
+  restore('tables', garder.tables);
+  store.save(shifted);
+  const folder = path.join(dir, 'data', 'soirees', id);
+  const meta = JSON.parse(fs.readFileSync(path.join(folder, 'meta.json'), 'utf8'));
+  fs.writeFileSync(path.join(folder, 'meta.json'), JSON.stringify(decaler(meta, -ms)));
+  const lines = parseLines(fs.readFileSync(path.join(folder, 'journal.jsonl'), 'utf8')).events
+    .map(e => e.seq > garderApres ? e : decaler(e, -ms));
+  fs.writeFileSync(path.join(folder, 'journal.jsonl'), lines.map(e => JSON.stringify(e)).join('\n') + '\n');
+  return id;
+}
+const dernierSeq = (dir, id) => Math.max(0, ...lignesSoiree(dir, id).map(e => e.seq));
+
 module.exports = { portsEssai, copieEssai, envEssai, argsEssai, KARAFUN_CODE, lireRuntime, demarree, cleBar, relieeAuFaux, journalServeur,
+  soireeParRoutes, antidater, dernierSeq, etat,
   nuitsMelees, poserSoiree, soireeSauvegardee };
 
 // ---------------------------------------------------------------- essais
@@ -444,5 +500,152 @@ fs.writeFileSync = function (file, ...rest) {
     const stopLine = lines.indexOf('Arrêt de la file karaoké demandé par le bar.');
     assert.ok(file >= 0 && stopLine > file, `« === File karaoké … === » avant l’arrêt :\n${lines.join('\n')}`);
     assert.ok(lines.some(line => line.startsWith(`Réparation : ${id} découpée en 60 morceaux`)), `réparation faite pendant ce démarrage :\n${lines.join('\n')}`);
+  });
+
+  // Attend `ready()` (fonction asynchrone ou non), en cédant la main.
+  async function attendre(ready, label, ms = 20000) {
+    const deadline = Date.now() + ms;
+    while (!(await ready())) {
+      if (Date.now() > deadline) assert.fail(`${label} : rien après ${ms} ms`);
+      await sleep(50);
+    }
+  }
+  const DEUX_JOURS = 2 * DAY;
+
+  test('A2 : lendemain (mode PC) : soirée faite par les routes, un titre resté dans le faux KaraFun, puis antidatée de deux jours : au démarrage, la réparation puis la remise à zéro, bandeau reset et envoi suspendu, aucun ajout dans le faux KaraFun ; le titre de la veille en est retiré', async () => {
+    const port = await portsEssai();
+    const fake = await fauxKaraFun(port);
+    try {
+      const dir = copieEssai(port + 1001);
+      const env = envEssai('pc');
+      const base = `http://127.0.0.1:${port}`;
+      await apresHuitHeures();
+      let child = launch(argsEssai(port, { code: true }), { env, cwd: dir });
+      try {
+        await demarree(child, dir, port);
+        const key = await cleBar(base, env);
+        await relieeAuFaux(base, key, fake);
+        const { post } = await soireeParRoutes(base, key);
+        await post('/api/staff/settings', { auto: true });
+        await attendre(() => fake.state().queue.length >= 1, 'titre envoyé au faux KaraFun');
+      } finally { await child.stop(); }
+      const sent = fake.state().queue.map(q => q.queueId);
+      const id = antidater(dir, DEUX_JOURS);
+      const before = journalServeur(dir).length;
+      child = launch(argsEssai(port, { code: true }), { env, cwd: dir });
+      try {
+        await demarree(child, dir, port);
+        const key = await cleBar(base, env);
+        const state = await relieeAuFaux(base, key, fake);
+        assert.notEqual(soireeSauvegardee(dir), id, 'une soirée neuve');
+        assert.deepEqual([state.autoClose?.kind, state.autoClose?.eveningId, state.autoClose?.autoStopped, state.settings.auto],
+          ['reset', id, true, false], 'bandeau de remise à zéro, envoi suspendu');
+        await attendre(() => !fake.state().queue.some(q => sent.includes(q.queueId)), 'titre de la veille retiré du faux KaraFun');
+        assert.deepEqual(fake.state().queue, [], 'aucun ajout dans le faux KaraFun');
+      } finally { await child.stop(); }
+      const lines = journalServeur(dir).slice(before);
+      const at = text => lines.findIndex(line => line.startsWith(text));
+      assert.ok(at(ACTIVE) >= 0 && at(ACTIVE) < at('Fin de soirée : remise à zéro') && at('Fin de soirée : remise à zéro') < at('=== File karaoké '),
+        `réparation, remise à zéro, puis lignes de démarrage :\n${lines.join('\n')}`);
+    } finally { fake.close(); }
+  });
+
+  test('A2 : mise à jour en pleine soirée (mode PC) : journal d’une soirée de l’avant-veille et d’une activité de la dernière heure : au démarrage, la réparation de la soirée en cours, le bandeau du découpage, aucune remise à zéro, ni ajout ni lancement dans le faux KaraFun ; après « Retirer les personnes de la soirée précédente » et l’envoi réactivé, seul un titre d’après la coupure part', async () => {
+    const port = await portsEssai();
+    const fake = await fauxKaraFun(port);
+    try {
+      const dir = copieEssai(port + 1001);
+      const env = envEssai('pc');
+      const base = `http://127.0.0.1:${port}`;
+      await apresHuitHeures();
+      let child = launch(argsEssai(port, { code: true }), { env, cwd: dir });
+      let recent, mark;
+      try {
+        await demarree(child, dir, port);
+        const key = await cleBar(base, env);
+        await relieeAuFaux(base, key, fake);
+        const { post } = await soireeParRoutes(base, key);
+        await post('/api/staff/settings', { auto: true });
+        await attendre(() => fake.state().queue.length >= 1, 'titre envoyé au faux KaraFun');
+        await post('/api/staff/settings', { auto: false });
+        mark = dernierSeq(dir, soireeSauvegardee(dir));
+        recent = await soireeParRoutes(base, key, { table: '2', prenoms: ['Chloé', 'Denis'], titres: [2, 3] });
+      } finally { await child.stop(); }
+      const sent = fake.state().queue.map(q => q.queueId);
+      // Envoi automatique actif à l'arrêt, comme pendant la soirée.
+      const store = new NightStateStore(path.join(dir, 'data', 'soiree'));
+      const saved = store.load();
+      store.save({ ...saved, settings: { ...saved.settings, auto: true } });
+      // Un jour, pas deux : la coupure du matin a moins de 24 h, comme une mise
+      // à jour installée le soir qui suit (A2, « Marque durable »).
+      const id = antidater(dir, DAY, { garderApres: mark, garder: { tables: ['2'], personnes: recent.people.map(p => p.id) } });
+      const before = journalServeur(dir).length;
+      child = launch(argsEssai(port, { code: true }), { env, cwd: dir });
+      try {
+        await demarree(child, dir, port);
+        const key = await cleBar(base, env);
+        let state = await relieeAuFaux(base, key, fake);
+        assert.equal(soireeSauvegardee(dir), id, 'la soirée continue, jamais remise à zéro');
+        assert.deepEqual([state.autoClose?.kind, state.autoClose?.autoStopped, state.settings.auto], ['split', true, false],
+          `bandeau du découpage, envoi suspendu :\n${journalServeur(dir).slice(before).join('\n')}`);
+        assert.deepEqual(state.previousEvening.map(p => p.name), ['Alice', 'Bruno']);
+        // Deux rafraîchissements de la file : rien ne part ni ne se lance.
+        // gstack-timing-ok: attente fixe voulue, l'essai vérifie qu'il ne se passe rien pendant deux rafraîchissements (aucun signal à attendre).
+        await sleep(4500);
+        assert.deepEqual([fake.state().queue.map(q => q.queueId), fake.state().state === 'playing'], [sent, false], 'ni ajout ni lancement avant le geste du bar');
+        const call = (route, body) => fetch(`${base}${route}?key=${encodeURIComponent(key)}`, { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+        const left = await call('/api/staff/auto-close/leave-previous', { at: state.autoClose.at, personIds: state.previousEvening.map(p => p.id) });
+        assert.equal(left.removed, 2, JSON.stringify(left));
+        await call('/api/staff/settings', { auto: true });
+        const recentTitles = recent.people.map(p => p.title);
+        await attendre(() => fake.state().queue.some(q => !sent.includes(q.queueId)), 'un titre d’après la coupure envoyé');
+        const added = fake.state().queue.filter(q => !sent.includes(q.queueId)).map(q => q.title);
+        assert.ok(added.every(title => recentTitles.includes(title)), `titres envoyés : ${added.join(', ')}`);
+        state = await etat(base, key);
+        assert.deepEqual(state.previousEvening, []);
+      } finally { await child.stop(); }
+      const lines = journalServeur(dir).slice(before);
+      assert.ok(lines.some(line => line.startsWith(`Réparation : ${id} découpée`)), `réparation de la soirée en cours :\n${lines.join('\n')}`);
+      assert.ok(lines.some(line => line.startsWith('Fin de soirée : découpage')), `bandeau du découpage :\n${lines.join('\n')}`);
+      assert.ok(!lines.some(line => line.startsWith('Fin de soirée : remise à zéro')), 'aucune remise à zéro');
+    } finally { fake.close(); }
+  });
+
+  test('A2 : rien à clore (mode PC) : une soirée sans table ordinaire, antidatée de deux jours, n’est jamais close ; installation neuve : la table « 1 » du premier lancement est close le lendemain, son QR révoqué, et ne revient pas', async () => {
+    const port = await portsEssai();
+    const env = envEssai('pc');
+    // Soirée vide : data/tables.json ne garde que « En solo ».
+    const empty = copieEssai(port + 1001);
+    fs.mkdirSync(path.join(empty, 'data'), { recursive: true });
+    fs.writeFileSync(path.join(empty, 'data', 'tables.json'), JSON.stringify({ version: 1, baseUrl: '',
+      tables: [{ id: 'Comptoir', name: 'En solo', headcount: null, individual: true, secret: 'A'.repeat(22) }] }));
+    const id = await premiereSoiree(empty, port, env);
+    const saved = new NightStateStore(path.join(empty, 'data', 'soiree')).load();
+    assert.deepEqual(saved.scheduler.tables.map(t => t.id), ['Comptoir'], 'aucune table ordinaire sauvegardée');
+    assert.ok(!lignesSoiree(empty, id).some(e => e.ev === 'table.opened' && e.tableId !== 'Comptoir'), 'aucune table ordinaire ouverte');
+    antidater(empty, DEUX_JOURS);
+    await premiereSoiree(empty, port, env);
+    assert.equal(soireeSauvegardee(empty), id, 'rien à clore : la soirée continue');
+    // Installation neuve : la table « 1 », close le lendemain, ne revient pas.
+    const fresh = copieEssai(port + 1001);
+    const first = await premiereSoiree(fresh, port, env);
+    const tables = () => JSON.parse(fs.readFileSync(path.join(fresh, 'data', 'tables.json'), 'utf8')).tables.map(t => t.id);
+    assert.ok(tables().includes('1'), 'table « 1 » au premier lancement');
+    antidater(fresh, DEUX_JOURS);
+    await premiereSoiree(fresh, port, env);
+    assert.notEqual(soireeSauvegardee(fresh), first, 'la soirée du premier lancement est close');
+    assert.deepEqual(tables(), ['Comptoir'], 'table « 1 » close, son QR révoqué');
+    await premiereSoiree(fresh, port, env);
+    assert.deepEqual(tables(), ['Comptoir'], 'la table « 1 » ne revient pas');
+  });
+
+  test('A7 : test/scenario-qa.js sans argument : son aide et le code 2', async () => {
+    const run = spawn(process.execPath, [path.join(__dirname, 'scenario-qa.js')], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    run.stderr.on('data', chunk => { err += chunk; });
+    const code = await new Promise(resolve => run.once('close', resolve));
+    assert.equal(code, 2);
+    assert.match(err, /^Usage : node test\/scenario-qa\.js <lendemain\|decoupage> <port>/);
   });
 }

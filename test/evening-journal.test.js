@@ -14,6 +14,20 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'soirees-'));
 const lines = (dir, id) => fs.readFileSync(path.join(dir, id, 'journal.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 const clock = (start = Date.UTC(2026, 9, 3, 19, 0)) => { let t = start; const now = () => t; now.add = ms => { t += ms; }; return now; };
 
+test('B1 : le petit mot d’un refus de duo n’entre jamais dans le journal, même imbriqué ; why et withMessage gardés', () => {
+  const dir = tmp(), now = clock();
+  const journal = new EveningJournal({ dir, now, app: { version: 'v3.5.0', commit: 'abc1234' }, boot: 'b1' });
+  journal.open({ rules: {} });
+  journal.append('duo.answered', { personId: 'p2', entryId: 'e1', ownerId: 'p1', partnerId: 'p2', accepted: false,
+    why: 'tooHard', withMessage: true, message: 'repère-petit-mot', params: { message: 'repère-petit-mot', why: 'tooHard' } });
+  const row = lines(dir, journal.id).at(-1);
+  assert.deepEqual({ ...row.params }, { why: 'tooHard' });
+  assert.equal(row.message, undefined);
+  assert.equal(row.why, 'tooHard');
+  assert.equal(row.withMessage, true);
+  assert.ok(!fs.readFileSync(path.join(dir, journal.id, 'journal.jsonl'), 'utf8').includes('repère-petit-mot'));
+});
+
 test('journal : une ligne par événement, identifiants seulement, prénoms dans meta.json', () => {
   const dir = tmp(), now = clock();
   const journal = new EveningJournal({ dir, now, app: { version: 'v1.4.0', commit: 'abc1234' }, boot: 'b1' });

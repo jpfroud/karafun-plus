@@ -336,7 +336,7 @@ test('personne partie : titres suivants retirés de KaraFun, envoi en cours annu
 
   // Alice part pendant son titre : rien à retirer, sa liste est vidée.
   const aliceLeft = plain(await f.call('POST /api/staff/person/leave', { personId: alice.id }));
-  assert.deepEqual(aliceLeft, { ok: true, removedFromKaraFun: 0, pendingCancelled: false });
+  assert.deepEqual(aliceLeft, { ok: true, removedFromKaraFun: 0, pendingCancelled: false, songsDropped: 1 });
   assert.deepEqual(bridge.calls, []);
   assert.ok(alice.withdrawnAt);
   assert.equal(alice.backlog.length, 0);
@@ -347,7 +347,7 @@ test('personne partie : titres suivants retirés de KaraFun, envoi en cours annu
   f.setPending({ sel: { ids: [bruno.id], song: { entryId: 'x', songId: 5, title: 'Envoi' }, label: 'Bruno', names: ['Bruno'] },
     cancelled: false, before: new Set([21, 22]), at: Date.now() });
   const brunoLeft = plain(await f.call('POST /api/staff/person/leave', { personId: bruno.id }));
-  assert.deepEqual(brunoLeft, { ok: true, removedFromKaraFun: 1, pendingCancelled: true });
+  assert.deepEqual(brunoLeft, { ok: true, removedFromKaraFun: 1, pendingCancelled: true, songsDropped: 2 });
   assert.deepEqual(bridge.calls, [['remove', 22]]);
   assert.equal(upcoming.cancelled, true);
   assert.equal(f.staffState().removalPending, 1, 'le bar voit le retrait en attente');
@@ -472,7 +472,9 @@ test('préparer les tables : QR émis, effectif réglé, bornes respectées', as
   assert.ok(g.sched.table('10', false) && !g.sched.table('11', false), '10 tables par défaut');
   const h = harness();
   await h.call('POST /api/staff/tables-create', { count: 500 });
-  assert.ok(h.sched.table('60', false) && !h.sched.table('61', false), '60 tables au plus');
+  // 60 tables au plus, « En solo » compris (C2, Scheduler.TABLE_LIMIT).
+  assert.equal(h.sched.tables.size, 60, '60 tables au plus, « En solo » compris');
+  assert.ok(h.sched.table('59', false) && !h.sched.table('60', false) && h.sched.table('Comptoir', false));
 });
 
 test('invitation En solo : lien et QR à usage unique, secret absent de l’état du bar', async () => {
@@ -1271,4 +1273,142 @@ test('Battle : la réponse d’une proposition et la vue « En solo » suivent l
   const solo = plain(f.publicState(solo1, 'Comptoir').battle);
   assert.deepEqual(solo.eligiblePersonIds, [solo1.id]);
   assert.equal('automation' in solo, false);
+});
+
+// ---------------------------------------------------------------- lot C : déplacer des personnes, compteurs de titres
+const MOVE = 'POST /api/staff/people/move';
+const refusedWith = (code, message, status = 409) => error =>
+  error.code === code && error.status === status && error.message === message;
+
+function moveNight(f) {
+  const lea = f.sched.join({ tableId: '4', name: 'Léa', headcount: 3 });
+  const max = f.sched.join({ tableId: '4', name: 'Max' });
+  const zoe = f.sched.join({ tableId: '5', name: 'Zoé', headcount: 2 });
+  const sam = f.sched.join({ tableId: 'Comptoir', name: 'Sam' });
+  for (const id of ['4', '5', 'Comptoir']) f.access.issue(id);
+  const events = [];
+  const journal = f.sched.onEvent;
+  f.sched.onEvent = (type, fields) => { events.push(type); journal?.(type, fields); };
+  return { lea, max, zoe, sam, events };
+}
+
+test('C2 : people/move refuse un corps mal formé (400, nom du champ), sans table ni QR ni journal', async () => {
+  const f = harness();
+  const { lea, events } = moveNight(f);
+  const tables = [...f.sched.tables.keys()].join(), version = f.sched.version;
+  for (const [body, field] of [
+    [{ from: 4, personIds: [lea.id], to: '5' }, 'from'],
+    [{ from: '4', personIds: [lea.id], to: 5 }, 'to'],
+    [{ from: '4', personIds: [lea.id], to: '5', newTable: true }, 'to'],
+    [{ from: '4', personIds: [lea.id] }, 'to'],
+    [{ from: '4', personIds: [lea.id], newTable: 'oui' }, 'newTable'],
+    [{ from: '4', personIds: [lea.id], to: '5', closeSource: 1 }, 'closeSource'],
+    [{ from: '4', personIds: [lea.id, lea.id], to: '5' }, 'personIds'],
+    [{ from: '4', personIds: [], to: '5' }, 'personIds'],
+  ]) {
+    await assert.rejects(f.call(MOVE, body), refusedWith('BAD_REQUEST',
+      `Requête invalide (${field}) : recharge la page du bar, puis refais le geste.`, 400), JSON.stringify(body));
+  }
+  assert.equal([...f.sched.tables.keys()].join(), tables);
+  assert.equal(f.sched.version, version);
+  assert.deepEqual(events, []);
+});
+
+test('C2 : people/move, refus d’état en 409 avec code et texte, rien ne change', async () => {
+  const f = harness();
+  const { lea, max, sam, events } = moveNight(f);
+  const version = f.sched.version;
+  await assert.rejects(f.call(MOVE, { from: '4', personIds: ['0123456789ab'], to: '5' }),
+    refusedWith('MOVE_STALE', 'Une personne cochée n\'est plus inscrite : rien n\'a été déplacé.'));
+  await assert.rejects(f.call(MOVE, { from: '4', personIds: [lea.id], to: '9' }),
+    refusedWith('MOVE_TARGET_GONE', 'Table 9 n\'existe plus : rien n\'a été déplacé. Choisis une autre table.'));
+  assert.ok(!f.sched.tables.has('9') && !f.access.get('9'), 'ni table ni QR');
+  await assert.rejects(f.call(MOVE, { from: '4', personIds: [lea.id], to: '5', closeSource: true }),
+    refusedWith('CLOSE_SOURCE_NOT_EMPTY', 'Table 4 ne sera pas vide : rien n\'a été déplacé. Coche toutes ses personnes, ou décoche « Fermer Table 4 une fois vide ».'));
+  await assert.rejects(f.call(MOVE, { from: 'Comptoir', personIds: [sam.id], to: '5', closeSource: true }),
+    refusedWith('BAD_REQUEST', 'Requête invalide (closeSource) : recharge la page du bar, puis refais le geste.', 400));
+  f.setPending({ sel: { ids: [lea.id], song: { entryId: 'x', songId: 5, title: 'Toxic' }, label: 'Léa', names: ['Léa'] },
+    cancelled: false, before: new Set(), at: Date.now() });
+  await assert.rejects(f.call(MOVE, { from: '4', personIds: [lea.id, max.id], to: '5' }),
+    refusedWith('MOVE_SENDING', '« Toxic » de Léa part vers KaraFun : rien n\'a été déplacé. Refais ce déplacement dans un instant.'));
+  f.setRecoveredPending(true);
+  await assert.rejects(f.call(MOVE, { from: '4', personIds: [lea.id], newTable: true }),
+    refusedWith('MOVE_UNCONFIRMED', 'Un envoi interrompu est à vérifier dans KaraFun (alerte en haut de la page) : rien n\'a été déplacé. Vérifie-le, puis refais ce déplacement.'));
+  assert.ok(!f.sched.tables.has('1') && !f.access.get('1'), '« Nouvelle table » refusée : ni table ni QR');
+  assert.equal(f.sched.version, version);
+  assert.deepEqual(events, []);
+});
+
+test('C2 : people/move réussi : fusion qui ferme la source, puis « Nouvelle table » avec son QR, un seul envoi compté', async () => {
+  const f = harness();
+  const { lea, max, zoe } = moveNight(f);
+  const sent = (() => { f.sched.chooseSong(lea, { songId: 77, title: 'Déjà chargé' }); return sendNext(f, 31); })();
+  const merged = plain(await f.call(MOVE, { from: '4', personIds: [lea.id, max.id], to: '5', closeSource: true }));
+  assert.deepEqual(merged, { ok: true, moved: [{ id: lea.id, name: 'Léa' }, { id: max.id, name: 'Max' }], followers: [], renamed: [],
+    target: { id: '5', name: 'Table 5', individual: false, created: false }, source: { id: '4', name: 'Table 4', closed: true },
+    message: 'Léa et Max sont maintenant à Table 5.' });
+  assert.ok(!f.sched.tables.has('4') && !f.access.get('4'), 'source fermée, QR révoqué');
+  assert.deepEqual(plain(sent.sel.groups), ['5'], 'le titre déjà dans KaraFun ne bloque pas : son reçu suit');
+  const body = { from: '5', personIds: [zoe.id], newTable: true };
+  const created = plain(await f.call(MOVE, body));
+  assert.equal(created.target.id, '1');
+  assert.equal(created.target.created, true);
+  assert.ok(f.access.get('1'), 'QR de la nouvelle table');
+  assert.equal(created.message, 'Zoé est maintenant à Table 1.');
+  await assert.rejects(f.call(MOVE, body), refusedWith('MOVE_STALE', 'Zoé est maintenant à Table 1 : rien n\'a été déplacé.'));
+  assert.deepEqual([...f.sched.tables.keys()].filter(id => /^\d+$/.test(id)).sort(), ['1', '5'], 'une seule table créée');
+  // Vers « En solo » avec deux personnes : la ligne de succès le dit.
+  const solo = plain(await f.call(MOVE, { from: '5', personIds: [lea.id, max.id], to: 'Comptoir' }));
+  assert.equal(solo.message, 'Léa et Max sont maintenant en solo. Un téléphone ne garde qu\'une personne : dans « Solistes », donne un « QR de reprise » à chaque soliste marqué « sans téléphone ».');
+  const people = plain(f.staffState().people);
+  assert.deepEqual(people.filter(p => p.noPhone).map(p => p.name).sort(), ['Léa', 'Max']);
+  assert.equal(people.find(p => p.name === 'Sam').noPhone, false, 'soliste inscrit par son QR : jamais');
+});
+
+test('C2 : 60 tables au plus, « En solo » compris, pour le déplacement comme pour POST /api/staff/table', async () => {
+  const f = harness();
+  const { lea } = moveNight(f);
+  for (let n = 10; f.sched.tables.size < 60; n++) await f.call('POST /api/staff/table', { id: String(n), headcount: 2 });
+  const limit = 'La limite de 60 tables est atteinte : marque partie une table qui n\'est plus là (« Détails » → « Table partie »), puis réessaie.';
+  await assert.rejects(f.call(MOVE, { from: '4', personIds: [lea.id], newTable: true }), refusedWith('TABLE_LIMIT', limit));
+  await assert.rejects(f.call('POST /api/staff/table', { id: '99', headcount: 2 }), refusedWith('TABLE_LIMIT', limit));
+  await f.call('POST /api/staff/table', { id: '5', headcount: 6 });
+  assert.equal(f.sched.tables.get('5').headcount, 6, 'à 60 tables, les places d’une table qui existe changent encore');
+  assert.equal(plain(f.staffState()).tableLimit, 60);
+});
+
+test('C2 : compteurs de titres (liste, KaraFun, en route, scène, duo d’une autre table) et songsDropped au départ', async () => {
+  const f = harness();
+  const lea = f.sched.join({ tableId: '4', name: 'Léa', headcount: 3 });
+  const max = f.sched.join({ tableId: '4', name: 'Max' });
+  const tom = f.sched.join({ tableId: '4', name: 'Tom' });
+  const bob = f.sched.join({ tableId: '2', name: 'Bob', headcount: 1 });
+  for (let k = 0; k < 4; k++) f.sched.chooseSong(lea, { songId: 600 + k, title: `Léa ${k}` }, 'append');
+  const inKaraFun = sendNext(f, 41);                       // un titre de Léa dans KaraFun
+  f.sched.chooseSong(max, { songId: 700, title: 'Max sur scène' });
+  const stage = sendNext(f, 42, { startedAt: Date.now() }); // sur scène : compté nulle part
+  assert.deepEqual(plain([inKaraFun.sel.ids, stage.sel.ids]), [[lea.id], [max.id]]);
+  f.tracked().push({ queueId: 43, sel: { ids: [bob.id, max.id], song: { entryId: 'd', songId: 701, title: 'Duo' }, label: 'Bob & Max' },
+    addedAt: Date.now(), startedAt: null });
+  f.setBridge(fakeBridge([{ queueId: 42, songId: 700 }, { queueId: 41, songId: 600 }, { queueId: 43, songId: 701 }], 42));
+  f.setPending({ sel: { ids: [tom.id], song: { entryId: 'x', songId: 702, title: 'En route' }, label: 'Tom', names: ['Tom'] },
+    cancelled: false, before: new Set(), at: Date.now() });
+  const state = plain(f.staffState());
+  const table = id => state.tables.find(t => t.id === id);
+  const person = id => state.people.find(p => p.id === id);
+  assert.deepEqual([table('4').songCount, table('4').sentCount], [3, 2], 'liste 3 ; KaraFun 1 et en route 1');
+  assert.deepEqual([table('2').songCount, table('2').sentCount], [0, 1], 'le duo compte pour la table de son auteur');
+  assert.deepEqual([person(lea.id).songCount, person(lea.id).sentCount, person(max.id).sentCount, person(tom.id).sentCount], [3, 1, 0, 1]);
+  const lines = [];
+  const journal = f.sched.onEvent;
+  f.sched.onEvent = (type, fields) => { lines.push([type, fields]); journal?.(type, fields); };
+  const left = plain(await f.call('POST /api/staff/table-left', { id: '4' }));
+  assert.equal(left.songsDropped, 5);
+  assert.equal(left.pendingCancelled, true);
+  assert.equal(left.keptAsSolo, 1, 'le duo reste à son auteur');
+  assert.equal(lines.find(([type]) => type === 'table.left')[1].songsDropped, 3, 'la ligne du journal garde la liste');
+  // Sans titre : 0.
+  const g = harness();
+  const ana = g.sched.join({ tableId: '7', name: 'Ana', headcount: 1 });
+  assert.equal(plain(await g.call('POST /api/staff/person/leave', { personId: ana.id })).songsDropped, 0);
 });

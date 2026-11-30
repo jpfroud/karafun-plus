@@ -990,7 +990,7 @@ const ROTATED = key => ({ code: 0, stderr: '', stdout: `Nouvelle clé du bar éc
   'Redémarre la file pour l’appliquer, puis donne aux gérants le lien de --print-staff-url : l’ancien lien ne marche plus.\n' });
 const TEMPORARY_KEY = path.join(DATA, `staff-key.${process.pid}.tmp`);
 const SECURITY_HEADERS = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff',
-  'x-frame-options': 'DENY', 'content-security-policy': 'frame-ancestors \'none\'' };
+  'x-frame-options': 'DENY', 'content-security-policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' };
 
 // État complet du disque en mémoire (data/ et journal/) et du fichier de clé du test.
 const diskState = g => ({ writes: g.memory.writes.length, mkdirs: g.memory.mkdirs.length,
@@ -1230,12 +1230,13 @@ function callGzip(f, url) {
   });
 }
 
-test('T13 en-têtes de sécurité sur toutes les réponses du mode serveur, aucun en mode PC', async () => {
+test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes ; HSTS seulement en mode serveur', async () => {
   const routes = (g, key) => {
     g.sched.table('1').headcount = 4;
     const secret = g.access.issue('1');
     return [['GET', '/', 403], ['GET', `/t/1/${secret}`, 200], ['GET', withKey('/staff', key), 200],
       ['GET', withKey('/api/staff/state', key), 200], ['GET', '/api/state?table=1&access=faux', 403], ['GET', '/app.css', 200],
+      ['GET', '/sw.js', 200],
       ['GET', '/inconnu', 404], ['POST', '/api/inconnu', 404], ['PUT', '/', 405]];
   };
   const f = harness();
@@ -1253,13 +1254,41 @@ test('T13 en-têtes de sécurité sur toutes les réponses du mode serveur, aucu
   assert.equal(zipped.status, 200);
   assert.equal(zipped.headers['content-encoding'], 'gzip');
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(zipped.headers[name], value, `gzip : ${name}`);
-  // Harnais PC : aucun des quatre.
+  // Harnais PC : les mêmes, sans Strict-Transport-Security (le PC parle HTTP).
   const pc = harness({ serverEnv: false });
   for (const [method, url, status] of routes(pc, pc.STAFF_KEY)) {
     const label = `PC ${method} ${url.replace(/key=[^&]+/, 'key=…')}`;
     const r = await call(pc, method, url, { remote: '172.18.0.5' });
     assert.equal(r.status, status, label);
-    for (const name of Object.keys(SECURITY_HEADERS)) assert.equal(name in r.headers, false, `${label} : ${name}`);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (name === 'strict-transport-security') assert.equal(name in r.headers, false, `${label} : ${name}`);
+      else assert.equal(r.headers[name], value, `${label} : ${name}`);
+    }
+  }
+  // Service worker des notifications (plan du 8 novembre, B3 et B4) : les deux
+  // ports du mode serveur, et le port des clients du mode PC, que la boucle
+  // ci-dessus ne lit pas ; sans Service-Worker-Allowed (portée /t/ donnée par la page).
+  for (const [g, port, label] of [[f, f.PORT, 'serveur'], [f, f.PUBLIC_PORT, 'serveur, port des clients'],
+    [pc, pc.PORT, 'PC'], [pc, pc.PUBLIC_PORT, 'PC, port des clients']]) {
+    const r = await call(g, 'GET', '/sw.js', { remote: '172.18.0.5', port });
+    assert.equal(r.status, 200, label);
+    assert.equal(r.headers['content-type'], 'text/javascript; charset=utf-8', label);
+    assert.match(String(r.headers['cache-control']), /no-store/, label);
+    assert.equal('service-worker-allowed' in r.headers, false, label);
+    assert.match(String(r.text || r.body || ''), /notificationclick/, `${label} : le fichier servi`);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (g === pc && name === 'strict-transport-security') assert.equal(name in r.headers, false, `${label} : ${name}`);
+      else assert.equal(r.headers[name], value, `${label} : ${name}`);
+    }
+  }
+  // Page du bar sur le PC : la redirection de « / » vers /staff porte les mêmes.
+  const entry = await call(pc, 'GET', '/', { headers: { host: `localhost:${pc.PORT}` } });
+  assert.equal(entry.status, 302);
+  assert.match(entry.headers.location, /^\/staff\?key=/);
+  assert.equal(entry.headers['referrer-policy'], 'no-referrer');
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    if (name === 'strict-transport-security') assert.equal(name in entry.headers, false, `PC GET / 302 : ${name}`);
+    else assert.equal(entry.headers[name], value, `PC GET / 302 : ${name}`);
   }
 });
 

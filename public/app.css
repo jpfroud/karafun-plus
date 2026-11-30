@@ -27,6 +27,8 @@ a { color: var(--accent); }
 .btn.danger { color: var(--bad); }
 .btn.wide { width: 100%; }
 .btn[disabled] { opacity: .45; cursor: default; }
+/* Lien à l'aspect de bouton : couleur, soulignement et texte centré d'un bouton. */
+a.btn { display: inline-flex; align-items: center; justify-content: center; color: var(--text); text-decoration: none; }
 .row { display: flex; gap: 10px; align-items: center; }
 .row.wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
@@ -151,6 +153,8 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .staff-alert .alert-close { appearance: none; flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .staff-alert .alert-close:hover { border-color: var(--accent); }
 .staff-alert.gone-alert { border-color: var(--warn); background: rgba(255,176,32,.12); flex-wrap: wrap; }
+/* Bandeau de fin de soirée sans rien à faire : aspect d'information. */
+.staff-alert.info { border-color: var(--line); background: var(--surface); font-weight: 400; }
 .staff-alert .alert-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 /* Essais KaraFun arrêtés, vidage de la file : texte long et boutons, passés dessous sur téléphone. */
 .staff-alert.kf-stopped, .staff-alert.with-actions { flex-wrap: wrap; }
@@ -164,11 +168,17 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .queue-panel { grid-column: span 7; }
 .tables-panel { grid-column: span 7; }
 .identity-panel { grid-column: span 5; }
-.evening-panel { grid-column: span 4; }
-.rules-panel { grid-column: span 8; }
+/* Plus, deux par deux au-delà de 1100 px (plan du 8 novembre, D5), rangées de
+   12 colonnes pleines dans l'ordre du balisage : Battle et Fermeture du bar ;
+   KaraFun et Spotify ; Règles de la soirée et Accès et QR ; Statistiques et
+   journal, Mise à jour et Fin de soirée. */
 .battle-panel { grid-column: span 7; }
+.evening-panel { grid-column: span 5; }
+.diagnostics-panel { grid-column: span 7; }
 .spotify-panel { grid-column: span 5; }
-.diagnostics-panel, .access-panel, .journal-panel, .update-panel, .end-panel { grid-column: span 6; }
+.rules-panel { grid-column: span 7; }
+.access-panel { grid-column: span 5; }
+.journal-panel, .update-panel, .end-panel { grid-column: span 6; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .count { display: inline-block; min-width: 32px; padding: 1px 8px; border-radius: 99px; text-align: center; font-size: 15px; color: var(--accent); background: rgba(255,79,163,.13); vertical-align: middle; }
 .live-stage { padding: 11px 0; display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 10px; border-bottom: 1px solid var(--line); }
@@ -198,7 +208,13 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .staff .switch input { flex: none; }
 .queue-head, .queue-item { display: grid; grid-template-columns: 46px 24px minmax(0,1.05fr) minmax(0,1.15fr) 44px 118px; column-gap: 6px; align-items: center; }
 .row-pick { display: inline-flex; align-items: center; gap: 2px; }
-.row-pick input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.row-pick input, .pick-row input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
+/* Ligne à cocher d'une liste de personnes (fenêtre « Retirer les personnes de la soirée précédente ») : 44 px au moins. */
+.pick-list { display: grid; gap: 2px; margin: 8px 0; }
+.pick-row { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+/* Boutons collés au bas de la fenêtre, sauf sur un écran bas (téléphone tenu en largeur). */
+.staff-dialog .dialog-footer { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding-top: 10px; margin: 10px 0 0; }
+@media (max-height: 479px) { .staff-dialog .dialog-footer { position: static; } }
 .row-pick > span { display: inline-block; width: 18px; }
 .queue-item.picked { background: rgba(255,93,108,.12); }
 .solver-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 10px; }
@@ -292,7 +308,6 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .private-event .switch { font-weight: 750; }
 .private-event-panel { display: grid; gap: 8px; }
 .private-event-panel .solo-invite-url { margin-bottom: 0; }
-.private-event-panel a.btn { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; }
 .soloists { display: grid; gap: 6px; }
 .soloists .welcome-title { margin-top: 4px; }
 .soloist-list { display: grid; gap: 0; max-height: 420px; overflow-y: auto; }
@@ -349,7 +364,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .table-card .table-name-editor { flex: 1 1 130px; min-width: 0; }
 .table-card .table-name-editor input { min-height: 35px; padding: 5px 8px; font-weight: 750; }
 .table-card-head .btn { flex: none; }
-.staff .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .table-card .table-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .table-card .table-actions input { width: 65px; min-height: 36px; }
 .table-card .table-actions .danger { margin-left: auto; }
@@ -371,6 +386,8 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .identity-who > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Titres et passages, dernière activité : ils passent à la ligne pour que l'heure reste lisible. */
 .identity-who > span { overflow-wrap: break-word; }
+/* Repères « prénom à saisir », « soirée précédente » : à la taille de leur texte, pas étirés sur la colonne. */
+.identity-who > .badge { justify-self: start; }
 .identity-row [data-identity-note] { min-width: 0; }
 .identity-actions { display: flex; gap: 5px; }
 .identity-actions button { white-space: nowrap; }
@@ -458,7 +475,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .marker-label { font-weight: 700; }
 .live-actions { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin-top: 14px; }
 .live-actions .btn { min-height: 52px; padding: 8px 6px; font-size: 15px; }
-.live-autoplay { display: flex; min-height: 44px; margin-top: 8px; font-weight: 700; }
+.live-autoplay, .evening-switch { display: flex; min-height: 44px; margin-top: 8px; font-weight: 700; }
 #absentBtn { margin-top: 10px; }
 .next-block { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .next-block h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
@@ -513,6 +530,8 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .qr-help { font-size: 18px; font-weight: 750; margin: 8px 0; }
 .sheet-actions { margin: 14px 0; }
 .staff-tabs { display: none; }
+/* Pastille d'onglet, sur les deux pages et à toute largeur (E7) : chiffre en --bg (6,3:1 sur --accent). */
+.tab-badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--bg); font-size: 11px; line-height: 16px; }
 @media (min-width: 900px) {
   #selectMode { display: none; }
 }
@@ -538,7 +557,6 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
     border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 750; }
   .staff-tabs button.on { color: var(--text); background: var(--surface-2); box-shadow: inset 0 -3px 0 var(--accent); }
   .tab-icon { font-size: 21px; line-height: 1; }
-  .tab-badge { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; line-height: 16px; }
   .tab-dot { position: absolute; top: 7px; left: calc(50% + 9px); width: 11px; height: 11px; border-radius: 50%; background: var(--warn); border: 2px solid var(--bg); }
   .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
   .queue-panel:not(.selecting) .bulk-only, .queue-panel:not(.selecting) .row-pick input { display: none; }
@@ -655,3 +673,32 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 @media (min-width: 900px) { .queue-head, .queue-item { grid-template-columns: 46px 24px minmax(0,1.05fr) minmax(0,1.15fr) 44px 220px; } }
 /* Après le nom du titre, qui garde la priorité dans la cellule coupée à droite. */
 .queue-item .song-cell .badge.tune { font-size: 10px; padding: 1px 5px; margin-left: 2px; vertical-align: 1px; }
+
+/* Fenêtre « Détails » : personnes et « Déplacer vers… » (plan du 8 novembre, C4). */
+.table-songs { display: block; font-size: 12px; color: var(--text); }
+.table-songs.muted { color: var(--muted); }
+#tableSheet .pick-row { min-height: 44px; }
+#tableSheet .gone-row { margin: 4px 0; }
+.move-bar { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; background: var(--surface); }
+.move-bar.stuck { position: sticky; bottom: 0; z-index: 1; }
+.move-bar select { flex: 1 1 140px; min-width: 0; }
+.move-bar .move-close { display: flex; min-height: 44px; align-items: center; }
+.move-bar #tableMoveStatus { margin: 6px 0 0; }
+.move-bar #tableMoveStatus:empty { display: none; }
+@media (max-height: 479px) { .move-bar.stuck { position: static; } }
+
+/* Lot D (plan du 8 novembre) : titres de repli de 44 px au moins au toucher,
+   toujours sur la page des chanteurs, sous 900 px sur celle du bar. Écrit en
+   fin de fichier pour l'emporter sur les règles de chaque repli ; le summary
+   reste en display: list-item, son triangle dit qu'il se déplie. */
+.client summary { min-height: 44px; padding: 11px 0; }
+@media (max-width: 899px) { .staff summary { min-height: 44px; padding: 11px 0; } }
+/* D4 : sous 650 px, l'aide de glisser seulement une poignée armée, la phrase du
+   solveur seulement quand l'optimisation est indisponible. */
+@media (max-width: 649px) {
+  .staff #queueHint:not(.armed) { display: none; }
+  .staff #solverText:not(.unavailable) { display: none; }
+}
+/* Replis des « Règles de la soirée » (D2) : la marge de leur dernier bloc
+   reste dans le repli ouvert, le même écart entre blocs (14 px) jusqu'à son bas. */
+.rules-panel .disclosure[open] { display: flow-root; }

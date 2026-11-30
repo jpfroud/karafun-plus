@@ -15,7 +15,14 @@ class Element {
     this.value = '';
     this.listeners = {};
     this.hidden = false;
+    // Comme un navigateur : la page bascule des classes (aides de la File, lot D).
+    const classes = new Set();
+    this.classList = { toggle: (name, on) => { if (on ?? !classes.has(name)) classes.add(name); else classes.delete(name); },
+      add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) };
   }
+  // Un parent commun, lui-même sans parent : la page déplace l'événement privé
+  // (insertBefore) et remonte vers les replis d'une cible (lot D).
+  get parentElement() { return this === rootNode ? null : rootNode; }
   // Plusieurs écouteurs par événement, comme dans un navigateur.
   addEventListener(name, listener) {
     const previous = this.listeners[name];
@@ -25,15 +32,19 @@ class Element {
   removeAttribute(name) { delete this[`attr:${name}`]; }
   querySelectorAll() { return []; }
   contains() { return false; }
+  // Lignes de la bande des alertes (insérées, puis retirées) : rien à suivre ici.
+  insertBefore(node) { return node; }
+  remove() {}
   getAttribute() { return null; }
   showModal() { this.open = true; }
   close() { this.open = false; }
 }
+const rootNode = new Element();
 const elements = new Map();
 const get = id => elements.get(id) || (elements.set(id, Object.assign(new Element(), { id })), elements.get(id));
 // Gestionnaires délégués de la page (× des recherches, +10 min…).
 const documentListeners = {};
-const document = { activeElement: null, hidden: false, getElementById: get,
+const document = { activeElement: null, hidden: false, getElementById: get, createElement: () => new Element(),
   addEventListener: (name, listener) => { (documentListeners[name] ||= []).push(listener); } };
 const documentEvent = (name, target) => (documentListeners[name] || []).forEach(listener => listener({ target }));
 const singer = { id: 'alice', name: 'Alice', tableId: '1', active: true, songCount: 1,
@@ -191,24 +202,10 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     'un refus explicite ne doit pas être présenté comme un simple délai de confirmation');
   assert.doesNotMatch(get('battleStatus').textContent, /\.\./, 'la ponctuation du message reste lisible');
 
-  // Alerte fermée : elle reste fermée pendant ce démarrage, revient après un redémarrage.
+  // Alerte fermée, puis revenue après un redémarrage : essai repris par
+  // staff-ui-coverage (« bande des alertes ligne par ligne »), dont le DOM
+  // simulé lit une bande faite de lignes.
   battle = { phase: 'idle' };
-  presencePending = ['Zoé'];
-  poll();
-  await settle();
-  assert.match(get('staffAlerts').innerHTML, /Je suis là » pour Zoé[\s\S]*data-dismiss-alert="presence"/);
-  const text = get('staffAlerts').innerHTML.match(/<span>([^<]*Zoé[^<]*)<\/span>/)[1];
-  const alertBox = { querySelector: () => ({ textContent: text }) };
-  const closeButton = { dataset: { dismissAlert: 'presence' }, closest: () => alertBox };
-  get('staffAlerts').listeners.click({ target: { closest: selector => selector === '[data-dismiss-alert]' ? closeButton : null } });
-  assert.doesNotMatch(get('staffAlerts').innerHTML, /Zoé/, 'l’alerte fermée disparaît');
-  poll();
-  await settle();
-  assert.doesNotMatch(get('staffAlerts').innerHTML, /Zoé/, 'elle reste fermée tant que rien ne change');
-  bootId = 'boot-2';
-  poll();
-  await settle();
-  assert.match(get('staffAlerts').innerHTML, /Zoé/, 'après un redémarrage, la même alerte réapparaît');
 
   // Battle lancée par le bar : la recherche part pendant la frappe, sans
   // bouton « Chercher », comme l'ajout d'une chanson.

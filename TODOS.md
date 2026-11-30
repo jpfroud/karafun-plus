@@ -34,7 +34,7 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **Why:** L'avant/après du plan du 8 novembre se mesure en pixels et en mots. Ces indicateurs disent si les pages servent mieux le bar : moins d'invitations perdues, un premier titre demandé plus tôt, plus de duos et de Battles.
 
-**Context:** Reporté par la relecture CEO du 9 novembre 2026 (F10) ; la note finale au gérant les cite. Les événements existent déjà au journal : `duo.invited` et `duo.inviteExpired`, `person.joined` et `song.requested`, `battle.proposed`, `duo.openRequested`, `defer.requested`. Comparer les mêmes indicateurs sur les soirées d'avant et d'après la livraison, sans prénom (clés S… de l'export). Outil d'essai hors de `livrable.json`, comme `test/rejeu-soiree.js`, avec son test dans `test/run-offline.js`.
+**Context:** Reporté par la relecture CEO du 9 novembre 2026 (F10) ; la note finale au gérant les cite. Les événements existent déjà au journal : `duo.invited` et `duo.inviteExpired`, `person.joined` et `song.requested`, `battle.proposed`, `duo.openRequested`, `defer.requested`. Le script donne aussi le nombre d'invitations de duo par soirée (`duo.invited`) et sépare les duos ouverts selon leur bouton (`duo.openRequested`, champ `fromCatalog` : vrai pour « Qui veut chanter en duo avec moi ? », passé sous « Plus de choix » au jalon 2, faux pour « Chercher un duo », passé dans « ⋯ »), pour voir, avant et après le jalon 2, si ces replis font baisser les duos. Les paroles ouvertes n'ont pas de ligne au journal et ne se comptent pas : « Voir les paroles » reste visible dans la fiche d'un titre (E5). Comparer les mêmes indicateurs sur les soirées d'avant et d'après la livraison, sans prénom (clés S… de l'export). Outil d'essai hors de `livrable.json`, comme `test/rejeu-soiree.js`, avec son test dans `test/run-offline.js`.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3
@@ -150,7 +150,43 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** Lot C du plan du 8 novembre 2026. Revient dans le lot C avant la livraison si l'aller-retour du bilan C6 (cas 5) est refusé dans l'un des trois réglages, sans défaut du code en cause.
+**Depends on:** Lot C du plan du 8 novembre 2026. Revient dans le lot C avant la livraison si l'aller-retour du bilan C6 (cas 5) est refusé dans l'un des trois réglages, sans défaut du code en cause. Bilan du 30 novembre 2026 : cas 5 dans les seuils dans les trois réglages (18 indicateurs égaux, personne n'y perd) : X2 reste reporté.
+
+### Déplacements de table : cas restants des relectures du jalon 2
+
+**What:** Cinq cas laissés par les relectures `review` du 30 novembre : (1) une personne déplacée deux fois depuis « En solo » (vers une table, puis cette table fusionnée ailleurs) qui rescanne son QR obtient une seconde place, car `movedSoloPerson` ne regarde que le dernier `movedFrom` ; (2) sa clé personnelle ouverte sur un autre téléphone après un déplacement répond 409 PERSON_MOVED, et la page montre « … est maintenant à Table N. » avec un « Réessayer » inutile ; (3) un lien ou un QR de reprise créé avant un déplacement ne vaut plus après (« a expiré ou a déjà servi ») ; (4) « Table N » en double quand le formulaire crée le numéro N alors qu'une table renommée porte ce nom, et `tables-create` saute des numéros à la limite sans le dire ; (5) une page de téléphone chargée avant une mise à jour faite en pleine soirée ne suit pas un déplacement.
+
+**Why:** Chacun peut faire perdre une personne à un téléphone ou créer une seconde fiche. Le bar le rattrape (QR de reprise, « Table partie »), mais la page ne dit pas toujours quoi faire.
+
+**Context:** Relevés après la correction des défauts bloquants des mêmes relectures (PR #79). Pistes : (1) retrouver la personne par ce qui l'identifie (téléphone actuel « En solo », clé vivante), avec un essai de deux déplacements ; (2) un message qui finit par « Demande au bar un QR de reprise. » et « Réessayer » caché, comme pour SOLO_KEY_REVOKED ; (3) accepter le lien d'une personne partie de cette table (même instance) et répondre par la nouvelle table ; (4) comparer le nom affiché (`nameKey`) à la création et rendre le nombre de tables créées ; (5) l'installation se fait bar fermé (GUIDE-BAR), sinon un en-tête qui annonce le suivi.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### Suivi d'une personne déplacée : cas rares laissés par les relectures
+
+**What:** (1) Deux onglets de la même table ouverts en même temps : chacun garde sa copie des refus (`kfRefused`), comme des jetons (`kfPeople`), et peut effacer ceux de l'autre. (2) Un refus est attaché à la personne, pas au déplacement : une page fermée avant que le refus soit tranché, rouverte après un nouveau déplacement de la même personne, refuse ce nouveau suivi. (3) Table quittée fermée ou nouveau QR pendant une saisie : la page suivie ne s'ouvre pas d'office (« Ouvrir sa page » reste). (4) `tools/dans-le-depot.js` ne résout pas un lien symbolique pendant : rien n'est écrit dans le dépôt, mais `mkdir` échoue sur un ENOENT brut au lieu du refus ; le bilan C6 normalise « lien/.. » comme du texte (vérification et écriture concordent) et ne revérifie pas avant d'écrire. (5) « Qui le garde ? » peut être posée alors que ce téléphone a déjà un soliste actif, ce que seul le serveur sait (après un SOLO_DEVICE_USED aussi : l'une des personnes en attente peut être ce soliste) : le choix finit alors en QR de reprise pour chacun. (6) Les boutons de « Qui le garde ? » ne passent pas à la ligne : quatre prénoms longs font déborder la barre d'infos de 320 à 390 px de large (la page défile de côté). (7) À traiter en premier : un 403 sans code sur `/api/state` (défi ou règle d'un proxy, y compris le tunnel Cloudflare du kit PC décrit dans GUIDE-BAR) compte comme un accès mort : relevés arrêtés, « Lien périmé », jetons des suivis en attente ou en cours oubliés. (9) Cases sans essai : suivi vers une table en cours au nouveau QR (succès, 403, panne, mise à jour), suivi « En solo » en cours pendant une mise à jour, suivi vers une table derrière un SOLO_DEVICE_USED. (10) Un refus 403 arrivé juste avant le nouveau QR reste non gardé (la page suivie ne s'ouvre pas, « Ouvrir sa page » reste) ; la question ne vibre qu'une fois par onglet ; un suivi réussi juste après le retour de la personne à cette table oublie son jeton. (8) Le plan (C3, lignes 813 et 817) dit encore qu'une page reste après un refus et que la question ne vient que pour des départs lus dans un même état : à remettre d'accord avec le code (refus gardés, question posée d'un relevé à l'autre).
+
+**Why:** Chacun est rare et se rattrape (QR de reprise du bar, « Ouvrir sa page »). Aucun n'ouvre une page à une autre personne ni ne perd un titre.
+
+**Context:** Relectures `review` du 30 novembre (PR #79) sur les jetons des suivis refusés. Pistes : (1) relire le stockage avant chaque écriture ; (2) `/api/state` donnerait `movedFrom.at`, et le refus noterait ce déplacement ; (3) rappeler `openFollowed` à la fermeture de la fiche ou à la sortie du champ ; (4) `fs.lstatSync` puis `readlinkSync` pour un lien pendant ; (5) `/api/state` dirait si ce navigateur a un soliste actif ; (6) `flex-wrap: wrap` sur la rangée des boutons de la question, mesuré avec quatre prénoms longs ; (7) accès mort sur `TABLE_ACCESS` seulement, tout autre 403 en « Hors ligne » avec relevés repris ; (8) `document-release` ; (9) essais à écrire ; (10) refus gardés à l'accès mort, clé de la question faite de ses personnes, suivi en cours abandonné si la personne revient.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Liste de « Détails » redessinée même quand une case a le focus
+
+**What:** La liste des personnes de « Détails » se redessine à chaque état, même quand une de ses cases a le focus, puis rend le focus à la case de la même personne (`data-move-pick`).
+
+**Why:** Trouvé par `/qa` le 30 novembre 2026 (ISSUE-001, faible, UX). `patch()` de `staff.html` ne réécrit pas un conteneur dont un `<input>` a le focus, une garde faite pour les champs de saisie ; une case cochée en est un. Tant qu'elle garde le focus, la liste ne suit plus : un titre ajouté ou envoyé ne change pas le compteur, et une personne partie ou déplacée ailleurs reste cochable (le serveur refuse alors le déplacement avec un message clair). C4 veut la liste redessinée à chaque état (2 s).
+
+**Context:** Pour reproduire : « Détails » d'une table, toucher une case (le focus y reste), ajouter un titre pour cette personne depuis son téléphone : la ligne ne change pas pendant deux rafraîchissements, puis se met à jour dès que le focus quitte la liste. Dans le parcours courant, toucher « Déplacer » sort le focus de la liste et la liste suit. Rapport : `.gstack/qa-reports/run-20261130T110700Z/`.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Lot C du plan du 8 novembre 2026.
 
 ### Contrôle du protocole KaraFun
 
@@ -210,7 +246,7 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **Why:** Seul `esc()` protège aujourd'hui des prénoms hostiles : un oubli exécuterait du script dans la page du bar, qui tient la clé. `base-uri 'none'` (plan du 8 novembre, règle « En-têtes de sécurité ») ne bloque que le détournement par `<base>`.
 
-**Context:** Reporté par la relecture CEO du 9 novembre 2026, section 3 (S3.9). `server.js` pose les en-têtes dans `SERVER_HEADERS` (`server.js:277-278`), par `send()`. Chaque page n'a qu'un script en ligne (`client.html` charge aussi `/client-i18n.js`) ; `print.html` a une poignée d'événement en ligne à retirer (`onclick`). Recenser les styles en ligne et l'origine des pochettes (`coverUrl`, `server.js`) avant de fixer `style-src` et `img-src`. Tester les deux modes.
+**Context:** Reporté par la relecture CEO du 9 novembre 2026, section 3 (S3.9). `server.js` pose les en-têtes dans `SECURITY_HEADERS` (`server.js:281`), par `send()`. Chaque page n'a qu'un script en ligne (`client.html` charge aussi `/client-i18n.js`) ; `print.html` a une poignée d'événement en ligne à retirer (`onclick`). Recenser les styles en ligne et l'origine des pochettes (`coverUrl`, `server.js`) avant de fixer `style-src` et `img-src`. Tester les deux modes.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3
@@ -315,3 +351,63 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Lot C du plan du 8 novembre 2026.
+
+### `npm test` lance la suite hors ligne
+
+**What:** Faire de `npm test` l'entrée de la suite (`node test/run-offline.js`), ou d'un groupe rapide qui finit par la commande de la suite entière et le dit (« Essais rapides seulement : la suite entière est node test/run-offline.js »).
+
+**Why:** `npm test` ne lance que `test/scheduler.test.js` (package.json:10) : 16 essais en 0,2 s, « 16 tests OK », sur 136 fichiers d'essai. Un agent ou un développeur qui tape la commande habituelle croit la recette passée.
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. La suite entière dure 8 à 9 min (506 s le 30 novembre) : `npm test` vers elle doit garder le conseil de CONTRIBUTING (arrière-plan, sortie dans un fichier) ; la CI lance `node test/coverage.js`, pas `npm test`.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### Vérification du poste avant la suite, et fichiers ignorés comptés à la fin
+
+**What:** Une vérification du poste en une commande (par exemple `node test/run-offline.js --verifier-poste`) : Node 26, le Java du jar du solveur, Playwright et Chromium, avec pour chaque manque la commande qui l'installe (celles de `.github/workflows/ci.yml:105-106`, Playwright 1.65.0) ; et une dernière ligne de la suite qui compte les fichiers ignorés (« … OK, 6 fichiers ignorés : Playwright ou Chromium absent »).
+
+**Why:** Sans Playwright, un fichier de mesures en navigateur sort en code 0 avec une ligne « ignoré (Playwright ou Chromium absent) » (essayé le 30 novembre sur `staff-qr-layout`) et la suite finit en « OK » ; CONTRIBUTING renvoie à une ligne `node -e` de ci.yml pour le savoir avant, et aucun document ne dit comment installer Playwright. Avec Java 21, le vrai Timefold s'arrête sur `UnsupportedClassVersionError` (69 > 65) et « L'optimiseur de file s'est arrêté », sans dire qu'il faut Java 25 (constaté pendant le jalon 2). Avec Node 22, `npm ci` n'émet qu'un avertissement `EBADENGINE` et la démo tourne : rien n'arrête avant la suite.
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. La règle « Rien d'ignoré en silence » (`test/playwright-skip.test.js`) garde la ligne « ignoré » et l'annotation de la CI ; la CI échoue déjà avant la suite si Playwright manque. Aucun fichier `.node-version` ni `.nvmrc` : en ajouter un (26) aide les gestionnaires de versions.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### Options de `server.js` : aide, et refus d'une option inconnue
+
+**What:** `node server.js --help` qui liste `--demo`, `--code`, `--port`, `--public-port`, `--no-open`, `--solver`, `--server`, `--print-staff-url` et `--rotate-staff-key` ; une option inconnue refusée en code 2 avant le démarrage, comme `tools/captures-avant-apres.js` ; et, lancé depuis les sources, le message du port déjà pris qui cite `--port`.
+
+**Why:** `arg()` (server.js:70) ignore toute option inconnue : `node server.js --help`, ou `--dmeo`, démarre le mode PC. `--port`, `--no-open` et `--solver` ne sont écrits que dans le code. Port pris : « Le port 3700 est déjà utilisé : le programme tourne peut-être déjà dans une autre fenêtre. », code 1, sur la sortie standard, sans la commande qui contourne (essayé le 30 novembre).
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. Les lanceurs du kit (`.bat`) et l'image passent des options connues : les garder, avec `test/startup-port.test.js` et les essais du mode PC (AGENTS.md, « Cohérence des deux modes ») ; le texte du bar ne cite pas `--port`, réservé au lancement depuis les sources.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Erreurs d'usage des outils de bilan sur la sortie d'erreur
+
+**What:** `test/rejeu-soiree.js` et `test/bilan-deplacements.js` écrivent leurs erreurs d'usage (option inconnue, argument manquant) sur la sortie d'erreur, avec ce qui manque nommé (« export.json attendu ») avant l'usage.
+
+**Why:** Aujourd'hui ces erreurs vont sur la sortie standard, en code 2 : avec `--json > bilan.json`, l'usage finit dans le fichier ; sans argument, `rejeu-soiree` n'affiche que l'usage. Les erreurs de lecture (`Export de soirée introuvable ou illisible : … (ENOENT)`, `--avant : « … » n'est ni un dossier ni une révision git de ce dépôt.`) vont déjà sur la sortie d'erreur, en code 1, comme celles de `tools/captures-avant-apres.js` (code 2 et « rien n'est écrit »).
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. `main()` reçoit déjà `printError` (test/rejeu-soiree.js:2566) ; garder les codes 0, 1 et 2 et adapter les essais qui lisent la sortie.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Version affichée depuis les sources
+
+**What:** Relever la version de `package.json` à chaque publication (étape de `.github/RELEASE.md`), ou afficher « développement, après vX.Y.Z » quand la page et la console ne viennent pas d'un kit publié.
+
+**Why:** `package.json` dit 3.2.0 alors que v3.4.0 est publiée (18 novembre) : la démo, la page du bar et les captures du jalon 2 affichent « v3.2.0 · <commit> » (server.js:41-44 lit `package.json` hors kit).
+
+**Context:** Relevé par `/devex-review` du 30 novembre 2026 (jalon 2), antérieur à la branche. Le kit et l'image lisent leur propre version publiée ; seule la copie de travail est en cause. `FULL_RESTORE_SINCE` et la mise à jour comparent des versions : vérifier qu'aucun essai ne compte sur 3.2.0.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.

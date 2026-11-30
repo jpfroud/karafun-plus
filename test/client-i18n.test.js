@@ -184,8 +184,13 @@ class Element {
     this.listeners = {};
     this.attributes = { ...attributes };
     this.classList = { toggle() {} };
+    this.children = [];
+    this.parent = null;
   }
   addEventListener(name, listener) { this.listeners[name] = listener; }
+  // Barre d'infos rendue ligne par ligne (C3).
+  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
   getAttribute(name) { return this.attributes[name] ?? null; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   querySelector() { return new Element(); }
@@ -225,6 +230,7 @@ function boot({ languages, language, saved = null, translations = true, respond 
     },
     addEventListener(name, listener) { this.listeners[name] = listener; },
     contains() { return true; },
+    createElement: () => new Element(),
   };
   const storage = new Map(saved ? [['kfLang', saved]] : []);
   const localStorage = { getItem: key => storage.get(key) ?? null,
@@ -348,12 +354,12 @@ const click = (node, target) => node.listeners.click({ target: { closest: select
   assert.equal(page.get('navTableLabel').textContent, 'My table');
   assert.match(page.get('battleText').textContent, /^Choose a song/);
   assert.match(page.get('catalogContent').innerHTML, /Choose a selection\..*Années 80/, 'le catalogue affiché est redessiné');
-  assert.match(page.get('catalogTarget').textContent, /^Choose a song, then who will sing it\./);
-  assert.equal(page.get('searchInput').attributes.placeholder, 'e.g. Queen');
+  assert.equal(page.get('catalogTarget').textContent, 'Tap a song to add it.', 'phrase du Catalogue (E2)');
+  assert.equal(page.get('searchInput').attributes.placeholder, 'Title or artist');
   click(page.get('langSwitch'), selector => selector === '[data-lang]' ? { dataset: { lang: 'fr' } } : null);
   assert.equal(page.storage.get('kfLang'), 'fr');
   assert.equal(page.get('stageLabel').textContent, 'Sur scène');
-  assert.equal(page.get('searchInput').attributes.placeholder, 'Ex. Queen');
+  assert.equal(page.get('searchInput').attributes.placeholder, 'Titre ou artiste');
   assert.match(page.get('catalogContent').innerHTML, /Choisis une sélection\./);
   assert.ok(!page.requests.some(url => /lang/.test(url)), 'la langue reste sur le téléphone');
   console.log('ok - langue du téléphone, choix FR/EN gardé, page redessinée et erreurs du serveur traduites');

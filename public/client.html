@@ -12,11 +12,14 @@
   .client h2 { font-size: 20px; margin: 0 0 8px; }
   .client h3 { font-size: 17px; margin: 0; }
   .client .card + .card { margin-top: 12px; }
-  .client .table-head, .client .person-head, .client .queue-head { display: flex; align-items: flex-start; gap: 10px; }
+  .client .table-head, .client .person-head { display: flex; align-items: flex-start; gap: 10px; }
   .client .person-list, .client .song-stack { list-style: none; margin: 0; padding: 0; }
   .client .person-card { background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 12px; }
   .client .person-name { font-weight: 800; font-size: 17px; overflow-wrap: anywhere; }
   .client .person-state { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  /* Position dans la file, ou « Sur scène » (E1) : la ligne qui compte, en gras. */
+  .client .person-state.turn, .client .person-state.on-stage { font-size: 15px; font-weight: 700; color: var(--text); }
+  .client .person-state.on-stage { color: var(--accent); }
   .client .person-card .btn { margin-top: 10px; }
   .client .person-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .client .person-actions .btn { width: auto; }
@@ -48,12 +51,16 @@
      toute la ligne ; plus étroite que le bouton, la ligne fait passer son libellé à la ligne, « × » reste à côté. */
   .client .info-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 10px 10px 14px; border-radius: 12px;
     background: #ffd166; color: #1b1300; font-weight: 700; box-shadow: 0 8px 28px rgba(0,0,0,.4); }
-  .client .info-item.hot { background: #ff4fa3; color: #fff; }
+  /* Info urgente : texte sombre sur le rose (6,3:1), boutons sur un fond clair (règle « Contraste »). */
+  .client .info-item.hot { background: #ff4fa3; color: var(--bg); }
+  .client .info-item.hot .info-actions .btn, .client .info-item.hot .info-close { background: rgba(244,241,255,.3); }
   .client .info-item p { margin: 0; flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
   .client .info-actions { display: flex; gap: 6px; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
-  .client .info-actions .btn { min-height: 38px; min-width: 0; background: rgba(0,0,0,.18); border-color: rgba(0,0,0,.25); color: inherit; white-space: normal; }
-  .client .info-close { appearance: none; border: 0; background: rgba(0,0,0,.18); color: inherit; flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 22px; line-height: 1; cursor: pointer; }
+  .client .info-actions .btn { min-height: 44px; min-width: 0; background: rgba(0,0,0,.18); border-color: rgba(0,0,0,.25); color: inherit; white-space: normal; }
+  .client .info-close { appearance: none; border: 0; background: rgba(0,0,0,.18); color: inherit; flex: none; width: 44px; height: 44px; border-radius: 10px; font-size: 22px; line-height: 1; cursor: pointer; }
   .client .info-more { justify-self: end; background: var(--surface-2); }
+  /* Une ligne par info (C3) : le conteneur ne compte pas dans la grille. */
+  .client .info-line { display: contents; }
   @media (prefers-reduced-motion: no-preference) { .client .info-item.hot { animation: info-pulse 1.6s ease-in-out 3; } }
   @keyframes info-pulse { 50% { box-shadow: 0 0 0 6px rgba(255,79,163,.35), 0 8px 28px rgba(0,0,0,.4); } }
   /* Demande qui attend une réponse : elle passe devant tout le reste. */
@@ -69,15 +76,21 @@
   .client .attention-choices { display: grid; gap: 10px; margin-top: 16px; }
   .client .attention-choices .btn { width: 100%; min-height: 56px; font-size: 17px; overflow-wrap: anywhere; }
   .client .attention-choices .btn.later { min-height: 44px; font-size: 15px; }
+  /* Refus motivé (B3) : le champ du petit mot et « Envoyer » côte à côte à toute
+     largeur, 320 px compris ; « Envoyer » à sa largeur, à la hauteur du champ. */
+  .client .attention-choices .decline-note { display: grid; gap: 6px; }
+  .client .attention-choices .decline-note label { font-size: 15px; }
+  /* stretch plutôt que center : champ et « Envoyer » à la même hauteur, au pixel près. */
+  .client .attention-choices .decline-row { display: flex; gap: 8px; align-items: stretch; }
+  .client .attention-choices .decline-row input { flex: 1; min-width: 0; }
+  .client .attention-choices .decline-row .btn { flex: none; width: auto; min-height: 46px; }
+  .client .attention-choices .decline-count { margin: 0; font-variant-numeric: tabular-nums; }
   .client .attention-error { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--bad); color: var(--bad); }
-  .client .order-hint { margin: 6px 0 0; }
-  .client .duo-hint svg { width: 14px; height: 14px; vertical-align: -2px; }
   .client .song-mark { display: inline-block; color: var(--accent); font-size: 12px; font-weight: 700; margin: 10px 0 0; }
   .client .form-row { display: flex; gap: 8px; align-items: flex-end; }
   .client .form-row .field-wrap { flex: 1; min-width: 0; }
   .client .form-row .field { margin-top: 12px; }
   .client .form-row .btn { flex: none; }
-  .client .queue-summary { margin: 0 0 12px; }
   .client .qlist .eta { white-space: nowrap; }
   .client .qlist .song { white-space: normal; overflow: visible; }
   .client .qlist .grow { min-width: 0; }
@@ -117,6 +130,10 @@
   .client .sheet .panel { max-height: 88dvh; }
   .client .sheet-actions { display: grid; gap: 8px; margin-top: 14px; }
   .client .sheet-actions .btn { width: 100%; }
+  /* Fiche d'un titre (E5) : « Chanter en duo » et « Voir les paroles » côte à côte quand ils tiennent. */
+  .client .sheet-actions.sheet-pair { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .client .more-choices { margin-top: 12px; padding-top: 0; }
+  .client .more-choices .sheet-actions { margin-top: 0; }
   .client .empty-copy { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
   .client .claim-people { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .client .quick-song-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -168,18 +185,28 @@
   .client .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; max-width: none; margin: 0; gap: 4px;
     padding: 6px max(8px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
     background: rgba(15,13,26,.96); border-top: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-  .client .tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 58px;
+  .client .tabs button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 58px;
     border: 0; border-radius: 14px; padding: 6px 4px; font-size: 12px; max-width: 180px; margin: 0 auto; width: 100%; }
   .client .tabs button.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-2); }
   .client .tabs .tab-icon { flex: none; }
-  .client .queue-head { padding: 0; border: 0; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: normal; text-transform: none; }
   .client .table-head { flex-wrap: wrap; }
   .client .table-head .grow { flex: 1 1 210px; }
-  .client #peopleIntro { font-size: 12px; margin-bottom: 0; }
   .client .person-head .btn.icon { width: 40px; min-height: 40px; padding: 0; font-size: 17px; margin: 0; }
   .client main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .client .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
   .client .stage-cover { flex: none; display: inline-flex; }
+  /* Carte « Sur scène » compacte (E4) : étiquette, chanteur (deux lignes au plus),
+     titre et barre à droite de la pochette ; « Ensuite » sur une ligne. */
+  .client .stage { padding: 12px; }
+  .client .stage .stage-row { margin-top: 0; align-items: flex-start; }
+  .client .stage .stage-row .grow { min-width: 0; }
+  .client .stage .label { line-height: 1.2; }
+  .client .stage .who { overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .client .stage .what { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .client .stage .stage-progress { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 6px; }
+  .client .stage .next { margin-top: 8px; padding-top: 8px; flex-wrap: nowrap; font-size: 14px; }
+  .client .stage #nextTxt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .client .stage #nextEta { flex: none; white-space: nowrap; }
 
   .client .cover { --h: 260; position: relative; flex: none; width: 44px; height: 44px; border-radius: 10px; overflow: hidden;
     display: inline-grid; place-items: center; font-weight: 800; font-size: 17px; color: rgba(255,255,255,.92);
@@ -216,12 +243,18 @@
   .client .song-stack .song-actions { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .client .song-stack .song-actions .btn.icon { width: 40px; min-height: 40px; padding: 0; font-size: 17px; }
   .client .person-actions .btn.primary, .client .person-actions .btn.add-duo { flex: 1 1 140px; }
-  .client .person-actions .btn.share { flex: 1 1 100%; }
+  /* « ⋯ » d'un titre (E1) : l'aspect de celui de la File du bar, à toute largeur ;
+     ses boutons, une rangée sous la ligne du titre, qui passe à la ligne. */
+  .client .song-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: auto;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
+  .client .song-more[aria-expanded="true"] { border-color: var(--accent); }
+  .client .song-stack .song-menu { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+  .client .song-stack .song-menu .btn { width: auto; margin: 0; min-height: 44px; padding: 6px 14px; font-size: 14px; }
+  /* Lien de la fiche (« Transférer la gestion ») et « Faire scanner ma table » replié : la forme de .join-others. */
+  .client .person-link { display: block; margin: 8px auto 0; font-size: 14px; min-height: 44px; padding: 10px 12px; }
   .client .sheet-song { display: flex; align-items: center; gap: 12px; }
   .client .sheet-song h3 { margin: 0; overflow-wrap: anywhere; }
   .client .sheet-song p { margin: 2px 0 0; }
-
-  .client .song-stack .song-actions .btn.tune svg, .client .song-stack .song-actions .btn.duo-open svg { display: block; margin: 0 auto; }
 
   /* Prénom obligatoire (QR individuel ou d'événement ouvert) : écran plein, sans fermeture.
      Centrée par les marges automatiques du panneau, pas par align-items: center,
@@ -247,6 +280,13 @@
   .client .table-sheet li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
   .client .table-sheet li:last-child { border-bottom: 0; }
   .client .table-sheet .btn { width: auto; margin: 0; }
+  /* Blocs secondaires (E6) : « Mes chanteurs » et le son ne sont plus des cartes ;
+     « Faire scanner ma table » replié et « Ajouter une personne sans téléphone » font une ligne. */
+  .client #peopleCard, .client #signalsBox { background: none; border: 0; padding: 0; }
+  .client .invite-card.folded { background: none; border: 0; padding: 0; }
+  .client .invite-card.folded .person-link { margin-top: 0; }
+  .client .add-person { margin-top: 4px; }
+  .client .add-person summary { cursor: pointer; font-weight: 700; }
 </style>
 </head>
 <body class="client">
@@ -262,14 +302,14 @@
   </div>
 </header>
 
-<div id="infoBar" class="info-bar" role="status" aria-live="polite" hidden></div>
+<div id="infoBar" class="info-bar" role="status" aria-live="polite" aria-atomic="false" hidden></div>
 
-<div class="stagebox">
+<div class="stagebox" id="stageBox">
   <section class="card stage" aria-labelledby="stageLabel">
-    <div id="stageLabel" class="label" data-i18n>Sur scène</div>
     <div class="stage-row">
-      <span id="stageCover" class="stage-cover" aria-hidden="true"><span class="avatar lg">🎤</span></span>
+      <span id="stageCover" class="stage-cover" aria-hidden="true"><span class="avatar">🎤</span></span>
       <div class="grow">
+        <div id="stageLabel" class="label" data-i18n>Sur scène</div>
         <div class="who" id="stageWho" data-i18n>Chargement…</div>
         <div class="what" id="stageWhat"></div>
         <div id="stageProgress" class="stage-progress" hidden></div>
@@ -288,14 +328,14 @@
 </div>
 
 <nav class="tabs" id="tabsNav" role="tablist" aria-label="Sections">
-  <button type="button" id="nav-table" role="tab" aria-controls="tab-table" data-tab="table" class="on" aria-selected="true"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span id="navTableLabel" data-i18n>Ma table</span></button>
+  <button type="button" id="nav-table" role="tab" aria-controls="tab-table" data-tab="table" class="on" aria-selected="true"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span id="navTableLabel" data-i18n>Ma table</span><span class="tab-badge" id="navTableBadge" aria-hidden="true" hidden></span></button>
   <button type="button" id="nav-queue" role="tab" aria-controls="tab-queue" data-tab="queue" aria-selected="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M4 12h10M4 18h6"/><path d="M18 18V6l3 1.5"/><circle cx="16" cy="18" r="2"/></svg><span><span data-i18n>La file</span> <span id="qCount"></span></span></button>
   <button type="button" id="nav-catalog" role="tab" aria-controls="tab-catalog" data-tab="catalog" aria-selected="false"><svg class="tab-icon" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span data-i18n>Catalogue</span></button>
 </nav>
 
 <main id="mainContent">
   <div id="fatalBox" class="card notice warn" hidden>
-    <b data-i18n>Lien de table invalide.</b> <span data-i18n>Scanne le QR code affiché par le bar pour accéder à ta table.</span>
+    <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
   </div>
 
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
@@ -314,7 +354,7 @@
     </div>
     <div id="joinBox" class="card" hidden>
       <h2 id="joinHeading" data-i18n>Bienvenue à ta table !</h2>
-      <p id="joinIntro" class="muted small intro" data-i18n>Inscris-toi avec ton téléphone. Tu peux aussi inscrire les personnes sans téléphone, qu’elles chantent ou viennent seulement voter pour une Battle.</p>
+      <p id="joinIntro" class="muted small intro" data-i18n>Inscris-toi, puis choisis tes chansons.</p>
       <p id="headcountNotice" class="notice warn" hidden data-i18n>Le bar doit d’abord indiquer combien de personnes sont à cette table.</p>
       <form id="joinForm">
         <label class="field" for="firstName" id="joinNameLabel" data-i18n>Prénom de la première personne</label>
@@ -325,10 +365,10 @@
     </div>
 
     <div id="tableBox" hidden>
-      <div class="card invite-card" id="inviteBox" hidden>
-        <button type="button" class="btn wide" id="inviteToggle" data-i18n>Faire scanner ma table</button>
+      <div class="card invite-card folded" id="inviteBox" hidden>
+        <button type="button" class="link-btn person-link" id="inviteToggle" data-i18n>Faire scanner ma table</button>
         <div id="invitePanel" hidden>
-          <div class="row"><h2 class="grow" data-i18n>Fais scanner ta table</h2><button type="button" class="btn small ghost" id="inviteClose" aria-label="Replier" data-i18n-attr="aria-label">✕</button></div>
+          <div class="row"><h2 class="grow" id="inviteHeading" tabindex="-1" data-i18n>Fais scanner ta table</h2><button type="button" class="btn small ghost" id="inviteClose" aria-label="Replier" data-i18n-attr="aria-label">✕</button></div>
           <p class="small muted" data-i18n>Les autres personnes de la table scannent ce QR avec leur téléphone pour s’inscrire et choisir leurs chansons.</p>
           <div class="transfer-qr" id="inviteQr"></div>
           <button type="button" class="btn primary wide" id="inviteShare" data-i18n>Partager le lien</button>
@@ -353,7 +393,6 @@
         <div class="table-head">
           <div class="grow">
             <h2 id="peopleHeading" data-i18n>Les personnes de la table</h2>
-            <p class="muted small intro" id="peopleIntro" data-i18n>Les personnes inscrites avec ce téléphone. Pour voir toute la table : « Voir toute la table ».</p>
           </div>
         </div>
         <ul id="peopleList" class="person-list"></ul>
@@ -363,8 +402,9 @@
           <span id="peopleCount" class="muted small table-count"></span>
         </div>
       </div>
-      <div class="card" id="addPersonBox">
-        <h3 data-i18n>Ajouter une personne sans téléphone</h3>
+      <!-- Replié sous les fiches (E6), sans cadre : son titre fait une ligne. -->
+      <details class="add-person" id="addPersonBox">
+        <summary data-i18n>Ajouter une personne sans téléphone</summary>
         <p id="capacityNotice" class="empty-copy" hidden data-i18n>La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.</p>
         <form id="addPersonForm" class="form-row">
           <div class="field-wrap">
@@ -373,44 +413,47 @@
           </div>
           <button type="submit" class="btn primary" data-i18n>Ajouter</button>
         </form>
-      </div>
+      </details>
     </div>
     <div id="battleBox" class="card" hidden>
       <h2 data-i18n>Battle : toute la salle chante</h2>
-      <p class="small muted" data-i18n>Le bar lance un titre collectif. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.</p>
+      <p id="battleIntro" class="small muted" data-i18n>Le bar lance un titre collectif. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.</p>
       <p id="battleText" class="small"></p>
       <div id="battleVotes"></div>
+      <!-- Battle au repos (E3) : l'explication repliée sous le bouton. -->
+      <details class="disclosure" id="battleHelp" hidden>
+        <summary data-i18n>Comment ça marche ?</summary>
+        <p class="small muted" id="battleHelpText"></p>
+      </details>
     </div>
   </section>
 
   <section id="tab-queue" role="tabpanel" aria-labelledby="nav-queue" hidden>
     <div class="card">
-      <div class="queue-head"><div class="grow"><h2 data-i18n>La file des chansons</h2><p class="tiny muted queue-summary" data-i18n>Les horaires sont estimés ; le prochain annoncé garde sa place.</p></div></div>
       <ul class="qlist" id="queueList"></ul>
       <p id="queueEmpty" class="empty-copy" hidden data-i18n>Aucune chanson en attente pour le moment.</p>
     </div>
     <div class="card" id="waitingCard">
       <div class="label" id="waitingLabel" data-i18n>À notre table, sans chanson</div>
       <ul class="waiting-list" id="waitingList"></ul>
-      <p id="waitingEmpty" class="empty-copy" hidden data-i18n>Personne à notre table n’attend sans chanson.</p>
     </div>
   </section>
 
   <section id="tab-catalog" role="tabpanel" aria-labelledby="nav-catalog" hidden>
     <div class="card">
-      <h2 data-i18n>Choisir une chanson</h2>
       <div id="catalogAccessBox" class="notice warn catalog-access" hidden>
         <b data-i18n>Tu ne peux pas encore ajouter de chanson depuis ce téléphone.</b>
         <p id="catalogAccessText" class="small"></p>
         <div id="catalogAccessActions" class="access-actions"></div>
       </div>
-      <div id="catalogTarget" class="catalog-target" data-i18n>Choisis un titre, puis son chanteur.</div>
+      <div id="catalogTarget" class="catalog-target" data-i18n>Touche une chanson pour l’ajouter.</div>
       <div id="battlePickBar" class="notice ok battle-pick" role="status" hidden>
         <span id="battlePickText"></span>
         <div class="invite-actions"><button type="button" class="btn small primary" id="battlePickDone" data-i18n>Voir ma proposition</button><button type="button" class="btn small" id="battlePickCancel" data-i18n>Quitter le choix Battle</button></div>
       </div>
-      <label class="field" for="searchInput" data-i18n>Rechercher un titre ou un artiste</label>
-      <div class="search-field"><input id="searchInput" type="search" autocomplete="off" enterkeyhint="search" placeholder="Ex. Queen" data-i18n-attr="placeholder"><button type="button" class="clear-input" id="searchClear" aria-label="Effacer la recherche" data-i18n-attr="aria-label" hidden>×</button></div>
+      <!-- Libellé masqué à l'écran, gardé pour les lecteurs d'écran (E2) : jamais `hidden`. -->
+      <label class="sr-only" for="searchInput" data-i18n>Rechercher un titre ou un artiste</label>
+      <div class="search-field"><input id="searchInput" type="search" autocomplete="off" enterkeyhint="search" placeholder="Titre ou artiste" data-i18n-attr="placeholder"><button type="button" class="clear-input" id="searchClear" aria-label="Effacer la recherche" data-i18n-attr="aria-label" hidden>×</button></div>
       <div class="catalog-filters" aria-label="Explorer le catalogue" data-i18n-attr="aria-label">
         <button type="button" class="btn small on" data-catalog="playlist" data-i18n>Playlists</button>
         <button type="button" class="btn small" data-catalog="styles" data-i18n>Styles</button>
@@ -429,7 +472,7 @@
 <div id="attention" class="attention" hidden>
   <div class="attention-panel" id="attentionPanel" role="alertdialog" aria-modal="true" aria-labelledby="attentionTitle" aria-describedby="attentionText">
     <div class="attention-top"><span id="attentionWho" class="attention-who"></span><span id="attentionCount" class="attention-count"></span></div>
-    <h2 id="attentionTitle"></h2>
+    <h2 id="attentionTitle" tabindex="-1"></h2>
     <p id="attentionText"></p>
     <div id="attentionChoices" class="attention-choices"></div>
     <p id="attentionError" class="attention-error" role="alert" hidden></p>
@@ -518,7 +561,7 @@
   let currentCategory = null;
   let catalogRequest = 0;
   let searchTimer = null;
-  let lastFocus = null;
+  let lastFocus = null, lastFocusMark = null;
   let pendingSong = null;
   let noticeRequest = 0;
   // Titres retenus pour proposer une Battle, gardés pendant la visite du catalogue.
@@ -543,6 +586,269 @@
     memory.dismissed = memory.dismissed.slice(-200);
     memory.seen = memory.seen.slice(-200);
     try { sessionStore()?.setItem(attentionKey, JSON.stringify(memory)); } catch (_) { /* Gardé pour cette page seulement. */ }
+  }
+
+  // ------------------------------------------------------------ déplacement de table (C3)
+  // Personnes que le bar a déplacées depuis cette table : le téléphone les suit
+  // sans rescanner. Chaque suivi (message, adresse rendue par le serveur,
+  // question « Qui le garde ? ») est gardé dans la mémoire de l'onglet.
+  const followKey = `kfFollow:${tableId}:${access}`;
+  let follows = {};
+  let keepQuestion = null;
+  let following = false;
+  let followingId = null;
+  let closedSource = false;
+  let followedAway = false;
+  try {
+    const saved = JSON.parse(sessionStore()?.getItem(followKey) || 'null');
+    if (saved && typeof saved === 'object') {
+      if (saved.follows && typeof saved.follows === 'object') follows = saved.follows;
+      if (Array.isArray(saved.keepQuestion)) keepQuestion = saved.keepQuestion.map(String);
+    }
+  } catch (_) { /* Rien de gardé. */ }
+  function saveFollows(key = followKey, value = { follows, keepQuestion }) {
+    try { sessionStore()?.setItem(key, JSON.stringify(value)); } catch (_) { /* Gardé pour cette page seulement. */ }
+  }
+  const followPending = id => follows[id]?.status === 'pending' || !!keepQuestion?.includes(String(id));
+  // Suivis refusés (« Qui le garde ? », 403), gardés à côté des jetons : un
+  // onglet ouvert ensuite ou une page rouverte ne les relance pas. Le jeton est
+  // oublié par le premier relevé parti après le refus, sauf si le bar a ramené
+  // la personne ici ; avant de quitter la page, un relevé tranche.
+  const refusedKey = `kfRefused:${tableId}:${access}`;
+  let refusedFollows = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(refusedKey) || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) refusedFollows = saved;
+  } catch (_) { /* Stockage désactivé. */ }
+  function saveRefused() {
+    try {
+      if (Object.keys(refusedFollows).length) localStorage.setItem(refusedKey, JSON.stringify(refusedFollows));
+      else localStorage.removeItem(refusedKey);
+    } catch (_) { /* Gardé pour cette page seulement. */ }
+  }
+  // Numéro du dernier relevé parti au moment de chaque refus de cette page (le
+  // numéro, jamais l'heure, qui peut reculer) : ce relevé et les précédents ne
+  // tranchent pas. Un refus relu du stockage est tranché par le premier relevé.
+  const refusedRequest = {};
+  let departureRefresh = false;
+  function refuseFollow(id, entry, kept = false) {
+    Object.assign(entry, { status: 'refused' }, kept ? { kept: true } : {});
+    refusedFollows[id] = { kept };
+    refusedRequest[id] = stateRequest;
+    departureRefresh = false;
+    saveRefused();
+    // Accès mort (nouveau QR de la table) : personne n'y est ramené, aucun
+    // relevé ne tranchera, le jeton est oublié aussitôt.
+    if (invalidAccess) forgetToken(id);
+  }
+  const refusedAfter = (id, number) => (refusedRequest[id] ?? 0) >= number;
+  const refusedTokens = () => Object.keys(personTokens).filter(id => refusedFollows[id] || follows[id]?.status === 'refused');
+  // Table et accès de la page rendue par `follow` : décodés comme cette page
+  // lit les siens (le serveur encode l'identifiant de la table).
+  function followTarget(url, table) {
+    const match = /^\/t\/[^/]+\/([^/?#]+)/.exec(String(url || ''));
+    return match ? { id: String(table?.id ?? ''), access: decodeURIComponent(match[1]) } : null;
+  }
+  // Jeton copié sous la clé de la nouvelle table, puis oublié ici ; choix des
+  // notifications et du son recopiés si la nouvelle page n'en a pas ; « Plus
+  // tard » encore valables et infos fermées recopiés dans la mémoire de l'onglet.
+  function copyToTable(id, url, table) {
+    const target = followTarget(url, table);
+    if (!target) return;
+    const key = suffix => `${suffix}:${target.id}:${target.access}`;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key('kfPeople')) || '{}');
+      const tokens = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+      tokens[id] = personTokens[id];
+      localStorage.setItem(key('kfPeople'), JSON.stringify(tokens));
+      if (localStorage.getItem(key('kfAlerts')) === null) localStorage.setItem(key('kfAlerts'), alertsEnabled ? '1' : '0');
+      if (localStorage.getItem(key('kfSignals')) === null) localStorage.setItem(key('kfSignals'), signalsOn ? '1' : '0');
+    } catch (_) { /* Stockage désactivé : « Ouvrir sa page » reste possible. */ }
+    try {
+      const store = sessionStore();
+      const other = JSON.parse(store?.getItem(key('kfAttention')) || 'null') || {};
+      const now = Date.now();
+      const snoozed = { ...(other.snoozed && typeof other.snoozed === 'object' ? other.snoozed : {}) };
+      for (const [item, until] of Object.entries(memory.snoozed)) if (until > now) snoozed[item] = until;
+      store?.setItem(key('kfAttention'), JSON.stringify({ snoozed, dismissed: [...new Set([...list(other.dismissed), ...memory.dismissed])].slice(-200),
+        seen: list(other.seen) }));
+    } catch (_) { /* Rien de recopié. */ }
+  }
+  function forgetToken(id) {
+    delete personTokens[id];
+    try { localStorage.setItem(tokensKey, JSON.stringify(personTokens)); } catch (_) { /* Rien à oublier. */ }
+    if (refusedFollows[id]) { delete refusedFollows[id]; delete refusedRequest[id]; saveRefused(); }
+  }
+  // Une lecture de l'état qui rend `relocated` : un suivi par personne de ce
+  // téléphone. Plusieurs personnes vers « En solo » dans le même état : aucun
+  // suivi avant de savoir qui garde le téléphone (un seul soliste par téléphone).
+  function noteRelocated(data) {
+    const rows = list(data?.relocated).filter(row => personTokens[String(row.personId)]);
+    // Personne ramenée ici par le bar (de nouveau dans `managedIds`) : son
+    // suivi, en attente ou refusé, n'a plus lieu d'être, et son jeton reste.
+    // La question « Qui le garde ? » est refaite si l'un des siens est revenu
+    // ou n'est plus annoncé.
+    const here = new Set(list(data?.managedIds).map(String));
+    const moved = new Set(rows.map(row => String(row.personId)));
+    for (const [id, entry] of Object.entries(follows)) if (entry.status !== 'done' && here.has(id)) delete follows[id];
+    const back = Object.keys(refusedFollows).filter(id => here.has(id));
+    for (const id of back) { delete refusedFollows[id]; delete refusedRequest[id]; }
+    if (back.length) saveRefused();
+    if (keepQuestion?.some(id => here.has(id) || !moved.has(id))) keepQuestion = null;
+    for (const row of rows) {
+      const id = String(row.personId);
+      // Sur place : un follow en cours garde la même entrée (runFollows). Un
+      // refus gardé (onglet ouvert ensuite, page rouverte) n'est jamais relancé.
+      const refused = refusedFollows[id] && follows[id]?.status !== 'done' ? { status: 'refused', kept: !!refusedFollows[id].kept } : {};
+      follows[id] = Object.assign(follows[id] || { status: 'pending', failures: 0 }, { name: row.name, table: row.table }, refused);
+    }
+    relocatedIds = moved;
+    askKeepQuestion();
+    saveFollows();
+  }
+  // « Qui le garde ? » (un seul soliste par téléphone) : posée dès que deux
+  // personnes ou plus passent « En solo » sans suivi parti ; une personne qui
+  // y passe pendant la question la rejoint. Un suivi « En solo » en cours la
+  // suspend : son succès tranche pour les autres (runFollows).
+  let relocatedIds = new Set();
+  function askKeepQuestion() {
+    if (followingId && follows[followingId]?.table?.individual) return;
+    const solos = Object.keys(follows).filter(id => relocatedIds.has(id) && follows[id].table?.individual && follows[id].status === 'pending');
+    if (keepQuestion) keepQuestion = [...new Set([...keepQuestion, ...solos])];
+    else if (solos.length >= 2) keepQuestion = solos;
+  }
+  // « Qui le garde ? » tranché pour `id` : les autres ne sont pas suivis (un
+  // suivi déjà fait reste fait).
+  function keepOnly(id) {
+    for (const other of keepQuestion || []) {
+      if (other === id || !follows[other] || follows[other].status === 'done') continue;
+      refuseFollow(other, follows[other], true);
+    }
+    keepQuestion = null;
+  }
+  function keepPhone(id) {
+    if (!keepQuestion?.includes(id)) return;
+    keepOnly(id);
+    saveFollows();
+    renderInfos();
+    runFollows();
+  }
+  // Suivi « En solo » réussi : ce téléphone a son soliste ; les autres personnes
+  // « En solo » en attente ne sont pas suivies (question tranchée).
+  function settleSolos() {
+    for (const [other, rest] of Object.entries(follows)) if (rest.status === 'pending' && rest.table?.individual) refuseFollow(other, rest, true);
+    keepQuestion = null;
+  }
+  async function runFollows() {
+    if (following) return;
+    // Même règle qu'au relevé, sans attendre le suivant (suivi refusé), et la
+    // question alerte comme au relevé.
+    const asked = String(keepQuestion);
+    askKeepQuestion();
+    if (String(keepQuestion) !== asked) { saveFollows(); if (renderInfos()) signal('info'); }
+    const id = Object.keys(follows).find(key => follows[key].status === 'pending' && !keepQuestion?.includes(key));
+    if (!id) { openFollowed(); return; }
+    const entry = follows[id];
+    if (!personTokens[id]) { entry.status = 'refused'; saveFollows(); renderInfos(); return; }
+    following = true;
+    followingId = id;
+    let next = false;
+    try {
+      const data = await request('/api/table/person/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table: tableId, access, token: personTokens[id] }) });
+      copyToTable(id, data.url, entry.table);
+      Object.assign(entry, { status: 'done', url: data.url });
+      follows[id] = entry;
+      forgetToken(id);
+      if (entry.table?.individual) settleSolos();
+      next = true;
+    } catch (error) {
+      // Refus : le jeton est oublié par un relevé parti après lui, jamais
+      // d'après un état plus ancien : le bar a pu la ramener ici entre-temps.
+      // Ce téléphone a déjà son soliste (SOLO_DEVICE_USED) : refus gardé,
+      // comme une réponse à « Qui le garde ? » ; les autres « En solo » restent
+      // à suivre (l'un d'eux peut être ce soliste). Accès mort pendant ce
+      // suivi : aucun relevé ne le relancera, toute réponse est un refus gardé.
+      const soloUsed = error.status === 403 && error.code === 'SOLO_DEVICE_USED' && !!entry.table?.individual;
+      if (error.status === 403 || invalidAccess) { refuseFollow(id, entry, invalidAccess || soloUsed); next = true; }
+      // Mise à jour du serveur : attendre sans compter.
+      else if (error.code !== 'SERVER_UPDATING') entry.failures = (entry.failures || 0) + 1;
+    } finally {
+      following = false;
+      followingId = null;
+      saveFollows();
+      renderInfos();
+    }
+    if (next) runFollows();
+  }
+  // Pas d'ouverture d'office pendant une saisie : fenêtre ouverte, fiche
+  // ouverte ou champ qui a le focus (petit mot d'un refus, recherche).
+  function typingNow() {
+    const active = document.activeElement;
+    return !$('attention').hidden || !$('sheet').hidden || ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(active?.tagName || '').toUpperCase());
+  }
+  // Toutes les personnes de ce téléphone ont changé de table et chaque suivi
+  // a réussi : la page de la première s'ouvre dans cet onglet, et les messages
+  // des autres l'y suivent (mémoire de l'onglet).
+  function openFollowed() {
+    if (followedAway || following || keepQuestion) return;
+    const entries = Object.entries(follows);
+    const done = entries.filter(([, entry]) => entry.status === 'done' && entry.url);
+    if (!done.length || entries.some(([, entry]) => entry.status === 'pending' || (entry.status === 'refused' && !entry.kept))) return;
+    if (!closedSource && managedIds().size) return;
+    if (typingNow()) return;
+    // Jeton d'un suivi refusé encore gardé : un seul relevé forcé tranche avant
+    // de partir (oublié, ou gardé et page restée si le bar a ramené la personne
+    // ici) ; s'il ne suffit pas, le relevé de 4 s prend le relais (accès mort :
+    // ces jetons sont déjà oubliés, refuseFollow).
+    if (refusedTokens().length) { if (!departureRefresh) { departureRefresh = true; refresh(); } return; }
+    const [, first] = done[0];
+    const target = followTarget(first.url, first.table);
+    if (target) {
+      const carried = Object.fromEntries(entries.filter(([, entry]) => entry.url !== first.url).map(([id, entry]) => [id, { ...entry }]));
+      if (Object.keys(carried).length) saveFollows(`kfFollow:${target.id}:${target.access}`, { follows: carried, keepQuestion: null });
+    }
+    followedAway = true;
+    follows = {};
+    saveFollows();
+    location.assign(first.url);
+  }
+  function openPersonPage(id) {
+    const entry = follows[id];
+    if (!entry?.url) return;
+    entry.opened = true;
+    saveFollows();
+    renderInfos();
+    const opened = window.open(entry.url, `kf-person-${id}`);
+    if (!opened) location.assign(entry.url);
+  }
+  // « Alice, Bob et Carol », comme la page du bar.
+  const listNames = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} ${t('et')} ${names[names.length - 1]}` : names[0] || '';
+  // Infos des suivis, en tête de la barre d'infos.
+  function followInfos() {
+    const infos = [];
+    if (keepQuestion?.length) {
+      const people = keepQuestion.map(id => ({ id, name: follows[id]?.name || '' }));
+      infos.push({ key: 'follow-keep', tone: 'hot', noClose: true, keep: people,
+        text: t('{names} passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?',
+          { names: listNames(people.map(person => person.name)) }) });
+    }
+    for (const [id, entry] of Object.entries(follows)) {
+      if (keepQuestion?.includes(id)) continue;
+      const where = entry.table?.individual ? t('{name} est maintenant en solo.', { name: entry.name }) :
+        t('{name} est maintenant à {table}.', { name: entry.name, table: entry.table?.name || '' });
+      const recovery = t('Demande au bar son QR de reprise.');
+      if (entry.status === 'done') {
+        const text = entry.table?.individual ? t('{name} est maintenant en solo : ses demandes (duo, « Je suis là ») s’affichent sur sa page.', { name: entry.name }) :
+          t('{name} est maintenant à {table} : ses demandes (duo, « Je suis là ») s’affichent sur sa page.', { name: entry.name, table: entry.table?.name || '' });
+        infos.push({ key: `follow:${id}`, dismissKey: `follow:${id}:done`, text, follow: id, followed: true, noClose: !entry.opened });
+      } else if (entry.status === 'refused') {
+        infos.push({ key: `follow:${id}`, dismissKey: `follow:${id}:refused`, followed: true, text: `${where} ${recovery}` });
+      } else {
+        infos.push({ key: `follow:${id}`, dismissKey: `follow:${id}:pending`, followed: true, text: (entry.failures || 0) >= 3 ? `${where} ${recovery}` : where });
+      }
+    }
+    return infos.filter(info => !memory.dismissed.includes(info.dismissKey || info.key));
   }
 
   // Langue de la page des chanteurs (la page du bar reste en français). Par
@@ -770,9 +1076,8 @@
     $('alertsToggle').textContent = alertsEnabled ? t('Désactiver les notifications') : t('Activer les notifications');
     $('alertsToggle').setAttribute('aria-pressed', String(alertsEnabled));
     $('alertsToggle').hidden = !systemAvailable && !alertsEnabled;
-    $('alertsHelp').textContent = systemAvailable
-      ? t('Les demandes s’affichent en grand sur cet écran. Les notifications du navigateur préviennent aussi quand la page est en arrière-plan.')
-      : t('Les demandes s’affichent en grand sur cet écran, avec un son et une vibration. Garde cette page ouverte pendant la soirée.');
+    // Une ligne, la même que les notifications soient possibles ou non (E2).
+    $('alertsHelp').textContent = t('Garde cette page ouverte : les demandes s’affichent ici.');
   }
 
   function soundAlert() {
@@ -815,8 +1120,43 @@
     try { navigator.vibrate?.(kind === 'action' ? [200, 100, 200, 100, 400] : [120]); } catch (_) { /* Vibration facultative. */ }
   }
 
-  function systemNotice(title, body, tag) {
+  // Service worker des notifications (plan du 8 novembre, B3, décision 2a) :
+  // Chrome Android n'affiche une notification que par lui. Inscrit en contexte
+  // sûr, notifications activées, pour les pages de table seulement (portée /t/).
+  // État : aucun, en cours, actif ou refusé (repli sur new Notification).
+  let workerState = 'none';
+  const WORKER_WAIT_MS = 3000;
+  function registerWorker() {
+    if (workerState !== 'none' || !window.isSecureContext || !navigator.serviceWorker?.register) return;
+    if (!alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+    workerState = 'pending';
+    try {
+      Promise.resolve(navigator.serviceWorker.register('/sw.js', { scope: '/t/' })).catch(() => { workerState = 'refused'; });
+    } catch (_) { workerState = 'refused'; }
+  }
+  // Inscription active, ou null après 3 s : `ready` ne se résout jamais si
+  // l'installation échoue.
+  function workerReady() {
+    let timer;
+    return Promise.race([Promise.resolve(navigator.serviceWorker.ready).catch(() => null),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), WORKER_WAIT_MS); })])
+      .finally(() => clearTimeout(timer));
+  }
+  async function systemNotice(title, body, tag) {
     if (!document.hidden || !alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+    let registration = null;
+    if (workerState === 'pending' || workerState === 'active') {
+      registration = await workerReady();
+      if (registration) workerState = 'active';
+      // Revenue visible pendant l'attente : la demande se lit dans la page.
+      if (!document.hidden) return;
+    }
+    // Adresse sans paramètres : invitation, reprise et événement sont des
+    // secrets d'un seul usage.
+    if (registration?.showNotification) {
+      try { await registration.showNotification(title, { body, tag: `${tag}-${tableId}`, data: { url: location.pathname } }); return; }
+      catch (_) { /* Repli sur la notification de la page. */ }
+    }
     try {
       const notice = new Notification(title, { body, tag: `${tag}-${tableId}` });
       notice.onclick = () => { window.focus(); notice.close(); };
@@ -837,8 +1177,52 @@
   let attentionReturn = null;
   let announcedActions = new Set();
   const seenSent = new Set();      // demandes de duo déjà signalées « vues »
+  // Refus motivé (plan du 8 novembre, B3) : étape « Que dire à {from} ? »,
+  // ouverte pour une invitation (sa clé), depuis la fenêtre ou depuis la fiche,
+  // à la place de cette invitation. Le petit mot en cours est gardé par invitation.
+  let declineOpen = null;
+  const declineDrafts = new Map();
+  let attentionBusy = false;
+  const DECLINE_MAX = 80;
+  const declineAnswers = () => [['unfamiliar', '🤔', t('Je ne la connais pas bien')],
+    ['tooHard', '😅', t('Trop dur pour moi')], ['notNow', '🙏', t('Pas cette fois, merci !')]];
+  // Coupe à 80 points de code sur une limite de caractère affiché, comme le
+  // serveur (declineWhy) ; sans Intl.Segmenter, par points de code.
+  function cutNote(text) {
+    const chars = [...text];
+    if (chars.length <= DECLINE_MAX) return text;
+    if (typeof Intl?.Segmenter !== 'function') return chars.slice(0, DECLINE_MAX).join('');
+    let out = '';
+    let count = 0;
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+      const size = [...segment].length;
+      if (count + size > DECLINE_MAX) break;
+      out += segment;
+      count += size;
+    }
+    return out;
+  }
+  const noteLength = text => [...String(text).normalize('NFC')].length;
+  const noteVisible = text => /[\p{L}\p{N}\p{P}\p{S}]/u.test(text);
+  function openDecline(key, fromCard) {
+    declineOpen = { key, fromCard };
+    renderAttention();
+  }
+  // « Envoyer » : inactif sur un champ vide ou fait d'espaces, et pendant l'envoi.
+  function syncDeclineSend() {
+    const field = $('declineNote');
+    if (!field) return;
+    $('declineCount').textContent = `${noteLength(field.value)} / ${DECLINE_MAX}`;
+    const send = $('attentionChoices').querySelector('[data-attn="note"]');
+    if (send) send.disabled = attentionBusy || !noteVisible(field.value);
+  }
+  // Champ de saisie qui a le focus : une demande nouvelle ne le prend pas pour
+  // un bouton (une espace tapée ne répond ni « Je suis là » ni « Accepter »).
+  const typingIn = node => !!node && (node.isContentEditable || node.tagName === 'TEXTAREA' ||
+    (node.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(node.type)));
 
-  function pendingActions() {
+  // `withSnoozed` : avec les demandes remises à plus tard (pastille de l'onglet, E7).
+  function pendingActions({ withSnoozed = false } = {}) {
     const people = managedPeople();
     const out = confirmItem ? [confirmItem] : [];
     // Une demande de duo sur le titre dont la présence est demandée passe
@@ -852,7 +1236,11 @@
       out.push({ key: `presence:${person.id}`, kind: 'presence', person });
     }
     for (const person of people) for (const invite of invitesOf(person)) {
-      out.push({ key: `invite:${person.id}:${invite.entryId || ''}`, kind: 'invite', person, invite, snooze: true });
+      const key = `invite:${person.id}:${invite.entryId || ''}`;
+      // Étape du refus ouverte : même clé que l'invitation (ni comptée en plus,
+      // ni signalée de nouveau), même remise à plus tard (ouverte depuis la fiche).
+      out.push(declineOpen?.key === key ? { key, kind: 'decline', person, invite, snooze: false }
+        : { key, kind: 'invite', person, invite, snooze: true });
     }
     for (const person of people) for (const request of list(person.joinRequests)) if (!urgent(person, request)) out.push(join(person, request));
     const battle = state?.battle || {};
@@ -864,7 +1252,7 @@
       }
     }
     const now = Date.now();
-    return out.filter(item => !answered.has(item.key) && !(item.snooze && (memory.snoozed[item.key] || 0) > now));
+    return out.filter(item => !answered.has(item.key) && (withSnoozed || !(item.snooze && (memory.snoozed[item.key] || 0) > now)));
   }
 
   const battleClock = value => {
@@ -880,18 +1268,36 @@
     const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(t('Plus tard (1 min)'))}</button>` : '';
     if (item.kind === 'presence') return {
       title: t('C’est bientôt au tour de {name} !', { name }),
-      text: t('Confirme sa présence. Sans réponse une fois la scène libre, la chanson laisse passer la suivante et revient juste après. Pour un duo, la réponse de l’un des deux suffit.'),
+      text: t('Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.'),
       choices: button('confirm', t('Je suis là'), true) +
         (item.person.canDefer && !item.person.deferral ? button('defer', t('Pas prêt : repousser d’une chanson')) : '') +
         (item.person.deferAlone ? `<p class="small muted attention-note">${esc(t('Personne d’autre n’attend pour chanter : ton passage ne peut pas être repoussé.'))}</p>` : ''),
     };
     if (item.kind === 'invite') return {
       title: t('{from} propose un duo à {name}', { from: item.invite.fromName || t('Un chanteur'), name }),
-      // Sans réponse au tour de l'auteur, le titre part en solo et l'invitation expire.
-      text: `${t('Sur « {title} ». Seul {from} dépense son tour ; {name} garde ses propres chansons.',
-        { title: item.invite.song?.title || t('une chanson'), from: item.invite.fromName || t('Un chanteur'), name })} ${t('Réponds avant son tour, sinon l’invitation expire.')}`,
+      // Sans réponse au tour de l'auteur, le titre part en solo et l'invitation
+      // expire : l'échéance nomme l'invitant (E7). En solo, le prénom n'est pas répété.
+      text: [t('Sur « {title} ».', { title: item.invite.song?.title || t('une chanson') }),
+        state?.table?.individual ? t('Tu gardes tes propres chansons.') : t('{name} garde ses propres chansons.', { name }),
+        t('Réponds avant le tour de {from}.', { from: item.invite.fromName || t('Un chanteur') })].join(' '),
       choices: button('yes', t('Accepter'), true) + button('no', t('Refuser')) + later,
     };
+    if (item.kind === 'decline') {
+      const from = item.invite.fromName;
+      const draft = declineDrafts.get(item.key) || '';
+      return {
+        title: from ? t('Que dire à {from} ?', { from }) : t('Que répondre ?'),
+        text: '',
+        choices: declineAnswers().map(([code, emoji, label]) =>
+          `<button type="button" class="btn" data-attn="reason" data-reason="${code}"><span aria-hidden="true">${emoji}</span> ${esc(label)}</button>`).join('') +
+          `<div class="decline-note"><label for="declineNote">${esc(t('Ou écris un petit mot (80 caractères au plus)'))}</label>` +
+          `<div class="decline-row"><input id="declineNote" type="text" autocomplete="off" enterkeyhint="send" aria-describedby="declineCount" value="${esc(draft)}">` +
+          `<button type="button" class="btn primary" data-attn="note" disabled>${esc(t('Envoyer'))}</button></div>` +
+          `<p id="declineCount" class="tiny muted decline-count">${noteLength(draft)} / ${DECLINE_MAX}</p></div>` +
+          `<button type="button" class="btn ghost later" data-attn="plain">${esc(t('Refuser sans rien dire'))}</button>` +
+          `<button type="button" class="btn ghost later" data-attn="back">${esc(t('Retour'))}</button>`,
+      };
+    }
     if (item.kind === 'join') return {
       title: t('{from} aimerait chanter « {title} » avec {name}.', { from: item.request.fromName || t('Quelqu’un'), title: item.request.song?.title || t('ce titre'), name }),
       text: t('{name} garde son passage. Réponds avant l’envoi du titre à KaraFun, sinon la demande expire.', { name }),
@@ -916,7 +1322,7 @@
   // Signature de ce qui est affiché : la fenêtre n'est redessinée (et le
   // focus déplacé) que si la demande en tête change, jamais à chaque mise à jour.
   function attentionSignature(item) {
-    return JSON.stringify([item.key, lang, item.person?.name, item.kind === 'presence' && !!item.person.canDefer && !item.person.deferral,
+    return JSON.stringify([item.key, item.kind, lang, item.person?.name, item.kind === 'presence' && !!item.person.canDefer && !item.person.deferral,
       item.kind === 'presence' && !!item.person.deferAlone,
       item.kind === 'battle' ? [item.battle.mode, list(item.battle.songOptions).map(song => song.songId)] : null]);
   }
@@ -946,8 +1352,16 @@
   // Renvoie vrai si une nouvelle demande vient d'arriver.
   function renderAttention() {
     attentionItems = pendingActions();
+    // Invitation disparue (expirée, annulée, partie vers KaraFun) : l'étape se ferme.
+    if (declineOpen && !attentionItems.some(item => item.kind === 'decline')) {
+      if (!managedPeople().some(person => invitesOf(person).some(invite => `invite:${person.id}:${invite.entryId || ''}` === declineOpen.key))) {
+        declineDrafts.delete(declineOpen.key);
+      }
+      if (!attentionItems.some(item => item.key === declineOpen.key)) declineOpen = null;
+    }
     const head = attentionItems[0];
-    const fresh = attentionItems.filter(item => item.kind !== 'confirm' && !announcedActions.has(item.key));
+    // L'étape du refus n'est pas une demande nouvelle : ni son, ni vibration, ni notification.
+    const fresh = attentionItems.filter(item => item.kind !== 'confirm' && item.kind !== 'decline' && !announcedActions.has(item.key));
     announcedActions = new Set(attentionItems.map(item => item.key));
     if (!head) {
       if (!$('attention').hidden) closeAttention();
@@ -968,10 +1382,14 @@
       $('attentionTitle').textContent = content.title;
       if (content.html) $('attentionText').innerHTML = content.text;
       else $('attentionText').textContent = content.text;
+      const typing = typingIn(document.activeElement);
       $('attentionChoices').innerHTML = content.choices;
       $('attentionError').hidden = true;
       $('attentionError').textContent = '';
-      $('attentionChoices').querySelector('button')?.focus();
+      syncDeclineSend();
+      // Le focus va sur la première réponse ; depuis un champ de saisie, au titre.
+      if (typing) $('attentionTitle').focus();
+      else $('attentionChoices').querySelector('button')?.focus();
     }
     for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.key);
     markSeen(head);
@@ -1002,6 +1420,18 @@
       await post('/api/table/duet/answer', { personId, entryId: item.invite.entryId, accept: what === 'yes' });
       return what === 'yes' ? t('Duo accepté.') : t('Invitation refusée.');
     }
+    if (item.kind === 'decline') {
+      // Réponse toute faite (avec le petit mot s'il est écrit), petit mot seul,
+      // ou « Refuser sans rien dire » : { accept: false } seul, même avec un brouillon.
+      const draft = $('declineNote')?.value ?? declineDrafts.get(item.key) ?? '';
+      const body = { personId, entryId: item.invite.entryId, accept: false };
+      if (what === 'reason') body.reason = button.dataset.reason;
+      if ((what === 'reason' || what === 'note') && noteVisible(draft)) body.message = draft;
+      await post('/api/table/duet/answer', body);
+      declineDrafts.delete(item.key);
+      if (declineOpen?.key === item.key) declineOpen = null;
+      return t('Invitation refusée.');
+    }
     if (item.kind === 'join') {
       await post('/api/table/duet/join/answer', { personId, entryId: item.request.entryId, fromId: item.request.fromId, accept: what === 'yes' });
       return what === 'yes' ? t('Duo accepté.') : t('Demande refusée.');
@@ -1012,6 +1442,8 @@
 
   async function answerAttention(button, item, what) {
     const buttons = () => [...$('attentionChoices').querySelectorAll('button')];
+    if (attentionBusy) return;
+    attentionBusy = true;
     buttons().forEach(node => { node.disabled = true; });
     $('attentionError').hidden = true;
     try {
@@ -1021,12 +1453,16 @@
       await refresh();
       if (message) toast(message);
     } catch (error) {
-      if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); return; }
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
+      attentionBusy = false;
       buttons().forEach(node => { node.disabled = false; });
+      syncDeclineSend();
       // L'erreur reste dans la fenêtre ; une demande périmée disparaît à la mise à jour.
       $('attentionError').textContent = error.message;
       $('attentionError').hidden = false;
       if (item !== confirmItem) refresh();
+    } finally {
+      attentionBusy = false;
     }
   }
 
@@ -1042,7 +1478,30 @@
       return;
     }
     if (what === 'cancel') { confirmItem = null; renderAttention(); return; }
+    // « Refuser » d'une invitation ouvre l'étape du refus (B3) ; celui d'une
+    // demande « Duo ? » répond toujours d'un appui.
+    if (item.kind === 'invite' && what === 'no') { openDecline(item.key, false); return; }
+    // « Retour » : l'étape part, le brouillon reste.
+    if (what === 'back') { declineOpen = null; renderAttention(); return; }
     answerAttention(button, item, what);
+  });
+  // Petit mot : 80 points de code au plus (saisie et collage), compteur relié
+  // au champ ; Entrée envoie, rien quand « Envoyer » est inactif.
+  $('attentionChoices').addEventListener('input', event => {
+    if (event.target.id !== 'declineNote') return;
+    const field = event.target;
+    const normal = field.value.normalize('NFC');
+    if ([...normal].length > DECLINE_MAX) field.value = cutNote(normal);
+    const item = attentionItems[0];
+    if (item?.kind === 'decline') declineDrafts.set(item.key, field.value);
+    syncDeclineSend();
+  });
+  $('attentionChoices').addEventListener('keydown', event => {
+    if (event.target.id !== 'declineNote' || event.key !== 'Enter') return;
+    event.preventDefault();
+    const send = $('attentionChoices').querySelector('[data-attn="note"]');
+    const item = attentionItems[0];
+    if (send && !send.disabled && item?.kind === 'decline') answerAttention(send, item, 'note');
   });
 
   // Confirmation d'une action de la page (retrait d'un duo) dans la même fenêtre.
@@ -1058,14 +1517,23 @@
     const count = attentionItems.filter(item => item.kind !== 'confirm').length;
     titleFlash = !!(count && document.hidden && !titleFlash);
     document.title = titleFlash ? `🔴 ${t('Réponse attendue')}` : count ? `(${count}) ${pageTitle}` : pageTitle;
+    // Pastille de « Ma table » (E7) : les demandes qui attendent, celles remises
+    // à plus tard comprises ; chacune une fois (l'étape du refus remplace son
+    // invitation), sans les confirmations demandées par la page.
+    const waiting = state ? pendingActions({ withSnoozed: true }).filter(item => item.kind !== 'confirm').length : 0;
+    const solo = !!state?.table?.individual;
+    $('navTableBadge').hidden = !waiting;
+    $('navTableBadge').textContent = waiting ? String(waiting) : '';
+    $('nav-table').setAttribute('aria-label', !waiting ? (solo ? t('Mes titres') : t('Ma table'))
+      : solo ? tp(waiting, 'Mes titres, {n} demande en attente', 'Mes titres, {n} demandes en attente')
+        : tp(waiting, 'Ma table, {n} demande en attente', 'Ma table, {n} demandes en attente'));
   }
 
   // ---------------------------------------------------------- infos à ne pas rater
   // Battle lancée ou écartée, passage imminent ou sur scène, fermeture,
   // messages du serveur (duo refusé, demande expirée…) et duos ouverts des
-  // autres. Deux au plus (voir renderInfos), puis « +N ». Un message fermé ne
+  // autres. Deux au plus, une seule sous 600 px de haut (voir renderInfos), puis « +N ». Un message fermé ne
   // revient pas, même après un rechargement.
-  let infoShown = '';
   let infoExpanded = false;
   let infoItems = [];
   const acked = new Set();
@@ -1074,8 +1542,21 @@
     const p = notice.params || {};
     const values = { name: p.name || t('Quelqu’un'), title: p.title || t('ce titre'), person: person.name };
     switch (notice.kind) {
+      // Déplacement par le bar (C3), sur la page qui gère désormais la personne.
+      case 'tableMoved': return p.individual ? t('Le bar a mis {person} en solo, avec ses chansons.', values) :
+        t('Le bar a déplacé {person} à {table}, avec ses chansons.', { ...values, table: p.table || '' });
       case 'duoCancelled': return t('{name} a annulé le duo avec {person} sur « {title} ».', values);
-      case 'duoRefused': return t('{name} ne chantera pas « {title} » avec {person} : {person} le chantera en solo.', values);
+      case 'duoRefused': {
+        // Réponse toute faite traduite, sans son émoji ; petit mot cité tel quel
+        // (la barre d'infos l'échappe). Code inconnu ou absent : le refus d'avant.
+        const why = declineAnswers().find(([code]) => code === p.why)?.[2] || null;
+        const note = typeof p.message === 'string' && p.message ? p.message : null;
+        if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». {person} le chantera en solo.', { ...values, why, message: note });
+        if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». {person} le chantera en solo.', { ...values, why: why || note });
+        return t('{name} ne chantera pas « {title} » avec {person} : {person} le chantera en solo.', values);
+      }
+      // L'invitée accepte (B1) : le texte de joinAccepted, déjà traduit.
+      case 'duoAccepted': return t('{name} accepte de chanter « {title} » avec {person}.', values);
       case 'duoLeft': return p.sent
         ? t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo. KaraFun affiche encore les deux noms.', values)
         : t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo.', values);
@@ -1111,7 +1592,8 @@
   }
 
   function collectInfos() {
-    const infos = [];
+    const infos = followInfos();
+    if (closedSource) return infos;
     const people = managedPeople();
     // Duos ouverts des autres (« Qui veut chanter en duo avec moi ? ») : un
     // bandeau chacun, du plus récent au plus ancien comme le serveur les
@@ -1167,7 +1649,7 @@
       // change pas en solo (le serveur le refuse) ; seul × reste.
       const leave = notice.kind === 'duoAdded' && !duoOnly() && notice.params?.entryId &&
         list(person.guestDuos).find(duo => String(duo.entryId) === String(notice.params.entryId));
-      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id },
+      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id, kind: notice.kind },
         leave: leave ? { personId: person.id, ownerId: leave.ownerId, entryId: leave.entryId, owner: leave.fromName, title: leave.song?.title } : null });
     }
     // Règle de la soirée : après les messages, qu'elle ne cache jamais. Coupée
@@ -1177,19 +1659,82 @@
       saveMemory();
     }
     if (duoOnly() && people.length) {
-      infos.push({ key: 'duo-only', text: t('Ce soir, le bar ne prend que des duos : chante à deux pour faire monter plus de monde sur scène.') });
+      // Une ligne (E2) : le début des autres messages de ce mode.
+      infos.push({ key: 'duo-only', text: t('Ce soir, le bar ne prend que des duos.') });
     }
     return infos.filter(info => info.stowed || !memory.dismissed.includes(info.key));
   }
+
+  // Messages de duo notifiés page cachée (B3) : chacun change ce que la personne
+  // va chanter, ou clôt une demande de duo qu'elle a faite ou reçue.
+  const DUO_NOTICES = new Set(['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused',
+    'joinMissed', 'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered']);
 
   // Dernier signal d'un duo ouvert, par auteur (voir renderInfos).
   const OPEN_SIGNAL_MS = 5 * 60000;
   const openSignalAt = new Map();
 
+  // Barre d'infos rendue info par info (C3) : une ligne par clé, réécrite
+  // seule quand elle change. Une ligne réécrite rend le focus au même bouton,
+  // sinon au premier bouton de la ligne ; une ligne inchangée garde son nœud.
+  const infoLines = new Map();
+  // Hauteur de la fenêtre lue à chaque rendu, jamais par innerHeight (barre
+  // d'adresse) ni par la forme (height < 600px), que Safari ne lit qu'à partir
+  // de 16.4. Un changement (téléphone tourné, fenêtre réduite) redessine tout
+  // de suite, sans lire /api/state, comme le changement de langue.
+  const shortScreen = typeof window.matchMedia === 'function' ? window.matchMedia('(max-height: 599.98px)') : null;
+  const onShortScreen = () => { if (closedSource) renderInfos(); else if (state && !invalidAccess) render(); };
+  if (shortScreen?.addEventListener) shortScreen.addEventListener('change', onShortScreen);
+  else shortScreen?.addListener?.(onShortScreen);
+  const inside = (node, target) => { for (let n = target; n; n = n.parentNode || n.parent) if (n === node) return true; return false; };
+  const buttonMark = button => button ? Object.entries(button.dataset || {}).map(([name, value]) => `${name}=${value}`).join('&') : '';
+  // `folded` : infos encore là mais repliées derrière « +N » ; celle qui avait
+  // le focus le donne à « +N », qui la compte désormais (E7).
+  function renderInfoLines(lines, folded = new Set()) {
+    const bar = $('infoBar');
+    const active = document.activeElement;
+    let refocus = null;
+    const leaving = [...infoLines].find(([key, entry]) => folded.has(key) && inside(entry.node, active));
+    for (const line of lines) {
+      let entry = infoLines.get(line.key);
+      if (!entry) {
+        const node = document.createElement('div');
+        node.className = 'info-line';
+        node.dataset.infoKey = line.key;
+        entry = { node, html: null };
+        infoLines.set(line.key, entry);
+      }
+      if (entry.html === line.html) continue;
+      const focused = entry.html !== null && inside(entry.node, active) ? buttonMark(active) : null;
+      entry.node.innerHTML = line.html;
+      entry.html = line.html;
+      if (focused !== null) {
+        const buttons = [...entry.node.querySelectorAll('button')];
+        refocus = buttons.find(button => buttonMark(button) === focused) || buttons[0] || null;
+      }
+    }
+    const wanted = lines.map(line => infoLines.get(line.key).node);
+    for (const [key, entry] of infoLines) if (!lines.some(line => line.key === key)) { entry.node.remove(); infoLines.delete(key); }
+    const current = [...bar.children];
+    let same = 0;
+    while (same < wanted.length && current[same] === wanted[same]) same++;
+    for (const node of current.slice(same)) if (node.parentNode === bar || node.parent === bar) node.remove();
+    for (const node of wanted.slice(same)) bar.appendChild(node);
+    if (leaving && infoLines.get('__more')) refocus = infoLines.get('__more').node.querySelector('button');
+    if (refocus) refocus.focus({ preventScroll: true });
+    else if (active && active !== document.activeElement && inside(bar, active)) active.focus?.({ preventScroll: true });
+    // La partie collée en haut (en-tête et barre d'infos) ne cache pas le
+    // champ ou le bouton atteint au clavier.
+    const root = document.documentElement;
+    if (root?.style) root.style.scrollPaddingTop = `${62 + (bar.hidden ? 0 : Number(bar.offsetHeight) || 0) + 12}px`;
+  }
+
   // Renvoie vrai si une info à signaler vient d'apparaître.
   function renderInfos() {
     const infos = collectInfos();
-    // Deux messages au plus, puis « +N » : ceux de ce téléphone qui pressent
+    // Deux messages au plus (un seul dans une fenêtre de moins de 600 px de
+    // haut, E7 : petit téléphone, téléphone tenu en largeur, clavier qui réduit
+    // la fenêtre), puis « +N » : ceux de ce téléphone qui pressent
     // (passage imminent, Battle lancée) d'abord, puis les messages du serveur
     // pour ses personnes (titre retiré, duo rejoint, invitation expirée…),
     // puis un seul duo ouvert de la salle (le plus récent) et les autres
@@ -1199,24 +1744,32 @@
     // (seul moyen de rejoindre un duo retenu en « Duos uniquement »), et un
     // duo déjà rangé n'a plus de ×.
     const opens = infos.filter(info => info.open && !info.stowed);
-    const head = [...infos.filter(info => info.tone === 'hot'), ...infos.filter(info => info.notice), ...opens.slice(0, 1),
-      ...infos.filter(info => !info.open && !info.notice && info.tone !== 'hot')];
+    // Suivis d'une personne déplacée (C3) : juste après ce qui presse, pour que
+    // « Ouvrir sa page » ne passe jamais derrière « +N ».
+    const head = [...infos.filter(info => info.tone === 'hot'), ...infos.filter(info => info.followed && info.tone !== 'hot'),
+      ...infos.filter(info => info.notice), ...opens.slice(0, 1),
+      ...infos.filter(info => !info.open && !info.notice && !info.followed && info.tone !== 'hot')];
     const ordered = [...head, ...opens.slice(1), ...infos.filter(info => info.stowed)];
     // Repliés, ce qui reste caché : « +N », ou « Replier » une fois dépliés.
-    const folded = ordered.length - Math.min(head.length, 2);
-    const shown = infoExpanded ? ordered : head.slice(0, 2);
+    // Une seule borne pour les infos montrées et le compte des repliées.
+    const limit = shortScreen?.matches ? 1 : 2;
+    const folded = ordered.length - Math.min(head.length, limit);
+    const shown = infoExpanded ? ordered : head.slice(0, limit);
     const more = ordered.length - shown.length;
-    const html = shown.map(info => `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}</p><div class="info-actions">${info.open
+    const lines = shown.map(info => ({ key: info.key, html: `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}</p><div class="info-actions">${info.keep
+      ? info.keep.map(person => `<button type="button" class="btn small" data-follow-keep="${esc(person.id)}" aria-label="${esc(t('{name} garde ce téléphone', { name: person.name }))}">${esc(person.name)}</button>`).join('') : ''}${info.follow
+      ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${info.open
       ? `<button type="button" class="btn small" data-open-join="${esc(info.open.entryId)}">${esc(t('Je chante avec {name}', { name: info.open.ownerName || t('cette personne') }))}</button>` : ''}${info.defer
       ? `<button type="button" class="btn small" data-info-defer="${esc(info.defer)}">${esc(t('Pas prêt'))}</button>` : ''}${info.leave
-      ? `<button type="button" class="btn small" data-info-leave="${esc(info.key)}">${esc(t('Je ne chante pas ce duo'))}</button>` : ''}${info.stowed ? ''
-      : `<button type="button" class="info-close" data-info-dismiss="${esc(info.key)}" aria-label="${esc(t('Masquer ce message'))}">×</button>`}</div></div>`).join('')
-      // Rien d'affiché (seulement des duos ouverts rangés par ×) : la pastille
-      // dit ce qu'elle replie, il n'y a pas de message dont ce serait « l'autre ».
-      + (more > 0 ? `<button type="button" class="btn small ghost info-more" data-info-more>${esc(shown.length
-        ? tp(more, '+{n} autre message', '+{n} autres messages') : tp(more, '{n} message masqué', '{n} messages masqués'))}</button>`
-        : infoExpanded && folded > 0 ? `<button type="button" class="btn small ghost info-more" data-info-less>${esc(t('Replier les messages'))}</button>` : '');
-    if (html !== infoShown) { $('infoBar').innerHTML = html; infoShown = html; }
+      ? `<button type="button" class="btn small" data-info-leave="${esc(info.key)}">${esc(t('Je ne chante pas ce duo'))}</button>` : ''}${info.stowed || info.noClose ? ''
+      : `<button type="button" class="info-close" data-info-dismiss="${esc(info.key)}" aria-label="${esc(t('Masquer ce message'))}">×</button>`}</div></div>` }));
+    // Rien d'affiché (seulement des duos ouverts rangés par ×) : la pastille
+    // dit ce qu'elle replie, il n'y a pas de message dont ce serait « l'autre ».
+    const pill = more > 0 ? `<button type="button" class="btn small ghost info-more" data-info-more>${esc(shown.length
+      ? tp(more, '+{n} autre message', '+{n} autres messages') : tp(more, '{n} message masqué', '{n} messages masqués'))}</button>`
+      : infoExpanded && folded > 0 ? `<button type="button" class="btn small ghost info-more" data-info-less>${esc(t('Replier les messages'))}</button>` : '';
+    if (pill) lines.push({ key: '__more', html: pill });
+    renderInfoLines(lines, new Set(ordered.filter(info => !shown.includes(info)).map(info => info.key)));
     $('infoBar').hidden = !infos.length;
     $('infoBar').classList.toggle('expanded', infoExpanded && folded > 0);
     infoItems = infos;
@@ -1224,6 +1777,12 @@
     if (!fresh.length) return false;
     memory.seen.push(...fresh.map(info => info.key));
     saveMemory();
+    // Treize messages de duo (B3, X3) : notification du navigateur, page cachée,
+    // étiquetée par la clé du bandeau ; les autres restent dans la barre d'infos.
+    for (const info of fresh) if (info.notice && DUO_NOTICES.has(info.notice.kind)) systemNotice(t('Karaoké : duo'), info.text, info.key);
+    // « Qui le garde ? » retient les suivis « En solo » : notifiée comme une
+    // demande à traiter.
+    for (const info of fresh) if (info.keep) systemNotice(t('Karaoké : réponse attendue'), info.text, info.key);
     // Nouveau duo ouvert : vibration, son et, page cachée, notification du
     // navigateur (si permise). Rien pour un duo ouvert sur ce même téléphone
     // (il gère aussi son auteur), ni deux fois en cinq minutes pour le même
@@ -1248,13 +1807,17 @@
     const dismiss = event.target.closest('[data-info-dismiss]');
     const info = infoItems.find(item => item.key === (dismiss || event.target.closest('[data-info-leave]'))?.dataset[dismiss ? 'infoDismiss' : 'infoLeave']);
     if (dismiss && info) {
-      memory.dismissed.push(info.key);
+      memory.dismissed.push(info.dismissKey || info.key);
       saveMemory();
       if (info.notice) ackNotice(info.notice.personId, info.notice.id);
       renderInfos();
       return;
     }
     if (info?.leave) { confirmLeave(info.leave); return; }
+    const keep = event.target.closest('[data-follow-keep]');
+    if (keep) { keepPhone(keep.dataset.followKeep); return; }
+    const follow = event.target.closest('[data-follow-open]');
+    if (follow) { openPersonPage(follow.dataset.followOpen); return; }
     if (event.target.closest('[data-info-more]')) { infoExpanded = true; renderInfos(); return; }
     if (event.target.closest('[data-info-less]')) { infoExpanded = false; renderInfos(); return; }
     const defer = event.target.closest('[data-info-defer]');
@@ -1385,6 +1948,9 @@
       const error = failure(() => serverText(data.error) || (response.status === 403 ? t('Lien de table invalide.') : t('Une erreur est survenue.')));
       error.status = response.status;
       error.code = data.code;
+      // Action envoyée à l'ancienne table par une personne déplacée (C3) : la
+      // page relit l'état aussitôt, et suit.
+      if (data.code === 'PERSON_MOVED') setTimeout(() => refresh(), 0);
       // Prénom déjà pris : sa personne se reprend-elle d'ici (code à 4 chiffres) ?
       error.recoverable = data.recoverable === true;
       // Délai annoncé par le serveur avant un nouvel essai (429), en secondes.
@@ -1425,6 +1991,21 @@
         headers: { 'x-person-tokens': JSON.stringify(credentials), 'x-page-visible': document.hidden ? '0' : '1' },
       });
       if (number !== stateRequest) return;
+      // Source fermée par le bar (C3) : seulement la barre d'infos des suivis,
+      // au-dessus de l'écran du lien périmé ; relue toutes les 4 s jusqu'à la
+      // fin des suivis, puis plus rien, comme un lien périmé.
+      if (data.tableClosed) {
+        closedSource = true;
+        state = { managedIds: [] };
+        noteRelocated(data);
+        // Personne n'est ramené à une source fermée : un refus oublie le jeton.
+        for (const id of refusedTokens()) forgetToken(id);
+        showInvalidLink();
+        if (renderInfos()) signal('info');
+        runFollows();
+        if (!Object.keys(follows).some(followPending)) invalidAccess = true;
+        return;
+      }
       state = data;
       // Écart entre l'horloge du serveur et celle du téléphone (barre de lecture).
       clockSkew = Number.isFinite(data.now) ? data.now - Date.now() : 0;
@@ -1448,10 +2029,15 @@
       // d'événement plus actif ».
       if (eventPlaceId && (list(data.tablePeople).some(person => String(person.id) === eventPlaceId && !person.nameRequired)
         || (granted.size && !granted.has(eventPlaceId)))) rememberEventPlace('');
+      // Personnes déplacées (C3) notées avant l'oubli des jetons absents de
+      // `managedIds` : elles gardent le leur pendant le suivi, et un refus
+      // arrivé après le départ de ce relevé attend le suivant.
+      noteRelocated(data);
       let changed = false;
       const movedAway = [];
-      for (const id of Object.keys(personTokens)) if (!granted.has(id)) {
+      for (const id of Object.keys(personTokens)) if (!granted.has(id) && !followPending(id) && !refusedAfter(id, number)) {
         delete personTokens[id]; changed = true;
+        if (refusedFollows[id]) { delete refusedFollows[id]; delete refusedRequest[id]; saveRefused(); }
         const person = list(data.tablePeople).find(item => String(item.id) === id && item.active !== false);
         if (person) movedAway.push(person.name);
       }
@@ -1466,9 +2052,24 @@
       render();
       setConnection(() => t('À jour'), 'ok');
       openPersonalEntry();
+      if (Object.keys(follows).length) runFollows();
     } catch (error) {
       if (number !== stateRequest) return;
-      if (error.status === 403) { invalidAccess = true; return showInvalidLink(); }
+      if (error.status === 403) {
+        invalidAccess = true;
+        // Accès mort (nouveau QR de la table) : aucun suivi ne part plus d'ici
+        // (le serveur vérifie l'accès) et personne n'y est ramené : suivis en
+        // attente refusés, question retirée, jetons refusés oubliés ; une
+        // personne déjà suivie voit tout de même sa page s'ouvrir.
+        for (const [id, entry] of Object.entries(follows)) if (entry.status === 'pending' && id !== followingId) refuseFollow(id, entry, true);
+        keepQuestion = null;
+        for (const id of refusedTokens()) forgetToken(id);
+        saveFollows();
+        showInvalidLink();
+        renderInfos();
+        if (Object.keys(follows).length) openFollowed();
+        return;
+      }
       setConnection(() => t('Hors ligne'), 'bad');
     }
   }
@@ -1479,6 +2080,8 @@
     connectionText = text;
     $('conn').textContent = text();
     $('conn').className = tone ? `pill ${tone}` : 'pill';
+    // Masquée tant qu'elle dirait « À jour » (E7) ; visible dans tous les autres états.
+    $('conn').hidden = tone === 'ok';
   }
 
   function showInvalidLink() {
@@ -1488,10 +2091,12 @@
     $('tab-queue').hidden = true;
     $('tab-catalog').hidden = true;
     document.querySelector('.tabs').hidden = true;
-    $('stageWho').textContent = t('Lien invalide');
+    // Téléphone resté sur une soirée close, ou lien faux : le serveur ne les
+    // distingue pas, le texte couvre les deux (A2).
+    $('stageWho').textContent = t('Lien périmé');
     $('stageWhat').textContent = '';
     $('nextBox').hidden = true;
-    setConnection(() => t('Accès refusé'), 'bad');
+    setConnection(() => t('Lien périmé'), 'warn');
   }
 
   // QR individuel (invitation du bar) ou QR de l'événement privé : la page
@@ -1607,20 +2212,13 @@
     $('quickSongBox').classList.toggle('solo-song-cta', individual);
     $('quickSongHeading').hidden = individual;
     $('quickSongIntro').hidden = individual;
-    $('peopleIntro').hidden = individual;
     $('peopleCount').hidden = individual;
     renderStage(queue);
     // Table déjà commencée : un nouveau téléphone la rejoint avec son prénom.
     $('joinNameLabel').textContent = people.length ? t('Ton prénom') : t('Prénom de la première personne');
     $('joinSubmit').textContent = people.length ? t('Rejoindre la table') : t('Commencer');
     $('joinOthers').hidden = !people.length;
-    $('quickSongIntro').textContent = individual
-      ? t('Ajoute les chansons que tu veux chanter. Les autres personnes venues seules gèrent les leurs.')
-      : t('Sélectionne la personne qui chantera. Ce téléphone peut gérer plusieurs personnes.');
     $('peopleHeading').textContent = individual ? t('Mes chansons') : t('Mes chanteurs');
-    $('peopleIntro').textContent = individual
-      ? t('Tes chansons sont visibles ici. Les autres personnes ne peuvent pas les modifier.')
-      : t('Les personnes inscrites avec ce téléphone. Pour voir toute la table : « Voir toute la table ».');
     $('peopleCard').hidden = individual && owned.length === 0;
     $('waitingLabel').textContent = individual ? t('Mes chansons à choisir') : t('À notre table, sans chanson');
     // « En solo » s'inscrit par son QR (fenêtre de prénom) : jamais ce formulaire.
@@ -1850,6 +2448,10 @@
     chooseSong(song);
   }
 
+  // Défilements animés, sauf quand le téléphone demande moins de mouvement (E6).
+  const reducedMotion = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const scrollBehavior = () => reducedMotion?.matches ? 'auto' : 'smooth';
+
   function goToAccess(kind) {
     if (state?.table?.individual && kind === 'claim' &&
       (holdsNamedPlace() || !list(state.recoveryPeople).length)) return;
@@ -1858,7 +2460,9 @@
     closeSheet({ keepPending: true });
     setTab('table');
     const target = kind === 'claim' ? $('claimBox') : managedPeople().length ? $('addPersonBox') : $('joinBox');
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // « Ajouter une personne sans téléphone » est replié (E6) : déplié d'abord.
+    if (target === $('addPersonBox')) target.open = true;
+    target.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
     target.querySelector(kind === 'claim' ? '[data-claim-person]' : 'input')?.focus({ preventScroll: true });
   }
 
@@ -1942,7 +2546,8 @@
   let stageCoverShown = '';
   function renderStage(queue) {
     const stage = state.stage;
-    const stageCover = stage ? cover({ title: stage.title, img: stage.img }, 'lg') : '<span class="avatar lg">🎤</span>';
+    // Carte compacte (E4) : petite pochette, ou la pastille 🎤 de 40 px.
+    const stageCover = stage ? cover({ title: stage.title, img: stage.img }, 'sm') : '<span class="avatar">🎤</span>';
     if (stageCover !== stageCoverShown) { $('stageCover').innerHTML = stageCover; stageCoverShown = stageCover; }
     $('stageWho').textContent = stage ? singerLabel(stage) : t('Personne sur scène');
     $('stageWhat').textContent = stage ? fullSong(stage) : t('La prochaine chanson arrive bientôt.');
@@ -1988,10 +2593,59 @@
   // table ne montre plus que ses propres personnes : une personne gérée
   // ailleurs se reprend depuis « Voir toute la table ».)
   const leftNotice = person => `<div class="small muted">${esc(t('Pour répondre, demande au bar de réactiver {name}.', { name: person.name }))}</div>`;
-  // Icône de « Chercher un duo » (deux personnes), dessinée comme celle des réglages.
-  const DUO_ICON = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.4.4 4 2.5 4 5"/></svg>';
+
+  // « ⋯ » d'un titre (E1) : un seul déplié sur la page, comme le menu ⋯ de la
+  // File du bar. La liste est réécrite toutes les 4 s : l'état déplié est
+  // gardé par sa clé (liste, personne et titre), et le focus rendu au même
+  // bouton (focusMark, findMark). Un titre qui quitte sa liste est oublié.
+  let songMenuOpen = '';
+  // Bouton d'une fiche désactivé pendant son geste (perform) : la liste
+  // redessinée entre-temps lui rend le focus, même si le navigateur l'a perdu.
+  let heldFocus = null;
+  const FOCUS_ATTRS = ['data-song-more', 'data-lyrics-title', 'data-song-settings', 'data-reorder-song', 'data-duet-open', 'data-duet-close',
+    'data-duet-cancel', 'data-remove-song', 'data-duet-leave', 'data-duet-solo', 'data-add-song', 'data-duet-song', 'data-share-person',
+    'data-rename-person', 'data-confirm-person', 'data-defer-person', 'data-ready-person', 'data-duet-answer', 'data-join-answer', 'data-join-cancel'];
+  function focusMark(node) {
+    const card = node?.closest?.('[data-person-card]');
+    const attr = card && FOCUS_ATTRS.find(name => node.hasAttribute(name));
+    return attr ? { attr, value: node.getAttribute(attr), card: card.dataset.personCard, row: node.closest('[data-song-row]')?.dataset.songRow || '' } : null;
+  }
+  // Le même bouton dans la liste redessinée ; titre parti de sa liste : le
+  // premier bouton de la fiche (« ＋ Chanson », sinon « ＋ Duo » ou « Chanter en duo »).
+  function findMark(mark) {
+    if (!mark) return null;
+    const card = [...$('peopleList').querySelectorAll('[data-person-card]')].find(node => node.dataset.personCard === mark.card);
+    if (!card) return null;
+    const row = mark.row ? [...card.querySelectorAll('[data-song-row]')].find(node => node.dataset.songRow === mark.row) : card;
+    if (!row) return card.querySelector('.person-actions button');
+    return [...row.querySelectorAll(`[${mark.attr}]`)].find(node => node.getAttribute(mark.attr) === mark.value)
+      || (mark.row ? row.querySelector('[data-song-more]') || row.querySelector('button') : null);
+  }
+  function setSongMenu(key) {
+    songMenuOpen = key;
+    for (const toggle of $('peopleList').querySelectorAll('[data-song-more]')) {
+      const open = toggle.dataset.songMore === key;
+      toggle.setAttribute('aria-expanded', String(open));
+      const menu = document.getElementById(toggle.getAttribute('aria-controls'));
+      if (menu) menu.hidden = !open;
+    }
+  }
 
   function renderPeople(people, queue) {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !document.contains(active);
+    const mark = focusMark(active) || (lost ? heldFocus : null);
+    const menuKeys = new Set();
+    let menuCount = 0;
+    // Actions d'un titre : un « ⋯ » qui déplie leur rangée ; une seule action reste à sa place.
+    const songActions = (key, title, actions) => {
+      if (!actions.length) return '';
+      if (actions.length === 1) return `<div class="song-actions">${actions[0].alone || actions[0].row}</div>`;
+      const id = `songMenu${++menuCount}`;
+      const open = songMenuOpen === key;
+      menuKeys.add(key);
+      return `<button type="button" class="song-more" data-song-more="${esc(key)}" aria-expanded="${open}" aria-controls="${id}" aria-label="${esc(t('Actions pour « {title} »', { title }))}">⋯</button><div class="song-menu" id="${id}"${open ? '' : ' hidden'}>${actions.map(action => action.row).join('')}</div>`;
+    };
     $('peopleList').innerHTML = people.map(person => {
       const canEdit = person.active !== false && manages(person.id);
       const ready = list(person.songs);
@@ -1999,26 +2653,29 @@
         : (state.me && String(state.me.id) === String(person.id) ? list(state.me.inKaraFun) : []);
       const turn = queue.find(item => list(item.ids).some(id => String(id) === String(person.id)));
       const individual = !!state?.table?.individual;
-      const status = person.active === false ? t('Parti · historique conservé') : (person.onStage || sent.some(song => song.stage)) ? t('Sur scène')
+      const onStage = person.active !== false && (person.onStage || sent.some(song => song.stage));
+      const status = person.active === false ? t('Parti · historique conservé') : onStage ? t('Sur scène')
         : turn ? (eta(turn.eta) ? t('{pos} dans la file · vers {time}', { pos: position(turn.pos), time: eta(turn.eta) }) : t('{pos} dans la file', { pos: position(turn.pos) }))
         : sent.length ? t('Chanson prête dans la file') : ready.length ? t('Chansons choisies') : t('Pas encore de chanson');
+      const stateClass = person.active === false ? '' : onStage ? ' on-stage' : turn ? ' turn' : '';
       const songName = song => song.title || t('cette chanson');
-      const lyricsButton = song => song?.title ? `<button type="button" class="btn small ghost lyrics icon" data-lyrics-title="${esc(song.title)}" data-lyrics-artist="${esc(song.artist || '')}" data-lyrics-id="${esc(song.songId || '')}" aria-label="${esc(t('Paroles de {title}', { title: songName(song) }))}" title="${esc(t('Paroles'))}">♪</button>` : '';
+      const by = `data-person-id="${esc(person.id)}"`;
+      const lyrics = song => song?.title ? [{ alone: `<button type="button" class="btn small ghost lyrics icon" data-lyrics-title="${esc(song.title)}" data-lyrics-artist="${esc(song.artist || '')}" data-lyrics-id="${esc(song.songId || '')}" aria-label="${esc(t('Paroles de {title}', { title: songName(song) }))}" title="${esc(t('Paroles'))}">♪</button>`,
+        row: `<button type="button" class="btn small ghost lyrics" data-lyrics-title="${esc(song.title)}" data-lyrics-artist="${esc(song.artist || '')}" data-lyrics-id="${esc(song.songId || '')}" aria-label="${esc(t('Paroles de {title}', { title: songName(song) }))}"><span aria-hidden="true">♪</span> ${esc(t('Paroles'))}</button>` }] : [];
+      const tune = song => ({ row: `<button type="button" class="btn small ghost tune" data-song-settings="${esc(song.entryId)}" ${by} aria-label="${esc(t('Réglages de {title}', { title: songName(song) }))}">${esc(t('Réglages'))}</button>` });
       // Duo déjà dans KaraFun : l'invitée peut s'en retirer, l'auteur le chanter seul.
       const sentDuo = song => !song.duo ? '' : ` · ${esc(t('duo avec {name}', { name: song.duo.role === 'owner' ? song.duo.guestName : song.duo.ownerName }))}`;
-      const sentLeave = song => !(canEdit && song.duo && song.canLeave && song.entryId) ? '' : song.duo.role === 'guest'
-        ? `<button type="button" class="btn small ghost" data-duet-leave="${esc(song.entryId)}" data-owner-id="${esc(song.duo.ownerId)}" data-owner-name="${esc(song.duo.ownerName)}" data-title="${esc(song.title || '')}" data-person-id="${esc(person.id)}">${esc(t('Je ne chante plus ce duo'))}</button>`
-        : `<button type="button" class="btn small ghost" data-duet-solo="${esc(song.entryId)}" data-guest-name="${esc(song.duo.guestName)}" data-title="${esc(song.title || '')}" data-person-id="${esc(person.id)}">${esc(t('Chanter seul'))}</button>`;
+      const sentLeave = song => !(canEdit && song.duo && song.canLeave && song.entryId) ? [] : [{ row: song.duo.role === 'guest'
+        ? `<button type="button" class="btn small ghost" data-duet-leave="${esc(song.entryId)}" data-owner-id="${esc(song.duo.ownerId)}" data-owner-name="${esc(song.duo.ownerName)}" data-title="${esc(song.title || '')}" ${by}>${esc(t('Je ne chante plus ce duo'))}</button>`
+        : `<button type="button" class="btn small ghost" data-duet-solo="${esc(song.entryId)}" data-guest-name="${esc(song.duo.guestName)}" data-title="${esc(song.title || '')}" ${by}>${esc(t('Chanter seul'))}</button>` }];
       // Réglages de titre : l'auteur, titre pas commencé (le serveur le dit), fonction ouverte par le bar.
-      const sentTune = song => canEdit && song.canAdjust && song.entryId != null && tuneEnabled() ? tuneButton(song, person.id) : '';
-      const sentMarkup = sent.length ? `<div class="song-mark">${esc(t('DÉJÀ PRÊTE DANS LA FILE'))}</div><ul class="song-stack">${sent.map(song =>
-        `<li>${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(song.stage ? t('sur scène') : t('bientôt sur scène'))}${sentDuo(song)}${tuneBadge(song)}</div></div><div class="song-actions">${lyricsButton(song)}${sentTune(song)}${sentLeave(song)}</div></li>`).join('')}</ul>` : '';
+      const sentTune = song => canEdit && song.canAdjust && song.entryId != null && tuneEnabled() ? [tune(song)] : [];
+      const sentMarkup = sent.length ? `<div class="song-mark">${esc(t('DÉJÀ PRÊTE DANS LA FILE'))}</div><ul class="song-stack">${sent.map(song => {
+        const key = `s:${person.id}:${song.entryId}`;
+        return `<li data-song-row="${esc(key)}">${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(song.stage ? t('sur scène') : t('bientôt sur scène'))}${sentDuo(song)}${tuneBadge(song)}</div></div>${songActions(key, songName(song), [...lyrics(song), ...sentTune(song), ...sentLeave(song)])}</li>`;
+      }).join('')}</ul>` : '';
       // Un seul duo ouvert à la fois par personne.
       const hasOpen = ready.some(song => song.duet?.state === 'open');
-      // L'icône « Chercher un duo » nommée sous la liste, comme ⇅, tant qu'un
-      // titre la porte : son infobulle ne s'affiche pas au toucher.
-      const duoHint = canEdit && !hasOpen && ready.some(song => !song.duet && song.entryId != null)
-        ? `<p class="tiny muted order-hint duo-hint">${DUO_ICON} ${esc(t('Chercher un duo : propose le titre à toute la salle, après ta confirmation.'))}</p>` : '';
       const readyMarkup = ready.length ? `<div class="song-mark">${esc(individual ? tp(ready.length, 'MES CHANSONS · {n} CHANSON', 'MES CHANSONS · {n} CHANSONS') : tp(ready.length, 'SA LISTE · {n} CHANSON', 'SA LISTE · {n} CHANSONS'))}</div><ul class="song-stack">${ready.map((song, index) => {
         const duet = song.duet;
         const duetDetail = duet ? ` · ${esc(duet.state === 'open' ? t('duo ouvert, en attente d’un partenaire') : duet.state === 'pending'
@@ -2031,23 +2688,28 @@
           // Duo ouvert : sans volontaire, il part en solo ; en « Duos uniquement », il attend.
           : duet?.state === 'open' ? `<div class="tiny muted invite-solo">${esc(duoOnly() ? t('Ce soir, le bar ne prend que des duos : ce titre attend un partenaire pour passer.')
             : individual ? t('Sans partenaire avant ton tour, tu chanteras seul.') : t('Sans partenaire avant son tour, {name} chantera seul.', { name: person.name }))}</div>` : '';
-        // « Chercher un duo » : icône de la rangée (infobulle et nom accessible
-        // qui commence par « Chercher un duo »). En toutes lettres sur chaque
-        // titre sans duo, il faisait passer la rangée sur deux lignes et le ✕
-        // seul sur une troisième, à 375 px et moins (relecture, passe 5). Une
-        // ligne sous la liste la nomme (`duoHint`), et son appui demande une
-        // confirmation avant de prévenir la salle (relecture, passe 6).
-        const openButton = duet?.state === 'open' ? (duoOnly() ? '' : `<button type="button" class="btn small ghost" data-duet-close="${esc(song.entryId)}" data-person-id="${esc(person.id)}" aria-label="${esc(t('Fermer la demande de duo pour {title}', { title: songName(song) }))}">${esc(t('Fermer la demande'))}</button>`)
-          : !duet && !hasOpen ? `<button type="button" class="btn small ghost icon duo-open" data-duet-open="${esc(song.entryId)}" data-person-id="${esc(person.id)}" aria-label="${esc(t('Chercher un duo pour {title}', { title: songName(song) }))}" title="${esc(t('Chercher un duo'))}">${DUO_ICON}</button>` : '';
-        return `<li>${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(index === 0 ? t('prochain titre') : t('à suivre'))}${duetDetail}${tuneBadge(song)}</div>${soloHint}</div>${!(canEdit && song.entryId != null) ? `<div class="song-actions">${lyricsButton(song)}</div>` : ''}${canEdit && song.entryId != null ? `<div class="song-actions">${lyricsButton(song)}${tuneEnabled() ? tuneButton(song, person.id) : ''}${ready.length > 1 ? `<button type="button" class="btn small ghost song-order icon" data-reorder-song="${esc(song.entryId)}" data-person-id="${esc(person.id)}" aria-label="${esc(t('Changer l’ordre de {title}', { title: songName(song) }))}" title="${esc(t('Ordre'))}">⇅</button>` : ''}${openButton}${duet && duet.state !== 'open' && !(duoOnly() && duet.state !== 'pending') ? `<button type="button" class="btn small ghost" data-duet-cancel="${esc(song.entryId)}" data-person-id="${esc(person.id)}" aria-label="${esc(t('Annuler duo sur {title}', { title: songName(song) }))}">${esc(t('Annuler duo'))}</button>` : ''}<button type="button" class="btn small ghost danger icon" data-remove-song="${esc(song.entryId)}" data-person-id="${esc(person.id)}" aria-label="${esc(t('Retirer {title}', { title: songName(song) }))}" title="${esc(t('Retirer'))}">✕</button></div>` : ''}</li>`;
-      }).join('')}</ul>${canEdit && ready.length > 1 ? `<p class="tiny muted order-hint">${esc(individual
-        ? t('⇅ change l’ordre de tes titres sans perdre ta place dans la file.') : t('⇅ change l’ordre de ses titres sans perdre sa place dans la file.'))}</p>` : ''}${duoHint}`
+        const editable = canEdit && song.entryId != null;
+        // Ordre de la rangée (E1) : ♪ Paroles, Réglages, Changer l'ordre, Chercher
+        // un duo (ou Fermer la demande, Annuler duo), Retirer en dernier. « Chercher
+        // un duo » demande une confirmation avant de prévenir la salle.
+        const actions = editable ? [...lyrics(song),
+          ...(tuneEnabled() ? [tune(song)] : []),
+          ...(ready.length > 1 ? [{ row: `<button type="button" class="btn small ghost song-order" data-reorder-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Changer l’ordre de {title}', { title: songName(song) }))}">${esc(t('Changer l’ordre'))}</button>` }] : []),
+          ...(duet?.state === 'open' ? (duoOnly() ? [] : [{ row: `<button type="button" class="btn small ghost" data-duet-close="${esc(song.entryId)}" ${by} aria-label="${esc(t('Fermer la demande de duo pour {title}', { title: songName(song) }))}">${esc(t('Fermer la demande'))}</button>` }])
+            : !duet && !hasOpen ? [{ row: `<button type="button" class="btn small ghost duo-open" data-duet-open="${esc(song.entryId)}" ${by} aria-label="${esc(t('Chercher un duo pour {title}', { title: songName(song) }))}">${esc(t('Chercher un duo'))}</button>` }] : []),
+          ...(duet && duet.state !== 'open' && !(duoOnly() && duet.state !== 'pending') ? [{ row: `<button type="button" class="btn small ghost" data-duet-cancel="${esc(song.entryId)}" ${by} aria-label="${esc(t('Annuler duo sur {title}', { title: songName(song) }))}">${esc(t('Annuler duo'))}</button>` }] : []),
+          { row: `<button type="button" class="btn small ghost danger" data-remove-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Retirer {title}', { title: songName(song) }))}">${esc(t('Retirer'))}</button>` }]
+          : lyrics(song);
+        const key = `r:${person.id}:${song.entryId ?? `#${index}`}`;
+        return `<li data-song-row="${esc(key)}">${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(index === 0 ? t('prochain titre') : t('à suivre'))}${duetDetail}${tuneBadge(song)}</div>${soloHint}</div>${songActions(key, songName(song), actions)}</li>`;
+      }).join('')}</ul>`
         : canEdit ? `<p class="empty-copy">${esc(t('Aucune chanson préparée.'))}</p>` : '';
       const invites = list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
-      const inviteMarkup = invites.map(invite => `<div class="notice warn"><b>${esc(t('{name} propose un duo', { name: invite.fromName || t('Un chanteur') }))}</b> ${esc(t('sur « {title} »', { title: invite.song?.title || t('une chanson') }))}${invite.song?.artist ? ' — ' + esc(invite.song.artist) : ''}. ${esc(t('Réponds avant son tour, sinon l’invitation expire.'))}
-        ${canEdit ? `<div class="invite-actions"><button type="button" class="btn primary small" data-duet-answer="yes" data-person-id="${esc(person.id)}" data-invite-entry="${esc(invite.entryId || '')}">${esc(t('Accepter'))}</button><button type="button" class="btn small" data-duet-answer="no" data-person-id="${esc(person.id)}" data-invite-entry="${esc(invite.entryId || '')}">${esc(t('Refuser'))}</button></div>` : leftNotice(person)}</div>`).join('');
-      const guestMarkup = list(person.guestDuos).map(duo => `<div class="notice ok small">${esc(t('{name} chantera aussi en duo avec {from} sur « {title} ». Ses propres chansons restent dans sa liste pour un prochain passage.',
-        { name: person.name, from: duo.fromName, title: duo.song?.title || t('une chanson') }))}${tuneBadge(duo.song)}${canEdit && duo.ownerId && !(duoOnly() && !individual && personById(duo.ownerId)) ? `<div class="invite-actions"><button type="button" class="btn small ghost" data-duet-leave="${esc(duo.entryId)}" data-owner-id="${esc(duo.ownerId)}" data-owner-name="${esc(duo.fromName || '')}" data-title="${esc(duo.song?.title || '')}" data-person-id="${esc(person.id)}">${esc(t('Je ne chante plus ce duo'))}</button></div>` : ''}</div>`).join('');
+      // Avis courts (E2) : la fenêtre des demandes dit l'échéance.
+      const inviteMarkup = invites.map(invite => `<div class="notice warn"><b>${esc(t('{name} propose un duo sur « {title} ».', { name: invite.fromName || t('Un chanteur'), title: invite.song?.title || t('une chanson') }))}</b>
+        ${canEdit ? `<div class="invite-actions"><button type="button" class="btn primary small" data-duet-answer="yes" ${by} data-invite-entry="${esc(invite.entryId || '')}">${esc(t('Accepter'))}</button><button type="button" class="btn small" data-duet-answer="no" ${by} data-invite-entry="${esc(invite.entryId || '')}">${esc(t('Refuser'))}</button></div>` : leftNotice(person)}</div>`).join('');
+      const guestMarkup = list(person.guestDuos).map(duo => `<div class="notice ok small">${esc(t('{name} chantera aussi en duo avec {from} sur « {title} ».',
+        { name: person.name, from: duo.fromName, title: duo.song?.title || t('une chanson') }))}${tuneBadge(duo.song)}${canEdit && duo.ownerId && !(duoOnly() && !individual && personById(duo.ownerId)) ? `<div class="invite-actions"><button type="button" class="btn small ghost" data-duet-leave="${esc(duo.entryId)}" data-owner-id="${esc(duo.ownerId)}" data-owner-name="${esc(duo.fromName || '')}" data-title="${esc(duo.song?.title || '')}" ${by}>${esc(t('Je ne chante plus ce duo'))}</button></div>` : ''}</div>`).join('');
       // Présence demandée et report possible : une seule question, deux réponses.
       const askBoth = person.needConfirm && canEdit && person.canDefer && !person.deferral;
       const presenceMarkup = askBoth ? `<div class="notice warn"><b>${esc(t('Confirme la présence de {name} pour son prochain passage.', { name: person.name }))}</b>
@@ -2058,15 +2720,23 @@
       const deferral = person.deferral;
       const deferMarkup = deferral ? `<div class="notice ok"><b>${esc(tp(deferral.remaining, 'Passage repoussé : encore {n} chanson avant {name}.', 'Passage repoussé : encore {n} chansons avant {name}.', { name: person.name }))}</b> ${esc(deferral.pendingRemoval ? t('Son titre sort de KaraFun et garde son tour.') : t('Son tour est gardé.'))}
           ${canEdit ? `<div class="invite-actions"><button type="button" class="btn small primary" data-ready-person="${esc(person.id)}">${esc(t('Je suis prêt'))}</button>${deferral.canDeferMore ? `<button type="button" class="btn small" data-defer-person="${esc(person.id)}">${esc(t('Encore une chanson'))}</button>` : ''}</div>` : ''}</div>`
-        : person.canDefer && canEdit && !askBoth ? `<div class="notice warn"><b>${esc(t('C’est bientôt au tour de {name} !', { name: person.name }))}</b> ${esc(t('Pas prêt (toilettes, pause…) ? Laisse passer une chanson : le tour est gardé.'))}
-          <div class="invite-actions"><button type="button" class="btn small" data-defer-person="${esc(person.id)}">${esc(t('Pas prêt : repousser d’une chanson'))}</button></div></div>` : '';
+        : person.canDefer && canEdit && !askBoth ? `<div class="notice warn"><b>${esc(t('C’est bientôt au tour de {name} !', { name: person.name }))}</b>
+          <div class="invite-actions"><button type="button" class="btn small" data-defer-person="${esc(person.id)}">${esc(t('Pas prêt'))}</button></div></div>` : '';
       // Demandes de duo reçues sur ses titres, et envoyées sur ceux des autres.
       const joinMarkup = list(person.joinRequests).map(request => `<div class="notice warn"><b>${esc(t('{from} aimerait chanter « {title} » avec {name}.', { from: request.fromName || t('Quelqu’un'), title: request.song?.title || t('ce titre'), name: person.name }))}</b> ${esc(t('{name} garde son passage.', { name: person.name }))}
-          ${canEdit ? `<div class="invite-actions"><button type="button" class="btn primary small" data-join-answer="yes" data-person-id="${esc(person.id)}" data-join-entry="${esc(request.entryId)}" data-join-from="${esc(request.fromId)}">${esc(t('Accepter'))}</button><button type="button" class="btn small" data-join-answer="no" data-person-id="${esc(person.id)}" data-join-entry="${esc(request.entryId)}" data-join-from="${esc(request.fromId)}">${esc(t('Refuser'))}</button></div>` : leftNotice(person)}</div>`).join('')
+          ${canEdit ? `<div class="invite-actions"><button type="button" class="btn primary small" data-join-answer="yes" ${by} data-join-entry="${esc(request.entryId)}" data-join-from="${esc(request.fromId)}">${esc(t('Accepter'))}</button><button type="button" class="btn small" data-join-answer="no" ${by} data-join-entry="${esc(request.entryId)}" data-join-from="${esc(request.fromId)}">${esc(t('Refuser'))}</button></div>` : leftNotice(person)}</div>`).join('')
         + list(person.sentJoinRequests).map(request => `<div class="notice small">${esc(t('Demande de duo envoyée à {name} pour « {title} ».', { name: request.ownerName || t('quelqu’un'), title: request.song?.title || t('ce titre') }))} ${request.seen === false ? `<b>${esc(t('{name} ne l’a pas encore vue : va lui en parler !', { name: request.ownerName || t('quelqu’un') }))}</b> ` : request.seen ? `${esc(t('{name} l’a vue.', { name: request.ownerName || t('quelqu’un') }))} ` : ''}${esc(t('Sans réponse avant l’envoi de son titre, elle expire.'))}
-          ${canEdit ? `<button type="button" class="btn small ghost" data-join-cancel="${esc(request.ownerId)}" data-join-entry="${esc(request.entryId)}" data-person-id="${esc(person.id)}">${esc(t('Annuler la demande'))}</button>` : ''}</div>`).join('');
-      return `<li class="person-card ${individual ? 'solo-person' : ''}" data-person-card="${esc(person.id)}"><div class="person-head"><span class="avatar" aria-hidden="true">${esc((person.name || '?').trim().charAt(0).toUpperCase())}</span><div class="grow"><div class="person-name">${esc(person.name)}</div><div class="person-state">${esc(status)}</div></div>${canEdit ? `<button type="button" class="btn small ghost icon" data-rename-person="${esc(person.id)}" aria-label="${esc(individual ? t('Corriger mon nom') : t('Renommer {name}', { name: person.name }))}" title="${esc(individual ? t('Corriger mon nom') : t('Renommer'))}">✎</button>` : ''}</div>${inviteMarkup}${joinMarkup}${guestMarkup}${presenceMarkup}${deferMarkup}${sentMarkup}${readyMarkup}${canEdit ? `<div class="person-actions">${individual || duoOnly() ? '' : `<button type="button" class="btn primary" data-add-song="${esc(person.id)}" aria-label="${esc(t('Ajouter une chanson pour {name}', { name: person.name }))}">＋ ${esc(t('Chanson'))}</button>`}<button type="button" class="btn add-duo${duoOnly() && !individual ? ' primary' : ''}" data-duet-song="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Ajouter un duo pour {name}', { name: person.name }))}"`}>${esc(individual ? t('Chanter en duo') : `＋ ${t('Duo')}`)}</button><button type="button" class="btn small ghost share" data-share-person="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Transférer la gestion de {name}', { name: person.name }))}"`}>${esc(individual ? t('Changer de téléphone') : t('Transférer la gestion'))}</button></div>` : ''}</li>`;
+          ${canEdit ? `<button type="button" class="btn small ghost" data-join-cancel="${esc(request.ownerId)}" data-join-entry="${esc(request.entryId)}" ${by}>${esc(t('Annuler la demande'))}</button>` : ''}</div>`).join('');
+      // Ordre de la fiche (E1) : en-tête et position, avis, [＋ Chanson][＋ Duo], titres, puis le lien de transfert.
+      const actionsMarkup = canEdit ? `<div class="person-actions">${individual || duoOnly() ? '' : `<button type="button" class="btn primary" data-add-song="${esc(person.id)}" aria-label="${esc(t('Ajouter une chanson pour {name}', { name: person.name }))}">＋ ${esc(t('Chanson'))}</button>`}<button type="button" class="btn add-duo${duoOnly() && !individual ? ' primary' : ''}" data-duet-song="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Ajouter un duo pour {name}', { name: person.name }))}"`}>${esc(individual ? t('Chanter en duo') : `＋ ${t('Duo')}`)}</button></div>` : '';
+      const shareMarkup = canEdit ? `<button type="button" class="link-btn person-link share" data-share-person="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Transférer la gestion de {name}', { name: person.name }))}"`}>${esc(individual ? t('Changer de téléphone') : t('Transférer la gestion'))}</button>` : '';
+      return `<li class="person-card ${individual ? 'solo-person' : ''}" data-person-card="${esc(person.id)}"><div class="person-head"><span class="avatar" aria-hidden="true">${esc((person.name || '?').trim().charAt(0).toUpperCase())}</span><div class="grow"><div class="person-name">${esc(person.name)}</div><div class="person-state${stateClass}">${esc(status)}</div></div>${canEdit ? `<button type="button" class="btn small ghost icon" data-rename-person="${esc(person.id)}" aria-label="${esc(individual ? t('Corriger mon nom') : t('Renommer {name}', { name: person.name }))}" title="${esc(individual ? t('Corriger mon nom') : t('Renommer'))}">✎</button>` : ''}</div>${inviteMarkup}${joinMarkup}${guestMarkup}${presenceMarkup}${deferMarkup}${actionsMarkup}${sentMarkup}${readyMarkup}${shareMarkup}</li>`;
     }).join('');
+    // Titre parti de sa liste (vers KaraFun, retiré) : son état déplié est oublié.
+    if (!menuKeys.has(songMenuOpen)) songMenuOpen = '';
+    const target = mark && findMark(mark);
+    // Relevé de 4 s : focus rendu sans ramener la page vers lui.
+    if (target && document.activeElement !== target) target.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------- réglages de titre
@@ -2151,8 +2821,6 @@
     return `${summary ? ` <span class="tune-badge" aria-label="${esc(t('Réglages : {summary}', { summary }))}">${esc(summary)}</span>` : ''}${failed
       ? ` <span class="tune-badge bad">${esc(t('Réglages non enregistrés'))}</span>` : ''}`;
   }
-  const TUNE_ICON = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
-  const tuneButton = (song, personId) => `<button type="button" class="btn small ghost icon tune" data-song-settings="${esc(song.entryId)}" data-person-id="${esc(personId)}" aria-label="${esc(t('Réglages de {title}', { title: song.title || t('cette chanson') }))}" title="${esc(t('Réglages'))}">${TUNE_ICON}</button>`;
 
   // Titre à régler et où il en est : dans la liste de son auteur, ou déjà
   // parti vers KaraFun (en cours d'envoi, ou chargé avec ses pistes vocales).
@@ -2304,7 +2972,7 @@
         }
       }
     } catch (error) {
-      if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); return; }
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
       if (tuneDrafts.get(key) === draft && draft.seq === seq && draft.state === 'saving') {
         Object.assign(draft, { state: 'error', error: error.message });
         // Fiche fermée (ou ouverte sur un autre titre) : le refus ne passe pas inaperçu.
@@ -2341,7 +3009,6 @@
 
   function renderQueue(queue, waiting) {
     const ids = ownIds();
-    $('waitingCard').hidden = !!state?.table?.individual;
     $('qCount').textContent = queue.length ? `(${queue.length})` : '';
     $('queueEmpty').hidden = queue.length > 0;
     // Titres déjà demandés en duo par ce téléphone.
@@ -2376,10 +3043,8 @@
       return `<li class="${mine ? 'me' : ''}${item.afterClosing ? ' after-closing' : ''}${offer ? ' open-offer' : ''}"><span class="num">${esc(item.pos || index + 1)}</span>${cover(item.song || item, 'sm')}<div class="grow"><div class="name">${esc(name)}${mine ? ` <span class="badge">${esc(state?.table?.individual ? t('ta chanson') : t('ta table'))}</span>` : ''}</div><div class="song">${esc(fullSong(item))}${source ? ` · ${esc(source)}` : ''}${inviteTag}${closing}</div></div><div class="queue-actions"><span class="eta">${when ? esc(when) : '—'}</span>${join}</div>${openJoin}</li>`;
     }).join('');
     const localWaiting = waiting.filter(person => ids.has(String(person.id)));
-    $('waitingEmpty').hidden = localWaiting.length > 0;
-    $('waitingEmpty').textContent = state?.table?.individual
-      ? t('Tu n’as pas de chanson à choisir pour le moment.')
-      : t('Personne à notre table n’attend sans chanson.');
+    // Carte « sans chanson » masquée quand elle est vide (E2), toujours en solo.
+    $('waitingCard').hidden = !!state?.table?.individual || !localWaiting.length;
     $('waitingList').innerHTML = localWaiting.map(person => `<li>${esc(person.name || t('Chanteur'))}</li>`).join('');
   }
 
@@ -2397,7 +3062,16 @@
     const songVote = battle.mode === 'songs';
     const selectedTitle = battle.selectedSong ? fullSong(battle.selectedSong) : '';
     const voters = battle.voters ?? ((battle.yesVotes || 0) + (battle.noVotes || 0));
-    $('battleText').textContent = battle.phase === 'voting'
+    // Au repos (E3) : le titre et « Proposer une Battle » ; l'explication sous
+    // « Comment ça marche ? ». Les phases de vote ne changent pas.
+    const idle = battle.phase !== 'voting' && battle.phase !== 'requested' && battle.phase !== 'cooldown';
+    $('battleIntro').hidden = idle;
+    $('battleText').hidden = idle;
+    $('battleHelp').hidden = !idle;
+    $('battleHelpText').textContent = idle ? [t('Le bar lance un titre collectif. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.'),
+      battle.minVoters > 1 ? t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.', { n: battle.minVoters })
+        : t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.')].join(' ') : '';
+    $('battleText').textContent = idle ? '' : battle.phase === 'voting'
       ? [songVote ? t('Choisis un titre ou « Pas de Battle ».') : t('Vote ouvert : oui ou non.'),
         t('Fin du vote dans {clock}.', { clock: clock(battle.closesAt) }),
         tp(voters, '{n} votant sur {eligible} ; il en faut au moins {threshold}.', '{n} votants sur {eligible} ; il en faut au moins {threshold}.',
@@ -2406,9 +3080,7 @@
       : battle.phase === 'requested' ? [battle.mode === 'staff' ? t('Le bar lance une Battle !') : t('La Battle aura lieu !'),
         ...(selectedTitle ? [`${selectedTitle}.`] : []),
         t('Elle passera après le prochain chanteur annoncé ; le bar affichera son QR code.')].join(' ')
-      : battle.phase === 'cooldown' ? (battle.cooldownUntil ? t('Un autre vote sera possible dans {n} min.', { n: mins(battle.cooldownUntil) }) : t('Battle en préparation ou en cours. Un nouveau vote sera possible après la pause qui suit la Battle.'))
-      : battle.minVoters > 1 ? t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.', { n: battle.minVoters })
-        : t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.');
+      : battle.cooldownUntil ? t('Un autre vote sera possible dans {n} min.', { n: mins(battle.cooldownUntil) }) : t('Battle en préparation ou en cours. Un nouveau vote sera possible après la pause qui suit la Battle.');
     const voted = new Set(battle.votedPersonIds || []);
     const eligible = new Set(battle.eligiblePersonIds || []);
     const owned = managedPeople();
@@ -2469,12 +3141,17 @@
     if (url) {
       $('battleJoinLink').setAttribute('href', url);
       battleJoinId = String(state.battle.id || '');
+      // Arrivée du lien (B3) : une notification, page cachée ; rien de plus
+      // quand KaraFun se coupe puis revient (la page garde alors le lien).
+      if (!battleJoinUrl) systemNotice(t('Karaoké : la Battle commence'),
+        t('Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.'), `battle-start-${battleJoinId}`);
       if (state.stage?.kind === 'battle') battleStaged = true;
     } else if (battleJoinUrl && battleStaged) {
       systemNotice(t('Battle terminée'), t('Touche ici pour revenir à ta page karaoké.'), `battle-end-${battleJoinId}`);
     }
     if (!url) battleStaged = false;
     $('battleJoin').hidden = !url;
+    showStageBox();
     battleJoinUrl = url;
     if (document.hidden) { if (url) battleAway = true; return; }
     if (battleAway && !url) toast(t('Te revoilà !'));
@@ -2483,12 +3160,24 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && battleJoinUrl) battleAway = true; });
 
   async function perform(button, work) {
+    // Bouton d'une fiche qui a le focus : désactivé pendant le geste, le
+    // navigateur peut le perdre ; il lui revient, ou au même bouton de la
+    // liste redessinée (E1), sauf si le geste l'a mis ailleurs (fenêtre).
+    const mark = button && document.activeElement === button ? focusMark(button) : null;
+    if (mark) heldFocus = mark;
     if (button) button.disabled = true;
     try { await work(); }
     catch (error) {
-      if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); }
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); }
       else toast(error.message, true);
-    } finally { if (button) button.disabled = false; }
+    } finally {
+      if (button) button.disabled = false;
+      if (mark) {
+        if (heldFocus === mark) heldFocus = null;
+        const active = document.activeElement;
+        if (!active || active === document.body || !document.contains(active)) (document.contains(button) ? button : findMark(mark))?.focus();
+      }
+    }
   }
 
   $('joinForm').addEventListener('submit', event => {
@@ -2777,6 +3466,8 @@
   }
   function renderInvite(show) {
     $('inviteBox').hidden = !show;
+    // Replié (E6) : une ligne, sans cadre ; déplié, la carte du QR.
+    $('inviteBox').classList.toggle('folded', !inviteOpen);
     $('inviteToggle').hidden = inviteOpen;
     $('invitePanel').hidden = !inviteOpen;
     const html = invite ? `<img src="${esc(invite.qr)}" alt="${esc(t('QR code de la table'))}">` : '';
@@ -2786,8 +3477,10 @@
       loadInvite().finally(() => { loadInvite.pending = false; });
     }
   }
-  $('inviteToggle').addEventListener('click', () => { inviteOpen = true; render(); });
-  $('inviteClose').addEventListener('click', () => { inviteOpen = false; render(); });
+  // Le bouton touché disparaît dans les deux sens : le focus va au titre du
+  // QR, puis revient à « Faire scanner ma table » (E6).
+  $('inviteToggle').addEventListener('click', () => { inviteOpen = true; render(); $('inviteHeading').focus(); });
+  $('inviteClose').addEventListener('click', () => { inviteOpen = false; render(); $('inviteToggle').focus(); });
   $('inviteShare').addEventListener('click', () => {
     if (!invite?.url) return;
     shareOrCopy(invite.url, { text: t('Rejoins notre table au karaoké :'), copied: t('Lien copié : colle-le dans ton message.'),
@@ -2795,6 +3488,9 @@
   });
 
   $('peopleList').addEventListener('click', event => {
+    // « ⋯ » d'un titre : déplie sa rangée et replie l'autre ; un second toucher la replie.
+    const more = event.target.closest('[data-song-more]');
+    if (more) { setSongMenu(songMenuOpen === more.dataset.songMore ? '' : more.dataset.songMore); more.focus(); return; }
     const tune = event.target.closest('[data-song-settings]');
     if (tune) { openTune(tune.dataset.personId, tune.dataset.songSettings); return; }
     const share = event.target.closest('[data-share-person]');
@@ -2869,6 +3565,12 @@
     const reorder = event.target.closest('[data-reorder-song]');
     if (reorder) { openReorder(reorder.dataset.personId, reorder.dataset.reorderSong); return; }
     const answer = event.target.closest('[data-duet-answer]');
+    if (answer && answer.dataset.duetAnswer !== 'yes') {
+      // Refus motivé (B3) : l'étape « Que dire à {from} ? » s'ouvre dans la
+      // fenêtre des demandes, même pour une invitation remise à plus tard.
+      openDecline(`invite:${answer.dataset.personId}:${answer.dataset.inviteEntry || ''}`, true);
+      return;
+    }
     if (answer) {
       perform(answer, async () => {
         await post('/api/table/duet/answer', { personId: answer.dataset.personId,
@@ -2955,6 +3657,7 @@
     if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
       try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
     }
+    registerWorker();
     renderAlertPreference();
     toast(window.isSecureContext && window.Notification?.permission === 'granted'
       ? t('Notifications activées tant que la page reste ouverte.')
@@ -3014,7 +3717,7 @@
     renderBattlePick();
     updateTarget();
     setTab('catalog');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   }
 
   $('battlePickDone').addEventListener('click', () => { battlePickMode = false; renderBattlePick(); updateTarget(); openBattleProposal(); });
@@ -3067,7 +3770,7 @@
           : `<p>${esc(t('Aucun titre trouvé.'))}</p>`;
       }).catch(error => {
         if (number !== searchNumber) return;
-        if (error.status === 403 && error.code === 'TABLE_ACCESS') { invalidAccess = true; showInvalidLink(); return; }
+        if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
         resultsNode.textContent = error.message || t('Recherche indisponible.');
       });
     };
@@ -3248,9 +3951,13 @@
     catDepth = target.catDepth !== undefined ? target.catDepth : subScreen(catalogMode) ? null : 0;
   }
 
+  // Carte « Sur scène » (E4) : masquée au Catalogue, sauf quand « Rejoindre la Battle » y est visible.
+  function showStageBox() { $('stageBox').hidden = activeTab === 'catalog' && $('battleJoin').hidden; }
+
   function setTab(name) {
     const changed = name !== activeTab;
     activeTab = name;
+    showStageBox();
     if (changed && name !== 'catalog') stopCatalogRetryTimer();
     if (name !== 'catalog') duetMode = false;
     document.querySelectorAll('.tabs button').forEach(button => {
@@ -3283,7 +3990,7 @@
     $('catalogTarget').textContent = duetMode && person ? (state?.table?.individual ? t('Choisis le titre de ton duo : tu choisiras ensuite avec qui chanter.')
       : t('Choisis un titre pour un duo avec {name}.', { name: person.name })) : person
       ? managedPeople().length === 1 ? t('Chansons pour {name}.', { name: person.name }) : t('Chansons pour {name}. Tu pourras changer de chanteur avant de valider.', { name: person.name })
-      : managedPeople().length ? t('Choisis un titre, puis la personne qui le chantera.')
+      : managedPeople().length ? t('Touche une chanson pour l’ajouter.')
         : state?.table?.individual ? t('Explore le catalogue. Pour ajouter un titre, demande au bar ton QR individuel.')
           : t('Explore le catalogue. Pour ajouter un titre, inscris une personne ou reprends sa gestion avec un code.');
   }
@@ -3306,7 +4013,7 @@
     renderSearchClear();
     setTab('catalog');
     if (catalogView === shortTermView) reloadCatalog();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   }
 
   function openRename(personId) {
@@ -3555,7 +4262,7 @@
     // Une autre fiche remplace celle des réglages : ce qui attend part tout de suite.
     if (tuneSheet) { dropUnsentTune(tuneSheet.entryId); flushTune(tuneSheet.entryId); tuneSheet = null; }
     const opening = $('sheet').hidden;
-    if (opening) lastFocus = document.activeElement;
+    if (opening) { lastFocus = document.activeElement; lastFocusMark = focusMark(lastFocus); }
     $('sheetPanel').innerHTML = html;
     const title = $('sheetPanel').querySelector('h3');
     if (title) { title.id = 'sheetTitle'; $('sheetPanel').setAttribute('aria-labelledby', title.id); }
@@ -3576,8 +4283,9 @@
     const tuned = tuneSheet;
     tuneSheet = null;
     if (tuned) { dropUnsentTune(tuned.entryId); flushTune(tuned.entryId); }
-    // Liste redessinée depuis l'ouverture : le focus revient au même bouton « Réglages ».
-    if (tuned && lastFocus && !document.contains(lastFocus)) lastFocus = document.querySelector(`[data-song-settings="${tuned.entryId}"]`);
+    // Liste redessinée depuis l'ouverture : le focus revient au même bouton
+    // d'une fiche (Réglages, ♪ Paroles, Changer l'ordre, E1), retrouvé par son titre.
+    if (lastFocus && !document.contains(lastFocus)) lastFocus = findMark(lastFocusMark);
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
     // Fermée depuis la page : son étape d'historique disparaît aussi.
     if (wasOpen) leaveSheetStep();
@@ -3587,6 +4295,14 @@
   document.addEventListener('keydown', event => {
     // Une demande en attente garde le clavier : Échap ne la ferme pas.
     const blocking = !$('attention').hidden;
+    // Échap replie le « ⋯ » déplié (E1) ; le focus revient au « ⋯ » s'il était dans sa ligne.
+    if (event.key === 'Escape' && songMenuOpen && $('sheet').hidden && !blocking) {
+      const row = document.activeElement?.closest?.('[data-song-row]');
+      const key = songMenuOpen;
+      setSongMenu('');
+      if (row && row.dataset.songRow === key) row.querySelector('[data-song-more]')?.focus();
+      return;
+    }
     if ($('sheet').hidden && !blocking) return;
     if (event.key === 'Escape') { if (blocking) event.preventDefault(); else closeSheet(); return; }
     if (event.key !== 'Tab') return;
@@ -3687,8 +4403,12 @@
       ${people.length === 1 ? `<p class="small muted">${esc(t('Pour {name}', { name: selected.name }))}</p><input type="hidden" id="songPerson" value="${esc(selected.id)}">`
         : `<label class="field" for="songPerson">${esc(t('Chanteur'))}</label><select id="songPerson">${people.map(person => `<option value="${esc(person.id)}" ${String(person.id) === String(selected.id) ? 'selected' : ''}>${esc(person.name)}</option>`).join('')}</select>`}
       ${duoOnly() ? `<p class="notice small" role="status">${esc(t('Ce soir, le bar ne prend que des duos : choisis avec qui tu chantes.'))}</p>` : ''}
-      <div class="sheet-actions"><button type="button" class="btn primary" id="appendSong">${esc(state?.table?.individual ? t('Ajouter à ma liste') : t('Ajouter à sa liste'))}</button><button type="button" class="btn" id="replaceSong">${esc(t('Remplacer ma prochaine chanson'))}</button><button type="button" class="btn${duoOnly() ? ' primary' : ''}" id="duetSongChoice">${esc(t('Chanter en duo'))}</button><button type="button" class="btn" id="openDuetChoice">${esc(t('Qui veut chanter en duo avec moi ?'))}</button><button type="button" class="btn ghost" id="songLyrics">${esc(t('Voir les paroles'))}</button>${canProposeBattle() ? `<button type="button" class="btn ghost" id="songBattle">${esc(t('Proposer en Battle'))}</button>` : ''}</div>
-      ${duoOnly() ? '' : `<p class="tiny muted" style="margin:10px 0 0">${esc(t('Une chanson déjà prête dans la file ne peut plus être remplacée ici.'))}</p>`}`);
+      <div class="sheet-actions"><button type="button" class="btn primary" id="appendSong">${esc(state?.table?.individual ? t('Ajouter à ma liste') : t('Ajouter à sa liste'))}</button></div>
+      <div class="sheet-actions sheet-pair"><button type="button" class="btn${duoOnly() ? ' primary' : ''}" id="duetSongChoice">${esc(t('Chanter en duo'))}</button><button type="button" class="btn ghost" id="songLyrics">${esc(t('Voir les paroles'))}</button></div>
+      <details class="disclosure more-choices" id="songMoreChoices"><summary>${esc(t('Plus de choix'))}</summary>
+        <div class="sheet-actions"><button type="button" class="btn" id="replaceSong">${esc(t('Remplacer ma prochaine chanson'))}</button><button type="button" class="btn" id="openDuetChoice">${esc(t('Qui veut chanter en duo avec moi ?'))}</button>${canProposeBattle() ? `<button type="button" class="btn ghost" id="songBattle">${esc(t('Proposer en Battle'))}</button>` : ''}</div>
+        ${duoOnly() ? '' : `<p class="tiny muted" style="margin:10px 0 0">${esc(t('Une chanson déjà prête dans la file ne peut plus être remplacée ici.'))}</p>`}
+      </details>`);
     $('songLyrics').addEventListener('click', () => openLyrics(song, () => chooseSong(song)));
     $('songBattle')?.addEventListener('click', () => { if (addToBattleDraft(song)) openBattleProposal(); });
     const updateReplace = () => {
@@ -3700,6 +4420,8 @@
       $('duetSongChoice').hidden = !person;
       // Un seul duo ouvert à la fois par personne.
       $('openDuetChoice').hidden = !person || list(person.songs).some(item => item.duet?.state === 'open');
+      // « Plus de choix » (E5) : masqué quand aucun de ses boutons n'est visible.
+      $('songMoreChoices').hidden = $('replaceSong').hidden && $('openDuetChoice').hidden && !$('songBattle');
     };
     $('songPerson').addEventListener('change', updateReplace);
     updateReplace();
@@ -3824,6 +4546,7 @@
   document.title = t('Karaoké — ma table');
   if (invalidAccess) showInvalidLink(); else refresh();
   renderAlertPreference();
+  registerWorker();
   // La page cachée continue de se mettre à jour : le titre de l'onglet et
   // les notifications du navigateur signalent une demande.
   setInterval(() => { if (!invalidAccess) refresh(); }, 4000);

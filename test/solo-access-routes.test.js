@@ -2953,3 +2953,31 @@ test('événement privé : code de reprise expiré mais lien encore valable, la 
     Date.now = realNow;
   }
 });
+
+// ---------------------------------------------------------------- C3 : QR rescanné après un déplacement
+// Personne déplacée par le bar d'« En solo » vers une table : son navigateur
+// qui rescanne le QR de l'événement ou son QR individuel la retrouve (puis la
+// suit), au lieu d'une seconde place qui reprendrait son téléphone.
+test('C3 : QR de l’événement ou QR individuel rescanné après un déplacement depuis « En solo » : la même personne, jamais une seconde place', async () => {
+  const f = harness();
+  const { tb, invite } = openSolo(f);
+  const on = await post(f, staff(f, '/api/staff/private-event'), { enabled: true });
+  const secret = new URL(on.body.url).searchParams.get('evenement');
+  const lea = await eventEntry(f, tb, secret, 'Léa');
+  const key = invite();
+  const nina = await opened(f, tb, key);
+  const named = await post(f, '/api/table/person/rename', { ...tb, personId: nina.personId, token: nina.token, name: 'Nina' }, { cookie: nina.cookie });
+  assert.equal(named.status, 200, named.text);
+  const moved = await post(f, staff(f, '/api/staff/people/move'), { from: 'Comptoir', personIds: [lea.personId, nina.personId], newTable: true });
+  assert.equal(moved.status, 200, moved.text);
+  const people = f.sched.people.size;
+  // Le même navigateur rescanne son QR : la même personne, qu'il suivra.
+  const event = await post(f, '/api/table/enter', { ...tb, event: secret }, { cookie: lea.cookie });
+  assert.deepEqual([event.status, event.body.id, event.body.token], [200, lea.personId, lea.token], event.text);
+  const personal = await post(f, '/api/table/solo/open', { ...tb, invitation: key }, { cookie: nina.cookie });
+  assert.deepEqual([personal.status, personal.body.id, personal.body.token], [200, nina.personId, nina.token], personal.text);
+  // Sa clé ouverte sur un autre navigateur : où elle est, rien de créé.
+  const other = await post(f, '/api/table/solo/open', { ...tb, invitation: key });
+  assert.deepEqual([other.status, other.body.code], [409, 'PERSON_MOVED'], other.text);
+  assert.equal(f.sched.people.size, people, 'aucune place créée');
+});

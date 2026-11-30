@@ -141,7 +141,8 @@ test('mise à jour : réponse perdue après confirmation, le suivi retrouve la d
   };
   await page.$('serverUpdateButton').onclick();
   assert.equal(page.$('serverUpdateButton').disabled, true);
-  assert.deepEqual(page.toast(), { text: 'Connexion interrompue.', bad: true });
+  // Requête qui n'atteint pas le serveur : le texte de la page, pas celui du navigateur.
+  assert.deepEqual(page.toast(), { text: 'Connexion perdue : réessaie dans un instant.', bad: true });
   await page.$('serverUpdateButton').onclick();
   await page.poll();
   assert.equal(page.confirms.length, 1);

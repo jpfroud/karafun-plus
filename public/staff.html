@@ -11,7 +11,7 @@
   <div class="staff-brand"><h1>File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span></div>
   <button type="button" id="kfPill" class="pill" title="Connexion à KaraFun : toucher pour les réglages">…</button>
 </header>
-<div id="staffAlerts" class="staff-alerts" role="alert"></div>
+<div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
 <main class="staff-layout">
   <!-- ======================================================== Scène -->
@@ -68,7 +68,28 @@
   <!-- ======================================================== Accueil -->
   <section class="card tables-panel" data-tab="accueil">
     <div class="section-heading"><div><div class="eyebrow">Accueil des clients</div><h2>Accueil</h2></div></div>
-    <div class="solo-invite-panel">
+    <!-- Ordre du lot D (D1) : QR individuel, tables, solistes, puis, repliés, l’événement privé (en tête et déplié une fois activé) et le transfert. -->
+    <div class="solo-invite-panel" id="soloInviteBlock">
+      <button type="button" class="btn primary welcome-main" id="issueSoloInvitation">Personne seule : QR individuel</button>
+      <p class="small muted">Inscription « En solo », valable 30 min.</p>
+      <div id="soloInvitationStatus" class="small muted" role="status"></div>
+      <div id="soloInvitationList" class="solo-invite-list"></div>
+    </div>
+    <h3 class="welcome-title">Tables</h3>
+    <div class="new-table">
+      <label for="tableName">Nouvelle table <input id="tableName" type="text" maxlength="20" placeholder="Numéro ou nom"></label>
+      <label for="tableHeadcount">Personnes <input id="tableHeadcount" type="number" value="4" min="1" max="40" required></label>
+      <button class="btn primary" id="createTable">Ajouter la table</button>
+    </div>
+    <p class="tiny muted" id="tablesHelp">« Détails » : nom, places, bonus, déplacer, départ.</p>
+    <div id="tBody" class="table-cards"></div>
+    <div id="soloistsBox" class="soloists">
+      <h3 class="welcome-title">Solistes <span class="count" id="soloistCount">0</span></h3>
+      <p class="tiny muted">Page perdue : « QR de reprise », puis fais-le scanner par son téléphone.</p>
+      <span class="search-field" id="soloistSearchBox" hidden><input id="soloistSearch" type="search" placeholder="Prénom ou repère" autocomplete="off" aria-label="Chercher une personne en solo"><button type="button" class="clear-input" data-clear-for="soloistSearch" aria-label="Effacer la recherche" hidden>×</button></span>
+      <div id="soloistList" class="soloist-list"></div>
+    </div>
+    <details class="disclosure private-event-fold" id="privateEventFold"><summary>Événement privé<span id="privateEventSummaryState"></span></summary>
       <div id="privateEventBox" class="private-event">
         <label class="switch"><input type="checkbox" id="privateEventToggle"> Événement privé : un seul QR pour tout le monde</label>
         <p class="small muted">Bar privatisé : chaque personne scanne le même QR avec son téléphone et gère ses propres chansons.</p>
@@ -79,32 +100,14 @@
           <p class="tiny muted">Page perdue : la personne rescanne ce QR (même navigateur, elle retrouve sa page). Renouveler refuse l’ancien QR, affiché ou imprimé ; les inscrits gardent leur accès.</p>
         </div>
       </div>
-      <button type="button" class="btn primary welcome-main" id="issueSoloInvitation">Personne seule : QR individuel</button>
-      <p class="small muted">Un QR pour une seule inscription « En solo », valable 30 minutes. Montre-le à la personne qui arrive seule.</p>
-      <div id="soloInvitationStatus" class="small muted" role="status"></div>
-      <div id="soloInvitationList" class="solo-invite-list"></div>
-      <div id="soloistsBox" class="soloists">
-        <h3 class="welcome-title">Solistes <span class="count" id="soloistCount">0</span></h3>
-        <p class="tiny muted">Dernière activité sur son téléphone d’abord. Une personne a perdu sa page : « QR de reprise », puis fais-le scanner par son téléphone.</p>
-        <span class="search-field" id="soloistSearchBox" hidden><input id="soloistSearch" type="search" placeholder="Prénom ou repère" autocomplete="off" aria-label="Chercher une personne en solo"><button type="button" class="clear-input" data-clear-for="soloistSearch" aria-label="Effacer la recherche" hidden>×</button></span>
-        <div id="soloistList" class="soloist-list"></div>
-      </div>
-    </div>
-    <h3 class="welcome-title">Tables</h3>
-    <div class="new-table">
-      <label for="tableName">Nouvelle table <input id="tableName" type="text" maxlength="20" placeholder="Numéro ou nom"></label>
-      <label for="tableHeadcount">Personnes <input id="tableHeadcount" type="number" value="4" min="1" max="40" required></label>
-      <button class="btn primary" id="createTable">Ajouter la table</button>
-    </div>
-    <p class="tiny muted">Laisse le nom vide pour ajouter le prochain numéro. Le groupe « En solo » est toujours disponible ; chacun garde son propre tour.</p>
-    <p class="small muted">Touche une table pour montrer son QR en grand : chaque téléphone de la table peut le scanner. « Détails » : nom, places, bonus, départ.</p>
-    <div id="tBody" class="table-cards"></div>
+    </details>
+    <details class="disclosure transfer-fold" id="transferFold"><summary>Donner un chanteur à un autre téléphone</summary>
     <div class="transfer-panel">
-      <strong>Donner un chanteur à un autre téléphone</strong>
       <p class="small muted">Un client change de téléphone, ou un ami de la table veut gérer ce chanteur ? Cherche son prénom, puis fais scanner le QR par le nouveau téléphone. Le nouveau téléphone récupère ce chanteur ; l’ancien perd seulement ce chanteur et garde les autres.</p>
       <span class="search-field"><input id="transferSearch" type="search" placeholder="Prénom du chanteur" autocomplete="off" aria-label="Chercher le chanteur à donner à un autre téléphone"><button type="button" class="clear-input" data-clear-for="transferSearch" aria-label="Effacer la recherche" hidden>×</button></span>
       <div id="transferResults" class="transfer-results"></div>
     </div>
+    </details>
   </section>
 
   <!-- ======================================================== Repères -->
@@ -117,74 +120,18 @@
   </section>
 
   <!-- ======================================================== Plus -->
-  <section class="card evening-panel" data-tab="plus">
-    <div class="section-heading"><div><div class="eyebrow">Fin de soirée</div><h2>Fermeture du bar</h2></div><span id="closingPill" class="pill">Pas d’heure</span></div>
-    <p class="small muted">Annoncée aux clients avec les titres qui passeront encore. Les clients peuvent toujours ajouter des titres : la rotation décide lesquels passent avant l’heure (quelqu’un qui n’a pas encore chanté peut passer devant). À l’heure, un titre qui ne passerait plus à moitié n’est ni envoyé ni lancé, et Spotify reprend.</p>
-    <div class="row wrap"><label class="small" for="closingTime">Heure</label><input id="closingTime" type="time" step="300"><span class="save-status" id="closingStatus" data-save-status="closingTime" aria-live="polite"></span></div>
-    <div class="row wrap closing-draft" id="closingDraftActions" hidden><button type="button" class="btn small primary" id="closingConfirm">Valider l’heure</button><button type="button" class="btn small" id="closingCancel">Annuler</button></div>
-    <div class="row wrap closing-actions"><button class="btn small" data-closing-extend="10">+10 min</button><button class="btn small" data-closing-extend="15">+15 min</button><button class="btn small" data-closing-extend="30">+30 min</button><button class="btn small danger" id="closingClear">Retirer</button></div>
-    <p class="small" id="closingText" role="status"></p>
-    <h3>Envoi automatique</h3>
-    <div class="control-stack">
-      <label class="switch"><input type="checkbox" id="auto"> Envoi automatique à KaraFun</label>
-    </div>
-    <p class="tiny muted">La lecture automatique se règle sur l’écran Scène, sous « Lecture ».</p>
-  </section>
-
-  <section class="card rules-panel" data-tab="plus">
-    <div class="section-heading"><div><div class="eyebrow">Comportement</div><h2>Règles de la soirée</h2></div><span class="small muted">Chaque réglage s’enregistre dès qu’il change.</span></div>
-    <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage dans le tour">
-      <p class="small">Dans tous les modes, personne ne rechante avant les premiers passages et chacun chante une fois par tour (bonus et malus à part) : le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
-      <label class="switch"><input type="radio" name="rotationMode" id="rotationPeople" value="people"> Chacun son tour (recommandé)</label>
-      <p class="small muted">Priorité : la patience, puis la personne qui attend depuis le plus longtemps. Pour les premiers passages, les tables tournent : un premier de chaque table, les tables et leurs chanteurs dans l’ordre d’ajout des titres ; ensuite, chacun repasse dans l’ordre du tour précédent, et la même table peut enchaîner au changement de tour quand les tables n’ont pas autant de titres prêts.</p>
-      <label class="switch"><input type="radio" name="rotationMode" id="rotationTables" value="tables"> Tables à tour de rôle</label>
-      <p class="small muted">Priorité : la rotation des tables, puis la patience ; à part égale, la personne qui attend depuis le plus longtemps. Les tables passent à tour de rôle quel que soit leur nombre de chanteurs : les petites tables chantent tôt dans le tour, la grande table enchaîne ses chanteurs restants en fin de tour.</p>
-      <label class="switch"><input type="radio" name="rotationMode" id="rotationCompromise" value="compromise"> Compromis</label>
-      <p class="small muted">Priorité : la rotation des tables, puis la patience, comme « Tables à tour de rôle », mais une grande table passe un peu plus tôt dans le tour : une table de 4 compte comme 2 solistes, une table de 9 comme 3. Taille d’une table : les inscrits que le bar n’a pas marqués « Parti » qui ont un titre, prêt ou non, ou ont déjà chanté un de leurs titres ce soir (pas seulement en invité d’un duo) ; pas les places déclarées.</p>
-      <label class="switch"><input id="interleaveArrivals" type="checkbox"> Intercaler une table qui arrive en nombre</label>
-      <p class="small muted">Recommandé. Quand une nouvelle table inscrit plusieurs chanteurs d’un coup, les habitués peuvent chanter une fois entre eux au lieu d’attendre toute la table. Personne ne chante deux fois pendant l’attente d’un nouveau.</p>
-    </div>
-    <div class="row wrap"><label class="switch duo-only-switch"><input id="duoOnly" type="checkbox"> Duos uniquement</label><span class="save-status" data-save-status="duoOnly" aria-live="polite"></span></div>
-    <p class="small muted">Soirée chargée : les clients ne peuvent ajouter que des duos, pour faire monter plus de monde sur scène par heure. Les titres déjà choisis restent. Un duo accepté ne redevient pas un solo par son auteur ni par une invitée de la même table (le titre peut être retiré). Comme d’habitude, une invitation sans réponse, refusée ou quittée par une autre table part en solo, et un duo déjà chargé dans KaraFun peut finir en solo si l’un des deux manque. Un duo ouvert (« Qui veut chanter en duo avec moi ? ») ne part pas sans partenaire : il attend qu’on le rejoigne. Se décoche à la nouvelle soirée (« Supprimer toutes les tables »).</p>
-    <div class="row wrap"><label class="switch tune-switch"><input id="singerSongSettings" type="checkbox"> Les chanteurs peuvent régler leurs titres (tonalité, tempo, guide, chœurs)</label><span class="save-status" data-save-status="singerSongSettings" aria-live="polite"></span></div>
-    <p class="small muted">Depuis leur téléphone, tant que leur titre n’a pas commencé ; pour un duo, seul l’auteur du titre. Coupé : le bouton « Réglages » disparaît des téléphones et les réglages déjà faits restent appliqués. Le bar règle toujours le titre en cours (Scène) et les titres à venir (File, menu ⋯ → Réglages).</p>
-    <p class="small" id="songSettingsInfo" role="status"></p>
-    <div class="row wrap"><label class="switch max-song-switch"><input id="maxSongOn" type="checkbox"> Limiter la durée des chansons</label><span class="save-status" data-save-status="maxSongOn" aria-live="polite"></span></div>
-    <div class="rule-fields" id="maxSongFields" hidden>
-      <label for="maxSongMin">Durée maximale (2:00 à 15:00) <span class="hint">Au-delà, un client ne peut plus ajouter le titre, ni le proposer en duo ou en Battle.</span><span class="field-number"><input id="maxSongMin" type="number" inputmode="numeric" min="2" max="15"> min <input id="maxSongSecPart" type="number" inputmode="numeric" min="0" max="59" aria-label="Durée maximale : secondes"> s</span><span class="save-status" data-save-status="maxSongMin" aria-live="polite"></span><span class="save-status" data-save-status="maxSongSecPart" aria-live="polite"></span></label>
-    </div>
-    <p class="small muted">Coupé par défaut ; 5:00 proposé à l’activation. Le bar n’est jamais limité (Battle lancée par le bar, « Relancer ») ; les titres déjà dans KaraFun non plus. Les titres déjà dans la file restent, marqués « trop long » au début de leur titre dans la File (durée et limite dans l’infobulle).</p>
-    <div class="row wrap" id="tooLongActions" hidden><button type="button" class="btn small danger" id="removeTooLong">Retirer les titres trop longs</button><span class="small muted">Seulement les titres pas encore dans KaraFun ; chaque personne est prévenue sur son téléphone.</span></div>
-    <div class="row wrap"><label class="switch presence-switch"><input id="requirePresence" type="checkbox"> Exiger « Je suis là » avant l’envoi du titre</label><span class="save-status" data-save-status="requirePresence" aria-live="polite"></span></div>
-    <p class="small muted">La confirmation est demandée au prochain passage pendant le titre en cours ; pour un duo, la réponse de l’un des deux suffit. Sans réponse une fois la scène libre, la soirée continue avec le passage suivant et le titre revient juste après lui, avec une nouvelle demande. Au bout du nombre de fois indiqué, le titre est retiré et le bar est prévenu que la personne est peut-être partie.</p>
-    <div class="rule-fields">
-      <label for="presenceGraceSec">Délai pour répondre « Je suis là » (10 à 300 s) <span class="hint">Compté à partir de la fin du titre en cours, ou de la demande si rien ne joue.</span><span class="field-number"><input id="presenceGraceSec" type="number" inputmode="numeric" min="10" max="300"> secondes</span><span class="save-status" data-save-status="presenceGraceSec" aria-live="polite"></span></label>
-      <label for="presenceMaxSkips">« Je suis là » manqués avant de retirer le titre (1 à 10) <span class="hint">Le bar vérifie ensuite si la personne est toujours là.</span><span class="field-number"><input id="presenceMaxSkips" type="number" inputmode="numeric" min="1" max="10"> fois</span><span class="save-status" data-save-status="presenceMaxSkips" aria-live="polite"></span></label>
-      <label for="playDelaySec">Pause avant lecture automatique (0 à 30 s) <span class="hint">Après le chargement d’une chanson, lorsque KaraFun est arrêté.</span><span class="field-number"><input id="playDelaySec" type="number" inputmode="numeric" min="0" max="30"> secondes</span><span class="save-status" data-save-status="playDelaySec" aria-live="polite"></span></label>
-      <label for="repeatWarnMin">Titre déjà chanté : alerter pendant (0 à 240 min) <span class="hint">Exemple : avec 45, une personne qui ajoute un titre chanté il y a moins de 45 minutes voit une alerte. Elle peut quand même l’ajouter. 0 : aucune alerte pour les titres déjà chantés. Un titre déjà prévu dans la file est toujours signalé.</span><span class="field-number"><input id="repeatWarnMin" type="number" inputmode="numeric" min="0" max="240"> minutes après son passage</span><span class="save-status" data-save-status="repeatWarnMin" aria-live="polite"></span></label>
-      <label for="pushDelaySec">Envoi de la suivante (0 à 180 s) <span class="hint">Temps écoulé depuis le début du titre en cours avant de préparer le prochain.</span><span class="field-number"><input id="pushDelaySec" type="number" inputmode="numeric" min="0" max="180"> secondes</span><span class="save-status" data-save-status="pushDelaySec" aria-live="polite"></span></label>
-    </div>
-    <details class="disclosure"><summary>Équité : réglages avancés</summary>
-      <div class="rule-fields">
-        <label for="gap">Écart à l’inscription entre deux chanteurs d’une même table (1 à 10) <span class="hint">Quand un nouveau chanteur ajoute son premier titre, on essaie de l’éloigner des chanteurs déjà inscrits à sa table. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : cet écart ne change plus leur ordre, sauf pour un duo avec quelqu’un qui a déjà chanté.</span><span class="field-number"><input id="gap" type="number" inputmode="numeric" min="1" max="10"> places</span><span class="save-status" data-save-status="gap" aria-live="polite"></span></label>
-        <label for="cap">Recul maximal d’un chanteur pendant une attente (1 à 50) <span class="hint">Les nouveaux arrivants ne peuvent pas repousser indéfiniment quelqu’un.</span><span class="field-number"><input id="cap" type="number" inputmode="numeric" min="1" max="50"> places</span><span class="save-status" data-save-status="cap" aria-live="polite"></span></label>
-      </div>
-    </details>
-  </section>
-
   <section class="card battle-panel" data-tab="plus">
     <div class="section-heading"><div><div class="eyebrow">Animation de la salle</div><h2>Battle KaraFun</h2></div><span class="pill" id="battlePill">Aucune demande</span></div>
-    <p class="small muted">Tout le monde chante avec son téléphone comme micro. Après un vote favorable (ou sur décision du bar), l’application ajoute le titre en mode Battle si KaraFun l’autorise. Le bar laisse les joueurs rejoindre, puis lance la Battle avec « ▶ Lancer la Battle » sur l’écran Scène ou dans KaraFun.</p>
-    <p class="battle-safety">Avant de montrer le QR KaraFun, vérifie sur l’abonnement Pro que les invités ne peuvent ni ajouter de titre ni modifier la file ou la lecture, et que le compte <b id="helperLogin">FileKaraoke</b> garde ces droits. Teste avec un téléphone client. Si ce réglage est impossible, ne montre pas le QR Battle et ferme la demande.</p>
     <div id="battleStatus" class="battle-status" role="status">Aucun vote en cours.</div>
     <div id="battleVotes" class="battle-votes" hidden></div>
     <div class="row wrap" id="battleVoteActions" hidden><button class="btn small" id="battleCloseVote">Clore le vote maintenant</button></div>
     <div class="row wrap" id="battleCooldownActions" hidden><button class="btn small" id="battleResetCooldown">Autoriser une nouvelle Battle maintenant</button></div>
     <div class="battle-launch"><strong>Lancer une Battle sans vote</strong>
-      <p class="small muted">Choisis un titre : il sera ajouté en mode Battle après le prochain passage annoncé, comme après un vote réussi. Le délai entre Battles ne s’applique pas au bar, mais il redémarre à la fin de celle-ci.</p>
       <div class="search-field"><input id="battleLaunchSearch" type="search" placeholder="Chercher un titre dans KaraFun…" autocomplete="off" enterkeyhint="search" aria-label="Chercher un titre pour la Battle"><button type="button" class="clear-input" data-clear-for="battleLaunchSearch" aria-label="Effacer la recherche" hidden>×</button></div>
       <ul class="results" id="battleLaunchResults"></ul>
     </div>
+    <details class="disclosure battle-checks"><summary>Avant de montrer le QR KaraFun : vérifications, réglages et notifications</summary>
+    <p class="battle-safety">Avant de montrer le QR KaraFun, vérifie sur l’abonnement Pro que les invités ne peuvent ni ajouter de titre ni modifier la file ou la lecture, et que le compte <b id="helperLogin">FileKaraoke</b> garde ces droits. Teste avec un téléphone client. Si ce réglage est impossible, ne montre pas le QR Battle et ferme la demande.</p>
     <div class="battle-settings">
       <label for="battleCooldownMin">Délai après une Battle (1 à 120 min) <span class="field-number"><input id="battleCooldownMin" type="number" inputmode="numeric" min="1" max="120"> min</span><span class="save-status" data-save-status="battleCooldownMin" aria-live="polite"></span></label>
       <label for="battleRejectedCooldownMin">Après un refus (1 à 120 min) <span class="field-number"><input id="battleRejectedCooldownMin" type="number" inputmode="numeric" min="1" max="120"> min</span><span class="save-status" data-save-status="battleRejectedCooldownMin" aria-live="polite"></span></label>
@@ -194,12 +141,48 @@
     <button class="btn small" id="enableStaffAlerts">Activer les notifications</button>
     <p class="tiny muted">Le vote dure le temps indiqué (15 minutes par défaut) et se décide avec ceux qui ont voté : il faut au moins le nombre de votants indiqué (ou tous les inscrits s’ils sont moins nombreux) et plus de voix pour la Battle que contre. Le délai après une Battle part de sa fin (30 minutes par défaut) ; après un vote refusé ou une Battle écartée par le bar, la salle peut en reproposer une plus tôt (5 minutes par défaut).</p>
     <p class="tiny muted">Sur HTTPS avec autorisation, le navigateur peut notifier si cette page reste ouverte. Sur HTTP, les demandes restent visibles dans la page et une alerte sonore peut retentir ; aucune alerte ne fonctionne après fermeture du navigateur.</p>
+    </details>
+    <details class="disclosure"><summary>Comment ça marche ?</summary>
+    <p class="small muted">Tout le monde chante avec son téléphone comme micro. Après un vote favorable (ou sur décision du bar), l’application ajoute le titre en mode Battle si KaraFun l’autorise. Le bar laisse les joueurs rejoindre, puis lance la Battle avec « ▶ Lancer la Battle » sur l’écran Scène ou dans KaraFun.</p>
+    <p class="small muted">« Lancer une Battle sans vote » : le titre choisi est ajouté en mode Battle après le prochain passage annoncé, comme après un vote réussi. Le délai entre Battles ne s’applique pas au bar, mais il redémarre à la fin de celle-ci.</p>
+    </details>
+  </section>
+
+  <section class="card evening-panel" data-tab="plus">
+    <div class="section-heading"><div><div class="eyebrow">Heure de fermeture</div><h2>Fermeture du bar</h2></div><span id="closingPill" class="pill">Pas d’heure</span></div>
+    <div class="row wrap"><label class="small" for="closingTime">Heure</label><input id="closingTime" type="time" step="300"><span class="save-status" id="closingStatus" data-save-status="closingTime" aria-live="polite"></span></div>
+    <div class="row wrap closing-draft" id="closingDraftActions" hidden><button type="button" class="btn small primary" id="closingConfirm">Valider l’heure</button><button type="button" class="btn small" id="closingCancel">Annuler</button></div>
+    <div class="row wrap closing-actions"><button class="btn small" data-closing-extend="10">+10 min</button><button class="btn small" data-closing-extend="15">+15 min</button><button class="btn small" data-closing-extend="30">+30 min</button><button class="btn small danger" id="closingClear">Retirer</button></div>
+    <p class="small" id="closingText" role="status"></p>
+    <details class="disclosure"><summary>Comment ça marche ?</summary>
+    <p class="small muted">Annoncée aux clients avec les titres qui passeront encore. Les clients peuvent toujours ajouter des titres : la rotation décide lesquels passent avant l’heure (quelqu’un qui n’a pas encore chanté peut passer devant). À l’heure, un titre qui ne passerait plus à moitié n’est ni envoyé ni lancé, et Spotify reprend.</p>
+    </details>
+  </section>
+
+  <section class="card diagnostics-panel" data-tab="plus" id="kfPanel">
+    <div class="section-heading"><div><div class="eyebrow">Télécommande</div><h2>KaraFun</h2></div></div>
+    <div class="connect-controls">
+      <label class="small" for="code">Code KaraFun</label>
+      <input id="code" type="text" inputmode="numeric" autocomplete="off" placeholder="Code actuel">
+      <button class="btn small primary" id="connectBtn">Connecter</button>
+      <button class="btn small" id="reconnectBtn">Reconnecter</button>
+    </div>
+    <h3>Envoi automatique</h3>
+    <div class="control-stack">
+      <label class="switch"><input type="checkbox" id="auto"> Envoi automatique à KaraFun</label>
+    </div>
+    <p class="tiny muted">La lecture automatique se règle sur l’écran Scène, sous « Lecture ».</p>
+    <details class="disclosure"><summary>Diagnostic KaraFun</summary>
+      <div class="kv" id="diag"></div>
+      <div class="row wrap"><div class="search-field grow"><input id="testQ" type="search" placeholder="Chercher une chanson dans KaraFun…"><button type="button" class="clear-input" data-clear-for="testQ" aria-label="Effacer la recherche" hidden>×</button></div><button class="btn small" id="testSearch">Chercher</button></div>
+      <ul class="results" id="testRes"></ul>
+      <div class="diagnostic-grid"><div><div class="label">File vue dans KaraFun</div><pre id="kfQueue"></pre></div><div><div class="label">Derniers messages</div><pre id="kfEvents"></pre></div></div>
+    </details>
   </section>
 
   <section class="card spotify-panel" data-tab="plus" id="spotifyPanel">
     <div class="section-heading"><div><div class="eyebrow">Musique d’ambiance</div><h2>Spotify pendant les silences</h2></div><span class="pill" id="spotifyPill">Non connecté</span></div>
     <p class="small" id="spotifyText" role="status"></p>
-    <p class="small muted">Quand la file est vide (ou à l’heure de fermeture), l’application relance Spotify, jamais entre deux chansons ; la lecture automatique attend alors « Lecture », le temps de redonner le micro. Pendant une Battle, Spotify reprend aussi quand elle attend dans KaraFun que tu la lances, puis après elle jusqu’au lancement du titre suivant, sans suspendre la lecture automatique. Avant un titre, elle coupe Spotify puis laisse un court silence. Elle lit d’abord l’état réel de Spotify : elle ne relance pas une musique déjà en cours et n’agit qu’une fois par silence (si tu coupes la musique toi-même, elle ne la relance pas). Spotify peut jouer sur n’importe quel appareil (<span id="spotifyDevicesHint">ce PC, celui de KaraFun, une enceinte</span>) : il est piloté par Internet. Un abonnement Spotify Premium est nécessaire.</p>
     <div class="row wrap" id="spotifyReconnectRow" hidden><button class="btn small primary" id="spotifyReconnect">Reconnecter Spotify</button><span class="small muted" id="spotifyReconnectHint">depuis ce PC : Spotify revient sur son adresse locale.</span></div>
     <details class="disclosure" id="spotifySetup"><summary>Connecter Spotify (une seule fois)</summary>
       <ol class="small">
@@ -219,21 +202,55 @@
       <label class="small spotify-delay" for="spotifyLead">Couper Spotify <input id="spotifyLead" type="number" inputmode="numeric" min="0" max="10"> s avant de lancer un titre (0 à 10 s) <span class="save-status" data-save-status="spotifyLead" aria-live="polite"></span></label>
       <div class="row wrap"><button class="btn small" id="spotifyPlay">▶ Spotify</button><button class="btn small" id="spotifyPause">⏸ Spotify</button><button class="btn small danger" id="spotifyDisconnect">Déconnecter</button></div>
     </div>
+    <details class="disclosure"><summary>Comment ça marche ?</summary>
+    <p class="small muted">Quand la file est vide (ou à l’heure de fermeture), l’application relance Spotify, jamais entre deux chansons ; la lecture automatique attend alors « Lecture », le temps de redonner le micro. Pendant une Battle, Spotify reprend aussi quand elle attend dans KaraFun que tu la lances, puis après elle jusqu’au lancement du titre suivant, sans suspendre la lecture automatique. Avant un titre, elle coupe Spotify puis laisse un court silence. Elle lit d’abord l’état réel de Spotify : elle ne relance pas une musique déjà en cours et n’agit qu’une fois par silence (si tu coupes la musique toi-même, elle ne la relance pas). Spotify peut jouer sur n’importe quel appareil (<span id="spotifyDevicesHint">ce PC, celui de KaraFun, une enceinte</span>) : il est piloté par Internet. Un abonnement Spotify Premium est nécessaire.</p>
+    </details>
   </section>
 
-  <section class="card diagnostics-panel" data-tab="plus" id="kfPanel">
-    <div class="section-heading"><div><div class="eyebrow">Télécommande</div><h2>KaraFun</h2></div></div>
-    <div class="connect-controls">
-      <label class="small" for="code">Code KaraFun</label>
-      <input id="code" type="text" inputmode="numeric" autocomplete="off" placeholder="Code actuel">
-      <button class="btn small primary" id="connectBtn">Connecter</button>
-      <button class="btn small" id="reconnectBtn">Reconnecter</button>
+  <section class="card rules-panel" data-tab="plus">
+    <div class="section-heading"><div><div class="eyebrow">Comportement</div><h2>Règles de la soirée</h2></div><span class="small muted">Chaque réglage s’enregistre dès qu’il change.</span></div>
+    <div class="row wrap"><label class="switch duo-only-switch"><input id="duoOnly" type="checkbox"> Duos uniquement</label><span class="save-status" data-save-status="duoOnly" aria-live="polite"></span></div>
+    <p class="small muted">Soirée chargée : les clients ne peuvent ajouter que des duos, pour faire monter plus de monde sur scène par heure. Les titres déjà choisis restent. Un duo accepté ne redevient pas un solo par son auteur ni par une invitée de la même table (le titre peut être retiré). Comme d’habitude, une invitation sans réponse, refusée ou quittée par une autre table part en solo, et un duo déjà chargé dans KaraFun peut finir en solo si l’un des deux manque. Un duo ouvert (« Qui veut chanter en duo avec moi ? ») ne part pas sans partenaire : il attend qu’on le rejoigne. Se décoche à la nouvelle soirée (« Supprimer toutes les tables »).</p>
+    <div class="row wrap"><label class="switch presence-switch"><input id="requirePresence" type="checkbox"> Exiger « Je suis là » avant l’envoi du titre</label><span class="save-status" data-save-status="requirePresence" aria-live="polite"></span></div>
+    <p class="small muted">La confirmation est demandée au prochain passage pendant le titre en cours ; pour un duo, la réponse de l’un des deux suffit. Sans réponse une fois la scène libre, la soirée continue avec le passage suivant et le titre revient juste après lui, avec une nouvelle demande. Au bout du nombre de fois indiqué, le titre est retiré et le bar est prévenu que la personne est peut-être partie.</p>
+    <details class="disclosure"><summary>Ordre de passage</summary>
+    <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage dans le tour">
+      <p class="small">Dans tous les modes, personne ne rechante avant les premiers passages et chacun chante une fois par tour (bonus et malus à part) : le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
+      <label class="switch"><input type="radio" name="rotationMode" id="rotationPeople" value="people"> Chacun son tour (recommandé)</label>
+      <p class="small muted">Priorité : la patience, puis la personne qui attend depuis le plus longtemps. Pour les premiers passages, les tables tournent : un premier de chaque table, les tables et leurs chanteurs dans l’ordre d’ajout des titres ; ensuite, chacun repasse dans l’ordre du tour précédent, et la même table peut enchaîner au changement de tour quand les tables n’ont pas autant de titres prêts.</p>
+      <label class="switch"><input type="radio" name="rotationMode" id="rotationTables" value="tables"> Tables à tour de rôle</label>
+      <p class="small muted">Priorité : la rotation des tables, puis la patience ; à part égale, la personne qui attend depuis le plus longtemps. Les tables passent à tour de rôle quel que soit leur nombre de chanteurs : les petites tables chantent tôt dans le tour, la grande table enchaîne ses chanteurs restants en fin de tour.</p>
+      <label class="switch"><input type="radio" name="rotationMode" id="rotationCompromise" value="compromise"> Compromis</label>
+      <p class="small muted">Priorité : la rotation des tables, puis la patience, comme « Tables à tour de rôle », mais une grande table passe un peu plus tôt dans le tour : une table de 4 compte comme 2 solistes, une table de 9 comme 3. Taille d’une table : les inscrits que le bar n’a pas marqués « Parti » qui ont un titre, prêt ou non, ou ont déjà chanté un de leurs titres ce soir (pas seulement en invité d’un duo) ; pas les places déclarées.</p>
+      <label class="switch"><input id="interleaveArrivals" type="checkbox"> Intercaler une table qui arrive en nombre</label>
+      <p class="small muted">Recommandé. Quand une nouvelle table inscrit plusieurs chanteurs d’un coup, les habitués peuvent chanter une fois entre eux au lieu d’attendre toute la table. Personne ne chante deux fois pendant l’attente d’un nouveau.</p>
     </div>
-    <details class="disclosure"><summary>Diagnostic KaraFun</summary>
-      <div class="kv" id="diag"></div>
-      <div class="row wrap"><div class="search-field grow"><input id="testQ" type="search" placeholder="Chercher une chanson dans KaraFun…"><button type="button" class="clear-input" data-clear-for="testQ" aria-label="Effacer la recherche" hidden>×</button></div><button class="btn small" id="testSearch">Chercher</button></div>
-      <ul class="results" id="testRes"></ul>
-      <div class="diagnostic-grid"><div><div class="label">File vue dans KaraFun</div><pre id="kfQueue"></pre></div><div><div class="label">Derniers messages</div><pre id="kfEvents"></pre></div></div>
+    </details>
+    <details class="disclosure"><summary>Durée et réglages des titres</summary>
+    <div class="row wrap"><label class="switch tune-switch"><input id="singerSongSettings" type="checkbox"> Les chanteurs peuvent régler leurs titres (tonalité, tempo, guide, chœurs)</label><span class="save-status" data-save-status="singerSongSettings" aria-live="polite"></span></div>
+    <p class="small muted">Depuis leur téléphone, tant que leur titre n’a pas commencé ; pour un duo, seul l’auteur du titre. Coupé : le bouton « Réglages » disparaît des téléphones et les réglages déjà faits restent appliqués. Le bar règle toujours le titre en cours (Scène) et les titres à venir (File, menu ⋯ → Réglages).</p>
+    <p class="small" id="songSettingsInfo" role="status"></p>
+    <div class="row wrap"><label class="switch max-song-switch"><input id="maxSongOn" type="checkbox"> Limiter la durée des chansons</label><span class="save-status" data-save-status="maxSongOn" aria-live="polite"></span></div>
+    <div class="rule-fields" id="maxSongFields" hidden>
+      <label for="maxSongMin">Durée maximale (2:00 à 15:00) <span class="hint">Au-delà, un client ne peut plus ajouter le titre, ni le proposer en duo ou en Battle.</span><span class="field-number"><input id="maxSongMin" type="number" inputmode="numeric" min="2" max="15"> min <input id="maxSongSecPart" type="number" inputmode="numeric" min="0" max="59" aria-label="Durée maximale : secondes"> s</span><span class="save-status" data-save-status="maxSongMin" aria-live="polite"></span><span class="save-status" data-save-status="maxSongSecPart" aria-live="polite"></span></label>
+    </div>
+    <p class="small muted">Coupé par défaut ; 5:00 proposé à l’activation. Le bar n’est jamais limité (Battle lancée par le bar, « Relancer ») ; les titres déjà dans KaraFun non plus. Les titres déjà dans la file restent, marqués « trop long » au début de leur titre dans la File (durée et limite dans l’infobulle).</p>
+    <div class="row wrap" id="tooLongActions" hidden><button type="button" class="btn small danger" id="removeTooLong">Retirer les titres trop longs</button><span class="small muted">Seulement les titres pas encore dans KaraFun ; chaque personne est prévenue sur son téléphone.</span></div>
+    </details>
+    <details class="disclosure"><summary>Délais</summary>
+    <div class="rule-fields">
+      <label for="presenceGraceSec">Délai pour répondre « Je suis là » (10 à 300 s) <span class="hint">Compté à partir de la fin du titre en cours, ou de la demande si rien ne joue.</span><span class="field-number"><input id="presenceGraceSec" type="number" inputmode="numeric" min="10" max="300"> secondes</span><span class="save-status" data-save-status="presenceGraceSec" aria-live="polite"></span></label>
+      <label for="presenceMaxSkips">« Je suis là » manqués avant de retirer le titre (1 à 10) <span class="hint">Le bar vérifie ensuite si la personne est toujours là.</span><span class="field-number"><input id="presenceMaxSkips" type="number" inputmode="numeric" min="1" max="10"> fois</span><span class="save-status" data-save-status="presenceMaxSkips" aria-live="polite"></span></label>
+      <label for="playDelaySec">Pause avant lecture automatique (0 à 30 s) <span class="hint">Après le chargement d’une chanson, lorsque KaraFun est arrêté.</span><span class="field-number"><input id="playDelaySec" type="number" inputmode="numeric" min="0" max="30"> secondes</span><span class="save-status" data-save-status="playDelaySec" aria-live="polite"></span></label>
+      <label for="repeatWarnMin">Titre déjà chanté : alerter pendant (0 à 240 min) <span class="hint">Exemple : avec 45, une personne qui ajoute un titre chanté il y a moins de 45 minutes voit une alerte. Elle peut quand même l’ajouter. 0 : aucune alerte pour les titres déjà chantés. Un titre déjà prévu dans la file est toujours signalé.</span><span class="field-number"><input id="repeatWarnMin" type="number" inputmode="numeric" min="0" max="240"> minutes après son passage</span><span class="save-status" data-save-status="repeatWarnMin" aria-live="polite"></span></label>
+      <label for="pushDelaySec">Envoi de la suivante (0 à 180 s) <span class="hint">Temps écoulé depuis le début du titre en cours avant de préparer le prochain.</span><span class="field-number"><input id="pushDelaySec" type="number" inputmode="numeric" min="0" max="180"> secondes</span><span class="save-status" data-save-status="pushDelaySec" aria-live="polite"></span></label>
+    </div>
+    </details>
+    <details class="disclosure"><summary>Équité : réglages avancés</summary>
+      <div class="rule-fields">
+        <label for="gap">Écart à l’inscription entre deux chanteurs d’une même table (1 à 10) <span class="hint">Quand un nouveau chanteur ajoute son premier titre, on essaie de l’éloigner des chanteurs déjà inscrits à sa table. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : cet écart ne change plus leur ordre, sauf pour un duo avec quelqu’un qui a déjà chanté.</span><span class="field-number"><input id="gap" type="number" inputmode="numeric" min="1" max="10"> places</span><span class="save-status" data-save-status="gap" aria-live="polite"></span></label>
+        <label for="cap">Recul maximal d’un chanteur pendant une attente (1 à 50) <span class="hint">Les nouveaux arrivants ne peuvent pas repousser indéfiniment quelqu’un.</span><span class="field-number"><input id="cap" type="number" inputmode="numeric" min="1" max="50"> places</span><span class="save-status" data-save-status="cap" aria-live="polite"></span></label>
+      </div>
     </details>
   </section>
 
@@ -265,7 +282,7 @@
   </section>
 
   <section class="card update-panel" data-tab="plus" id="serverUpdatePanel" hidden>
-    <div class="section-heading"><div><div class="eyebrow">Application</div><h2>Mise à jour</h2></div></div>
+    <div class="section-heading"><div><div class="eyebrow">Application</div><h2 tabindex="-1">Mise à jour</h2></div></div>
     <p class="small muted">Pendant une soirée, une confirmation est demandée avant une brève interruption. Les tables, les chansons et leur ordre sont conservés. La sauvegarde, l’installation et les vérifications sont automatiques. Si l’installation échoue, la version précédente est remise en place.</p>
     <p class="small" id="serverUpdateStatus" role="status" aria-live="polite"></p>
     <button type="button" class="btn primary" id="serverUpdateButton">Vérifier et mettre à jour</button>
@@ -277,12 +294,14 @@
     </div>
   </section>
 
-  <section class="card end-panel" data-tab="plus">
-    <div class="section-heading"><div><div class="eyebrow">Attention</div><h2>Fin de soirée</h2></div></div>
+  <section class="card end-panel" data-tab="plus" id="endPanel">
+    <div class="section-heading"><div><div class="eyebrow">Attention</div><h2 tabindex="-1">Fin de soirée</h2></div></div>
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
+    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.</p>
     <div class="table-reset"><button class="btn small danger" id="resetSettings">Remettre les options par défaut</button><span class="small muted">Remet toutes les options à leur valeur d’origine (délais, cases cochées, règles de rotation, Battle, « Je suis là », duos uniquement, durée des titres, heure de fermeture, Spotify automatique) : l’envoi automatique à KaraFun est rallumé si rien ne l’interdit (sauvegarde impossible, envoi interrompu à vérifier, droits KaraFun), la lecture automatique coupée. Garde le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file.</span></div>
+    <label class="switch evening-switch"><input type="checkbox" id="autoNewEvening"> Nouvelle soirée automatique le matin</label>
   </section>
 </main>
 
@@ -293,14 +312,14 @@
   <button type="button" data-tab-btn="reperes"><span class="tab-icon" aria-hidden="true">👀</span><span>Repères</span></button>
   <button type="button" data-tab-btn="plus"><span class="tab-icon" aria-hidden="true">⚙️</span><span>Plus</span><span class="tab-dot" id="tabDotPlus" hidden></span></button>
 </nav>
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
 <!-- Fenêtres des QR : le focus va au titre (autofocus, tabindex="-1"), jamais au champ du lien. Sur iPhone, un
      champ de moins de 16 px focalisé pendant un toucher fait zoomer la page et cache une partie du QR. Un
      élément focalisé plus bas (« Fermer », le lien) ferait défiler la fenêtre à l'ouverture : titre et haut
      du QR sortiraient de l'écran d'un téléphone. -->
 <dialog id="shareDialog" class="staff-dialog" aria-labelledby="shareTitle"><div class="section-heading"><h2 id="shareTitle" tabindex="-1" autofocus>Donner un chanteur à un autre téléphone</h2></div><p class="small" id="shareHelp">Fais scanner ce QR code par le nouveau téléphone : il propose aussitôt de récupérer ce chanteur. L’ancien téléphone perd seulement ce chanteur.</p><div class="staff-qr solo-invite-qr" id="shareQrBox" hidden><img id="shareQr" alt="QR code de transfert du chanteur"></div><input id="shareUrl" class="solo-invite-url" readonly aria-label="Lien de transfert à envoyer" hidden><div class="row wrap" id="shareLinkActions" hidden><button type="button" class="btn small" id="shareCopy">Copier le lien</button></div><p class="small muted" id="shareCodeHelp">Sans appareil photo : sur la page de la table, toucher « Voir toute la table », puis « C’est moi » à côté du prénom, et saisir ce code.</p><div id="shareCode" class="share-code"></div><p class="small muted" id="shareExpires"></p><button type="button" class="btn small primary" id="shareClose">Fermer</button></dialog>
 <dialog id="soloInviteDialog" class="staff-dialog" aria-labelledby="soloInviteTitle"><h2 id="soloInviteTitle" tabindex="-1" autofocus>QR pour une personne seule</h2><p class="small">Montre ce QR à une seule personne. Dès son inscription, il ne fonctionnera plus pour créer un autre profil.</p><div class="staff-qr solo-invite-qr"><img id="soloInviteQr" alt="QR individuel d’inscription"></div><p class="small muted" id="soloInviteExpires"></p><input id="soloInviteUrl" class="solo-invite-url" readonly aria-label="Lien individuel d’inscription"><div class="row wrap"><button type="button" class="btn small" id="soloInviteCopy">Copier le lien</button><button type="button" class="btn small primary" id="soloInviteClose">Fermer</button></div></dialog>
-<dialog id="tableQrDialog" class="staff-dialog qr-dialog" aria-labelledby="tableQrName"><h2 id="tableQrName" tabindex="-1" autofocus>Table</h2><div class="staff-qr big-qr"><img id="tableQrImg" alt="QR code de la table"></div><p class="qr-help">Scannez ce QR avec l’appareil photo du téléphone pour inscrire les chanteurs de la table.</p><p class="small muted">Un chanteur est déjà inscrit sur le téléphone d’un ami ? Le bar peut le donner à ce téléphone : Accueil › « Donner un chanteur à un autre téléphone ».</p><input id="tableQrUrl" class="solo-invite-url" readonly aria-label="Lien de la table"><div class="row wrap"><button type="button" class="btn small" id="tableQrCopy">Copier le lien</button><a class="btn small" id="tableQrPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small primary" id="tableQrClose">Fermer</button></div></dialog>
+<dialog id="tableQrDialog" class="staff-dialog qr-dialog" aria-labelledby="tableQrName"><h2 id="tableQrName" tabindex="-1" autofocus>Table</h2><p class="small" id="tableQrNote" role="status"></p><div class="staff-qr big-qr"><img id="tableQrImg" alt="QR code de la table"></div><p class="qr-help">Scannez ce QR avec l’appareil photo du téléphone pour inscrire les chanteurs de la table.</p><p class="small muted">Un chanteur est déjà inscrit sur le téléphone d’un ami ? Le bar peut le donner à ce téléphone : Accueil › « Donner un chanteur à un autre téléphone ».</p><input id="tableQrUrl" class="solo-invite-url" readonly aria-label="Lien de la table"><div class="row wrap"><button type="button" class="btn small" id="tableQrCopy">Copier le lien</button><a class="btn small" id="tableQrPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small primary" id="tableQrClose">Fermer</button></div></dialog>
 <dialog id="songSheet" class="staff-dialog song-sheet" aria-labelledby="songSheetTitle"><h2 id="songSheetTitle">Réglages du titre</h2><p class="small muted" id="songSheetInfo"></p>
   <input type="hidden" id="songSheetValue" data-autosave="songSettings">
   <p class="small notice-line" id="songSheetNote" role="status" hidden></p>
@@ -308,16 +327,34 @@
   <div class="row wrap sheet-actions"><button type="button" class="btn small" id="songSheetReset" data-tune-reset>Réinitialiser</button><span class="save-status" id="songSheetStatus" aria-live="polite"></span></div>
   <p class="tiny muted">Chaque changement s’enregistre seul. Titre pas encore dans KaraFun : réglages envoyés avec lui ; déjà chargé : remplacés dans KaraFun, ou appliqués au début du titre si KaraFun ne le permet pas.</p>
   <button type="button" class="btn small primary" id="songSheetClose">Fermer</button></dialog>
-<dialog id="tableSheet" class="staff-dialog" aria-labelledby="tableSheetTitle"><h2 id="tableSheetTitle">Table</h2><p class="small muted" id="tableSheetInfo"></p>
+<dialog id="tableSheet" class="staff-dialog" aria-labelledby="tableSheetTitle"><h2 id="tableSheetTitle" tabindex="-1" autofocus>Table</h2><p class="small muted" id="tableSheetInfo"></p>
   <label class="field" for="tableSheetName">Nom affiché (1 à 40 caractères)</label><div class="row wrap"><input id="tableSheetName" type="text" maxlength="40" data-autosave="tableRename"><span class="save-status" id="tableSheetNameStatus" aria-live="polite"></span></div>
   <div id="tableSheetHcRow"><label class="field" for="tableSheetHc">Places (1 à 40)</label><div class="row wrap"><input id="tableSheetHc" type="number" inputmode="numeric" min="1" max="40" data-autosave="tableHc"><span class="save-status" id="tableSheetHcStatus" aria-live="polite"></span></div></div>
   <label class="field" for="tableSheetBonus">Bonus table (réservé au bar, jamais montré aux clients)</label><select id="tableSheetBonus" aria-describedby="tableSheetBonusHelp"></select>
   <p class="tiny muted" id="tableSheetBonusHelp"></p>
+  <!-- Personnes de la table et « Déplacer vers… » (plan du 8 novembre, C4). -->
+  <p class="field" id="tableSheetPeopleTitle">Personnes</p>
+  <input id="tableSheetFilter" type="search" placeholder="Chercher un prénom" aria-label="Chercher une personne de la table" hidden>
+  <div id="tableSheetPeople" class="pick-list" aria-labelledby="tableSheetPeopleTitle"></div>
+  <div id="tableMoveBar" class="move-bar">
+    <label class="field" for="tableMoveTarget">Déplacer vers…</label>
+    <div class="row wrap"><select id="tableMoveTarget"></select><button type="button" class="btn small primary" id="tableMoveGo">Déplacer</button></div>
+    <div class="move-close" id="tableMoveCloseRow"><label class="switch"><input type="checkbox" id="tableMoveClose"> <span id="tableMoveCloseLabel">Fermer la table une fois vide</span></label></div>
+    <p class="small" id="tableMoveStatus" role="status"></p>
+    <button type="button" class="btn small" id="tableMoveQr" hidden>Montrer le QR</button>
+  </div>
   <div class="row wrap sheet-actions"><button type="button" class="btn small" id="tableSheetQr">Montrer le QR</button><a class="btn small" id="tableSheetPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small danger" id="tableSheetLeft">Table partie</button></div>
   <button type="button" class="btn small primary" id="tableSheetClose">Fermer</button></dialog>
 <!-- « Priorité » avant un titre déjà chargé dans KaraFun : trois choix, Annuler ne change rien. Textes posés par askPriority. -->
 <dialog id="priorityDialog" class="staff-dialog" aria-labelledby="priorityTitle" aria-describedby="priorityHelp"><h2 id="priorityTitle" tabindex="-1" autofocus>Priorité</h2><p class="small" id="priorityHelp"></p>
   <div class="row wrap sheet-actions"><button type="button" class="btn wide primary" id="priorityBefore">Avant le titre chargé</button><button type="button" class="btn wide" id="priorityAfter">Juste après le titre chargé</button><button type="button" class="btn wide" id="priorityCancel">Annuler</button></div></dialog>
+<!-- « Retirer les personnes de la soirée précédente » (bandeau du découpage) : liste faite à l'ouverture, toutes cochées. -->
+<dialog id="previousDialog" class="staff-dialog previous-dialog" aria-labelledby="previousTitle"><h2 id="previousTitle" tabindex="-1" autofocus>Retirer les personnes de la soirée précédente ?</h2>
+  <p class="small">« Réactiver » rend la personne, pas ses titres ni le QR personnel d’un soliste.</p>
+  <div id="previousList" class="pick-list"></div>
+  <p class="small muted">Une personne décochée reste inscrite, avec ses titres.</p>
+  <p class="small" id="previousTitles"></p>
+  <div class="row wrap sheet-actions dialog-footer" id="previousFooter"><button type="button" class="btn small danger" id="previousConfirm">Retirer ces personnes</button><button type="button" class="btn small" id="previousCancel">Annuler</button></div></dialog>
 
 <script>
 (() => {
@@ -432,6 +469,10 @@
     staffQrHint: 'Ce QR reste le même d’un démarrage à l’autre. Il change seulement si la clé du bar est renouvelée sur le serveur.',
     stopHint: 'Sur le serveur, la file reste allumée : rien à arrêter en fin de soirée, la soirée est enregistrée en continu.',
   };
+  // Clôture seule de la soirée (sous « Supprimer toutes les tables ») : le
+  // texte du mode PC est celui du balisage.
+  const PC_AUTO_CLOSE = $('autoCloseHint').textContent;
+  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.';
   const SERVER_ACCESS_OK = 'Accès Internet actif si cette adresse mène bien à ce serveur. Vérifie-la en données mobiles.';
   const SERVER_VERSION_TITLE = 'Version en service sur le serveur';
   // Ligne du Wi-Fi local cachée sur le serveur (aucune adresse locale à y choisir).
@@ -460,10 +501,14 @@
     return table.qrUrl + (table.qrUrl.includes('?') ? '&' : '?') + 'v=' + (hash >>> 0).toString(16) + (key ? '&key=' + encodeURIComponent(key) : '');
   }
   function toast(msg, bad) { const t = $('toast'); t.textContent = msg; t.className = 'toast' + (bad ? ' bad' : ''); t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, Math.min(10000, Math.max(3500, 2000 + String(msg).length * 60))); }
+  // Une requête qui n'atteint pas le serveur dit « Connexion perdue… », pas
+  // le message du navigateur ; un refus garde son statut et son code.
   async function post(path, body) {
-    const r = await fetch(path + kq, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-key': key }, body: JSON.stringify(body || {}) });
+    let r;
+    try { r = await fetch(path + kq, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-key': key }, body: JSON.stringify(body || {}) }); }
+    catch (_) { throw Object.assign(new Error('Connexion perdue : réessaie dans un instant.'), { status: 0, code: 'NETWORK' }); }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Erreur');
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Erreur'), { status: r.status, code: j.code || null });
     return j;
   }
   // Réponse { ok: false, message } (KaraFun limite les essais…) : toast d'erreur.
@@ -471,9 +516,17 @@
     try {
       const result = await post(path, body);
       if (result?.ok === false) toast(result.message || 'Action refusée', true);
-      else if (result?.message || ok) toast(result?.message || ok);
+      else {
+        // `ok` peut se faire de la réponse (nombre de titres retirés, C4).
+        const text = result?.message || (typeof ok === 'function' ? ok(result) : ok);
+        if (text) toast(text);
+      }
       load();
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      // Panne ou refus : la requête a pu arriver, l'état est relu.
+      toast(e.message, true);
+      load();
+    }
   }
   // « Retirer » un titre précis de la liste d'une personne, sans toucher à ses
   // autres titres ni à sa place : titre suivant dans la file, ou titres d'un
@@ -727,7 +780,7 @@
   try { window.history?.replaceState?.({ barTab: activeTab }, '', `${location.pathname || ''}${location.search || ''}#${activeTab}`); } catch (_) { /* */ }
   // Une fenêtre ouverte (QR, détails d'une table, transfert, question « Priorité ») a sa
   // propre étape : Retour la ferme sans changer d'onglet. Fermée d'un bouton, son étape est retirée.
-  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog'];
+  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog'];
   let poppingDialog = false, keepStep = false;
   const tabUrl = () => `${location.pathname || ''}${location.search || ''}#${activeTab}`;
   function openDialog(id) {
@@ -772,7 +825,9 @@
     const button = event.target?.closest?.('[data-tab-btn]');
     if (button) setTab(button.dataset.tabBtn);
   });
-  const goTo = (tab, id) => { setTab(tab); $(id)?.scrollIntoView?.({ block: 'start' }); };
+  // D3 : chaque repli qui contient la cible est déplié avant le défilement.
+  const openFolds = node => { for (let up = node?.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true; };
+  const goTo = (tab, id) => { setTab(tab); openFolds($(id)); $(id)?.scrollIntoView?.({ block: 'start' }); };
   $('kfPill').onclick = () => goTo('plus', 'kfPanel');
   // Envoi coupé : direction « Plus ». Lecture seule coupée : son interrupteur, sur Scène.
   $('autoWarn').onclick = () => S?.settings?.auto ? goTo('scene', 'autoPlay') : goTo('plus', 'auto');
@@ -1085,7 +1140,13 @@
   const photoHtml = (p, name, cls = 'identity-photo') => p?.photoUrl ?
     `<img class="${cls}" src="${esc(p.photoUrl)}" alt="Photo de ${esc(name)}">` : `<span class="${cls} identity-avatar" aria-hidden="true">${initial(name)}</span>`;
   // QR ouvert, prénom pas encore donné : le prénom affiché est provisoire (« Solo 3 »).
-  const nameBadge = p => p?.nameRequired ? '<span class="badge name-missing" title="QR ouvert, prénom pas encore saisi sur son téléphone">prénom à saisir</span>' : '';
+  const nameBadge = p => (p?.nameRequired ? '<span class="badge name-missing" title="QR ouvert, prénom pas encore saisi sur son téléphone">prénom à saisir</span>' : '') +
+    // Soliste déplacé par le bar qu'aucun téléphone ne gère encore (C4) : son « QR de reprise ».
+    (p?.noPhone ? '<span class="badge wait" title="Déplacé en solo par le bar : donne-lui son « QR de reprise »">sans téléphone</span>' : '') + previousBadge([p?.id]);
+  // Personne d'avant la coupure du bandeau du découpage (previousEvening) :
+  // le bar voit qui « Retirer les personnes de la soirée précédente » retirerait.
+  const previousBadge = ids => ids.some(id => id != null && (S?.previousEvening || []).some(p => p.id === id))
+    ? '<span class="badge wait" title="Inscrite avant la coupure de la soirée précédente, sans activité depuis">soirée précédente</span>' : '';
 
   // ------------------------------------------------------------ dernière activité des solos
   // Page visible ou action sur son téléphone (lastActiveAt du serveur), comptée
@@ -1179,7 +1240,7 @@
     // table s'écrit une fois, sous son nom, pas sous chacun de ses chanteurs.
     const row = p => `<div class="identity-row${p.active ? '' : ' gone'}" data-identity-person="${esc(p.id)}">
       ${photoHtml(p, p.name)}
-      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}<span class="tiny muted">${p.active ? `${p.songCount} titre${p.songCount > 1 ? 's' : ''} · ${p.sung} passage${p.sung > 1 ? 's' : ''}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
+      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}<span class="tiny muted">${p.active ? `${plural(songsTotal(p), 'titre')} · ${plural(p.sung, 'passage')}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
       <span class="identity-note"><input data-identity-note data-autosave="note" data-autosave-id="${esc(p.id)}" type="text" maxlength="140" value="${esc(p.privateNote || '')}" placeholder="Repère, ex. t-shirt rouge" aria-label="Repère privé de ${esc(p.name)}"><span class="save-status" data-save-status="note:${esc(p.id)}" aria-live="polite"></span></span>
       <div class="identity-actions"><select data-person-bonus class="identity-bonus" title="Bonus ou malus, réservé au bar. ${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}" aria-label="Bonus ou malus de ${esc(p.name)}">${bonusOptions(p.bonus)}</select><button type="button" class="btn small" data-identity-share ${p.active ? '' : 'disabled'} title="Donner ce chanteur à un autre téléphone">Transférer</button>${p.active ? '<button type="button" class="btn small danger" data-identity-leave title="Marquer parti">Parti</button>' : '<button type="button" class="btn small" data-identity-reactivate>Réactiver</button>'}</div>
     </div>`;
@@ -1217,9 +1278,9 @@
     const placeholder = person?.viaEvent && person.nameRequired && !person.songCount;
     if (event.target.closest('[data-identity-leave]') && confirm(placeholder
       ? `Retirer la place « ${person.name} » ? Sans prénom ni titre, elle disparaît : il n’y aura rien à réactiver.`
-      : 'Marquer ce chanteur comme parti ? Ses titres en attente seront retirés, mais sa fiche restera inscrite.')) {
+      : `Marquer ${person?.name || 'ce chanteur'} comme parti ? ${leaveTitles(person)} Sa fiche restera inscrite.`)) {
       act('/api/staff/person/leave', { personId, ...(placeholder ? { expectPlaceholder: true } : {}) },
-        'Chanteur marqué parti ; ses titres en attente ont été retirés');
+        result => leftTitles('Personne marquée partie', result?.songsDropped));
     }
     if (event.target.closest('[data-identity-reactivate]')) {
       act('/api/staff/person/reactivate', { personId }, 'Personne réactivée, historique conservé');
@@ -1349,11 +1410,14 @@
       return since ? ` (${since} s${budget ? ` / ${Math.round(budget / 1000)} s` : ''})` : '';
     };
     const last = solver.lastRun;
+    // D4 : sous 650 px, la phrase du solveur seulement quand la pastille dit « Optimisation indisponible ».
+    let solverUnavailable = false;
     if (!solver.configured) {
       pill.textContent = 'Ordre calculé localement'; pill.className = 'pill';
       $('solverText').textContent = 'Optimisation approfondie non utilisée dans ce mode.';
     } else if (!solver.available) {
       pill.textContent = 'Optimisation indisponible'; pill.className = 'pill warn';
+      solverUnavailable = true;
       $('solverText').textContent = `Ordre calculé localement, mêmes règles. ${solver.fallbackLastError || ''}`;
     } else if (solver.pending) {
       pill.textContent = `⏳ Calcul de la file en cours${progress(solver.pendingSince, solver.budgetMs)}`;
@@ -1375,6 +1439,7 @@
         solver.plan === 'manual' ? 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.' : '';
       $('solverText').textContent = [lastText, gainText, nextText].filter(Boolean).join(' ');
     }
+    $('solverText').classList.toggle('unavailable', solverUnavailable);
     $('optimizeQueue').disabled = !!solver.pending && !!solver.forced;
     // « Recalculer la file » annule aussi les gestes du bar : le bouton le dit,
     // avec leur nombre (un gérant le touchait pour rafraîchir la file).
@@ -1424,6 +1489,142 @@
   // « Toujours là » envoyé, réponse attendue : un seul envoi, même si la
   // page se redessine entre-temps (rafraîchissement toutes les 2 s).
   const presentPending = new Set();
+
+  // Bande des alertes : une ligne par sorte, et par personne peut-être
+  // partie (data-alert), à sa place dans l'ordre de la bande. Seule la ligne
+  // dont le texte change est réécrite (patch) : le focus et l'appui sur ses
+  // boutons restent, et un lecteur d'écran ne lit qu'elle (aria-atomic
+  // false). La ligne réécrite qui avait le focus le rend au même bouton
+  // (mêmes data-*), sinon à son premier bouton ou lien ; celle qui part le
+  // donne à la ligne qui prend sa place, sinon à celle d'avant. Ligne
+  // réécrite sans bouton actif (réponse attendue) : bandFocus la retient, et
+  // les bandes suivantes lui rendent le focus, tant qu'il est resté sur le
+  // corps de la page.
+  let band = [];
+  let bandFocus = null;
+  const actionsOf = el => [...el.querySelectorAll('button, a')].filter(node => !node.disabled);
+  const dataOf = node => JSON.stringify(Object.entries(node.dataset || {}).sort());
+  function renderBand(lines) {
+    const box = $('staffAlerts');
+    const active = document.activeElement;
+    let had = active ? band.findIndex(line => line.el.contains(active)) : -1;
+    let focusData = had >= 0 ? [active.tagName, dataOf(active)] : null;
+    const waiting = had < 0 && !!bandFocus && (!active || active === document.body);
+    if (waiting) {
+      had = band.findIndex(line => line.key === bandFocus.key);
+      focusData = bandFocus.data;
+    }
+    bandFocus = null;
+    const wanted = lines.map(([key]) => key);
+    let kept = band.filter(line => wanted.includes(line.key));
+    // Lignes gardées dans un autre ordre (personnes peut-être parties
+    // réordonnées) : elles sont refaites.
+    const keptOrder = wanted.filter(key => kept.some(line => line.key === key));
+    if (kept.some((line, i) => line.key !== keptOrder[i])) kept = [];
+    for (const line of band) if (!kept.includes(line)) { line.el.remove(); rendered.delete(line.el); }
+    const next = lines.map(([key]) => kept.find(line => line.key === key) || (() => {
+      const el = document.createElement('div');
+      el.dataset.alert = key;
+      return { key, el, fresh: true };
+    })());
+    next.forEach((line, i) => {
+      if (!line.fresh) return;
+      const after = next.slice(i + 1).find(other => !other.fresh);
+      box.insertBefore(line.el, after ? after.el : null);
+      delete line.fresh;
+    });
+    const lost = had >= 0 && !next.includes(band[had]);
+    next.forEach((line, i) => {
+      if ((!patch(line.el, lines[i][1]) && !waiting) || had < 0 || line !== band[had]) return;
+      const actions = actionsOf(line.el);
+      const target = actions.find(node => node.tagName === focusData[0] && dataOf(node) === focusData[1]) || actions[0];
+      if (target) target.focus?.();
+      else bandFocus = { key: line.key, data: focusData };
+    });
+    // Sans autre ligne à bouton, le focus retombe sur le document.
+    if (lost) [next[had], next[had - 1]].map(line => line && actionsOf(line.el)[0]).find(Boolean)?.focus?.();
+    band = next;
+  }
+
+  // Bandeau de la fin de soirée automatique (X1) : remise à zéro ou découpage.
+  const DAY_FMT = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const dayOf = t => { const date = new Date(t); return isNaN(date) ? String(date) : DAY_FMT.format(date); };
+  const plural = (n, one, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+  // Titres d'une table ou d'une personne (C2, C4) : la liste et KaraFun, le
+  // même total sur la tuile, dans « Détails », les confirmations de départ et
+  // le message de fin.
+  const songsTotal = x => (Number(x?.songCount) || 0) + (Number(x?.sentCount) || 0);
+  const sentPart = x => Number(x?.sentCount) ? `, dont ${x.sentCount} dans KaraFun` : '';
+  const titlesLine = x => songsTotal(x) ? `${plural(songsTotal(x), 'titre')}${sentPart(x)}` : '';
+  const leaveTitles = x => {
+    const n = songsTotal(x);
+    return !n ? 'Aucun titre en attente.' :
+      `${plural(n, 'titre')} ${n > 1 ? 'seront retirés' : 'sera retiré'} de la file${Number(x.sentCount) ? ` (dont ${x.sentCount} déjà dans KaraFun)` : ''}.`;
+  };
+  const leftTitles = (who, n) => Number(n) ? `${who} : ${plural(Number(n), 'titre')} ${Number(n) > 1 ? 'retirés' : 'retiré'} de la file.` : `${who}, sans titre en attente.`;
+  const EVENING_RULE = 'Vérifie la file, puis « Supprimer toutes les tables » si la soirée précédente est encore là.';
+  const SUSPENDED_CHECK = 'Envoi automatique suspendu : vérifie la file de KaraFun, puis réactive l’envoi.';
+  const statsOf = id => `/stats${kq ? `${kq}&` : '?'}evening=${encodeURIComponent(id || '')}`;
+  // « … archivée : 37 titres, 18 chanteurs. » ; aucun nombre écrit à 0.
+  function archivedText(banner, apart) {
+    const head = `Soirée du ${dayOf(banner.openedAt ?? banner.closedAt)} archivée${apart ? ' à part' : ''}`;
+    if (!Number.isInteger(banner.titles)) return `${head}.`;
+    if (!banner.titles) return `${head}, sans titre chanté.`;
+    return `${head} : ${plural(banner.titles, 'titre')}${banner.singers ? `, ${plural(banner.singers, 'chanteur')}` : ''}.`;
+  }
+  // `at` du bandeau dont un bouton attend sa réponse, puis le rafraîchissement qui suit.
+  let bannerPending = null;
+  function bannerLine() {
+    const banner = S.autoClose;
+    if (!banner) return '';
+    const split = banner.kind === 'split';
+    const previous = split ? S.previousEvening || [] : [];
+    const titles = previous.reduce((n, p) => n + p.titles, 0);
+    const suspended = !!banner.autoStopped && !S.settings?.auto;
+    const sentences = split ? [archivedText(banner, true),
+      previous.length ? `${plural(previous.length, 'personne')} de cette soirée-là ${previous.length > 1 ? 'sont encore inscrites' : 'est encore inscrite'}${titles ? `, avec ${plural(titles, 'titre')} en attente` : ', sans titre en attente'}.` : '',
+      suspended ? (previous.length ? 'Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.' : SUSPENDED_CHECK) : '']
+      : [`Nouvelle soirée automatique à ${hhmm(banner.at)}.`, suspended ? SUSPENDED_CHECK : '',
+        `${archivedText(banner, false)} Les QR de tables de cette soirée ne servent plus.`,
+        banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : ''];
+    if (!S.settings?.autoPlay) sentences.push('Lecture automatique coupée : rallume-la sur l’écran Scène.');
+    const busy = bannerPending === banner.at ? ' disabled' : '';
+    const first = previous.length ? `<button type="button" class="btn small danger" data-banner-leave${busy}>Retirer les personnes de la soirée précédente</button>`
+      : !banner.eveningId ? '' // soirée archivée sans identifiant connu : pas de statistiques à ouvrir
+      : `<a class="btn small" data-banner-stats href="${esc(statsOf(banner.eveningId))}" target="_blank" rel="noopener">Voir les statistiques</a>`;
+    const second = suspended ? '<button type="button" class="btn small" data-alert-goto="auto">Envoi automatique</button>'
+      : `<button type="button" class="btn small" data-banner-ack${busy}>${previous.length ? 'Les garder' : 'OK'}</button>`;
+    return `<div class="staff-alert with-actions${suspended || previous.length ? '' : ' info'}"><span>${esc(sentences.filter(Boolean).join(' '))}</span><span class="alert-actions">${first}${second}</span></div>`;
+  }
+  // Alerte de fin de soirée (eveningIssue) : sa raison, la consigne, et le
+  // bouton qui mène au panneau où agir ; jamais de « × ».
+  const DELAY_TEXTS = {
+    update: 'une mise à jour est en cours. Aucun titre n’est envoyé à KaraFun d’ici là. Attends la fin de la mise à jour ; si elle dure, préviens le mainteneur.',
+    unreadable: `un message de KaraFun est illisible (alerte KaraFun). Aucun titre n’est envoyé à KaraFun d’ici là, et la fin de soirée reprendra seule à la fin de l’alerte. ${EVENING_RULE}`,
+    sending: `KaraFun n’a pas confirmé le dernier titre envoyé. Aucun titre n’est envoyé à KaraFun d’ici là. ${EVENING_RULE}`,
+    restart: `KaraFun n’a pas fini de relancer le titre en cours. Aucun titre n’est envoyé à KaraFun d’ici là. ${EVENING_RULE}`,
+    save: 'la sauvegarde est impossible (alerte « Sauvegarde impossible »). La nouvelle soirée commencera seule dès que la sauvegarde remarchera : libère de la place sur le disque, ou préviens le mainteneur.',
+  };
+  function eveningIssueLine() {
+    const issue = S.eveningIssue;
+    if (!issue) return '';
+    const autoOff = S.settings?.auto ? '' : 'Envoi automatique coupé : réactive-le une fois la file vérifiée.';
+    let button = '<button type="button" class="btn small" data-alert-goto="endPanel">Fin de soirée</button>';
+    let parts;
+    if (issue.kind === 'delayed') {
+      parts = [`Nouvelle soirée automatique en retard depuis ${hhmm(issue.since)} : ${DELAY_TEXTS[issue.reason] || ''}`];
+      if (issue.reason === 'update') button = '<button type="button" class="btn small" data-alert-goto="serverUpdatePanel">Mise à jour</button>';
+      if (issue.reason === 'save') button = '';
+    } else if (issue.kind === 'check-failed') {
+      parts = ['Fin de soirée automatique en panne.', EVENING_RULE, autoOff, S.autoNewEvening !== false ? 'En attendant le correctif, tu peux couper « Nouvelle soirée automatique le matin » (bouton « Fin de soirée ») : cette alerte part, l’envoi automatique reste tel quel, et « Supprimer toutes les tables » clôt la soirée à la fermeture.' : '', 'Préviens le mainteneur.'];
+    } else if (issue.kind === 'repair-failed') {
+      parts = ['Au démarrage, la soirée précédente n’a pas pu être séparée de celle-ci : elle est peut-être encore là.', EVENING_RULE, autoOff, 'Préviens le mainteneur.'];
+    } else if (issue.kind === 'split-off') {
+      parts = ['La soirée précédente n’a pas été close : la séparation automatique des soirées est coupée (dépannage du mainteneur).', EVENING_RULE, autoOff];
+    } else return '';
+    const text = esc(parts.filter(Boolean).join(' '));
+    return button ? `<div class="staff-alert with-actions"><span>${text}</span><span class="alert-actions">${button}</span></div>` : `<div class="staff-alert"><span>${text}</span></div>`;
+  }
   function renderAlerts() {
     if (S.bootId && S.bootId !== dismissedBoot) { dismissedBoot = S.bootId; dismissedAlerts = {}; saveDismissed(); }
     const grace = S.settings?.presenceGraceSec || 30;
@@ -1472,13 +1673,14 @@
       connection?.alert ? `<div class="staff-alert kf-alert"><span>${esc(connection.alert)}</span>${connection.canRename ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-rename>Prendre un autre nom maintenant</button></span>' : ''}</div>` : '';
     // Solo : sa dernière activité aide à décider s'il est encore là.
     const goneActivity = p => { const activity = activityHtml(activityOf(personOf(p.id))); return activity ? ` ${activity}` : ''; };
-    const gone = (S.maybeGone || []).map(p => `<div class="staff-alert gone-alert" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`);
+    const gone = (S.maybeGone || []).map(p => [`gone:${p.id}`, `<div class="staff-alert gone-alert" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`]);
     // Une alerte qui porte sa propre sortie (« Arrêter le vidage ») ne se
     // ferme pas : la croix masquerait le seul moyen d'en sortir.
-    const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions]) => actions ?
+    const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions]) => [key, actions ?
       `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
-      `<div class="staff-alert"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`);
-    $('staffAlerts').innerHTML = kfAlert + gone.join('') + shown.join('');
+      `<div class="staff-alert"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
+    // Ordre fixe : KaraFun, bandeau X1, fin de soirée, puis celles d'aujourd'hui.
+    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...shown].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('click', event => {
     const close = event.target.closest?.('[data-dismiss-alert]');
@@ -1503,7 +1705,15 @@
     }
     if (event.target.closest?.('[data-alert-rename]')) { act('/api/staff/kf', { action: 'new-name' }, 'Nouveau nom demandé : redonne-lui les droits d’administrateur dans KaraFun'); return; }
     const goto = event.target.closest?.('[data-alert-goto]');
-    if (goto) { goTo('plus', goto.dataset.alertGoto); $('code').focus?.(); return; }
+    if (goto) {
+      // Le focus va à la commande à régler, ou au titre du panneau, jamais à un bouton qui efface.
+      const target = goto.dataset.alertGoto;
+      goTo('plus', target);
+      (target === 'kfPanel' ? $('code') : target === 'auto' ? $('auto') : $(target)?.querySelector('h2'))?.focus?.();
+      return;
+    }
+    if (event.target.closest?.('[data-banner-ack]')) { bannerAction('/api/staff/auto-close/ack', {}); return; }
+    if (event.target.closest?.('[data-banner-leave]')) { openPrevious(); return; }
     const gone = event.target.closest?.('[data-gone]');
     if (!gone) return;
     const personId = gone.dataset.gone;
@@ -1511,10 +1721,69 @@
       presentPending.add(personId);
       act('/api/staff/person/present', { personId }, 'Alerte fermée').finally(() => presentPending.delete(personId));
     }
-    if (event.target.closest('[data-gone-leave]') && confirm('Marquer cette personne comme partie ? Ses titres restants seront retirés, sa fiche conservée.')) {
-      act('/api/staff/person/leave', { personId }, 'Personne marquée partie ; ses titres restants ont été retirés');
+    if (event.target.closest('[data-gone-leave]') && confirm(`Marquer ${personOf(personId)?.name || 'cette personne'} comme partie ? ${leaveTitles(personOf(personId))} Sa fiche reste inscrite.`)) {
+      act('/api/staff/person/leave', { personId }, result => leftTitles('Personne marquée partie', result?.songsDropped));
     }
   });
+
+  // Boutons du bandeau X1 : inactifs de leur toucher à la réponse, puis,
+  // après un succès, jusqu'au rafraîchissement qui suit ; un refus (409) ou
+  // une panne le dit dans le toast, puis l'état est relu. at : le bandeau
+  // affiché au geste (celui de l'ouverture pour la fenêtre du retrait).
+  async function bannerAction(path, body, message, at = S?.autoClose?.at) {
+    if (at == null || bannerPending != null) return;
+    bannerPending = at;
+    renderAlerts();
+    try {
+      const result = await post(path, { ...body, at });
+      if (message) toast(message(result));
+    } catch (error) { toast(error.message, true); }
+    try { await load(); } finally { bannerPending = null; if (S) renderAlerts(); }
+  }
+  // « Léa et Max » ; « Léa, Max et Zoé ».
+  const listNames = names => names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : names[0] || '';
+  // Réponse du retrait : « 3 personnes et 6 titres retirés. Léa a agi pendant
+  // la soirée en cours : sa fiche est gardée. » (aucun nombre écrit à 0).
+  function leftMessage({ removed = 0, titles = 0, kept = [] }) {
+    const done = !removed ? 'Personne n’a été retiré.' : titles ? `${plural(removed, 'personne')} et ${plural(titles, 'titre')} retirés.`
+      : `${plural(removed, 'personne retirée', 'personnes retirées')}, sans titre.`;
+    const stay = !kept.length ? '' : kept.length > 1 ? `${listNames(kept)} ont agi pendant la soirée en cours : leurs fiches sont gardées.`
+      : `${kept[0]} a agi pendant la soirée en cours : sa fiche est gardée.`;
+    return [done, stay].filter(Boolean).join(' ');
+  }
+  // Fenêtre « Retirer les personnes de la soirée précédente ? » : la liste
+  // est faite à l'ouverture, toutes cochées, avec le bandeau de ce moment
+  // (previousAt) ; le serveur revérifie chacune et refuse un autre bandeau.
+  let previousShown = [];
+  let previousAt = null;
+  const titlesText = p => !p.titles ? '' : `${plural(p.titles, 'titre')}${p.inKaraFun ? `, dont ${p.inKaraFun} dans KaraFun` : ''}`;
+  function renderPreviousChoice() {
+    const checked = previousShown.filter(p => $('previousList').querySelector(`[data-previous="${CSS.escape(p.id)}"]`)?.checked);
+    const titles = checked.reduce((n, p) => n + p.titles, 0), sent = checked.reduce((n, p) => n + p.inKaraFun, 0);
+    $('previousTitles').textContent = !titles ? 'Aucun titre ne part.' :
+      `${plural(titles, 'titre')} ${titles > 1 ? 'partent' : 'part'}${sent ? `, dont ${sent} déjà dans KaraFun` : ''}.`;
+    const button = $('previousConfirm');
+    button.disabled = !checked.length;
+    button.textContent = !checked.length ? 'Personne à retirer' : checked.length > 1 ? `Retirer ces ${checked.length} personnes` : 'Retirer cette personne';
+    return checked;
+  }
+  function openPrevious() {
+    if (!S?.autoClose || bannerPending != null) return;
+    previousAt = S.autoClose.at;
+    previousShown = (S.previousEvening || []).slice();
+    $('previousList').innerHTML = previousShown.map(p => `<label class="pick-row"><input type="checkbox" data-previous="${esc(p.id)}" checked><span><strong>${esc(p.name)}</strong> <span class="muted">${esc(p.table || '')}</span>${p.titles ? ` <span class="tiny muted">${esc(titlesText(p))}</span>` : ''}</span></label>`).join('');
+    renderPreviousChoice();
+    openDialog('previousDialog');
+    const footer = $('previousFooter');
+    if (footer.offsetHeight) $('previousDialog').style.scrollPaddingBottom = `${footer.offsetHeight}px`;
+  }
+  $('previousList').addEventListener('change', () => renderPreviousChoice());
+  $('previousCancel').onclick = () => $('previousDialog').close();
+  $('previousConfirm').onclick = () => {
+    const personIds = renderPreviousChoice().map(p => p.id);
+    $('previousDialog').close();
+    if (personIds.length) bannerAction('/api/staff/auto-close/leave-previous', { personIds }, leftMessage, previousAt);
+  };
 
   // Invitation de duo sans réponse sur un titre encore prévu : il garde sa
   // place et part en solo si personne n'a répondu à son tour (à l'envoi,
@@ -1753,23 +2022,31 @@
       const idle = t.individual ? S.people.filter(p => p.tableId === t.id && !p.nameRequired && activityOf(p)?.level).length : 0;
       const occupancy = t.individual ? `${t.activeCount} soliste${t.activeCount === 1 ? '' : 's'}${idle ? ` · ${idle} sans nouvelles` : ''}` :
         `${t.activeCount} actif${t.activeCount === 1 ? '' : 's'} / ${t.count} inscrit${t.count === 1 ? '' : 's'} / ${t.headcount || '—'} places`;
+      // Titres en file (C4) : le total de la liste et de KaraFun.
+      const total = songsTotal(t);
+      const songs = `<span class="table-songs${total ? '' : ' muted'}">${total ? `${plural(total, 'titre')} en file${sentPart(t)}` : 'Aucun titre en file'}</span>`;
       const tile = t.individual ?
-        `<button type="button" class="table-tile solo" data-solo-invite><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span><span class="table-tile-cta">QR individuel</span></button>` :
-        `<button type="button" class="table-tile" data-table-qr="${esc(t.id)}" ${t.url && t.qrUrl ? '' : 'disabled'}><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span><span class="table-tile-cta">${t.url && t.qrUrl ? 'Montrer le QR' : 'QR indisponible'}</span></button>`;
+        `<button type="button" class="table-tile solo" data-solo-invite><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span>${songs}<span class="table-tile-cta">QR individuel</span></button>` :
+        `<button type="button" class="table-tile" data-table-qr="${esc(t.id)}" ${t.url && t.qrUrl ? '' : 'disabled'}><strong>${esc(t.name)}</strong><span class="occupancy">${occupancy}</span>${songs}<span class="table-tile-cta">${t.url && t.qrUrl ? 'Montrer le QR' : 'QR indisponible'}</span></button>`;
       return `<div class="table-card" data-table-card="${esc(t.id)}">${tile}<button type="button" class="btn small table-more" data-table-more="${esc(t.id)}" aria-label="Détails de ${esc(t.name)}">Détails</button></div>`;
     }).join(''));
-    if (document.activeElement !== $('tableName')) {
-      const used = new Set(S.tables.map(t => t.id));
-      let n = 1; while (used.has(String(n))) n++;
-      $('tableName').placeholder = `Table ${n}`;
-    }
+    // Numéro de « Nouvelle table » donné par le serveur (nextTableId, C2).
+    if (document.activeElement !== $('tableName')) $('tableName').placeholder = `Table ${S.nextTableId || 1}`;
     renderTableSheet();
     renderTableQr();
+    // Après un déplacement qui ferme sa source : « Détails » de la table cible.
+    if (focusDetailsOf) {
+      const button = [...$('tBody').querySelectorAll('[data-table-more]')].find(b => b.dataset.tableMore === focusDetailsOf);
+      if (button) { focusDetailsOf = null; button.focus(); }
+    }
   }
-  function showTableQr(tableId) {
+  // `note` : message d'un déplacement qui vient de créer cette table (C4),
+  // vide quand le QR s'ouvre autrement.
+  function showTableQr(tableId, note = '') {
     const t = tableOf(tableId);
     if (!t?.url || !t.qrUrl) return toast('Cette table n’a pas encore de QR.', true);
     $('tableQrDialog').dataset.tableId = t.id;
+    $('tableQrNote').textContent = note;
     renderTableQr();
     openDialog('tableQrDialog');
   }
@@ -1788,8 +2065,11 @@
   function openTableSheet(tableId) {
     const sheet = $('tableSheet');
     sheet.dataset.tableId = tableId;
-    // Valeurs de la table ouverte écrites avant l'ouverture : la fenêtre donne
-    // ensuite le focus au nom, que le rafraîchissement ne réécrit plus.
+    if (moveState.tableId !== tableId) resetMove(tableId);
+    moveState.status = '';
+    moveState.qrFor = null;
+    // Valeurs de la table ouverte écrites avant l'ouverture. Le focus va au
+    // titre (autofocus) : sur un téléphone, le clavier ne couvre pas la liste.
     for (const id of ['tableSheetName', 'tableSheetHc']) { $(id).dataset.autosaveId = tableId; syncField($(id)); }
     openDialog('tableSheet');
     renderTableSheet();
@@ -1814,7 +2094,144 @@
     $('tableSheetQr').hidden = $('tableSheetPage').hidden = !!t.individual || !t.url;
     $('tableSheetPage').href = t.url || '#';
     $('tableSheetLeft').hidden = t.id === 'Comptoir' && !!t.individual;
+    renderTablePeople(t);
   }
+
+  // ------------------------------------------------------------ déplacer des personnes (C4)
+  // Fenêtre « Détails » d'une table ou d'« En solo » : ses personnes, cases
+  // gardées par identifiant pour la table ouverte (comme selectedLines dans la
+  // File), cible et case « Fermer » gardées ; « Déplacer » envoie le geste.
+  // Sert aussi à réparer l'accueil : un soliste rejoint sa table, deux
+  // solistes de la même table se regroupent dans une nouvelle table.
+  const NEW_TABLE = '__new';
+  const moveState = { tableId: null, picked: new Set(), target: '', close: false, status: '', bad: false, qrFor: null, busy: false };
+  let focusDetailsOf = null;
+  let focusAfterQr = null;
+  const tableLabel = id => /^\d+$/.test(String(id)) ? `Table ${id}` : String(id);
+  const bonusName = level => Number(level) ? (Number(level) > 0 ? `+${Number(level)}` : `−${Math.abs(Number(level))}`) : 'Aucun';
+  function resetMove(tableId) {
+    Object.assign(moveState, { tableId, picked: new Set(), target: '', close: false, status: '', bad: false, qrFor: null, busy: false });
+    $('tableSheetFilter').value = '';
+  }
+  const tablePeopleOf = t => S.people.filter(p => p.tableId === t.id);
+  function moveTargets(t) {
+    const others = S.tables.filter(x => x.id !== t.id && !(t.individual && x.individual));
+    return [['', 'Choisir une table'], ...others.map(x => [x.id, x.name]), [NEW_TABLE, `Nouvelle table (${tableLabel(S.nextTableId || 1)})`]];
+  }
+  function renderTablePeople(t) {
+    const people = tablePeopleOf(t);
+    const present = people.filter(p => p.active), gone = people.filter(p => !p.active);
+    // Une personne partie, ou qui n'est plus à cette table, sort de la sélection.
+    for (const id of [...moveState.picked]) if (!present.some(p => p.id === id)) moveState.picked.delete(id);
+    const filterOn = present.length > 8;
+    $('tableSheetFilter').hidden = !filterOn;
+    const query = filterOn ? $('tableSheetFilter').value.trim().toLocaleLowerCase('fr') : '';
+    const shown = present.filter(p => !query || p.name.toLocaleLowerCase('fr').includes(query));
+    const rows = shown.map(p => `<label class="pick-row"><input type="checkbox" data-move-pick="${esc(p.id)}" ${moveState.picked.has(p.id) ? 'checked' : ''}><span><strong>${esc(p.name)}</strong>${previousBadge([p.id])}${titlesLine(p) ? ` <span class="tiny muted">${esc(titlesLine(p))}</span>` : ''}</span></label>`).join('');
+    const empty = !present.length ? '<p class="small muted">Personne à déplacer.</p>' : !shown.length ? '<p class="small muted">Personne à ce nom.</p>' : '';
+    patch($('tableSheetPeople'), rows + empty + gone.map(p => `<p class="small muted gone-row">${esc(p.name)} · partie</p>`).join(''));
+    const options = moveTargets(t);
+    if (!options.some(([value]) => value === moveState.target)) moveState.target = '';
+    const select = $('tableMoveTarget');
+    const html = options.map(([value, label]) => `<option value="${esc(value)}" ${value === moveState.target ? 'selected' : ''}>${esc(label)}</option>`).join('');
+    if (document.activeElement !== select && rendered.get(select) !== html) { select.innerHTML = html; rendered.set(select, html); }
+    // « Fermer {table} une fois vide » : toutes les personnes présentes
+    // cochées, jamais pour « En solo » ; sa ligne garde sa place cachée.
+    const closable = !t.individual && present.length > 0 && present.every(p => moveState.picked.has(p.id));
+    if (!closable) moveState.close = false;
+    $('tableMoveCloseRow').style.visibility = closable ? 'visible' : 'hidden';
+    $('tableMoveCloseLabel').textContent = `Fermer ${t.name} une fois vide`;
+    $('tableMoveClose').checked = moveState.close;
+    $('tableMoveGo').disabled = !moveState.picked.size || !moveState.target || moveState.busy;
+    $('tableMoveStatus').textContent = moveState.status;
+    $('tableMoveStatus').className = moveState.bad ? 'small notice-line' : 'small';
+    $('tableMoveQr').hidden = !moveState.qrFor;
+    // Barre collée au bas de la fenêtre dès qu'une case est cochée ou qu'un
+    // message reste : « Déplacer » et la ligne d'état restent à l'écran.
+    const stuck = moveState.picked.size > 0 || !!moveState.status;
+    $('tableMoveBar').classList.toggle('stuck', stuck);
+    const bar = $('tableMoveBar').offsetHeight;
+    $('tableSheet').style.scrollPaddingBottom = stuck && bar ? `${bar}px` : '';
+  }
+  function moveConfirmText(t, people, target) {
+    const names = listNames(people.map(p => p.name));
+    const several = people.length > 1;
+    const dest = target === NEW_TABLE ? null : tableOf(target);
+    const destName = dest ? dest.name : tableLabel(S.nextTableId || 1);
+    const where = !dest ? `vers une nouvelle table, ${destName}` : dest.individual ? 'en solo' : `vers ${destName}`;
+    const total = people.reduce((n, p) => n + songsTotal(p), 0), sent = people.reduce((n, p) => n + (Number(p.sentCount) || 0), 0);
+    const lines = [`Déplacer ${names} ${where} ?`];
+    if (total) lines.push(`${several ? 'Leurs titres les suivent' : 'Ses titres la suivent'} : ${plural(total, 'titre')}${sent ? `, dont ${sent} déjà dans KaraFun` : ''}.`);
+    lines.push(dest?.individual && several ? 'En solo, chacun gère ses titres sur son propre téléphone : un téléphone qui gère plusieurs de ces personnes demande laquelle il garde. Les autres seront marquées « sans téléphone » dans « Solistes » : donne à chacune son « QR de reprise ».'
+      : several ? 'Leurs téléphones suivent tout seuls.' : 'Son téléphone suit tout seul.');
+    const people0 = tablePeopleOf(t), gone = people0.filter(p => !p.active);
+    if (!t.individual && gone.length && people0.filter(p => p.active).every(p => people.includes(p))) {
+      lines.push(`${t.name} sera vide : ${gone.length > 1 ? `ses ${gone.length} personnes parties suivent aussi` : 'sa personne partie suit aussi'}.`);
+    }
+    const from = Number(t.bonus) || 0, to = Number(dest?.bonus) || 0;
+    if (from !== to) lines.push(`${names} ${several ? 'prennent' : 'prend'} le bonus de ${destName} (${bonusName(to)}) au lieu de celui de ${t.name} (${bonusName(from)}). ${several ? 'Leurs bonus personnels restent.' : 'Son bonus personnel reste.'}`);
+    return lines.join('\n\n');
+  }
+  async function sendMove() {
+    const t = tableOf(moveState.tableId);
+    if (!t || moveState.busy) return;
+    const people = tablePeopleOf(t).filter(p => p.active && moveState.picked.has(p.id));
+    if (!people.length || !moveState.target) return;
+    if (!confirm(moveConfirmText(t, people, moveState.target))) return;
+    const body = { from: t.id, personIds: people.map(p => p.id), ...(moveState.target === NEW_TABLE ? { newTable: true } : { to: moveState.target }),
+      ...(moveState.close ? { closeSource: true } : {}) };
+    moveState.busy = true;
+    renderTableSheet();
+    let result = null;
+    try {
+      result = await post('/api/staff/people/move', body);
+      moveState.picked.clear();
+      Object.assign(moveState, { status: result.message || '', bad: false, qrFor: result.target?.created ? result.target.id : null, close: false });
+    } catch (e) {
+      Object.assign(moveState, { status: e.message || 'Connexion perdue : réessaie dans un instant.', bad: true, qrFor: null });
+    } finally {
+      moveState.busy = false;
+    }
+    if (result?.source?.closed) {
+      // La source fermée disparaît avec sa tuile : la fenêtre se ferme, et le
+      // message passe par le toast, écrit après close() (fenêtre ouverte, le
+      // toast serait inerte). Vers « Nouvelle table », son QR s'ouvre aussitôt,
+      // avec le message sous son titre.
+      moveState.status = '';
+      $('tableSheet').close();
+      await load();
+      if (result.target?.created) {
+        focusAfterQr = result.target.id;
+        showTableQr(result.target.id, result.message);
+      } else {
+        toast(result.message);
+        focusDetailsOf = result.target?.id || null;
+        renderTables();
+      }
+      return;
+    }
+    await load();
+    renderTableSheet();
+  }
+  $('tableSheetPeople').addEventListener('change', event => {
+    const box = event.target?.closest?.('[data-move-pick]');
+    if (!box) return;
+    if (box.checked) moveState.picked.add(box.dataset.movePick); else moveState.picked.delete(box.dataset.movePick);
+    // Le geste suivant commence : le message du précédent s'efface.
+    moveState.status = ''; moveState.qrFor = null;
+    renderTableSheet();
+  });
+  $('tableSheetFilter').addEventListener('input', () => renderTableSheet());
+  $('tableMoveTarget').onchange = () => { moveState.target = $('tableMoveTarget').value; renderTableSheet(); };
+  $('tableMoveClose').onchange = () => { moveState.close = $('tableMoveClose').checked; };
+  $('tableMoveGo').onclick = () => sendMove();
+  $('tableMoveQr').onclick = () => {
+    const id = moveState.qrFor;
+    if (!id) return;
+    keepStep = true;
+    try { $('tableSheet').close(); } finally { keepStep = false; }
+    showTableQr(id);
+  };
   $('tBody').addEventListener('click', event => {
     if (event.target?.closest?.('[data-solo-invite]')) return $('issueSoloInvitation').onclick();
     const qr = event.target?.closest?.('[data-table-qr]');
@@ -1824,7 +2241,13 @@
   });
   $('tableQrCopy').onclick = () => copyText($('tableQrUrl'), 'Lien de la table copié', 'Sélectionne le lien pour le copier.', true);
   $('tableQrClose').onclick = () => $('tableQrDialog').close();
-  $('tableQrDialog').addEventListener('close', () => { delete $('tableQrDialog').dataset.tableId; });
+  $('tableQrDialog').addEventListener('close', () => {
+    delete $('tableQrDialog').dataset.tableId;
+    $('tableQrNote').textContent = '';
+    // QR d'une table que « Déplacer » vient de créer en fermant la source :
+    // le focus va à son bouton « Détails ».
+    if (focusAfterQr) { focusDetailsOf = focusAfterQr; focusAfterQr = null; renderTables(); }
+  });
   $('tableSheetClose').onclick = () => { flushAll(); $('tableSheet').close(); };
   $('tableSheetQr').onclick = () => {
     const id = $('tableSheet').dataset.tableId;
@@ -1839,9 +2262,9 @@
   };
   $('tableSheetLeft').onclick = () => {
     const t = tableOf($('tableSheet').dataset.tableId);
-    if (t && confirm(`${t.name} est partie ? Ses tickets seront retirés.`)) {
+    if (t && confirm(`${t.name} est partie ? ${leaveTitles(t)}`)) {
       $('tableSheet').close();
-      act('/api/staff/table-left', { id: t.id }, 'Table retirée');
+      act('/api/staff/table-left', { id: t.id }, result => leftTitles(`${t.name} partie`, result?.songsDropped));
     }
   };
 
@@ -2161,6 +2584,10 @@
     renderStaffAlerts();
     if (!renderedOnce && !$('code').value) $('code').value = S.code || '';
     $('auto').checked = S.settings.auto; $('autoPlay').checked = S.settings.autoPlay;
+    $('autoNewEvening').checked = S.autoNewEvening !== false;
+    const autoClose = S.autoNewEvening === false ? 'Nouvelle soirée automatique coupée : fais « Supprimer toutes les tables » à la fermeture.'
+      : S.app?.mode === 'server' ? SERVER_AUTO_CLOSE : PC_AUTO_CLOSE;
+    if ($('autoCloseHint').textContent !== autoClose) $('autoCloseHint').textContent = autoClose;
     $('autoPlayHeldTxt').hidden = !S.settings.autoPlayHeld;
     $('autoWarn').hidden = !!(S.settings.auto && S.settings.autoPlay);
     // Règle qui change ce que chaque client peut ajouter : rappelée sur Scène.
@@ -2292,7 +2719,7 @@
         }).join('');
       // Durée maximale dépassée : repère court au début du titre, à toutes les
       // largeurs (comme « ⚠ Doublon ») ; la phrase complète est dans l'infobulle.
-      const tooLongTitle = q.tooLongSec && S.tooLong?.limitSec ? `Ce titre dure ${minSec(q.tooLongSec)}, plus que la durée maximale de ${minSec(S.tooLong.limitSec)} (« Plus » › règles) : ajouté avant la limite, il reste dans la file sauf retrait.` : '';
+      const tooLongTitle = q.tooLongSec && S.tooLong?.limitSec ? `Ce titre dure ${minSec(q.tooLongSec)}, plus que la durée maximale de ${minSec(S.tooLong.limitSec)} (« Plus » › « Règles de la soirée » › « Durée et réglages des titres ») : ajouté avant la limite, il reste dans la file sauf retrait.` : '';
       const tooLongTag = tooLongTitle ? `<span class="badge too-long-tag" title="${esc(tooLongTitle)}">trop long</span>` : '';
       // Repères au début du titre : avec eux, le titre (et ses réglages) forme
       // un bloc qui passe dessous quand il ne tient pas à côté ; l'interprète
@@ -2313,7 +2740,7 @@
       return `<div class="queue-item${moveArmed === q.id ? ' move-selected' : ''}${key && selectedLines.has(key) ? ' picked' : ''}" ${movable ? `data-drag-id="${esc(q.id)}" data-visible-index="${index}"` : ''}>
         <span class="row-pick">${key ? `<input type="checkbox" data-pick="${esc(key)}" ${selectedLines.has(key) ? 'checked' : ''} aria-label="Sélectionner ${esc(q.name || q.singer || 'ce titre')}">` : '<span></span>'}<button class="drag-handle" type="button" ${movable ? `draggable="true" data-handle="${esc(q.id)}" aria-label="Déplacer ${esc(q.name || q.singer || 'ce passage')}"` : 'disabled aria-hidden="true"'}>⠿</button></span>
         <strong>${q.pos}</strong>
-        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère">${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(q.name || q.singer || '—')}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}</span></div>
+        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère">${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(q.name || q.singer || '—')}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${previousBadge(lineIds)}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}</span></div>
         <div class="song-cell${marks ? ' has-marks' : ''}" title="${esc(title)}${artist ? ` — ${esc(artist)}` : ''}">${marks ? `${marks}<span class="song-main">${songMain}</span>` : songMain}${songArtist}</div>
         <div class="eta">${q.eta ? hhmm(q.eta) : '—'}</div>
         <div class="row-actions${actions && openRowMenu === key ? ' open' : ''}${up ? ' up' : ''}">${actions ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(key || '')}" aria-expanded="${openRowMenu === key}" aria-label="Actions pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>
@@ -2321,6 +2748,8 @@
     }
     $('queueHint').textContent = moveArmed ? 'Choisis maintenant la ligne où placer cette chanson, ou retouche sa poignée pour annuler.'
       : 'Glisse une ligne prévue, ou touche sa poignée puis sa destination.';
+    // D4 : sous 650 px, l'aide de glisser n'apparaît qu'une poignée armée (app.css).
+    $('queueHint').classList.toggle('armed', !!moveArmed);
     $('qBody').querySelectorAll('[data-handle]').forEach(b => {
       b.addEventListener('pointerdown', beginDrag);
       b.addEventListener('dragstart', beginNativeDrag);
@@ -2522,9 +2951,8 @@
     if (!S) return;
     // Ce qui change tout de suite pour la soirée en cours est dit d'abord.
     // L'envoi automatique reste coupé tant que le serveur l'interdit (mêmes
-    // raisons que la route settings-reset).
-    const autoBlocked = S.persistenceError ? 'la sauvegarde est impossible' : S.recoveredPending ? 'un envoi interrompu est à vérifier dans KaraFun'
-      : S.kf?.permissions?.addToQueue === false ? 'KaraFun refuse l’ajout de titres' : '';
+    // raisons que la route settings-reset, données par le serveur).
+    const autoBlocked = S.autoBlocked || '';
     const now = [!S.settings?.auto ? (autoBlocked ? `L’envoi automatique à KaraFun restera coupé : ${autoBlocked}.`
       : 'L’envoi automatique à KaraFun sera rallumé.') : '',
       S.settings?.autoPlay ? 'La lecture automatique sera coupée.' : '',
@@ -2537,7 +2965,8 @@
         ? (S.closing.passed ? (S.closing.afterCount > 1 ? `Les ${S.closing.afterCount} titres retenus par la fermeture repartiront vers KaraFun`
           : 'Le titre retenu par la fermeture repartira vers KaraFun')
           : S.closing.afterCount > 1 ? `Les ${S.closing.afterCount} titres prévus après l’heure de fermeture partiront aussi vers KaraFun`
-          : 'Le titre prévu après l’heure de fermeture partira aussi vers KaraFun') + ' : vide la file d’abord si la soirée est finie.' : ''].filter(Boolean).join(' ');
+          : 'Le titre prévu après l’heure de fermeture partira aussi vers KaraFun') + ' : vide la file d’abord si la soirée est finie.' : '',
+      S.autoNewEvening === false ? 'La nouvelle soirée automatique du matin sera rallumée.' : ''].filter(Boolean).join(' ');
     if (!confirm(`Remettre toutes les options à leur valeur d’origine ?${now ? ` ${now}` : ''} Délais, cases cochées, règles de rotation, Battle, « Je suis là » et durée des titres reviennent aussi par défaut, comme les automatismes Spotify. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.`)) return;
     try {
       const result = await post('/api/staff/settings-reset', { confirmation: 'OPTIONS PAR DÉFAUT' });
@@ -2713,6 +3142,7 @@
   };
   $('auto').onchange = () => act('/api/staff/settings', { auto: $('auto').checked });
   $('autoPlay').onchange = () => act('/api/staff/settings', { autoPlay: $('autoPlay').checked });
+  $('autoNewEvening').onchange = () => act('/api/staff/settings', { autoNewEvening: $('autoNewEvening').checked });
   $('clearStageHistory').onclick = () => {
     if (confirm('Vider la liste des derniers passages sur scène ? Le passage en cours reste affiché ; les fiches des chanteurs ne changent pas.')) {
       act('/api/staff/stage-history/clear', {}, 'Derniers passages effacés');
@@ -2721,8 +3151,8 @@
   $('createTable').onclick = () => {
     if (!S) return;
     const used = new Set(S.tables.map(t => t.id));
-    let n = 1; while (used.has(String(n))) n++;
-    const id = $('tableName').value.trim() || String(n);
+    // Numéro libre donné par le serveur (nextTableId, C2).
+    const id = $('tableName').value.trim() || String(S.nextTableId || 1);
     const headcount = Number($('tableHeadcount').value);
     if (id.length > 20) return toast('Le nom de table est trop long.', true);
     // « Comptoir… » désigne le groupe « En solo » (identifiant interne) : un
@@ -2731,7 +3161,8 @@
     if (used.has(id)) return toast('Cette table existe déjà.', true);
     const sameName = S.tables.find(t => String(t.name || '').toLocaleLowerCase('fr') === id.toLocaleLowerCase('fr'));
     if (sameName) return toast(`Une table s’appelle déjà « ${sameName.name} ».`, true);
-    if (S.tables.length >= 60) return toast('La limite de 60 tables est atteinte.', true);
+    const limit = S.tableLimit || 60;
+    if (S.tables.length >= limit) return toast(`La limite de ${limit} tables est atteinte : marque partie une table qui n'est plus là (« Détails » → « Table partie »), puis réessaie.`, true);
     if (!Number.isInteger(headcount) || headcount < 1 || headcount > 40) return toast('Indique entre 1 et 40 personnes.', true);
     act('/api/staff/table', { id, headcount }, 'Table ajoutée');
     $('tableName').value = '';
@@ -2757,22 +3188,55 @@
   // ------------------------------------------------------------ événement privé
   // Bar privatisé : un seul QR, chacun scanne avec son téléphone. Couper puis
   // rallumer garde le même QR ; « Renouveler » refuse l'ancien.
+  // « Événement privé » (D1) : replié sous les solistes ; actif, en tête
+  // d'Accueil, déplié à l'ouverture de la page et à son activation. Un
+  // changement venu d'ailleurs n'est appliqué qu'au premier rafraîchissement
+  // sans fenêtre ouverte, sans champ focalisé et sans toucher depuis 3 s : rien
+  // ne saute sous le doigt. Le geste sur l'interrupteur de cet appareil agit
+  // tout de suite (placePrivateEvent(on, true)).
+  let privateEventPlace = null;
+  let lastPointerAt = 0;
+  document.addEventListener('pointerdown', () => { lastPointerAt = Date.now(); }, true);
+  function placePrivateEvent(on, now = false) {
+    const fold = $('privateEventFold');
+    $('privateEventSummaryState').textContent = on ? ' · activé' : '';
+    const want = on ? 'top' : 'home';
+    if (privateEventPlace === want) return false;
+    const quiet = now || privateEventPlace === null || (!DIALOGS.some(id => $(id).open) && !typing() && Date.now() - lastPointerAt >= 3000);
+    if (!quiet) return false;
+    const before = want === 'top' ? $('soloInviteBlock') : $('transferFold');
+    before.parentElement.insertBefore(fold, before);
+    // Activé : déplié. Coupé ailleurs : replié à sa place ; coupé ici, il reste
+    // ouvert jusqu'à ce que le bar le replie.
+    if (on) fold.open = true;
+    else if (!now && privateEventPlace !== null) fold.open = false;
+    privateEventPlace = want;
+    return true;
+  }
   function renderPrivateEvent(soloTable) {
     const event = S.privateEvent || {};
     const on = !!event.enabled && !!event.url && !!event.qrUrl;
     $('privateEventToggle').disabled = !soloTable;
     $('privateEventToggle').checked = on;
     $('privateEventPanel').hidden = !on;
+    placePrivateEvent(on);
     if (!on) return;
     const src = qrSrc(event);
     if ($('privateEventQr').getAttribute('src') !== src) $('privateEventQr').src = src;
     $('privateEventUrl').value = event.url;
     $('privateEventPrint').href = '/print' + kq;
   }
-  $('privateEventToggle').onchange = () => {
+  $('privateEventToggle').onchange = async () => {
     const enabled = !!$('privateEventToggle').checked;
-    act('/api/staff/private-event', { enabled }, enabled ? 'Événement privé activé : montre ou imprime son QR' :
+    await act('/api/staff/private-event', { enabled }, enabled ? 'Événement privé activé : montre ou imprime son QR' :
       'Événement privé coupé : son QR ne permet plus de s’inscrire');
+    // Geste sur cet appareil : le bloc change de place tout de suite ; un nœud
+    // déplacé perd le focus, il est remis sur l'interrupteur, puis le bloc est
+    // ramené à l'écran. Il reste ouvert, même coupé, jusqu'à ce que le bar le replie.
+    const moved = placePrivateEvent(enabled, true);
+    $('privateEventFold').open = true;
+    if (moved) $('privateEventToggle').focus({ preventScroll: true });
+    $('privateEventFold').scrollIntoView?.({ block: 'start' });
   };
   $('privateEventCopy').onclick = () => copyText($('privateEventUrl'), 'Lien de l’événement copié', 'Sélectionne le lien pour le copier.', true);
   $('privateEventRotate').onclick = () => {
@@ -2852,8 +3316,8 @@
     const personId = row.dataset.historyPerson;
     const person = personOf(personId);
     if (event.target.closest('[data-history-leave]') &&
-        confirm(`Marquer ${person?.name || 'cette personne'} comme partie ? Ses titres en attente seront retirés, sa fiche reste inscrite.`)) {
-      act('/api/staff/person/leave', { personId }, 'Personne marquée partie ; ses titres en attente ont été retirés');
+        confirm(`Marquer ${person?.name || 'cette personne'} comme partie ? ${leaveTitles(person)} Sa fiche reste inscrite.`)) {
+      act('/api/staff/person/leave', { personId }, result => leftTitles('Personne marquée partie', result?.songsDropped));
     }
     // Repère : ouvre l'écran Repères sur cette personne.
     if (event.target.closest('[data-history-note]')) {

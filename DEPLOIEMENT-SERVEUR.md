@@ -472,7 +472,7 @@ La file reprend sa soirée en quelques secondes. Redonne ensuite le nouveau lien
 
 ## 14. Ouverture du bar chaque soir
 
-Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
+Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. Rien à faire non plus à la fermeture : la soirée se clôt seule le matin, à partir de 8 h, après une heure sans titre (GUIDE-BAR.md, « Fin de soirée automatique, le matin »). La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
 
 1. Sur le PC du bar, lance KaraFun lui-même, jamais `KaraFun Plus.exe`, qui ouvrirait une seconde file. Active ensuite sa Télécommande.
 2. Ouvre la page du bar par son lien (section 13).
@@ -575,6 +575,18 @@ commande, adresse de registre, image ou empreinte n'est fournie par le navigateu
 de publication et le registre sont fixés dans l'agent. Le minuteur traite les demandes toutes
 les dix secondes, sans installer de version à l'insu du gérant.
 
+**Installer la v3.5.0 (fin de soirée automatique).** Installe-la bar fermé : une
+installation en pleine soirée peut découper la soirée en cours. Avant d'installer la
+v3.5.0, exporte une soirée mélangée que tu veux garder entière : au premier démarrage,
+la réparation la découpe ; seuls ses morceaux s'exportent ensuite, et l'original reste
+dans `data/soirees-originales/`. Puis **Plus → Mise à jour → Vérifier et mettre à jour**,
+refusé tant que `deploy/.env` a une ligne `KARAOKE_REPAIR` (§18, « Couper la
+réparation »), et la liste « Après la mise à jour », plus bas. Une version d'avant la
+v3.5.0 lit les soirées découpées, mais compte leurs lignes reportées comme des
+inscriptions, des ouvertures de table et des bonus. En fin de soirée, plus rien à
+faire : la file remet la soirée à zéro seule, dès 8 h, après une heure sans titre
+(GUIDE-BAR, « Fin de soirée automatique, le matin »).
+
 Cette fonction concerne l'application du VPS. Le mode PC reste sans bouton de mise
 à jour serveur ; sa mise à jour se fait en remplaçant le kit. Les correctifs du système
 Ubuntu et de Docker restent la maintenance de la section 18.
@@ -596,15 +608,22 @@ réussie depuis 3 heures, la liste disparaît de la page.
 
 Les tables, les chansons et l'ordre de passage sont conservés. Une fonction apparue après
 la version choisie n'y existe pas. Tant que la soirée n'est pas remplacée par « Nouvelle
-soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.4.0 sont
+soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.5.0 sont
 grisées (« après la soirée seulement ») et refusées : elles ne reprendraient pas toute la
 soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités, le prochain
 annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une
 relance ⏮ pour un titre déjà joué et ignorerait les derniers départs de table et la sortie
-de file notée pendant une alerte de KaraFun. Ce qui est perdu l'est aussi au retour à une version récente. Après
+de file notée pendant une alerte de KaraFun ; une v3.4 ignorerait la fin de soirée
+automatique et son bandeau. Ce qui est perdu l'est aussi au retour à une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un
 réglage absent est refusée avant remplacement.
+
+Revenue à une version d'avant la v3.5.0, la soirée garde sans effet les déplacements de
+personnes et les refus de duo motivés : `movedFrom` et `why` y sont des champs inconnus,
+et la ligne d'un déplacement, une ligne inconnue de ses statistiques ; un téléphone déplacé retrouve
+sa personne par le QR de reprise du bar ; `sw.js` reste inscrit sur les téléphones, sans
+effet (ni `fetch` ni cache).
 
 Après ce retour, **Vérifier et mettre à jour** réinstalle la dernière version, celle qui
 posait problème : ne le toucher qu'une fois une version corrigée publiée. Une version
@@ -650,6 +669,43 @@ faite par l'ancien agent, qui ne télécharge cette image qu'au moment du rempla
 une connexion lente, télécharge-la d'abord, hors soirée : `docker pull` de l'image citée à
 la ligne `image: caddy:` du `deploy/compose.yaml` de la nouvelle version (lisible avec
 `git show` sur son tag). Les agents suivants la téléchargent avant tout arrêt.
+
+
+**Revenir de la v3.5.0 à la v3.4.0.** Une version qui ne démarre pas revient seule à la
+précédente, avec ses données. Sinon, choisis `v3.4.0` puis **Installer cette version**,
+possible même avec une ligne `KARAOKE_REPAIR` dans `deploy/.env`. C'est refusé tant
+qu'une soirée est en mémoire, titres à retirer de KaraFun compris : possible après
+« Supprimer toutes les tables » ou la remise à zéro de 8 h, une fois ces titres retirés.
+Une version d'avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes
+reportées comme des inscriptions, des ouvertures de table et des bonus, et garde les
+champs nouveaux sans s'en servir. Une réparation inachevée (soirée marquée « · à
+vérifier ») y montre aussi ses morceaux déjà écrits : rien n'est perdu, et la v3.5.0
+finit la réparation à son retour. Avec la v3.4.0, fais de nouveau « Supprimer toutes
+les tables » à chaque fermeture ; revenu ensuite à la v3.5.0, la réparation recoupe ce
+que la v3.4.0 a mélangé.
+
+### Après la mise à jour
+
+- Les cinq premières minutes, dans `~/karafun-plus/deploy`. `docker compose ps` montre
+  `app` en `(healthy)` ; la commande `/readyz` de la section 11 donne
+  `"persistence":"ok"`. Ensuite, `docker compose logs --no-log-prefix app | grep -E '=== File karaoké|Réparation'`
+  donne la ligne « === File karaoké v3.5.0 (…) === » et la ligne d'état « active » de la
+  réparation ; puis une ligne « Réparation : » par soirée réparée, et le bilan
+  « Réparation des soirées closes terminée : … » avec 0 en échec. La page du bar s'ouvre sans erreur ; le
+  menu des statistiques nomme les soirées comme « ven. 6 nov. · 20:40 » ; une soirée
+  découpée y porte « · séparée » et, une fois choisie, « séparée automatiquement
+  (original conservé) » sous le titre de la page.
+- La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes
+  les tables ». Le lendemain, après 8 h et une heure sans titre, la page montre
+  « Nouvelle soirée automatique à HH:MM… », et la soirée de la veille est seule dans les
+  statistiques. Sinon, fais « Supprimer toutes les tables » et préviens le mainteneur.
+- Les cinq premières minutes, aussi : la fenêtre « Détails » d'une table montre ses
+  personnes et ses compteurs (« 4 titres, dont 1 dans KaraFun »), les tuiles des tables
+  leurs « titres en file », et « Plus » son nouvel ordre ; aucun geste d'essai sur la
+  vraie soirée.
+- La première soirée, aussi : un premier refus de duo avec une réponse, un premier
+  déplacement, et une notification sur un téléphone Android (un iPhone ne vibre pas ; un
+  téléphone verrouillé ne reçoit rien).
 
 ### Procédure manuelle de maintenance
 
@@ -995,7 +1051,7 @@ docker compose exec -T app rm -r data/soirees-originales
 
 Sur le PC du bar, file arrêtée, dans PowerShell, dans le dossier `karaoke-bar` : `Remove-Item -Recurse data\soirees-originales`. Le PC garde aussi les copies `data-avant-original-…` de la section 18, et chaque envoi au développeur laisse son archive `soiree-<id>.tar.gz`, sur le serveur comme sur le PC : efface-les quand elles ne servent plus.
 
-La recherche et le catalogue exigent un QR de table valide sur les ports clients du serveur et du kit PC. Le port du bar sur le Wi-Fi du kit PC applique aussi cette règle. Sa boucle locale garde l'accès historique du bar. Pour « En solo », il faut aussi le QR personnel ou le téléphone actuel de la personne inscrite. La page du bar y accède avec sa clé sur le port privé, jamais avec cette clé sur le port clients.
+La recherche et le catalogue exigent un QR de table valide sur les ports clients du serveur et du kit PC. Le port du bar sur le Wi-Fi du kit PC applique aussi cette règle. Sa boucle locale garde l'accès historique du bar, pour la page du bar ouverte sur le PC lui-même (`SECURITY.md`, « Page du bar sur le PC »). Pour « En solo », il faut aussi le QR personnel ou le téléphone actuel de la personne inscrite. La page du bar y accède avec sa clé sur le port privé, jamais avec cette clé sur le port clients.
 
 Les réponses identiques sont partagées brièvement entre téléphones. Les demandes publiques de recherche ou de catalogue non servies depuis ce cache disposent d'un budget de rafale de 180 au total, 90 par table ou 30 par personne en solo ; chaque budget se recharge progressivement au rythme de cette quantité par minute. Ce n'est pas un plafond strict par minute glissante. En cas d'échec, une demande peut essayer les deux domaines KaraFun et produire deux requêtes HTTP externes. Six demandes publiques au plus sont traitées simultanément ; 60 autres peuvent attendre pendant 15 secondes. Il n'y a aucune limite par adresse IP : le Wi-Fi du bar peut réunir tous les clients. La recherche du bar reste disponible quand cette file est pleine. Un dépassement donne HTTP 429 avec un délai `Retry-After` ; attends ce délai avant de réessayer.
 

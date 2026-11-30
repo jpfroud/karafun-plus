@@ -27,13 +27,13 @@ if (minLines != null && !(minLines >= 0 && minLines <= 100)) throw new Error('--
 
 // Fichiers mesurés : le code livré dans le kit du bar.
 const SOURCES = ['battle-vote.js', 'catalog.js', 'evening-bounds.js', 'evening-journal.js', 'evening-split.js', 'evening-stats.js', 'fake-karafun.js', 'karafun-state.js', 'karafun.js',
-  'kcs-transport.js', 'lyrics.js', 'night-state.js', 'scheduler.js', 'lib/scheduler/common.js', 'lib/scheduler/duets.js', 'lib/scheduler/presence.js', 'lib/scheduler/staff.js', 'lib/scheduler/solver.js', 'lib/scheduler/rotation.js', 'lib/scheduler/passages.js', 'server.js', 'solo-invitations.js', 'private-event.js',
+  'kcs-transport.js', 'lyrics.js', 'night-state.js', 'scheduler.js', 'lib/scheduler/common.js', 'lib/scheduler/duets.js', 'lib/scheduler/presence.js', 'lib/scheduler/staff.js', 'lib/scheduler/solver.js', 'lib/scheduler/rotation.js', 'lib/scheduler/passages.js', 'lib/scheduler/tables.js', 'server.js', 'solo-invitations.js', 'private-event.js',
   'server-update.js', 'song-repeats.js', 'song-settings.js', 'spotify.js', 'stage-progress.js', 'start-evening.js', 'stop.js', 'table-access.js', 'solver/bridge.js', 'tools/diag-karafun.js',
-  'public/client-i18n.js', 'public/client.html', 'public/staff.html', 'public/stats.html'];
+  'public/client-i18n.js', 'public/client.html', 'public/staff.html', 'public/stats.html', 'public/sw.js'];
 // Scripts chargés dans un bac à sable par les tests (nom donné à `vm`) : le
 // premier <script> en ligne d'une page, ou le fichier depuis son début.
 const SANDBOXED = { 'server.js': 'server.js', 'client.html': 'public/client.html', 'staff.html': 'public/staff.html',
-  'stats.html': 'public/stats.html', 'client-i18n.js': 'public/client-i18n.js' };
+  'stats.html': 'public/stats.html', 'client-i18n.js': 'public/client-i18n.js', 'sw.js': 'public/sw.js' };
 
 function inlineScript(text) {
   const match = /<script>([\s\S]*?)<\/script>/.exec(text);

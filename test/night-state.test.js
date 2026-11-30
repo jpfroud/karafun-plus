@@ -482,3 +482,181 @@ try {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// A2 : enveloppe de la sauvegarde : uptime et clockJump à côté de savedAt,
+// rendus par load() (lastClock), hors de l'empreinte de la soirée.
+{
+  const clockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-night-clock-'));
+  try {
+    const where = path.join(clockDir, 'soiree');
+    const store = new NightStateStore(where);
+    const snapshot = { version: 1, essai: 'horloge' };
+    assert.equal(store.save(snapshot, { clock: { uptime: 123000, clockJump: false } }), true);
+    assert.equal(store.save(snapshot, { clock: { uptime: 456000, clockJump: false } }), false, 'même soirée, même saut : pas réécrite pour l’uptime');
+    // Un saut qui change est écrit même sans autre changement : il doit survivre au redémarrage.
+    assert.equal(store.save(snapshot, { clock: { uptime: 456000, clockJump: true } }), true, 'saut apparu : réécrite');
+    const reread = new NightStateStore(where);
+    reread.load();
+    assert.ok(Number.isFinite(reread.lastClock.savedAt));
+    assert.deepEqual({ uptime: reread.lastClock.uptime, clockJump: reread.lastClock.clockJump }, { uptime: 456000, clockJump: true });
+    assert.equal(reread.save(snapshot, { clock: { uptime: 500000, clockJump: true } }), false, 'relue : même saut, pas réécrite');
+    assert.equal(reread.save(snapshot, { clock: { uptime: 500000, clockJump: false } }), true, 'saut levé : réécrite');
+    const old = new NightStateStore(path.join(clockDir, 'ancienne'));
+    old.save(snapshot);
+    const legacy = new NightStateStore(path.join(clockDir, 'ancienne'));
+    legacy.load();
+    assert.equal(legacy.lastClock, null, 'enveloppe sans uptime : aucune base');
+    console.log('ok - A2 : enveloppe de la sauvegarde : uptime et clockJump à côté de savedAt, rendus par load(), hors de l’empreinte');
+  } finally {
+    if (path.resolve(clockDir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(clockDir, { recursive: true, force: true });
+  }
+}
+
+// Fin de soirée automatique (v3.5.0) : un champ abîmé est retiré ou remis à
+// sa valeur par défaut, avec un avertissement au texte fixé, et la reprise
+// continue ; le bandeau de plus de 24 h, ou d'avant une soirée commencée plus
+// de 60 s après son `at` (retour de version), part sans avertissement.
+{
+  const base = { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8, closingAt: null };
+  const now = Date.now();
+  const banner = { kind: 'reset', at: now - 60000, closedAt: now - 3600000, eveningId: '2026-11-06_2040_ab12', openedAt: now - 12 * 3600000,
+    titles: 37, singers: 18, autoStopped: false, privateEvent: true };
+  const snapshot = JSON.parse(JSON.stringify(snapshotNight({ scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(),
+    settings: { ...base, autoClose: banner, splitHandledAt: now - 3600000, autoNewEvening: false },
+    evening: { id: '2026-11-07_0956_cd34', startedAt: now - 60000 } })));
+  const restore = edit => {
+    const copy = structuredClone(snapshot);
+    edit(copy);
+    const settings = { ...base };
+    const out = restoreNight(copy, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings });
+    return { settings, warnings: out.warnings };
+  };
+  const kept = restore(() => {});
+  assert.deepEqual([kept.settings.autoClose, kept.settings.splitHandledAt, kept.settings.autoNewEvening, kept.warnings],
+    [banner, now - 3600000, false, []], 'les trois réglages repris tels quels');
+  const AUTO_CLOSE = 'settings.autoClose abîmé, retiré : le bandeau de fin de soirée ne s’affiche plus, l’envoi automatique reste tel quel';
+  for (const broken of [{ kind: 'autre' }, { at: 'x' }, { closedAt: null }, { openedAt: 'hier' }, { eveningId: '../x' }, { titles: -1 },
+    { singers: 1.5 }, { autoStopped: 'oui' }, { privateEvent: null }]) {
+    const out = restore(copy => Object.assign(copy.settings.autoClose, broken));
+    assert.equal('autoClose' in out.settings, false, JSON.stringify(broken));
+    assert.deepEqual(out.warnings, [AUTO_CLOSE], JSON.stringify(broken));
+  }
+  assert.deepEqual(restore(copy => { copy.settings.autoClose = 'oui'; }).warnings, [AUTO_CLOSE]);
+  // Sans résumé : openedAt, titles et singers à null restent valables, comme
+  // eveningId à null (soirée archivée sans identifiant connu).
+  assert.deepEqual(restore(copy => Object.assign(copy.settings.autoClose, { openedAt: null, titles: null, singers: null })).warnings, []);
+  const anonymous = restore(copy => { copy.settings.autoClose.eveningId = null; });
+  assert.deepEqual([anonymous.settings.autoClose?.eveningId, anonymous.warnings], [null, []], 'eveningId null : gardé');
+  // Plus de 24 h, ou soirée commencée plus de 60 s après `at` : retiré sans avertissement.
+  for (const edit of [copy => { copy.settings.autoClose.at = now - 25 * 3600000; },
+    copy => { copy.evening.startedAt = copy.settings.autoClose.at + 61000; }]) {
+    const out = restore(edit);
+    assert.deepEqual(['autoClose' in out.settings, out.warnings], [false, []]);
+  }
+  assert.equal('autoClose' in restore(copy => { copy.evening.startedAt = copy.settings.autoClose.at + 59000; }).settings, true, 'découpage ou remise à zéro : gardé');
+  const split = restore(copy => { copy.settings.splitHandledAt = 'x'; });
+  assert.deepEqual(['splitHandledAt' in split.settings, split.warnings],
+    [false, ['settings.splitHandledAt abîmé, retiré : le bandeau du dernier découpage peut revenir, avec sa règle d’envoi']]);
+  const morning = restore(copy => { copy.settings.autoNewEvening = 'non'; });
+  assert.deepEqual([morning.settings.autoNewEvening, morning.warnings],
+    [true, ['settings.autoNewEvening abîmé, remis à actif : nouvelle soirée automatique le matin']]);
+  console.log('ok - v3.5.0 : settings.autoClose, splitHandledAt et autoNewEvening abîmés retirés ou remis, avertissement au texte fixé ; bandeau de plus de 24 h ou d’avant la soirée retiré sans avertissement');
+}
+
+// Refus de duo motivé (plan du 8 novembre, B2, décision F7) : le petit mot
+// n'entre jamais dans la sauvegarde, quel que soit l'avis ; il reste dans
+// l'avis en mémoire (retrait sur la copie). À la reprise, `why` est gardé,
+// un avis fait d'un seul petit mot n'a plus que { name, title }, et un
+// `params.why` inconnu est retiré, sans faire échouer la reprise.
+{
+  const sched = new Scheduler({ solverEnabled: false });
+  const access = new TableAccess();
+  for (const id of ['1', '2', '3']) { sched.table(id); sched.setHeadcount(id, 2); access.issue(id); }
+  const max = sched.join({ tableId: '1', name: 'Max' });
+  const lea = sched.join({ tableId: '2', name: 'Léa' });
+  const zoe = sched.join({ tableId: '3', name: 'Zoé' });
+  const both = sched.inviteDuet(max, lea.id, song(201, 'Toxic'));
+  sched.answerDuet(lea, false, both.entryId, { reason: 'tooHard', message: 'repère-petit-mot-1' });
+  const alone = sched.inviteDuet(max, zoe.id, song(202, 'Seul'));
+  sched.answerDuet(zoe, false, alone.entryId, { message: 'repère-petit-mot-2' });
+  assert.deepEqual(max.inbox.map(n => n.params), [{ name: 'Léa', title: 'Toxic', why: 'tooHard', message: 'repère-petit-mot-1' },
+    { name: 'Zoé', title: 'Seul', message: 'repère-petit-mot-2' }]);
+  const saved = snapshotNight({ scheduler: sched, access, settings: settings() });
+  const text = JSON.stringify(saved);
+  assert.ok(!text.includes('repère-petit-mot'), 'aucun petit mot dans l’instantané');
+  assert.equal(max.inbox[0].params.message, 'repère-petit-mot-1', 'l’avis en mémoire garde le petit mot');
+  const file = path.join(dir, 'petit-mot');
+  const store = new NightStateStore(file);
+  store.save(saved);
+  sched.note('deuxième sauvegarde'); // contenu changé : la seconde écriture a lieu
+  store.save(snapshotNight({ scheduler: sched, access, settings: settings() }));
+  const written = fs.readdirSync(dir).filter(name => name.startsWith('petit-mot'));
+  assert.deepEqual(written.sort(), ['petit-mot-a.json', 'petit-mot-b.json'], 'deux sauvegardes écrites');
+  for (const name of written) assert.ok(!fs.readFileSync(path.join(dir, name), 'utf8').includes('repère-petit-mot'), name);
+  const copy = JSON.parse(text);
+  const maxCopy = copy.scheduler.people.find(p => p.id === max.id);
+  maxCopy.inbox.push({ id: 'abcdef012345', kind: 'duoRefused', at: maxCopy.inbox[0].at, params: { name: 'Léa', title: 'Autre', why: 'constructor' } });
+  const resumed = new Scheduler({ solverEnabled: false });
+  const runtime = restoreNight(copy, { scheduler: resumed, access: new TableAccess(), settings: settings() });
+  const back = resumed.people.get(max.id).inbox.map(n => n.params);
+  assert.deepEqual(back, [{ name: 'Léa', title: 'Toxic', why: 'tooHard' }, { name: 'Zoé', title: 'Seul' }, { name: 'Léa', title: 'Autre' }]);
+  assert.ok(Array.isArray(runtime.warnings));
+  console.log('ok - B2 : petit mot du refus jamais sauvegardé (instantané et fichiers), gardé en mémoire ; à la reprise why gardé, why inconnu retiré, avis d’un seul petit mot redevenu { name, title }');
+}
+
+{
+  // C5 (plan du 8 novembre, lot C) : l'instance de chaque table est gardée,
+  // neuve pour une table qui n'en a pas (sauvegarde d'avant le jalon 2) ; un
+  // movedFrom abîmé, ou qui nomme une table reprise sans instance, est retiré
+  // avec un avertissement, sans empêcher la reprise.
+  const sched = new Scheduler({ solverEnabled: false });
+  const access = new TableAccess();
+  for (const id of ['4', '5', '6']) { sched.table(id); sched.setHeadcount(id, 3); access.issue(id); }
+  const lea = sched.join({ tableId: '4', name: 'Léa' });
+  const max = sched.join({ tableId: '4', name: 'Max' });
+  const tom = sched.join({ tableId: '6', name: 'Tom' });
+  sched.moveToTable([lea.id], '5', { from: '4' });
+  sched.moveToTable([tom.id], '5', { from: '6' });
+  const instances = Object.fromEntries([...sched.tables.values()].map(t => [t.id, t.instance]));
+  const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings() })));
+  assert.equal(saved.scheduler.tables.find(t => t.id === '4').instance, instances['4'], 'instance sauvegardée');
+  delete saved.scheduler.tables.find(t => t.id === '6').instance;
+  saved.scheduler.people.find(p => p.id === max.id).movedFrom = { tableId: 4, instance: 'x', at: 'hier' };
+  const resumed = new Scheduler({ solverEnabled: false });
+  const runtime = restoreNight(saved, { scheduler: resumed, access: new TableAccess(), settings: settings() });
+  assert.equal(resumed.tables.get('4').instance, instances['4']);
+  assert.equal(resumed.tables.get('5').instance, instances['5']);
+  assert.match(resumed.tables.get('6').instance, /^[a-f0-9]{12}$/);
+  assert.notEqual(resumed.tables.get('6').instance, instances['6']);
+  assert.deepEqual(resumed.people.get(lea.id).movedFrom, lea.movedFrom, 'movedFrom valable gardé');
+  assert.equal(resumed.people.get(tom.id).movedFrom, undefined, 'il nommait une table reprise sans instance');
+  assert.equal(resumed.people.get(max.id).movedFrom, undefined, 'abîmé');
+  assert.equal(runtime.warnings.filter(w => /déplacement de table/.test(w)).length, 2);
+  console.log('ok - C5 : instance des tables gardée, neuve sans instance ; movedFrom abîmé ou d’une table reprise sans instance retiré, avec avertissement');
+}
+
+{
+  // C5 : movedFrom qui nomme une table au nom invalide ('', « a/b », plus de 20
+  // caractères) : retiré avec un avertissement, jamais un échec de la reprise.
+  const sched = new Scheduler({ solverEnabled: false });
+  const access = new TableAccess();
+  for (const id of ['4', '5']) { sched.table(id); sched.setHeadcount(id, 3); access.issue(id); }
+  const lea = sched.join({ tableId: '4', name: 'Léa' });
+  sched.moveToTable([lea.id], '5', { from: '4' });
+  const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings() })));
+  for (const tableId of ['', 'a/b', 'x'.repeat(21)]) {
+    const copy = structuredClone(saved);
+    copy.scheduler.people.find(p => p.id === lea.id).movedFrom.tableId = tableId;
+    const resumed = new Scheduler({ solverEnabled: false });
+    const runtime = restoreNight(copy, { scheduler: resumed, access: new TableAccess(), settings: settings() });
+    assert.equal(resumed.people.get(lea.id).movedFrom, undefined, `table « ${tableId} » : movedFrom retiré`);
+    assert.equal(runtime.warnings.filter(w => /déplacement de table/.test(w)).length, 1);
+  }
+  // Nom de table à normaliser (« 4 » entouré d'espaces) : gardé sous sa clé.
+  const spaced = structuredClone(saved);
+  spaced.scheduler.people.find(p => p.id === lea.id).movedFrom.tableId = ' 4 ';
+  const kept = new Scheduler({ solverEnabled: false });
+  restoreNight(spaced, { scheduler: kept, access: new TableAccess(), settings: settings() });
+  assert.equal(kept.people.get(lea.id).movedFrom?.tableId, '4', 'clé normalisée gardée');
+  console.log('ok - C5 : movedFrom d’une table au nom invalide retiré avec avertissement, sans échec de la reprise ; nom à normaliser gardé sous sa clé');
+}

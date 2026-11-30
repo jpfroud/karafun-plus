@@ -46,10 +46,25 @@ function populatedNight() {
   second.deferral = { entryId: 'e1', total: 0, until: now + 60000, afterPriority: true, endedFor: third.id, endedAt: now };
   scheduler.reservedNext = { personId: third.id, reservedAt: now, byStaff: true, borrowable: true, pulledBack: now,
     then: { personId: first.id, reservedAt: now, pulled: true, forId: third.id, forAt: now, retry: true, back: true } };
+  // Jalon 2 (publié avec le jalon 1 sous la v3.5.0) : refus motivé (`why` ;
+  // le petit mot reste en mémoire, snapshotNight le retire), ouverture de
+  // table (`instance`) et personne déplacée (`movedFrom`, avec l'instance de
+  // la table quittée).
+  scheduler.table('2'); scheduler.setHeadcount('2', 2); access.issue('2');
+  const guest = scheduler.join({ tableId: '2', name: 'S04' });
+  const mover = scheduler.join({ tableId: '2', name: 'S05' });
+  const invite = scheduler.inviteDuet(third, guest.id, { songId: 45, title: 'T4', artist: 'A' });
+  scheduler.answerDuet(guest, false, invite.entryId, { reason: 'tooHard', message: 'Une autre fois !' });
+  scheduler.moveToTable([mover.id], '1', { from: '2' });
   const pending = { sel: next, before: new Set([7]), at: now, attempts: 1, retryAt: null };
   const tracked = [{ queueId: 7, sel: turn, addedAt: now, startedAt: now, awaitingPlay: true }];
+  // Fin de soirée automatique (v3.5.0) : bandeau complet, marque durable d'un
+  // découpage et interrupteur du matin.
   return JSON.parse(JSON.stringify(snapshotNight({ scheduler, access, pending, tracked, settings: { auto: true, autoPlay: false,
-    baseUrl: 'https://test.invalid', pushDelaySec: 45, playDelaySec: 8 } })));
+    baseUrl: 'https://test.invalid', pushDelaySec: 45, playDelaySec: 8,
+    autoClose: { kind: 'split', at: now, closedAt: now - 3600000, eveningId: '2026-11-06_2040_ab12', openedAt: now - 12 * 3600000,
+      titles: 37, singers: 18, autoStopped: true, privateEvent: false },
+    splitHandledAt: now - 3600000, autoNewEvening: true } })));
 }
 
 // Chemins de tous les champs : « .scheduler.people[].song.title ».
@@ -66,7 +81,10 @@ const fixture = path.join(__dirname, 'fixtures', `sauvegarde-chemins-${FULL_REST
 // FULL_RESTORE_SINCE relevé, --ecrire refuse et la garde reste en place.
 if (process.argv.includes('--ecrire')) {
   if (fs.existsSync(fixture)) {
-    console.error(`${path.basename(fixture)} existe déjà : relever d'abord FULL_RESTORE_SINCE (night-state.js).`);
+    const name = path.basename(fixture);
+    console.error([`${name} existe déjà : --ecrire ne remplace jamais un fichier de chemins.`,
+      `Déjà dans main (git fetch origin main, puis git cat-file -e origin/main:test/fixtures/${name} réussit) : version publiée ou publiable, relève FULL_RESTORE_SINCE (night-state.js), puis relance --ecrire.`,
+      'Absent de main : jamais publié, efface-le, puis relance --ecrire.'].join('\n'));
     process.exitCode = 1;
   } else {
     fs.writeFileSync(fixture, `${JSON.stringify([...savedPaths(populatedNight())].sort(), null, 2)}\n`, { flag: 'wx' });
@@ -81,13 +99,29 @@ test('chaque champ sauvegardé d’une soirée remplie est repris depuis FULL_RE
     'champ sauvegardé ajouté ou retiré : mettre FULL_RESTORE_SINCE (night-state.js) à la version qui le publiera, puis enregistrer ses chemins (--ecrire)');
   for (const known of ['.scheduler.firstCycle', '.scheduler.reservedNext.then.personId', '.scheduler.reservedNext.pulledBack',
     '.scheduler.stageHistory[].turn', '.scheduler.people[].deferral.afterPriority',
-    '.tracked[].awaitingPlay', '.pending.sel.departures', '.tracked[].sel.departures']) assert.ok(expected.includes(known), known);
+    '.tracked[].awaitingPlay', '.pending.sel.departures', '.tracked[].sel.departures',
+    '.settings.autoClose.kind', '.settings.autoClose.privateEvent', '.settings.splitHandledAt', '.settings.autoNewEvening',
+    '.scheduler.tables[].instance', '.scheduler.people[].movedFrom.instance', '.scheduler.people[].inbox[].params.why']) assert.ok(expected.includes(known), known);
+  // Le petit mot d'un refus n'entre jamais dans la sauvegarde (F7).
+  assert.deepEqual(expected.filter(item => /\.message$/.test(item)), [], 'aucun petit mot sauvegardé');
+});
+
+test('FULL_RESTORE_SINCE ne descend jamais sous la plus haute version des fichiers de chemins', () => {
+  const version = name => name.match(/^sauvegarde-chemins-v(\d+)\.(\d+)\.(\d+)\.json$/)?.slice(1).map(Number);
+  const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const known = fs.readdirSync(path.join(__dirname, 'fixtures')).map(version).filter(Boolean).sort(compare);
+  assert.ok(known.length, 'au moins un fichier de chemins');
+  assert.ok(compare(version(`sauvegarde-chemins-${FULL_RESTORE_SINCE}.json`), known.at(-1)) >= 0,
+    `FULL_RESTORE_SINCE (${FULL_RESTORE_SINCE}) sous v${known.at(-1).join('.')}`);
 });
 
 test('--ecrire ne remplace jamais les chemins figés d’une version', { skip: process.argv.includes('--ecrire') ? 'appel imbriqué' : false }, () => {
   const before = fs.readFileSync(fixture, 'utf8');
   const run = spawnSync(process.execPath, [__filename, '--ecrire'], { encoding: 'utf8' });
   assert.notEqual(run.status, 0, 'refus quand le fichier existe');
-  assert.match(run.stderr, /relever d'abord FULL_RESTORE_SINCE/);
+  const name = path.basename(fixture);
+  assert.match(run.stderr, new RegExp(`^${name.replace(/\./g, '\\.')} existe déjà : --ecrire ne remplace jamais un fichier de chemins\\.\n` +
+    `Déjà dans main \\(git fetch origin main, puis git cat-file -e origin/main:test/fixtures/${name.replace(/\./g, '\\.')} réussit\\) : version publiée ou publiable, relève FULL_RESTORE_SINCE \\(night-state\\.js\\), puis relance --ecrire\\.\n` +
+    'Absent de main : jamais publié, efface-le, puis relance --ecrire\\.'));
   assert.equal(fs.readFileSync(fixture, 'utf8'), before);
 });

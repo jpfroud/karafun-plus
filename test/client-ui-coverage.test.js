@@ -128,7 +128,7 @@ class Element {
     for (let node = this; node; node = node.parent) if (node.tag !== '#body' && matches(node, selector)) return node;
     return null;
   }
-  focus() { this.focusCount++; this.page.document.activeElement = this; }
+  focus(options) { this.focusCount++; this.focusOptions = options; this.page.document.activeElement = this; }
   appendChild(child) { child.parent = this; child.detached = false; this.children.push(child); return child; }
   remove() {
     if (!this.parent) return;
@@ -142,7 +142,8 @@ class Element {
   setSelectionRange(start, end) { this.selection = [start, end]; }
   // Comme un navigateur : select() donne aussi le focus au champ.
   select() { this.selected = true; this.page.document.activeElement = this; }
-  scrollIntoView(options) { this.scrolled = options || true; }
+  // Un repli (<details>) défilé : ouvert ou non à ce moment (E6).
+  scrollIntoView(options) { this.scrolled = options || true; this.openAtScroll = !!this.open; }
 }
 function selectValue(select) {
   const options = select.descendants().filter(node => node.tag === 'option');
@@ -222,7 +223,8 @@ function makeAudio(log, { state = 'running', fail = false, refuse = false } = {}
 }
 
 function boot(options = {}) {
-  const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [],
+  const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [], workerRegistrations: [],
+    opened: [], assigned: [],
     shares: [], copies: [], scrolls: [], focusWindow: 0, audio: { contexts: 0, resumes: 0, oscillators: [], toSpeaker: 0 } };
   page.state = options.state || baseState();
   const storage = new Map(Object.entries(options.storage || {}));
@@ -309,7 +311,23 @@ function boot(options = {}) {
       headers: { get: name => headers[String(name).toLowerCase()] ?? null } };
   };
 
+  // Service worker des notifications (plan du 8 novembre, B3) : inscription
+  // réussie et active ('active'), encore en cours ('pending' : prête à
+  // page.activateWorker(), jamais sinon), refusée ('refused') ou absente.
+  const worker = options.serviceWorker ? (() => {
+    const mode = options.serviceWorker;
+    let activate = null;
+    const registration = { scope: '/t/', async showNotification(title, opts) { page.notifications.push({ title, ...opts, worker: true, close() {} }); } };
+    const ready = mode === 'active' ? Promise.resolve(registration) : new Promise(resolve => { activate = () => resolve(registration); });
+    page.activateWorker = () => { activate?.(); };
+    return { ready, async register(url, opts) {
+      page.workerRegistrations.push([url, { ...opts }]);
+      if (mode === 'refused') throw new Error('inscription refusée');
+      return registration;
+    } };
+  })() : null;
   const navigator = {
+    ...(worker ? { serviceWorker: worker } : {}),
     ...(options.languages !== undefined ? { languages: options.languages } : { languages: ['fr-FR'] }),
     ...(options.language !== undefined ? { language: options.language } : {}),
     ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}),
@@ -319,12 +337,33 @@ function boot(options = {}) {
     // Page en http sur le Wi-Fi du bar : ni partage ni presse-papiers.
     ...(options.noClipboard ? {} : { clipboard: { writeText: async text => { if (options.clipboardFails) throw new Error('refusé'); page.copies.push(text); } } }),
   };
+  // Requêtes média (E6, E7) : seules les deux de la page sont simulées, toute
+  // autre lève. Réponse de l'essai (fausse par défaut), puis page.setMedia en
+  // rejoue le changement, comme un téléphone tourné ou une fenêtre réduite.
+  page.media = { '(prefers-reduced-motion: reduce)': !!options.reducedMotion, '(max-height: 599.98px)': !!options.shortScreen };
+  const mediaLists = new Map();
+  const matchMedia = query => {
+    if (!(query in page.media)) throw new Error(`requête média non simulée : ${query}`);
+    if (!mediaLists.has(query)) {
+      const listeners = [];
+      mediaLists.set(query, { media: query, listeners, get matches() { return page.media[query]; },
+        addEventListener: (type, listener) => { if (type === 'change') listeners.push(listener); } });
+    }
+    return mediaLists.get(query);
+  };
+  page.setMedia = async (query, value) => {
+    page.media[query] = value;
+    for (const listener of mediaLists.get(query)?.listeners || []) listener({ matches: value, media: query });
+    await page.settle();
+  };
   const window = {
-    isSecureContext: !!options.secure, history,
+    isSecureContext: !!options.secure, history, matchMedia,
     scrollTo: position => page.scrolls.push({ ...position }),
     addEventListener: (type, listener) => { windowListeners[type] = listener; },
     focus: () => { page.focusWindow++; },
-    open() {},
+    // Onglet d'une personne déplacée (C3) : options.openBlocked, comme le
+    // navigateur intégré d'une application, rend null.
+    open: (url, name) => { page.opened.push([url, name]); return options.openBlocked ? null : {}; },
     ...(options.translations === false ? {} : { CLIENT_TRANSLATIONS: TRANSLATIONS }),
     ...(Notification ? { Notification } : {}),
     ...(AudioContext ? { AudioContext } : {}),
@@ -333,13 +372,17 @@ function boot(options = {}) {
   let poll = null;
   const context = {
     document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, Date: options.clock || Date,
-    location: { pathname: options.path || '/t/1/secret', search: options.search || '' },
+    location: { pathname: options.path || '/t/1/secret', search: options.search || '',
+      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url) },
+    // Navigateur sans Intl.Segmenter : la coupe du petit mot se fait par points de code.
+    ...(options.noSegmenter ? { Intl: Object.fromEntries(Object.getOwnPropertyNames(Intl).filter(name => name !== 'Segmenter').map(name => [name, Intl[name]])) } : {}),
     setInterval: fn => { poll = fn; return 1; },
     setTimeout: (fn, ms) => { const id = Symbol('minuteur'); page.timers.set(id, { fn, ms }); return id; },
     clearTimeout: id => page.timers.delete(id),
     ...(Notification ? { Notification } : {}),
   };
-  vm.runInNewContext(script, context, { filename: 'client.html' });
+  // noArrayAt : navigateur d'avant Array.prototype.at (Safari 14, Chrome 85).
+  vm.runInNewContext((options.noArrayAt ? 'delete Array.prototype.at;\n' : '') + script, context, { filename: 'client.html' });
 
   page.$ = id => document.getElementById(id);
   page.node = id => { const node = page.$(id); assert.ok(node, `élément #${id} affiché`); return node; };
@@ -361,6 +404,8 @@ function boot(options = {}) {
   page.click = async target => {
     assert.ok(target, 'élément à toucher');
     assert.ok(connected(target), 'élément touché encore affiché');
+    // Comme un doigt : une action repliée dans le « ⋯ » d'un titre ne se touche pas (E1).
+    assert.ok(!target.closest('.song-menu')?.hidden, 'action d’un titre touchée sans déplier son « ⋯ »');
     assert.equal(target.disabled, false, 'élément touché actif');
     page.dispatch(target, 'click');
     await page.settle();
@@ -371,7 +416,13 @@ function boot(options = {}) {
     assert.ok(found, `${selector} présent dans #${holder.id || holder.tag}`);
     return found;
   };
-  page.tap = (container, selector) => page.click(page.find(container, selector));
+  // Action d'un titre (E1) : son « ⋯ » est touché d'abord, comme au doigt.
+  page.tap = async (container, selector) => {
+    const target = page.find(container, selector);
+    const menu = target.closest('.song-menu');
+    if (menu?.hidden) await page.click(menu.parent.querySelector('[data-song-more]'));
+    return page.click(target);
+  };
   page.type = async (id, value) => { const input = page.node(id); input.value = value; page.dispatch(input, 'input'); await page.settle(); };
   page.change = async (id, value) => { const select = page.node(id); select.value = value; page.dispatch(select, 'change'); await page.settle(); };
   page.submit = async id => { const form = page.node(id); const event = page.dispatch(form, 'submit'); assert.equal(event.defaultPrevented, true, 'la page ne se recharge pas'); await page.settle(); };
@@ -392,6 +443,23 @@ async function open(options) {
   await page.settle();
   return page;
 }
+// Texte visible d'un bouton : sans ce qui est caché aux lecteurs d'écran (♪ de « ♪ Paroles »).
+const visibleText = node => node.tag === '#text' ? node.textContent
+  : node.attrs?.['aria-hidden'] === 'true' ? '' : node.children.map(visibleText).join('').trim();
+// « ⋯ » du titre `entryId` dans la fiche `personId` : déplié avant de toucher
+// l'une de ses actions (E1). Un titre qui n'a qu'une action la garde à sa place.
+async function openSongMenu(page, personId, entryId, list = 'r') {
+  const card = page.find('peopleList', `[data-person-card="${personId}"]`);
+  const toggle = card.querySelectorAll('[data-song-more]').find(node => node.dataset.songMore === `${list}:${personId}:${entryId}`);
+  if (!toggle) return null;
+  if (toggle.getAttribute('aria-expanded') !== 'true') await page.click(toggle);
+  return toggle;
+}
+// Touche l'action `selector` d'un titre, en dépliant d'abord son « ⋯ ».
+async function tapSongAction(page, personId, entryId, selector, list = 'r') {
+  await openSongMenu(page, personId, entryId, list);
+  await page.tap(page.find('peopleList', `[data-person-card="${personId}"]`), selector);
+}
 // Catalogue : sélections, puis titres de la première, puis un titre.
 async function pickCatalogSong(page, index = 0) {
   await page.tap('catalogContent', '[data-category-index="0"]');
@@ -404,7 +472,7 @@ test('langue : un téléphone en anglais affiche la page en anglais, attributs e
   assert.equal(page.document.documentElement.lang, 'en');
   assert.equal(page.node('stageLabel').textContent, 'On stage', 'texte fixe traduit');
   assert.equal(page.node('nav-table').textContent, 'My table');
-  assert.equal(page.node('searchInput').getAttribute('placeholder'), 'e.g. Queen', 'attribut traduit');
+  assert.equal(page.node('searchInput').getAttribute('placeholder'), 'Title or artist', 'attribut traduit');
   assert.equal(page.node('searchClear').getAttribute('aria-label'), 'Clear the search');
   const [fr, en] = page.node('langSwitch').querySelectorAll('[data-lang]');
   assert.equal(fr.getAttribute('aria-pressed'), 'false');
@@ -445,15 +513,19 @@ test('langue : réglage du téléphone, choix gardé et stockage désactivé', a
 });
 
 // ================================================================ lien invalide et connexion
-function assertInvalidLink(page, { who = 'Lien invalide', conn = 'Accès refusé' } = {}) {
-  assert.equal(page.node('fatalBox').hidden, false, 'message « lien invalide » affiché');
+// Téléphone resté sur la soirée close, ou lien faux (A2) : « Ce lien ne sert
+// plus… », « Lien périmé » sur la carte et dans la pastille, en orange.
+function assertInvalidLink(page, { who = 'Lien périmé', conn = 'Lien périmé',
+  text = 'Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar.' } = {}) {
+  assert.equal(page.node('fatalBox').hidden, false, 'message « lien périmé » affiché');
+  assert.equal(page.node('fatalBox').textContent.trim().replace(/\s+/g, ' '), text);
   for (const tab of ['table', 'queue', 'catalog']) assert.equal(page.node(`tab-${tab}`).hidden, true, `onglet ${tab} masqué`);
   assert.equal(page.document.querySelector('.tabs').hidden, true, 'barre d’onglets masquée');
   assert.equal(page.node('stageWho').textContent, who);
   assert.equal(page.node('stageWhat').textContent, '');
   assert.equal(page.node('nextBox').hidden, true);
   assert.equal(page.node('conn').textContent, conn);
-  assert.equal(page.node('conn').className, 'pill bad');
+  assert.equal(page.node('conn').className, 'pill warn');
 }
 
 test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur', async () => {
@@ -465,12 +537,17 @@ test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur
     assert.equal(page.stateRequests().length, 0, 'pas de rafraîchissement périodique');
   }
   const english = await open({ path: '/t/1', languages: ['en'] });
-  assertInvalidLink(english, { who: 'Invalid link', conn: 'Access denied' });
+  assertInvalidLink(english, { who: 'Expired link', conn: 'Expired link', text: 'This link no longer works: the evening is over or its QR code changed. Scan your table’s QR code, or ask the bar for a new one.' });
 });
 
 test('lien invalide : refus 403 du serveur, puis plus aucun rafraîchissement', async () => {
   const page = await open({ respond: url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.' }) : undefined });
   assertInvalidLink(page);
+  // Page « En solo » de la soirée close (A2) : même texte, en français et en anglais.
+  const refused = url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined;
+  assertInvalidLink(await open({ path: '/t/Comptoir/secret', respond: refused }));
+  assertInvalidLink(await open({ path: '/t/Comptoir/secret', respond: refused, languages: ['en'] }), { who: 'Expired link', conn: 'Expired link',
+    text: 'This link no longer works: the evening is over or its QR code changed. Scan your table’s QR code, or ask the bar for a new one.' });
   const count = page.stateRequests().length;
   await page.poll();
   page.dispatch(page.document, 'visibilitychange');
@@ -937,7 +1014,8 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
   assert.equal(page.node('signalsToggle').textContent, '🔔 Son et vibration : activés');
   assert.equal(page.node('signalsToggle').getAttribute('aria-pressed'), 'true');
   assert.equal(page.node('alertsToggle').textContent, 'Activer les notifications');
-  assert.match(page.node('alertsHelp').textContent, /^Les demandes s’affichent en grand sur cet écran\. Les notifications du navigateur/);
+  // E2 : une seule ligne, que les notifications soient possibles ou non.
+  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.');
 
   page.state.tablePeople[0].needConfirm = true;
   await page.poll();
@@ -991,7 +1069,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
 test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs silencieux', async () => {
   const plain = await open({ audio: {} });
   assert.equal(plain.node('alertsToggle').hidden, true, 'sans HTTPS : pas de bouton de notification');
-  assert.match(plain.node('alertsHelp').textContent, /^Les demandes s’affichent en grand sur cet écran, avec un son/);
+  assert.equal(plain.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.', 'la même ligne sans notifications (E2)');
   plain.dispatch(plain.document, 'pointerdown');
   plain.dispatch(plain.document, 'pointerdown');
   assert.equal(plain.audio.contexts, 1, 'le premier toucher prépare le son, sans réglage');
@@ -1076,7 +1154,7 @@ test('demandes : fenêtre bloquante, une demande à la fois dans l’ordre, pour
   assert.deepEqual(page.posts.at(-1), ['/api/table/duet/seen', { table: '1', access: 'secret', personId: 'alice', entryId: 'x1' }],
     'invitation affichée : vue');
   assert.equal(page.node('attentionText').textContent,
-    'Sur « Hit ». Seul Zoé dépense son tour ; Alice garde ses propres chansons. Réponds avant son tour, sinon l’invitation expire.');
+    'Sur « Hit ». Alice garde ses propres chansons. Réponds avant le tour de Zoé.');
   assert.equal(page.node('attentionCount').textContent, '1 / 4');
   assert.deepEqual(choices(), ['Accepter', 'Refuser', 'Plus tard (1 min)']);
 
@@ -1118,8 +1196,13 @@ test('demandes : fenêtre bloquante, une demande à la fois dans l’ordre, pour
 test('demandes : vote par titre, refus d’invitation, lien refusé et changement de langue', async () => {
   const state = baseState({ battle: { id: 'b2', phase: 'voting', mode: 'songs', eligiblePersonIds: ['alice'], votedPersonIds: [],
     closesAt: Date.now() + 65000, songOptions: [{ songId: 9, title: 'Tube', artist: 'Groupe', votes: 0 }], minVoters: 2, registered: 4 } });
-  const page = await open({ state, respond: url => url === '/api/table/battle/vote'
-    ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined });
+  // Lien refusé (C3) : un refus TABLE_ACCESS d'une action fait d'abord relire
+  // l'état ; le lien n'est périmé que si cette lecture est refusée elle aussi.
+  let revoked = false;
+  const page = await open({ state, respond: url => {
+    if (url === '/api/table/battle/vote') { revoked = true; return reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }); }
+    return revoked && url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined;
+  } });
   assert.match(page.node('attentionText').textContent, /^Choisis un titre ou « Pas de Battle »\. Fin du vote dans 1:0\d\.$/);
   assert.deepEqual(page.node('attentionChoices').querySelectorAll('button').map(button => button.textContent), ['Tube — Groupe', 'Pas de Battle', 'Plus tard (1 min)']);
   await later(10000, () => page.runTimers(1000));
@@ -1128,14 +1211,17 @@ test('demandes : vote par titre, refus d’invitation, lien refusé et changemen
   assert.equal(page.node('attentionTitle').textContent, 'Battle vote: the whole room sings!', 'la fenêtre suit la langue');
   assert.equal(page.document.title, '(1) Karaoke — my table');
   await page.tap('attentionChoices', '[data-choice="none"]');
+  await page.settle();
   assert.equal(page.node('attention').hidden, true, 'lien refusé : la fenêtre se ferme');
-  assertInvalidLink(page, { who: 'Invalid link', conn: 'Access denied' });
+  assertInvalidLink(page, { who: 'Expired link', conn: 'Expired link', text: 'This link no longer works: the evening is over or its QR code changed. Scan your table’s QR code, or ask the bar for a new one.' });
 
   // Invitation refusée.
   const invited = baseState();
   invited.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }];
   const second = await open({ state: invited, respond: (url, body, self) => { if (url === '/api/table/duet/answer') self.state.tablePeople[0].invites = []; } });
   await second.tap('attentionChoices', '[data-attn="no"]');
+  // « Refuser » ouvre l'étape du refus (B3) ; « Refuser sans rien dire » répond comme avant.
+  await second.tap('attentionChoices', '[data-attn="plain"]');
   assert.deepEqual(second.posts.at(-1)[1], { table: '1', access: 'secret', personId: 'alice', entryId: 'x1', accept: false });
   assert.equal(second.toast().text, 'Invitation refusée.');
 });
@@ -1158,6 +1244,7 @@ test('demandes : la fenêtre ouverte dessous reste intacte, Retour ne ferme pas 
   assert.equal(page.sheetOpen(), true, 'ni la fenêtre du titre');
   assert.equal(page.history.index, depth, 'l’étape d’historique est remise');
   await page.tap('attentionChoices', '[data-attn="no"]');
+  await page.tap('attentionChoices', '[data-attn="plain"]');
   assert.equal(page.node('attention').hidden, true);
   assert.equal(page.sheetOpen(), true, 'la fenêtre du titre est toujours là');
   assert.equal(page.node('appendSong'), append, 'avec le même titre choisi');
@@ -1281,7 +1368,7 @@ test('infos : chaque message du serveur a son texte, et la fermeture annoncée o
     ['La Battle aura lieu\u00a0! Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.', 'Le bar a écarté la Battle proposée.']);
 });
 
-test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; repères « ⇅ » et « réponse avant l’envoi »', async () => {
+test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans ligne « ⇅ » (E1) ; repère « réponse avant l’envoi »', async () => {
   const state = baseState({ queue: [
     { pos: 1, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } },
     { pos: 2, source: 'helper', id: 'chloe', ids: ['chloe'], name: 'Chloé', title: 'Slow', song: { entryId: 'c1', title: 'Slow' } }] });
@@ -1298,7 +1385,9 @@ test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; rep�
   assert.match(card().textContent, /Envoyé.*duo avec Zoé/s);
   assert.match(card().textContent, /Mien.*duo avec Marc/s);
   assert.equal(card().querySelector('[data-duet-solo="k3"]'), null, 'duo déjà sur scène : plus de retrait');
-  assert.match(card().textContent, /⇅ change l’ordre de ses titres sans perdre sa place dans la file\./);
+  // E1 : « Changer l'ordre » est dans le « ⋯ » de chaque titre ; plus de ligne d'aide.
+  assert.doesNotMatch(card().textContent, /⇅|change l’ordre de ses titres/);
+  assert.equal(card().querySelectorAll('.song-menu [data-reorder-song]').length, 2, 'Changer l’ordre dans la rangée de chaque titre');
   assert.match(card().textContent, /Demande de duo envoyée à Chloé pour « Slow »\. Sans réponse avant l’envoi de son titre, elle expire\./);
   assert.match(page.node('queueList').innerHTML, /data-join-request="bruno"[^]*?réponse avant l’envoi/);
   assert.equal((page.node('queueList').innerHTML.match(/réponse avant l’envoi/g) || []).length, 1, 'seulement le prochain titre');
@@ -1333,7 +1422,8 @@ test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; rep�
   const solo = await open({ state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true },
     tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Un' }, { entryId: 'e2', songId: 2, title: 'Deux' }] })] }),
   path: '/t/Comptoir/secret' });
-  assert.match(solo.node('peopleList').textContent, /⇅ change l’ordre de tes titres sans perdre ta place dans la file\./);
+  assert.doesNotMatch(solo.node('peopleList').textContent, /⇅|change l’ordre de tes titres/, 'en solo non plus, plus de ligne ⇅ (E1)');
+  assert.equal(solo.node('peopleList').querySelectorAll('.song-menu [data-reorder-song]').length, 2);
 });
 
 test('mise à jour : la page cachée continue de se mettre à jour et son titre clignote tant qu’une demande attend', async () => {
@@ -1389,7 +1479,9 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
   const strict = await open({ state: { ...state, rules: { ...state.rules, duoOnly: true } } });
   assert.equal(strict.find('peopleList', '[data-person-card="alice"]').querySelectorAll('[data-duet-cancel]').length, 1,
     'duos uniquement : seule l’invitation en attente s’annule ; un duo accepté ne redevient pas un solo (le titre peut être retiré)');
-  assert.match(card('alice').textContent, /Alice chantera aussi en duo avec Marc sur « Hit »\. Ses propres chansons restent dans sa liste/);
+  // E2 : une phrase, sans « Ses propres chansons restent dans sa liste… ».
+  assert.match(card('alice').textContent, /Alice chantera aussi en duo avec Marc sur « Hit »\./);
+  assert.doesNotMatch(card('alice').textContent, /Ses propres chansons restent/);
   assert.match(card('alice').textContent, /Confirme la présence d’Alice pour son prochain passage\./);
   assert.ok(card('alice').querySelector('[data-confirm-person="alice"]') && card('alice').querySelector('[data-defer-person="alice"]'),
     'présence et report : une seule question, deux réponses');
@@ -1410,7 +1502,7 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
   // peut répondre. » sur le téléphone qui le gère. Le serveur refuse désormais
   // d'inviter une personne partie ; une invitation restée d'une sauvegarde
   // d'une version précédente se répond une fois Dan réactivé.
-  assert.match(card('dan').textContent, /Léa propose un duo sur « Slow » — Lui\..*Pour répondre, demande au bar de réactiver Dan\./s);
+  assert.match(card('dan').textContent, /Léa propose un duo sur « Slow »\..*Pour répondre, demande au bar de réactiver Dan\./s);
   assert.doesNotMatch(card('dan').textContent, /Seul le téléphone/);
   assert.equal(card('dan').querySelector('[data-duet-answer]'), null, 'pas de réponse pour une personne partie');
   assert.equal(card('dan').querySelector('[data-rename-person]'), null);
@@ -1446,7 +1538,7 @@ test('fiches : répondre, annuler, retirer, confirmer, avec le message de chaque
   const base = { table: '1', access: 'secret', personId: 'alice' };
   const steps = [
     ['[data-duet-answer="yes"]', '/api/table/duet/answer', { entryId: 'x1', accept: true }, 'Duo accepté.'],
-    ['[data-duet-answer="no"]', '/api/table/duet/answer', { entryId: 'x1', accept: false }, 'Invitation refusée.'],
+    // « Refuser » de la fiche ouvre l'étape du refus (B3) : essai « B3 : Refuser depuis la fiche ».
     ['[data-duet-cancel="e1"]', '/api/table/duet/cancel', { entryId: 'e1' }, 'Duo annulé.'],
     ['[data-join-cancel="bruno"]', '/api/table/duet/join/cancel', { ownerId: 'bruno', entryId: 'b1' }, 'Demande de duo annulée.'],
     ['[data-confirm-person="alice"]', '/api/table/confirm', {}, 'Présence confirmée.'],
@@ -1464,7 +1556,9 @@ test('fiches : répondre, annuler, retirer, confirmer, avec le message de chaque
 
 test('fiches : erreurs du serveur (traduites en anglais), réseau coupé, lien de table refusé', async () => {
   let answer = reply(409, { error: 'Cette chanson est déjà prête dans KaraFun.' });
-  const page = await open({ respond: url => url === '/api/table/song/remove' ? answer : undefined });
+  let stateAnswer;
+  const page = await open({ respond: url => url === '/api/table/song/remove' ? answer : url.startsWith('/api/state?') ? stateAnswer : undefined });
+  await openSongMenu(page, 'alice', 'e1');
   const remove = page.find('peopleList', '[data-remove-song="e1"]');
   await page.click(remove);
   assert.deepEqual(page.toast(), { text: 'Cette chanson est déjà prête dans KaraFun.', bad: true, warn: false, hidden: false });
@@ -1481,7 +1575,13 @@ test('fiches : erreurs du serveur (traduites en anglais), réseau coupé, lien d
   assert.equal(page.toast().text, 'Lien de table invalide.', '403 sans code : message de lien');
   assert.equal(page.node('fatalBox').hidden, true);
   answer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  // La page relit d'abord l'état (C3) : accepté, elle reste ; refusé, lien périmé.
   await page.tap('peopleList', '[data-remove-song="e1"]');
+  await page.settle();
+  assert.equal(page.node('fatalBox').hidden, true, 'l’état se lit encore : la page reste');
+  stateAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  await page.tap('peopleList', '[data-remove-song="e1"]');
+  await page.settle();
   assertInvalidLink(page);
 
   const english = await open({ languages: ['en'], respond: url => url === '/api/table/song/remove'
@@ -1716,8 +1816,10 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   state.managedIds = ['alice', 'bob'];
   let proposeAnswer = { ok: true, battle: { phase: 'requested' } };
   let searchAnswer = null;
+  let stateAnswer;
   const songs = [1, 2, 3, 4].map(n => ({ songId: 40 + n, title: `Titre ${n}`, artist: 'Groupe' }));
   const page = await open({ state, respond: url => {
+    if (url.startsWith('/api/state?')) return stateAnswer;
     if (url.startsWith('/api/search?')) return searchAnswer || (url.includes('q=xyz') ? [] : songs);
     if (url === '/api/table/battle/propose') return proposeAnswer;
     return undefined;
@@ -1779,7 +1881,9 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   await search('Queen');
   assert.equal(page.node('battleSearchResults').textContent, 'Recherche KaraFun indisponible.');
   searchAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  stateAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }); // QR révoqué : la relecture de l'état est refusée aussi (C3)
   await search('Queen');
+  await page.settle();
   assertInvalidLink(page);
 });
 
@@ -1847,14 +1951,18 @@ test('Battle : « Rejoindre la Battle » ouvre la télécommande KaraFun dans un
   page.state.battle = { ...page.state.battle, joinUrl: null };
   await page.poll();
   assert.equal(page.node('battleJoin').hidden, true, 'Battle retirée : plus de bouton');
-  assert.equal(page.notifications.length, 1, 'Battle retirée avant son lancement : pas de « Battle terminée »');
+  // Arrivée du lien, page cachée : « la Battle commence » (B3) ; retirée avant son lancement : pas de « Battle terminée ».
+  assert.deepEqual(page.notifications.map(item => item.tag), ['battle-end-b7-1', 'battle-start-b8-1'], 'Battle retirée avant son lancement : pas de « Battle terminée »');
+  assert.deepEqual([page.notifications[1].title, page.notifications[1].body],
+    ['Karaoké : la Battle commence', 'Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.']);
   page.state.battle = { ...page.state.battle, id: 'b9', joinUrl: LINK };
   page.state.stage = { ours: false, kind: 'battle', singer: 'Battle collective', title: 'Tube collectif', artist: 'Groupe' };
   await page.poll();
   page.state.stage = null;
   page.state.battle = { ...page.state.battle, joinUrl: null };
   await page.poll();
-  assert.deepEqual(page.notifications.map(item => item.tag), ['battle-end-b7-1', 'battle-end-b9-1'], 'une notification par Battle');
+  assert.deepEqual(page.notifications.map(item => item.tag), ['battle-end-b7-1', 'battle-start-b8-1', 'battle-start-b9-1', 'battle-end-b9-1'],
+    'une notification par arrivée du lien et par Battle terminée');
   await hide(page, false);
 
   // Revenue pendant la Battle, page visible à sa fin : ni notification ni message.
@@ -2137,10 +2245,12 @@ test('invitation de duo sans réponse : avertie chez l’auteur et l’invité, 
   // Fenêtre de l'invité : répondre avant le tour de l'auteur.
   assert.equal(page.node('attentionTitle').textContent, 'Léa propose un duo à Bob');
   assert.equal(page.node('attentionText').textContent,
-    'Sur « Slow ». Seul Léa dépense son tour ; Bob garde ses propres chansons. Réponds avant son tour, sinon l’invitation expire.');
+    'Sur « Slow ». Bob garde ses propres chansons. Réponds avant le tour de Léa.');
   await page.tap('attentionChoices', '[data-attn="later"]');
   const card = id => page.find('peopleList', `[data-person-card="${id}"]`).textContent;
-  assert.match(card('bob'), /Léa propose un duo sur « Slow »\.\s*Réponds avant son tour, sinon l’invitation expire\./);
+  // E2 : l'avis de la fiche tient en une phrase ; l'échéance est dans la fenêtre.
+  assert.match(card('bob'), /Léa propose un duo sur « Slow »\.\s*AccepterRefuser/);
+  assert.doesNotMatch(card('bob'), /Réponds avant/);
   // Chez l'auteur : sous le titre en attente seulement.
   assert.match(card('alice'), /duo avec Zoé \(invitation pas encore vue\)\s*Sans réponse avant son tour, Alice chantera seul\./);
   assert.equal((card('alice').match(/Sans réponse avant son tour/g) || []).length, 1, 'pas sous le titre solo');
@@ -2166,7 +2276,8 @@ test('invitation de duo sans réponse : avertie chez l’auteur et l’invité, 
     ['Zoé didn’t answer in time: Alice sings “Avant” solo.',
       'Léa’s duet invitation for “Tango” has expired: their turn came before Bob answered. Léa sings it solo.']);
   assert.match(english.find('peopleList', '[data-person-card="alice"]').textContent, /Without an answer before their turn, Alice will sing solo\./);
-  assert.match(english.find('peopleList', '[data-person-card="bob"]').textContent, /Answer before their turn, or the invitation expires\./);
+  assert.match(english.find('peopleList', '[data-person-card="bob"]').textContent, /Léa suggests a duet on “Slow”\./);
+  assert.doesNotMatch(english.find('peopleList', '[data-person-card="bob"]').textContent, /Answer before/, 'E2 : l’échéance est dans la fenêtre');
   assert.match(english.node('queueList').innerHTML, /duet invitation pending/);
 
   // Une personne seule sur son téléphone : à la deuxième personne.
@@ -2306,6 +2417,7 @@ test('réglages de titre : bouton sur chaque titre à venir, fiche, enregistreme
   assert.equal(bobCard.querySelector('[data-song-settings]'), null, 'personne partie : aucun bouton');
   assert.equal(bobCard.querySelector('.tune-badge').textContent, '♭ −1 · guide 50', 'réglages visibles');
 
+  await openSongMenu(page, 'alice', 'e1');
   await page.click(button);
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Réglages · Mon titre');
   assert.equal(page.node('tunePitch').textContent, '0');
@@ -2547,6 +2659,7 @@ test('réglages de titre : en anglais, textes de la fiche et refus traduits', as
   const button = page.find('peopleList', '[data-song-settings="e1"]');
   assert.equal(button.getAttribute('aria-label'), 'Settings for Mon titre');
   assert.equal(page.find('peopleList', '.tune-badge').textContent, '♯ +2 · tempo −10%', 'typographie anglaise');
+  await openSongMenu(page, 'alice', 'e1');
   await page.click(button);
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Settings · Mon titre');
   const body = page.node('songSettingsBody').textContent;
@@ -2902,6 +3015,7 @@ test('demandes : la confirmation d’une réponse reste annoncée quand une autr
   assert.equal(page.node('attention').hidden, false);
   assert.equal(page.node('mainContent').inert, true);
   await page.tap('attentionChoices', '[data-attn="no"]');
+  await page.tap('attentionChoices', '[data-attn="plain"]');
   assert.equal(page.node('attention').hidden, false, 'la seconde invitation reste ouverte');
   assert.match(page.node('attentionTitle').textContent, /Marc/);
   assert.equal(page.node('toast').textContent, 'Invitation refusée.');
@@ -3819,14 +3933,15 @@ test('table : la page ne montre que les personnes du téléphone, « Voir toute 
   assert.equal(page.node('tableAllButton').textContent, 'Voir toute la table (3)');
   // D15-B : la carte ne liste que ce téléphone ; l'effectif de toute la table
   // est à côté de « Voir toute la table », jamais dans l'en-tête de la carte.
-  assert.equal(page.node('peopleIntro').textContent, 'Les personnes inscrites avec ce téléphone. Pour voir toute la table : « Voir toute la table ».');
+  // E2 : l'intro de « Mes chanteurs » est retirée du balisage.
+  assert.equal(page.$('peopleIntro'), null, 'plus d’intro sous « Mes chanteurs »');
   assert.equal(page.node('peopleCount').textContent, '1 présente · 3 inscrites à la table');
   assert.equal(page.node('tableAllRow').hidden, false);
-  const cardSource = /<div class="card" id="peopleCard">([\s\S]*?)<\/div>\s*<div class="card" id="addPersonBox">/.exec(fs.readFileSync(path.join(__dirname, '..', 'public', 'client.html'), 'utf8'))[1];
+  const cardSource = /<div class="card" id="peopleCard">([\s\S]*?)<\/div>\s*(?:<!--[\s\S]*?-->\s*)?<details class="add-person" id="addPersonBox">/.exec(fs.readFileSync(path.join(__dirname, '..', 'public', 'client.html'), 'utf8'))[1];
   assert.doesNotMatch(/<div class="table-head">[\s\S]*?<ul id="peopleList"/.exec(cardSource)[0], /peopleCount/, 'pas d’effectif de la table dans l’en-tête');
   assert.match(cardSource, /<div class="table-all-row" id="tableAllRow">\s*<button[^>]*id="tableAllButton"[^>]*><\/button>\s*<span id="peopleCount"/,
     'l’effectif suit le bouton « Voir toute la table »');
-  assert.equal(page.find('addPersonBox', 'h3').textContent, 'Ajouter une personne sans téléphone');
+  assert.equal(page.find('addPersonBox', 'summary').textContent, 'Ajouter une personne sans téléphone');
   await page.click(page.node('tableAllButton'));
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Toute la table');
   assert.equal(page.$('tableSearch'), null, 'pas de recherche jusqu’à 8 personnes');
@@ -3857,7 +3972,7 @@ test('table : la page ne montre que les personnes du téléphone, « Voir toute 
   const english = await open({ state, languages: ['en'] });
   assert.equal(english.node('tableAllButton').textContent, 'See the whole table (3)');
   assert.equal(english.node('peopleHeading').textContent, 'My singers');
-  assert.equal(english.node('peopleIntro').textContent, 'The people signed up with this phone. To see everyone: “See the whole table”.');
+  assert.equal(english.$('peopleIntro'), null);
   assert.equal(english.node('peopleCount').textContent, '1 here · 3 signed up at the table');
   await english.tap('langSwitch', '[data-lang="fr"]');
   assert.equal(english.node('peopleCount').textContent, '1 présente · 3 inscrites à la table', 'le changement de langue suit');
@@ -4426,7 +4541,7 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   const page = await open({ state: baseState({ rules: { duoOnly: true } }), respond });
   assert.doesNotMatch(page.node('peopleList').innerHTML, /data-add-song=/, 'pas de bouton « ＋ Chanson »');
   assert.match(page.node('peopleList').innerHTML, /class="btn add-duo primary" data-duet-song="alice"/, 'le duo reste proposé, en bouton principal');
-  assert.match(page.node('infoBar').textContent, /Ce soir, le bar ne prend que des duos : chante à deux/);
+  assert.match(page.node('infoBar').textContent, /Ce soir, le bar ne prend que des duos\./, 'info d’une ligne (E2)');
   const solo = await open({ state: baseState({ rules: { duoOnly: true }, soloInvitationReady: false,
     table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } }), path: '/t/Comptoir/secret' });
   assert.equal(solo.node('quickSongActions').textContent, 'Choisir un duo', 'le bouton dit ce qu’il ouvre');
@@ -4463,7 +4578,7 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   const strictNotice = await open({ state: noticeState({ duoOnly: true }), respond });
   const infoTexts = strictNotice.node('infoBar').querySelectorAll('.info-item').map(item => item.textContent);
   assert.match(infoTexts[0], /Bob/, 'le message passe avant la règle');
-  assert.ok(infoTexts.slice(1).some(text => /ne prend que des duos : chante à deux/.test(text)) ||
+  assert.ok(infoTexts.slice(1).some(text => /ne prend que des duos\./.test(text)) ||
     strictNotice.node('infoBar').querySelector('[data-info-more]'), 'la règle suit');
   assert.equal(strictNotice.node('infoBar').querySelector('[data-info-leave]'), null);
   const freeNotice = await open({ state: noticeState({}), respond });
@@ -4471,12 +4586,12 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   // Règle fermée (×), coupée puis rallumée par le bar : annoncée de nouveau.
   const rule = await open({ state: baseState({ rules: { duoOnly: true } }), respond });
   await rule.tap('infoBar', '[data-info-dismiss="duo-only"]');
-  assert.doesNotMatch(rule.node('infoBar').textContent, /chante à deux/);
+  assert.doesNotMatch(rule.node('infoBar').textContent, /ne prend que des duos/);
   rule.state.rules = { duoOnly: false };
   await rule.poll();
   rule.state.rules = { duoOnly: true };
   await rule.poll();
-  assert.match(rule.node('infoBar').textContent, /chante à deux/, 'règle rallumée : annoncée de nouveau');
+  assert.match(rule.node('infoBar').textContent, /ne prend que des duos/, 'règle rallumée : annoncée de nouveau');
   // Même chose avec un rechargement de l'onglet entre les deux : la fermeture
   // oubliée quand le bar coupe la règle l'est aussi dans le stockage de l'onglet.
   const session = sessionMap();
@@ -4485,7 +4600,7 @@ test('duos uniquement : pas de « ＋ Chanson », la fiche d’un titre ne propo
   tab.state.rules = { duoOnly: false };
   await tab.poll();
   const reloaded = await open({ state: baseState({ rules: { duoOnly: true } }), respond, session });
-  assert.match(reloaded.node('infoBar').textContent, /chante à deux/, 'rechargée après la coupure : règle annoncée de nouveau');
+  assert.match(reloaded.node('infoBar').textContent, /ne prend que des duos/, 'rechargée après la coupure : règle annoncée de nouveau');
   // Option coupée : la fiche habituelle.
   const free = await open({ state: baseState(), respond });
   assert.match(free.node('peopleList').innerHTML, /data-add-song="alice"/);
@@ -4738,9 +4853,9 @@ test('duo ouvert : × range derrière « +N » un duo absent de « La file », q
   const page = await open({ state: held(), session });
   const texts = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
   assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre »',
-    'Ce soir, le bar ne prend que des duos : chante à deux pour faire monter plus de monde sur scène.']);
+    'Ce soir, le bar ne prend que des duos.']);
   await page.tap('infoBar', '[data-info-dismiss="open:o1"]');
-  assert.deepEqual(texts(), ['Ce soir, le bar ne prend que des duos : chante à deux pour faire monter plus de monde sur scène.'], 'plus en tête');
+  assert.deepEqual(texts(), ['Ce soir, le bar ne prend que des duos.'], 'plus en tête');
   assert.equal(page.find('infoBar', '[data-info-more]').textContent, '+1 autre message', 'rangé derrière « +N »');
   // Plus tard (relectures de l'état, onglet rechargé) : toujours là, et il se rejoint.
   await page.poll();
@@ -4985,8 +5100,8 @@ test('duo ouvert : seule volontaire déjà invitée d’un duo, la mise en garde
 // « Touchez Chercher un duo » de la commande vocale ne trouvait rien (WCAG
 // 2.5.3, l'étiquette visible dans le nom accessible). Chaque bouton à texte
 // d'un titre de « Ma table » a un nom accessible qui commence par ce texte.
-// Passe 5 : « Chercher un duo » est une icône de la rangée ; son étiquette
-// est son infobulle, au début de son nom accessible.
+// Lot E (E1) : toutes les actions d'un titre sont des boutons à texte de la
+// rangée du « ⋯ » ; le ♪ de « ♪ Paroles » est caché aux lecteurs d'écran.
 test('Ma table : le nom accessible des boutons à texte d’un titre commence par leur texte visible, en français et en anglais', async () => {
   const state = baseState();
   state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } },
@@ -4997,17 +5112,17 @@ test('Ma table : le nom accessible des boutons à texte d’un titre commence pa
     const seen = [];
     for (const one of [state, other]) {
       const page = await open({ state: structuredClone(one), languages });
-      for (const button of page.node('peopleList').querySelectorAll('.song-actions button')) {
-        const text = /\p{L}/u.test(button.textContent) ? button.textContent.trim()
-          : button.hasAttribute('data-duet-open') ? button.getAttribute('title') || '' : '';
-        if (!text) continue;
+      for (const button of page.node('peopleList').querySelectorAll('.song-menu button, .song-actions button')) {
+        const text = visibleText(button);
+        if (!/\p{L}/u.test(text)) continue;
         const name = button.getAttribute('aria-label') ?? text;
         seen.push(text);
         assert.ok(name.toLocaleLowerCase().startsWith(text.toLocaleLowerCase()), `${languages[0]} : « ${text} » au début de « ${name} »`);
       }
     }
-    assert.deepEqual([...new Set(seen)].sort(), languages[0] === 'fr' ? ['Annuler duo', 'Chercher un duo', 'Fermer la demande']
-      : ['Cancel duet', 'Close the request', 'Find a duet'], `${languages[0]} : boutons vérifiés`);
+    assert.deepEqual([...new Set(seen)].sort(), languages[0] === 'fr'
+      ? ['Annuler duo', 'Changer l’ordre', 'Chercher un duo', 'Fermer la demande', 'Paroles', 'Retirer', 'Réglages']
+      : ['Cancel duet', 'Change order', 'Close the request', 'Find a duet', 'Lyrics', 'Remove', 'Settings'], `${languages[0]} : boutons vérifiés`);
   }
 });
 
@@ -5087,29 +5202,33 @@ test('Chercher un duo (icône) : rien ne part vers la salle avant la confirmatio
   assert.equal(englishSolo.find('attentionChoices', '[data-attn="yes"]').textContent, 'Yes, find a duet');
 });
 
-// Même relecture : l'icône est nommée sur la carte, comme ⇅, par une ligne
-// sous la liste, tant qu'un titre la porte (pas pendant un duo ouvert : un
-// seul à la fois, ni pour un titre déjà en duo).
-test('Chercher un duo (icône) : une ligne sous la liste dit ce qu’elle fait, en français et en anglais', async () => {
-  const hint = page => page.node('peopleList').querySelector('.duo-hint');
-  const page = await open();
-  assert.ok(hint(page), 'ligne d’explication sous la liste');
-  assert.equal(hint(page).textContent.trim(), 'Chercher un duo : propose le titre à toute la salle, après ta confirmation.');
-  assert.equal(hint(page).querySelector('svg')?.getAttribute('aria-hidden'), 'true', 'la ligne montre l’icône elle-même');
-  const english = await open({ languages: ['en'] });
-  assert.equal(hint(english).textContent.trim(), 'Find a duet: offers the song to the whole room, once you confirm.');
-  // Plus d'icône, plus de ligne : demande déjà ouverte, ou titre déjà en duo.
+// Lot E (E1) : « Chercher un duo » est un bouton à texte de la rangée du
+// « ⋯ » ; les lignes d'aide de ⇅ et de « Chercher un duo » ont disparu. Pas de
+// bouton pendant un duo ouvert (un seul à la fois), ni pour un titre déjà en duo.
+test('E1 : « Chercher un duo » à texte dans le « ⋯ », sans ligne d’aide, en français et en anglais', async () => {
+  const two = baseState();
+  two.tablePeople[0].songs.push({ entryId: 'e2', songId: 2, title: 'Second' });
+  for (const [languages, label] of [[['fr'], 'Chercher un duo'], [['en'], 'Find a duet']]) {
+    const page = await open({ state: structuredClone(two), languages });
+    assert.equal(page.node('peopleList').querySelector('.duo-hint'), null, 'plus de ligne « Chercher un duo »');
+    assert.equal(page.node('peopleList').querySelector('.order-hint'), null, 'plus de ligne ⇅');
+    const button = page.find('peopleList', '.song-menu [data-duet-open="e1"]');
+    assert.equal(visibleText(button), label);
+    assert.equal(button.querySelector('svg'), null, 'un texte, plus une icône');
+  }
   const opened = baseState();
   opened.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', duet: { state: 'open', kind: 'duo' } },
     { entryId: 'e2', songId: 2, title: 'Second' }];
-  assert.equal(hint(await open({ state: opened })), null, 'un seul duo ouvert à la fois : pas d’icône, pas de ligne');
+  assert.equal((await open({ state: opened })).node('peopleList').querySelector('[data-duet-open]'), null, 'un seul duo ouvert à la fois');
   const paired = baseState();
   paired.tablePeople[0].songs[0].duet = { state: 'accepted', kind: 'duo', partnerName: 'Max' };
-  assert.equal(hint(await open({ state: paired })), null, 'titre déjà en duo : pas d’icône, pas de ligne');
-  // La personne gérée par un autre téléphone : ni icône, ni ligne.
-  const other = baseState({ managedIds: [] });
-  assert.equal(other.tablePeople[0].songs.length, 1);
-  assert.equal(hint(await open({ state: other })), null, 'pas gérée ici : pas de ligne');
+  assert.equal((await open({ state: paired })).node('peopleList').querySelector('[data-duet-open]'), null, 'titre déjà en duo');
+  // Personne partie : son titre n'a plus que ♪, gardé à sa place, sans « ⋯ ».
+  const left = baseState();
+  left.tablePeople[0].active = false;
+  const gone = await open({ state: left });
+  assert.equal(gone.node('peopleList').querySelector('[data-song-more]'), null, 'une seule action : pas de « ⋯ »');
+  assert.ok(gone.find('peopleList', '.song-actions [data-lyrics-title="Mon titre"]'), '♪ à sa place');
 });
 
 test('duo ouvert : personne d’autre pour un duo (début de soirée), le titre peut quand même chercher un partenaire', async () => {
@@ -5143,4 +5262,1302 @@ test('duo ouvert : personne d’autre pour un duo (début de soirée), le titre 
   await pickCatalogSong(taken);
   assert.equal(taken.sheetOpen(), false);
   assert.deepEqual(taken.toast(), { text: 'Aucun partenaire disponible pour un duo.', bad: true, warn: false, hidden: false });
+});
+
+// ------------------------------------------------------------------ lot B
+// Refus de duo motivé (plan du 8 novembre, B3 et B4) : étape « Que dire à
+// {from} ? », petit mot de 80 points de code, messages chez l'invitant et
+// notifications des messages de duo par le service worker.
+const invitedState = (invite = { entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }, extra = {}) => {
+  const state = baseState();
+  state.tablePeople[0] = person('alice', 'Alice', { invites: [invite], ...extra });
+  return state;
+};
+const answerRoute = (url, body, self) => {
+  if (url === '/api/table/duet/answer') self.state.tablePeople[0].invites = self.state.tablePeople[0].invites.filter(i => i.entryId !== body.entryId);
+  return undefined;
+};
+const declineChoices = page => page.node('attentionChoices').querySelectorAll('button').map(button => [button.textContent.trim(), button.className, button.dataset.attn]);
+
+test('B3 : « Refuser » ouvre « Que dire à Zoé ? » : six commandes dans l’ordre et leurs classes, focus sur la première réponse, libellé et compteur reliés au champ', async () => {
+  const page = await open({ state: invitedState(), respond: answerRoute });
+  assert.equal(page.node('attentionCount').textContent, '', 'une seule invitation : pas de « 1 / 2 »');
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  assert.equal(page.node('attentionTitle').textContent, 'Que dire à Zoé ?');
+  assert.equal(page.node('attentionTitle').getAttribute('tabindex'), '-1');
+  assert.deepEqual(declineChoices(page), [
+    ['🤔 Je ne la connais pas bien', 'btn', 'reason'], ['😅 Trop dur pour moi', 'btn', 'reason'], ['🙏 Pas cette fois, merci !', 'btn', 'reason'],
+    ['Envoyer', 'btn primary', 'note'], ['Refuser sans rien dire', 'btn ghost later', 'plain'], ['Retour', 'btn ghost later', 'back']]);
+  const answers = page.node('attentionChoices').querySelectorAll('[data-attn="reason"]');
+  assert.ok(answers.every(button => button.querySelector('span').getAttribute('aria-hidden') === 'true'), 'émoji caché aux lecteurs d’écran');
+  assert.ok(page.document.activeElement === answers[0], 'focus sur la première réponse, jamais sur le champ');
+  assert.equal(page.node('attentionChoices').querySelector('label').getAttribute('for'), 'declineNote');
+  assert.equal(page.node('attentionChoices').querySelector('label').textContent, 'Ou écris un petit mot (80 caractères au plus)');
+  assert.equal(page.node('declineNote').getAttribute('aria-describedby'), 'declineCount');
+  assert.equal(page.node('declineCount').textContent, '0 / 80');
+  assert.equal(page.node('declineCount').getAttribute('aria-live'), null, 'aucune région vivante');
+  assert.match(page.node('declineCount').className, /\btiny\b.*\bmuted\b/);
+  assert.equal(page.node('attentionCount').textContent, '', 'l’étape ne compte pas en plus de son invitation');
+  // « Envoyer » : inactif vide ou fait d'espaces, actif dès un caractère visible.
+  const send = () => page.find('attentionChoices', '[data-attn="note"]');
+  assert.equal(send().disabled, true);
+  await page.type('declineNote', '   ');
+  assert.equal(send().disabled, true);
+  await page.type('declineNote', 'a');
+  assert.equal(send().disabled, false);
+  assert.equal(page.node('declineCount').textContent, '1 / 80');
+  // Sans prénom d'invitant : « Que répondre ? ».
+  const anonymous = await open({ state: invitedState({ entryId: 'x1', fromName: '', song: { title: 'Hit' } }) });
+  await anonymous.tap('attentionChoices', '[data-attn="no"]');
+  assert.equal(anonymous.node('attentionTitle').textContent, 'Que répondre ?');
+});
+
+test('B3 : réponse toute faite seule ou avec le petit mot, petit mot seul par « Envoyer » ou Entrée, « Refuser sans rien dire » : corps envoyés et toast', async () => {
+  const cases = [
+    [async page => page.tap('attentionChoices', '[data-reason="tooHard"]'), { reason: 'tooHard' }],
+    [async page => { await page.type('declineNote', 'Une autre fois ?'); await page.tap('attentionChoices', '[data-reason="notNow"]'); }, { reason: 'notNow', message: 'Une autre fois ?' }],
+    [async page => { await page.type('declineNote', 'Bientôt'); await page.tap('attentionChoices', '[data-attn="note"]'); }, { message: 'Bientôt' }],
+    [async page => { await page.type('declineNote', 'Par Entrée'); page.dispatch(page.node('declineNote'), 'keydown', { key: 'Enter' }); page.dispatch(page.node('declineNote'), 'keydown', { key: 'Enter' }); await page.settle(); }, { message: 'Par Entrée' }],
+    [async page => { await page.type('declineNote', 'brouillon ignoré'); await page.tap('attentionChoices', '[data-attn="plain"]'); }, {}],
+  ];
+  for (const [act, extra] of cases) {
+    const page = await open({ state: invitedState(), respond: answerRoute });
+    await page.tap('attentionChoices', '[data-attn="no"]');
+    await act(page);
+    const sent = page.posts.filter(([url]) => url === '/api/table/duet/answer');
+    assert.equal(sent.length, 1, `une seule requête : ${JSON.stringify(extra)}`);
+    assert.deepEqual(sent[0][1], { table: '1', access: 'secret', personId: 'alice', entryId: 'x1', accept: false, ...extra });
+    assert.equal(page.toast().text, 'Invitation refusée.');
+    assert.equal(page.node('attention').hidden, true);
+  }
+  // Entrée sur un champ vide ou fait d'espaces : rien.
+  const empty = await open({ state: invitedState(), respond: answerRoute });
+  await empty.tap('attentionChoices', '[data-attn="no"]');
+  await empty.type('declineNote', '  ');
+  empty.dispatch(empty.node('declineNote'), 'keydown', { key: 'Enter' });
+  await empty.settle();
+  assert.equal(empty.posts.filter(([url]) => url === '/api/table/duet/answer').length, 0);
+  // Une demande « Duo ? » se refuse toujours d'un appui, sans étape.
+  const join = baseState();
+  join.tablePeople[0] = person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre' }],
+    joinRequests: [{ entryId: 'e1', fromId: 'marc', fromName: 'Marc', song: { title: 'Mon titre' } }] });
+  const asked = await open({ state: join, respond: (url, body, self) => { if (url === '/api/table/duet/join/answer') self.state.tablePeople[0].joinRequests = []; } });
+  await asked.tap('attentionChoices', '[data-attn="no"]');
+  assert.deepEqual(asked.posts.filter(([url]) => url !== '/api/table/duet/seen').at(-1), ['/api/table/duet/join/answer',
+    { table: '1', access: 'secret', personId: 'alice', entryId: 'e1', fromId: 'marc', accept: false }]);
+});
+
+test('B3 : petit mot de 80 points de code au plus, émojis compris, compteur à 80 / 80 ; sans Intl.Segmenter, la saisie marche', async () => {
+  for (const noSegmenter of [false, true]) {
+    const page = await open({ state: invitedState(), noSegmenter });
+    await page.tap('attentionChoices', '[data-attn="no"]');
+    await page.type('declineNote', 'a'.repeat(79) + '😀😀');
+    assert.equal([...page.node('declineNote').value].length, 80, `81e point de code refusé (sans Segmenter : ${noSegmenter})`);
+    assert.equal(page.node('declineCount').textContent, '80 / 80');
+    const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
+    await page.type('declineNote', 'a'.repeat(78) + family);
+    assert.equal(page.node('declineNote').value, noSegmenter ? 'a'.repeat(78) + '\u{1F468}‍' : 'a'.repeat(78),
+      noSegmenter ? 'par points de code' : 'l’émoji de plusieurs points de code n’est pas coupé');
+    await page.type('declineNote', 'é');
+    assert.equal(page.node('declineCount').textContent, '1 / 80', '« é » composé (NFC) compte pour un');
+  }
+});
+
+test('B3 : Retour depuis la fenêtre (invitation rendue, brouillon gardé), depuis la fiche (fenêtre fermée, focus rendu) ; invitation disparue : l’étape se ferme', async () => {
+  const page = await open({ state: invitedState(), respond: answerRoute });
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  await page.type('declineNote', 'brouillon');
+  await page.tap('attentionChoices', '[data-attn="back"]');
+  assert.equal(page.node('attention').hidden, false);
+  assert.equal(page.node('attentionTitle').textContent, 'Zoé propose un duo à Alice');
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  assert.equal(page.node('declineNote').value, 'brouillon', 'le brouillon est rendu');
+  assert.equal(page.node('declineCount').textContent, '9 / 80');
+  // Depuis la fiche, invitation remise à plus tard : Retour ferme la fenêtre et rend le focus.
+  await page.tap('attentionChoices', '[data-attn="back"]');
+  await page.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(page.node('attention').hidden, true);
+  const refuse = page.find('peopleList', '[data-duet-answer="no"]');
+  refuse.focus();
+  await page.click(refuse);
+  assert.equal(page.node('attention').hidden, false, 'la fiche ouvre l’étape dans la fenêtre des demandes');
+  assert.equal(page.node('attentionTitle').textContent, 'Que dire à Zoé ?');
+  assert.equal(page.node('declineNote').value, 'brouillon');
+  assert.equal(page.posts.filter(([url]) => url === '/api/table/duet/answer').length, 0, 'aucune réponse envoyée');
+  await page.tap('attentionChoices', '[data-attn="back"]');
+  assert.equal(page.node('attention').hidden, true);
+  assert.ok(page.document.activeElement === refuse, 'le focus revient au bouton de la fiche');
+  // Invitation disparue pendant l'étape (expirée) : l'étape se ferme.
+  await page.click(page.find('peopleList', '[data-duet-answer="no"]'));
+  page.state.tablePeople[0].invites = [];
+  await page.poll();
+  assert.equal(page.node('attention').hidden, true);
+});
+
+test('B3 : pendant l’envoi tout est inactif ; panne réseau, invitation expirée et mise à jour dans #attentionError, brouillon gardé, « Envoyer » selon le champ', async () => {
+  for (const [failure, text] of [[new TypeError('Failed to fetch'), 'Connexion perdue : réessaie dans un instant.'],
+    [reply(409, { error: 'Invitation expirée.' }), 'Invitation expirée.'],
+    [reply(503, { error: 'Mise à jour en cours : réessaie dans une minute.', code: 'SERVER_UPDATING' }), null]]) {
+    let fail = true;
+    const page = await open({ state: invitedState(), respond: (url, body, self) => {
+      if (url === '/api/table/duet/answer' && fail) return failure;
+      return answerRoute(url, body, self);
+    } });
+    await page.tap('attentionChoices', '[data-attn="no"]');
+    await page.type('declineNote', 'mon mot');
+    await page.tap('attentionChoices', '[data-reason="tooHard"]');
+    assert.equal(page.node('attentionError').hidden, false);
+    if (text) assert.equal(page.node('attentionError').textContent, text);
+    assert.equal(page.node('declineNote').value, 'mon mot', 'brouillon gardé');
+    assert.ok(declineChoices(page).every(([, , what], i) => page.node('attentionChoices').querySelectorAll('button')[i].disabled === false), 'boutons rendus');
+    await page.type('declineNote', '');
+    assert.equal(page.find('attentionChoices', '[data-attn="note"]').disabled, true, '« Envoyer » suit le champ');
+    fail = false;
+    await page.tap('attentionChoices', '[data-attn="plain"]');
+    assert.equal(page.toast().text, 'Invitation refusée.');
+  }
+  // Deux touchers sur une réponse pendant l'envoi : une seule requête.
+  let release;
+  const slow = await open({ state: invitedState(), respond: (url, body, self) => {
+    if (url === '/api/table/duet/answer') return new Promise(resolve => { release = () => { answerRoute(url, body, self); resolve({ ok: true }); }; });
+    return undefined;
+  } });
+  await slow.tap('attentionChoices', '[data-attn="no"]');
+  const first = slow.find('attentionChoices', '[data-reason="notNow"]');
+  slow.dispatch(first, 'click');
+  slow.dispatch(first, 'click');
+  await slow.settle();
+  assert.ok(slow.node('attentionChoices').querySelectorAll('button').every(button => button.disabled), 'tout est inactif pendant l’envoi');
+  release();
+  await slow.settle();
+  assert.equal(slow.posts.filter(([url]) => url === '/api/table/duet/answer').length, 1);
+});
+
+test('B3 : pendant la saisie, deux relevés ne recréent pas le champ, ni son ni vibration ; une présence qui passe devant prend le focus au titre, puis l’étape revient avec son brouillon', async () => {
+  const page = await open({ state: invitedState(), respond: (url, body, self) => {
+    if (url === '/api/table/confirm') self.state.tablePeople[0].needConfirm = false;
+    return answerRoute(url, body, self);
+  } });
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  const field = page.node('declineNote');
+  field.focus();
+  await page.type('declineNote', 'en cours');
+  const vibrations = page.vibrations.length;
+  await page.poll();
+  await page.poll();
+  assert.ok(page.node('declineNote') === field, 'même champ');
+  assert.equal(field.value, 'en cours');
+  assert.ok(page.document.activeElement === field, 'focus gardé');
+  assert.equal(page.vibrations.length, vibrations, 'ni vibration ni son de plus');
+  assert.equal(page.document.title, '(1) Karaoké — ma table', 'la demande comptée une seule fois');
+  // Présence demandée pendant la saisie : elle passe devant, focus au titre.
+  page.state.tablePeople[0].needConfirm = true;
+  page.state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre' }];
+  await page.poll();
+  assert.match(page.node('attentionTitle').textContent, /bientôt au tour/);
+  assert.ok(page.document.activeElement === page.node('attentionTitle'), 'focus au titre, pas à « Je suis là »');
+  await page.tap('attentionChoices', '[data-attn="confirm"]');
+  assert.equal(page.node('attentionTitle').textContent, 'Que dire à Zoé ?', 'l’étape revient');
+  assert.equal(page.node('declineNote').value, 'en cours', 'avec son brouillon');
+  assert.equal(page.node('declineCount').textContent, '8 / 80');
+});
+
+test('B3 : messages chez l’invitant, quatre cas en français et en anglais, petit mot échappé ; duoAccepted', async () => {
+  const notice = (id, params, kind = 'duoRefused') => ({ id, kind, params: { name: 'Léa', title: 'Toxic', ...params }, at: Date.now() });
+  const state = baseState();
+  state.tablePeople[0] = person('alice', 'Alice', { inbox: [notice('n1', { why: 'tooHard' }), notice('n2', { message: '<b>Une autre fois ?</b>' }),
+    notice('n3', { why: 'notNow', message: 'Bientôt' }), notice('n4', { why: 'constructor' }), notice('n5', {}, 'duoAccepted')] });
+  const page = await open({ state });
+  await page.tap('infoBar', '[data-info-more]');
+  // Espaces insécables de la typographie française ramenées à une espace simple.
+  const texts = () => page.node('infoBar').querySelectorAll('.info-item p')
+    .map(p => p.textContent.replace(/[  ]/g, ' ').replace(/ {2,}/g, ' '));
+  assert.deepEqual(texts().slice(0, 5), [
+    'Léa ne chantera pas « Toxic » avec Alice : « Trop dur pour moi ». Alice le chantera en solo.',
+    'Léa ne chantera pas « Toxic » avec Alice : « <b>Une autre fois ?</b> ». Alice le chantera en solo.',
+    'Léa ne chantera pas « Toxic » avec Alice : « Pas cette fois, merci ! » · « Bientôt ». Alice le chantera en solo.',
+    'Léa ne chantera pas « Toxic » avec Alice : Alice le chantera en solo.',
+    'Léa accepte de chanter « Toxic » avec Alice.']);
+  assert.ok(!page.node('infoBar').innerHTML.includes('<b>'), 'petit mot échappé');
+  await page.tap('langSwitch', '[data-lang="en"]');
+  assert.deepEqual(texts().slice(0, 5), [
+    'Léa won’t sing “Toxic” with Alice: “Too hard for me”. Alice will sing it solo.',
+    'Léa won’t sing “Toxic” with Alice: “<b>Une autre fois ?</b>”. Alice will sing it solo.',
+    'Léa won’t sing “Toxic” with Alice: “Not this time, thanks!” · “Bientôt”. Alice will sing it solo.',
+    'Léa won’t sing “Toxic” with Alice: Alice will sing it solo.',
+    'Léa agrees to sing “Toxic” with Alice.']);
+});
+
+test('B3 : notifications des treize messages de duo : inscription /sw.js en contexte sûr, showNotification si active (titre, texte, tag, data.url sans paramètres), sinon new Notification ; une seule par message ; rechargement sans renotifier ; les autres messages non', async () => {
+  const DUO = ['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused', 'joinMissed',
+    'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered'];
+  const OTHERS = ['presenceRemoved', 'tooLongRemoved', 'closingPulled'];
+  const withNotices = kinds => {
+    const state = baseState();
+    state.tablePeople[0] = person('alice', 'Alice', { inbox: kinds.map((kind, i) => ({ id: `n${i}`, kind, params: { name: 'Léa', title: 'Toxic', fromId: 'autre' }, at: Date.now() })) });
+    return state;
+  };
+  const alerts = { secure: true, hidden: true, notification: { permission: 'granted' }, search: '?invitation=jeton', storage: { 'kfAlerts:1:secret': '1' } };
+  // Mémoire de l'onglet (messages déjà signalés) : sessionStorage, gardé au rechargement.
+  const tab = new Map();
+  const session = { getItem: key => tab.has(key) ? tab.get(key) : null, setItem: (key, value) => tab.set(key, String(value)), removeItem: key => tab.delete(key) };
+  // Inscription active : chaque message de duo passe par showNotification.
+  const page = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]) });
+  assert.deepEqual(page.workerRegistrations, [['/sw.js', { scope: '/t/' }]]);
+  await page.settle();
+  assert.deepEqual(page.notifications.map(n => [n.title, n.worker, n.tag, n.data?.url]),
+    DUO.map((kind, i) => ['Karaoké : duo', true, `notice:n${i}-1`, '/t/1/secret']), 'treize, sans paramètres dans data.url');
+  assert.ok(page.notifications.every(n => n.body && !n.body.includes('undefined')), 'texte du message');
+  // Rechargement avec le même stockage : rien de nouveau.
+  const again = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]), storage: Object.fromEntries(page.storage) });
+  await again.settle();
+  assert.equal(again.notifications.length, 0);
+  // Page visible : aucune notification. Hors contexte sûr : pas d'inscription.
+  const visible = await open({ ...alerts, hidden: false, serviceWorker: 'active', state: withNotices(['duoRefused']) });
+  await visible.settle();
+  assert.equal(visible.notifications.length, 0);
+  const plainHttp = await open({ ...alerts, secure: false, serviceWorker: 'active', state: withNotices([]) });
+  assert.deepEqual(plainHttp.workerRegistrations, []);
+  // Sans service worker, ou inscription refusée : new Notification, sans erreur.
+  for (const serviceWorker of [undefined, 'refused']) {
+    const fallback = await open({ ...alerts, ...(serviceWorker ? { serviceWorker } : {}), state: withNotices(['duoAccepted']) });
+    await fallback.settle();
+    assert.deepEqual(fallback.notifications.map(n => [n.title, n.worker, n.tag]), [['Karaoké : duo', undefined, 'notice:n0-1']], String(serviceWorker));
+  }
+  // Inscription en cours, prête avant 3 s : la notification attend, puis passe par le service worker.
+  const pending = await open({ ...alerts, serviceWorker: 'pending', state: withNotices(['duoLeft']) });
+  await pending.settle();
+  assert.equal(pending.notifications.length, 0, 'en attente de l’inscription');
+  pending.activateWorker();
+  await pending.settle();
+  assert.deepEqual(pending.notifications.map(n => n.worker), [true]);
+  // Jamais prête : au minuteur de 3 s, une seule par new Notification, sans erreur s'il lève.
+  for (const throws of [false, true]) {
+    const stuck = await open({ ...alerts, notification: { permission: 'granted', throws }, serviceWorker: 'pending', state: withNotices(['joinRefused']) });
+    await stuck.settle();
+    await stuck.runTimers(3000);
+    assert.deepEqual(stuck.notifications.map(n => n.worker), throws ? [] : [undefined], `repli (constructeur qui lève : ${throws})`);
+    stuck.activateWorker();
+    await stuck.settle();
+    assert.equal(stuck.notifications.length, throws ? 0 : 1, 'prête après le repli : pas de seconde');
+  }
+  // Page redevenue visible pendant l'attente : aucune notification.
+  const back = await open({ ...alerts, serviceWorker: 'pending', state: withNotices(['openAccepted']) });
+  await back.settle();
+  back.document.hidden = false;
+  await back.runTimers(3000);
+  assert.equal(back.notifications.length, 0);
+});
+
+
+// ================================================================ déplacement de table (plan du 8 novembre, C3)
+const RELOCATED = (personId, name, table) => ({ personId, name, table });
+const ANNIV = { id: 'Anniv Julie', name: 'Anniv Julie', individual: false };
+const SOLO = { id: 'Comptoir', name: 'En solo', individual: true };
+const followUrl = id => `/t/${encodeURIComponent(id)}/acces-neuf`;
+const infoTexts = page => page.node('infoBar').querySelectorAll('.info-item').map(item => item.querySelector('p').textContent.replace(/[\u00a0\u202f]/g, ' '));
+const follows = page => page.posts.filter(([url]) => url === '/api/table/person/follow');
+
+test('C3 : personne seule déplacée : un seul follow, jeton recopié sous la nouvelle table, page ouverte dans cet onglet', async () => {
+  const state = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] });
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), 'kfAlerts:1:secret': '1' },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+  assert.deepEqual(follows(page).map(([, body]) => body), [{ table: '1', access: 'secret', token: 'jeton-a' }]);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:Anniv Julie:acces-neuf')), { alice: 'jeton-a' });
+  assert.equal(page.storage.get('kfAlerts:Anniv Julie:acces-neuf'), '1', 'notifications recopiées');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton oublié pour cette table');
+  assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
+  assert.equal(page.node('infoBar').attrs['aria-atomic'], 'false');
+});
+
+test('C3 : une personne déplacée parmi deux : « Ouvrir sa page », sans × avant le premier usage, onglet nommé, repli dans cet onglet', async () => {
+  const state = baseState({ relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
+  for (const blocked of [false, true]) {
+    const page = await open({ state, openBlocked: blocked, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+      respond: url => url === '/api/table/person/follow' ? { url: followUrl('5'), personId: 'bob' } : undefined });
+    assert.equal(follows(page).length, 1);
+    assert.deepEqual(page.assigned, [], 'Alice reste gérée ici : pas d’ouverture d’office');
+    assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5 : ses demandes (duo, « Je suis là ») s’affichent sur sa page.']);
+    const line = page.node('infoBar').querySelector('[data-follow-open="bob"]').parent.parent;
+    assert.equal(line.querySelector('[data-info-dismiss]'), null, 'pas de × avant « Ouvrir sa page »');
+    await page.tap('infoBar', '[data-follow-open="bob"]');
+    assert.deepEqual(page.opened, [['/t/5/acces-neuf', 'kf-person-bob']]);
+    assert.deepEqual(page.assigned, blocked ? ['/t/5/acces-neuf'] : [], blocked ? 'onglet refusé : ouverte dans cet onglet' : 'nouvel onglet');
+    assert.ok(page.node('infoBar').querySelector('[data-info-dismiss]'), '× après le premier usage');
+    await page.poll();
+    assert.equal(follows(page).length, 1, 'un seul follow');
+  }
+});
+
+test('C3 : follow refusé (403) : jeton oublié au relevé suivant, QR de reprise ; panne réseau : jeton gardé, nouvel essai, QR de reprise au troisième', async () => {
+  const state = baseState({ relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
+  let answer = reply(403, { error: 'Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.', code: 'FOLLOW_REFUSED' });
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? answer : undefined });
+  // Le refus n'oublie pas le jeton d'après l'état d'avant la requête : le
+  // relevé suivant tranche (Bob n'est pas revenu ici).
+  await page.poll();
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { alice: 'jeton-a' });
+  assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.']);
+  const broken = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? answer : undefined, session: new Map() && undefined });
+  answer = new Error('réseau');
+  const fresh = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? answer : undefined });
+  assert.deepEqual(JSON.parse(fresh.storage.get('kfPeople:1:secret')), { alice: 'jeton-a', bob: 'jeton-b' }, 'jeton gardé pendant le suivi');
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5.']);
+  answer = reply(503, { error: 'Mise à jour en cours. Réessaie dans quelques instants.', code: 'SERVER_UPDATING' });
+  await fresh.poll(); await fresh.poll();
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5.'], 'une mise à jour ne compte pas');
+  answer = new Error('réseau');
+  await fresh.poll(); await fresh.poll();
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.'], 'trois échecs');
+  answer = { url: followUrl('5'), personId: 'bob' };
+  await fresh.poll();
+  assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5 : ses demandes (duo, « Je suis là ») s’affichent sur sa page.']);
+  assert.ok(broken);
+});
+
+test('C3 : deux personnes de ce téléphone vers « En solo » : « Qui le garde ? » sans ×, aucun follow avant le choix, un seul après', async () => {
+  const state = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)] });
+  const session = sessionMap();
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) }, session,
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  assert.equal(follows(page).length, 0);
+  assert.deepEqual(infoTexts(page), ['Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']);
+  assert.equal(page.node('infoBar').querySelector('[data-info-dismiss]'), null);
+  assert.equal(page.node('infoBar').querySelector('[data-follow-keep="alice"]').attrs['aria-label'], 'Alice garde ce téléphone');
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a']);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:Comptoir:acces-neuf')), { alice: 'jeton-a' });
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'ce téléphone ne gère plus personne ici : la page gardée s’ouvre');
+  // Mémoire de l'onglet : l'avis de Bob suit sur la page d'Alice, pas celui d'Alice (même page).
+  const carried = JSON.parse(session.map.get('kfFollow:Comptoir:acces-neuf') || 'null');
+  assert.deepEqual(Object.keys(carried?.follows || {}), ['bob'], 'seul l’avis de Bob suit');
+  assert.equal(carried.follows.bob.status, 'refused');
+});
+
+test('C3 : « Qui le garde ? » puis Bob ramené par le bar : question retirée, Alice seule suivie, jeton de Bob gardé', async () => {
+  let current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) :
+      url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  assert.deepEqual(infoTexts(page), ['Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']);
+  // Le bar ramène Bob à cette table avant le choix : la question n'a plus lieu d'être.
+  current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  await page.poll();
+  await page.settle();
+  assert.ok(!infoTexts(page).some(text => /Qui le garde|Bob est maintenant/.test(text)), infoTexts(page).join(' | '));
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'Alice seule suivie');
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'Bob reste géré par ce téléphone');
+});
+
+test('C3 : « Qui le garde ? » répondu avant le relevé qui voit Bob ramené : jeton de Bob gardé, aucun avis pour lui', async () => {
+  let current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) :
+      url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  // Le bar ramène Bob ici ; « Alice » est touché avant que la page ne le relise.
+  current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  await page.poll();
+  assert.deepEqual(page.assigned, [], 'Bob est revenu ici : la page reste');
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'Bob reste géré par ce téléphone');
+  assert.ok(!infoTexts(page).some(text => /Bob/.test(text)), infoTexts(page).join(' | '));
+});
+
+test('C3 : relevé de 4 s pendant le follow : le succès va à l’entrée suivie, page ouverte, aucun « QR de reprise »', async () => {
+  let release = null;
+  const held = new Promise(resolve => { release = resolve; });
+  const page = await open({ state: baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] }),
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }) },
+    respond: url => url === '/api/table/person/follow' ? held : undefined });
+  await page.poll();
+  release({ url: followUrl('Anniv Julie'), personId: 'alice' });
+  await page.settle();
+  assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf'], 'sa page s’ouvre');
+  assert.ok(!infoTexts(page).some(text => /QR de reprise/.test(text)), infoTexts(page).join(' | '));
+});
+
+// Jeton d'une personne que ce téléphone ne suit pas (« Qui le garde ? », 403) :
+// oublié avant de quitter la page, même source fermée, jamais d'après un relevé
+// parti avant le refus ; le refus est gardé à côté des jetons (onglet neuf).
+const BOTH_SOLO = extra => baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)], ...extra });
+const FOLLOW_REFUSED = () => reply(403, { error: 'Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.', code: 'FOLLOW_REFUSED' });
+
+test('C3 : « Qui le garde ? » puis départ : jeton de Bob oublié avant d’ouvrir la page d’Alice', async () => {
+  const page = await open({ state: BOTH_SOLO(), storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'plus aucun jeton sous la table quittée');
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'Bob n’est pas suivi');
+});
+
+test('C3 : source fermée, suivi refusé (403) : jeton oublié avant la fin des relevés', async () => {
+  const closed = { relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })], tableClosed: true };
+  const page = await open({ storage: { 'kfPeople:1:secret': JSON.stringify({ bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? closed : url === '/api/table/person/follow' ? FOLLOW_REFUSED() : undefined });
+  await page.poll();
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton oublié');
+  assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.']);
+  const before = page.requests.length;
+  await page.poll(); await page.poll();
+  assert.ok(page.requests.length - before <= 1, 'plus de relevé une fois le suivi tranché');
+});
+
+test('C3 : refus gardé à côté des jetons : un onglet neuf ne relance pas le suivi de la personne non gardée', async () => {
+  const state = BOTH_SOLO({ managedIds: ['carol'], tablePeople: [person('carol', 'Carol')] });
+  const respond = url => url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined;
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b', carol: 'jeton-c' }) }, respond });
+  await page.poll();
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  assert.deepEqual(page.assigned, [], 'Carol est gérée ici : la page reste');
+  // Onglet fermé avant le relevé suivant, puis QR rescanné : même stockage, mémoire de l'onglet vide.
+  const fresh = await open({ state, storage: Object.fromEntries(page.storage), respond });
+  await fresh.poll();
+  assert.deepEqual(follows(fresh), [], 'aucun suivi de Bob depuis l’onglet neuf');
+  assert.deepEqual(Object.keys(JSON.parse(fresh.storage.get('kfPeople:1:secret'))), ['carol'], 'jeton de Bob oublié par le relevé');
+  assert.deepEqual(infoTexts(fresh).filter(text => /Bob/.test(text)), ['Bob est maintenant en solo. Demande au bar son QR de reprise.']);
+});
+
+test('C3 : relevé parti avant « Qui le garde ? » : il ne tranche pas ; Bob ramené ici garde son jeton, sans avis', async () => {
+  const before = BOTH_SOLO({ managedIds: ['carol'], tablePeople: [person('carol', 'Carol')] });
+  let current = before;
+  let held = null;
+  const page = await open({ state: before, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b', carol: 'jeton-c' }) },
+    respond: url => {
+      if (url.startsWith('/api/state?')) return held ? new Promise(resolve => { held.release = resolve; }) : JSON.parse(JSON.stringify(current));
+      return url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined;
+    } });
+  await page.poll();
+  // Un relevé part et tarde ; le bar ramène Bob ici ; « Alice » est touché ensuite.
+  held = {};
+  await page.poll();
+  const stale = held;
+  held = null;
+  current = baseState({ managedIds: ['carol', 'bob'], tablePeople: [person('carol', 'Carol'), person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  await later(5, () => page.tap('infoBar', '[data-follow-keep="alice"]'));
+  stale.release(JSON.parse(JSON.stringify(before)));
+  await page.settle();
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'le relevé d’avant le choix ne tranche pas');
+  await later(10, () => page.poll());
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'Bob ramené ici : son jeton reste');
+  assert.ok(!infoTexts(page).some(text => /Bob/.test(text)), infoTexts(page).join(' | '));
+});
+
+const SOLO_DEVICE_USED = () => reply(403, { error: 'Ce téléphone a déjà un prénom inscrit. Chacun utilise son propre téléphone.', code: 'SOLO_DEVICE_USED' });
+
+// « Qui le garde ? » et suivis vers « En solo » : la question est posée dès que
+// deux personnes y passent sans suivi parti, un suivi « En solo » en cours la
+// suspend, son succès tranche pour les autres.
+const KEEP_BUTTONS = page => page.node('infoBar').querySelectorAll('[data-follow-keep]').map(button => button.textContent);
+const BOB_CAROL_HERE = extra => baseState({ managedIds: ['bob', 'carol'], tablePeople: [person('bob', 'Bob'), person('carol', 'Carol')], ...extra });
+const DEAD_ACCESS = () => reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+const THREE = { alice: 'jeton-a', bob: 'jeton-b', carol: 'jeton-c' };
+
+test('C3 : suivi d’Alice vers « En solo » en cours quand Bob y passe aussi : pas de question, Bob non suivi, page d’Alice ouverte', async () => {
+  let release = null;
+  const held = new Promise(resolve => { release = resolve; });
+  let current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: (url, body) => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url !== '/api/table/person/follow' ? undefined
+      : body.token === 'jeton-a' ? held : SOLO_DEVICE_USED() });
+  // Le suivi d'Alice est parti ; le bar passe aussi Bob « En solo ».
+  current = BOTH_SOLO();
+  await page.poll();
+  assert.ok(!infoTexts(page).some(text => /Qui le garde/.test(text)), infoTexts(page).join(' | '));
+  release({ url: followUrl('Comptoir'), personId: 'alice' });
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'ce téléphone garde Alice : Bob n’est pas suivi');
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {});
+});
+
+test('C3 : suivi d’Alice vers « En solo » en cours puis refusé (403), Bob et Carol y passent aussi : « Qui le garde ? », aucun suivi enchaîné', async () => {
+  let refuse = null;
+  let current = BOB_CAROL_HERE({ relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify(THREE) },
+    respond: (url, body) => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url !== '/api/table/person/follow' ? undefined
+      : body.token === 'jeton-a' ? reply(403, new Promise(resolve => { refuse = () => resolve({ error: 'refus', code: 'FOLLOW_REFUSED' }); }))
+        : { url: followUrl('Comptoir'), personId: 'bob' } });
+  current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO), RELOCATED('carol', 'Carol', SOLO)] });
+  await page.poll();
+  assert.deepEqual(KEEP_BUTTONS(page), [], 'suivi d’Alice en cours : pas de question');
+  const buzzes = page.vibrations.length;
+  refuse();
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'aucun suivi enchaîné');
+  assert.deepEqual(KEEP_BUTTONS(page), ['Bob', 'Carol']);
+  assert.equal(page.vibrations.length - buzzes, 1, 'question posée hors d’un relevé : elle alerte aussi');
+});
+
+test('C3 : suivi d’Alice vers « En solo » en panne, Bob y passe aussi : « Qui le garde ? » au relevé suivant', async () => {
+  let current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url === '/api/table/person/follow' ? new Error('réseau') : undefined });
+  current = BOTH_SOLO();
+  await page.poll();
+  assert.deepEqual(infoTexts(page), ['Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']);
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'un essai, puis la question');
+});
+
+test('C3 : suivi d’Alice vers « En solo » en cours, Bob en attente, puis nouveau QR de la table : Bob non suivi, page d’Alice ouverte', async () => {
+  let release = null;
+  const held = new Promise(resolve => { release = resolve; });
+  let current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? (current[REPLY] ? current : JSON.parse(JSON.stringify(current)))
+      : url === '/api/table/person/follow' ? held : undefined });
+  current = BOTH_SOLO();
+  await page.poll();
+  current = DEAD_ACCESS();
+  await page.poll();
+  release({ url: followUrl('Comptoir'), personId: 'alice' });
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a']);
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {});
+  assert.equal(page.storage.get('kfRefused:1:secret'), undefined);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:Comptoir:acces-neuf')), { alice: 'jeton-a' }, 'le suivi en cours garde son jeton jusqu’à la copie');
+});
+
+test('C3 : soliste déjà gardé, Bob et Carol « En solo » ensuite : « Qui le garde ? », le choix bute sur le soliste (SOLO_DEVICE_USED), page du soliste ouverte', async () => {
+  let current = BOB_CAROL_HERE({ relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify(THREE) },
+    respond: (url, body) => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url !== '/api/table/person/follow' ? undefined
+      : body.token === 'jeton-a' ? { url: followUrl('Comptoir'), personId: 'alice' } : SOLO_DEVICE_USED() });
+  assert.deepEqual(page.assigned, [], 'Bob et Carol restent ici : la page reste');
+  current = baseState({ managedIds: [], relocated: [RELOCATED('bob', 'Bob', SOLO), RELOCATED('carol', 'Carol', SOLO)] });
+  await page.poll();
+  assert.deepEqual(KEEP_BUTTONS(page), ['Bob', 'Carol']);
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'aucun suivi avant le choix');
+  await page.tap('infoBar', '[data-follow-keep="bob"]');
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a', 'jeton-b']);
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page du soliste gardé s’ouvre');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {});
+});
+
+test('C3 : soliste d’avant parti, Bob et Carol « En solo » : « Qui le garde ? », Bob choisi et suivi, Carol non suivie', async () => {
+  let current = BOB_CAROL_HERE({ relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify(THREE) },
+    respond: (url, body) => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url !== '/api/table/person/follow' ? undefined
+      : body.token === 'jeton-c' ? SOLO_DEVICE_USED() : { url: followUrl('Comptoir'), personId: body.token === 'jeton-a' ? 'alice' : 'bob' } });
+  current = baseState({ managedIds: [], relocated: [RELOCATED('bob', 'Bob', SOLO), RELOCATED('carol', 'Carol', SOLO)] });
+  await page.poll();
+  assert.deepEqual(KEEP_BUTTONS(page), ['Bob', 'Carol'], 'un suivi « fait » plus tôt ne retient pas la question');
+  await page.tap('infoBar', '[data-follow-keep="bob"]');
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a', 'jeton-b'], 'Carol n’est pas suivie');
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf']);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {});
+});
+
+test('C3 : « Qui le garde ? » ouverte, Carol passe aussi « En solo » : elle rejoint la question, aucun suivi', async () => {
+  let current = BOTH_SOLO({ managedIds: ['carol'], tablePeople: [person('carol', 'Carol')] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify(THREE) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'carol' } : undefined });
+  assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob']);
+  current = BOTH_SOLO({ relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO), RELOCATED('carol', 'Carol', SOLO)] });
+  await page.poll();
+  assert.deepEqual(follows(page), [], 'aucun suivi avant le choix');
+  assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob', 'Carol']);
+  assert.equal(infoTexts(page)[0], 'Alice, Bob et Carol passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?');
+});
+
+test('C3 : nouveau QR de la table pendant « Qui le garde ? » : question retirée, QR de reprise pour chacun, aucun suivi', async () => {
+  let current = BOTH_SOLO();
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? (current[REPLY] ? current : JSON.parse(JSON.stringify(current))) : url === '/api/table/person/follow' ? FOLLOW_REFUSED() : undefined });
+  assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob']);
+  current = DEAD_ACCESS();
+  await page.poll();
+  assert.deepEqual(KEEP_BUTTONS(page), [], 'plus de choix');
+  assert.equal(infoTexts(page).filter(text => /QR de reprise/.test(text)).length, 2, infoTexts(page).join(' | '));
+  assert.deepEqual(follows(page), []);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {});
+});
+
+test('C3 : suivi refusé (403) puis Bob ramené par le bar : plus d’avis, jeton gardé', async () => {
+  let current = baseState({ managedIds: ['alice'], tablePeople: [person('alice', 'Alice')],
+    relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url === '/api/table/person/follow' ? FOLLOW_REFUSED() : undefined });
+  assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.']);
+  current = baseState({ managedIds: ['alice', 'bob'], tablePeople: [person('alice', 'Alice'), person('bob', 'Bob')] });
+  await later(5, () => page.poll());
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b');
+  assert.ok(!infoTexts(page).some(text => /Bob/.test(text)), infoTexts(page).join(' | '));
+});
+
+test('C3 : suivi refusé (403), Bob ramené puis redéplacé : refus effacé à son retour, suivi de nouveau', async () => {
+  const t5 = { id: '5', name: 'Table 5', individual: false };
+  let current = baseState({ managedIds: ['alice'], tablePeople: [person('alice', 'Alice')], relocated: [RELOCATED('bob', 'Bob', t5)] });
+  let answer = FOLLOW_REFUSED();
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url === '/api/table/person/follow' ? answer : undefined });
+  current = baseState({ managedIds: ['alice', 'bob'], tablePeople: [person('alice', 'Alice'), person('bob', 'Bob')] });
+  await page.poll();
+  assert.equal(page.storage.get('kfRefused:1:secret'), undefined, 'refus effacé au retour de Bob');
+  answer = { url: followUrl('5'), personId: 'bob' };
+  current = baseState({ managedIds: ['alice'], tablePeople: [person('alice', 'Alice')], relocated: [RELOCATED('bob', 'Bob', t5)] });
+  await page.poll();
+  assert.equal(follows(page).length, 2, 'Bob suivi de nouveau');
+});
+
+test('C3 : refus noté avec une horloge en avance : un seul relevé avant d’ouvrir la page suivie', async () => {
+  let release = null;
+  const held = new Promise(resolve => { release = resolve; });
+  const page = await open({ state: BOTH_SOLO(), storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? held : undefined });
+  await page.poll();
+  // « Alice » touché pendant que l'horloge du téléphone avance de 2 s, puis elle se recale.
+  await later(2000, () => page.tap('infoBar', '[data-follow-keep="alice"]'));
+  const before = page.stateRequests().length;
+  release({ url: followUrl('Comptoir'), personId: 'alice' });
+  await page.settle();
+  assert.ok(page.stateRequests().length - before <= 1, `${page.stateRequests().length - before} relevés enchaînés`);
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf']);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {});
+});
+
+test('C3 : refus relu du stockage, même daté dans le futur : tranché par le premier relevé, sans rafale', async () => {
+  const page = await open({ state: BOTH_SOLO(), storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }),
+    'kfRefused:1:secret': JSON.stringify({ bob: { at: Date.now() + 1500, kept: true } }) },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  assert.ok(page.stateRequests().length <= 2, `${page.stateRequests().length} relevés`);
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'Bob n’est pas suivi');
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf']);
+});
+
+test('C3 : relevé d’avant le départ refusé (nouveau QR de la table) : jeton refusé oublié, page suivie ouverte', async () => {
+  let current = BOTH_SOLO();
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? (current[REPLY] ? current : JSON.parse(JSON.stringify(current)))
+      : url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  await page.poll();
+  // Le bar imprime un nouveau QR pour la table 1 : l'ancien accès ne répond plus.
+  current = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton de Bob oublié');
+  assert.equal(page.storage.get('kfRefused:1:secret'), undefined, 'refus effacé avec le jeton');
+});
+
+// Refus 403 d'un suivi : relevé parti avant, départ, onglet neuf, accès mort ;
+// personne non gardée et source fermée.
+const T5 = { id: '5', name: 'Table 5', individual: false };
+const BOB_AT_T5 = () => baseState({ managedIds: ['alice'], tablePeople: [person('alice', 'Alice')], relocated: [RELOCATED('bob', 'Bob', T5)] });
+
+test('C3 : relevé parti avant un refus 403 : il ne tranche pas ; le suivant oublie le jeton', async () => {
+  let refuse = null;
+  let held = null;
+  const page = await open({ state: BOB_AT_T5(), storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => {
+      if (url.startsWith('/api/state?')) return held ? new Promise(resolve => { held.release = resolve; }) : BOB_AT_T5();
+      return url === '/api/table/person/follow' ? reply(403, new Promise(resolve => { refuse = () => resolve({ error: 'refus', code: 'FOLLOW_REFUSED' }); })) : undefined;
+    } });
+  // Un relevé part et tarde, puis le 403 du suivi arrive.
+  held = {};
+  await page.poll();
+  const stale = held;
+  held = null;
+  refuse();
+  await page.settle();
+  stale.release(BOB_AT_T5());
+  await page.settle();
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, 'jeton-b', 'le relevé parti avant le refus ne tranche pas');
+  await page.poll();
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, undefined, 'le relevé suivant oublie le jeton');
+});
+
+test('C3 : suivi refusé (403) d’une personne, l’autre suivie : la page reste avec le QR de reprise, un relevé de plus, jeton oublié', async () => {
+  const page = await open({ state: baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV), RELOCATED('bob', 'Bob', T5)] }),
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: (url, body) => url !== '/api/table/person/follow' ? undefined : body.token === 'jeton-a' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : FOLLOW_REFUSED() });
+  assert.deepEqual(page.assigned, [], 'refus non gardé : la page reste pour dire quoi faire');
+  assert.ok(infoTexts(page).includes('Bob est maintenant à Table 5. Demande au bar son QR de reprise.'), infoTexts(page).join(' | '));
+  const before = page.stateRequests().length;
+  await page.poll();
+  assert.equal(page.stateRequests().length - before, 1, 'aucun relevé forcé');
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, undefined, 'jeton de Bob oublié au relevé suivant');
+});
+
+test('C3 : refus 403 gardé : un onglet neuf ne relance pas le suivi, son premier relevé oublie le jeton', async () => {
+  const respond = url => url === '/api/table/person/follow' ? FOLLOW_REFUSED() : undefined;
+  const page = await open({ state: BOB_AT_T5(), storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) }, respond });
+  assert.equal(follows(page).length, 1);
+  // Onglet neuf avant le relevé suivant : même stockage, mémoire de l'onglet vide.
+  const fresh = await open({ state: BOB_AT_T5(), storage: Object.fromEntries(page.storage), respond });
+  assert.deepEqual(follows(fresh), [], 'aucun nouveau suivi de Bob');
+  assert.deepEqual(Object.keys(JSON.parse(fresh.storage.get('kfPeople:1:secret'))), ['alice']);
+  assert.ok(infoTexts(fresh).includes('Bob est maintenant à Table 5. Demande au bar son QR de reprise.'), infoTexts(fresh).join(' | '));
+});
+
+test('C3 : refus 403 puis nouveau QR de la table : jeton et refus oubliés, la page reste avec le QR de reprise', async () => {
+  let current = BOB_AT_T5();
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? (current[REPLY] ? current : JSON.parse(JSON.stringify(current))) : url === '/api/table/person/follow' ? FOLLOW_REFUSED() : undefined });
+  current = DEAD_ACCESS();
+  await page.poll();
+  assert.deepEqual(Object.keys(JSON.parse(page.storage.get('kfPeople:1:secret'))), ['alice']);
+  assert.equal(page.storage.get('kfRefused:1:secret'), undefined);
+  assert.deepEqual(page.assigned, []);
+  assert.ok(infoTexts(page).includes('Bob est maintenant à Table 5. Demande au bar son QR de reprise.'), infoTexts(page).join(' | '));
+});
+
+test('C3 : source fermée, « Qui le garde ? » répondu : jeton de la personne non gardée oublié, page de la personne gardée ouverte', async () => {
+  const closed = { relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO)], tableClosed: true };
+  const page = await open({ storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? closed : url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  assert.deepEqual(infoTexts(page), ['Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']);
+  assert.equal(page.vibrations.length, 1, 'la question alerte aussi à une source fermée');
+  await page.tap('infoBar', '[data-follow-keep="alice"]');
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a']);
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf']);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {});
+});
+
+// Suivi « En solo » en cours : nouveau QR, SOLO_DEVICE_USED, panne ; suivis
+// qui attendent derrière lui ; second geste séparé ; question plus annoncée.
+for (const [what, failure] of [['erreur du serveur', [503, { error: 'Sauvegarde impossible : réessaie dans un instant.' }]],
+  ['mise à jour du serveur', [503, { error: 'Mise à jour en cours. Réessaie dans quelques instants.', code: 'SERVER_UPDATING' }]],
+  ['refus 403', [403, { error: 'refus', code: 'FOLLOW_REFUSED' }]]]) {
+  test(`C3 : Carol suivie, suivi d’Alice vers « En solo » en cours, nouveau QR de la table, puis ${what} : refus gardé, jeton oublié, page de Carol ouverte`, async () => {
+    let answer = null;
+    let current = baseState({ managedIds: [], relocated: [RELOCATED('carol', 'Carol', ANNIV), RELOCATED('alice', 'Alice', SOLO)] });
+    const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', carol: 'jeton-c' }) },
+      respond: (url, body) => url.startsWith('/api/state?') ? (current[REPLY] ? current : JSON.parse(JSON.stringify(current)))
+        : url !== '/api/table/person/follow' ? undefined : body.token === 'jeton-c' ? { url: followUrl('Anniv Julie'), personId: 'carol' }
+          : reply(failure[0], new Promise(resolve => { answer = () => resolve(failure[1]); })) });
+    current = DEAD_ACCESS();
+    await page.poll();
+    answer();
+    await page.settle();
+    assert.ok(infoTexts(page).includes('Alice est maintenant en solo. Demande au bar son QR de reprise.'), infoTexts(page).join(' | '));
+    assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'aucun relevé ne tranchera : jeton oublié aussitôt');
+    assert.equal(page.storage.get('kfRefused:1:secret'), undefined);
+    assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf'], 'la page de Carol s’ouvre');
+  });
+}
+
+test('C3 : suivi d’Alice vers « En solo » en cours refusé SOLO_DEVICE_USED, Bob et Carol y passent aussi : refus gardé, « Qui le garde ? » pour eux (l’un d’eux peut être le soliste de ce téléphone)', async () => {
+  let refuse = null;
+  let current = BOB_CAROL_HERE({ relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify(THREE) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url !== '/api/table/person/follow' ? undefined
+      : reply(403, new Promise(resolve => { refuse = () => resolve({ error: 'Ce téléphone a déjà un prénom inscrit.', code: 'SOLO_DEVICE_USED' }); })) });
+  current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', SOLO), RELOCATED('carol', 'Carol', SOLO)] });
+  await page.poll();
+  refuse();
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'aucun suivi enchaîné');
+  assert.deepEqual(KEEP_BUTTONS(page), ['Bob', 'Carol']);
+  assert.deepEqual(JSON.parse(page.storage.get('kfRefused:1:secret')), { alice: { kept: true } });
+});
+
+test('C3 : « Qui le garde ? » sans Array.prototype.at (Safari 14, Chrome 85), page cachée : question, notification « réponse attendue »', async () => {
+  const page = await open({ noArrayAt: true, state: BOTH_SOLO(), hidden: true, notification: { permission: 'granted' }, audio: {},
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }), 'kfAlerts:1:secret': '1' } });
+  assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob']);
+  assert.notEqual(page.node('conn').textContent, 'Hors ligne');
+  assert.deepEqual(page.notifications.map(notice => [notice.title, String(notice.body).replace(/[  ]/g, ' ')]),
+    [['Karaoké : réponse attendue', 'Alice et Bob passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?']]);
+});
+
+test('C3 : suivi d’Alice vers « En solo » en cours quand Bob y passe, puis en panne : rien d’enchaîné, « Qui le garde ? » au relevé suivant', async () => {
+  let fail = null;
+  let current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url === '/api/table/person/follow'
+      ? reply(503, new Promise(resolve => { fail = () => resolve({ error: 'Sauvegarde impossible : réessaie dans un instant.' }); })) : undefined });
+  current = BOTH_SOLO();
+  await page.poll();
+  fail();
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'Bob n’est pas suivi après la panne');
+  await page.poll();
+  assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob']);
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a']);
+});
+
+test('C3 : deux gestes séparés vers « En solo » : Alice suivie, puis Bob refusé SOLO_DEVICE_USED : QR de reprise, page d’Alice ouverte avec ce message', async () => {
+  let current = baseState({ managedIds: ['bob'], tablePeople: [person('bob', 'Bob')], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  const session = sessionMap();
+  const page = await open({ state: current, session, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: (url, body) => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url !== '/api/table/person/follow' ? undefined
+      : body.token === 'jeton-a' ? { url: followUrl('Comptoir'), personId: 'alice' } : SOLO_DEVICE_USED() });
+  assert.deepEqual(page.assigned, [], 'Bob est encore ici : la page reste');
+  current = baseState({ managedIds: [], relocated: [RELOCATED('bob', 'Bob', SOLO)] });
+  await page.poll();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a', 'jeton-b']);
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton de Bob oublié avant de partir');
+  assert.equal(JSON.parse(session.map.get('kfFollow:Comptoir:acces-neuf')).follows.bob.status, 'refused', 'son message suit');
+});
+
+test('C3 : suivi d’Alice vers « En solo » réussi, Bob vers Table 5 en attente : Bob suivi quand même, page d’Alice ouverte', async () => {
+  let release = null;
+  const held = new Promise(resolve => { release = resolve; });
+  const session = sessionMap();
+  const page = await open({ state: baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', T5)] }), session,
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: (url, body) => url !== '/api/table/person/follow' ? undefined : body.token === 'jeton-a' ? held : { url: followUrl('5'), personId: 'bob' } });
+  release({ url: followUrl('Comptoir'), personId: 'alice' });
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a', 'jeton-b'], 'un suivi vers une table n’est pas tranché par le soliste');
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf']);
+  assert.equal(JSON.parse(session.map.get('kfFollow:Comptoir:acces-neuf')).follows.bob.status, 'done');
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:5:acces-neuf')), { bob: 'jeton-b' });
+});
+
+test('C3 : suivi d’Alice vers « En solo » en cours, Bob vers Table 5 en attente, nouveau QR de la table : Bob non suivi, jeton oublié aussitôt, page d’Alice ouverte avec son message', async () => {
+  let release = null;
+  const held = new Promise(resolve => { release = resolve; });
+  let current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO), RELOCATED('bob', 'Bob', T5)] });
+  const session = sessionMap();
+  const page = await open({ state: current, session, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: (url, body) => url.startsWith('/api/state?') ? (current[REPLY] ? current : JSON.parse(JSON.stringify(current)))
+      : url !== '/api/table/person/follow' ? undefined : body.token === 'jeton-a' ? held : { url: followUrl('5'), personId: 'bob' } });
+  current = DEAD_ACCESS();
+  await page.poll();
+  assert.equal(JSON.parse(page.storage.get('kfPeople:1:secret')).bob, undefined, 'aucun relevé ne tranchera : jeton de Bob oublié aussitôt');
+  assert.ok(infoTexts(page).includes('Bob est maintenant à Table 5. Demande au bar son QR de reprise.'), infoTexts(page).join(' | '));
+  release({ url: followUrl('Comptoir'), personId: 'alice' });
+  await page.settle();
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a'], 'Bob n’est pas suivi');
+  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  assert.equal(JSON.parse(session.map.get('kfFollow:Comptoir:acces-neuf')).follows.bob.status, 'refused', 'son message suit');
+});
+
+test('C3 : « Qui le garde ? » puis Bob plus annoncé : question retirée, Alice suivie', async () => {
+  let current = BOTH_SOLO();
+  const page = await open({ state: current, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(current)) : url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
+  current = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', SOLO)] });
+  await page.poll();
+  assert.deepEqual(KEEP_BUTTONS(page), []);
+  assert.deepEqual(follows(page).map(([, body]) => body.token), ['jeton-a']);
+});
+
+test('C3 : source fermée : seulement la barre d’infos du suivi sur l’écran du lien périmé, puis plus de relevé ; message tableMoved', async () => {
+  let closed = { relocated: [RELOCATED('alice', 'Alice', { id: '5', name: 'Table 5', individual: false })], tableClosed: true };
+  let followAnswer = new Error('réseau');
+  const page = await open({ storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }) },
+    respond: url => url.startsWith('/api/state?') ? closed : url === '/api/table/person/follow' ? followAnswer : undefined });
+  assert.equal(page.node('fatalBox').hidden, false);
+  assert.equal(page.node('stageWho').textContent, 'Lien périmé');
+  assert.deepEqual(infoTexts(page), ['Alice est maintenant à Table 5.']);
+  followAnswer = { url: followUrl('5'), personId: 'alice' };
+  await page.poll();
+  assert.deepEqual(page.assigned, ['/t/5/acces-neuf']);
+  closed = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  const before = page.requests.length;
+  await page.poll(); await page.poll();
+  assert.ok(page.requests.length - before <= 1, 'plus de relevé une fois le lien périmé');
+  // Message tableMoved, sur la page qui gère désormais la personne.
+  const moved = baseState();
+  moved.tablePeople[0].inbox = [{ id: 'n1', kind: 'tableMoved', at: Date.now(), params: { table: 'Table 1', individual: false } },
+    { id: 'n2', kind: 'tableMoved', at: Date.now(), params: { table: 'En solo', individual: true } }];
+  const target = await open({ state: moved });
+  assert.deepEqual(infoTexts(target), ['Le bar a déplacé Alice à Table 1, avec ses chansons.', 'Le bar a mis Alice en solo, avec ses chansons.']);
+});
+
+test('C3 : barre d’infos rendue ligne par ligne : « Ouvrir sa page » focalisé, une autre info arrive, même nœud et focus gardé', async () => {
+  const state = baseState({ relocated: [RELOCATED('bob', 'Bob', { id: '5', name: 'Table 5', individual: false })] });
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('5'), personId: 'bob' } : undefined });
+  const button = page.node('infoBar').querySelector('[data-follow-open="bob"]');
+  button.focus();
+  page.state.closing = { at: Date.now() + 3600000 };
+  page.state.tablePeople[0].inbox = [{ id: 'n1', kind: 'inviteExpired', at: Date.now(), params: { name: 'Zoé', title: 'Toxic' } },
+    { id: 'n2', kind: 'inviteExpired', at: Date.now(), params: { name: 'Max', title: 'Halo' } }];
+  await page.poll();
+  // Nœuds comparés par identité : un échec n'imprime pas toute la page simulée.
+  assert.ok(page.node('infoBar').querySelector('[data-follow-open="bob"]') === button, 'même nœud');
+  assert.ok(page.document.activeElement === button, 'focus gardé');
+  assert.ok(page.node('infoBar').querySelector('[data-info-more]'), '« +N autres messages »');
+});
+
+// ---------------------------------------------------------------- lot E, E1
+// Un « ⋯ » par titre, qui déplie une rangée de boutons à texte ; la liste est
+// réécrite toutes les 4 s : état déplié et focus gardés par titre. Nœuds
+// comparés par identité (assert.ok) : un échec n'imprime pas la page simulée.
+const songToggle = (page, key) => page.node('peopleList').querySelectorAll('[data-song-more]').find(node => node.dataset.songMore === key);
+const songRow = (page, key) => page.$(songToggle(page, key).getAttribute('aria-controls'));
+
+test('E1 : « ⋯ » d’un titre : un seul déplié, second toucher et Échap, noms en français et en anglais, gardé au relevé de 4 s, titre déjà prêt', async () => {
+  const state = tuneState();
+  state.tablePeople[0].songs.push({ entryId: 'e2', songId: 4, title: 'Second', artist: 'Moi' });
+  const page = await open({ state });
+  const first = songToggle(page, 'r:alice:e1');
+  assert.equal(first.getAttribute('aria-expanded'), 'false');
+  assert.equal(first.getAttribute('aria-label'), 'Actions pour « Mon titre »');
+  assert.ok(songRow(page, 'r:alice:e1').hidden === true, 'rangée repliée');
+  // La rangée suit le « ⋯ » dans le balisage : Tab va du « ⋯ » à ses boutons.
+  assert.ok(first.parent.children.indexOf(songRow(page, 'r:alice:e1')) === first.parent.children.indexOf(first) + 1, 'rangée juste après le « ⋯ »');
+  await page.click(first);
+  assert.equal(first.getAttribute('aria-expanded'), 'true');
+  assert.ok(songRow(page, 'r:alice:e1').hidden === false, 'rangée dépliée');
+  assert.ok(page.document.activeElement === first, 'focus sur le « ⋯ »');
+  const row = songRow(page, 'r:alice:e1');
+  assert.deepEqual(row.querySelectorAll('button').map(visibleText), ['Paroles', 'Réglages', 'Changer l’ordre', 'Chercher un duo', 'Retirer']);
+  assert.equal(row.querySelector('[data-lyrics-title]').textContent.trim(), '♪ Paroles');
+  assert.equal(row.querySelector('[data-lyrics-title] span').getAttribute('aria-hidden'), 'true', '♪ caché aux lecteurs d’écran');
+  assert.ok(row.querySelectorAll('button').at(-1).classList.contains('danger'), '« Retirer » en dernier, en style danger');
+  // Un autre « ⋯ » déplié : le premier se replie.
+  const second = songToggle(page, 'r:alice:e2');
+  await page.click(second);
+  assert.equal(first.getAttribute('aria-expanded'), 'false');
+  assert.ok(songRow(page, 'r:alice:e1').hidden === true, 'un seul déplié sur la page');
+  // Second toucher : replié, le focus reste sur le « ⋯ ».
+  await page.click(second);
+  assert.equal(second.getAttribute('aria-expanded'), 'false');
+  assert.ok(page.document.activeElement === second, 'focus resté sur le « ⋯ »');
+  // Titre déjà prêt dans la file : le même « ⋯ ».
+  const sent = songToggle(page, 's:alice:k1');
+  assert.ok(sent, 'titre déjà prêt : un « ⋯ »');
+  await page.click(sent);
+  assert.deepEqual(songRow(page, 's:alice:k1').querySelectorAll('button').map(visibleText), ['Paroles', 'Réglages']);
+  // Échap, le focus dans la rangée : replié, focus revenu sur le « ⋯ ».
+  songRow(page, 's:alice:k1').querySelector('[data-song-settings]').focus();
+  page.dispatch(page.document.activeElement, 'keydown', { key: 'Escape' });
+  await page.settle();
+  assert.equal(sent.getAttribute('aria-expanded'), 'false');
+  assert.ok(page.document.activeElement === sent, 'Échap : focus sur le « ⋯ »');
+  // Relevé de 4 s : liste réécrite, le titre reste déplié, focus sur le même bouton.
+  await page.click(first);
+  songRow(page, 'r:alice:e1').querySelector('[data-reorder-song]').focus();
+  await page.poll();
+  assert.ok(songToggle(page, 'r:alice:e1') !== first, 'liste réécrite');
+  assert.equal(songToggle(page, 'r:alice:e1').getAttribute('aria-expanded'), 'true', 'toujours déplié');
+  assert.ok(page.document.activeElement === songRow(page, 'r:alice:e1').querySelector('[data-reorder-song]'), 'focus rendu au même bouton');
+  assert.equal(page.document.activeElement.focusOptions?.preventScroll, true, 'focus rendu sans faire défiler la page');
+  // En anglais : le nom du « ⋯ » et ceux des boutons, qui disent le titre.
+  const english = await open({ state: tuneState(), languages: ['en'] });
+  const toggle = songToggle(english, 'r:alice:e1');
+  assert.equal(toggle.getAttribute('aria-label'), 'Actions for “Mon titre”');
+  await english.click(toggle);
+  assert.deepEqual(songRow(english, 'r:alice:e1').querySelectorAll('button').map(button => button.getAttribute('aria-label')),
+    ['Lyrics of Mon titre', 'Settings for Mon titre', 'Find a duet for Mon titre', 'Remove Mon titre']);
+});
+
+test('E1 : fenêtre ouverte depuis la rangée puis fermée après le relevé, « Retirer » refusé, titre parti vers KaraFun, position', async () => {
+  const state = tuneState();
+  state.tablePeople[0].songs.push({ entryId: 'e2', songId: 4, title: 'Second', artist: 'Moi' });
+  const page = await open({ state, respond: url => url === '/api/table/song/remove'
+    ? reply(409, { error: 'Cette chanson est déjà prête dans KaraFun.' }) : undefined });
+  const inRow = selector => songRow(page, 'r:alice:e1').querySelector(selector);
+  await page.click(songToggle(page, 'r:alice:e1'));
+  // Réglages, puis ♪ Paroles : la liste est réécrite pendant que la fenêtre est ouverte.
+  for (const selector of ['[data-song-settings]', '[data-lyrics-title]']) {
+    inRow(selector).focus();
+    await page.click(inRow(selector));
+    assert.ok(page.sheetOpen(), `${selector} : fenêtre ouverte`);
+    await page.poll();
+    await page.click(page.find('sheetPanel', '[data-close-sheet]'));
+    assert.ok(page.document.activeElement === inRow(selector), `${selector} : focus rendu à son bouton`);
+  }
+  // « Retirer » refusé : message d'erreur, rangée dépliée, focus sur le bouton, même après le relevé.
+  inRow('[data-remove-song]').focus();
+  await page.click(inRow('[data-remove-song]'));
+  assert.deepEqual(page.toast(), { text: 'Cette chanson est déjà prête dans KaraFun.', bad: true, warn: false, hidden: false });
+  assert.equal(songToggle(page, 'r:alice:e1').getAttribute('aria-expanded'), 'true');
+  assert.ok(page.document.activeElement === inRow('[data-remove-song]'), 'focus sur « Retirer »');
+  await page.poll();
+  assert.equal(songToggle(page, 'r:alice:e1').getAttribute('aria-expanded'), 'true', 'toujours dépliée après le relevé');
+  assert.ok(page.document.activeElement === inRow('[data-remove-song]'), 'focus encore sur « Retirer »');
+  // Le titre part vers KaraFun pendant que sa rangée a le focus : focus sur « ＋ Chanson », état oublié.
+  const alice = page.state.tablePeople[0];
+  alice.inKaraFun.push({ ...alice.songs.shift(), canAdjust: false });
+  await page.poll();
+  assert.equal(songToggle(page, 'r:alice:e1'), undefined, 'titre parti de sa liste');
+  assert.ok(page.document.activeElement === page.find('peopleList', '[data-add-song="alice"]'), 'focus sur « ＋ Chanson » de sa fiche');
+  assert.equal(page.node('peopleList').querySelectorAll('[aria-expanded="true"]').length, 0, 'état déplié oublié');
+  // « Duos uniquement » : le premier bouton de la fiche est « ＋ Duo ».
+  const strict = tuneState({ rules: { duoOnly: true } });
+  strict.tablePeople[0].songs.push({ entryId: 'e2', songId: 4, title: 'Second', artist: 'Moi' });
+  const duo = await open({ state: strict });
+  await duo.click(songToggle(duo, 'r:alice:e1'));
+  songRow(duo, 'r:alice:e1').querySelector('[data-remove-song]').focus();
+  duo.state.tablePeople[0].songs.shift();
+  await duo.poll();
+  assert.ok(duo.document.activeElement === duo.find('peopleList', '[data-duet-song="alice"]'), '« ＋ Duo » en « Duos uniquement »');
+  // Position (E1) : `turn` quand l'état donne la position, `on-stage` sur scène, rien sinon.
+  const line = async extra => (await open({ state: extra })).find('peopleList', '.person-state');
+  const ranked = await line(baseState({ queue: [{ pos: 3, source: 'helper', id: 'alice', ids: ['alice'], name: 'Alice', title: 'Mon titre', song: { entryId: 'e1', title: 'Mon titre' } }] }));
+  assert.ok(ranked.classList.contains('turn') && !ranked.classList.contains('on-stage'), `position : ${ranked.textContent}`);
+  assert.match(ranked.textContent, /dans la file/);
+  const stagedState = baseState();
+  stagedState.tablePeople[0].onStage = true;
+  const staged = await line(stagedState);
+  assert.ok(staged.classList.contains('on-stage') && !staged.classList.contains('turn'), 'sur scène');
+  assert.equal(staged.textContent, 'Sur scène');
+  const idle = await line(baseState());
+  assert.ok(!idle.classList.contains('turn') && !idle.classList.contains('on-stage'), `autre état : ${idle.textContent}`);
+  const leftState = baseState();
+  leftState.tablePeople[0].active = false;
+  const gone = await line(leftState);
+  assert.ok(!gone.classList.contains('turn') && !gone.classList.contains('on-stage'), 'personne partie');
+});
+
+// ---------------------------------------------------------------- lot E, E2 à E7
+test('E2, E7 : textes courts en français et en anglais : intro absente, inscription, duo invité, présence, « Duos uniquement », invitation à une table et en solo', async () => {
+  for (const [languages, words] of [[['fr'], {
+    join: 'Inscris-toi, puis choisis tes chansons.', guest: 'Alice chantera aussi en duo avec Marc sur « Hit ».',
+    presence: 'Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.',
+    duoOnly: 'Ce soir, le bar ne prend que des duos.', table: 'Sur « Slow ». Alice garde ses propres chansons. Réponds avant le tour d’Emma.',
+    solo: 'Sur « Slow ». Tu gardes tes propres chansons. Réponds avant le tour d’Emma.' }], [['en'], {
+    join: 'Sign up, then pick your songs.', guest: 'Alice will also sing a duet with Marc on “Hit”.',
+    presence: 'Confirm they’re here. With no answer by their turn, the song lets the next one go first and comes back right after. For a duet, one answer is enough.',
+    duoOnly: 'Tonight the bar only takes duets.', table: 'On “Slow”. Alice keeps their own songs. Answer before Emma’s turn.',
+    solo: 'On “Slow”. You keep your own songs. Answer before Emma’s turn.' }]]) {
+    const lang = languages[0];
+    const newcomer = await open({ state: baseState({ managedIds: [], tablePeople: [] }), languages });
+    assert.equal(newcomer.node('joinIntro').textContent, words.join, `${lang} : #joinIntro`);
+    const guest = baseState();
+    guest.tablePeople[0].guestDuos = [{ entryId: 'g1', ownerId: 'marc', fromName: 'Marc', song: { title: 'Hit' } }];
+    const page = await open({ state: guest, languages });
+    assert.equal(page.$('peopleIntro'), null, `${lang} : plus d’intro sous « Mes chanteurs »`);
+    const notice = page.find('peopleList', '.notice.ok').textContent;
+    assert.ok(notice.startsWith(words.guest), `${lang} : avis du duo invité : ${notice}`);
+    assert.doesNotMatch(notice, /propres chansons|own songs/, `${lang} : sans la seconde phrase`);
+    const ready = baseState();
+    ready.tablePeople[0].needConfirm = true;
+    assert.equal((await open({ state: ready, languages })).node('attentionText').textContent, words.presence, `${lang} : présence`);
+    const strict = await open({ state: baseState({ rules: { duoOnly: true } }), languages });
+    assert.ok(strict.node('infoBar').querySelectorAll('.info-item p').some(p => p.textContent === words.duoOnly), `${lang} : « Duos uniquement » d’une ligne`);
+    const invited = baseState();
+    invited.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Emma', song: { title: 'Slow' } }];
+    assert.equal((await open({ state: invited, languages })).node('attentionText').textContent, words.table, `${lang} : invitation à une table`);
+    const soloState = baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } });
+    soloState.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Emma', song: { title: 'Slow' } }];
+    const solo = await open({ state: soloState, path: '/t/Comptoir/secret', languages });
+    assert.equal(solo.node('attentionText').textContent, words.solo, `${lang} : invitation en solo`);
+    assert.equal(solo.$('peopleIntro'), null, `${lang} : en solo non plus`);
+  }
+});
+
+test('E7 : pastille de « Ma table » : demandes remises à plus tard comprises, l’étape du refus pas en plus, à 0, 1 et 2, en français et en anglais, en solo', async () => {
+  const two = () => {
+    const state = baseState();
+    state.tablePeople = [person('alice', 'Alice', { invites: [{ entryId: 'x1', fromName: 'Léa', song: { title: 'Slow' } }] }),
+      person('bob', 'Bob', { invites: [{ entryId: 'x2', fromName: 'Max', song: { title: 'Rock' } }] })];
+    state.managedIds = ['alice', 'bob'];
+    return state;
+  };
+  const page = await open({ state: two() });
+  const badge = () => page.node('navTableBadge');
+  const name = () => page.node('nav-table').getAttribute('aria-label');
+  assert.equal(badge().textContent, '2');
+  assert.equal(badge().hidden, false);
+  assert.equal(badge().getAttribute('aria-hidden'), 'true', 'le chiffre est dans le nom de l’onglet');
+  assert.equal(name(), 'Ma table, 2 demandes en attente');
+  await page.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(page.node('attention').hidden, false, 'la seconde demande s’affiche');
+  assert.equal(badge().textContent, '2', 'remise à plus tard : encore comptée');
+  await page.tap('attentionChoices', '[data-attn="no"]');
+  assert.match(page.node('attentionTitle').textContent, /Que dire à Max/, 'étape du refus');
+  assert.equal(badge().textContent, '2', 'l’étape du refus ne compte pas en plus');
+  page.state.tablePeople[1].invites = [];
+  await page.poll();
+  assert.equal(badge().textContent, '1');
+  assert.equal(name(), 'Ma table, 1 demande en attente');
+  page.state.tablePeople[0].invites = [];
+  await page.poll();
+  assert.equal(badge().hidden, true, 'à 0 : masquée');
+  assert.equal(name(), 'Ma table');
+  const english = await open({ state: two(), languages: ['en'] });
+  assert.equal(english.node('nav-table').getAttribute('aria-label'), 'My table, 2 pending requests');
+  english.state.tablePeople[1].invites = [];
+  await english.poll();
+  assert.equal(english.node('nav-table').getAttribute('aria-label'), 'My table, 1 pending request');
+  const soloState = baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } });
+  soloState.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Léa', song: { title: 'Slow' } }];
+  for (const [languages, label, empty] of [[['fr'], 'Mes titres, 1 demande en attente', 'Mes titres'], [['en'], 'My songs, 1 pending request', 'My songs']]) {
+    const solo = await open({ state: structuredClone(soloState), path: '/t/Comptoir/secret', languages });
+    assert.equal(solo.node('nav-table').getAttribute('aria-label'), label);
+    solo.state.tablePeople[0].invites = [];
+    await solo.poll();
+    assert.equal(solo.node('nav-table').getAttribute('aria-label'), empty);
+    assert.equal(solo.node('navTableBadge').hidden, true);
+  }
+});
+
+test('E7 : pastille de connexion masquée à « À jour », visible à « Connexion… », « Hors ligne » et « Lien périmé »', async () => {
+  let answer;
+  const page = boot({ respond: url => url.startsWith('/api/state?') ? answer : undefined });
+  assert.equal(page.node('conn').textContent, 'Connexion…');
+  assert.equal(page.node('conn').hidden, false, 'au chargement');
+  await page.settle();
+  assert.equal(page.node('conn').textContent, 'À jour');
+  assert.equal(page.node('conn').hidden, true, 'à jour : masquée');
+  answer = new TypeError('Failed to fetch');
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'Hors ligne');
+  assert.equal(page.node('conn').hidden, false);
+  answer = undefined;
+  await page.poll();
+  assert.equal(page.node('conn').hidden, true);
+  answer = reply(403, { error: 'Lien de table refusé.', code: 'TABLE_ACCESS' });
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'Lien périmé');
+  assert.equal(page.node('conn').hidden, false);
+});
+
+test('E5 : fiche d’un titre : « Plus de choix » replié, masqué quand aucun de ses boutons n’est visible, rendu au changement de chanteur', async () => {
+  const page = await open();
+  await page.click(page.node('nav-catalog'));
+  await pickCatalogSong(page);
+  const panel = page.node('sheetPanel');
+  assert.deepEqual(panel.querySelectorAll('.sheet-actions button').filter(button => !button.closest('details')).map(button => button.id),
+    ['appendSong', 'duetSongChoice', 'songLyrics'], 'Ajouter, puis Chanter en duo et Voir les paroles');
+  const more = page.node('songMoreChoices');
+  assert.equal(more.hidden, false);
+  assert.equal(more.open, undefined, 'replié');
+  assert.equal(more.querySelector('summary').textContent, 'Plus de choix');
+  assert.ok(more.querySelector('[id="replaceSong"]') && more.querySelector('[id="openDuetChoice"]'), 'Remplacer et duo ouvert dans le repli');
+  // « Duos uniquement », duo ouvert déjà en cours, pas de Battle possible : rien à déplier.
+  const strict = baseState({ rules: { duoOnly: true }, battle: { phase: 'cooldown', eligiblePersonIds: [], votedPersonIds: [], minVoters: 2, registered: 4 } });
+  strict.tablePeople = [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre', duet: { state: 'open', kind: 'duo' } }] }),
+    person('bob', 'Bob')];
+  strict.managedIds = ['alice', 'bob'];
+  const duo = await open({ state: strict });
+  await duo.click(duo.node('nav-catalog'));
+  await pickCatalogSong(duo);
+  assert.equal(duo.node('songPerson').value, 'alice');
+  assert.equal(duo.$('songBattle'), null, 'pas de Battle possible');
+  assert.equal(duo.node('songMoreChoices').hidden, true, 'aucun bouton visible : « Plus de choix » masqué');
+  assert.ok(duo.node('duetSongChoice').classList.contains('primary'), 'le duo reste le bouton principal');
+  await duo.change('songPerson', 'bob');
+  assert.equal(duo.node('openDuetChoice').hidden, false);
+  assert.equal(duo.node('songMoreChoices').hidden, false, 'Bob peut chercher un duo : « Plus de choix » revient');
+});
+
+test('E3, E4 : Battle au repos repliée sous « Comment ça marche ? » ; carte « Sur scène » masquée au Catalogue sauf avec « Rejoindre la Battle »', async () => {
+  const page = await open();
+  assert.equal(page.node('battleBox').hidden, false);
+  assert.ok(page.find('battleVotes', '[data-battle-propose]'), '« Proposer une Battle » visible');
+  assert.equal(page.node('battleIntro').hidden, true);
+  assert.equal(page.node('battleText').hidden, true);
+  const help = page.node('battleHelp');
+  assert.equal(help.hidden, false);
+  assert.equal(help.open, undefined, 'replié');
+  assert.match(help.querySelector('summary').textContent, /^Comment ça marche\s\?$/);
+  assert.match(page.node('battleHelpText').textContent, /^Le bar lance un titre collectif\..*Propose jusqu’à trois titres/);
+  page.state.battle = { ...page.state.battle, phase: 'voting', mode: 'songs', songOptions: [{ songId: 9, title: 'Tube', artist: 'Groupe', votes: 0 }],
+    eligiblePersonIds: ['alice'], closesAt: Date.now() + 60000 };
+  await page.poll();
+  assert.equal(page.node('battleHelp').hidden, true, 'vote : comme avant');
+  assert.equal(page.node('battleIntro').hidden, false);
+  assert.match(page.node('battleText').textContent, /Choisis un titre/);
+  // Carte « Sur scène » : Ma table et La file oui, Catalogue non, sauf avec « Rejoindre la Battle ».
+  const stage = await open();
+  assert.equal(stage.node('stageBox').hidden, false);
+  await stage.click(stage.node('nav-queue'));
+  assert.equal(stage.node('stageBox').hidden, false, 'La file');
+  await stage.click(stage.node('nav-catalog'));
+  assert.equal(stage.node('stageBox').hidden, true, 'Catalogue : masquée');
+  stage.state.battle = { ...stage.state.battle, phase: 'requested', id: 'b1', joinUrl: 'https://www.karafun.fr/1234/' };
+  await stage.poll();
+  assert.equal(stage.node('battleJoin').hidden, false, '« Rejoindre la Battle » affiché');
+  assert.equal(stage.node('stageBox').hidden, false, 'Catalogue avec « Rejoindre la Battle » : visible');
+  stage.state.battle = { ...stage.state.battle, phase: 'cooldown', joinUrl: '' };
+  await stage.poll();
+  assert.equal(stage.node('battleJoin').hidden, true);
+  assert.equal(stage.node('stageBox').hidden, true, 'le lien part : masquée de nouveau');
+  await stage.click(stage.node('nav-table'));
+  assert.equal(stage.node('stageBox').hidden, false);
+});
+
+test('E2 : Catalogue : une phrase, exemple « Titre ou artiste », libellé en .sr-only relié au champ, sans titre « Choisir une chanson », en français et en anglais', async () => {
+  const markup = fs.readFileSync(path.join(root, 'public', 'client.html'), 'utf8');
+  const catalog = markup.slice(markup.indexOf('<section id="tab-catalog"'), markup.indexOf('</section>', markup.indexOf('<section id="tab-catalog"')));
+  assert.doesNotMatch(catalog, /<h2[^>]*>Choisir une chanson<\/h2>/, 'plus de titre dans l’onglet');
+  assert.match(fs.readFileSync(path.join(root, 'public', 'app.css'), 'utf8'), /^\.sr-only \{/m, 'règle commune aux deux pages');
+  for (const [languages, sentence, example, label, tab] of [[['fr'], 'Touche une chanson pour l’ajouter.', 'Titre ou artiste', 'Rechercher un titre ou un artiste', 'Catalogue'],
+    [['en'], 'Tap a song to add it.', 'Title or artist', 'Search for a song or an artist', 'Catalogue']]) {
+    const page = await open({ languages });
+    await page.click(page.node('nav-catalog'));
+    assert.equal(page.node('catalogTarget').textContent, sentence);
+    assert.equal(page.node('searchInput').getAttribute('placeholder'), example);
+    const field = page.find('tab-catalog', 'label[for="searchInput"]');
+    assert.ok(field.classList.contains('sr-only'), 'masqué à l’écran');
+    assert.equal(field.hidden, false, 'jamais hidden');
+    assert.equal(field.textContent, label);
+    assert.equal(page.node('nav-catalog').textContent, tab, 'onglet « Catalogue » (G5)');
+  }
+  const solo = await open({ state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 3 } }), path: '/t/Comptoir/secret' });
+  assert.equal(solo.find('quickSongActions', '[data-quick-song]').textContent, 'Choisir une chanson', 'le bouton du solo garde son texte');
+});
+
+test('E6 : « Faire scanner ma table » replié en lien, focus au titre puis rendu ; « Ajouter une personne sans téléphone » déplié avant le focus ; défilements sans animation avec « moins de mouvement »', async () => {
+  const page = await open({ respond: url => url.startsWith('/api/table/invite?') ? { url: 'https://chant.example.test/t/1/secret', qr: 'data:image/png;base64,AA' } : undefined });
+  const toggle = page.node('inviteToggle');
+  assert.ok(toggle.classList.contains('link-btn'), 'replié : un lien');
+  assert.ok(page.node('inviteBox').classList.contains('folded'), 'replié : sans cadre');
+  await page.click(toggle);
+  assert.equal(page.node('invitePanel').hidden, false);
+  assert.ok(!page.node('inviteBox').classList.contains('folded'), 'déplié : la carte');
+  assert.ok(page.document.activeElement === page.node('inviteHeading'), 'focus sur « Fais scanner ta table »');
+  await page.tap('inviteBox', '[id="inviteClose"]');
+  assert.ok(page.document.activeElement === page.node('inviteToggle'), '✕ : focus rendu à « Faire scanner ma table »');
+  for (const [reducedMotion, behavior] of [[false, 'smooth'], [true, 'auto']]) {
+    const access = await open({ reducedMotion });
+    await access.click(access.node('nav-catalog'));
+    const register = Object.assign(new Element(access, 'button', { 'data-access-go': 'register' }), { parent: access.node('catalogAccessActions') });
+    access.dispatch(register, 'click');
+    await access.settle();
+    const box = access.node('addPersonBox');
+    assert.equal(box.open, true, 'déplié');
+    assert.equal(box.openAtScroll, true, 'déplié avant le défilement');
+    assert.equal(box.scrolled.behavior, behavior, `défilement ${behavior}`);
+    assert.ok(access.document.activeElement === access.node('newName'), 'focus dans le champ du repli ouvert');
+    await access.click(access.node('nav-table'));
+    const scrolls = access.scrolls.length;
+    // « Choisir une chanson » d'une fiche : défilement en haut du Catalogue.
+    await access.tap('peopleList', '[data-add-song="alice"]');
+    const animated = access.scrolls.slice(scrolls).filter(scroll => 'behavior' in scroll);
+    assert.ok(animated.length && animated.every(scroll => scroll.behavior === behavior), `scrollTo ${behavior}`);
+  }
+});
+
+test('E7 : petits écrans : une info puis « +N » sous 600 px de haut, deux au-dessus ; un changement redessine sans requête ; le focus passe à « +N »', async () => {
+  const held = () => baseState({ rules: { duoOnly: true }, queue: [], openDuets: [openDuet('o1', 'Léa', 'Titre')] });
+  const page = await open({ state: held(), shortScreen: true, secure: true, notification: { permission: 'granted' }, audio: {} });
+  const texts = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
+  const more = () => page.node('infoBar').querySelector('[data-info-more]');
+  assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre »']);
+  assert.equal(more()?.textContent, '+1 autre message');
+  await page.click(more());
+  assert.equal(texts().length, 2, '« +N » déplie toutes les infos');
+  await page.tap('infoBar', '[data-info-less]');
+  assert.equal(texts().length, 1);
+  const requests = page.requests.length, vibrations = page.vibrations.length, notifications = page.notifications.length;
+  await page.setMedia('(max-height: 599.98px)', false);
+  assert.equal(texts().length, 2, 'fenêtre agrandie : deux infos');
+  assert.equal(page.requests.length, requests, 'sans lire /api/state');
+  assert.equal(page.vibrations.length, vibrations, 'sans vibration');
+  assert.equal(page.notifications.length, notifications, 'sans notification');
+  await page.setMedia('(max-height: 599.98px)', true);
+  assert.equal(texts().length, 1);
+  // « Je chante avec Léa » focalisé, puis un message du serveur : le duo passe derrière « +N », qui reçoit le focus.
+  page.find('infoBar', '[data-open-join="o1"]').focus();
+  page.state.tablePeople[0].inbox = [{ id: 'n1', kind: 'joinExpired', params: { name: 'Zoé', title: 'Hit', reason: 'sent' }, at: Date.now() }];
+  await page.poll();
+  assert.equal(page.node('infoBar').querySelector('[data-open-join="o1"]'), null, 'le duo est replié');
+  assert.ok(page.document.activeElement === more(), 'focus sur « +N »');
+  assert.equal(more().focusOptions?.preventScroll, true, '« +N » pris sans faire défiler la page');
+  assert.equal(more().textContent, '+2 autres messages');
 });

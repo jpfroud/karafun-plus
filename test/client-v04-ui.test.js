@@ -22,6 +22,10 @@ class Element {
   set innerHTML(value) { this._html = value; }
   get innerHTML() { return this._html; }
   addEventListener(name, listener) { this.listeners[name] = listener; }
+  // Barre d'infos rendue ligne par ligne (C3).
+  get children() { return this._children || (this._children = []); }
+  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  remove() { if (this.parent) this.parent._children = this.parent.children.filter(child => child !== this); this.parent = null; }
   setAttribute() {}
   querySelector() { return new Element(); }
   querySelectorAll() { return []; }
@@ -37,6 +41,7 @@ get('sheet').hidden = true;
 const document = {
   title: '', activeElement: null, hidden: false, listeners: {}, documentElement: { lang: 'fr' },
   getElementById: get,
+  createElement: () => new Element(),
   body: { children: [] }, // fenêtres modales : fond rendu inerte
   querySelectorAll(selector) {
     if (selector === '.tabs button') return tabs;

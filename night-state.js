@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Scheduler, DEFER_MAX } = require('./scheduler');
 const { STAGE_ENDS_LIMIT } = require('./lib/scheduler/passages');
-const { BEHIND_MAX } = require('./lib/scheduler/common');
+const { BEHIND_MAX, DECLINE_REASONS } = require('./lib/scheduler/common');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent } = require('./private-event');
@@ -16,6 +16,8 @@ const { sanitizeSettings } = require('./song-settings');
 const { sanitizeClock, clientDuration, validMaxSong } = require('./stage-progress');
 
 const FORMAT = 1;
+const EVENING_ID = /^\d{4}-\d{2}-\d{2}_\d{4}_[0-9a-f]{4}$/;
+const DAY_MS = 24 * 3600 * 1000;
 // Plus ancienne version publiée qui reprend tout ce que cette sauvegarde
 // contient. v3.2.0 y a ajouté, sans changer FORMAT, l'historique des passages
 // (premiers passages, départs de tables, fins de passage), les priorités à
@@ -25,14 +27,24 @@ const FORMAT = 1;
 // relance ⏮ (`tracked[].awaitingPlay`, qu'une version plus ancienne prendrait
 // pour un titre déjà joué) et la sortie de la file vue pendant l'alerte d'un
 // message illisible (`goneAt`) ; et le dernier départ de table noté au choix
-// d'un passage (`departures` d'une sélection).
+// d'un passage (`departures` d'une sélection). v3.5.0 y ajoute la fin de
+// soirée automatique : le bandeau de fin de soirée (`settings.autoClose`), la
+// marque durable d'un découpage (`settings.splitHandledAt`) et l'interrupteur
+// « Nouvelle soirée automatique le matin » (`settings.autoNewEvening`), qu'une
+// v3.4 ignorerait ; et, publiés avec elle, le motif d'un refus de duo
+// (`params.why` d'un message, jamais le petit mot), l'instance d'une
+// ouverture de table (`tables[].instance`) et la table quittée par une
+// personne déplacée (`movedFrom`). Une version plus ancienne garde `why` et
+// `movedFrom` sans s'en servir, mais perd `instance` : revenue à celle-ci,
+// chaque `movedFrom` est retiré (restoreNight), et un téléphone déplacé
+// retrouve sa personne par le QR de reprise du bar.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.4.0';
+const FULL_RESTORE_SINCE = 'v3.5.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -249,6 +261,12 @@ function snapshotNight({ scheduler, access, settings, pending = null, tracked = 
   const people = [...scheduler.people.values()].map(p => {
     const { duet, duetOf, invite, photo, ...persistent } = p; // vues dérivées des chansons
     const person = clone(persistent);
+    // Petit mot d'un refus de duo (plan du 8 novembre, B2, décision F7) :
+    // jamais dans la sauvegarde. Retiré de la copie seulement : l'avis en
+    // mémoire le garde jusqu'à son accusé ou son expiration.
+    for (const notice of Array.isArray(person.inbox) ? person.inbox : []) {
+      if (notice?.params && typeof notice.params === 'object') delete notice.params.message;
+    }
     // Buffer#toJSON écrit chaque octet comme un nombre, ce qui gonfle beaucoup
     // les sauvegardes. Le navigateur attend un vrai Buffer après restauration.
     person.photo = photo ? photoDir ? savePhoto(photo, photoDir) :
@@ -307,6 +325,36 @@ function snapshotNight({ scheduler, access, settings, pending = null, tracked = 
 
 // La validation est faite dans un Scheduler temporaire : une sauvegarde abîmée
 // ne doit jamais remplacer une soirée active par un état partiellement chargé.
+// Fin de soirée automatique (v3.5.0) : un champ abîmé est retiré, ou remis à
+// sa valeur par défaut, jamais refusé par fail() : la file démarre toujours.
+// Le bandeau (autoClose) part aussi sans avertissement après 24 h, ou quand la
+// soirée en cours a commencé plus de 60 s après son `at` : une v3.4.0 l'a
+// gardé sans le connaître, puis a ouvert une soirée (retour de version).
+function restoreEveningEnd(settings, evening, warnings) {
+  const banner = settings.autoClose;
+  if ('autoClose' in settings && banner !== null && banner !== undefined) {
+    const count = value => value === null || (Number.isInteger(value) && value >= 0);
+    const broken = typeof banner !== 'object' || Array.isArray(banner) || !['reset', 'split'].includes(banner.kind) ||
+      !Number.isFinite(banner.at) || !Number.isFinite(banner.closedAt) || !(banner.openedAt === null || Number.isFinite(banner.openedAt)) ||
+      !(banner.eveningId === null || (typeof banner.eveningId === 'string' && EVENING_ID.test(banner.eveningId))) ||
+      !count(banner.titles) || !count(banner.singers) ||
+      typeof banner.autoStopped !== 'boolean' || typeof banner.privateEvent !== 'boolean';
+    const startedAt = Number.isFinite(evening?.startedAt) ? evening.startedAt : null;
+    if (broken) {
+      delete settings.autoClose;
+      warnings.push('settings.autoClose abîmé, retiré : le bandeau de fin de soirée ne s’affiche plus, l’envoi automatique reste tel quel');
+    } else if (Date.now() - banner.at > DAY_MS || (startedAt !== null && startedAt - banner.at > 60000)) delete settings.autoClose;
+  } else delete settings.autoClose;
+  if ('splitHandledAt' in settings && !Number.isFinite(settings.splitHandledAt)) {
+    delete settings.splitHandledAt;
+    warnings.push('settings.splitHandledAt abîmé, retiré : le bandeau du dernier découpage peut revenir, avec sa règle d’envoi');
+  }
+  if ('autoNewEvening' in settings && typeof settings.autoNewEvening !== 'boolean') {
+    settings.autoNewEvening = true;
+    warnings.push('settings.autoNewEvening abîmé, remis à actif : nouvelle soirée automatique le matin');
+  }
+}
+
 function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }) {
   object(snapshot, 'racine');
   if (snapshot.version !== FORMAT) fail('version inconnue');
@@ -320,6 +368,8 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   object(data.opts, 'règles');
   const tmp = new Scheduler(data.opts);
   const tmpAccess = new TableAccess();
+  const warnings = [];
+  const newInstances = new Set();
   for (const row of list(data.tables, 'tables')) {
     object(row, 'table');
     const key = TableAccess.key(row.id);
@@ -327,8 +377,16 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     if (typeof row.name !== 'string' || !row.name.trim() || row.name.length > 40 ||
       (row.headcount !== null && (!Number.isInteger(row.headcount) || row.headcount < 1 || row.headcount > 40))) fail('table mal formée');
     tmpAccess.restore(key, row.secret);
+    // `instance` (plan du 8 novembre, C1) : identifiant de cette ouverture de
+    // la table. Absente ou abîmée (sauvegarde d'avant le jalon 2, retour à une
+    // version plus ancienne) : une neuve, et chaque `movedFrom` qui nomme la
+    // table est retiré plus bas, sans quoi la source ouverte passerait pour
+    // reprise sous le même numéro.
+    const instance = typeof row.instance === 'string' && /^[a-f0-9]{12}$/.test(row.instance) ? row.instance : null;
+    if (!instance) newInstances.add(key);
     tmp.tables.set(key, { id: key, name: row.name, headcount: row.headcount,
-      individual: !!row.individual, createdAt: Number(row.createdAt) || Date.now() });
+      individual: !!row.individual, createdAt: Number(row.createdAt) || Date.now(),
+      instance: instance || crypto.randomBytes(6).toString('hex') });
   }
   for (const p of list(data.people, 'personnes')) {
     object(p, 'personne');
@@ -343,6 +401,14 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     }
     const person = clone(p);
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
+    // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
+    // et un `why` qui n'est pas un code connu est retiré, sans échec.
+    for (const notice of Array.isArray(person.inbox) ? person.inbox : []) {
+      const params = notice?.params;
+      if (!params || typeof params !== 'object') continue;
+      delete params.message;
+      if ('why' in params && !(typeof params.why === 'string' && Object.hasOwn(DECLINE_REASONS, params.why))) delete params.why;
+    }
     cleanSongSettings(person.song);
     person.backlog.forEach(cleanSongSettings);
     for (const song of [person.song, ...person.backlog]) cleanOpenDuet(song);
@@ -367,6 +433,24 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     // Abîmé ou absent (sauvegarde d'avant ce champ) : la fiche est libérée.
     if (person.withdrawnBy !== undefined && person.withdrawnBy !== 'self' && person.withdrawnBy !== 'staff') delete person.withdrawnBy;
     if (person.lastActionAt !== undefined && !Number.isFinite(person.lastActionAt)) delete person.lastActionAt;
+    // Déplacement de table (C1) : `movedFrom` abîmé retiré, jamais un échec ;
+    // de même s'il nomme une table reprise sans `instance` valide.
+    if (person.movedFrom !== undefined) {
+      const moved = person.movedFrom;
+      // Table au nom invalide ('', « a/b », plus de 20 caractères) : abîmé
+      // comme le reste, jamais l'échec de toute la reprise.
+      let movedKey = null;
+      try { movedKey = typeof moved?.tableId === 'string' ? TableAccess.key(moved.tableId) : null; } catch (_) { movedKey = null; }
+      const valid = moved && typeof moved === 'object' && movedKey !== null &&
+        typeof moved.instance === 'string' && Number.isFinite(moved.at);
+      if (!valid) {
+        warnings.push(`déplacement de table abîmé de la personne ${p.id}, retiré`);
+        delete person.movedFrom;
+      } else if (newInstances.has(movedKey)) {
+        warnings.push(`déplacement de table de la personne ${p.id} retiré : la table ${moved.tableId} reprise sans identifiant d'instance`);
+        delete person.movedFrom;
+      } else person.movedFrom = { tableId: movedKey, instance: moved.instance, at: moved.at };
+    }
     if (p.photo != null) {
       const photo = object(p.photo, 'photo');
       if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type)) fail('photo mal formée');
@@ -451,7 +535,6 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // le plus) ; une personne du tour inconnue est oubliée, comme celles des
   // crédits de tour. Chaque réparation est rendue (warnings), pour le journal
   // du serveur.
-  const warnings = [];
   const restoredAt = Date.now();
   for (const p of tmp.people.values()) {
     // Début d'attente au-delà du compteur (sauvegarde entre un passage annulé
@@ -486,20 +569,14 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // soliste n'affiche plus son groupe. Une personne présente garde son prénom
   // avant une personne partie ; l'autre prend un numéro libre (« Léa 2 »), le
   // prénom raccourci caractère par caractère (jamais un emoji coupé en deux).
-  const { nameKey, NAME_MAX } = Scheduler;
-  const numbered = (name, n) => {
-    const chars = Array.from(name);
-    while (chars.join('').length + ` ${n}`.length > NAME_MAX) chars.pop();
-    return `${chars.join('').trimEnd()} ${n}`;
-  };
+  const { nameKey } = Scheduler;
   const solos = [...tmp.people.values()].filter(p => tmp.tables.get(p.tableId).individual)
     .sort((a, b) => !!a.withdrawnAt - !!b.withdrawnAt);
   const taken = new Set(solos.map(p => nameKey(p.name)));
   const kept = new Set(), renamed = [];
   for (const p of solos) {
     if (!kept.has(nameKey(p.name))) { kept.add(nameKey(p.name)); continue; }
-    let n = 2, next;
-    do next = numbered(p.name, n++); while (taken.has(nameKey(next)));
+    const next = Scheduler.numberedName(p.name, taken);
     warnings.push(`soliste « ${p.name} » renommé « ${next} » : même prénom qu’un autre soliste`);
     renamed.push([p.name, next]);
     taken.add(nameKey(next));
@@ -665,6 +742,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   if ('duoOnly' in restoredSettings && typeof restoredSettings.duoOnly !== 'boolean') delete restoredSettings.duoOnly;
   // Durée maximale des titres (lot J) : une valeur invalide coupe la limite.
   if ('maxSongSec' in restoredSettings && !validMaxSong(restoredSettings.maxSongSec)) restoredSettings.maxSongSec = null;
+  restoreEveningEnd(restoredSettings, snapshot.evening, warnings);
 
   const pending = snapshot.pending === null ? null : object(snapshot.pending, 'envoi en cours');
   if (pending && (!selectionValid(pending.sel) || !Array.isArray(pending.before) ||
@@ -814,6 +892,8 @@ class NightStateStore {
     this.prefix = prefix;
     this.sequence = 0;
     this.lastDigest = null;
+    this.lastClock = null; // base de l'horloge de la sauvegarde lue (load)
+    this.lastJump = false; // clockJump de la dernière enveloppe lue ou écrite
   }
 
   slot(seq) { return `${this.prefix}-${seq % 2 ? 'b' : 'a'}.json`; }
@@ -837,18 +917,30 @@ class NightStateStore {
     valid.sort((a, b) => b.sequence - a.sequence);
     this.sequence = valid[0].sequence;
     this.lastDigest = valid[0].checksum;
+    this.lastJump = valid[0].clockJump === true;
+    // Base de l'horloge de la dernière écriture (A2, « Saut d'horloge ») :
+    // savedAt, uptime et clockJump, hors de la soirée et de son empreinte.
+    // Une enveloppe d'une version antérieure n'a ni uptime ni clockJump.
+    const env = valid[0];
+    this.lastClock = Number.isFinite(env.savedAt) && Number.isFinite(env.uptime) && env.uptime >= 0
+      ? { savedAt: env.savedAt, uptime: env.uptime, clockJump: env.clockJump === true } : null;
     return clone(valid[0].payload);
   }
 
-  save(snapshot, { force = false } = {}) {
+  // clock : { uptime, clockJump } que le serveur passe (os.uptime() × 1 000 et
+  // le saut en cours), gardés dans l'enveloppe à côté de savedAt. Même
+  // soirée : l'uptime seul ne réécrit rien, un saut qui change si (A2).
+  save(snapshot, { force = false, clock = null } = {}) {
     const payload = clone(snapshot);
     const checksum = digest(payload);
-    if (!force && checksum === this.lastDigest) return false;
+    const jump = !!clock && Number.isFinite(clock.uptime) && clock.clockJump === true;
+    if (!force && checksum === this.lastDigest && jump === this.lastJump) return false;
     const sequence = this.sequence + 1;
     const target = this.slot(sequence);
     const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    const timing = clock && Number.isFinite(clock.uptime) ? { uptime: clock.uptime, clockJump: clock.clockJump === true } : {};
     const bytes = Buffer.from(JSON.stringify({ version: FORMAT, sequence,
-      savedAt: Date.now(), checksum, payload }), 'utf8');
+      savedAt: Date.now(), ...timing, checksum, payload }), 'utf8');
     if (bytes.length > MAX_FILE_BYTES) throw new Error('Sauvegarde de soirée trop volumineuse.');
     fs.mkdirSync(path.dirname(target), { recursive: true });
     let fd;
@@ -865,6 +957,7 @@ class NightStateStore {
     }
     this.sequence = sequence;
     this.lastDigest = checksum;
+    this.lastJump = jump;
     return true;
   }
 }

@@ -67,7 +67,7 @@ function fakeNightStore() {
 
 // `persistent` : serveur réel (sans --demo), avec disque en mémoire et faux
 // magasin de soirée ; sinon mode démo, comme les autres tests.
-function harness({ persistent = false, files = {} } = {}) {
+function harness({ persistent = false, files = {}, args = [] } = {}) {
   const entry = source.lastIndexOf('main().catch(');
   assert.ok(entry > 0, 'point d’entrée du serveur introuvable');
   const memory = memoryDisk(files);
@@ -86,7 +86,7 @@ function harness({ persistent = false, files = {} } = {}) {
     })(),
   } : {};
   const fixtureProcess = Object.create(process);
-  fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), ...(persistent ? [] : ['--demo'])];
+  fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), ...(persistent ? [] : ['--demo']), ...args];
   const quietConsole = { ...console, log() {} };
   const context = { require: name => name === 'fs' ? memory.memFs : overrides[name] || fromServer(name),
     __dirname: root, process: fixtureProcess, console: quietConsole, Buffer, URL, setTimeout, clearTimeout,
@@ -1427,4 +1427,234 @@ test('catalogue KaraFun : titres reçus certifiés pour une Battle, pannes expli
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test('mode PC : la boucle locale exige un Host de la boucle locale (sinon « Adresse refusée », sans clé) ; le catalogue de la boucle locale ne sert que la page du bar elle-même (Sec-Fetch-Site, Origin)', async () => {
+  const f = harness();
+  const P = f.PORT;
+  const root = headers => get(f, '/', { headers });
+  for (const host of [`localhost:${P}`, `LOCALHOST:${P}`, `127.0.0.1:${P}`, `[::1]:${P}`, undefined]) {
+    const r = await root(host === undefined ? {} : { host });
+    assert.equal(r.status, 302, String(host));
+    assert.equal(r.headers.location, `/staff?key=${f.STAFF_KEY}`);
+  }
+  const refused = `Adresse refusée : sur ce PC, ouvre la page du bar par http://localhost:${P}/. Depuis un autre appareil, ` +
+    'scanne le QR de « Plus » → « Accès et QR » → « Accès du bar depuis un téléphone ».';
+  for (const host of [`localhost:${P + 1}`, 'localhost', `exemple.fr:${P}`, `localhost.exemple.fr:${P}`]) {
+    const r = await root({ host });
+    assert.deepEqual([r.status, r.text, r.headers['content-type']], [403, refused, 'text/plain; charset=utf-8'], host);
+    assert.ok(!r.text.includes(f.STAFF_KEY) && !r.headers.location, `${host} : aucune clé`);
+  }
+  // Chaque titre de ce chemin est celui de la page du bar.
+  const staffHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'staff.html'), 'utf8');
+  for (const title of ['<span>Plus</span>', '<h2>Accès et QR</h2>', '<summary>Accès du bar depuis un téléphone</summary>']) assert.ok(staffHtml.includes(title), title);
+  // Depuis une autre adresse, ou sur le port des clients : le texte d'aujourd'hui.
+  assert.equal((await get(f, '/', { remote: '192.168.1.30', headers: { host: `exemple.fr:${P}` } })).text, 'Scanne le QR code de ta table.');
+  assert.equal((await get(f, '/', { port: f.PUBLIC_PORT, headers: { host: `localhost:${f.PUBLIC_PORT}` } })).text, 'Scanne le QR code de ta table.');
+  // Port du bar 80, que le navigateur n'écrit pas : « localhost » seul est admis.
+  const eighty = harness({ args: ['--port', '80', '--public-port', '8081'] });
+  assert.equal((await get(eighty, '/', { port: 80, headers: { host: 'localhost' } })).status, 302);
+  assert.equal((await get(eighty, '/', { port: 80, headers: { host: 'localhost:80' } })).status, 302);
+  // Catalogue : refusé (TABLE_ACCESS) avec un autre Host, ou pour une requête d'un autre site.
+  const asked = [];
+  f.setBridge({ ready: true, connected: true, search: async q => { asked.push(q); return [{ songId: 7, title: 'Waterloo', artist: 'ABBA' }]; } });
+  const routes = ['/api/search?q=abba', '/api/catalog/categories?type=genre', '/api/catalog/highlights', '/api/catalog/songs?filter=x&offset=0'];
+  const host = { host: `localhost:${P}` };
+  const foreign = [{ host: `exemple.fr:${P}` }, { ...host, 'sec-fetch-site': 'cross-site' }, { ...host, 'sec-fetch-site': 'same-site' },
+    { ...host, origin: 'https://exemple.fr' }, { ...host, origin: 'null' }, { ...host, origin: `http://localhost:${P + 1}` }, { ...host, origin: `https://localhost:${P}` }];
+  for (const headers of foreign) {
+    for (const route of routes) {
+      const r = await get(f, route, { headers });
+      assert.deepEqual([r.status, r.body.code, r.body.error], [403, 'TABLE_ACCESS', 'Scanne le QR code de ta table pour consulter le catalogue.'], `${route} ${JSON.stringify(headers)}`);
+    }
+  }
+  assert.deepEqual(asked, [], 'rien n’est parti vers KaraFun');
+  const own = [{ ...host, 'sec-fetch-site': 'same-origin', origin: `http://localhost:${P}` }, { ...host, origin: `http://127.0.0.1:${P}` },
+    { ...host, 'sec-fetch-site': 'none' }, host, {}];
+  for (const headers of own) {
+    const r = await get(f, routes[0], { headers });
+    assert.equal(r.status, 200, JSON.stringify(headers));
+    for (const route of routes.slice(1)) assert.notEqual((await get(f, route, { headers })).status, 403, `${route} ${JSON.stringify(headers)}`);
+  }
+  assert.equal(asked.length, own.length, 'la page du bar garde la recherche de la boucle locale');
+  // GET / et le retour de Spotify ne suivent pas la règle des autres sites.
+  assert.equal((await root({ ...host, 'sec-fetch-site': 'cross-site' })).status, 302);
+  const plain = await get(f, '/spotify/callback?error=access_denied', { headers: host });
+  const cross = await get(f, '/spotify/callback?error=access_denied', { headers: { ...host, 'sec-fetch-site': 'cross-site' } });
+  assert.deepEqual([cross.status, cross.text], [plain.status, plain.text]);
+});
+
+// ---------------------------------------------------------------- lot C : téléphone d'une personne déplacée (C3)
+const staffPost = (f, route, body) => post(f, `${route}?key=${f.STAFF_KEY}`, body);
+const stateOf = (f, tb, tokens, options = {}) => get(f, `/api/state?table=${encodeURIComponent(tb.table)}&access=${tb.access}`,
+  { ...options, headers: { 'x-person-tokens': JSON.stringify(tokens), ...(options.headers || {}) } });
+const moveTo = async (f, body) => {
+  const r = await staffPost(f, '/api/staff/people/move', body);
+  assert.equal(r.status, 200, r.text);
+  return r.body;
+};
+const FOLLOW_REFUSED = 'Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.';
+
+test('C3 : relocated sur une source ouverte, puis fermée, puis reprise sous le même numéro ; jamais sans accès ni jeton', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4'), t5 = openTable(f, '5');
+  const lea = await joinTable(f, t4, 'Léa'), max = await joinTable(f, t4, 'Max'), tom = await joinTable(f, t4, 'Tom');
+  await joinTable(f, t5, 'Zoé');
+  await moveTo(f, { from: '4', personIds: [lea.personId], to: '5' });
+  let r = await stateOf(f, t4, [lea.token, max.token]);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.relocated, [{ personId: lea.personId, name: 'Léa', table: { id: '5', name: 'Table 5', individual: false } }]);
+  assert.deepEqual(r.body.managedIds, [max.personId]);
+  assert.ok(!JSON.stringify(r.body.relocated).includes(f.access.get('5')), 'aucun secret');
+  r = await stateOf(f, { ...t4, access: 'faux' }, [lea.token]);
+  assert.deepEqual([r.status, r.body.code, 'relocated' in r.body], [403, 'TABLE_ACCESS', false]);
+  // Source fermée par closeSource : seulement { relocated, tableClosed }.
+  await moveTo(f, { from: '4', personIds: [max.personId, tom.personId], to: '5', closeSource: true });
+  r = await stateOf(f, t4, [lea.token, max.token, tom.token]);
+  assert.deepEqual(r.body, { relocated: [lea, max, tom].map((p, i) => ({ personId: p.personId, name: ['Léa', 'Max', 'Tom'][i],
+    table: { id: '5', name: 'Table 5', individual: false } })), tableClosed: true });
+  r = await stateOf(f, t4, ['0'.repeat(32)]);
+  assert.deepEqual([r.status, r.body.code], [403, 'TABLE_ACCESS'], 'sans jeton valable : la réponse d’aujourd’hui');
+  // Numéro repris : autre instance, la page de l'ancienne table suit encore.
+  assert.equal((await staffPost(f, '/api/staff/table', { id: '4', headcount: 2 })).status, 200);
+  r = await stateOf(f, t4, [max.token]);
+  assert.deepEqual(r.body, { relocated: [{ personId: max.personId, name: 'Max', table: { id: '5', name: 'Table 5', individual: false } }], tableClosed: true });
+  // Une personne partie n'y figure plus.
+  await staffPost(f, '/api/staff/person/leave', { personId: max.personId });
+  r = await stateOf(f, t4, [max.token]);
+  assert.equal(r.body.code, 'TABLE_ACCESS');
+});
+
+test('C3 : follow, ses refus (403 FOLLOW_REFUSED, un seul texte) et sa réponse { url, personId } sans jeton', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4'), t5 = openTable(f, '5'), t6 = openTable(f, '6');
+  const lea = await joinTable(f, t4, 'Léa'), max = await joinTable(f, t4, 'Max'), ana = await joinTable(f, t4, 'Ana');
+  await joinTable(f, t5, 'Zoé'); await joinTable(f, t6, 'Bob');
+  await moveTo(f, { from: '4', personIds: [lea.personId, ana.personId], to: '5' });
+  const follow = (tb, person, extra = {}, options = {}) =>
+    post(f, '/api/table/person/follow', { table: tb.table, access: tb.access, token: person.token, ...extra }, options);
+  const refused = async r => assert.deepEqual([r.status, r.body.code, r.body.error], [403, 'FOLLOW_REFUSED', FOLLOW_REFUSED]);
+  await refused(await follow({ table: '4' }, lea));                        // jeton seul, source ouverte
+  await refused(await follow(t4, lea, { personId: max.personId }));        // personId qui diffère du jeton
+  await refused(await follow(t4, { token: '0'.repeat(32) }));               // jeton inconnu
+  await refused(await follow(t4, max));                                     // personne restée à la table
+  let r = await follow(t4, lea);
+  assert.deepEqual(r.body, { url: `/t/5/${f.access.get('5')}`, personId: lea.personId });
+  assert.ok(!r.body.url.includes(lea.token));
+  // Deux déplacements de suite : refusé depuis la première table, sans rien révéler.
+  await moveTo(f, { from: '5', personIds: [lea.personId], to: '6' });
+  await refused(await follow(t4, lea));
+  // Personne partie : refusée.
+  await staffPost(f, '/api/staff/person/leave', { personId: ana.personId });
+  await refused(await follow(t4, ana));
+  // Source fermée : le jeton seul suffit, même après un numéro repris.
+  await moveTo(f, { from: '4', personIds: [max.personId], to: '5', closeSource: true });
+  r = await follow({ table: '4' }, max);
+  assert.equal(r.status, 200);
+  await staffPost(f, '/api/staff/table', { id: '4', headcount: 2 });
+  assert.equal((await follow({ table: '4', access: 'ancien' }, max)).status, 200);
+});
+
+test('C3 : follow depuis et vers « En solo » : téléphone actuel, un soliste par téléphone, cookie sauvegardé ou retiré', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4');
+  const { tb, invite } = openSolo(f);
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
+  const lea = await joinTable(f, t4, 'Léa'), max = await joinTable(f, t4, 'Max'), tom = await joinTable(f, t4, 'Tom');
+  // Depuis « En solo » : seulement par le téléphone actuel du soliste.
+  await moveTo(f, { from: tb.table, personIds: [sam.personId], to: '4' });
+  let r = await post(f, '/api/table/person/follow', { ...tb, token: sam.token });
+  assert.equal(r.body.code, 'FOLLOW_REFUSED', 'sans son cookie');
+  r = await post(f, '/api/table/person/follow', { ...tb, token: sam.token }, { cookie: sam.cookie });
+  assert.equal(r.status, 200);
+  // Vers « En solo » : cookie posé, un seul soliste par téléphone.
+  await moveTo(f, { from: '4', personIds: [lea.personId, max.personId], to: tb.table });
+  assert.deepEqual(plain(f.staffState().people.filter(p => p.noPhone).map(p => p.name)).sort(), ['Léa', 'Max']);
+  r = await post(f, '/api/table/person/follow', { ...t4, token: lea.token });
+  assert.equal(r.status, 200);
+  const cookie = soloCookie(r);
+  assert.ok(cookie, 'cookie du soliste posé');
+  assert.equal(plain(f.staffState().people.find(p => p.id === lea.personId)).noPhone, false);
+  r = await post(f, '/api/table/person/follow', { ...t4, token: max.token }, { cookie });
+  assert.deepEqual([r.status, r.body.code], [403, 'SOLO_DEVICE_USED']);
+  // Sauvegarde en échec : ni cookie ni empreinte, une erreur du serveur.
+  await moveTo(f, { from: '4', personIds: [tom.personId], to: tb.table });
+  f.night.fail = 'disque plein';
+  r = await post(f, '/api/table/person/follow', { ...t4, token: tom.token });
+  assert.equal(r.status, 503);
+  assert.equal(r.headers['set-cookie'], undefined);
+  assert.equal(f.sched.people.get(tom.personId).soloDeviceHashes, undefined);
+  f.night.fail = null;
+  assert.equal((await post(f, '/api/table/person/follow', { ...t4, token: tom.token })).status, 200, 'réessai au prochain état');
+});
+
+test('C3 : reprise à une table ordinaire puis retour « En solo » : l’ancien téléphone ne redevient pas le sien', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4');
+  const { tb, invite } = openSolo(f);
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
+  await moveTo(f, { from: tb.table, personIds: [sam.personId], to: '4' });
+  // À la table 4, un autre téléphone reprend Sam par un code : nouveau jeton.
+  const share = await post(f, '/api/table/person/share', { ...t4, personId: sam.personId, token: sam.token });
+  assert.equal(share.status, 200, share.text);
+  const claimed = await post(f, '/api/table/person/claim', { ...t4, personId: sam.personId, code: share.body.code });
+  assert.equal(claimed.status, 200, claimed.text);
+  await moveTo(f, { from: '4', personIds: [sam.personId], to: tb.table });
+  assert.equal(plain(f.staffState().people.find(p => p.id === sam.personId)).noPhone, true, 'aucun téléphone ne la gère encore');
+  // L'ancien téléphone, écarté par la reprise : ni son jeton, ni le suivi.
+  let r = await post(f, '/api/table/enter', { ...tb }, { cookie: sam.cookie });
+  assert.equal(r.body.token, undefined, `ancien téléphone : ${r.text}`);
+  r = await post(f, '/api/table/person/follow', { ...t4, token: sam.token }, { cookie: sam.cookie });
+  assert.equal(r.body.code, 'FOLLOW_REFUSED', 'ancien jeton');
+  // Le téléphone qui la gère la suit et devient son téléphone « En solo ».
+  r = await post(f, '/api/table/person/follow', { ...t4, token: claimed.body.token });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(plain(f.staffState().people.find(p => p.id === sam.personId)).noPhone, false);
+});
+
+test('C3 : contrôle général des routes de table : PERSON_MOVED pour une personne déplacée, rien ne change', async () => {
+  const routes = [...source.matchAll(/^ {2}'POST (\/api\/table\/[^']+)'/gm)].map(m => m[1]);
+  const ownControl = JSON.parse(source.match(/'\/api\/table\/solo\/open', '\/api\/table\/enter', '\/api\/table\/person\/follow'\]/) ?
+    '["/api/table/person","/api/table/person/claim","/api/table/solo/open","/api/table/enter","/api/table/person/follow"]' : '[]');
+  const listed = source.match(/p\.startsWith\('\/api\/table\/'\) && !\[([^\]]+)\]\.includes\(p\)/);
+  assert.ok(listed, 'liste des routes à contrôle propre introuvable');
+  assert.deepEqual(listed[1].replace(/\s+/g, ' ').split(',').map(x => x.trim().replace(/'/g, '')), ownControl,
+    'une route de plus à contrôle propre doit avoir ses propres cas');
+  const matrix = routes.filter(route => !ownControl.includes(route));
+  assert.equal(matrix.length, 24, `${matrix.length} routes dans la matrice`);
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4'), t5 = openTable(f, '5'), t6 = openTable(f, '6'), t7 = openTable(f, '7');
+  const { tb, invite } = openSolo(f);
+  const lea = await joinTable(f, t4, 'Léa'); await joinTable(f, t4, 'Max');
+  const ana = await joinTable(f, t6, 'Ana'), bob = await joinTable(f, t7, 'Bob');
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
+  await joinTable(f, t5, 'Zoé');
+  await moveTo(f, { from: '4', personIds: [lea.personId], to: '5' });
+  await moveTo(f, { from: '6', personIds: [ana.personId], to: '5', closeSource: true });
+  await moveTo(f, { from: '7', personIds: [bob.personId], to: '5', closeSource: true });
+  await staffPost(f, '/api/staff/table', { id: '7', headcount: 2 });   // numéro repris : autre instance
+  await moveTo(f, { from: tb.table, personIds: [sam.personId], to: '5' });
+  const frozen = () => JSON.stringify([[...f.sched.people.values()], [...f.sched.tables.values()], f.sched.version, f.night.saves.length, f.memory.journal()]);
+  const before = frozen();
+  for (const route of matrix) {
+    const cases = [
+      [{ ...t4, personId: lea.personId, token: lea.token }, {}, 409, 'PERSON_MOVED', 'Léa est maintenant à Table 5.'],
+      [{ ...t4, access: 'faux', personId: lea.personId, token: lea.token }, {}, 403, 'TABLE_ACCESS'],
+      [{ ...t6, personId: ana.personId, token: ana.token }, {}, 409, 'PERSON_MOVED', 'Ana est maintenant à Table 5.'],
+      [{ ...t7, personId: bob.personId, token: bob.token }, {}, 409, 'PERSON_MOVED', 'Bob est maintenant à Table 5.'],
+      [{ ...tb, personId: sam.personId, token: sam.token }, { cookie: sam.cookie }, 409, 'PERSON_MOVED', 'Sam est maintenant à Table 5.'],
+      [{ ...tb, personId: sam.personId, token: sam.token }, {}, 403, 'SOLO_DEVICE_ACCESS'],
+    ];
+    for (const [body, options, status, code, error] of cases) {
+      const r = await post(f, route, body, options);
+      assert.deepEqual([r.status, r.body.code, ...(error ? [r.body.error] : [])], [status, code, ...(error ? [error] : [])], `${route} ${JSON.stringify(body.table)}`);
+      assert.equal(r.headers['set-cookie'], undefined, route);
+    }
+    // Jeton inconnu, ou personId sans son jeton : le refus d'aujourd'hui, qui ne dit pas où elle est.
+    for (const body of [{ ...t4, personId: lea.personId, token: '0'.repeat(32) }, { ...t4, personId: lea.personId }]) {
+      const r = await post(f, route, body);
+      assert.deepEqual([r.status, r.body.code, r.body.error], [400, 'NO_PERSON', 'Chanteur inconnu à cette table.'], route);
+    }
+  }
+  assert.equal(frozen(), before, 'ordonnanceur, sauvegardes et journal inchangés');
 });

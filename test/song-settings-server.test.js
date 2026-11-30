@@ -5147,7 +5147,7 @@ function p5gARestarted(t, { clock, f, C }) {
     assert.ok(start > 0 && end > start, `server.js : lignes « ${from} » introuvables`);
     return source.slice(start, end);
   };
-  const saved = plain(f.sync.constructor(`${lines('const snapshot = snapshotNight(', 'nightStore.save(snapshot);')}
+  const saved = plain(f.sync.constructor(`${lines('const snapshot = snapshotNight(', 'nightStore.save(snapshot,')}
     return snapshot;`)());
   const g = harness({ Date: clock.Date });
   g.sync.constructor('previousNight', `${lines('const recovered = restoreNight(previousNight', 'appLog(`Soirée restaurée')}
@@ -6490,7 +6490,7 @@ function hardStop(t, { clock, f }) {
     assert.ok(start > 0 && end > start, `server.js : lignes « ${from} » introuvables`);
     return source.slice(start, end);
   };
-  const saved = plain(f.sync.constructor(`${lines('const snapshot = snapshotNight(', 'nightStore.save(snapshot);')}
+  const saved = plain(f.sync.constructor(`${lines('const snapshot = snapshotNight(', 'nightStore.save(snapshot,')}
     return snapshot;`)());
   const g = harness({ Date: clock.Date });
   g.sync.constructor('previousNight', `${lines('const recovered = restoreNight(previousNight', 'appLog(`Soirée restaurée')}

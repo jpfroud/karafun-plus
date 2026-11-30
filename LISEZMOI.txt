@@ -161,6 +161,11 @@ BON À SAVOIR
   vérifie et vide les titres restants directement dans KaraFun. Quand le bar
   marque une seule table « Partie », son ancien lien cesse de fonctionner ;
   recrée-la pour révoquer aussi les accès personnels déjà remis.
+- Le matin, la file le fait seule : à partir de 8 h, après une heure sans
+  titre, la soirée est archivée et une nouvelle commence (bandeau
+  « Nouvelle soirée automatique » sur la page du bar). Pour garder la main,
+  coupe « Nouvelle soirée automatique le matin » (« Plus » → « Fin de
+  soirée ») et fais « Supprimer toutes les tables » à la fermeture.
 - « Vider toutes les chansons », sous la file du bar, retire les titres en
   attente sans supprimer tables, chanteurs, QR, droits des téléphones ni
   historique. Le titre sur scène continue ; l'envoi automatique attend que

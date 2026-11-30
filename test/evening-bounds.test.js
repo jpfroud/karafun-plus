@@ -535,3 +535,138 @@ test('A1 : journal de 60 nuits (47 760 lignes) : 59 coupures, eveningOver et eve
   // gstack-timing-ok: même borne du plan (A7) pour eveningOver, que sync() lancera à chaque passe (A2) : cent fois son budget de 2 ms.
   assert.ok(overMs < 200, `eveningOver : ${overMs.toFixed(1)} ms, au-delà de 200 ms`);
 });
+
+// A2 : décision pure de la fin de soirée (eveningEndAction). Table générée de
+// toutes les combinaisons (A7) : les dix entrées booléennes, over nul, sans
+// activité après C ou avec, chaque état du bandeau, une coupure acceptée ou
+// refusée par cutAllowed, avant et après 2 h de retard.
+const HOUR = 60 * 60 * 1000;
+const CUT = Date.UTC(2026, 10, 7, 8, 30);
+const END_FLAGS = ['startupCut', 'busy', 'sending', 'restarting', 'blind', 'saveError', 'clockJump', 'clockBehind', 'enabled', 'splitAllowed'];
+const OVERS = [null, { at: CUT, reason: 'morning', activityAfter: false, firstActivityAt: CUT - 14 * HOUR },
+  { at: CUT, reason: 'morning', activityAfter: true, firstActivityAt: CUT - 14 * HOUR }];
+const BANNERS = [null, ['reset', 24 * HOUR - 1], ['split', 24 * HOUR - 1], ['reset', 24 * HOUR], ['split', 24 * HOUR]];
+
+function* endCases() {
+  for (let mask = 0; mask < 1 << END_FLAGS.length; mask++) {
+    const flags = Object.fromEntries(END_FLAGS.map((name, i) => [name, ((mask >> i) & 1) === 1]));
+    for (const over of OVERS) for (const banner of BANNERS) for (const refused of [false, true]) for (const late of [false, true]) {
+      const now = CUT + 2 * HOUR - (late ? 0 : 1);
+      yield Object.freeze({
+        ...flags,
+        over: over && Object.freeze({ ...over }),
+        banner: banner && Object.freeze({ kind: banner[0], at: now - banner[1] }),
+        // Refusée : coupure qui n'est pas postérieure au début du morceau découpé.
+        split: refused ? Object.freeze({ generation: 1, cut: CUT, previous: 'veille' }) : null,
+        startedAt: refused ? CUT : CUT - 14 * HOUR,
+        now,
+      });
+    }
+  }
+}
+
+const splitting = input => !!input.over && (input.over.activityAfter || input.clockJump);
+const refusedCut = input => !!input.over && !bounds.cutAllowed({ at: input.over.at, startedAt: input.startedAt, split: input.split });
+
+function assertEveryCase(check, what) {
+  let count = 0;
+  for (const input of endCases()) {
+    const out = bounds.eveningEndAction(input);
+    count++;
+    if (!check(input, out)) assert.fail(`${what} : ${JSON.stringify(out)} pour ${JSON.stringify(input)}`);
+  }
+  assert.equal(count, 1024 * OVERS.length * BANNERS.length * 4);
+}
+
+test('A2 : eveningEndAction, jamais wait pour une coupure refusée ou impossible', () => {
+  assertEveryCase((input, out) => out.action !== 'wait' || !(refusedCut(input) || (splitting(input) && !input.splitAllowed)),
+    'attente pour une coupure refusée ou impossible');
+});
+
+test('A2 : eveningEndAction, jamais reset avec une activité après C ou un saut d’horloge', () => {
+  assertEveryCase((input, out) => out.action !== 'reset' || !splitting(input), 'remise à zéro malgré une activité après C ou un saut');
+});
+
+test('A2 : eveningEndAction, interrupteur coupé : jamais wait, reset ni split', () => {
+  assertEveryCase((input, out) => input.enabled || !['wait', 'reset', 'split'].includes(out.action), 'fin de soirée malgré l’interrupteur coupé');
+});
+
+test('A2 : eveningEndAction, heure reculée : none à la place de wait, reset ou split, toute autre sortie inchangée', () => {
+  assertEveryCase((input, out) => {
+    if (!input.clockBehind) return true;
+    const before = bounds.eveningEndAction({ ...input, clockBehind: false });
+    if (['wait', 'reset', 'split'].includes(before.action)) return out.action === 'none' && out.reason === null && out.delayed === false;
+    return JSON.stringify(out) === JSON.stringify(before);
+  }, 'sortie de l’heure reculée');
+});
+
+test('A2 : eveningEndAction, même entrée même sortie, entrées gelées intactes', () => {
+  assertEveryCase((input, out) => {
+    const copy = JSON.stringify(input);
+    const again = bounds.eveningEndAction(input);
+    return JSON.stringify(again) === JSON.stringify(out) && JSON.stringify(input) === copy;
+  }, 'sortie instable ou entrée modifiée');
+});
+
+test('A2 : eveningEndAction, reason seulement avec wait, et l’une des DELAY_REASONS', () => {
+  assert.deepEqual(bounds.DELAY_REASONS, ['update', 'unreadable', 'sending', 'restart', 'save']);
+  assertEveryCase((input, out) => out.action === 'wait' ? bounds.DELAY_REASONS.includes(out.reason) : out.reason === null,
+    'raison de retard fausse');
+});
+
+test('A2 : eveningEndAction, delayed seulement avec wait, 2 h au moins après C', () => {
+  assertEveryCase((input, out) => out.delayed === (out.action === 'wait' && input.now - input.over.at >= 2 * HOUR),
+    'alerte des 2 h fausse');
+});
+
+test('A2 : eveningEndAction, un découpage n’attend que la fin d’une mise à jour ou d’un message illisible', () => {
+  assertEveryCase((input, out) => out.action !== 'wait' || !splitting(input) || ['update', 'unreadable'].includes(out.reason),
+    'découpage retenu par autre chose');
+});
+
+test('A2 : eveningEndAction, message de KaraFun illisible : jamais reset ni split', () => {
+  assertEveryCase((input, out) => !input.blind || !['reset', 'split'].includes(out.action), 'fin de soirée malgré un message illisible');
+});
+
+test('A2 : eveningEndAction, sans splitAllowed : jamais split', () => {
+  assertEveryCase((input, out) => input.splitAllowed || out.action !== 'split', 'découpage malgré la coupure');
+});
+
+test('A2 : eveningEndAction, sans over : jamais reset, split, wait ni keep', () => {
+  assertEveryCase((input, out) => !!input.over || !['reset', 'split', 'wait', 'keep'].includes(out.action), 'fin de soirée sans over');
+});
+
+test('A2 : eveningEndAction, table de cas (retards, KaraFun, bandeau, 2 h, 24 h, démarrage, saut, interrupteur, découpage impossible)', () => {
+  const over = (activityAfter = false) => ({ at: CUT, reason: 'morning', activityAfter, firstActivityAt: CUT - 14 * HOUR });
+  const base = { over: over(), enabled: true, splitAllowed: true, startedAt: CUT - 14 * HOUR, split: null, now: CUT + HOUR };
+  const rows = [
+    ['remise à zéro due', {}, 'reset', null, false],
+    ['mise à jour en cours', { busy: true }, 'wait', 'update', false],
+    ['message illisible (« Reconnecter » compris)', { blind: true }, 'wait', 'unreadable', false],
+    ['envoi en cours, KaraFun connecté', { sending: true }, 'wait', 'sending', false],
+    ['KaraFun coupé : l’envoi en cours ne compte pas', { sending: false }, 'reset', null, false],
+    ['relance en cours, KaraFun connecté', { restarting: true }, 'wait', 'restart', false],
+    ['sauvegarde en échec', { saveError: true }, 'wait', 'save', false],
+    ['première raison dans l’ordre', { saveError: true, sending: true, blind: true }, 'wait', 'unreadable', false],
+    ['retard de 2 h tout juste', { busy: true, now: CUT + 2 * HOUR }, 'wait', 'update', true],
+    ['soirée reprise après C : découpage', { over: over(true) }, 'split', null, false],
+    ['découpage : la sauvegarde et l’envoi ne retardent pas', { over: over(true), saveError: true, sending: true, restarting: true }, 'split', null, false],
+    ['découpage pendant une mise à jour', { over: over(true), busy: true }, 'wait', 'update', false],
+    ['saut d’horloge : découpage seulement', { clockJump: true }, 'split', null, false],
+    ['découpage impossible', { over: over(true), splitAllowed: false }, 'keep', null, false],
+    ['remise à zéro sans découpage possible', { splitAllowed: false }, 'reset', null, false],
+    ['interrupteur coupé', { enabled: false }, 'none', null, false],
+    ['interrupteur coupé, coupure du démarrage', { enabled: false, startupCut: true }, 'banner', null, false],
+    ['heure reculée', { clockBehind: true }, 'none', null, false],
+    ['heure reculée, découpage impossible', { over: over(true), splitAllowed: false, clockBehind: true }, 'keep', null, false],
+    ['coupure refusée par cutAllowed', { over: over(true), busy: true, startedAt: CUT, split: { generation: 1, cut: CUT, previous: 'veille' } }, 'none', null, false],
+    ['coupure du démarrage, rien à clore', { over: null, startupCut: true }, 'banner', null, false],
+    ['coupure du démarrage, fin due : la fin d’abord', { startupCut: true }, 'reset', null, false],
+    ['bandeau de moins de 24 h', { over: null, banner: { kind: 'reset', at: CUT + HOUR - 24 * HOUR + 1 } }, 'none', null, false],
+    ['bandeau de 24 h', { over: null, banner: { kind: 'split', at: CUT + HOUR - 24 * HOUR } }, 'expire', null, false],
+    ['interrupteur coupé, bandeau de 24 h', { enabled: false, banner: { kind: 'split', at: CUT + HOUR - 24 * HOUR } }, 'expire', null, false],
+  ];
+  for (const [name, change, action, reason, delayed] of rows) {
+    assert.deepEqual(bounds.eveningEndAction({ ...base, ...change }), { action, reason, delayed }, name);
+  }
+});

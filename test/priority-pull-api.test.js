@@ -2188,3 +2188,19 @@ test('passe 26 : « Annuler » recalculé d’un déplacement dont la ligne a é
   assert.equal(f.sched.reservedNext?.personId, ines.id, 'l’annonce faite par le calcul tient');
   assert.deepEqual(f.sched.manualChanges, []);
 });
+
+test('A2 : chaque raison que rend sendStop() a son refus dans PULL_STOPS', () => {
+  // Fins de ligne ramenées à LF : la CI Windows extrait server.js en CRLF, et
+  // une borne introuvable (-1) étendrait la coupe jusqu'au bout du fichier.
+  const text = source.replace(/\r\n/g, '\n');
+  const at = text.indexOf('function sendStop(');
+  const end = text.indexOf('\n}\n', at);
+  const table = text.indexOf('const PULL_STOPS = {');
+  const tableEnd = text.indexOf('\n};\n', table);
+  assert.ok(at >= 0 && end > at, 'fin de sendStop() introuvable');
+  assert.ok(table >= 0 && tableEnd > table, 'fin de PULL_STOPS introuvable');
+  const reasons = [...text.slice(at, end).matchAll(/'([a-z-]+)'/g)].map(m => m[1]);
+  const keys = new Set([...text.slice(table, tableEnd).matchAll(/^\s+'?([a-z-]+)'?:/gm)].map(m => m[1]));
+  assert.ok(reasons.includes('evening-end'));
+  for (const reason of reasons) assert.ok(keys.has(reason), `PULL_STOPS sans « ${reason} »`);
+});

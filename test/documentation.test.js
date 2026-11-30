@@ -411,6 +411,21 @@ test('J10 phrases du guide', () => {
   }
 });
 
+test('J20 v3.5.0 : GUIDE-BAR et le §17 donnent les mêmes phrases de l’installation et du retour arrière', () => {
+  const same = [
+    'Avant d’installer la v3.5.0, exporte une soirée mélangée que tu veux garder entière : au premier démarrage, la réparation la découpe ; seuls ses morceaux s’exportent ensuite, et l’original reste dans `data/soirees-originales/`.',
+    'Une version d’avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes reportées comme des inscriptions, des ouvertures de table et des bonus.',
+  ];
+  for (const file of ['GUIDE-BAR.md', GUIDE]) {
+    // Apostrophes droites des documents, typographiques ici.
+    const text = flat(read(file)).replace(/'/g, '’');
+    for (const sentence of same) assert.ok(text.includes(sentence), `${file} : « ${sentence.slice(0, 50)}… »`);
+  }
+  // Rien à faire en fin de soirée : la remise à zéro du matin est dite au bar.
+  assert.match(flat(read('GUIDE-BAR.md')), /### Fin de soirée automatique, le matin/);
+  assert.match(flat(read('GUIDE-BAR.md')), /### Fin de soirée en retard ou impossible/);
+});
+
 test('J14 la règle des tags v* laisse la publication manuelle créer son tag', () => {
   // « Run workflow » crée le tag avec le jeton du workflow (github-actions[bot]),
   // qui ne peut pas contourner une règle : restreindre la création bloquerait
@@ -442,6 +457,12 @@ test('J12 le guide ne prête pas aux anciens scripts le refus d’un agent plus 
   const installer = read('deploy/install-update-agent.sh');
   assert.match(installer, /source_file=\$\(realpath -- "\$\(dirname "\$0"\)\/update-agent\.py"\)/, 'agent pris à côté du script');
   assert.match(installer, /réinstallation refusée\. Lancer le script de la dernière release, extrait avec git show dans un dossier temporaire/);
+});
+
+test('J19 aucun document ne dit plus qu’un retour en soirée perdrait seulement les priorités', () => {
+  for (const file of DOCS) {
+    assert.doesNotMatch(flat(read(file)), /perdrait (les )?priorités|reprendraient la soirée sans les priorités/, file);
+  }
 });
 
 test('J11 le guide cite la limite des retours en soirée de night-state.js', () => {
@@ -1033,4 +1054,47 @@ test('A6 : TODOS.md, « Essai à blanc de la réparation des soirées » : le do
   const volume = `${projet[1]}_${cle[1]}`;
   assert.ok(entree.includes(`\`${volume}\``), `TODOS.md, « Essai à blanc… » : volume Docker ${volume} (docker run, sans compose, ne préfixe pas la clé ${cle[1]})`);
   assert.ok(entree.includes('« 0 soirée lue »'), 'TODOS.md, « Essai à blanc… » : l’aperçu dit combien de soirées il a lues (« 0 soirée lue »)');
+});
+
+// Lot C (plan du 8 novembre, C7) : le chemin du guide existe sur la page du
+// bar, libellé par libellé : l'onglet « Accueil », le bouton « Détails » des
+// tuiles et le libellé « Déplacer vers… » de la fenêtre.
+test('C7 : GUIDE-BAR, « Accueil » → « Détails » → « Déplacer vers… » : chaque étape est un libellé de la page du bar', () => {
+  const guide = flat(read('GUIDE-BAR.md'));
+  assert.match(guide, /### Déplacer des personnes, regrouper ou séparer des tables/);
+  assert.match(guide, /« Accueil » → « Détails » → « Déplacer vers… »/);
+  const staff = read('public/staff.html');
+  assert.match(staff, />Accueil</, 'onglet « Accueil »');
+  assert.match(staff, /data-table-more="\$\{esc\(t\.id\)\}"[^>]*>Détails<\/button>/, 'bouton « Détails » des tuiles');
+  assert.match(staff, /<label class="field" for="tableMoveTarget">Déplacer vers…<\/label>/, 'libellé « Déplacer vers… »');
+  // Les cas de la demande du gérant : soliste mis en solo par erreur, deux solistes de la même table.
+  assert.match(guide, /Une personne mise « En solo » par erreur/);
+  assert.match(guide, /Deux solistes qui sont en fait de la même table/);
+});
+
+// Lot D (plan du 8 novembre, D6) : dans GUIDE-BAR, chaque chemin qui part de
+// l'onglet « Plus » ou « Accueil » (étapes séparées par →) ne cite que des
+// textes entiers de la page du bar : titre de panneau (sans son compteur),
+// titre de repli, bouton, réglage ou lien ; un libellé se compare entier ou
+// sans sa parenthèse finale (« Bonus table »).
+test('D6 : GUIDE-BAR, chemins depuis « Plus » et « Accueil » : chaque étape est un texte entier de staff.html', () => {
+  const guide = flat(read('GUIDE-BAR.md'));
+  const staff = read('public/staff.html');
+  const strip = html => html.replace(/<span class="count"[^>]*>[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '')
+    .replace(/\$\{[^}]*\}/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  const texts = new Set();
+  for (const tag of ['h2', 'summary', 'button', 'label', 'a']) {
+    for (const match of staff.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'g'))) {
+      const text = strip(match[1]);
+      if (text) { texts.add(text); texts.add(text.replace(/ \([^()]*\)$/, '')); }
+    }
+  }
+  const paths = [...guide.matchAll(/« (Plus|Accueil) »((?: → « (?:[^«»]|« [^«»]* »)+ »)+)/g)];
+  assert.ok(paths.length >= 15, `${paths.length} chemins relevés`);
+  const wrong = [];
+  for (const [whole, , steps] of paths) {
+    for (const [, step] of steps.matchAll(/→ « ((?:[^«»]|« [^«»]* »)+) »/g)) if (!texts.has(step)) wrong.push(`${step} (dans ${whole})`);
+  }
+  assert.deepEqual(wrong, [], 'étapes qui ne sont pas des textes entiers de la page du bar');
+  assert.ok(!/« Plus » → « Statistiques »(?! et journal)/.test(guide), '« Plus » → « Statistiques » n’est le titre ni le lien de rien');
 });

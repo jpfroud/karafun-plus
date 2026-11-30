@@ -56,7 +56,7 @@ const REVIEW_READ_MS = 45000;
 // gstack 1.98 a retiré investigate (GST-1717) : un défaut se corrige test
 // d'abord, puis build-check jusqu'au vert (verify, renommé par gstack 1.103).
 const ROUTES = 'défaut signalé → build-check (test ciblé d\'abord) ; fonctionnalité à préciser → spec (plan à challenger → plan-eng-review) ; ' +
-  'parcours dans l\'application → qa ; sécurité → cso ; état du code → health ; documentation → document-release';
+  'parcours dans l\'application → qa ; sécurité → demande ordinaire d\'audit (cso retiré par gstack 1.104) ; état du code → health ; documentation → document-release';
 
 function out(obj) { process.stdout.write(JSON.stringify(obj) + '\n'); }
 function deny(reason) {

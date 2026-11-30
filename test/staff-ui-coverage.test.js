@@ -73,8 +73,18 @@ class El {
     return { contains: name => list().includes(name), add, remove,
       toggle: (name, force) => { const on = force === undefined ? !list().includes(name) : !!force; (on ? add : remove)(name); return on; } };
   }
-  get innerHTML() { return this._html ?? ''; }
+  get innerHTML() { return this._html ?? this.children.map(child => typeof child === 'string' ? child : child.outerHTML).join(''); }
+  get outerHTML() {
+    const tag = this.tagName.toLowerCase();
+    const attrs = { ...this.attrs };
+    for (const [name, value] of Object.entries(this.dataset)) attrs[`data-${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`] = value;
+    return `<${tag}${Object.entries(attrs).map(([name, value]) => ` ${name}="${value}"`).join('')}>${this.innerHTML}</${tag}>`;
+  }
+  // Comme dans un navigateur, les nœuds remplacés quittent le document (le
+  // focus d'un bouton réécrit retombe sur le corps de la page).
+  detachChildren() { for (const child of this.children) if (child instanceof El) child.parent = null; }
   set innerHTML(source) {
+    this.detachChildren();
     this._html = String(source);
     this._text = undefined;
     this._noneSelected = false;
@@ -84,7 +94,7 @@ class El {
     if (this._text !== undefined) return this._text;
     return this.children.map(child => typeof child === 'string' ? decode(child) : child.textContent).join('');
   }
-  set textContent(text) { this._text = String(text); this._html = undefined; this.children = []; }
+  set textContent(text) { this.detachChildren(); this._text = String(text); this._html = undefined; this.children = []; }
   *descendants() {
     for (const child of this.children) if (child instanceof El) { yield child; yield* child.descendants(); }
   }
@@ -114,6 +124,31 @@ class El {
   // Comme dans un navigateur, un bouton désactivé ne réagit pas.
   click() { return this.disabled ? null : dispatch(this, 'click'); }
   focus() { this.ownerDocument.activeElement = this; }
+  // Défilement noté (lot D, D3) : chaque repli <details> qui contient l'élément
+  // est-il ouvert au moment de l'appel ?
+  scrollIntoView(options) {
+    let foldsOpen = true;
+    for (let up = this.parent; up; up = up.parent) if (up.tagName === 'DETAILS' && !up.open) foldsOpen = false;
+    (this.ownerDocument.scrolled ||= []).push({ id: this.id, foldsOpen, options });
+  }
+  // Insertion et retrait d'un nœud, comme le vrai DOM (bande des alertes).
+  insertBefore(node, ref) {
+    // Comme un navigateur, un nœud déplacé perd le focus (lot D).
+    for (let up = this.ownerDocument.activeElement; up; up = up.parent) if (up === node) { this.ownerDocument.activeElement = null; break; }
+    node.remove();
+    const at = ref ? this.children.indexOf(ref) : -1;
+    this.children.splice(at < 0 ? this.children.length : at, 0, node);
+    node.parent = this;
+    this._html = undefined;
+    return node;
+  }
+  appendChild(node) { return this.insertBefore(node, null); }
+  remove() {
+    if (!this.parent) return;
+    this.parent.children = this.parent.children.filter(child => child !== this);
+    this.parent._html = undefined;
+    this.parent = null;
+  }
   blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null; }
   select() { this.selectedAll = true; }
   // Avec `doc.dialogFocus`, comme un navigateur : la fenêtre ouverte donne le
@@ -197,8 +232,13 @@ function parse(doc, source, container) {
 }
 
 function makeDocument() {
-  const doc = { listeners: {}, activeElement: null, hidden: false, title: '', copyWorks: false,
+  // Comme un navigateur, le focus d'un nœud qui quitte le document retombe
+  // sur le corps de la page.
+  const doc = { listeners: {}, focused: null, hidden: false, title: '', copyWorks: false,
+    get activeElement() { return this.focused && !this.body.contains(this.focused) ? this.body : this.focused; },
+    set activeElement(el) { this.focused = el; },
     addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+    createElement(tag) { return new El(this, tag); },
     execCommand() { return this.copyWorks; } };
   const body = new El(doc, 'div');
   body.innerHTML = bodyHtml;
@@ -238,6 +278,8 @@ function baseWorld() {
     stage: null, next: null, tracked: [], ips: [{ address: '192.168.1.20' }], queue: [], blocked: [], log: [],
     manualChanges: [], soloInvitations: [], presencePending: [], bootId: 'boot-1', restarting: false, closing: null,
     phoneBase: 'http://192.168.1.20:3000', port: 3000, avgSlotMin: 4.5, battle: { phase: 'idle' },
+    // « Nouvelle table » (C2) : numéro et limite donnés par le serveur.
+    nextTableId: '3', tableLimit: 60,
   };
 }
 
@@ -289,7 +331,9 @@ async function openPage({ search = `?key=${KEY}`, hostname = '127.0.0.1', hash =
     page.posts.push({ path: route, url, body, headers: options.headers });
     const reply = page.replies[route];
     const result = typeof reply === 'function' ? reply(body) : reply || { ok: true };
-    return result.status ? json({ error: result.error }, result.status) : json(result);
+    // { throws: true } : la requête n'atteint pas le serveur (fetch lève).
+    if (result.throws) throw new TypeError('Failed to fetch');
+    return result.status ? json({ error: result.error, ...(result.code ? { code: result.code } : {}) }, result.status) : json(result);
   };
   const timers = new Map();
   let timerId = 0;
@@ -648,8 +692,9 @@ test('repères chanteurs : recherche, filtre de table, bonus, départ et retour'
   page.confirmAnswer = false;
   await page.click(row('bruno').querySelector('[data-identity-leave]'));
   assert.equal(page.postsTo('/api/staff/person/leave').length, 0, 'départ annulé : rien n’est envoyé');
-  assert.match(page.confirms.at(-1), /Marquer ce chanteur comme parti/);
+  assert.equal(page.confirms.at(-1), 'Marquer Bruno comme parti ? 2 titres seront retirés de la file. Sa fiche restera inscrite.');
   page.confirmAnswer = true;
+  page.replies['/api/staff/person/leave'] = { ok: true, songsDropped: 2 };
   // Regression: le bouton cliqué garde le focus (Chrome sur PC) ; la ligne ne
   // changeait pas et un deuxième clic renvoyait le départ.
   const leave = row('bruno').querySelector('[data-identity-leave]');
@@ -657,7 +702,8 @@ test('repères chanteurs : recherche, filtre de table, bonus, départ et retour'
   page.world.people[1].active = false;
   await page.click(leave);
   assert.deepEqual(page.lastPost('/api/staff/person/leave').body, { personId: 'bruno' });
-  assert.equal(page.toast().text, 'Chanteur marqué parti ; ses titres en attente ont été retirés');
+  assert.equal(page.toast().text, 'Personne marquée partie : 2 titres retirés de la file.');
+  delete page.replies['/api/staff/person/leave'];
   assert.match(row('bruno').textContent, /parti, fiche conservée/, 'la ligne suit le départ malgré le focus');
   assert.equal(row('bruno').querySelector('[data-identity-leave]'), null, 'plus de bouton « Parti » à recliquer');
   const reactivate = row('chloe').querySelector('[data-identity-reactivate]');
@@ -699,11 +745,11 @@ test('repères chanteurs : « Parti » sur une place « Solo N » de l’événe
   await page.click(row('s1').querySelector('[data-identity-leave]'));
   assert.deepEqual(page.toast(), { text: late, bad: true }, 'le refus du serveur s’affiche');
   // Place sans prénom d'un QR individuel : marquée partie comme avant, sans le drapeau.
-  page.replies['/api/staff/person/leave'] = { ok: true };
+  page.replies['/api/staff/person/leave'] = { ok: true, songsDropped: 0 };
   await page.click(row('s2').querySelector('[data-identity-leave]'));
-  assert.match(page.confirms.at(-1), /^Marquer ce chanteur comme parti \?/);
+  assert.equal(page.confirms.at(-1), 'Marquer Solo 2 comme parti ? Aucun titre en attente. Sa fiche restera inscrite.');
   assert.deepEqual(page.lastPost('/api/staff/person/leave').body, { personId: 's2' });
-  assert.equal(page.toast().text, 'Chanteur marqué parti ; ses titres en attente ont été retirés');
+  assert.equal(page.toast().text, 'Personne marquée partie, sans titre en attente.');
 });
 
 test('repères chanteurs : transfert vers un autre téléphone (lien, code, erreurs)', async () => {
@@ -1610,18 +1656,20 @@ test('tables : tuiles, QR en grand, création, détails enregistrés seuls, bonu
   assert.deepEqual(page.lastPost('/api/staff/table').body, { id: 'Terrasse', headcount: 6 });
   assert.equal(page.$('tableName').value, '', 'le champ est vidé après l’ajout');
   page.$('tableName').focus();
-  await page.update({ tables: [...page.world.tables, { id: '3', name: 'Table 3', headcount: 4, activeCount: 0, count: 0 }] });
+  await page.update({ tables: [...page.world.tables, { id: '3', name: 'Table 3', headcount: 4, activeCount: 0, count: 0 }], nextTableId: '4' });
   assert.equal(page.$('tableName').placeholder, 'Table 3', 'pendant la saisie, la suggestion ne bouge pas');
   page.doc.activeElement = null;
   await page.poll();
   assert.equal(page.$('tableName').placeholder, 'Table 4');
   page.world.tables = Array.from({ length: 60 }, (_, i) => ({ id: String(i + 1), name: `Table ${i + 1}`, headcount: 2, activeCount: 0, count: 0 }));
+  page.world.nextTableId = '61';
   await page.poll();
   page.$('tableName').value = '';
   page.$('tableHeadcount').value = '4';
   await page.click(page.$('createTable'));
-  assert.deepEqual(page.toast(), { text: 'La limite de 60 tables est atteinte.', bad: true });
+  assert.deepEqual(page.toast(), { text: 'La limite de 60 tables est atteinte : marque partie une table qui n\'est plus là (« Détails » → « Table partie »), puis réessaie.', bad: true });
   page.world.tables = baseWorld().tables;
+  page.world.nextTableId = '3';
   await page.poll();
 
   // Détails : nom et places enregistrés seuls, avec confirmation à côté.
@@ -1676,12 +1724,12 @@ test('tables : tuiles, QR en grand, création, détails enregistrés seuls, bonu
   // Table partie.
   page.confirmAnswer = false;
   await page.click(page.$('tableSheetLeft'));
-  assert.equal(page.confirms.at(-1), 'Table 2 est partie ? Ses tickets seront retirés.');
+  assert.equal(page.confirms.at(-1), 'Table 2 est partie ? Aucun titre en attente.');
   assert.equal(page.postsTo('/api/staff/table-left').length, 0);
   page.confirmAnswer = true;
   await page.click(page.$('tableSheetLeft'));
   assert.deepEqual(page.lastPost('/api/staff/table-left').body, { id: '2' });
-  assert.equal(page.toast().text, 'Table retirée');
+  assert.equal(page.toast().text, 'Table 2 partie, sans titre en attente.');
   assert.equal(page.$('tableSheet').open, false);
   // « En solo » : ni places ni départ ; une table avec QR peut le montrer d'ici.
   await page.click(card('Comptoir').querySelector('[data-table-more]'));
@@ -2100,7 +2148,7 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
   page.confirmAnswer = true;
   await page.click(page.in('staffAlerts', '[data-gone="bruno"] [data-gone-leave]'));
   assert.deepEqual(page.lastPost('/api/staff/person/leave').body, { personId: 'bruno' });
-  assert.equal(page.toast().text, 'Personne marquée partie ; ses titres restants ont été retirés');
+  assert.equal(page.toast().text, 'Personne marquée partie, sans titre en attente.');
   const count = page.posts.length;
   await page.click(page.$('staffAlerts'));
   assert.equal(page.posts.length, count, 'un clic hors des boutons ne fait rien');
@@ -3777,11 +3825,13 @@ test('file au téléphone : le menu ⋯ des deux dernières lignes s’ouvre ver
 
 // Regression: ISSUE-002 — la fiche « Détails » affichait dans « Nom affiché » le nom d'une autre table
 test('tables : la fiche « Détails » montre le nom de la table ouverte même si le champ a le focus', async () => {
-  const page = await openPage();
-  // Comme un navigateur, la fenêtre donne le focus à son premier champ en s'ouvrant.
-  page.$('tableSheet').showModal = function () { this.open = true; page.$('tableSheetName').focus(); };
+  const page = await openPage({ dialogFocus: true });
   const card = id => page.in('tBody', `[data-table-card="${id}"]`);
   await page.click(card('1').querySelector('[data-table-more]'));
+  // La fenêtre donne le focus à son titre (C4) ; le champ du nom le reçoit
+  // d'un toucher, comme sur un téléphone.
+  assert.ok(page.doc.activeElement === page.$('tableSheetTitle'), 'focus au titre');
+  page.$('tableSheetName').focus();
   assert.equal(page.$('tableSheetName').value, 'Table 1');
   await page.click(page.$('tableSheetClose'));
   page.doc.activeElement = null;
@@ -4969,23 +5019,41 @@ test('Plus : « Duos uniquement » s’enregistre seul ; « Options par défaut 
   await page.click(page.$('resetSettings'));
   assert.match(page.confirms.at(-1), /L’heure de fermeture sera retirée\./);
   assert.doesNotMatch(page.confirms.at(-1), /repartira|partira|vide la file d’abord/);
-  // Envoi automatique gardé coupé par le serveur : rien ne repart.
+  // Envoi automatique gardé coupé par le serveur (raison qu'il donne,
+  // autoBlocked) : rien ne repart, et la confirmation dit pourquoi.
   page.world.closing = { at: Date.now() - 60000, passed: true, full: true, fitCount: 0, afterCount: 2 };
   page.world.persistenceError = 'disque plein';
+  page.world.autoBlocked = 'la sauvegarde est impossible';
   await page.poll();
   await page.click(page.$('resetSettings'));
   assert.doesNotMatch(page.confirms.at(-1), /retenus? par la fermeture/);
+  assert.match(page.confirms.at(-1), /L’envoi automatique à KaraFun restera coupé : la sauvegarde est impossible\./);
+  page.world.persistenceError = null;
+  page.world.autoBlocked = 'la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau';
+  await page.poll();
+  await page.click(page.$('resetSettings'));
+  assert.match(page.confirms.at(-1), /restera coupé : la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau\./);
   delete page.world.persistenceError;
+  delete page.world.autoBlocked;
+  // « Nouvelle soirée automatique le matin » coupée : la remise la rallume, la confirmation le dit.
+  assert.doesNotMatch(page.confirms.at(-1), /nouvelle soirée automatique/i);
+  page.world.autoNewEvening = false;
+  await page.poll();
+  await page.click(page.$('resetSettings'));
+  assert.match(page.confirms.at(-1), /La nouvelle soirée automatique du matin sera rallumée\./);
+  delete page.world.autoNewEvening;
   delete page.world.closing;
   await page.poll();
   await page.click(page.$('resetSettings'));
   assert.doesNotMatch(page.confirms.at(-1), /retenus par la fermeture/);
   page.world.persistenceError = 'disque plein';
+  page.world.autoBlocked = 'la sauvegarde est impossible';
   await page.poll();
   await page.click(page.$('resetSettings'));
   assert.match(page.confirms.at(-1), /L’envoi automatique à KaraFun restera coupé : la sauvegarde est impossible\./);
   assert.doesNotMatch(page.confirms.at(-1), /sera rallumé/);
   delete page.world.persistenceError;
+  delete page.world.autoBlocked;
   page.world.settings.auto = true;
   await page.poll();
   assert.equal(page.postsTo('/api/staff/settings-reset').length, 0, 'rien sans confirmation');
@@ -5133,4 +5201,591 @@ test('fin de soirée : la copie prête d’une relance ⏮ annonce la coupure de
   assert.equal(page.confirms.length, 2);
   assert.ok(!/envoi automatique sera coupé/.test(page.confirms.at(-1)), page.confirms.at(-1));
   assert.equal(page.posts.some(post => post.path === '/api/staff/tables-clear'), false, 'confirmation refusée : rien envoyé');
+});
+
+// ------------------------------------------------------------------ fin de soirée automatique (A2, X1)
+const dayFr = t => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(t);
+const OPENED = new Date(2026, 10, 6, 21, 0).getTime();
+const AT = new Date(2026, 10, 7, 9, 56).getTime();
+const resetBanner = (extra = {}) => ({ kind: 'reset', at: AT, closedAt: AT - 60000, eveningId: '2026-11-06_2100_ab12', openedAt: OPENED,
+  titles: 37, singers: 18, autoStopped: false, privateEvent: false, ...extra });
+const splitBanner = (extra = {}) => resetBanner({ kind: 'split', ...extra });
+const previous = () => [{ id: 'alice', name: 'Alice', tableId: '1', table: 'Table 1', titles: 2, inKaraFun: 1 },
+  { id: 'bruno', name: 'Bruno', tableId: '1', table: 'Table 1', titles: 1, inKaraFun: 0 }];
+const bannerLine = page => page.in('staffAlerts', '[data-alert="x1"]');
+const bannerText = page => bannerLine(page)?.querySelector('span').textContent;
+const bannerButtons = page => texts(bannerLine(page).querySelectorAll('button, a'));
+
+test('A2 : bande des alertes ligne par ligne : ordre fixe, × gardé à la réouverture puis rendu après un redémarrage, mêmes nœuds et focus gardés aux rafraîchissements, aria-atomic', async () => {
+  const world = { ...baseWorld(), autoClose: resetBanner(), presencePending: ['Zoé'] };
+  const page = await openPage({ world });
+  assert.equal(page.$('staffAlerts').getAttribute('aria-atomic'), 'false');
+  assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(line => line.dataset.alert), ['x1', 'presence']);
+  // « × » : la ligne part, reste fermée aux rafraîchissements et à la réouverture de la page.
+  await page.click(page.in('staffAlerts', '[data-dismiss-alert="presence"]'));
+  assert.equal(page.in('staffAlerts', '[data-alert="presence"]'), null);
+  await page.poll();
+  assert.equal(page.in('staffAlerts', '[data-alert="presence"]'), null, 'elle reste fermée tant que rien ne change');
+  const again = await openPage({ world, storage: Object.fromEntries(page.stored) });
+  assert.equal(again.in('staffAlerts', '[data-alert="presence"]'), null, 'fermée à la réouverture de la page');
+  again.world.bootId = 'boot-2';
+  await again.poll();
+  assert.match(again.in('staffAlerts', '[data-alert="presence"]').textContent, /Je suis là » pour Zoé/, 'après un redémarrage, elle revient');
+  // Mêmes nœuds et focus : deux rafraîchissements, une minute qui change l'activité d'un
+  // soliste peut-être parti, une alerte d'une autre sorte qui arrive.
+  const ok = bannerLine(again).querySelector('[data-banner-ack]');
+  ok.focus();
+  await again.poll();
+  await again.update({ maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 2, title: 'A' }] });
+  await again.update({ maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 3, title: 'A' }], persistenceError: 'disque plein' });
+  assert.equal(bannerLine(again).querySelector('[data-banner-ack]'), ok, 'la ligne X1 n’est pas réécrite');
+  assert.equal(again.doc.activeElement, ok);
+  // Ordre de la bande avec toutes ses sortes à la fois.
+  await again.update({ kf: { ...again.world.kf, ready: false, connected: false }, eveningIssue: { kind: 'repair-failed', reason: null, since: AT },
+    recoveredPending: true, queueClearPending: true, removalPending: 2, battle: { phase: 'requested' } });
+  assert.deepEqual(again.all('staffAlerts', '[data-alert]').map(line => line.dataset.alert),
+    ['kf', 'x1', 'evening', 'gone:dora', 'persistence', 'recovered', 'clear', 'presence', 'battle']);
+});
+
+test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, aspect d’information, Voir les statistiques, envoi suspendu puis réactivé', async () => {
+  const world = { ...baseWorld(), autoClose: resetBanner() };
+  const page = await openPage({ world });
+  const day = dayFr(OPENED);
+  assert.equal(bannerText(page), `Nouvelle soirée automatique à ${hhmm(AT)}. Soirée du ${day} archivée : 37 titres, 18 chanteurs. ` +
+    'Les QR de tables de cette soirée ne servent plus. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions info');
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  const stats = bannerLine(page).querySelector('a');
+  assert.deepEqual([stats.className, stats.getAttribute('href'), stats.getAttribute('target'), stats.getAttribute('rel')],
+    ['btn small', `/stats?key=${KEY}&evening=2026-11-06_2100_ab12`, '_blank', 'noopener']);
+  const cases = [[{ titles: null, singers: null }, `Soirée du ${day} archivée.`], [{ titles: 0, singers: 0 }, `Soirée du ${day} archivée, sans titre chanté.`],
+    [{ titles: 12, singers: 0 }, `Soirée du ${day} archivée : 12 titres.`], [{ titles: 1, singers: 1 }, `Soirée du ${day} archivée : 1 titre, 1 chanteur.`]];
+  for (const [extra, sentence] of cases) {
+    await page.update({ autoClose: resetBanner(extra) });
+    assert.ok(bannerText(page).includes(` ${sentence} Les QR de tables`), sentence);
+  }
+  // Soirée archivée sans identifiant connu (eveningId null) : pas de lien vers ses statistiques.
+  await page.update({ autoClose: resetBanner({ eveningId: null }) });
+  assert.deepEqual(bannerButtons(page), ['OK']);
+  await page.update({ autoClose: splitBanner({ eveningId: null, autoStopped: true }), settings: { ...world.settings, auto: false } });
+  assert.deepEqual(bannerButtons(page), ['Envoi automatique']);
+  await page.update({ settings: world.settings });
+  await page.update({ autoClose: resetBanner({ privateEvent: true }), settings: { ...world.settings, autoPlay: true } });
+  assert.match(bannerText(page), /ne servent plus\. Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau\.$/);
+  // Envoi suspendu : la phrase vient après l'heure, « Envoi automatique » remplace « OK ».
+  await page.update({ autoClose: resetBanner({ autoStopped: true }), settings: { ...world.settings, auto: false, autoPlay: true } });
+  assert.match(bannerText(page), /^Nouvelle soirée automatique à \d\d:\d\d\. Envoi automatique suspendu : vérifie la file de KaraFun, puis réactive l’envoi\. Soirée du/);
+  assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions');
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'Envoi automatique']);
+  page.doc.activeElement = null;
+  await page.click(bannerLine(page).querySelector('[data-alert-goto="auto"]'));
+  assert.equal(page.doc.activeElement, page.$('auto'), 'focus sur l’interrupteur de l’envoi');
+  assert.equal(page.postsTo('/api/staff/auto-close/ack').length, 0, 'aucune réactivation directe');
+  // Réactivé (autoStopped repasse à faux), puis coupé de nouveau par le bar : « OK » reste.
+  await page.update({ autoClose: resetBanner({ autoStopped: false }), settings: { ...world.settings, auto: true } });
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  await page.update({ settings: { ...world.settings, auto: false } });
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  assert.doesNotMatch(bannerText(page), /suspendu/);
+  assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
+});
+
+test('A2 : « OK » du bandeau : une requête par double toucher, inactif jusqu’au rafraîchissement, 409 et panne dans le toast puis état relu, focus après la fermeture', async () => {
+  const world = { ...baseWorld(), autoClose: resetBanner(), maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 2, title: 'A' }] };
+  const page = await openPage({ world });
+  page.replies['/api/staff/auto-close/ack'] = { status: 409, error: 'Bandeau déjà fermé.', code: 'BANNER_CLOSED' };
+  let ok = bannerLine(page).querySelector('[data-banner-ack]');
+  ok.click();
+  assert.equal(bannerLine(page).querySelector('[data-banner-ack]').disabled, true, 'inactif dès le toucher');
+  bannerLine(page).querySelector('[data-banner-ack]').click();
+  const reads = page.fetches.filter(f => f.url.startsWith('/api/staff/state')).length;
+  await page.flush();
+  assert.equal(page.postsTo('/api/staff/auto-close/ack').length, 1, 'deux touchers, une requête');
+  assert.deepEqual(page.lastPost('/api/staff/auto-close/ack').body, { at: AT });
+  assert.deepEqual(page.toast(), { text: 'Bandeau déjà fermé.', bad: true });
+  assert.ok(page.fetches.filter(f => f.url.startsWith('/api/staff/state')).length > reads, 'état relu après le refus');
+  assert.equal(bannerLine(page).querySelector('[data-banner-ack]').disabled, false);
+  page.replies['/api/staff/auto-close/ack'] = { throws: true };
+  await page.click(bannerLine(page).querySelector('[data-banner-ack]'));
+  assert.deepEqual(page.toast(), { text: 'Connexion perdue : réessaie dans un instant.', bad: true });
+  // Succès, la ligne d'en dessous a un bouton : le focus y va.
+  page.replies['/api/staff/auto-close/ack'] = body => { page.world.autoClose = null; return { ok: true, at: body.at }; };
+  ok = bannerLine(page).querySelector('[data-banner-ack]');
+  ok.focus();
+  await page.click(ok);
+  assert.equal(bannerLine(page), null);
+  assert.equal(page.doc.activeElement, page.in('staffAlerts', '[data-gone-present]'), 'focus au premier bouton de la ligne qui prend sa place');
+  // « OK » seul dans la bande : le focus retombe sur le document.
+  const alone = await openPage({ world: { ...baseWorld(), autoClose: resetBanner() } });
+  alone.replies['/api/staff/auto-close/ack'] = () => { alone.world.autoClose = null; return { ok: true }; };
+  const only = bannerLine(alone).querySelector('[data-banner-ack]');
+  only.focus();
+  await alone.click(only);
+  assert.equal(alone.doc.activeElement, alone.doc.body);
+});
+
+test('A2 : bandeau du découpage, repère « soirée précédente » et fenêtre #previousDialog : cases, bouton et phrase des titres à jour, Annuler, Échap et retour sans envoi, message du retrait', async () => {
+  const world = { ...baseWorld(), autoClose: splitBanner(), previousEvening: previous(),
+    queue: [{ id: 'alice', ids: ['alice', 'dora'], name: 'Alice & Dora', source: 'helper', kind: 'duo', table: 'Table 1', song: { title: 'Duo' } }] };
+  const page = await openPage({ world, dialogFocus: true });
+  const day = dayFr(OPENED);
+  assert.equal(bannerText(page), `Soirée du ${day} archivée à part : 37 titres, 18 chanteurs. 2 personnes de cette soirée-là sont encore inscrites, ` +
+    'avec 3 titres en attente. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  assert.doesNotMatch(bannerText(page), /coupure|\d\d:\d\d/, 'ni heure ni « coupure »');
+  assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions');
+  assert.deepEqual(bannerButtons(page), ['Retirer les personnes de la soirée précédente', 'Les garder']);
+  assert.equal(bannerLine(page).querySelector('[data-banner-leave]').className, 'btn small danger');
+  // Repère sur la File (ligne de duo), dans Repères et dans Solistes.
+  assert.match(page.$('qBody').innerHTML, /soirée précédente/);
+  assert.match(page.in('identityBody', '[data-identity-person="alice"]').textContent, /soirée précédente/);
+  assert.doesNotMatch(page.in('identityBody', '[data-identity-person="chloe"]').textContent, /soirée précédente/);
+  // Fenêtre : toutes cochées, rangées comme previousEvening, focus sur le titre.
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  assert.equal(page.$('previousDialog').open, true);
+  assert.equal(page.doc.activeElement, page.$('previousTitle'));
+  const boxes = page.all('previousList', 'input');
+  assert.deepEqual(boxes.map(box => [box.dataset.previous, box.checked]), [['alice', true], ['bruno', true]]);
+  assert.deepEqual(texts(page.all('previousList', 'label')), ['Alice Table 1 2 titres, dont 1 dans KaraFun', 'Bruno Table 1 1 titre']);
+  assert.equal(page.$('previousConfirm').textContent, 'Retirer ces 2 personnes');
+  assert.equal(page.$('previousTitles').textContent, '3 titres partent, dont 1 déjà dans KaraFun.');
+  await page.change(boxes[0], false);
+  assert.deepEqual([page.$('previousConfirm').textContent, page.$('previousTitles').textContent], ['Retirer cette personne', '1 titre part.']);
+  await page.change(boxes[1], false);
+  assert.deepEqual([page.$('previousConfirm').textContent, page.$('previousConfirm').disabled, page.$('previousTitles').textContent],
+    ['Personne à retirer', true, 'Aucun titre ne part.']);
+  // Annuler, Échap (fermeture de la fenêtre) et retour du téléphone : rien n'est envoyé.
+  await page.click(page.$('previousCancel'));
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  page.$('previousDialog').close();
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.back();
+  assert.equal(page.$('previousDialog').open, false);
+  assert.equal(page.postsTo('/api/staff/auto-close/leave-previous').length, 0);
+  // Une case décochée n'est pas envoyée ; la réponse s'affiche par le toast.
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  page.replies['/api/staff/auto-close/leave-previous'] = { removed: 1, titles: 2, kept: ['Léa'], ignored: 0 };
+  await page.change(page.all('previousList', 'input')[1], false);
+  await page.click(page.$('previousConfirm'));
+  assert.equal(page.$('previousDialog').open, false);
+  assert.deepEqual(page.lastPost('/api/staff/auto-close/leave-previous').body, { personIds: ['alice'], at: AT });
+  assert.equal(page.toast().text, '1 personne et 2 titres retirés. Léa a agi pendant la soirée en cours : sa fiche est gardée.');
+  for (const [reply, message] of [[{ removed: 0, titles: 0, kept: ['Léa', 'Max'] }, 'Personne n’a été retiré. Léa et Max ont agi pendant la soirée en cours : leurs fiches sont gardées.'],
+    [{ removed: 3, titles: 0, kept: [] }, '3 personnes retirées, sans titre.'], [{ removed: 1, titles: 0, kept: [] }, '1 personne retirée, sans titre.']]) {
+    page.replies['/api/staff/auto-close/leave-previous'] = reply;
+    await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+    await page.click(page.$('previousConfirm'));
+    assert.equal(page.toast().text, message);
+  }
+  // Refus du serveur : son texte dans le toast, le bandeau tel quel.
+  page.replies['/api/staff/auto-close/leave-previous'] = { status: 409, error: 'Le bandeau a changé : personne n’a été retiré.', code: 'BANNER_CHANGED' };
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.click(page.$('previousConfirm'));
+  assert.deepEqual(page.toast(), { text: 'Le bandeau a changé : personne n’a été retiré.', bad: true });
+  assert.ok(bannerLine(page));
+  // Une seule personne, sans titre ; envoi suspendu ; puis plus personne.
+  await page.update({ previousEvening: [{ id: 'bruno', name: '<base href=//x.test>', tableId: '1', table: 'Table 1', titles: 0, inKaraFun: 0 }],
+    autoClose: splitBanner({ autoStopped: true }), settings: { ...world.settings, auto: false, autoPlay: true } });
+  assert.equal(bannerText(page), `Soirée du ${day} archivée à part : 37 titres, 18 chanteurs. 1 personne de cette soirée-là est encore inscrite, ` +
+    'sans titre en attente. Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.');
+  assert.deepEqual(bannerButtons(page), ['Retirer les personnes de la soirée précédente', 'Envoi automatique']);
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  assert.equal(page.in('previousList', 'strong').textContent, '<base href=//x.test>', 'prénom rendu tel quel');
+  page.$('previousDialog').close();
+  await page.update({ previousEvening: [] });
+  assert.equal(bannerText(page), `Soirée du ${day} archivée à part : 37 titres, 18 chanteurs. Envoi automatique suspendu : vérifie la file de KaraFun, puis réactive l’envoi.`);
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'Envoi automatique']);
+  assert.doesNotMatch(page.$('qBody').innerHTML, /soirée précédente/, 'repère parti');
+  await page.update({ autoClose: splitBanner({ autoStopped: false }) });
+  assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
+  assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
+});
+
+test('A2 : « Les garder », boutons du bandeau tous inactifs pendant la réponse : refusé, le focus revient au même bouton ; réussi, il va à la ligne qui prend sa place', async () => {
+  const page = await openPage({ world: { ...baseWorld(), autoClose: splitBanner(), previousEvening: previous(),
+    maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 2, title: 'A' }] } });
+  page.replies['/api/staff/auto-close/ack'] = { status: 409, error: 'Bandeau déjà fermé.', code: 'BANNER_CLOSED' };
+  let keep = bannerLine(page).querySelector('[data-banner-ack]');
+  keep.focus();
+  await page.click(keep);
+  // Nœuds comparés par === : le message d'un assert.equal raté imprimerait tout le faux DOM.
+  const focused = () => `${page.doc.activeElement?.tagName} ${JSON.stringify(page.doc.activeElement?.dataset)}`;
+  assert.ok(page.doc.activeElement === bannerLine(page).querySelector('[data-banner-ack]'), `refus : focus rendu à « Les garder » (${focused()})`);
+  page.replies['/api/staff/auto-close/ack'] = () => { page.world.autoClose = null; page.world.previousEvening = []; return { ok: true }; };
+  keep = bannerLine(page).querySelector('[data-banner-ack]');
+  keep.focus();
+  await page.click(keep);
+  assert.equal(bannerLine(page), null);
+  assert.ok(page.doc.activeElement === page.in('staffAlerts', '[data-gone-present]'), `focus à la ligne qui prend sa place (${focused()})`);
+});
+
+test('A2 : #previousDialog garde le bandeau de son ouverture : bandeau changé ou fermé pendant la fenêtre, le retrait part avec cet at et le refus du serveur s’affiche', async () => {
+  const page = await openPage({ world: { ...baseWorld(), autoClose: splitBanner(), previousEvening: previous() }, dialogFocus: true });
+  const leave = '/api/staff/auto-close/leave-previous';
+  page.replies[leave] = { status: 409, error: 'Le bandeau a changé : personne n’a été retiré.', code: 'BANNER_CHANGED' };
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.update({ autoClose: splitBanner({ at: AT + 60000 }) });
+  await page.click(page.$('previousConfirm'));
+  assert.deepEqual(page.lastPost(leave).body, { personIds: ['alice', 'bruno'], at: AT }, 'at de l’ouverture, pas celui du nouveau bandeau');
+  assert.deepEqual(page.toast(), { text: 'Le bandeau a changé : personne n’a été retiré.', bad: true });
+  page.replies[leave] = { status: 409, error: 'Bandeau déjà fermé : rien n’a été retiré.', code: 'BANNER_CLOSED' };
+  await page.click(bannerLine(page).querySelector('[data-banner-leave]'));
+  await page.update({ autoClose: null });
+  await page.click(page.$('previousConfirm'));
+  assert.equal(page.postsTo(leave).length, 2, 'envoyé même sans bandeau : le serveur répond');
+  assert.equal(page.lastPost(leave).body.at, AT + 60000);
+  assert.deepEqual(page.toast(), { text: 'Bandeau déjà fermé : rien n’a été retiré.', bad: true });
+});
+
+test('A2 : alertes de fin de soirée : texte exact, consigne, envoi coupé, bouton vers le panneau et focus sur son titre, aucun « × »', async () => {
+  const rule = 'Vérifie la file, puis « Supprimer toutes les tables » si la soirée précédente est encore là.';
+  const since = new Date(2026, 10, 7, 9, 55).getTime();
+  const page = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'server' } } });
+  const line = () => page.in('staffAlerts', '[data-alert="evening"]');
+  const cases = [
+    [{ kind: 'delayed', reason: 'update' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : une mise à jour est en cours. Aucun titre n’est envoyé à KaraFun d’ici là. Attends la fin de la mise à jour ; si elle dure, préviens le mainteneur.`, 'Mise à jour'],
+    [{ kind: 'delayed', reason: 'unreadable' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : un message de KaraFun est illisible (alerte KaraFun). Aucun titre n’est envoyé à KaraFun d’ici là, et la fin de soirée reprendra seule à la fin de l’alerte. ${rule}`, 'Fin de soirée'],
+    [{ kind: 'delayed', reason: 'sending' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : KaraFun n’a pas confirmé le dernier titre envoyé. Aucun titre n’est envoyé à KaraFun d’ici là. ${rule}`, 'Fin de soirée'],
+    [{ kind: 'delayed', reason: 'restart' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : KaraFun n’a pas fini de relancer le titre en cours. Aucun titre n’est envoyé à KaraFun d’ici là. ${rule}`, 'Fin de soirée'],
+    [{ kind: 'delayed', reason: 'save' }, `Nouvelle soirée automatique en retard depuis ${hhmm(since)} : la sauvegarde est impossible (alerte « Sauvegarde impossible »). La nouvelle soirée commencera seule dès que la sauvegarde remarchera : libère de la place sur le disque, ou préviens le mainteneur.`, null],
+    [{ kind: 'check-failed' }, `Fin de soirée automatique en panne. ${rule} Envoi automatique coupé : réactive-le une fois la file vérifiée. En attendant le correctif, tu peux couper « Nouvelle soirée automatique le matin » (bouton « Fin de soirée ») : cette alerte part, l’envoi automatique reste tel quel, et « Supprimer toutes les tables » clôt la soirée à la fermeture. Préviens le mainteneur.`, 'Fin de soirée'],
+    [{ kind: 'check-failed' }, `Fin de soirée automatique en panne. ${rule} Envoi automatique coupé : réactive-le une fois la file vérifiée. Préviens le mainteneur.`, 'Fin de soirée', { autoNewEvening: false }],
+    [{ kind: 'repair-failed' }, `Au démarrage, la soirée précédente n’a pas pu être séparée de celle-ci : elle est peut-être encore là. ${rule} Préviens le mainteneur.`, 'Fin de soirée', { settings: { ...baseWorld().settings, auto: true } }],
+    [{ kind: 'split-off' }, `La soirée précédente n’a pas été close : la séparation automatique des soirées est coupée (dépannage du mainteneur). ${rule} Envoi automatique coupé : réactive-le une fois la file vérifiée.`, 'Fin de soirée'],
+  ];
+  for (const [issue, text, button, extra = {}] of cases) {
+    await page.update({ eveningIssue: { reason: null, ...issue, since }, autoNewEvening: true, settings: baseWorld().settings, ...extra });
+    assert.equal(line().querySelector('span').textContent, text, `${issue.kind} ${issue.reason || ''}`);
+    assert.equal(line().querySelector('[data-dismiss-alert]'), null, 'aucun « × »');
+    assert.deepEqual(texts(line().querySelectorAll('button')), button ? [button] : []);
+    if (!button) continue;
+    page.doc.activeElement = null;
+    await page.click(line().querySelector('button'));
+    const panel = page.$(button === 'Mise à jour' ? 'serverUpdatePanel' : 'endPanel');
+    assert.equal(page.doc.activeElement, panel.querySelector('h2'), 'focus sur le titre du panneau');
+    assert.equal(panel.querySelector('h2').getAttribute('tabindex'), '-1');
+  }
+});
+
+test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase sous « Supprimer toutes les tables », en mode PC et en mode serveur', async () => {
+  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.';
+  const page = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'pc' }, autoNewEvening: true } });
+  assert.equal(page.$('autoCloseHint').textContent, pcText);
+  assert.equal(page.$('autoNewEvening').checked, true);
+  await page.change(page.$('autoNewEvening'), false);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { autoNewEvening: false });
+  await page.update({ autoNewEvening: false });
+  assert.equal(page.$('autoNewEvening').checked, false);
+  assert.equal(page.$('autoCloseHint').textContent, 'Nouvelle soirée automatique coupée : fais « Supprimer toutes les tables » à la fermeture.');
+  await page.update({ autoNewEvening: true });
+  assert.equal(page.$('autoCloseHint').textContent, pcText);
+  const server = await openPage({ world: serverWorld({ autoNewEvening: true }) });
+  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.');
+});
+
+
+// ================================================================ lot C : déplacer des personnes (C4)
+function moveWorld() {
+  const world = baseWorld();
+  world.tables = [
+    { id: '1', name: 'Table 1', headcount: 4, activeCount: 2, count: 3, bonus: 1, songCount: 4, sentCount: 1, url: 'http://192.168.1.20:3000/t/1/abc', qrUrl: '/qr/1.png' },
+    { id: '2', name: 'Table 2', headcount: 2, activeCount: 1, count: 1, songCount: 1, sentCount: 0, url: 'http://192.168.1.20:3000/t/2/def', qrUrl: '/qr/2.png' },
+    { id: 'Comptoir', name: 'En solo', individual: true, headcount: 40, activeCount: 2, count: 2, songCount: 0, sentCount: 0 },
+  ];
+  world.people = [
+    { id: 'alice', name: 'Alice', tableId: '1', active: true, songCount: 3, sentCount: 1, sung: 0 },
+    { id: 'bruno', name: 'Bruno', tableId: '1', active: true, songCount: 1, sentCount: 0, sung: 1 },
+    { id: 'chloe', name: 'Chloé', tableId: '1', active: false, songCount: 0, sentCount: 0, sung: 1 },
+    { id: 'zoe', name: 'Zoé', tableId: '2', active: true, songCount: 1, sentCount: 0, sung: 0 },
+    { id: 'dora', name: 'Dora', tableId: 'Comptoir', active: true, songCount: 0, sentCount: 0, sung: 0 },
+    { id: 'eli', name: 'Éli', tableId: 'Comptoir', active: true, songCount: 0, sentCount: 0, sung: 0, noPhone: true },
+  ];
+  world.nextTableId = '3';
+  return world;
+}
+
+test('C4 : tuiles et Détails : compteurs, personnes, parties sans case, ordre du balisage, focus au titre, toast lu', async () => {
+  const page = await openPage({ world: moveWorld(), dialogFocus: true });
+  const card = id => page.in('tBody', `[data-table-card="${id}"]`);
+  assert.equal(card('1').querySelector('.table-songs').textContent, '5 titres en file, dont 1 dans KaraFun');
+  assert.equal(card('2').querySelector('.table-songs').textContent, '1 titre en file');
+  assert.equal(card('Comptoir').querySelector('.table-songs').textContent, 'Aucun titre en file');
+  assert.ok(card('Comptoir').querySelector('.table-songs').classList.contains('muted'));
+  assert.equal(page.$('toast').getAttribute('role'), 'status');
+  await page.click(card('1').querySelector('[data-table-more]'));
+  assert.ok(page.doc.activeElement === page.$('tableSheetTitle'), 'focus au titre, pas au champ du nom');
+  const rows = page.$('tableSheetPeople').querySelectorAll('.pick-row');
+  assert.deepEqual(rows.map(row => row.textContent.replace(/\s+/g, ' ').trim()), ['Alice 4 titres, dont 1 dans KaraFun', 'Bruno 1 titre']);
+  assert.ok(rows[0].tagName === 'LABEL', 'ligne <label>');
+  assert.equal(page.$('tableSheetPeople').querySelector('.gone-row').textContent, 'Chloé · partie');
+  assert.equal(page.$('tableSheetPeople').querySelectorAll('input').length, 2, 'parties sans case');
+  const order = ['tableSheetTitle', 'tableSheetInfo', 'tableSheetName', 'tableSheetHc', 'tableSheetBonus', 'tableSheetPeople',
+    'tableMoveTarget', 'tableMoveGo', 'tableMoveClose', 'tableMoveStatus', 'tableSheetQr', 'tableSheetPage', 'tableSheetLeft', 'tableSheetClose'];
+  const all = page.$('tableSheet').querySelectorAll('[id]').map(node => node.id);
+  assert.deepEqual(order.map(id => all.indexOf(id)), [...order.map(id => all.indexOf(id))].sort((a, b) => a - b), 'ordre du balisage');
+  assert.ok(['btn', 'small', 'primary'].every(name => page.$('tableMoveGo').classList.contains(name)));
+  assert.ok(['btn', 'small', 'primary'].every(name => page.$('tableSheetClose').classList.contains(name)));
+  assert.ok(page.$('tableMoveClose').parent.tagName === 'LABEL', 'case dans un label');
+  assert.ok(page.$('tableMoveClose').parent.classList.contains('switch'));
+  // Cibles : les autres tables, « En solo » et « Nouvelle table ».
+  assert.deepEqual(page.$('tableMoveTarget').querySelectorAll('option').map(o => o.textContent),
+    ['Choisir une table', 'Table 2', 'En solo', 'Nouvelle table (Table 3)']);
+  assert.equal(page.$('tableMoveGo').disabled, true, 'sans personne cochée ni cible');
+});
+
+test('C4 : sélection gardée par identifiant, « Fermer » seulement quand tout est coché, confirmation et résultat dans la fenêtre', async () => {
+  const page = await openPage({ world: moveWorld() });
+  await page.click(page.in('tBody', '[data-table-more="1"]'));
+  const box = id => page.in('tableSheetPeople', `[data-move-pick="${id}"]`);
+  const tick = async id => { const input = box(id); input.checked = true; await page.change(input, true); };
+  await tick('alice');
+  assert.equal(page.$('tableMoveCloseRow').style.visibility, 'hidden', 'sélection partielle : pas de « Fermer »');
+  await tick('bruno');
+  assert.equal(page.$('tableMoveCloseRow').style.visibility, 'visible');
+  assert.equal(page.$('tableMoveCloseLabel').textContent, 'Fermer Table 1 une fois vide');
+  // Rafraîchissements : un compteur change, puis une autre personne arrive ; les cases restent.
+  page.world.people[0].songCount = 4;
+  page.world.people.push({ id: 'fred', name: 'Fred', tableId: '1', active: true, songCount: 0, sentCount: 0, sung: 0 });
+  await page.poll();
+  assert.deepEqual(['alice', 'bruno', 'fred'].map(id => box(id).checked), [true, true, false]);
+  assert.equal(page.$('tableMoveCloseRow').style.visibility, 'hidden', 'une arrivée : la table ne serait plus vide');
+  page.world.people.pop();
+  await page.poll();
+  await page.change(page.$('tableMoveTarget'), '2');
+  assert.equal(page.$('tableMoveGo').disabled, false);
+  page.confirmAnswer = false;
+  await page.click(page.$('tableMoveGo'));
+  assert.equal(page.confirms.at(-1), ['Déplacer Alice et Bruno vers Table 2 ?', 'Leurs titres les suivent : 6 titres, dont 1 déjà dans KaraFun.',
+    'Leurs téléphones suivent tout seuls.', 'Table 1 sera vide : sa personne partie suit aussi.',
+    'Alice et Bruno prennent le bonus de Table 2 (Aucun) au lieu de celui de Table 1 (+1). Leurs bonus personnels restent.'].join('\n\n'));
+  assert.equal(page.postsTo('/api/staff/people/move').length, 0, 'Annuler : rien n’est déplacé');
+  assert.deepEqual([box('alice').checked, box('bruno').checked], [true, true], 'la sélection reste');
+  // Refus : ligne d'état orange, sélection gardée.
+  page.confirmAnswer = true;
+  page.replies['/api/staff/people/move'] = { status: 409, code: 'MOVE_STALE', error: 'Bruno est maintenant à Table 2 : rien n\'a été déplacé.' };
+  await page.click(page.$('tableMoveGo'));
+  assert.deepEqual(page.lastPost('/api/staff/people/move').body, { from: '1', personIds: ['alice', 'bruno'], to: '2' });
+  assert.equal(page.$('tableMoveStatus').textContent, 'Bruno est maintenant à Table 2 : rien n\'a été déplacé.');
+  assert.ok(page.$('tableMoveStatus').classList.contains('notice-line'));
+  assert.equal(page.$('tableSheet').open, true);
+  // Panne réseau.
+  page.replies['/api/staff/people/move'] = { throws: true };
+  await page.click(page.$('tableMoveGo'));
+  assert.equal(page.$('tableMoveStatus').textContent, 'Connexion perdue : réessaie dans un instant.');
+  // Succès sans fermeture : message en texte normal, fenêtre ouverte, aucun toast.
+  const toasts = page.toast()?.text;
+  page.replies['/api/staff/people/move'] = { ok: true, message: 'Alice et Bruno sont maintenant à Table 2.', target: { id: '2', created: false }, source: { id: '1', closed: false } };
+  await page.click(page.$('tableMoveGo'));
+  assert.equal(page.$('tableMoveStatus').textContent, 'Alice et Bruno sont maintenant à Table 2.');
+  assert.ok(!page.$('tableMoveStatus').classList.contains('notice-line'));
+  assert.equal(page.$('tableSheet').open, true);
+  assert.equal(page.toast()?.text, toasts, 'pas de toast sous la fenêtre');
+});
+
+test('C4 : succès qui ferme la source (toast, focus sur « Détails » de la cible) ; vers « Nouvelle table » (QR et sa note)', async () => {
+  const page = await openPage({ world: moveWorld() });
+  await page.click(page.in('tBody', '[data-table-more="1"]'));
+  const tickAll = async () => { for (const id of ['alice', 'bruno']) { const input = page.in('tableSheetPeople', `[data-move-pick="${id}"]`); input.checked = true; await page.change(input, true); } };
+  await tickAll();
+  await page.change(page.$('tableMoveTarget'), '2');
+  page.$('tableMoveClose').checked = true;
+  await page.change(page.$('tableMoveClose'), true);
+  page.replies['/api/staff/people/move'] = body => {
+    page.world.tables = page.world.tables.filter(t => t.id !== '1');
+    return { ok: true, message: 'Alice et Bruno sont maintenant à Table 2.', target: { id: '2', created: false }, source: { id: '1', closed: true }, body };
+  };
+  await page.click(page.$('tableMoveGo'));
+  assert.deepEqual(page.lastPost('/api/staff/people/move').body, { from: '1', personIds: ['alice', 'bruno'], to: '2', closeSource: true });
+  assert.equal(page.$('tableSheet').open, false);
+  assert.equal(page.toast().text, 'Alice et Bruno sont maintenant à Table 2.');
+  assert.ok(page.doc.activeElement === page.in('tBody', '[data-table-more="2"]'), 'focus sur « Détails » de la table cible');
+  // Vers « Nouvelle table », en fermant la source : le QR de la nouvelle table s'ouvre, avec le message.
+  const world = moveWorld();
+  const next = await openPage({ world });
+  await next.click(next.in('tBody', '[data-table-more="2"]'));
+  const zoe = next.in('tableSheetPeople', '[data-move-pick="zoe"]');
+  zoe.checked = true; await next.change(zoe, true);
+  await next.change(next.$('tableMoveTarget'), '__new');
+  next.confirmAnswer = false;
+  await next.click(next.$('tableMoveGo'));
+  assert.match(next.confirms.at(-1), /^Déplacer Zoé vers une nouvelle table, Table 3 \?/);
+  next.confirmAnswer = true;
+  next.$('tableMoveClose').checked = true;
+  await next.change(next.$('tableMoveClose'), true);
+  next.replies['/api/staff/people/move'] = () => {
+    next.world.tables = [...next.world.tables.filter(t => t.id !== '2'), { id: '3', name: 'Table 3', headcount: 1, activeCount: 1, count: 1, url: 'http://192.168.1.20:3000/t/3/ghi', qrUrl: '/qr/3.png' }];
+    return { ok: true, message: 'Zoé est maintenant à Table 3.', target: { id: '3', created: true }, source: { id: '2', closed: true } };
+  };
+  const before = next.toast()?.text;
+  await next.click(next.$('tableMoveGo'));
+  assert.deepEqual(next.lastPost('/api/staff/people/move').body, { from: '2', personIds: ['zoe'], newTable: true, closeSource: true });
+  assert.equal(next.$('tableQrDialog').open, true);
+  assert.equal(next.$('tableQrName').textContent, 'Table 3');
+  assert.equal(next.$('tableQrNote').textContent, 'Zoé est maintenant à Table 3.');
+  assert.equal(next.toast()?.text, before, 'aucun toast');
+  await next.click(next.$('tableQrClose'));
+  assert.ok(next.doc.activeElement === next.in('tBody', '[data-table-more="3"]'), 'QR fermé : focus sur « Détails » de la nouvelle table');
+  await next.click(next.in('tBody', '[data-table-qr="3"]'));
+  assert.equal(next.$('tableQrNote').textContent, '', 'note vide quand le QR s’ouvre autrement');
+});
+
+test('C4 : « En solo » : solistes regroupés vers une nouvelle table (« Montrer le QR »), jamais « Fermer » ; repère « sans téléphone » ; filtre', async () => {
+  const world = moveWorld();
+  const page = await openPage({ world });
+  assert.match(page.$('identityBody').innerHTML, /sans téléphone/, 'repère dans « Solistes »');
+  await page.click(page.in('tBody', '[data-table-more="Comptoir"]'));
+  assert.deepEqual(page.$('tableMoveTarget').querySelectorAll('option').map(o => o.textContent),
+    ['Choisir une table', 'Table 1', 'Table 2', 'Nouvelle table (Table 3)'], 'pas « En solo » vers « En solo »');
+  for (const id of ['dora', 'eli']) { const input = page.in('tableSheetPeople', `[data-move-pick="${id}"]`); input.checked = true; await page.change(input, true); }
+  assert.equal(page.$('tableMoveCloseRow').style.visibility, 'hidden', 'jamais « Fermer » pour « En solo »');
+  await page.change(page.$('tableMoveTarget'), '__new');
+  page.replies['/api/staff/people/move'] = () => {
+    page.world.tables = [...page.world.tables, { id: '3', name: 'Table 3', headcount: 2, activeCount: 2, count: 2, url: 'http://192.168.1.20:3000/t/3/ghi', qrUrl: '/qr/3.png' }];
+    return { ok: true, message: 'Dora et Éli sont maintenant à Table 3.', target: { id: '3', created: true }, source: { id: 'Comptoir', closed: false } };
+  };
+  await page.click(page.$('tableMoveGo'));
+  assert.match(page.confirms.at(-1), /^Déplacer Dora et Éli vers une nouvelle table, Table 3 \?\n\nLeurs téléphones suivent tout seuls\.$/);
+  assert.deepEqual(page.lastPost('/api/staff/people/move').body, { from: 'Comptoir', personIds: ['dora', 'eli'], newTable: true });
+  assert.equal(page.$('tableMoveStatus').textContent, 'Dora et Éli sont maintenant à Table 3.');
+  assert.equal(page.$('tableMoveQr').hidden, false);
+  await page.click(page.$('tableMoveQr'));
+  assert.equal(page.$('tableQrDialog').open, true);
+  assert.equal(page.$('tableQrName').textContent, 'Table 3');
+  // Vers « En solo » avec deux personnes : la confirmation parle des téléphones.
+  const other = await openPage({ world: moveWorld() });
+  await other.click(other.in('tBody', '[data-table-more="1"]'));
+  for (const id of ['alice', 'bruno']) { const input = other.in('tableSheetPeople', `[data-move-pick="${id}"]`); input.checked = true; await other.change(input, true); }
+  await other.change(other.$('tableMoveTarget'), 'Comptoir');
+  other.confirmAnswer = false;
+  await other.click(other.$('tableMoveGo'));
+  assert.match(other.confirms.at(-1), /\n\nEn solo, chacun gère ses titres sur son propre téléphone : un téléphone qui gère plusieurs de ces personnes demande laquelle il garde\. Les autres seront marquées « sans téléphone » dans « Solistes » : donne à chacune son « QR de reprise »\.\n\n/);
+  // Filtre au-delà de 8 personnes ; table sans personne présente.
+  const crowd = moveWorld();
+  crowd.people.push(...Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, name: `Invité ${i}`, tableId: '1', active: true, songCount: 0, sentCount: 0, sung: 0 })));
+  const big = await openPage({ world: crowd });
+  await big.click(big.in('tBody', '[data-table-more="1"]'));
+  assert.equal(big.$('tableSheetFilter').hidden, false);
+  const alice = big.in('tableSheetPeople', '[data-move-pick="alice"]');
+  alice.checked = true; await big.change(alice, true);
+  await big.type(big.$('tableSheetFilter'), 'xyz');
+  assert.match(big.$('tableSheetPeople').textContent, /Personne à ce nom\./);
+  await big.change(big.$('tableMoveTarget'), '2');
+  big.confirmAnswer = false;
+  await big.click(big.$('tableMoveGo'));
+  assert.match(big.confirms.at(-1), /^Déplacer Alice vers Table 2 \?/, 'une personne cochée que le filtre cache est nommée');
+  const empty = moveWorld();
+  empty.people = empty.people.filter(p => p.tableId !== '2');
+  const lone = await openPage({ world: empty });
+  await lone.click(lone.in('tBody', '[data-table-more="2"]'));
+  assert.match(lone.$('tableSheetPeople').textContent, /Personne à déplacer\./);
+  assert.equal(lone.$('tableMoveGo').disabled, true);
+});
+
+
+// ================================================================ lot D : disposition de la page du bar (D1 à D3)
+const idsInOrder = (page, container, ids) => {
+  const root = container === 'main' ? page.doc.body.querySelector('main') : page.$(container);
+  const all = root.querySelectorAll('[id]').map(node => node.id);
+  return ids.map(id => all.indexOf(id));
+};
+
+test('D1 : Accueil dans l’ordre du lot D, événement privé coupé : QR individuel, tables, solistes, puis l’événement et le transfert repliés', async () => {
+  const page = await openPage();
+  const order = idsInOrder(page, 'main', ['soloInviteBlock', 'tableName', 'tBody', 'soloistsBox', 'privateEventFold', 'transferFold']);
+  assert.ok(order.every(i => i >= 0) && order.every((v, i) => !i || v > order[i - 1]), `ordre : ${order}`);
+  assert.equal(page.$('privateEventFold').open, false, 'événement privé replié');
+  assert.equal(page.$('transferFold').querySelector('summary').textContent, 'Donner un chanteur à un autre téléphone');
+  assert.equal(page.$('tablesHelp').textContent, '« Détails » : nom, places, bonus, déplacer, départ.');
+  assert.match(page.$('soloistsBox').textContent, /Page perdue : « QR de reprise », puis fais-le scanner par son téléphone\./);
+  assert.doesNotMatch(page.doc.body.querySelector('main').textContent, /Laisse le nom vide|Touche une table pour montrer son QR en grand|Dernière activité sur son téléphone d’abord/);
+});
+
+test('D1 : événement privé actif : en tête d’Accueil et déplié ; changement venu d’ailleurs différé pendant une fenêtre ou une saisie ; geste local aussitôt, focus gardé', async () => {
+  const world = baseWorld();
+  world.privateEvent = { enabled: true, url: 'https://bar.example/e/abc', qrUrl: '/qr/event.svg' };
+  const page = await openPage({ world });
+  const first = () => idsInOrder(page, 'main', ['privateEventFold', 'soloInviteBlock']);
+  assert.ok(first()[0] < first()[1], 'actif : en tête');
+  assert.equal(page.$('privateEventFold').open, true, 'déplié à l’ouverture');
+  assert.match(page.$('privateEventFold').querySelector('summary').textContent, /^Événement privé · activé$/);
+  // Replié par le bar : il le reste après deux rafraîchissements.
+  page.$('privateEventFold').open = false;
+  await page.poll(); await page.poll();
+  assert.equal(page.$('privateEventFold').open, false);
+  // Coupé ailleurs pendant qu'une fenêtre est ouverte : rien ne bouge, puis il revient replié à sa place.
+  page.$('shareDialog').showModal();
+  await page.update({ privateEvent: { enabled: false } });
+  assert.ok(first()[0] < first()[1], 'fenêtre ouverte : rien ne bouge');
+  page.$('shareDialog').close();
+  await page.poll();
+  assert.ok(first()[0] > first()[1], 'puis à sa place');
+  assert.equal(page.$('privateEventFold').open, false, 'replié');
+  // Activé ailleurs pendant une saisie : différé, puis en tête et déplié.
+  page.$('tableName').focus();
+  await page.update({ privateEvent: { enabled: true, url: 'https://bar.example/e/abc', qrUrl: '/qr/event.svg' } });
+  assert.ok(first()[0] > first()[1], 'champ focalisé : rien ne bouge');
+  page.doc.activeElement = null;
+  await page.poll();
+  assert.ok(first()[0] < first()[1]);
+  assert.equal(page.$('privateEventFold').open, true);
+  // Geste sur l'interrupteur de cet appareil : aussitôt, focus gardé, bloc ramené à l'écran, encore ouvert.
+  page.replies['/api/staff/private-event'] = () => { page.world.privateEvent = { enabled: false }; return { ok: true }; };
+  const toggle = page.$('privateEventToggle');
+  toggle.focus();
+  toggle.checked = false;
+  page.doc.scrolled = [];
+  await page.change(toggle);
+  assert.ok(first()[0] > first()[1], 'coupé ici : à sa place');
+  assert.ok(page.doc.activeElement === toggle, 'focus sur l’interrupteur');
+  assert.equal(page.$('privateEventFold').open, true, 'il reste ouvert jusqu’à ce que le bar le replie');
+  assert.ok(page.doc.scrolled.some(row => row.id === 'privateEventFold'), 'bloc ramené à l’écran');
+});
+
+test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés des Règles de la soirée, infobulle « trop long »', async () => {
+  const page = await openPage();
+  const sections = page.doc.body.querySelector('main').querySelectorAll('section').filter(node => node.attrs['data-tab'] === 'plus');
+  assert.deepEqual(sections.map(node => node.querySelector('h2').textContent.replace(/\s+\d+$/, '')),
+    ['Battle KaraFun', 'Fermeture du bar', 'KaraFun', 'Spotify pendant les silences', 'Règles de la soirée', 'Accès et QR',
+      'Statistiques et journal', 'Mise à jour', 'Fin de soirée']);
+  const summaries = node => node.querySelectorAll('summary').map(summary => summary.textContent);
+  assert.deepEqual(summaries(sections[0]), ['Avant de montrer le QR KaraFun : vérifications, réglages et notifications', 'Comment ça marche ?']);
+  assert.deepEqual(summaries(sections[1]).at(-1), 'Comment ça marche ?');
+  assert.equal(sections[1].querySelector('.eyebrow').textContent, 'Heure de fermeture');
+  assert.ok(idsInOrder(page, 'kfPanel', ['code', 'auto'])[0] < idsInOrder(page, 'kfPanel', ['code', 'auto'])[1], 'envoi automatique sous le code');
+  assert.deepEqual(summaries(sections[3]).at(-1), 'Comment ça marche ?');
+  assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
+  const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
+  assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
+  assert.deepEqual(['rotationPeople', 'interleaveArrivals'].map(inFold), ['Ordre de passage', 'Ordre de passage']);
+  assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
+  assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
+  assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'staff.html'), 'utf8');
+  assert.match(html, /\(« Plus » › « Règles de la soirée » › « Durée et réglages des titres »\) : ajouté avant la limite/);
+});
+
+test('D3 : goTo et les alertes déplient chaque repli qui contient leur cible avant de la faire défiler', async () => {
+  const staff = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'staff.html'), 'utf8');
+  const targets = [...new Set([...staff.matchAll(/data-alert-goto="([A-Za-z]+)"/g), ...staff.matchAll(/goTo\('[a-z]+', '([A-Za-z]+)'\)/g)].map(m => m[1]))];
+  assert.ok(targets.length >= 6, targets.join(', '));
+  // goTo déplie chaque repli de sa cible (openFolds), avant le défilement.
+  assert.match(staff, /const goTo = \(tab, id\) => \{ setTab\(tab\); openFolds\(\$\(id\)\); \$\(id\)\?\.scrollIntoView/);
+  // Alerte « Saisir le code » : la cible défile, replis ouverts.
+  const world = baseWorld();
+  world.kf = null;
+  const page = await openPage({ world });
+  page.doc.scrolled = [];
+  await page.click(page.in('staffAlerts', '[data-alert-goto="kfPanel"]'));
+  assert.ok(page.doc.scrolled.some(row => row.id === 'kfPanel' && row.foldsOpen), JSON.stringify(page.doc.scrolled));
+  // Une cible dans un repli fermé : déplié au moment du défilement.
+  const fold = page.$('tooLongActions').parent;
+  assert.equal(fold.tagName, 'DETAILS');
+  fold.open = false;
+  page.doc.scrolled = [];
+  page.$('tooLongActions').scrollIntoView({ block: 'start' });
+  assert.deepEqual(page.doc.scrolled.map(row => row.foldsOpen), [false], 'repli fermé noté');
+  for (const id of targets) {
+    let folded = null;
+    for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') folded = up;
+    assert.equal(folded, null, `${id} : cible hors de tout repli, ou dépliée par goTo`);
+  }
 });
