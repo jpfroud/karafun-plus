@@ -43,7 +43,7 @@ TOOLS="$WORK/outils"; mkdir -p "$TOOLS"; printf '#!/usr/bin/env bash\nexit 0\n' 
 
 # Environnement maîtrisé : pas de session web ni de gstack existant, et pas
 # de CODEX_HOME réel (le faux setup y écrirait ses compétences de test).
-quiet_env() { env -u GSTACK_ROOT -u CODEX_HOME -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_REMOTE -u CLAUDE_ENV_FILE -u GSTACK_CHROMIUM_PATH -u GSTACK_SKIP_PLAYWRIGHT -u CLAUDE_PROJECT_DIR "$@"; }
+quiet_env() { env -u GSTACK_ROOT -u GSTACK_STATE_ROOT -u GSTACK_HOME -u GSTACK_STATE_DIR -u CODEX_HOME -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_REMOTE -u CLAUDE_ENV_FILE -u GSTACK_CHROMIUM_PATH -u GSTACK_SKIP_PLAYWRIGHT -u CLAUDE_PROJECT_DIR "$@"; }
 run_start() { local home="$1"; shift; printf '%s' '{"hook_event_name":"SessionStart","source":"startup"}' |
   quiet_env HOME="$home" GSTACK_AUTO_INSTALL=0 "$@" bash "$START" SessionStart; }
 run_auto() { local home="$1"; shift; printf '{}' |

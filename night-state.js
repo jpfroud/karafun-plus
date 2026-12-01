@@ -691,6 +691,20 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     data.unstartedTurn <= tmp.appearanceSerial ? data.unstartedTurn : 0;
   tmp.stageHistory = clone(list(data.stageHistory ?? [], 'historique de scène')).filter(item =>
     item && typeof item === 'object' && Array.isArray(item.ids) && Number.isFinite(item.at)).slice(-60);
+  // Solos et duos montés sur scène (v3.6.0) : absents d'une sauvegarde plus
+  // ancienne (mise à jour en pleine soirée) ou abîmés (oubliés plus haut), ils
+  // se relisent dans l'historique de scène repris, ses 60 derniers passages,
+  // avec la règle de Scheduler#_countStage (relecture du 1er décembre 2026).
+  const uncounted = new Set([...tmp.people.values()].filter(p => p.stageCount == null).map(p => p.id));
+  for (const item of tmp.stageHistory) {
+    const kind = item.ids.length > 1 ? 'duo' : 'solo';
+    for (const pid of item.ids.filter(pid => uncounted.has(pid))) {
+      const p = tmp.people.get(pid);
+      const count = p.stageCount || (p.stageCount = { solo: 0, duo: 0, soloAt: null, duoAt: null });
+      count[kind]++;
+      count[`${kind}At`] = Math.max(count[`${kind}At`] || 0, item.at);
+    }
+  }
   // Fin de chaque passage récent (Scheduler#_stageEnd) : absente d'une
   // sauvegarde d'avant ce champ, reprise des passages finis de l'historique
   // de scène ; une ligne abîmée est ignorée (fin inconnue : après toute demande).

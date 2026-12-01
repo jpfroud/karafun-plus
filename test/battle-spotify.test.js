@@ -71,7 +71,7 @@ function harness({ logs = null, clock = null } = {}) {
   }
   vm.runInContext(source.slice(0, entry) + `
     globalThis.fixture = { sched, tracked, settings, handlers, spotify, spotifyAutomation, spotifyTick, sync,
-      karaokeOutlook, battleVote, publicState, setBridge: b => { bridge = b; } };
+      karaokeOutlook, battleVote, publicState, setBridge: b => { bridge = b; }, setPending: p => { pending = p; } };
   `, context, { filename: 'server.js' });
   context.fixture.settings.auto = false;
   context.fixture.settings.autoPlay = true;
@@ -640,4 +640,55 @@ test('file des téléphones : « 1re fois » sur un premier passage envoyé à K
   // premier passage, ni pour la file ni pour les téléphones.
   bob.duetGuestCount = 1;
   assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
+});
+
+// Relecture du 1er décembre 2026 : la Battle part (KaraFun l'a retirée de sa
+// file et la nomme déjà, pendant son chargement ou son annonce). Le titre
+// d'Alice, resté en tête de la file, attend la fin de la Battle : ni
+// « Lecture » ni la lecture automatique ne le lancent pendant ce temps.
+test('Battle en train de partir : « Lecture » et la lecture automatique ne lancent pas le titre resté dans KaraFun', async () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const order = [];
+  const alice = aliceLoaded(f);
+  f.battleVote.staffLaunch({ song: BATTLE_SONG });
+  f.setBridge(fakeBridge(order, [battleItem(), alice]));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued');
+  const starting = fakeBridge(order, [alice]);
+  starting.status = { state: 'loading', current: { queueId: 50 } };
+  f.setBridge(starting);
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued', 'la Battle part, pas encore en lecture');
+  await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /pas le prochain titre/);
+  f.settings.autoPlay = true;
+  f.settings.playDelaySec = 0;
+  f.sync();
+  await settle();
+  assert.deepEqual(order, [], 'aucune commande à KaraFun pendant le départ de la Battle');
+});
+
+// Relecture du 1er décembre 2026 : « 1re fois » suit l'ordre affiché. Une
+// personne qui chante plus haut (invitée d'un duo prévu avant son titre) n'a
+// plus son premier passage plus bas ; un duo ne l'a que si ses deux
+// chanteurs sont nouveaux ; l'envoi en cours, pas encore compté, l'a.
+test('file des téléphones : « 1re fois » une fois par personne dans l’ordre affiché, duo de deux nouveaux, envoi en cours', () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  f.setBridge(fakeBridge([], []));
+  const dan = f.sched.join({ tableId: '3', name: 'Dan', headcount: 2 });
+  const cleo = f.sched.join({ tableId: '3', name: 'Cléo' });
+  f.sched.chooseSong(cleo, { songId: 805, title: 'Titre Cléo' });
+  f.sched.inviteDuet(dan, cleo.id, { songId: 804, title: 'Duo Dan' });
+  f.sync();
+  const withCleo = () => f.publicState().queue.filter(line => line.ids?.includes(cleo.id));
+  assert.equal(withCleo().length, 2, 'Cléo chante deux fois : son titre et le duo de Dan');
+  assert.deepEqual(withCleo().map(line => line.isNew), [true, false], 'seul son premier passage affiché porte « 1re fois »');
+  cleo.sung = 1;
+  assert.equal(f.publicState().queue.find(line => line.ids?.length === 2).isNew, false, 'duo avec une invitée déjà montée sur scène');
+  cleo.sung = 0;
+  f.setPending({ sel: f.sched.select(), before: [], at: Date.now(), attempts: 1, retryAt: null });
+  assert.equal(f.publicState().queue.find(line => line.source === 'envoi').isNew, true, 'envoi en cours');
 });

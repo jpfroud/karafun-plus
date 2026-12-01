@@ -439,3 +439,15 @@ Deux règles demandées le 30 novembre 2026, essayées puis retirées de la livr
 **Effort:** M (humain) / M (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Un export de soirée récent riche en duos.
+
+### Infobulle des solos et duos au toucher
+
+**What:** Ouvrir le détail des solos et duos d'une ligne de la File (« S2 D1 ») d'un toucher ou au clavier, comme le repère d'une ligne (`note-pop`), pas seulement au survol de la souris.
+
+**Why:** Relecture du 1er décembre 2026 : sur une tablette ou un téléphone du bar, le survol n'existe pas et seul « S2 D1 » se voit. Le gérant avait demandé l'affichage au survol de la souris.
+
+**Context:** `public/staff.html`, `queueRow` (`stageBadge`) ; modèle à reprendre : le bouton `data-note-toggle` et `.note-pop` de la même ligne.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.

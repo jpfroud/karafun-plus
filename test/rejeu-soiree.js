@@ -1321,6 +1321,11 @@ function applyExternal(ctx, e, upcoming) {
         const sameGuest = same?.duet?.state === 'accepted' && s.people.get(same.duet.partnerId);
         const carry = sameGuest && !sameGuest.withdrawnAt ? sameGuest : null;
         const dropReplaced = () => { for (const x of s.songsOf(p).filter(x => replaced.has(x.entryId))) s.removeSong(p, x.entryId); };
+        // Titres rejoués devant le premier titre remplacé (chantés en réel, pas
+        // encore dans le rejeu) : ils restent devant le nouveau titre.
+        const listed = s.songsOf(p);
+        const firstReplaced = listed.findIndex(x => replaced.has(x.entryId));
+        const ahead = new Set(firstReplaced < 0 ? [] : listed.slice(0, firstReplaced).map(x => x.entryId));
         if (keptCount) {
           if (same) s.removeSong(p, same.entryId);
           try { s.chooseSong(p, song, 'append'); } catch (err) {
@@ -1332,10 +1337,12 @@ function applyExternal(ctx, e, upcoming) {
           }
           dropReplaced();
           // « Remplacer ma prochaine chanson » (depuis le 30 novembre 2026) : le
-          // nouveau titre prend la place du premier, les suivants restent.
+          // nouveau titre prend la place du titre remplacé, la suite reste
+          // derrière lui (relecture du 1er décembre 2026).
           const added = s.songsOf(p).at(-1);
+          const to = s.songsOf(p).filter(x => x !== added && ahead.has(x.entryId)).length;
           if (e.mode === 'replace' && e.listIndex === 0 && e.listLength > 1 && added && !before.has(added.entryId) &&
-              s.songsOf(p).indexOf(added) > 0) s.reorderSongs(p, added.entryId, 0);
+              s.songsOf(p).indexOf(added) > to) s.reorderSongs(p, added.entryId, to);
         } else if (duo && partner && !partner.withdrawnAt) s.inviteDuet(p, partner.id, song);
         // Rien d'autre à garder : toute la liste rejouée est remplacée, comme
         // le « remplacer » d'avant le 30 novembre 2026, qui vidait la liste

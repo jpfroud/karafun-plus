@@ -1016,9 +1016,16 @@ function battleHoldsQueue(reserved = !!sched.reservedNext) {
 // 2026 : la Battle arrivée derrière un titre prévu bloquait sa lecture). Une
 // copie sans le mode Battle du titre de la Battle n'en est pas un : le bar la
 // passe en mode Battle dans KaraFun ou la retire.
-function songBeforeBattle({ current, upcoming }) {
+function songBeforeBattle({ current, upcoming, stateStr = '' }) {
   const state = battleVote.automation;
   if (!state || !['waiting', 'queued', 'manual', 'failed'].includes(state.status)) return false;
+  // Battle en train de partir : KaraFun l'a retirée de sa file et la nomme
+  // déjà (chargement, annonce) ; le titre resté en tête attend sa fin. Titre
+  // en lecture : rien à lancer, « Lecture » rappelle que la Battle suit
+  // (relecture du 1er décembre 2026).
+  const named = bridge?.status?.current?.queueId ?? bridge?.status?.songPlaying?.queueId;
+  if (battleStarting() || (state.queueId != null && named != null && String(named) === String(state.queueId))) return false;
+  if (current && /^(playing|play)$/.test(stateStr)) return false;
   const item = current || upcoming[0];
   if (!item || isBattleItem(item)) return false;
   return tracked.some(tr => !tr.cancelled && String(tr.queueId) === String(item.queueId)) ||
@@ -2665,7 +2672,9 @@ function journalOutlook({ current, upcoming, awaitingPresence }, now) {
     else if (closingBlocksStart(null, 0, now)) blocker = 'closing';
     else if (recoveredPending) blocker = 'recovered-pending';
     else if (permissionPause) blocker = 'permission';
-    else if (battleHoldsQueue()) blocker = 'battle-hold';
+    // Titre devant la Battle (songBeforeBattle) : il peut partir, l'attente
+    // a sa cause ordinaire (relecture du 1er décembre 2026).
+    else if (battleHoldsQueue() && !songBeforeBattle({ current, upcoming })) blocker = 'battle-hold';
     else if (upcoming.length) {
       blocker = settings.autoPlayHeld ? 'autoplay-held' : !settings.autoPlay ? 'autoplay-off' :
         head && sched.opts.requirePresence && !head.sel.presenceConfirmed && !sched.confirmedForTurn(head.sel.ids) ? 'awaiting-presence' : 'loading';
@@ -3383,7 +3392,7 @@ function battleForPhone(battle, tableId, person, managed) {
 function firstPassage(sel, sent) {
   return sel.ids.every(pid => {
     const p = sched.people.get(pid);
-    return (p?.sung || 0) + (p?.duetGuestCount || 0) === (sent ? 1 : 0);
+    return !!p && (p.sung || 0) + (p.duetGuestCount || 0) === (sent ? 1 : 0);
   });
 }
 
@@ -3436,6 +3445,15 @@ function publicState(person, tableId, managed = null) {
     // Titre retiré de KaraFun pour une priorité du bar : pas un « Pas prêt ».
     deferred: !v.future && sched.isDeferred(sched.people.get(v.ids[0])) &&
       !sched.people.get(v.ids[0]).deferral.afterPriority });
+  // « 1re fois » dans l'ordre affiché : une personne déjà sur scène ou plus
+  // haut dans la file (invitée d'un duo prévu avant son titre, envoi en
+  // cours) n'a plus son premier passage plus bas (relecture du 1er décembre
+  // 2026).
+  const seen = new Set(stage?.ids || []);
+  for (const item of queue) {
+    if (item.isNew && (item.ids || []).some(pid => seen.has(pid))) item.isNew = false;
+    for (const pid of item.ids || []) seen.add(pid);
+  }
   // Heure de fermeture : titres qui passeront encore avant elle (la moitié
   // d'un titre moyen avant l'heure).
   const closing = closingView(queue, firstFreeAt, slot, step);
@@ -5090,8 +5108,9 @@ function chooseFor(p, song, mode) {
   assertSongLength(p, [song], 'song');
   assertNotInKaraFun(p, song);
   const songId = Number(song?.songId);
-  // Duo en route vers KaraFun : remplacer la liste de son auteur annoncerait
-  // l'annulation du duo, qui partirait pourtant à deux (voir /song/remove).
+  // Duo en route vers KaraFun : remplacer le premier titre de son auteur, ce
+  // duo, annoncerait son annulation, alors qu'il partirait pourtant à deux
+  // (voir /song/remove).
   if (mode === 'replace' && pending && !pending.cancelled && pending.sel.ids.length > 1 && pending.sel.ids[0] === p.id) {
     throw new Error('Ce titre est en cours d’envoi à KaraFun. Réessaie dans un instant.');
   }

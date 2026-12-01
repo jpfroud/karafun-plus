@@ -1097,3 +1097,22 @@ test('solos et duos montés sur scène : compte et heure du dernier, duo noté p
   assert.deepEqual(a.stageCount, { solo: 1, duo: 1, soloAt: 1000, duoAt: 2000 });
   assert.deepEqual(b.stageCount, { solo: 0, duo: 1, soloAt: null, duoAt: 2000 });
 });
+
+// Relecture du 1er décembre 2026 : un duo improvisé noté sur un titre déjà
+// commencé (compté d'abord comme solo), ou noté par erreur puis retiré, ne
+// laisse pas l'heure de ce passage au genre qu'il quitte : le dernier solo
+// ou le dernier duo se relit dans l'historique de scène.
+test('solos et duos montés sur scène : un passage corrigé ne laisse pas son heure au genre qu’il quitte', () => {
+  const { Scheduler } = require('../scheduler');
+  const s = new Scheduler();
+  const a = s.join({ tableId: '1', name: 'Ana', headcount: 3 });
+  const b = s.join({ tableId: '1', name: 'Bob' }), c = s.join({ tableId: '1', name: 'Cléo' });
+  s.recordStage({ ids: [c.id, b.id], kind: 'duo', song: { title: 'Avant', entryId: 'e0' } }, 1000);
+  s.recordStage({ ids: [a.id], song: { title: 'Solo', entryId: 'e1' } }, 2000);
+  const later = s.recordStage({ ids: [a.id], song: { title: 'Solo 2', entryId: 'e2' } }, 5000);
+  s.setStagePeople(later, [a.id, b.id], 'duo');
+  assert.deepEqual(a.stageCount, { solo: 1, duo: 1, soloAt: 2000, duoAt: 5000 }, 'duo improvisé : dernier solo d’avant');
+  s.setStagePeople(later, [a.id], 'solo');
+  assert.deepEqual(b.stageCount, { solo: 0, duo: 1, soloAt: null, duoAt: 1000 }, 'duo retiré : vrai dernier duo de Bob');
+  assert.deepEqual(a.stageCount, { solo: 2, duo: 0, soloAt: 5000, duoAt: null });
+});

@@ -380,6 +380,50 @@ test('rejeu libre : « remplacer » garde un duo à sa place ; même chanson red
   assert.match(rejeu.compareReport(cmp), /\névénements illisibles ou d’une autre version : futur\.geste×1/);
 });
 
+// « Remplacer ma prochaine chanson » (30 novembre 2026) : seul le premier titre
+// change, la suite reste ; le journal le dit (listIndex 0, listLength > 1).
+// Le rejeu met le nouveau titre à la place du titre remplacé : devant la
+// suite, mais derrière un titre déjà chanté en réel et pas encore dans le
+// rejeu (relecture du 1er décembre 2026).
+test('rejeu libre : « Remplacer ma prochaine chanson » au nouveau format, à la place du titre remplacé', async () => {
+  const T0 = Date.UTC(2026, 10, 30, 19, 0);
+  const evening = steps => {
+    const events = [];
+    const e = (sec, ev, fields = {}) => events.push({ v: 1, seq: events.length + 1, t: T0 + sec * 1000, ev, ...fields });
+    e(0, 'evening.started', { rules: {} });
+    e(0, 'table.opened', { tableId: 'T1' }); e(0, 'table.opened', { tableId: 'T2' });
+    e(0, 'person.joined', { personId: 'S01', tableId: 'T1' });
+    e(0, 'person.joined', { personId: 'S02', tableId: 'T2' });
+    steps(e);
+    return { people: [{ key: 'S01', table: 'T1' }, { key: 'S02', table: 'T2' }], tables: [{ key: 'T1' }, { key: 'T2' }], events };
+  };
+  const ask = (e, sec, owner, id, songId, extra = {}) =>
+    e(sec, 'song.requested', { personId: owner, entryId: id, songId, title: id, mode: 'append', ...extra });
+  const sing = (e, sec, owner, id, q) => {
+    e(sec, 'turn.sent', { entryId: id, ownerId: owner, ids: [owner], queueId: q });
+    e(sec + 5, 'stage.started', { entryId: id, ids: [owner], queueId: q, source: 'queue', title: id });
+    e(sec + 185, 'stage.ended', { queueId: q, playedSec: 180 });
+  };
+  // Même rythme : S01 remplace a1, le premier de ses deux titres, par c1.
+  const samePace = await rejeu.runFree(rejeu.loadEvening(evening(e => {
+    ask(e, 1, 'S02', 'x1', 3); ask(e, 2, 'S01', 'a1', 1); ask(e, 3, 'S01', 'b1', 2);
+    ask(e, 4, 'S01', 'c1', 4, { mode: 'replace', listIndex: 0, listLength: 2, replacedEntryIds: ['a1'] });
+    sing(e, 5, 'S02', 'x1', 'q1'); sing(e, 195, 'S01', 'c1', 'q2'); sing(e, 385, 'S01', 'b1', 'q3');
+  })));
+  assert.deepEqual(samePace.passages.map(p => p.entryId), ['x1', 'c1', 'b1']);
+  assert.deepEqual(samePace.warnings, []);
+  // Rejeu en retard : en réel a1 part d'abord, puis S01 remplace b1 (liste
+  // réelle b1, d1) ; le rejeu fait passer S02 d'abord, a1 reste à chanter.
+  const behind = await rejeu.runFree(rejeu.loadEvening(evening(e => {
+    ask(e, 1, 'S02', 'x1', 3); ask(e, 2, 'S01', 'a1', 1); ask(e, 3, 'S01', 'b1', 2); ask(e, 4, 'S01', 'd1', 5);
+    sing(e, 5, 'S01', 'a1', 'q1');
+    ask(e, 50, 'S01', 'c1', 4, { mode: 'replace', listIndex: 0, listLength: 2, replacedEntryIds: ['b1'] });
+    sing(e, 195, 'S02', 'x1', 'q2'); sing(e, 385, 'S01', 'c1', 'q3'); sing(e, 575, 'S01', 'd1', 'q4');
+  })));
+  assert.deepEqual(behind.passages.map(p => p.entryId), ['x1', 'a1', 'c1', 'd1']);
+  assert.deepEqual(behind.warnings, []);
+});
+
 test('rejeu libre : invitée qui quitte un duo déjà chanté dans le rejeu, geste hors du journal', async () => {
   // En réel : x1 (S02), puis pendant y1 (S04) S03 quitte le duo a1 de S01 (même
   // table), chanté ensuite en solo. Le rejeu chante a1 en duo juste après x1 :
