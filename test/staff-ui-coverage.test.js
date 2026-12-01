@@ -851,6 +851,9 @@ test('file du bar : solos et duos déjà chantés, détail et heure du dernier a
   const stage = line => line.querySelector('.queue-tags .badge.stage-count');
   assert.equal(stage(lines[0]).textContent, 'S2 D1');
   assert.equal(stage(lines[0]).title, `Alice : 2 solos (dernier à ${hhmm(soloAt)}) · 1 duo (dernier à ${hhmm(duoAt)})`);
+  assert.equal(stage(lines[0]).getAttribute('aria-label'), null, 'le détail n’est lu qu’une fois (title)');
+  // Le badge, en fin de ligne, peut être coupé : le prénom donne le même détail au survol.
+  assert.ok(lines[0].querySelector('.person').getAttribute('title').endsWith(stage(lines[0]).title));
   assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
   assert.equal(stage(lines[4]).title.split('\n')[1], 'Dora : 0 solo · 0 duo');
   assert.equal(stage(lines[1]), null, 'Dora seule n’a encore rien chanté : pas de repère');

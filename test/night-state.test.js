@@ -137,8 +137,11 @@ try {
     counted.recordStage({ ids: [ana.id, ben.id], kind: 'duo', song: { title: 'Duo', entryId: 'd1' } }, 2000);
     const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: counted, access: countedAccess, settings: settings() })));
     const kept = new Scheduler();
-    restoreNight(JSON.parse(JSON.stringify(saved)), { scheduler: kept, access: new TableAccess(), settings: settings() });
-    assert.deepEqual(kept.people.get(ben.id).stageCount, { solo: 0, duo: 1, soloAt: null, duoAt: 2000 }, 'compte repris, heure vide comprise');
+    const keptCopy = JSON.parse(JSON.stringify(saved));
+    const longer = { solo: 0, duo: 4, soloAt: null, duoAt: 2000 }; // plus que l'historique n'en garde
+    keptCopy.scheduler.people.find(p => p.id === ben.id).stageCount = longer;
+    restoreNight(keptCopy, { scheduler: kept, access: new TableAccess(), settings: settings() });
+    assert.deepEqual(kept.people.get(ben.id).stageCount, longer, 'compte repris tel quel, heure vide comprise');
     const row = pid => saved.scheduler.people.find(p => p.id === pid);
     row(ana.id).stageCount.solo = -1;
     delete row(ben.id).stageCount;

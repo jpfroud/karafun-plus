@@ -1115,4 +1115,12 @@ test('solos et duos montés sur scène : un passage corrigé ne laisse pas son h
   s.setStagePeople(later, [a.id], 'solo');
   assert.deepEqual(b.stageCount, { solo: 0, duo: 1, soloAt: null, duoAt: 1000 }, 'duo retiré : vrai dernier duo de Bob');
   assert.deepEqual(a.stageCount, { solo: 2, duo: 0, soloAt: 5000, duoAt: null });
+  // Historique vidé par le bar : l'heure du genre quitté devient inconnue,
+  // plutôt que celle du passage corrigé.
+  const d = s.join({ tableId: '2', name: 'Dan', headcount: 1 });
+  s.recordStage({ ids: [d.id], song: { title: 'Plus tôt', entryId: 'f0' } }, 6000);
+  s.clearStageHistory([]);
+  const after = s.recordStage({ ids: [d.id], song: { title: 'Plus tard', entryId: 'f1' } }, 7000);
+  s.setStagePeople(after, [d.id, c.id], 'duo');
+  assert.deepEqual(d.stageCount, { solo: 1, duo: 1, soloAt: null, duoAt: 7000 });
 });

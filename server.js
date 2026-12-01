@@ -992,14 +992,21 @@ const BATTLE_ACK_MS = 15000; // attente de l'accusé d'un ajout Battle ; aucun s
 const BATTLE_SETTLE_MS = 1500; // état de la file KaraFun confirmé sur cette durée (trames arrivées en deux temps)
 const PULL_LATE_MS = 20000; // un retrait envoyé (renvoyé toutes les 20 s) peut encore aboutir
 
-// Départ de la Battle selon le suivi : sur scène (`playing`), ou retirée un
+// Départ de la Battle selon le suivi : sur scène (`playing`), retirée un
 // instant de la file de KaraFun avant qu'il annonce sa lecture (`queued` qui
-// patiente). Elle compte encore comme en tête de KaraFun pour le lien des
-// téléphones et pour Spotify, y compris KaraFun déconnecté (coupure,
-// redémarrage de l'application) : le suivi garde alors son dernier état.
+// patiente), ou déjà nommée par KaraFun pendant son chargement et son annonce,
+// y compris une Battle montée à la main au bar, sans numéro de suivi
+// (relecture du 1er décembre 2026). Elle compte encore comme en tête de
+// KaraFun pour le lien des téléphones et pour Spotify, y compris KaraFun
+// déconnecté (coupure, redémarrage de l'application) : le suivi garde alors
+// son dernier état.
 function battleStarting() {
   const state = battleVote.automation;
-  return state?.status === 'playing' || (state?.status === 'queued' && !!state.missingSince);
+  if (state?.status === 'playing' || (state?.status === 'queued' && !!state.missingSince)) return true;
+  if (!['queued', 'manual', 'failed'].includes(state?.status)) return false;
+  const named = bridge?.status?.current || bridge?.status?.songPlaying;
+  return !!named && (isBattleItem(named) ||
+    (state.queueId != null && named.queueId != null && String(named.queueId) === String(state.queueId)));
 }
 
 // `reserved` : un passage est déjà annoncé (une priorité du bar l'est) ; une
@@ -1010,22 +1017,18 @@ function battleHoldsQueue(reserved = !!sched.reservedNext) {
     !(state === 'waiting' && reserved);
 }
 
-// Titre normal devant une Battle pas encore lancée (sur scène, en pause, ou
-// en tête de la file de KaraFun, la Battle derrière lui) : « Lecture » et la
-// lecture automatique le traitent comme hors Battle (signalé le 30 novembre
-// 2026 : la Battle arrivée derrière un titre prévu bloquait sa lecture). Une
-// copie sans le mode Battle du titre de la Battle n'en est pas un : le bar la
-// passe en mode Battle dans KaraFun ou la retire.
-function songBeforeBattle({ current, upcoming, stateStr = '' }) {
+// Titre normal devant une Battle pas encore lancée (en pause, ou en tête de
+// la file de KaraFun, la Battle derrière lui) : « Lecture » et la lecture
+// automatique le traitent comme hors Battle (signalé le 30 novembre 2026 : la
+// Battle arrivée derrière un titre prévu bloquait sa lecture). Pas pendant le
+// départ de la Battle (battleStarting), ni pendant la lecture d'un titre :
+// « Lecture » le dit alors (relecture du 1er décembre 2026). Une copie sans
+// le mode Battle du titre de la Battle n'en est pas un : le bar la passe en
+// mode Battle dans KaraFun ou la retire.
+function songBeforeBattle({ current, upcoming }) {
   const state = battleVote.automation;
-  if (!state || !['waiting', 'queued', 'manual', 'failed'].includes(state.status)) return false;
-  // Battle en train de partir : KaraFun l'a retirée de sa file et la nomme
-  // déjà (chargement, annonce) ; le titre resté en tête attend sa fin. Titre
-  // en lecture : rien à lancer, « Lecture » rappelle que la Battle suit
-  // (relecture du 1er décembre 2026).
-  const named = bridge?.status?.current?.queueId ?? bridge?.status?.songPlaying?.queueId;
-  if (battleStarting() || (state.queueId != null && named != null && String(named) === String(state.queueId))) return false;
-  if (current && /^(playing|play)$/.test(stateStr)) return false;
+  if (!state || !['waiting', 'queued', 'manual', 'failed'].includes(state.status) || battleStarting()) return false;
+  if (current && /^(playing|play)$/i.test(String(bridge?.status?.state || ''))) return false;
   const item = current || upcoming[0];
   if (!item || isBattleItem(item)) return false;
   return tracked.some(tr => !tr.cancelled && String(tr.queueId) === String(item.queueId)) ||
@@ -7450,6 +7453,7 @@ const handlers = {
         const { current, upcoming } = analyze();
         if (current && isBattleItem(current)) throw new Error('La Battle est déjà en cours.');
         if (current) throw new Error('Un titre est en cours : la Battle pourra être lancée à sa fin.');
+        if (battleStarting()) throw new Error('La Battle démarre dans KaraFun : le titre suivant attendra sa fin.');
         if (!upcoming[0] || !isBattleItem(upcoming[0])) {
           throw new Error('La Battle n’est pas le prochain titre dans KaraFun. Vérifie sa file.');
         }

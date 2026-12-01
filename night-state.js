@@ -693,8 +693,9 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     item && typeof item === 'object' && Array.isArray(item.ids) && Number.isFinite(item.at)).slice(-60);
   // Solos et duos montés sur scène (v3.6.0) : absents d'une sauvegarde plus
   // ancienne (mise à jour en pleine soirée) ou abîmés (oubliés plus haut), ils
-  // se relisent dans l'historique de scène repris, ses 60 derniers passages,
-  // avec la règle de Scheduler#_countStage (relecture du 1er décembre 2026).
+  // se relisent dans l'historique de scène repris (60 passages au plus, moins
+  // si le bar l'a vidé), avec la règle de Scheduler#_countStage (relecture du
+  // 1er décembre 2026).
   const uncounted = new Set([...tmp.people.values()].filter(p => p.stageCount == null).map(p => p.id));
   for (const item of tmp.stageHistory) {
     const kind = item.ids.length > 1 ? 'duo' : 'solo';

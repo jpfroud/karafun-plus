@@ -166,6 +166,8 @@
   .client .qlist .invite-tag { color: var(--warn); }
   /* « 1re fois » lisible sur le fond sombre de la file (contraste AA). */
   .client .qlist .badge.new { color: #cfc4ff; }
+  /* Explication de « 1re fois », au-dessus de la file, près des premiers passages. */
+  .client #queueLegend { margin: 0 0 8px; }
   .client .qlist .queue-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .client .qlist .queue-actions .btn { min-height: 40px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
   /* « Je chante avec {name} » d'un duo ouvert : sous la ligne, à droite, pour ne pas écraser le nom et le titre. */
@@ -432,8 +434,8 @@
 
   <section id="tab-queue" role="tabpanel" aria-labelledby="nav-queue" hidden>
     <div class="card">
-      <ul class="qlist" id="queueList"></ul>
       <p id="queueLegend" class="small muted" hidden data-i18n>« 1re fois » : premier passage de la soirée. Les premières chansons passent en priorité.</p>
+      <ul class="qlist" id="queueList"></ul>
       <p id="queueEmpty" class="empty-copy" hidden data-i18n>Aucune chanson en attente pour le moment.</p>
     </div>
     <div class="card" id="waitingCard">
