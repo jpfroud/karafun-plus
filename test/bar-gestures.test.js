@@ -824,7 +824,10 @@ test('ancienne sauvegarde qui nomme une personne supprimée dans un geste : repr
 // Relecture de la correction : une ligne gardée devant un geste sans être
 // placée par le bar ne doit faire chanter personne deux fois avant les
 // premiers passages des autres, ni deux fois de suite (CONTEXTE-REPRISE.md).
-test('duo formé sur une ligne gardée devant un geste : l’invitée ne rechante pas avant les premiers passages', () => {
+// Depuis le 30 novembre 2026, un duo où l'on est invité ne compte pas comme
+// son passage : Gil garde son premier passage, après l'espacement (trois
+// chansons après le duo), devant Ines, qui a demandé son titre après lui.
+test('duo formé sur une ligne gardée devant un geste : l’invité garde son premier passage, après l’espacement', () => {
   for (const how of ['invitation acceptée', 'titre suivant devenu le titre en cours']) {
     const { s, people } = evening();
     gesture(s, people.Elsa, 3); // Paulo, Maud, Gil, Elsa
@@ -833,7 +836,7 @@ test('duo formé sur une ligne gardée devant un geste : l’invitée ne rechant
     s.answerDuet(people.Gil, true, duo.entryId);
     if (how !== 'invitation acceptée') s.removeSong(people.Paulo, s.songsOf(people.Paulo).find(item => item !== duo).entryId);
     assert.deepEqual(names(s).slice(0, 3), ['Paulo & Gil', 'Maud', 'Elsa'], `${how} : Gil quitte l’ordre gardé, Elsa avance`);
-    assert.deepEqual(playNames(s, 5), ['Paulo & Gil', 'Maud', 'Elsa', 'Hugo', 'Ines'], how);
+    assert.deepEqual(playNames(s, 5), ['Paulo & Gil', 'Maud', 'Elsa', 'Hugo', 'Gil'], how);
   }
   // Le duo d'une ligne placée par le bar : la propre ligne de l'invitée, plus
   // haut, quitte l'ordre gardé ; elle chante avec ce duo.
@@ -899,7 +902,10 @@ test('duo improvisé noté au bar avec une personne d’une ligne gardée : elle
     assert.match(s.log.at(-1).msg, /Maud garde son titre mais attend deux autres chansons si possible$/);
     s.songEnded(sent.ids);
     if (requirePresence) for (const p of Object.values(people)) s.confirm(p);
-    assert.deepEqual(playNames(s, 4), ['Gil', 'Hugo', 'Elsa', 'Ines'], `« Je suis là » ${requirePresence}`);
+    // Un duo où l'on est invitée ne compte pas comme son passage (30 novembre
+    // 2026) : Maud, qui n'a encore chanté aucun de ses titres, garde la place
+    // de son premier passage, après trois chansons (espacement).
+    assert.deepEqual(playNames(s, 4), ['Gil', 'Hugo', 'Elsa', 'Maud'], `« Je suis là » ${requirePresence}`);
   }
 });
 
@@ -918,7 +924,10 @@ test('ligne placée par le bar invitée dans un duo plus haut : son geste prend 
   assert.deepEqual(s.manualChanges.map(change => change.name), ['Karim'], 'seul le geste de Elsa prend fin');
   assert.equal(s.log.find(line => /^Elsa chante avant/.test(line.msg))?.msg,
     'Elsa chante avant la place donnée par le bar : sa ligne retrouve le calcul');
-  assert.deepEqual(playNames(s, 8), ['Maud', 'Gil', 'Hugo', 'Ines', 'Karim', 'Jade', 'Paulo', 'Elsa'],
+  // Elsa n'a chanté qu'en invitée du duo de Paulo : son titre reste un premier
+  // passage (30 novembre 2026), après ceux qui attendaient avant elle, et
+  // avant le deuxième titre de Paulo.
+  assert.deepEqual(playNames(s, 8), ['Maud', 'Gil', 'Hugo', 'Ines', 'Karim', 'Jade', 'Elsa', 'Paulo'],
     'Elsa attend les premiers passages des autres ; Karim avance d’une place et la garde');
 });
 

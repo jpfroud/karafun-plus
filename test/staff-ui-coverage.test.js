@@ -841,17 +841,24 @@ const badges = row => texts(row.querySelectorAll('.queue-tags .badge'));
 
 // Demande du 30 novembre 2026 : solos et duos déjà chantés par chaque
 // chanteur de la ligne, le nombre sur la ligne et le détail (heure du
-// dernier) au survol ; rien pour qui n'a encore rien chanté.
-test('file du bar : solos et duos déjà chantés, détail et heure du dernier au survol', async () => {
+// dernier) au survol ; rien pour qui n'a encore rien chanté. Le 1er décembre :
+// la durée écoulée depuis (« il y a 35 min »), et le même détail au téléphone,
+// sans survol, en tête du menu ⋯ de la ligne.
+test('file du bar : solos et duos déjà chantés, heure et durée du dernier, au survol et dans le menu ⋯', async () => {
   const world = queueWorld();
-  const soloAt = Date.now() - 3600000, duoAt = Date.now() - 1200000;
+  // Horloge du serveur au début d'une minute : durées exactes.
+  const now = Math.floor(Date.now() / 60000) * 60000;
+  world.now = now;
+  const soloAt = now - 3600000, duoAt = now - 1230000;
   world.people.find(p => p.id === 'alice').stages = { solo: 2, duo: 1, soloAt, duoAt };
   world.people.find(p => p.id === 'bruno').stages = { solo: 1, duo: 0, soloAt, duoAt: null };
+  world.queue[2].ids = ['bruno']; // envoi en cours, sans action
   const page = await openPage({ world });
   const lines = rows(page);
   const stage = line => line.querySelector('.queue-tags .badge.stage-count');
   assert.equal(stage(lines[0]).textContent, 'S2 D1');
-  assert.equal(stage(lines[0]).title, `Alice : 2 solos (dernier à ${hhmm(soloAt)}) · 1 duo (dernier à ${hhmm(duoAt)})`);
+  assert.equal(stage(lines[0]).title,
+    `Alice : 2 solos (dernier à ${hhmm(soloAt)}, il y a 1 h 00) · 1 duo (dernier à ${hhmm(duoAt)}, il y a 20 min)`);
   assert.equal(stage(lines[0]).getAttribute('aria-label'), null, 'le détail n’est lu qu’une fois (title)');
   // Le badge, en fin de ligne, peut être coupé : le prénom donne le même
   // détail au survol, bouton du repère (Alice) ou prénom seul (Bruno) ; la
@@ -863,6 +870,18 @@ test('file du bar : solos et duos déjà chantés, détail et heure du dernier a
   assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
   assert.equal(stage(lines[4]).title.split('\n')[1], 'Dora : 0 solo · 0 duo');
   assert.equal(stage(lines[1]), null, 'Dora seule n’a encore rien chanté : pas de repère');
+  // Menu ⋯ (téléphone et tablette) : le même détail en tête, une ligne par
+  // chanteur, avant les actions ; une ligne sans action a quand même son menu.
+  const info = line => line.querySelector('.row-actions .queue-actions .row-info');
+  assert.equal(info(lines[0]).textContent, stage(lines[0]).title);
+  const menu = lines[0].querySelector('.queue-actions').children.filter(child => typeof child !== 'string');
+  assert.deepEqual(menu.map(child => child.tagName), ['P', 'BUTTON'], 'le détail, puis l’action « Retirer »');
+  assert.equal(info(lines[4]).querySelectorAll('br').length, 1, 'un duo : une ligne par chanteur');
+  assert.equal(info(lines[1]), null);
+  assert.equal(lines[2].querySelector('.row-menu-toggle').getAttribute('aria-label'), 'Solos et duos pour Bruno');
+  assert.match(info(lines[2]).textContent, /^Bruno : 1 solo \(dernier à \d\d:\d\d, il y a 1 h 00\) · 0 duo$/);
+  await page.click(lines[2].querySelector('.row-menu-toggle'));
+  assert.ok(rows(page)[2].querySelector('.row-actions').classList.contains('open'), 'le menu ⋯ s’ouvre au toucher');
 });
 
 test('file du bar : statuts, badges, doublons, repères et séparateur de fermeture', async () => {
@@ -2690,7 +2709,8 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   await page.change(page.$('requirePresence'));
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { requirePresence: true });
   assert.equal(page.postsTo('/api/staff/settings').length, 1, 'une case cochée part une seule fois');
-  for (const [id, value, body] of [['gap', '3', { gap: 3 }], ['cap', '5', { cap: 5 }], ['playDelaySec', '6', { playDelaySec: 6 }],
+  for (const [id, value, body] of [['gap', '3', { gap: 3 }], ['cap', '5', { cap: 5 }], ['firstRunMax', '2', { firstRunMax: 2 }],
+    ['playDelaySec', '6', { playDelaySec: 6 }],
     ['pushDelaySec', '20', { pushDelaySec: 20 }], ['repeatWarnMin', '0', { repeatWarnMin: 0 }],
     ['presenceGraceSec', '60', { presenceGraceSec: 60 }], ['presenceMaxSkips', '4', { presenceMaxSkips: 4 }]]) {
     await page.type(page.$(id), value);
@@ -5781,7 +5801,7 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
   const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
   assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
-  assert.deepEqual(['rotationPeople', 'interleaveArrivals'].map(inFold), ['Ordre de passage', 'Ordre de passage']);
+  assert.deepEqual(['rotationPeople', 'interleaveArrivals', 'firstRunMax'].map(inFold), Array(3).fill('Ordre de passage'));
   assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
   assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
   assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');

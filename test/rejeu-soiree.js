@@ -44,6 +44,11 @@
  *   --option clé=valeur    remplace une règle de la soirée (répétable), par exemple
  *                          spacingSongs=2, roundAppearanceCap=0, interleaveArrivals=false,
  *                          pushDelaySec=30 (rejeu libre) : compare les réglages du bar.
+ *                          firstRunMax=2 (réglage du bar « Nouveaux de suite au plus »,
+ *                          0 par défaut) mesure la protection des habitués face aux
+ *                          arrivées ; guestIsTurn=true (un duo où l'on est invité
+ *                          compte comme son passage) rejoue la règle d'avant le
+ *                          1er décembre 2026.
  *   --reference <export>   BILAN DES DÉPLACEMENTS : rejoue librement l'export de référence, puis
  *                          l'export donné, avec la version de travail des deux côtés et les
  *                          mêmes options ; colonnes « référence » et « avec gestes ». Les deux
@@ -147,8 +152,11 @@ const EPS = 1e-9;
 // Erreur d'utilisation (fichier, option, version) : message seul, sans trace.
 class UsageError extends Error {}
 // Règles de la soirée qui sont des options de l'ordonnanceur.
+// `firstRunMax` : réglage du bar « Nouveaux de suite au plus » (noté dans le
+// journal) ; `guestIsTurn` : réglage de comparaison de l'ordonnanceur,
+// --option guestIsTurn=true pour rejouer avec l'ancien compte des duos.
 const SCHED_RULES = ['tableRotation', 'weightedTables', 'interleaveArrivals', 'roundAppearanceCap',
-  'spacingSongs', 'requirePresence', 'gap', 'cap'];
+  'spacingSongs', 'requirePresence', 'gap', 'cap', 'firstRunMax', 'guestIsTurn'];
 // Événements du journal que le rejeu sait refaire (les autres sont ignorés).
 const REPLAYED = new Set(['table.opened', 'table.headcount', 'person.joined', 'song.requested',
   'duo.invited', 'duo.answered', 'duo.cancelled', 'duo.left', 'duo.joinRequested', 'duo.joinAnswered',

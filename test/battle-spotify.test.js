@@ -624,8 +624,9 @@ test('Battle arrivée dans KaraFun derrière un titre prévu : « Lecture » et 
 
 // ---------------------------------------------------------------- « 1re fois »
 // Demande du 30 novembre 2026 : la file des téléphones marque « 1re fois » un
-// passage dont personne n'est encore monté sur scène (règle 1 de la file),
-// titre déjà envoyé à KaraFun compris : son envoi compte déjà pour chacun.
+// passage dont personne n'a encore chanté un de ses titres (règle 1 de la
+// file), titre déjà envoyé à KaraFun compris : son envoi compte déjà pour son
+// auteur. Un duo où l'on n'était qu'invité ne compte pas (1er décembre 2026).
 test('file des téléphones : « 1re fois » sur un premier passage envoyé à KaraFun ou prévu, pas sur un deuxième titre', () => {
   const f = harness();
   f.sched.opts.requirePresence = false;
@@ -638,9 +639,11 @@ test('file des téléphones : « 1re fois » sur un premier passage envoyé à K
   f.sync();
   assert.deepEqual(f.publicState().queue.map(line => [line.name, line.source, line.isNew]),
     [['Alice', 'karafun', true], ['Bob', 'helper', true], ['Alice', 'helper', false]]);
-  // Bob déjà monté sur scène en invité d'un duo : son titre n'est plus un
-  // premier passage, ni pour la file ni pour les téléphones.
+  // Bob déjà monté sur scène en invité d'un duo : son titre reste un premier
+  // passage, pour la file comme pour les téléphones ; plus après l'un des siens.
   bob.duetGuestCount = 1;
+  assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, true);
+  bob.sung = 1;
   assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
 });
 
@@ -741,6 +744,25 @@ test('file des téléphones : « 1re fois » une fois par personne dans l’ordr
   f.setPending({ sel: f.sched.select(), before: [], at: Date.now(), attempts: 1, retryAt: null });
   assert.deepEqual(withCleo().map(line => [line.source, line.isNew]), [['envoi', true], ['helper', false]],
     'envoi en cours : encore un premier passage, et Cléo le perd plus bas');
+});
+
+// Règle du duo invité (1er décembre 2026) : invitée d'un duo prévu avant son
+// propre titre, une nouvelle garde « 1re fois » sur son titre, plus bas : il
+// reste un premier passage dans la file.
+test('file des téléphones : « 1re fois » gardé sur le titre d’une invitée d’un duo prévu plus haut', () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  f.setBridge(fakeBridge([], []));
+  const fred = f.sched.join({ tableId: '4', name: 'Fred', headcount: 1 });
+  const eva = f.sched.join({ tableId: '5', name: 'Eva', headcount: 1 });
+  const duo = f.sched.inviteDuet(fred, eva.id, { songId: 806, title: 'Duo Fred' });
+  f.sched.answerDuet(eva, true, duo.entryId);
+  f.sched.chooseSong(eva, { songId: 807, title: 'Titre Eva' });
+  f.sync();
+  assert.deepEqual(f.publicState().queue.map(line => [line.ids.length, line.isNew]), [[2, true], [1, true]]);
+  fred.sung = 1;
+  assert.deepEqual(f.publicState().queue.map(line => line.isNew), [false, true], 'Fred a déjà chanté un de ses titres');
 });
 
 // Relecture du 1er décembre 2026 (passe 3) : KaraFun nomme aussi la Battle

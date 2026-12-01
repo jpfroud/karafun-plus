@@ -414,40 +414,28 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 ## Rotation
 
-Deux règles demandées le 30 novembre 2026, essayées puis retirées de la livraison par le gérant. Rejouées ensemble avec Timefold sur la soirée du 27 novembre, elles allongeaient les attentes : 9 titres sur 10 en moins de 95,6 → 112,4 min, 18 personnes y perdaient, 5 y gagnaient (Jain 0,816 → 0,823). Le code essayé est dans le commit e791707 (« variante étroite »).
+Deux règles demandées le 30 novembre 2026, retirées de la livraison suivante, puis reprises le 1er décembre à la demande du gérant : un duo où l'on n'est qu'invité ne fait plus perdre son premier passage, et la protection des habitués face aux arrivées devient le réglage du bar « Nouveaux de suite au plus » (0 par défaut, comme avant). Bilan de la soirée du 27 novembre dans la PR.
 
-### Protéger les habitués face aux arrivées
+### Timefold : suivre la règle du duo invité et le réglage des nouveaux de suite
 
-**What:** Au plus deux premiers passages de suite quand une personne qui a déjà chanté attend son tour ; elle passe ensuite, intercalée, et ce passage compte pour le tour suivant (`FIRST_RUN_MAX`).
+**What:** `QueueScore.java` et `FairSeed.java` reçoivent `physicalCount` (titres et duos confondus) : leur donner aussi les titres de chacun (un duo où l'on n'est qu'invité ne compte pas) et le réglage `firstRunMax`.
 
-**Why:** Demande du gérant : des arrivées repoussaient sans fin les habitués, plus d'une heure d'attente. Seule, sur la soirée du 27 novembre : 9 titres sur 10 en moins de 95,6 → 102,4 min, 16 personnes y perdaient, 4 y gagnaient.
+**Why:** l'ordonnanceur (`rotation.js#_pick`) impose les deux règles et le plan Timefold ne départage que ce qu'elles permettent ; mais Timefold optimise encore l'ordre d'avant, son plan sert donc moins là où elles jouent.
 
-**Context:** Ce soir-là, 44 inscrits pour environ 15 chansons par heure, soit un tour de près de trois heures : l'ordre ne fait que déplacer les longues attentes. Une table déclarée de 20 n'en comptait que 11 (corrigé à 23 h 54). Rejeu peu fidèle : « Vider toutes les chansons » n'y est pas rejoué. Sur la soirée du 15 octobre, avec la règle suivante, les mesures bougeaient à peine (Jain 0,782 → 0,781). Si elle revient, `QueueScore.java` doit la suivre.
-
-**Effort:** M (humain) / S (Claude Code + gstack)
-**Priority:** P2
-**Depends on:** Un rejeu plus fidèle d'une soirée chargée, ou une soirée d'essai.
-
-### Premier titre d'une personne qui n'a été qu'invitée en duo
-
-**What:** Un duo où l'on est invité ne fait plus perdre son premier passage : son premier titre reste prioritaire, après deux chansons de répit, sans devenir un tour de plus.
-
-**Why:** Demande du gérant (« les duos sont punitifs »). Seule, sur la soirée du 27 novembre : 9 titres sur 10 en moins de 95,6 → 113 min, 15 personnes y perdaient, 4 y gagnaient.
-
-**Context:** La variante large (un duo invité ne compte jamais comme son passage) faisait attendre une personne 20 min de plus sur la soirée du 15 octobre (Jain 0,782 → 0,779). Le score Timefold reçoit `physicalCount` (titres et duos confondus) : il lui faudrait aussi les titres de chacun.
+**Context:** requête dans `lib/scheduler/solver.js` ; `solver/src/main/java/fr/karafun/plus/solver/QueueScore.java` et `FairSeed.java`. Bilan avant/après exigé (`bilan-timefold.yml`).
 
 **Effort:** M (humain) / M (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** Un export de soirée récent riche en duos.
+**Depends on:** Rien.
 
-### Infobulle des solos et duos au toucher
+### Détail des solos et duos au toucher sur une grande tablette
 
-**What:** Ouvrir le détail des solos et duos d'une ligne de la File (« S2 D1 ») d'un toucher ou au clavier, comme le repère d'une ligne (`note-pop`), pas seulement au survol de la souris.
+**What:** au-delà de 900 px (tablette tenue en largeur, écran tactile), ouvrir le détail des solos et duos d'une ligne de la File d'un toucher, comme le menu ⋯ des petits écrans.
 
-**Why:** Relecture du 1er décembre 2026 : sur une tablette ou un téléphone du bar, le survol n'existe pas et seul « S2 D1 » se voit. Le gérant avait demandé l'affichage au survol de la souris.
+**Why:** depuis le 1er décembre 2026, sous 900 px, le détail (heure et durée du dernier solo et du dernier duo) est en tête du menu ⋯ de la ligne ; au-delà, seul « S2 D1 » se voit au toucher, le détail restant dans l'infobulle de la souris.
 
-**Context:** `public/staff.html`, `queueRow` (`stageBadge`) ; modèle à reprendre : le bouton `data-note-toggle` et `.note-pop` de la même ligne.
+**Context:** `public/staff.html`, `queueRow` (`stageInfo`, `stageBadge`) ; `public/app.css`, `.row-info` et le menu `.row-actions` (sous 900 px).
 
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** Rien.
+**Depends on:** Un bar qui utilise une tablette de plus de 900 px.

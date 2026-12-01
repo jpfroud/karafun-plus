@@ -492,6 +492,9 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .mark-duo #markDuoState { margin: 0 0 8px; font-weight: 700; }
 .row-actions { display: flex; justify-content: flex-end; align-items: center; position: relative; }
 .row-menu-toggle { display: none; }
+/* Solos et duos d'une ligne de la File, en tête de son menu ⋯ (sous 900 px,
+   sans survol) ; au-dessus, le badge et l'infobulle suffisent. */
+.row-actions .row-info { display: none; }
 .welcome-main { width: 100%; min-height: 56px; font-size: 17px; }
 .welcome-title { margin: 18px 0 4px; font-size: 16px; }
 .table-cards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
@@ -563,6 +566,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
   .row-menu-toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: 20px; }
   .row-actions .queue-actions { display: none; position: absolute; right: 0; top: 48px; z-index: 6; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
   .row-actions.open .queue-actions { display: flex; }
+  .row-actions .row-info { display: block; margin: 0; padding: 4px 6px 6px; max-width: min(300px, calc(100vw - 80px)); color: var(--muted); font-size: 13px; line-height: 1.35; white-space: normal; }
   /* Deux dernières lignes : le menu s'ouvre au-dessus, jamais sous la barre d'onglets. */
   .row-actions.up .queue-actions { top: auto; bottom: 48px; }
   .queue-item .queue-actions button { min-height: 44px; padding: 6px 14px; font-size: 14px; }

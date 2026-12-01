@@ -950,13 +950,31 @@ test('réglages : écart et recul invalides refusés comme les autres champs', a
     [{ gap: '' }, 'L’écart entre chanteurs d’une table doit être de 1 à 10 places.'],
     [{ gap: 11 }, 'L’écart entre chanteurs d’une table doit être de 1 à 10 places.'],
     [{ cap: 'beaucoup' }, 'Le recul maximal doit être de 1 à 50 places.'],
-    [{ cap: 51 }, 'Le recul maximal doit être de 1 à 50 places.'], [{ cap: 2.5 }, 'Le recul maximal doit être de 1 à 50 places.']]) {
+    [{ cap: 51 }, 'Le recul maximal doit être de 1 à 50 places.'], [{ cap: 2.5 }, 'Le recul maximal doit être de 1 à 50 places.'],
+    ...[-1, 51, 1.5, '', 'deux'].map(firstRunMax => [{ firstRunMax },
+      'Le nombre de nouveaux de suite doit être de 0 à 50 (0 : sans limite).'])]) {
     await assert.rejects(f.call('POST /api/staff/settings', { autoPlay: true, ...body }), { message }, JSON.stringify(body));
   }
   assert.deepEqual(plain(f.staffState().settings), before, 'rien n’a changé');
   await f.call('POST /api/staff/settings', { gap: '7', cap: 12 });
   assert.equal(f.sched.opts.gap, 7);
   assert.equal(f.sched.opts.cap, 12);
+});
+
+// Demande du gérant du 1er décembre 2026 : six ou sept arrivées passaient
+// devant tout le monde, et « Recul maximal » n'y changeait rien. Réglage
+// « Nouveaux de suite au plus » : 0 (sans limite) par défaut, noté dans le
+// journal de la soirée (rejeu) et dans la page du bar.
+test('réglages : nouveaux de suite au plus, 0 par défaut, noté et relu', async () => {
+  const f = harness();
+  assert.equal(f.staffState().settings.firstRunMax, 0, 'sans limite par défaut, comme avant');
+  await f.call('POST /api/staff/settings', { firstRunMax: '2' });
+  assert.equal(f.sched.opts.firstRunMax, 2);
+  assert.equal(f.staffState().settings.firstRunMax, 2);
+  assert.match(lastNote(f).msg, /^Arrivées : 2 nouveaux de suite au plus/);
+  await f.call('POST /api/staff/settings', { firstRunMax: 0 });
+  assert.equal(f.sched.opts.firstRunMax, 0);
+  assert.equal(lastNote(f).msg, 'Arrivées : les nouveaux passent tous d’abord');
 });
 
 test('repère privé : un simple indice sur la personne, sans aucune vérification', async () => {
@@ -1173,7 +1191,7 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
     deviceId: 'pc', deviceName: 'PC du bar' };
   await f.call('POST /api/staff/settings', { autoPlay: true, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0,
     presenceGraceSec: 60, presenceMaxSkips: 5, requirePresence: true, tableRotation: true, weightedTables: true,
-    interleaveArrivals: false, gap: 2, cap: 5, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
+    interleaveArrivals: false, firstRunMax: 3, gap: 2, cap: 5, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
     battleCooldownMin: 10, battleRejectedCooldownMin: 2, battleVoteMin: 3, battleMinVoters: 2 });
   await f.call('POST /api/staff/closing', { time: '23:30' });
   await f.call('POST /api/staff/spotify', { action: 'options', autoResume: false, autoPause: false, resumeDelaySec: 30, pauseLeadSec: 5 });
@@ -1183,9 +1201,9 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
   assert.deepEqual(plain(result.kept), []);
   const s = plain(f.staffState().settings);
   assert.deepEqual([s.auto, s.autoPlay, s.pushDelaySec, s.playDelaySec, s.repeatWarnMin, s.presenceGraceSec, s.presenceMaxSkips,
-    s.requirePresence, s.tableRotation, s.weightedTables, s.interleaveArrivals, s.gap, s.cap, s.singerSongSettings, s.maxSongSec,
-    s.duoOnly, s.closingAt, s.battleCooldownMin, s.battleRejectedCooldownMin, s.battleVoteMin, s.battleMinVoters],
-  [true, false, 15, 8, 45, 30, 3, false, false, false, true, 4, 2, true, null, false, null, 30, 5, 15, 5]);
+    s.requirePresence, s.tableRotation, s.weightedTables, s.interleaveArrivals, s.firstRunMax, s.gap, s.cap, s.singerSongSettings,
+    s.maxSongSec, s.duoOnly, s.closingAt, s.battleCooldownMin, s.battleRejectedCooldownMin, s.battleVoteMin, s.battleMinVoters],
+  [true, false, 15, 8, 45, 30, 3, false, false, false, true, 0, 4, 2, true, null, false, null, 30, 5, 15, 5]);
   const spotify = plain(f.spotify.config);
   assert.deepEqual([spotify.autoResume, spotify.autoPause, spotify.resumeDelaySec, spotify.pauseLeadSec], [true, true, 3, 2]);
   assert.deepEqual([spotify.clientId, spotify.refreshToken, spotify.deviceId], ['0123456789abcdef0123456789abcdef', 'jeton', 'pc'],

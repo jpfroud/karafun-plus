@@ -741,28 +741,35 @@ test('passage annulé : la personne retrouve l’heure de son attente et le cycl
 });
 
 test('grande table arrivée tard puis un nouveau d’une autre table : les tables tournent, les habitués s’intercalent ensuite', () => {
-  withClock(tick => {
-    // Relecture du 26 octobre : quatre habitués ont chanté, une table de six
-    // ajoute ses premiers titres, puis X1, d'une autre table, le sien. Seule,
-    // la table T est intercalée d'habitués (anti-série). Avec premier ajouté,
-    // premier servi pur, T enchaînait ses six titres avant X1 et les habitués
-    // repassaient derrière. Le cycle des tables fait passer X1 juste après T1 ;
-    // ensuite, seule T a encore des premiers passages : les habitués
-    // s'intercalent de nouveau.
-    const s = new Scheduler();
-    const habitues = ['R1', 'R2', 'R3', 'R4'].map((name, k) => s.join({ tableId: `H${k}`, name, headcount: 1 }));
-    let n = 0;
-    for (const p of habitues) { tick(); s.chooseSong(p, song(++n)); s.chooseSong(p, song(++n), 'append'); }
-    for (let k = 0; k < 4; k++) { sing(s); tick(); }
-    const table = Array.from({ length: 6 }, (_, k) => s.join({ tableId: 'T', name: `T${k + 1}`, headcount: 6 }));
-    for (const p of table) { tick(); s.chooseSong(p, song(++n)); }
-    assert.deepEqual(order(s), ['T1', 'R1', 'T2', 'R2', 'T3', 'R3', 'T4', 'R4', 'T5', 'T6'], 'T seule : intercalée');
-    const x1 = s.join({ tableId: 'X', name: 'X1', headcount: 1 });
-    tick(); s.chooseSong(x1, song(++n));
-    const after = order(s);
-    assert.deepEqual(after, ['T1', 'X1', 'T2', 'R1', 'T3', 'R2', 'T4', 'R3', 'T5', 'R4', 'T6'], after.join(' '));
-    assert.deepEqual(playAll(s), after, 'les passages suivent l’ordre annoncé');
-  });
+  // Réglage « Nouveaux de suite au plus » (1er décembre 2026) : 0 par défaut,
+  // comme avant ; à 2, R1, qui attendait avant T1 et X1, passe après eux.
+  for (const [firstRunMax, expected] of [
+    [0, ['T1', 'X1', 'T2', 'R1', 'T3', 'R2', 'T4', 'R3', 'T5', 'R4', 'T6']],
+    [2, ['T1', 'X1', 'R1', 'T2', 'R2', 'T3', 'R3', 'T4', 'R4', 'T5', 'T6']],
+  ]) {
+    withClock(tick => {
+      // Relecture du 26 octobre : quatre habitués ont chanté, une table de six
+      // ajoute ses premiers titres, puis X1, d'une autre table, le sien. Seule,
+      // la table T est intercalée d'habitués (anti-série). Avec premier ajouté,
+      // premier servi pur, T enchaînait ses six titres avant X1 et les habitués
+      // repassaient derrière. Le cycle des tables fait passer X1 juste après T1 ;
+      // ensuite, seule T a encore des premiers passages : les habitués
+      // s'intercalent de nouveau.
+      const s = new Scheduler({ firstRunMax });
+      const habitues = ['R1', 'R2', 'R3', 'R4'].map((name, k) => s.join({ tableId: `H${k}`, name, headcount: 1 }));
+      let n = 0;
+      for (const p of habitues) { tick(); s.chooseSong(p, song(++n)); s.chooseSong(p, song(++n), 'append'); }
+      for (let k = 0; k < 4; k++) { sing(s); tick(); }
+      const table = Array.from({ length: 6 }, (_, k) => s.join({ tableId: 'T', name: `T${k + 1}`, headcount: 6 }));
+      for (const p of table) { tick(); s.chooseSong(p, song(++n)); }
+      assert.deepEqual(order(s), ['T1', 'R1', 'T2', 'R2', 'T3', 'R3', 'T4', 'R4', 'T5', 'T6'], 'T seule : intercalée');
+      const x1 = s.join({ tableId: 'X', name: 'X1', headcount: 1 });
+      tick(); s.chooseSong(x1, song(++n));
+      const after = order(s);
+      assert.deepEqual(after, expected, `au plus ${firstRunMax} : ${after.join(' ')}`);
+      assert.deepEqual(playAll(s), after, 'les passages suivent l’ordre annoncé');
+    });
+  }
 });
 
 test('reprise après redémarrage : un ajout part après les heures sauvegardées, même si l’horloge a reculé', () => {
