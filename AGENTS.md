@@ -31,7 +31,7 @@ Dans Codex, ces compétences s'appellent `gstack-build-check`, `gstack-review`, 
 
 | Hook | Événement | Rôle |
 |---|---|---|
-| `gstack-session-start.sh` | `SessionStart` | installe gstack s'il manque (ci-dessous) et le hook git `pre-push` de la porte |
+| `gstack-session-start.sh` | `SessionStart` | installe gstack s'il manque (ci-dessous) et le hook git `pre-push` de la porte ; répond non à la question des statistiques d'usage de gstack, refusées par l'utilisateur, si ce poste n'y a pas encore répondu |
 | `gstack-session-start.sh` | `UserPromptSubmit` | ajoute la table de routage ci-dessus à chaque demande |
 | `check-gstack.sh` | `PreToolUse` sur `Skill` | garde-fou officiel du mode équipe : refuse les compétences sans gstack |
 | `gstack-gate.js` | `PostToolUse` sur `Skill`, `UserPromptSubmit` | note les compétences gstack lancées (outil `Skill` ou commande `/build-check` tapée) |

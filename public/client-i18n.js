@@ -76,7 +76,7 @@ window.CLIENT_TRANSLATIONS = {
       '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.': ['“{title}” was removed from {person}’s list: presence not confirmed {n} time. Check with the bar if needed.', '“{title}” was removed from {person}’s list: presence not confirmed {n} times. Check with the bar if needed.'],
       '« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {person}.': '“{title}” would play after closing time: it was taken out of KaraFun and stays on {person}’s list.',
       '« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {name}.': '“{title}” would play after closing time: it was taken out of KaraFun and stays on {name}’s list.',
-      'Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.': 'Scan the QR code shown by KaraFun: your phone becomes a microphone.',
+      'Au départ de la Battle, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.': 'When the Battle starts, tap “Join the Battle” on this page (or scan the QR code shown by KaraFun): your phone becomes a microphone.',
       'Pas de Battle cette fois : la salle a voté contre.': 'No Battle this time: the room voted against it.',
       'Pas de Battle cette fois : pas assez de votants.': 'No Battle this time: not enough voters.',
       'Le bar a écarté la Battle proposée.': 'The bar set the suggested Battle aside.',
@@ -368,6 +368,10 @@ window.CLIENT_TRANSLATIONS = {
       'Titre suivant, après son premier passage': 'Next song, after their first turn',
       'ta chanson': 'your song',
       'ta table': 'your table',
+      // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
+      '1re fois': '1st time',
+      '« 1re fois » : premier passage de la soirée. Les premières chansons passent en priorité.':
+        '“1st time”: first time singing tonight. First songs go first.',
 
       // Alertes de titres en double
       'Ce titre vient d’être lancé sur scène.': 'This song was just started on stage.',
@@ -381,8 +385,8 @@ window.CLIENT_TRANSLATIONS = {
 
       // Battle
       'Battle : toute la salle chante': 'Battle: the whole room sings',
-      'Le bar lance un titre collectif. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.':
-        'The bar starts a song for everyone. Scan the QR code shown by KaraFun: your phone becomes a microphone.',
+      'Le bar lance un titre collectif. Au départ, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.':
+        'The bar starts a song for everyone. When it starts, tap “Join the Battle” on this page (or scan the QR code shown by KaraFun): your phone becomes a microphone.',
       'Choisis un titre ou « Pas de Battle ».': 'Choose a song or “No Battle”.',
       'Vote ouvert : oui ou non.': 'Vote open: yes or no.',
       'Fin du vote dans {clock}.': 'Vote ends in {clock}.',
@@ -394,7 +398,7 @@ window.CLIENT_TRANSLATIONS = {
         'The Battle happens if more votes are for it than against; the leading song wins.',
       'Le bar lance une Battle !': 'The bar is starting a Battle!',
       'La Battle aura lieu !': 'The Battle is on!',
-      'Elle passera après le prochain chanteur annoncé ; le bar affichera son QR code.': 'It will come after the announced next singer; the bar will show its QR code.',
+      'Elle passera après le prochain chanteur annoncé ; un bouton « Rejoindre la Battle » apparaîtra alors en haut de la page.': 'It will come after the announced next singer; a “Join the Battle” button will then appear at the top of the page.',
       'Un autre vote sera possible dans {n} min.': 'Another vote will be possible in {n} min.',
       'Battle en préparation ou en cours. Un nouveau vote sera possible après la pause qui suit la Battle.':
         'Battle being prepared or under way. A new vote will be possible after the break that follows it.',

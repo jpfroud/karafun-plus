@@ -71,7 +71,7 @@ function harness({ logs = null, clock = null } = {}) {
   }
   vm.runInContext(source.slice(0, entry) + `
     globalThis.fixture = { sched, tracked, settings, handlers, spotify, spotifyAutomation, spotifyTick, sync,
-      karaokeOutlook, battleVote, setBridge: b => { bridge = b; } };
+      karaokeOutlook, battleVote, publicState, journalOutlook, analyze, setBridge: b => { bridge = b; }, setPending: p => { pending = p; } };
   `, context, { filename: 'server.js' });
   context.fixture.settings.auto = false;
   context.fixture.settings.autoPlay = true;
@@ -572,3 +572,194 @@ test('après une Battle, deux appuis sur « Lancer le prochain titre » et une a
     assert.equal(f.battleVote.automation.status, 'after', `${when} : le titre suivant attend toujours le bar`);
   }
 });
+
+// ---------------------------------------------------------------- titre devant la Battle
+// Signalé par le gérant le 30 novembre 2026 : « une battle lancée est ajoutée
+// à la file d'attente, après une chanson qui était déjà prévue. Mais elle
+// bloque la lecture de cette chanson qui la précède. Le bouton lecture ne
+// fait plus rien, obligé de démarrer directement depuis KaraFun. »
+test('Battle arrivée dans KaraFun derrière un titre prévu : « Lecture » et la lecture automatique lancent ce titre, jamais une copie sans le mode Battle', async () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const order = [];
+  const alice = aliceLoaded(f);
+  f.battleVote.staffLaunch({ song: BATTLE_SONG });
+  // Titre d'Alice en tête de KaraFun, la Battle juste derrière ; rien ne joue.
+  f.setBridge(fakeBridge(order, [alice, battleItem()]));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued', 'Battle reconnue dans KaraFun');
+  assert.equal(f.journalOutlook({ ...f.analyze(), awaitingPresence: false }, Date.now()), 'autoplay-off',
+    'au journal, le titre devant la Battle attend la lecture automatique, pas la Battle');
+  await f.handlers['POST /api/staff/kf'](null, null, { action: 'play' });
+  await settle();
+  assert.deepEqual(order, ['karafun-play'], '« Lecture » lance le titre prévu devant la Battle');
+
+  order.length = 0;
+  f.settings.autoPlay = true;
+  f.settings.playDelaySec = 0;
+  f.sync();
+  await settle();
+  assert.deepEqual(order, ['karafun-play'], 'la lecture automatique lance le titre prévu devant la Battle');
+
+  // Titre d'Alice mis en pause dans KaraFun : « Lecture » le reprend.
+  order.length = 0;
+  f.settings.autoPlay = false;
+  const paused = fakeBridge(order, [alice, battleItem()]);
+  paused.status = { state: 'paused', songPlaying: { queueId: alice.queueId } };
+  f.setBridge(paused);
+  f.sync();
+  await f.handlers['POST /api/staff/kf'](null, null, { action: 'play' });
+  await settle();
+  assert.deepEqual(order, ['karafun-play'], '« Lecture » reprend le titre en pause devant la Battle');
+
+  // Copie du titre de la Battle sans son mode, en tête (ajout en échec) :
+  // « Lecture » ne la lance toujours pas en chanson normale.
+  order.length = 0;
+  f.battleVote.updateAutomation('failed', 'Copie normale');
+  f.setBridge(fakeBridge(order, [plainItem(70, BATTLE_SONG.songId)]));
+  await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /pas le prochain titre/);
+  assert.deepEqual(order, [], 'rien demandé à KaraFun');
+});
+
+// ---------------------------------------------------------------- « 1re fois »
+// Demande du 30 novembre 2026 : la file des téléphones marque « 1re fois » un
+// passage dont personne n'est encore monté sur scène (règle 1 de la file),
+// titre déjà envoyé à KaraFun compris : son envoi compte déjà pour chacun.
+test('file des téléphones : « 1re fois » sur un premier passage envoyé à KaraFun ou prévu, pas sur un deuxième titre', () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const alice = aliceLoaded(f);
+  const bob = f.sched.join({ tableId: '2', name: 'Bob', headcount: 1 });
+  f.sched.chooseSong(bob, { songId: 802, title: 'Titre Bob' });
+  f.sched.chooseSong([...f.sched.people.values()].find(p => p.name === 'Alice'), { songId: 803, title: 'Deuxième Alice' });
+  f.setBridge(fakeBridge([], [alice]));
+  f.sync();
+  assert.deepEqual(f.publicState().queue.map(line => [line.name, line.source, line.isNew]),
+    [['Alice', 'karafun', true], ['Bob', 'helper', true], ['Alice', 'helper', false]]);
+  // Bob déjà monté sur scène en invité d'un duo : son titre n'est plus un
+  // premier passage, ni pour la file ni pour les téléphones.
+  bob.duetGuestCount = 1;
+  assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
+});
+
+// Relecture du 1er décembre 2026 : la Battle part (KaraFun l'a retirée de sa
+// file et la nomme déjà, pendant son chargement ou son annonce). Le titre
+// d'Alice, resté en tête de la file, attend la fin de la Battle : ni
+// « Lecture » ni la lecture automatique ne le lancent pendant ce temps.
+test('Battle en train de partir : « Lecture » et la lecture automatique ne lancent pas le titre resté dans KaraFun', async () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const order = [];
+  const alice = aliceLoaded(f);
+  f.battleVote.staffLaunch({ song: BATTLE_SONG });
+  f.setBridge(fakeBridge(order, [battleItem(), alice]));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued');
+  const starting = fakeBridge(order, [alice]);
+  starting.status = { state: 'loading', current: { queueId: 50 } };
+  f.setBridge(starting);
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued', 'la Battle part, pas encore en lecture');
+  await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /La Battle démarre dans KaraFun/);
+  assert.equal(f.karaokeOutlook(), 'battle', 'téléphones (« Rejoindre la Battle ») et Spotify la voient partir');
+  assert.equal(f.journalOutlook({ ...f.analyze(), awaitingPresence: false }, Date.now()), 'battle-hold');
+  f.settings.autoPlay = true;
+  f.settings.playDelaySec = 0;
+  f.sync();
+  await settle();
+  assert.deepEqual(order, [], 'aucune commande à KaraFun pendant le départ de la Battle');
+});
+
+// Relecture du 1er décembre 2026 : les autres gardes du départ. Un titre en
+// lecture devant la Battle : « Lecture » le dit. La Battle sortie de la file
+// de KaraFun sans y être encore nommée, ou une Battle montée à la main au bar
+// (sans numéro de suivi) que KaraFun charge : le titre resté attend.
+test('Battle derrière un titre en lecture, sortie de la file sans être nommée, ou montée à la main : « Lecture » le dit et rien ne part', async () => {
+  const f = harness({ clock: serverClock() });
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const order = [];
+  const alice = aliceLoaded(f);
+  f.battleVote.staffLaunch({ song: BATTLE_SONG });
+  f.setBridge(fakeBridge(order, [alice, battleItem()], alice.queueId));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued');
+  await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /Un titre est en cours/);
+  f.setBridge(fakeBridge(order, [alice]));
+  f.sync();
+  assert.ok(f.battleVote.automation.missingSince, 'départ de la Battle noté');
+  await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /La Battle démarre dans KaraFun/);
+  f.settings.autoPlay = true;
+  f.settings.playDelaySec = 0;
+  f.sync();
+  await settle();
+  assert.deepEqual(order, [], 'rien ne part tant que la Battle démarre');
+
+  const g = harness({ clock: serverClock() });
+  g.sched.opts.requirePresence = false;
+  g.settings.autoPlay = false;
+  const manualOrder = [];
+  const ahead = aliceLoaded(g);
+  g.battleVote.staffLaunch({ song: BATTLE_SONG });
+  g.battleVote.resolve({ outcome: 'done' }); // le bar l'organise lui-même dans KaraFun
+  assert.equal(g.battleVote.automation.status, 'manual');
+  const loading = fakeBridge(manualOrder, [ahead]);
+  loading.status = { state: 'loading', current: { queueId: 77, options: { mod: BATTLE_MOD } } };
+  g.setBridge(loading);
+  g.sync();
+  await assert.rejects(g.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /La Battle démarre dans KaraFun/);
+  g.settings.autoPlay = true;
+  g.settings.playDelaySec = 0;
+  g.sync();
+  await settle();
+  assert.deepEqual(manualOrder, [], 'Battle montée à la main : rien ne part pendant son chargement');
+});
+
+// Relecture du 1er décembre 2026 : « 1re fois » suit l'ordre affiché. Une
+// personne qui chante plus haut (invitée d'un duo prévu avant son titre) n'a
+// plus son premier passage plus bas ; un duo ne l'a que si ses deux
+// chanteurs sont nouveaux ; l'envoi en cours, pas encore compté, l'a.
+test('file des téléphones : « 1re fois » une fois par personne dans l’ordre affiché, duo de deux nouveaux, envoi en cours', () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  f.setBridge(fakeBridge([], []));
+  const dan = f.sched.join({ tableId: '3', name: 'Dan', headcount: 2 });
+  const cleo = f.sched.join({ tableId: '3', name: 'Cléo' });
+  f.sched.chooseSong(cleo, { songId: 805, title: 'Titre Cléo' });
+  f.sched.inviteDuet(dan, cleo.id, { songId: 804, title: 'Duo Dan' });
+  f.sync();
+  const withCleo = () => f.publicState().queue.filter(line => line.ids?.includes(cleo.id));
+  assert.equal(withCleo().length, 2, 'Cléo chante deux fois : son titre et le duo de Dan');
+  assert.deepEqual(withCleo().map(line => line.isNew), [true, false], 'seul son premier passage affiché porte « 1re fois »');
+  cleo.sung = 1;
+  assert.equal(f.publicState().queue.find(line => line.ids?.length === 2).isNew, false, 'duo avec une invitée déjà montée sur scène');
+  cleo.sung = 0;
+  f.setPending({ sel: f.sched.select(), before: [], at: Date.now(), attempts: 1, retryAt: null });
+  assert.deepEqual(withCleo().map(line => [line.source, line.isNew]), [['envoi', true], ['helper', false]],
+    'envoi en cours : encore un premier passage, et Cléo le perd plus bas');
+});
+
+// Relecture du 1er décembre 2026 (passe 3) : KaraFun nomme aussi la Battle
+// qui attend en tête de sa file (état 1, titre annoncé ; état 3, chargé et
+// prêt). Elle ne part pas encore : « ▶ Lancer la Battle » la lance.
+test('Battle en tête de KaraFun, nommée en attendant « Lecture » : le bar la lance depuis sa page', async () => {
+  for (const kcsState of [1, 3]) {
+    const f = harness();
+    f.settings.autoPlay = false;
+    const order = [];
+    f.battleVote.staffLaunch({ song: BATTLE_SONG });
+    const waiting = fakeBridge(order, [battleItem()]);
+    waiting.status = { state: 'idle', kcsState, current: battleItem() };
+    f.setBridge(waiting);
+    f.sync();
+    assert.equal(f.battleVote.automation.status, 'queued', `état ${kcsState}`);
+    await f.handlers['POST /api/staff/kf'](null, null, { action: 'play' });
+    await settle();
+    assert.deepEqual(order, ['karafun-play'], `état ${kcsState} : la Battle part`);
+  }
+});
+

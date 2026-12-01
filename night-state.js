@@ -37,14 +37,16 @@ const DAY_MS = 24 * 3600 * 1000;
 // personne déplacée (`movedFrom`). Une version plus ancienne garde `why` et
 // `movedFrom` sans s'en servir, mais perd `instance` : revenue à celle-ci,
 // chaque `movedFrom` est retiré (restoreNight), et un téléphone déplacé
-// retrouve sa personne par le QR de reprise du bar.
+// retrouve sa personne par le QR de reprise du bar. v3.6.0 y ajoute les
+// solos et duos de chacun montés sur scène (`stageCount`, infobulle de la file
+// du bar) : une v3.5 le garde sans s'en servir ni le tenir à jour.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.5.0';
+const FULL_RESTORE_SINCE = 'v3.6.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -399,6 +401,14 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
         (!Number.isSafeInteger(p.lastAppearanceTurn) || p.lastAppearanceTurn < 0)) {
       fail('passage physique mal formé');
     }
+    // Solos et duos montés sur scène (v3.6.0, infobulle du bar) : un relevé
+    // abîmé est oublié, il ne sert qu'à l'affichage.
+    if (p.stageCount != null) {
+      const c = p.stageCount;
+      const count = n => Number.isSafeInteger(n) && n >= 0;
+      const time = t => t === null || (Number.isFinite(t) && t >= 0);
+      if (typeof c !== 'object' || !count(c.solo) || !count(c.duo) || !time(c.soloAt) || !time(c.duoAt)) delete p.stageCount;
+    }
     const person = clone(p);
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
     // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
@@ -681,6 +691,21 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     data.unstartedTurn <= tmp.appearanceSerial ? data.unstartedTurn : 0;
   tmp.stageHistory = clone(list(data.stageHistory ?? [], 'historique de scène')).filter(item =>
     item && typeof item === 'object' && Array.isArray(item.ids) && Number.isFinite(item.at)).slice(-60);
+  // Solos et duos montés sur scène (v3.6.0) : absents d'une sauvegarde plus
+  // ancienne (mise à jour en pleine soirée) ou abîmés (oubliés plus haut), ils
+  // se relisent dans l'historique de scène repris (60 passages au plus, moins
+  // si le bar l'a vidé), avec la règle de Scheduler#_countStage (relecture du
+  // 1er décembre 2026).
+  const uncounted = new Set([...tmp.people.values()].filter(p => p.stageCount == null).map(p => p.id));
+  for (const item of tmp.stageHistory) {
+    const kind = item.ids.length > 1 ? 'duo' : 'solo';
+    for (const pid of item.ids.filter(pid => uncounted.has(pid))) {
+      const p = tmp.people.get(pid);
+      const count = p.stageCount || (p.stageCount = { solo: 0, duo: 0, soloAt: null, duoAt: null });
+      count[kind]++;
+      count[`${kind}At`] = Math.max(count[`${kind}At`] || 0, item.at);
+    }
+  }
   // Fin de chaque passage récent (Scheduler#_stageEnd) : absente d'une
   // sauvegarde d'avant ce champ, reprise des passages finis de l'historique
   // de scène ; une ligne abîmée est ignorée (fin inconnue : après toute demande).

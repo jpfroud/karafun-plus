@@ -1273,7 +1273,7 @@ test('infos : Battle, résultat, passage imminent, fermeture et messages ; deux 
   const items = () => page.node('infoBar').querySelectorAll('.info-item').map(item => item.querySelector('p').textContent);
   assert.equal(page.node('infoBar').hidden, false);
   // Ce qui presse pour ce téléphone (Battle lancée, passage imminent) d'abord.
-  assert.deepEqual(items(), ['Le bar lance une Battle\u00a0! Tube — Groupe. Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.',
+  assert.deepEqual(items(), ['Le bar lance une Battle\u00a0! Tube — Groupe. Au départ de la Battle, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.',
     'Alice passe juste après la chanson en cours : prépare-toi\u00a0!']);
   assert.equal(page.find('infoBar', '[data-info-more]').textContent, '+4 autres messages');
   assert.deepEqual(page.vibrations, [[120]], 'courte vibration pour les infos');
@@ -1365,7 +1365,7 @@ test('infos : chaque message du serveur a son texte, et la fermeture annoncée o
   state.closing = null;
   const open3 = await open({ state });
   assert.deepEqual(open3.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent),
-    ['La Battle aura lieu\u00a0! Scanne le QR code affiché par KaraFun : ton téléphone sert de micro.', 'Le bar a écarté la Battle proposée.']);
+    ['La Battle aura lieu\u00a0! Au départ de la Battle, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.', 'Le bar a écarté la Battle proposée.']);
 });
 
 test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans ligne « ⇅ » (E1) ; repère « réponse avant l’envoi »', async () => {
@@ -6560,4 +6560,25 @@ test('E7 : petits écrans : une info puis « +N » sous 600 px de haut, deux au-
   assert.ok(page.document.activeElement === more(), 'focus sur « +N »');
   assert.equal(more().focusOptions?.preventScroll, true, '« +N » pris sans faire défiler la page');
   assert.equal(more().textContent, '+2 autres messages');
+});
+
+// Demande du 30 novembre 2026 : la file visible de tous montre le premier
+// passage de la soirée d'un chanteur, pour qu'on comprenne pourquoi il passe
+// devant (« Ah, c'est la première fois qu'il chante »).
+test('file : « 1re fois » sur un premier passage, en français et en anglais', async () => {
+  const state = baseState({ queue: [
+    { pos: 1, source: 'karafun', ours: true, queueId: 'k1', ids: ['zoe'], singer: 'Zoé', name: 'Zoé', title: 'Neuf', isNew: true },
+    { pos: 2, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } }] });
+  const page = await open({ state });
+  const html = page.node('queueList').innerHTML;
+  assert.match(html, /Zoé <span class="badge new">1re fois<\/span>/);
+  assert.equal((html.match(/1re fois/g) || []).length, 1, 'pas de repère sur un chanteur qui a déjà chanté');
+  // Explication en clair sous la file : un téléphone n'affiche pas d'infobulle.
+  assert.equal(page.node('queueLegend').hidden, false);
+  assert.match(page.node('queueLegend').textContent, /^« 1re fois » : premier passage de la soirée\./);
+  const english = await open({ state, languages: ['en'] });
+  assert.match(english.node('queueList').innerHTML, /<span class="badge new">1st time<\/span>/);
+  assert.match(english.node('queueLegend').textContent, /^“1st time”: first time singing tonight\./);
+  const none = await open({ state: baseState({ queue: [state.queue[1]] }) });
+  assert.equal(none.node('queueLegend').hidden, true, 'pas de légende sans « 1re fois »');
 });
