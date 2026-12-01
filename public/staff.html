@@ -224,6 +224,8 @@
       <p class="small muted">Priorité : la rotation des tables, puis la patience, comme « Tables à tour de rôle », mais une grande table passe un peu plus tôt dans le tour : une table de 4 compte comme 2 solistes, une table de 9 comme 3. Taille d’une table : les inscrits que le bar n’a pas marqués « Parti » qui ont un titre, prêt ou non, ou ont déjà chanté un de leurs titres ce soir (pas seulement en invité d’un duo) ; pas les places déclarées.</p>
       <label class="switch"><input id="interleaveArrivals" type="checkbox"> Intercaler une table qui arrive en nombre</label>
       <p class="small muted">Recommandé. Quand une nouvelle table inscrit plusieurs chanteurs d’un coup, les habitués peuvent chanter une fois entre eux au lieu d’attendre toute la table. Personne ne chante deux fois pendant l’attente d’un nouveau.</p>
+      <label class="switch"><input id="guestKeepsFirst" type="checkbox"> Un duo où l’on est invité ne fait pas perdre son premier titre</label>
+      <p class="small muted">Cochée par défaut. Tant qu’une personne n’a chanté aucun de ses titres, un duo où elle n’était qu’invitée ne compte pas : son premier titre reste un premier passage, deux chansons au moins après le duo. Décochée : le duo compte comme son passage et son titre attend le tour suivant, comme avant ; les autres attendent un peu moins.</p>
     </div>
     <div class="rule-fields">
       <label for="firstRunMax">Nouveaux de suite au plus devant un habitué (0 à 50) <span class="hint">Quand des personnes arrivent, de plusieurs tables ou non : au plus ce nombre de premiers passages d’affilée ; ensuite une personne qui a déjà chanté et attend son tour passe, la plus ancienne attente d’abord. 1 : un nouveau, un habitué, un nouveau… 0 : les nouveaux passent tous d’abord, comme avant ce réglage.</span><span class="field-number"><input id="firstRunMax" type="number" inputmode="numeric" min="0" max="50"> nouveaux</span><span class="save-status" data-save-status="firstRunMax" aria-live="polite"></span></label>
@@ -2602,6 +2604,7 @@
     $('rotationTables').checked = !!S.settings.tableRotation && !S.settings.weightedTables;
     $('rotationCompromise').checked = !!S.settings.tableRotation && !!S.settings.weightedTables;
     $('interleaveArrivals').checked = S.settings.interleaveArrivals !== false;
+    $('guestKeepsFirst').checked = S.settings.guestIsTurn !== true;
     renderSolver();
     renderStageHistory();
 
@@ -3403,6 +3406,7 @@
     };
   }
   $('interleaveArrivals').onchange = () => act('/api/staff/settings', { interleaveArrivals: $('interleaveArrivals').checked }, 'Réglage enregistré');
+  $('guestKeepsFirst').onchange = () => act('/api/staff/settings', { guestIsTurn: !$('guestKeepsFirst').checked }, 'Réglage enregistré');
   $('battleCloseVote').onclick = () => {
     if (confirm('Clore le vote maintenant et décider avec les votes déjà exprimés ?')) act('/api/staff/battle/close', {}, 'Vote clos');
   };

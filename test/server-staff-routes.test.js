@@ -977,6 +977,23 @@ test('réglages : nouveaux de suite au plus, 0 par défaut, noté et relu', asyn
   assert.equal(lastNote(f).msg, 'Arrivées : les nouveaux passent tous d’abord');
 });
 
+// Règle du duo invité (1er décembre 2026), case du bar cochée par défaut :
+// décochée (`guestIsTurn`), le duo compte comme le premier titre de la
+// personne invitée, comme avant.
+test('réglages : un duo où l’on est invité ne fait pas perdre son premier titre, sauf case décochée', async () => {
+  const f = harness();
+  assert.equal(f.staffState().settings.guestIsTurn, false, 'règle active par défaut');
+  await assert.rejects(f.call('POST /api/staff/settings', { guestIsTurn: 'oui' }),
+    { message: 'Le duo où l’on est invité compte comme son premier titre, ou non (oui ou non).' });
+  await f.call('POST /api/staff/settings', { guestIsTurn: true });
+  assert.equal(f.sched.opts.guestIsTurn, true);
+  assert.equal(f.staffState().settings.guestIsTurn, true);
+  assert.equal(lastNote(f).msg, 'Duo invité : il compte comme le premier titre de la personne invitée, comme avant');
+  await f.call('POST /api/staff/settings', { guestIsTurn: false });
+  assert.equal(f.sched.opts.guestIsTurn, false);
+  assert.equal(lastNote(f).msg, 'Duo invité : la personne invitée garde la priorité de son premier titre');
+});
+
 test('repère privé : un simple indice sur la personne, sans aucune vérification', async () => {
   const f = harness();
   const [alice] = singers(f, ['Alice']);
@@ -1191,7 +1208,7 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
     deviceId: 'pc', deviceName: 'PC du bar' };
   await f.call('POST /api/staff/settings', { autoPlay: true, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0,
     presenceGraceSec: 60, presenceMaxSkips: 5, requirePresence: true, tableRotation: true, weightedTables: true,
-    interleaveArrivals: false, firstRunMax: 3, gap: 2, cap: 5, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
+    interleaveArrivals: false, firstRunMax: 3, guestIsTurn: true, gap: 2, cap: 5, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
     battleCooldownMin: 10, battleRejectedCooldownMin: 2, battleVoteMin: 3, battleMinVoters: 2 });
   await f.call('POST /api/staff/closing', { time: '23:30' });
   await f.call('POST /api/staff/spotify', { action: 'options', autoResume: false, autoPause: false, resumeDelaySec: 30, pauseLeadSec: 5 });
@@ -1201,9 +1218,10 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
   assert.deepEqual(plain(result.kept), []);
   const s = plain(f.staffState().settings);
   assert.deepEqual([s.auto, s.autoPlay, s.pushDelaySec, s.playDelaySec, s.repeatWarnMin, s.presenceGraceSec, s.presenceMaxSkips,
-    s.requirePresence, s.tableRotation, s.weightedTables, s.interleaveArrivals, s.firstRunMax, s.gap, s.cap, s.singerSongSettings,
-    s.maxSongSec, s.duoOnly, s.closingAt, s.battleCooldownMin, s.battleRejectedCooldownMin, s.battleVoteMin, s.battleMinVoters],
-  [true, false, 15, 8, 45, 30, 3, false, false, false, true, 0, 4, 2, true, null, false, null, 30, 5, 15, 5]);
+    s.requirePresence, s.tableRotation, s.weightedTables, s.interleaveArrivals, s.firstRunMax, s.guestIsTurn, s.gap, s.cap,
+    s.singerSongSettings, s.maxSongSec, s.duoOnly, s.closingAt, s.battleCooldownMin, s.battleRejectedCooldownMin, s.battleVoteMin,
+    s.battleMinVoters],
+  [true, false, 15, 8, 45, 30, 3, false, false, false, true, 0, false, 4, 2, true, null, false, null, 30, 5, 15, 5]);
   const spotify = plain(f.spotify.config);
   assert.deepEqual([spotify.autoResume, spotify.autoPause, spotify.resumeDelaySec, spotify.pauseLeadSec], [true, true, 3, 2]);
   assert.deepEqual([spotify.clientId, spotify.refreshToken, spotify.deviceId], ['0123456789abcdef0123456789abcdef', 'jeton', 'pc'],

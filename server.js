@@ -457,7 +457,7 @@ sched.duoOnlyRule = () => !!settings.duoOnly;
 function journalRules() {
   return { tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
     interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
-    requirePresence: !!sched.opts.requirePresence,
+    guestIsTurn: !!sched.opts.guestIsTurn, requirePresence: !!sched.opts.requirePresence,
     roundAppearanceCap: sched.opts.roundAppearanceCap, spacingSongs: sched.opts.spacingSongs,
     auto: !!settings.auto, autoPlay: !!settings.autoPlay, pushDelaySec: settings.pushDelaySec,
     presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips, duoOnly: !!settings.duoOnly };
@@ -3394,13 +3394,16 @@ function battleForPhone(battle, tableId, person, managed) {
 // Premier passage de la soirée (règle 1, rotation.js#_pick), montré à toute
 // la salle (demande du 30 novembre 2026 : « Ah, c'est la première fois qu'il
 // chante ») : personne du passage n'avait chanté un de ses titres avant lui ;
-// un duo où l'on était invité ne compte pas (1er décembre 2026). Envoyé à
-// KaraFun (`sent`), son auteur en compte déjà un.
+// un duo où l'on était invité ne compte pas (1er décembre 2026), sauf case
+// du bar décochée (`guestIsTurn`). Envoyé à KaraFun (`sent`), il compte déjà
+// pour son auteur (pour chacun, quand le duo compte pour l'invité).
 function firstPassage(sel, sent) {
+  const guestIsTurn = sched.opts.guestIsTurn === true;
   const owners = new Set(sel.consumedIds || sel.ids.slice(0, 1));
   return sel.ids.every(pid => {
     const p = sched.people.get(pid);
-    return !!p && (p.sung || 0) === (sent && owners.has(pid) ? 1 : 0);
+    const count = (p?.sung || 0) + (guestIsTurn ? p?.duetGuestCount || 0 : 0);
+    return !!p && count === (sent && (guestIsTurn || owners.has(pid)) ? 1 : 0);
   });
 }
 
@@ -3457,11 +3460,13 @@ function publicState(person, tableId, managed = null) {
   // titres plus haut (sur scène, envoi en cours, titre prévu avant) n'a plus
   // son premier passage plus bas (relecture du 1er décembre 2026). Un duo où
   // elle n'est qu'invitée, plus haut, ne le lui prend pas, comme dans la file
-  // (règle 1). L'auteur d'un passage est son premier chanteur.
-  const seen = new Set((stage?.ids || []).slice(0, 1));
+  // (règle 1), sauf case du bar décochée. L'auteur d'un passage est son
+  // premier chanteur.
+  const counted = ids => sched.opts.guestIsTurn === true ? ids : ids.slice(0, 1);
+  const seen = new Set(counted(stage?.ids || []));
   for (const item of queue) {
     if (item.isNew && (item.ids || []).some(pid => seen.has(pid))) item.isNew = false;
-    if (item.ids?.length) seen.add(item.ids[0]);
+    for (const pid of counted(item.ids || [])) seen.add(pid);
   }
   // Heure de fermeture : titres qui passeront encore avant elle (la moitié
   // d'un titre moyen avant l'heure).
@@ -3786,6 +3791,7 @@ function staffState() {
     settings: { ...settings, gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: sched.opts.requirePresence,
       tableRotation: sched.opts.tableRotation, weightedTables: sched.opts.weightedTables,
       interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
+      guestIsTurn: !!sched.opts.guestIsTurn,
       battleCooldownMin: battleVote.cooldownMs / 60000,
       battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
       battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters },
@@ -6228,7 +6234,7 @@ function journalSettingsState() {
     repeatWarnMin: settings.repeatWarnMin, presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips,
     gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: !!sched.opts.requirePresence, tableRotation: !!sched.opts.tableRotation,
     weightedTables: !!sched.opts.weightedTables, interleaveArrivals: sched.opts.interleaveArrivals !== false,
-    firstRunMax: sched.opts.firstRunMax || 0,
+    firstRunMax: sched.opts.firstRunMax || 0, guestIsTurn: !!sched.opts.guestIsTurn,
     battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
     battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters, baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
@@ -6619,6 +6625,12 @@ const handlers = {
     if (nextFirstRun !== null && (!Number.isInteger(nextFirstRun) || nextFirstRun < 0 || nextFirstRun > 50)) {
       throw new Error('Le nombre de nouveaux de suite doit être de 0 à 50 (0 : sans limite).');
     }
+    // Case « Un duo où l'on est invité ne fait pas perdre son premier titre »,
+    // cochée par défaut : `guestIsTurn` vrai quand elle est décochée.
+    const nextGuestIsTurn = 'guestIsTurn' in body ? body.guestIsTurn : !!sched.opts.guestIsTurn;
+    if (typeof nextGuestIsTurn !== 'boolean') {
+      throw new Error('Le duo où l’on est invité compte comme son premier titre, ou non (oui ou non).');
+    }
     const nextMinVoters = 'battleMinVoters' in body ? Number(body.battleMinVoters) : null;
     if (nextMinVoters !== null && (!Number.isInteger(nextMinVoters) || nextMinVoters < 1 || nextMinVoters > 100)) {
       throw new Error('Le nombre minimal de votants doit être de 1 à 100.');
@@ -6652,6 +6664,11 @@ const handlers = {
     if ('interleaveArrivals' in body && !!body.interleaveArrivals !== (sched.opts.interleaveArrivals !== false)) {
       sched.opts.interleaveArrivals = !!body.interleaveArrivals;
       sched.note(`Grande table qui arrive : ${sched.opts.interleaveArrivals ? 'intercalée avec la rotation' : 'passe d’abord en entier'}`, 'staff');
+    }
+    if (nextGuestIsTurn !== !!sched.opts.guestIsTurn) {
+      sched.opts.guestIsTurn = nextGuestIsTurn;
+      sched.note(nextGuestIsTurn ? 'Duo invité : il compte comme le premier titre de la personne invitée, comme avant' :
+        'Duo invité : la personne invitée garde la priorité de son premier titre', 'staff');
     }
     if (nextFirstRun !== null && nextFirstRun !== (sched.opts.firstRunMax || 0)) {
       sched.opts.firstRunMax = nextFirstRun;
@@ -6720,6 +6737,7 @@ const handlers = {
       gap: SCHED_DEFAULTS.gap, cap: SCHED_DEFAULTS.cap, requirePresence: SCHED_DEFAULTS.requirePresence,
       tableRotation: SCHED_DEFAULTS.tableRotation, weightedTables: SCHED_DEFAULTS.weightedTables,
       interleaveArrivals: SCHED_DEFAULTS.interleaveArrivals, firstRunMax: SCHED_DEFAULTS.firstRunMax,
+      guestIsTurn: SCHED_DEFAULTS.guestIsTurn,
       battleCooldownMin: COOLDOWN_MS / 60000, battleRejectedCooldownMin: REJECTED_COOLDOWN_MS / 60000,
       battleVoteMin: VOTE_DURATION_MS / 60000, battleMinVoters: MIN_VOTERS });
     if (settings.closingAt != null) { clearClosing('settings-reset'); sched.version++; }

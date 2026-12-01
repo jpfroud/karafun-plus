@@ -2696,12 +2696,14 @@ test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
 test('règles de la soirée, envoi et lecture automatiques, rotation et version', async () => {
   const world = baseWorld();
   world.app = { version: '0.4.0', commit: 'abc1234', builtAt: '2026-10-01T12:00:00.000Z' };
-  world.settings = { ...world.settings, repeatWarnMin: 30, presenceGraceSec: 45, presenceMaxSkips: 2, interleaveArrivals: false };
+  world.settings = { ...world.settings, repeatWarnMin: 30, presenceGraceSec: 45, presenceMaxSkips: 2, interleaveArrivals: false,
+    guestIsTurn: true };
   const page = await openPage({ world });
   assert.equal(page.$('appVersion').textContent, '0.4.0 · abc1234');
   assert.match(page.$('appVersion').title, /^Version installée, construite le /);
   assert.equal(page.$('repeatWarnMin').value, 30);
   assert.equal(page.$('interleaveArrivals').checked, false);
+  assert.equal(page.$('guestKeepsFirst').checked, false, 'duo invité compté comme le premier titre');
   assert.equal(page.$('rotationPeople').checked, true);
   assert.equal(page.doc.getElementById('saveRules'), null, 'plus de bouton « Enregistrer les règles »');
   page.$('requirePresence').checked = true;
@@ -2761,6 +2763,8 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.equal(page.posts.length, count, 'un bouton radio décoché n’envoie rien');
   await page.change(page.$('interleaveArrivals'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { interleaveArrivals: true });
+  await page.change(page.$('guestKeepsFirst'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { guestIsTurn: false });
   await page.update({ settings: { ...world.settings, tableRotation: true, weightedTables: true }, app: {} });
   assert.equal(page.$('rotationCompromise').checked, true);
   assert.equal(page.$('rotationTables').checked, false);
@@ -5801,7 +5805,7 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
   const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
   assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
-  assert.deepEqual(['rotationPeople', 'interleaveArrivals', 'firstRunMax'].map(inFold), Array(3).fill('Ordre de passage'));
+  assert.deepEqual(['rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold), Array(4).fill('Ordre de passage'));
   assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
   assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
   assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');

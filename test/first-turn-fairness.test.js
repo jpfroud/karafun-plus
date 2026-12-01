@@ -831,8 +831,9 @@ test('invitée d’un duo en début de soirée : son premier titre n’est plus 
 // titre. Sans le duo, son titre était 2e ; avec, il partait 26e, comme si le
 // duo était son premier titre. Un duo où l'on n'est qu'invitée ne compte pas :
 // son titre reste un premier passage, après deux chansons de répit au moins.
+// Case du bar décochée (`guestIsTurn`) : comme avant, il attend la fin du tour.
 test('nouvelle invitée en duo par un autre nouveau : son propre titre reste un premier passage', () => {
-  for (const options of [{}, { tableRotation: true }, { tableRotation: true, weightedTables: true }]) {
+  for (const options of [{}, { tableRotation: true }, { tableRotation: true, weightedTables: true }, { guestIsTurn: true }]) {
     const s = new Scheduler(options);
     let n = 1;
     const regulars = Array.from({ length: 12 }, (_, i) => person(s, `T${i % 4}`, `H${i + 1}`, 3));
@@ -849,6 +850,10 @@ test('nouvelle invitée en duo par un autre nouveau : son propre titre reste un 
     const context = `${JSON.stringify(options)} : ${forecast.join(', ')}`;
     assert.equal(forecast[0], 'Invitant & Invitée', context);
     const own = forecast.indexOf('Invitée');
+    if (options.guestIsTurn) {
+      assert.equal(own, forecast.length - 1, `case décochée : son titre attend la fin du tour (${context})`);
+      continue;
+    }
     assert.ok(own >= 3 && own <= 4, `son titre part peu après le duo, pas en fin de tour : ${own + 1}e (${context})`);
     const sent = Array.from({ length: own + 1 }, () => label(play(s)));
     assert.deepEqual(sent, forecast.slice(0, own + 1), `${JSON.stringify(options)} : l’envoi suit la file annoncée`);

@@ -643,6 +643,9 @@ test('file des téléphones : « 1re fois » sur un premier passage envoyé à K
   // passage, pour la file comme pour les téléphones ; plus après l'un des siens.
   bob.duetGuestCount = 1;
   assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, true);
+  f.sched.opts.guestIsTurn = true; // case du bar décochée : le duo compte, comme avant
+  assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
+  f.sched.opts.guestIsTurn = false;
   bob.sung = 1;
   assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
 });
