@@ -997,8 +997,8 @@ const PULL_LATE_MS = 20000; // un retrait envoyé (renvoyé toutes les 20 s) peu
 // patiente), ou déjà nommée par KaraFun hors de sa file pendant son chargement
 // et son annonce, y compris une Battle montée à la main au bar, sans numéro
 // de suivi (relecture du 1er décembre 2026). Pendant ce départ, elle compte
-// encore comme en tête de KaraFun pour le lien des téléphones et pour
-// Spotify, y compris KaraFun déconnecté (coupure, redémarrage de
+// encore comme en tête de KaraFun pour Spotify et pour le lien des
+// téléphones, ce lien y compris KaraFun déconnecté (coupure, redémarrage de
 // l'application) : le suivi garde alors son dernier état. Une Battle encore
 // dans la file ne part pas : KaraFun nomme aussi le titre de tête qu'il
 // annonce ou a chargé, qui attend « Lecture ».

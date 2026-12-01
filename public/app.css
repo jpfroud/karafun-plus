@@ -257,10 +257,6 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .queue-item button.person { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; appearance: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 750; padding: 0; cursor: help; white-space: nowrap; text-decoration: underline dotted rgba(169,163,199,.7); text-underline-offset: 3px; }
 .queue-item .note-mark { color: var(--accent-2); font-size: 11px; }
 .queue-item .note-pop { display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 20; width: max-content; max-width: min(320px, 80vw); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--accent-2); background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; white-space: normal; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
-.queue-item .note-pop .stage-detail { display: block; margin-top: 4px; white-space: pre-line; font-weight: 500; }
-/* La bulle ouverte couvre la ligne du dessous : un toucher la traverse vers
-   son prénom ou son « ⋯ » (relecture du 1er décembre 2026). */
-.queue-item .note-pop { pointer-events: none; }
 .queue-item .person-cell.has-note:hover .note-pop, .queue-item .person-cell.has-note:focus-within .note-pop, .queue-item .person-cell.show-note .note-pop { display: block; }
 .queue-item .table-tag { display: inline-block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 27%; }
 /* Table vide (duo de deux tables) : sans place ni écart, sinon elle passait à
