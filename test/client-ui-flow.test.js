@@ -188,7 +188,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   battle = { ...battle, phase: 'requested' };
   poll(); await settle();
   assert.equal(get('attention').hidden, true, 'rien à répondre une fois la Battle décidée');
-  assert.match(get('infoBar').children.map(line => line.innerHTML).join(''), /La Battle aura lieu\u00a0! Scanne le QR code/, 'la Battle décidée est annoncée en haut');
+  assert.match(get('infoBar').children.map(line => line.innerHTML).join(''), /La Battle aura lieu\u00a0! Au départ de la Battle, touche « Rejoindre la Battle »/, 'la Battle décidée est annoncée en haut');
   assert.match(get('battleText').textContent, /La Battle aura lieu/);
   managedIds = ['alice', 'bob'];
   battle = { phase: 'idle', eligiblePersonIds: [], votedPersonIds: [], minVoters: 5, registered: 4 };
