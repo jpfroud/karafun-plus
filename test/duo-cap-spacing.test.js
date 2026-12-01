@@ -45,9 +45,6 @@ function play(s, people, refill, passages) {
 }
 
 const count = (played, name) => played.filter(ids => ids.includes(name)).length;
-// Ses propres titres (auteur du passage) : un duo où l'on est invité n'en est
-// pas un depuis le 30 novembre 2026.
-const ownCount = (played, name) => played.filter(ids => ids[0] === name).length;
 const minGap = (played, name) => {
   let last = null, gap = Infinity;
   played.forEach((ids, index) => {
@@ -91,16 +88,9 @@ test('duos croisés d’une table de deux et groupe de dix en duos : répartitio
     if (p === a1 || p === a2) { while (pair.s.songsOf(p).length < 2) pair.s.inviteDuet(p, (p === a1 ? a2 : a1).id, song()); }
     else soloRefill(pair.s, p);
   }, 80);
-  // Depuis le 30 novembre 2026, un duo où l'on est invité ne compte pas comme
-  // son passage : A1 et A2 chantent plus de leurs titres qu'avant (4 chacun
-  // contre 3 sur 80 passages, la moitié de B1), jamais plus que les autres.
-  // Le duo de l'un, qui ramène l'autre déjà passé dans le tour, attend encore
-  // la fin du tour (règle du tour pour l'invitée d'un duo, inchangée). Au plus
-  // deux montées sur scène par tour (plafond), invitée comprise.
   for (const name of ['A1', 'A2']) {
-    assert.ok(ownCount(pairPlayed, name) <= ownCount(pairPlayed, 'B1') + 1, `${name} ne chante pas plus de ses titres que les autres`);
-    assert.ok(ownCount(pairPlayed, name) > ownCount(pairPlayed, 'B1') / 2, `${name} n’est pas pénalisé comme avant`);
-    assert.ok(count(pairPlayed, name) <= 2 * count(pairPlayed, 'B1') + 1, `${name} : deux montées sur scène par tour au plus`);
+    assert.ok(count(pairPlayed, name) <= count(pairPlayed, 'B1') + 1, `${name} ne monte pas plus souvent que les autres`);
+    assert.ok(count(pairPlayed, name) >= count(pairPlayed, 'B1') - 1, `${name} n’est pas pénalisé`);
   }
   const group = evening(add => add('X', 10, 'X'));
   const xs = group.people.filter(p => p.tableId === 'X');
@@ -113,10 +103,7 @@ test('duos croisés d’une table de deux et groupe de dix en duos : répartitio
       }
     } else soloRefill(group.s, p);
   }, 80);
-  for (const p of xs) {
-    assert.ok(Math.abs(ownCount(groupPlayed, p.name) - ownCount(groupPlayed, 'B1')) <= 2, `${p.name} : ses titres restent proches des autres`);
-    assert.ok(count(groupPlayed, p.name) <= 2 * count(groupPlayed, 'B1') + 2, `${p.name} : deux montées sur scène par tour au plus`);
-  }
+  for (const p of xs) assert.ok(count(groupPlayed, p.name) <= count(groupPlayed, 'B1') + 2, `${p.name} reste proche des autres`);
 });
 
 test('un nouveau venu seul n’attend jamais pour l’espacement ; un duo avec quelqu’un qui vient de chanter attend trois chansons au plus après son dernier passage', () => {

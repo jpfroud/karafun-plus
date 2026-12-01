@@ -416,24 +416,24 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 ### Aligner Timefold sur les règles du 30 novembre 2026
 
-**What:** Reporter dans `QueueScore.java` les deux règles du 30 novembre 2026 : premiers passages deux de suite au plus quand un habitué attend (`FIRST_RUN_MAX`, intercalage sur le tour suivant), et un duo où l'on est invité qui ne compte pas comme son passage (premier passage, tour, patience, répit de deux chansons).
+**What:** Reporter dans `QueueScore.java` les deux règles du 30 novembre 2026 : premiers passages deux de suite au plus quand un habitué attend (`FIRST_RUN_MAX`, intercalage sur le tour suivant), et le premier titre d'une personne qui n'a été qu'invitée en duo (premier passage, tour, attente depuis sa demande, deux chansons de répit après le duo).
 
 **Why:** Le score Java applique encore les anciennes règles. Il ne départage que les choix que `_pick` autorise, et son plan n'est retenu que s'il ne dégrade pas la mesure locale : l'ordre reste juste, mais ses propositions servent moins.
 
-**Context:** `lib/scheduler/rotation.js#_pick` (passedSince, justGuest, guestOnly, _lastOwnTurn) ; `solver.js` envoie `physicalCount` (titres et duos invités confondus) et `pastAppearance` (dernière montée sur scène). Il faudrait envoyer aussi les titres de chacun et le dernier de ses titres. Bilan à refaire avec `--solveur`.
+**Context:** `lib/scheduler/rotation.js#_pick` (passedSince, justGuest, guestOnly, lastOwn) ; `solver.js` envoie `physicalCount` (titres et duos invités confondus) : il faudrait envoyer aussi les titres de chacun (`sung`). Bilan à refaire avec `--solveur`.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P2
 **Depends on:** —
 
-### Bonus étalé d'un auteur qui invite toujours la même personne
+### Un duo où l'on est invité ne compte plus du tout comme son passage
 
-**What:** Avec un bonus, un auteur qui invite toujours la même personne voit son duo attendre la fin du tour quand elle a déjà chanté son propre titre dans le tour, et son titre suivant le suit de près (deux chansons d'écart, puis vingt).
+**What:** Étendre la règle du 30 novembre 2026 à tous les titres : un duo où l'on est invité ne prend jamais son tour ni ne remet son attente à zéro (seulement deux chansons de répit après lui), pas seulement avant son premier titre.
 
-**Why:** Depuis le 30 novembre 2026, l'invitée garde son propre tour : la règle du tour pour une invitée déjà montée sur scène (inchangée) renvoie alors le duo en fin de tour. Avant, l'invitée ne chantait plus ses titres, et le cas ne se présentait pas.
+**Why:** Demande du gérant (« ça ne m'incite pas à accepter des duos, puisque ça repousse beaucoup ma chanson »). Essayée le 30 novembre sur la soirée du 15 octobre : elle déplaçait trop d'attentes (une personne +20 min, Jain 0,782 → 0,779) ; le gérant a choisi de la reporter, à vérifier sur une soirée plus récente riche en duos.
 
-**Context:** `test/bar-rotation-feedback.test.js`, « bonus étalé : l'auteur du duo a le bonus » (écarts de Gus). Piste : ne plus compter dans le tour l'invitée d'un duo pour le duo lui-même, essayé puis écarté le 30 novembre (52 essais à reprendre, changement plus large que la demande).
+**Context:** Réglage de comparaison déjà prêt pour le bilan : `guestIsTurn` (`--option guestIsTurn=true` rejoue l'ancien compte). L'essai demandait de retenir le dernier titre chanté par chacun (champ sauvegardé, FULL_RESTORE_SINCE) et changeait le bonus étalé d'un auteur qui invite toujours la même personne (duo renvoyé en fin de tour).
 
 **Effort:** M (humain) / M (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** —
+**Depends on:** Un export de soirée récent avec des duos.

@@ -614,10 +614,9 @@ soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités
 annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une
 relance ⏮ pour un titre déjà joué et ignorerait les derniers départs de table et la sortie
 de file notée pendant une alerte de KaraFun ; une v3.4 ignorerait la fin de soirée
-automatique et son bandeau ; une v3.5 compterait de nouveau comme son passage un duo où
-une personne était invitée, sans tenir le compte des solos et duos du bar (champs inconnus :
-`lastOwnTurn`, `lastGuestTurn`, `stageCount`). Ce qui est perdu l'est aussi au retour à une
-version récente. Après
+automatique et son bandeau ; une v3.5 ne tiendrait plus le compte des solos et duos de la
+file du bar (`stageCount` y est un champ inconnu). Ce qui est perdu l'est aussi au retour à
+une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un
 réglage absent est refusée avant remplacement.

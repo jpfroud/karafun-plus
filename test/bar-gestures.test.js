@@ -4474,10 +4474,7 @@ test('passe 26 : pendant un envoi, la personne sautée devenue l’annonce en t�
   assert.deepEqual(chain20(s), ['Karim', L.name, 'Maud']);
   s.deferPassage(Karim.id, s.presenceView(excl, P).find(v => v.ids[0] === Karim.id), 1, { extra: 1 });
   assert.deepEqual(chain20(s), [L.name, 'Maud']);
-  // G est l'invitée du passage en route : depuis le 30 novembre 2026, ce duo
-  // ne compte pas comme son passage, et son propre titre, qui attend depuis
-  // plus longtemps, part avant le duo de L (qui la ramène deux chansons après).
-  const expected = ['Maud', 'Karim', 'Jade', G.name];
+  const expected = ['Maud', 'Karim', 'Jade', `${L.name} & ${G.name}`];
   const during = names(s, excl, P);
   assert.deepEqual(during.slice(0, 4), expected, `pendant l’envoi : ${during.join(', ')}`);
   s.commit(P);

@@ -717,7 +717,7 @@ test('36 soirées variées : premier passage physique, invités, arrivées, dép
       const freshReady = s.Q.filter(pid => {
         const p = s.people.get(pid);
         if (!p || p.withdrawnAt || !p.song || p.song.duet?.state === 'pending') return false;
-        if (p.lastGuestTurn === p.lastAppearanceTurn && p.lastAppearanceTurn > s.appearanceSerial - 2) return false;
+        if (!p.sung && p.lastAppearanceTurn > s.appearanceSerial - 2) return false;
         const guest = p.song.duet?.state === 'accepted' ? s.people.get(p.song.duet.partnerId) : null;
         return !appearance(pid) && spaced(p) && (!guest || (!guest.withdrawnAt && !appearance(guest.id) && spaced(guest)));
       });
