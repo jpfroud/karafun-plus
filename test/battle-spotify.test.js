@@ -702,15 +702,19 @@ test('Battle derrière un titre en lecture, sortie de la file sans être nommée
   g.sched.opts.requirePresence = false;
   g.settings.autoPlay = false;
   const manualOrder = [];
-  const bob = aliceLoaded(g);
+  const ahead = aliceLoaded(g);
   g.battleVote.staffLaunch({ song: BATTLE_SONG });
   g.battleVote.resolve({ outcome: 'done' }); // le bar l'organise lui-même dans KaraFun
   assert.equal(g.battleVote.automation.status, 'manual');
-  const loading = fakeBridge(manualOrder, [bob]);
+  const loading = fakeBridge(manualOrder, [ahead]);
   loading.status = { state: 'loading', current: { queueId: 77, options: { mod: BATTLE_MOD } } };
   g.setBridge(loading);
   g.sync();
   await assert.rejects(g.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /La Battle démarre dans KaraFun/);
+  g.settings.autoPlay = true;
+  g.settings.playDelaySec = 0;
+  g.sync();
+  await settle();
   assert.deepEqual(manualOrder, [], 'Battle montée à la main : rien ne part pendant son chargement');
 });
 
@@ -738,3 +742,24 @@ test('file des téléphones : « 1re fois » une fois par personne dans l’ordr
   assert.deepEqual(withCleo().map(line => [line.source, line.isNew]), [['envoi', true], ['helper', false]],
     'envoi en cours : encore un premier passage, et Cléo le perd plus bas');
 });
+
+// Relecture du 1er décembre 2026 (passe 3) : KaraFun nomme aussi la Battle
+// qui attend en tête de sa file (état 1, titre annoncé ; état 3, chargé et
+// prêt). Elle ne part pas encore : « ▶ Lancer la Battle » la lance.
+test('Battle en tête de KaraFun, nommée en attendant « Lecture » : le bar la lance depuis sa page', async () => {
+  for (const kcsState of [1, 3]) {
+    const f = harness();
+    f.settings.autoPlay = false;
+    const order = [];
+    f.battleVote.staffLaunch({ song: BATTLE_SONG });
+    const waiting = fakeBridge(order, [battleItem()]);
+    waiting.status = { state: 'idle', kcsState, current: battleItem() };
+    f.setBridge(waiting);
+    f.sync();
+    assert.equal(f.battleVote.automation.status, 'queued', `état ${kcsState}`);
+    await f.handlers['POST /api/staff/kf'](null, null, { action: 'play' });
+    await settle();
+    assert.deepEqual(order, ['karafun-play'], `état ${kcsState} : la Battle part`);
+  }
+});
+

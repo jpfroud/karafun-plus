@@ -994,9 +994,10 @@ const PULL_LATE_MS = 20000; // un retrait envoyé (renvoyé toutes les 20 s) peu
 
 // Départ de la Battle selon le suivi : sur scène (`playing`), retirée un
 // instant de la file de KaraFun avant qu'il annonce sa lecture (`queued` qui
-// patiente), ou déjà nommée par KaraFun pendant son chargement et son annonce,
-// y compris une Battle montée à la main au bar, sans numéro de suivi
-// (relecture du 1er décembre 2026). Elle compte encore comme en tête de
+// patiente), ou déjà nommée par KaraFun hors de sa file pendant son chargement
+// et son annonce, y compris une Battle montée à la main au bar, sans numéro
+// de suivi (relecture du 1er décembre 2026). Encore dans la file, elle attend
+// « Lecture » : KaraFun nomme aussi le titre de tête qu'il annonce ou a chargé. Elle compte encore comme en tête de
 // KaraFun pour le lien des téléphones et pour Spotify, y compris KaraFun
 // déconnecté (coupure, redémarrage de l'application) : le suivi garde alors
 // son dernier état.
@@ -1005,7 +1006,8 @@ function battleStarting() {
   if (state?.status === 'playing' || (state?.status === 'queued' && !!state.missingSince)) return true;
   if (!['queued', 'manual', 'failed'].includes(state?.status)) return false;
   const named = bridge?.status?.current || bridge?.status?.songPlaying;
-  return !!named && (isBattleItem(named) ||
+  if (!named || (bridge.queue || []).some(item => String(item.queueId) === String(named.queueId))) return false;
+  return (isBattleItem(named) ||
     (state.queueId != null && named.queueId != null && String(named.queueId) === String(state.queueId)));
 }
 

@@ -846,14 +846,19 @@ test('file du bar : solos et duos déjà chantés, détail et heure du dernier a
   const world = queueWorld();
   const soloAt = Date.now() - 3600000, duoAt = Date.now() - 1200000;
   world.people.find(p => p.id === 'alice').stages = { solo: 2, duo: 1, soloAt, duoAt };
+  world.people.find(p => p.id === 'bruno').stages = { solo: 1, duo: 0, soloAt, duoAt: null };
   const page = await openPage({ world });
   const lines = rows(page);
   const stage = line => line.querySelector('.queue-tags .badge.stage-count');
   assert.equal(stage(lines[0]).textContent, 'S2 D1');
   assert.equal(stage(lines[0]).title, `Alice : 2 solos (dernier à ${hhmm(soloAt)}) · 1 duo (dernier à ${hhmm(duoAt)})`);
   assert.equal(stage(lines[0]).getAttribute('aria-label'), null, 'le détail n’est lu qu’une fois (title)');
-  // Le badge, en fin de ligne, peut être coupé : le prénom donne le même détail au survol.
-  assert.ok(lines[0].querySelector('.person').getAttribute('title').endsWith(stage(lines[0]).title));
+  // Le badge, en fin de ligne, peut être coupé : la bulle du repère (Alice) ou
+  // le prénom (Bruno, sans repère) donnent le même détail.
+  assert.equal(lines[0].querySelector('.note-pop .stage-detail').textContent, stage(lines[0]).title);
+  assert.equal(lines[0].querySelector('.person').getAttribute('title'), null, 'pas d’infobulle sur la bulle du repère');
+  const bruno = lines.find(line => line.querySelector('.person')?.textContent === 'Bruno' && stage(line));
+  assert.equal(bruno.querySelector('.person').getAttribute('title'), `Bruno\n${stage(bruno).title}`);
   assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
   assert.equal(stage(lines[4]).title.split('\n')[1], 'Dora : 0 solo · 0 duo');
   assert.equal(stage(lines[1]), null, 'Dora seule n’a encore rien chanté : pas de repère');
