@@ -996,11 +996,12 @@ const PULL_LATE_MS = 20000; // un retrait envoyé (renvoyé toutes les 20 s) peu
 // instant de la file de KaraFun avant qu'il annonce sa lecture (`queued` qui
 // patiente), ou déjà nommée par KaraFun hors de sa file pendant son chargement
 // et son annonce, y compris une Battle montée à la main au bar, sans numéro
-// de suivi (relecture du 1er décembre 2026). Encore dans la file, elle attend
-// « Lecture » : KaraFun nomme aussi le titre de tête qu'il annonce ou a chargé. Elle compte encore comme en tête de
-// KaraFun pour le lien des téléphones et pour Spotify, y compris KaraFun
-// déconnecté (coupure, redémarrage de l'application) : le suivi garde alors
-// son dernier état.
+// de suivi (relecture du 1er décembre 2026). Pendant ce départ, elle compte
+// encore comme en tête de KaraFun pour le lien des téléphones et pour
+// Spotify, y compris KaraFun déconnecté (coupure, redémarrage de
+// l'application) : le suivi garde alors son dernier état. Une Battle encore
+// dans la file ne part pas : KaraFun nomme aussi le titre de tête qu'il
+// annonce ou a chargé, qui attend « Lecture ».
 function battleStarting() {
   const state = battleVote.automation;
   if (state?.status === 'playing' || (state?.status === 'queued' && !!state.missingSince)) return true;

@@ -55,6 +55,8 @@ function reshape(state) {
   // solistes actifs au nom long, l'un avec un repère privé (✎) et une table.
   by('Anne-Sophie Delacroix').lastActiveAt = state.now;
   Object.assign(by('Jean-Baptiste Lemercier'), { lastActiveAt: state.now, privateNote: 'habitué' });
+  // Relecture du 1er décembre 2026 : ses solos et duos agrandissent la bulle de son repère.
+  by('Jean-Baptiste Lemercier').stages = { solo: 2, duo: 1, soloAt: state.now - 60 * MIN, duoAt: state.now - 30 * MIN };
   state.queue.find(q => q.ids?.length === 1 && q.ids[0] === by('Jean-Baptiste Lemercier').id).table = 'Terrasse';
   // Regression: U4 (quatrième relecture) — prénom court et table courte.
   by('Ana').lastActiveAt = state.now;
@@ -345,6 +347,23 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
         });
         assert.ok(disc.contrast >= 2, `${at} : bord du disque des initiales visible sur le panneau (${JSON.stringify(disc)})`);
       }
+      // Relecture du 1er décembre 2026 : la bulle du repère, plus haute avec le
+      // détail des solos et duos, couvre la ligne du dessous ; un toucher y
+      // passe au travers (prénom ou « ⋯ » de cette ligne), il ne s'y perd pas.
+      if (phone) await page.locator('[data-tab-btn="file"]').tap();
+      const bubble = await page.evaluate(async () => {
+        const button = document.querySelector('#qBody .person-cell.has-note button.person');
+        if (!button) return null;
+        button.scrollIntoView({ block: 'center' });
+        button.click();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const pop = document.querySelector('#qBody .person-cell.show-note .note-pop');
+        if (!pop) return { opened: false };
+        const r = pop.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { detail: !!pop.querySelector('.stage-detail'), through: !!hit && !pop.contains(hit) };
+      });
+      assert.deepEqual(bubble, { detail: true, through: true }, `${at} : la bulle du repère laisse passer le toucher`);
       await context.close();
     }
     // Fin de soirée automatique (A2, X1) : « Voir les statistiques » du bandeau

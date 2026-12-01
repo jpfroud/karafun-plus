@@ -857,6 +857,8 @@ test('file du bar : solos et duos déjà chantés, détail et heure du dernier a
   // le prénom (Bruno, sans repère) donnent le même détail.
   assert.equal(lines[0].querySelector('.note-pop .stage-detail').textContent, stage(lines[0]).title);
   assert.equal(lines[0].querySelector('.person').getAttribute('title'), null, 'pas d’infobulle sur la bulle du repère');
+  assert.ok(lines[0].querySelector('.person').getAttribute('aria-label').endsWith(` ; ${stage(lines[0]).title}`),
+    'le détail reste dans le nom lu par un lecteur d’écran');
   const bruno = lines.find(line => line.querySelector('.person')?.textContent === 'Bruno' && stage(line));
   assert.equal(bruno.querySelector('.person').getAttribute('title'), `Bruno\n${stage(bruno).title}`);
   assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
