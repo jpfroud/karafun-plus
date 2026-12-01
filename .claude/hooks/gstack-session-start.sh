@@ -58,6 +58,19 @@ if [ "$EVENT" = SessionStart ] && [ "${CLAUDE_CODE_REMOTE:-}" = true ] && [ -n "
   printf 'export GSTACK_CHROMIUM_PATH=%q\n' "$CHROMIUM" >>"$CLAUDE_ENV_FILE"
 fi
 
+# Statistiques d'usage de gstack : l'utilisateur a répondu non le 1er décembre
+# 2026 et demandé qu'on s'en souvienne. Une session web part d'un conteneur
+# neuf, où gstack reposerait la question : la réponse est donnée ici. Une
+# réponse déjà notée sur ce poste (marqueur .telemetry-prompted) reste.
+if [ "$EVENT" = SessionStart ] && [ -n "$GSTACK_DIR" ]; then
+  GSTACK_STATE="$("$GSTACK_DIR/bin/gstack-paths" --get GSTACK_STATE_ROOT 2>/dev/null)"
+  GSTACK_STATE="${GSTACK_STATE:-${GSTACK_STATE_ROOT:-${GSTACK_HOME:-${GSTACK_STATE_DIR:-$HOME/.gstack}}}}"
+  if [ ! -e "$GSTACK_STATE/.telemetry-prompted" ] &&
+     "$GSTACK_DIR/bin/gstack-config" set telemetry off </dev/null >/dev/null 2>&1; then
+    mkdir -p "$GSTACK_STATE" && touch "$GSTACK_STATE/.telemetry-prompted"
+  fi
+fi
+
 # Table de routage : courte, elle est ajoutée à chaque demande.
 # Défaut : gstack 1.98 a retiré investigate (GST-1717) ; sa règle « Failures »
 # (contrôle de la cause, sinon test ciblé qui échoue d'abord) puis build-check

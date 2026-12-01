@@ -19,7 +19,8 @@ field() { node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));proc
 # arguments et crée les compétences de l'agent demandé (noms courts pour Claude
 # Code, le défaut de gstack hors terminal).
 FAKE="$WORK/faux-gstack"; mkdir -p "$FAKE/bin"
-echo '#!/usr/bin/env bash' >"$FAKE/bin/gstack-config"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$HOME/config-args"\n' >"$FAKE/bin/gstack-config"
+chmod +x "$FAKE/bin/gstack-config"
 cat >"$FAKE/setup" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >"$HOME/setup-args"
@@ -165,6 +166,13 @@ out="$(run_auto "$home" CLAUDE_CODE_REMOTE=true CLAUDE_ENV_FILE="$WORK/env-sessi
 printf '%s' "$out" | field additionalContext | grep -q '^GSTACK_OK' || fail "installation en session web"
 [ "$(cat "$home/setup-skip")" = "1" ] || fail "le téléchargement de Chromium doit être sauté en session web"
 grep -q "^export GSTACK_CHROMIUM_PATH=.*pw/chromium" "$WORK/env-session" || fail "chemin de Chromium non transmis à gstack"
+# Statistiques de gstack refusées par l'utilisateur (1er décembre 2026) : un
+# conteneur neuf ne repose pas la question ; une réponse déjà notée reste.
+[ "$(cat "$home/config-args" 2>/dev/null)" = "set telemetry off" ] || fail "statistiques de gstack non coupées"
+[ -e "$home/.gstack/.telemetry-prompted" ] || fail "réponse sur les statistiques non notée"
+rm -f "$home/config-args"
+run_auto "$home" CLAUDE_CODE_REMOTE=true CLAUDE_ENV_FILE="$WORK/env-session" PLAYWRIGHT_BROWSERS_PATH="$WORK/pw" >/dev/null || fail "session web suivante"
+[ ! -e "$home/config-args" ] || fail "une réponse déjà notée sur les statistiques ne doit pas être réécrite"
 
 # 6. Rappel à chaque demande : jamais d'installation, jamais de blocage.
 home="$WORK/rappel"; mkdir -p "$home"
