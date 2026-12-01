@@ -39,14 +39,18 @@ const DAY_MS = 24 * 3600 * 1000;
 // chaque `movedFrom` est retiré (restoreNight), et un téléphone déplacé
 // retrouve sa personne par le QR de reprise du bar. v3.6.0 y ajoute les
 // solos et duos de chacun montés sur scène (`stageCount`, infobulle de la file
-// du bar) : une v3.5 le garde sans s'en servir ni le tenir à jour.
+// du bar) : une v3.5 le garde sans s'en servir ni le tenir à jour. v3.7.0 y
+// ajoute deux règles de l'ordonnanceur : « Nouveaux de suite au plus »
+// (`opts.firstRunMax`) et la case du duo invité (`opts.guestIsTurn`) ; une
+// v3.6 les garde sans s'en servir (les nouveaux passent tous d'abord, et un
+// duo où l'on n'est qu'invité compte comme son premier titre).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.6.0';
+const FULL_RESTORE_SINCE = 'v3.7.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
