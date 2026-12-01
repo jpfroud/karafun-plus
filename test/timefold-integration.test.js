@@ -390,18 +390,13 @@ test('Timefold calcule une file réelle sans titre perdu et garde le prochain ti
     try {
       assert.equal(await s.whenPlanReady(), true, 'un vrai résultat Timefold doit être appliqué');
       assert.equal(s.solverPlan.version, s.version);
-      // Depuis le 30 novembre 2026, JP et Dam, qui n'ont été qu'invités,
-      // gardent leur premier passage : Kenny & JP et Dam & Yannick partent
-      // d'abord ; Yannick, invité de Dam juste avant, laisse ensuite passer
-      // Osark & Johnny (espacement). Le plan retenu suit cet ordre.
-      const rank = name => s.solverPlan.ranks.get(people[name].song.entryId);
-      assert.ok(rank('Kenny') < rank('Osark') && rank('Dam') < rank('Osark'),
-        'le plan retenu sert d’abord les premiers passages');
-      assert.ok(rank('Osark') < rank('Yannick'), 'Yannick, invité juste avant, est espacé');
+      assert.ok(s.solverPlan.ranks.get(people.Yannick.song.entryId) <
+        s.solverPlan.ranks.get(people.Osark.song.entryId),
+      'le classement Timefold lui-même espace le retour de Johnny');
       const ready = s.readyView();
       assert.equal(ready.length, 5);
-      assert.deepEqual(ready.map(item => item.ids.map(pid => s.people.get(pid).name).join(' & ')),
-        ['Kenny & JP', 'Dam & Yannick', 'Osark & Johnny', 'Yannick & Marine', 'JP & Marine']);
+      assert.equal(ready[0].ids[0], people.Yannick.id,
+        'Yannick & Marine précèdent Osark & Johnny');
       const entryIds = ready.map(item => item.entryId);
       assert.equal(new Set(entryIds).size, entryIds.length, 'aucune chanson dupliquée');
       s.reserveNext();

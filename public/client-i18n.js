@@ -420,8 +420,8 @@ window.CLIENT_TRANSLATIONS = {
       'Rejoindre la Battle': 'Join the Battle',
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
       '1re fois': '1st time',
-      'Premier passage de la soirée : les premières chansons passent en priorité, deux de suite au plus.':
-        'First time singing tonight: first songs go first, two in a row at most.',
+      'Premier passage de la soirée : les premières chansons passent en priorité.':
+        'First time singing tonight: first songs go first.',
       'À la fin de la Battle, appuie sur ← Retour pour revenir ici.': 'When the Battle is over, tap ← Back to come back here.',
       'Battle terminée': 'Battle over',
       'Touche ici pour revenir à ta page karaoké.': 'Tap here to get back to your karaoke page.',

@@ -760,10 +760,7 @@ test('grande table arrivée tard puis un nouveau d’une autre table : les table
     const x1 = s.join({ tableId: 'X', name: 'X1', headcount: 1 });
     tick(); s.chooseSong(x1, song(++n));
     const after = order(s);
-    // Après T1 et X1, deux arrivées de suite, R1, qui attendait avant elles,
-    // passe (au plus deux premiers passages de suite, 30 novembre 2026) ;
-    // ensuite seule T a encore des premiers passages : l'anti-série alterne.
-    assert.deepEqual(after, ['T1', 'X1', 'R1', 'T2', 'R2', 'T3', 'R3', 'T4', 'R4', 'T5', 'T6'], after.join(' '));
+    assert.deepEqual(after, ['T1', 'X1', 'T2', 'R1', 'T3', 'R2', 'T4', 'R3', 'T5', 'R4', 'T6'], after.join(' '));
     assert.deepEqual(playAll(s), after, 'les passages suivent l’ordre annoncé');
   });
 });

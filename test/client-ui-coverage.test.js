@@ -6571,7 +6571,7 @@ test('file : « 1re fois » sur un premier passage, en français et en anglais',
     { pos: 2, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } }] });
   const page = await open({ state });
   const html = page.node('queueList').innerHTML;
-  assert.match(html, /Zoé <span class="badge new" title="Premier passage de la soirée : les premières chansons passent en priorité, deux de suite au plus\.">1re fois<\/span>/);
+  assert.match(html, /Zoé <span class="badge new" title="Premier passage de la soirée : les premières chansons passent en priorité\.">1re fois<\/span>/);
   assert.equal((html.match(/1re fois/g) || []).length, 1, 'pas de repère sur un chanteur qui a déjà chanté');
   const english = await open({ state, languages: ['en'] });
   assert.match(english.node('queueList').innerHTML, /<span class="badge new" title="First time singing tonight[^"]*">1st time<\/span>/);

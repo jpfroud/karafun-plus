@@ -414,26 +414,28 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 ## Rotation
 
-### Aligner Timefold sur les règles du 30 novembre 2026
+Deux règles demandées le 30 novembre 2026, essayées puis retirées de la livraison par le gérant. Rejouées ensemble avec Timefold sur la soirée du 27 novembre, elles allongeaient les attentes : 9 titres sur 10 en moins de 95,6 → 112,4 min, 18 personnes y perdaient, 5 y gagnaient (Jain 0,816 → 0,823). Le code essayé est dans le commit e791707 (« variante étroite »).
 
-**What:** Reporter dans `QueueScore.java` les deux règles du 30 novembre 2026 : premiers passages deux de suite au plus quand un habitué attend (`FIRST_RUN_MAX`, intercalage sur le tour suivant), et le premier titre d'une personne qui n'a été qu'invitée en duo (premier passage, tour, attente depuis sa demande, deux chansons de répit après le duo).
+### Protéger les habitués face aux arrivées
 
-**Why:** Le score Java applique encore les anciennes règles. Il ne départage que les choix que `_pick` autorise, et son plan n'est retenu que s'il ne dégrade pas la mesure locale : l'ordre reste juste, mais ses propositions servent moins.
+**What:** Au plus deux premiers passages de suite quand une personne qui a déjà chanté attend son tour ; elle passe ensuite, intercalée, et ce passage compte pour le tour suivant (`FIRST_RUN_MAX`).
 
-**Context:** `lib/scheduler/rotation.js#_pick` (passedSince, justGuest, guestOnly, lastOwn) ; `solver.js` envoie `physicalCount` (titres et duos invités confondus) : il faudrait envoyer aussi les titres de chacun (`sung`). Bilan à refaire avec `--solveur`.
+**Why:** Demande du gérant : des arrivées repoussaient sans fin les habitués, plus d'une heure d'attente. Seule, sur la soirée du 27 novembre : 9 titres sur 10 en moins de 95,6 → 102,4 min, 16 personnes y perdaient, 4 y gagnaient.
+
+**Context:** Ce soir-là, 44 inscrits pour environ 15 chansons par heure, soit un tour de près de trois heures : l'ordre ne fait que déplacer les longues attentes. Une table déclarée de 20 n'en comptait que 11 (corrigé à 23 h 54). Rejeu peu fidèle : « Vider toutes les chansons » n'y est pas rejoué. Sur la soirée du 15 octobre, avec la règle suivante, les mesures bougeaient à peine (Jain 0,782 → 0,781). Si elle revient, `QueueScore.java` doit la suivre.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P2
-**Depends on:** —
+**Depends on:** Un rejeu plus fidèle d'une soirée chargée, ou une soirée d'essai.
 
-### Un duo où l'on est invité ne compte plus du tout comme son passage
+### Premier titre d'une personne qui n'a été qu'invitée en duo
 
-**What:** Étendre la règle du 30 novembre 2026 à tous les titres : un duo où l'on est invité ne prend jamais son tour ni ne remet son attente à zéro (seulement deux chansons de répit après lui), pas seulement avant son premier titre.
+**What:** Un duo où l'on est invité ne fait plus perdre son premier passage : son premier titre reste prioritaire, après deux chansons de répit, sans devenir un tour de plus.
 
-**Why:** Demande du gérant (« ça ne m'incite pas à accepter des duos, puisque ça repousse beaucoup ma chanson »). Essayée le 30 novembre sur la soirée du 15 octobre : elle déplaçait trop d'attentes (une personne +20 min, Jain 0,782 → 0,779) ; le gérant a choisi de la reporter, à vérifier sur une soirée plus récente riche en duos.
+**Why:** Demande du gérant (« les duos sont punitifs »). Seule, sur la soirée du 27 novembre : 9 titres sur 10 en moins de 95,6 → 113 min, 15 personnes y perdaient, 4 y gagnaient.
 
-**Context:** Réglage de comparaison déjà prêt pour le bilan : `guestIsTurn` (`--option guestIsTurn=true` rejoue l'ancien compte). L'essai demandait de retenir le dernier titre chanté par chacun (champ sauvegardé, FULL_RESTORE_SINCE) et changeait le bonus étalé d'un auteur qui invite toujours la même personne (duo renvoyé en fin de tour).
+**Context:** La variante large (un duo invité ne compte jamais comme son passage) faisait attendre une personne 20 min de plus sur la soirée du 15 octobre (Jain 0,782 → 0,779). Le score Timefold reçoit `physicalCount` (titres et duos confondus) : il lui faudrait aussi les titres de chacun.
 
 **Effort:** M (humain) / M (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** Un export de soirée récent avec des duos.
+**Depends on:** Un export de soirée récent riche en duos.

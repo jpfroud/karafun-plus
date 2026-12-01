@@ -71,7 +71,7 @@ function harness({ logs = null, clock = null } = {}) {
   }
   vm.runInContext(source.slice(0, entry) + `
     globalThis.fixture = { sched, tracked, settings, handlers, spotify, spotifyAutomation, spotifyTick, sync,
-      karaokeOutlook, battleVote, setBridge: b => { bridge = b; } };
+      karaokeOutlook, battleVote, publicState, setBridge: b => { bridge = b; } };
   `, context, { filename: 'server.js' });
   context.fixture.settings.auto = false;
   context.fixture.settings.autoPlay = true;
@@ -618,4 +618,26 @@ test('Battle arrivée dans KaraFun derrière un titre prévu : « Lecture » et 
   f.setBridge(fakeBridge(order, [plainItem(70, BATTLE_SONG.songId)]));
   await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), /pas le prochain titre/);
   assert.deepEqual(order, [], 'rien demandé à KaraFun');
+});
+
+// ---------------------------------------------------------------- « 1re fois »
+// Demande du 30 novembre 2026 : la file des téléphones marque « 1re fois » un
+// passage dont personne n'est encore monté sur scène (règle 1 de la file),
+// titre déjà envoyé à KaraFun compris : son envoi compte déjà pour chacun.
+test('file des téléphones : « 1re fois » sur un premier passage envoyé à KaraFun ou prévu, pas sur un deuxième titre', () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const alice = aliceLoaded(f);
+  const bob = f.sched.join({ tableId: '2', name: 'Bob', headcount: 1 });
+  f.sched.chooseSong(bob, { songId: 802, title: 'Titre Bob' });
+  f.sched.chooseSong([...f.sched.people.values()].find(p => p.name === 'Alice'), { songId: 803, title: 'Deuxième Alice' });
+  f.setBridge(fakeBridge([], [alice]));
+  f.sync();
+  assert.deepEqual(f.publicState().queue.map(line => [line.name, line.source, line.isNew]),
+    [['Alice', 'karafun', true], ['Bob', 'helper', true], ['Alice', 'helper', false]]);
+  // Bob déjà monté sur scène en invité d'un duo : son titre n'est plus un
+  // premier passage, ni pour la file ni pour les téléphones.
+  bob.duetGuestCount = 1;
+  assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
 });

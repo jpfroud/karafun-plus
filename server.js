@@ -3377,12 +3377,14 @@ function battleForPhone(battle, tableId, person, managed) {
 
 // Premier passage de la soirée (règle 1, rotation.js#_pick), montré à toute
 // la salle (demande du 30 novembre 2026 : « Ah, c'est la première fois qu'il
-// chante ») : personne du passage n'avait chanté un de ses titres avant lui ;
-// un duo où l'on était invité ne compte pas. Envoyé à KaraFun (`sent`), son
-// auteur en compte déjà un.
+// chante ») : personne du passage n'était encore montée sur scène, ni pour
+// son titre ni en invitée d'un duo. Envoyé à KaraFun (`sent`), le passage
+// compte déjà pour chacun.
 function firstPassage(sel, sent) {
-  const owners = new Set(sel.consumedIds || sel.ids.slice(0, 1));
-  return sel.ids.every(pid => (sched.people.get(pid)?.sung || 0) === (sent && owners.has(pid) ? 1 : 0));
+  return sel.ids.every(pid => {
+    const p = sched.people.get(pid);
+    return (p?.sung || 0) + (p?.duetGuestCount || 0) === (sent ? 1 : 0);
+  });
 }
 
 // `managed` : personnes gérées par le téléphone qui demande, seules à
