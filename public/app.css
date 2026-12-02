@@ -564,13 +564,17 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
   .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
   .queue-panel:not(.selecting) .bulk-only, .queue-panel:not(.selecting) .row-pick input { display: none; }
   .row-menu-toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: 20px; }
-  .row-actions .queue-actions { display: none; position: absolute; right: 0; top: 48px; z-index: 6; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  /* Menu ⋯ ancré à la ligne entière : il s'ouvre sous elle, sous le détail
+     des solos et duos (.row-info) quand il est ouvert, sans en couvrir la fin. */
+  .queue-item { position: relative; }
+  .queue-item .row-actions { position: static; }
+  .row-actions .queue-actions { display: none; position: absolute; right: 0; top: 100%; z-index: 6; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
   .row-actions.open .queue-actions { display: flex; }
   .queue-item > .row-info { display: block; grid-column: 1 / -1; margin: 2px 6px 4px; color: var(--muted); font-size: 13px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
   /* Ligne sans action : le ⋯ n'ouvre que le détail, pas de menu vide. */
   .row-actions.open .queue-actions:empty { display: none; }
   /* Deux dernières lignes : le menu s'ouvre au-dessus, jamais sous la barre d'onglets. */
-  .row-actions.up .queue-actions { top: auto; bottom: 48px; }
+  .row-actions.up .queue-actions { top: auto; bottom: 100%; }
   .queue-item .queue-actions button { min-height: 44px; padding: 6px 14px; font-size: 14px; }
   .drag-handle { width: 30px; height: 44px; font-size: 20px; }
   .identity-row .btn, .identity-bonus { min-height: 40px; }

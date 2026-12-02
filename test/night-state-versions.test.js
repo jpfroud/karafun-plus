@@ -56,6 +56,9 @@ function populatedNight() {
   const invite = scheduler.inviteDuet(third, guest.id, { songId: 45, title: 'T4', artist: 'A' });
   scheduler.answerDuet(guest, false, invite.entryId, { reason: 'tooHard', message: 'Une autre fois !' });
   scheduler.moveToTable([mover.id], '1', { from: '2' });
+  // v3.7.0 : place d'une invitée de duo cédée à quelqu'un de sa table
+  // (`guestPlace`, posée par giveSpot).
+  mover.guestPlace = true;
   const pending = { sel: next, before: new Set([7]), at: now, attempts: 1, retryAt: null };
   const tracked = [{ queueId: 7, sel: turn, addedAt: now, startedAt: now, awaitingPlay: true }];
   // Fin de soirée automatique (v3.5.0) : bandeau complet, marque durable d'un

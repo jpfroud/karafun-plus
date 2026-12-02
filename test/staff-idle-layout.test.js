@@ -63,6 +63,9 @@ function reshape(state) {
   // le début de la minute de l'horloge du serveur.
   const minuteStart = state.now - state.now % MIN;
   by('Ana').stages = { solo: 2, duo: 1, soloAt: minuteStart - 35 * MIN, duoAt: minuteStart - 80 * MIN };
+  // Seconde relecture du 2 décembre 2026 : une ligne du milieu de la file a
+  // son détail aussi, son menu s'ouvre vers le bas (menuClear).
+  by('Anne-Sophie Delacroix').stages = { solo: 1, duo: 0, soloAt: minuteStart - 20 * MIN };
   for (const [first, second] of DUOS) {
     const [a, b] = [by(first), by(second)];
     const line = state.queue.find(q => q.ids?.length === 1 && q.ids[0] === a.id);
@@ -112,6 +115,26 @@ const measure = page => page.evaluate(() => {
 
 const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 && part.right <= cell.right + 0.5
   && part.top >= cell.top - 0.5 && part.bottom <= cell.bottom + 0.5;
+
+// Seconde relecture du 2 décembre 2026 : sous 900 px, le menu ⋯ ouvert d'une
+// ligne du milieu de la file couvrait la fin de son détail (100 px à droite,
+// à 360 et 390 px comme de 651 à 768 px). Il s'ouvre sous la ligne, détail
+// compris ; les deux dernières lignes, au-dessus (`.up`).
+async function menuClear(page, name, at) {
+  const row = page.locator('#qBody .queue-item').filter({ has: page.locator('.person', { hasText: name }) });
+  const label = `${at}, ${name}`;
+  assert.equal(await row.locator('.row-actions.up').count(), 0, `${label} : ligne du milieu, menu ouvert vers le bas`);
+  await row.locator('.row-menu-toggle').tap();
+  const info = row.locator('.row-info');
+  await info.scrollIntoViewIfNeeded();
+  const menu = row.locator('.queue-actions');
+  assert.ok(await menu.isVisible(), `${label} : menu de la ligne ouvert`);
+  const [box, menuBox] = [await info.boundingBox(), await menu.boundingBox()];
+  assert.ok(menuBox.y >= box.y + box.height - 0.5 || menuBox.y + menuBox.height <= box.y + 0.5,
+    `${label} : le menu ne couvre pas le détail (menu ${JSON.stringify(menuBox)}, détail ${JSON.stringify(box)})`);
+  await row.locator('.row-menu-toggle').tap();
+  assert.equal(await row.locator('.row-info').count(), 0, `${label} : refermé avec le menu`);
+}
 
 (async () => {
   const chromium = loadPlaywright();
@@ -291,6 +314,7 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
         `${at} : détail sur toute la largeur, en ${lines} lignes, entier à l'écran (${JSON.stringify(box)})`);
         await ana.locator('.row-menu-toggle').tap();
         assert.equal(await ana.locator('.row-info').count(), 0, `${at} : refermé avec le menu`);
+        await menuClear(page, 'Anne-Sophie Delacroix', at);
       } else {
         assert.equal(await ana.locator('.row-info').count(), 0, `${at} : sur PC, le détail n'est pas dans la ligne`);
         assert.match(await ana.locator('.stage-count').getAttribute('title'), detail, `${at} : infobulle du badge`);
@@ -373,6 +397,20 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
         });
         assert.ok(disc.contrast >= 2, `${at} : bord du disque des initiales visible sur le panneau (${JSON.stringify(disc)})`);
       }
+      await context.close();
+    }
+    // Tablette (768 px) : même menu ⋯ que le téléphone (menuClear).
+    {
+      const context = await browser.newContext({ viewport: { width: 768, height: 1024 }, isMobile: true, hasTouch: true });
+      const page = await context.newPage();
+      await page.route('**/api/staff/state**', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: reshape(await response.json()) });
+      });
+      await page.goto(staff + '#file');
+      await page.locator('[data-tab-btn="file"]').tap();
+      await page.waitForFunction(() => document.querySelectorAll('#qBody .idle-tag .idle-who').length === 5);
+      await menuClear(page, 'Anne-Sophie Delacroix', '768 px');
       await context.close();
     }
     // Fin de soirée automatique (A2, X1) : « Voir les statistiques » du bandeau

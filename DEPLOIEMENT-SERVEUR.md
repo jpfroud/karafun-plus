@@ -617,7 +617,8 @@ de file notée pendant une alerte de KaraFun ; une v3.4 ignorerait la fin de soi
 automatique et son bandeau ; une v3.5 ne tiendrait plus le compte des solos et duos de la
 file du bar (`stageCount` y est un champ inconnu) ; une v3.6 ignorerait le réglage « Nouveaux
 de suite au plus » et la case du duo invité (les nouveaux passeraient tous d'abord, et un duo
-où l'on n'est qu'invité compterait comme son premier titre). Ce qui est perdu l'est aussi au retour à
+où l'on n'est qu'invité compterait comme son premier titre). Elle ne garderait pas non plus le
+rang d'une place cédée par une invitée de duo. Ce qui est perdu l'est aussi au retour à
 une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un
