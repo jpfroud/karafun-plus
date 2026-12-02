@@ -85,7 +85,6 @@
   ".scheduler.people[].duetGuestCount",
   ".scheduler.people[].firstAskedAt",
   ".scheduler.people[].group",
-  ".scheduler.people[].guestPlace",
   ".scheduler.people[].held",
   ".scheduler.people[].id",
   ".scheduler.people[].inbox",
