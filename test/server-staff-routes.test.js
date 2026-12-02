@@ -971,6 +971,7 @@ test('réglages : nouveaux de suite au plus, 0 par défaut, noté et relu', asyn
   await f.call('POST /api/staff/settings', { firstRunMax: '2' });
   assert.equal(f.sched.opts.firstRunMax, 2);
   assert.equal(f.staffState().settings.firstRunMax, 2);
+  assert.equal(f.journalRules().firstRunMax, 2, 'règle notée au début d’une soirée');
   assert.match(lastNote(f).msg, /^Arrivées : 2 nouveaux de suite au plus/);
   await f.call('POST /api/staff/settings', { firstRunMax: 0 });
   assert.equal(f.sched.opts.firstRunMax, 0);
@@ -988,6 +989,7 @@ test('réglages : un duo où l’on est invité ne fait pas perdre son premier t
   await f.call('POST /api/staff/settings', { guestIsTurn: true });
   assert.equal(f.sched.opts.guestIsTurn, true);
   assert.equal(f.staffState().settings.guestIsTurn, true);
+  assert.equal(f.journalRules().guestIsTurn, true, 'règle notée au début d’une soirée');
   assert.equal(lastNote(f).msg, 'Duo invité : il compte comme le premier titre de la personne invitée, comme avant');
   await f.call('POST /api/staff/settings', { guestIsTurn: false });
   assert.equal(f.sched.opts.guestIsTurn, false);

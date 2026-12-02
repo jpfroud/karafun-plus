@@ -271,24 +271,28 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
       });
       assert.ok(widened.length >= 2, `${at} : prénoms courts de duo mesurés`);
       for (const who of widened) assert.ok(who.scroll <= who.client + 1, `${at} : « ${who.text} » abrégé quand la durée s'allonge (${JSON.stringify(who)})`);
-      // Demande du 1er décembre 2026 : au téléphone, sans survol, les solos et
-      // duos d'une ligne (heure et durée du dernier) s'ouvrent en tête de son
-      // menu ⋯, entiers à l'écran ; sur PC, le badge et son infobulle. Un relevé
-      // de la page peut tomber à la minute suivante.
+      // Demande du 1er décembre 2026 : au téléphone, sans survol, le ⋯ d'une
+      // ligne ouvre ses solos et duos (heure et durée du dernier) sous elle, sur
+      // toute sa largeur, entiers à l'écran ; sur PC, le badge et son infobulle.
+      // Relecture du 2 décembre 2026 : dans le menu, le détail tenait dans
+      // 48 px (seize lignes) et le menu passait sous les onglets. Un relevé de
+      // la page peut tomber à la minute suivante.
       const ana = page.locator('#qBody .queue-item').filter({ has: page.locator('.person', { hasText: /^Ana$/ }) });
       const detail = /^Ana : 2 solos \(dernier à \d\d:\d\d, il y a 3[56] min\) · 1 duo \(dernier à \d\d:\d\d, il y a 1 h 2[01]\)$/;
       if (phone) {
         await ana.locator('.row-menu-toggle').tap();
         const info = ana.locator('.row-info');
         await info.scrollIntoViewIfNeeded();
-        assert.match(await info.textContent(), detail, `${at} : détail des solos et duos dans le menu ⋯`);
+        assert.match(await info.textContent(), detail, `${at} : détail des solos et duos sous la ligne`);
         const box = await info.boundingBox();
-        const whole = await info.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
-        assert.ok(box && box.x >= 0 && box.x + box.width <= width + 0.5 && box.y >= 0 && box.y + box.height <= height + 0.5 && whole,
-          `${at} : détail des solos et duos entier à l'écran (${JSON.stringify(box)})`);
+        const lines = await info.evaluate(el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+        assert.ok(box && box.width >= width * 0.8 && box.x >= 0 && box.x + box.width <= width + 0.5 &&
+          box.y >= 0 && box.y + box.height <= height + 0.5 && lines <= 3,
+        `${at} : détail sur toute la largeur, en ${lines} lignes, entier à l'écran (${JSON.stringify(box)})`);
         await ana.locator('.row-menu-toggle').tap();
+        assert.equal(await ana.locator('.row-info').count(), 0, `${at} : refermé avec le menu`);
       } else {
-        assert.equal(await ana.locator('.row-info').isVisible(), false, `${at} : sur PC, le détail n'est pas dans la ligne`);
+        assert.equal(await ana.locator('.row-info').count(), 0, `${at} : sur PC, le détail n'est pas dans la ligne`);
         assert.match(await ana.locator('.stage-count').getAttribute('title'), detail, `${at} : infobulle du badge`);
       }
       // Regression: U1 (quatrième relecture) — Repères au téléphone : la règle
@@ -432,5 +436,5 @@ const inside = (part, cell) => part.width > 0 && part.left >= cell.left - 0.5 &&
   } finally {
     await browser.close();
   }
-  console.log('Repères « inactif » des solistes et des duos, « trop long » en navigateur : prénoms, noms, tables, durées et badges entiers, titre sous ses repères à 360, 390, 1280 et 1366 px, solos et duos dans le menu ⋯ au téléphone, Repères et règles de la soirée, pastille de 44 px et contour du disque des solistes visible ; liens du bandeau X1 comme des boutons et boutons de #previousDialog à 360×740 et 740×360 OK');
+  console.log('Repères « inactif » des solistes et des duos, « trop long » en navigateur : prénoms, noms, tables, durées et badges entiers, titre sous ses repères à 360, 390, 1280 et 1366 px, solos et duos sous la ligne au toucher du ⋯ au téléphone, Repères et règles de la soirée, pastille de 44 px et contour du disque des solistes visible ; liens du bandeau X1 comme des boutons et boutons de #previousDialog à 360×740 et 740×360 OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

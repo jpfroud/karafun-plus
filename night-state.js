@@ -41,9 +41,11 @@ const DAY_MS = 24 * 3600 * 1000;
 // solos et duos de chacun montés sur scène (`stageCount`, infobulle de la file
 // du bar) : une v3.5 le garde sans s'en servir ni le tenir à jour. v3.7.0 y
 // ajoute deux règles de l'ordonnanceur : « Nouveaux de suite au plus »
-// (`opts.firstRunMax`) et la case du duo invité (`opts.guestIsTurn`) ; une
-// v3.6 les garde sans s'en servir (les nouveaux passent tous d'abord, et un
-// duo où l'on n'est qu'invité compte comme son premier titre).
+// (`opts.firstRunMax`) et la case du duo invité (`opts.guestIsTurn`), avec
+// l'heure de la demande du premier titre de chacun (`firstAskedAt`, aussi
+// dans le reçu d'un envoi) ; une v3.6 les garde sans s'en servir (les
+// nouveaux passent tous d'abord, et un duo où l'on n'est qu'invité compte
+// comme son premier titre).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
@@ -414,6 +416,10 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
       if (typeof c !== 'object' || !count(c.solo) || !count(c.duo) || !time(c.soloAt) || !time(c.duoAt)) delete p.stageCount;
     }
     const person = clone(p);
+    // Heure de la demande du premier titre (v3.7.0, suites de premiers
+    // passages) : abîmée, elle est oubliée ; le passage ne compte alors pas
+    // comme une arrivée.
+    if (person.firstAskedAt !== undefined && !(Number.isFinite(person.firstAskedAt) && person.firstAskedAt >= 0)) delete person.firstAskedAt;
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
     // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
     // et un `why` qui n'est pas un code connu est retiré, sans échec.

@@ -742,7 +742,15 @@ test('passage annulé : la personne retrouve l’heure de son attente et le cycl
 
 test('grande table arrivée tard puis un nouveau d’une autre table : les tables tournent, les habitués s’intercalent ensuite', () => {
   // Réglage « Nouveaux de suite au plus » (1er décembre 2026) : 0 par défaut,
-  // comme avant ; à 2, R1, qui attendait avant T1 et X1, passe après eux.
+  // comme avant ; à 2, R1, qui attendait avant T1 et X1, passe après eux. Fin
+  // de chaque chanson notée, comme au bar (endStage) : l'attente d'un habitué
+  // commence à la fin de son titre.
+  const singEnd = s => { const sel = s.select(); s.commit(sel); s.songEnded(sel.ids); s.endStage(sel); return sel.names.join(' & '); };
+  const playAllEnd = s => {
+    const sung = [];
+    for (let guard = 0; guard < 50 && s.select(); guard++) sung.push(singEnd(s));
+    return sung;
+  };
   for (const [firstRunMax, expected] of [
     [0, ['T1', 'X1', 'T2', 'R1', 'T3', 'R2', 'T4', 'R3', 'T5', 'R4', 'T6']],
     [2, ['T1', 'X1', 'R1', 'T2', 'R2', 'T3', 'R3', 'T4', 'R4', 'T5', 'T6']],
@@ -759,7 +767,7 @@ test('grande table arrivée tard puis un nouveau d’une autre table : les table
       const habitues = ['R1', 'R2', 'R3', 'R4'].map((name, k) => s.join({ tableId: `H${k}`, name, headcount: 1 }));
       let n = 0;
       for (const p of habitues) { tick(); s.chooseSong(p, song(++n)); s.chooseSong(p, song(++n), 'append'); }
-      for (let k = 0; k < 4; k++) { sing(s); tick(); }
+      for (let k = 0; k < 4; k++) { singEnd(s); tick(); }
       const table = Array.from({ length: 6 }, (_, k) => s.join({ tableId: 'T', name: `T${k + 1}`, headcount: 6 }));
       for (const p of table) { tick(); s.chooseSong(p, song(++n)); }
       assert.deepEqual(order(s), ['T1', 'R1', 'T2', 'R2', 'T3', 'R3', 'T4', 'R4', 'T5', 'T6'], 'T seule : intercalée');
@@ -767,7 +775,7 @@ test('grande table arrivée tard puis un nouveau d’une autre table : les table
       tick(); s.chooseSong(x1, song(++n));
       const after = order(s);
       assert.deepEqual(after, expected, `au plus ${firstRunMax} : ${after.join(' ')}`);
-      assert.deepEqual(playAll(s), after, 'les passages suivent l’ordre annoncé');
+      assert.deepEqual(playAllEnd(s), after, 'les passages suivent l’ordre annoncé');
     });
   }
 });

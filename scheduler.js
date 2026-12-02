@@ -97,6 +97,13 @@ class Scheduler {
 
   constructor(opts = {}) {
     this.opts = Object.assign({}, DEFAULTS, opts);
+    // Réglages de la file relus d'une sauvegarde ou d'un rejeu : une valeur
+    // abîmée prend celle d'origine, comme la lit rotation.js#_pick (la page
+    // du bar et le journal montrent ainsi ce qui s'applique).
+    if (!(Number.isInteger(this.opts.firstRunMax) && this.opts.firstRunMax >= 0 && this.opts.firstRunMax <= 50)) {
+      this.opts.firstRunMax = DEFAULTS.firstRunMax;
+    }
+    if (typeof this.opts.guestIsTurn !== 'boolean') this.opts.guestIsTurn = DEFAULTS.guestIsTurn;
     this.people = new Map();  // personId -> personne
     this.byToken = new Map(); // token -> personId
     this.tables = new Map();  // tableId -> table
@@ -643,7 +650,9 @@ class Scheduler {
     // Sa propre ligne plus tôt ne compte que si elle reste : placée par le
     // bar, ou prochain annoncé.
     const stays = line => line !== guest.id || anchors.has(line) || line === reserved;
-    const heard = p => (p.sung || 0) + (p.duetGuestCount || 0) > 0;
+    // Déjà entendue : un de ses titres chanté ; un duo où elle n'était
+    // qu'invitée ne compte pas, comme dans la file (case du bar `guestIsTurn`).
+    const heard = p => (p.sung || 0) + (this.opts.guestIsTurn === true ? p.duetGuestCount || 0 : 0) > 0;
     // `at` passages partent avant cette ligne : espacement compté comme _pick.
     const last = guest.lastAppearanceTurn || 0;
     const early = (heard(guest) && !heard(owner)) ||
@@ -859,7 +868,8 @@ class Scheduler {
       roundUse: [...this.roundUse], roundApps: [...this.roundApps], roundOwed: [...this.roundOwed],
       recentGroups: this.recentGroups.slice(-HISTORY_LIMIT),
       duetCooldowns: [...this.duetCooldowns],
-      rotation: [!!this.opts.tableRotation, !!this.opts.weightedTables, this.opts.interleaveArrivals !== false],
+      rotation: [!!this.opts.tableRotation, !!this.opts.weightedTables, this.opts.interleaveArrivals !== false,
+        this.opts.firstRunMax, this.opts.guestIsTurn === true],
       appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
       registered: this.opts.tableRotation && this.opts.weightedTables ?
         [...this._registeredWeights()].filter(([group]) => sized.has(group)) : null,

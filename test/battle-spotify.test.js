@@ -768,6 +768,28 @@ test('file des téléphones : « 1re fois » gardé sur le titre d’une invité
   assert.deepEqual(f.publicState().queue.map(line => line.isNew), [false, true], 'Fred a déjà chanté un de ses titres');
 });
 
+// Relecture du 2 décembre 2026 : un duo de deux nouveaux déjà envoyé à
+// KaraFun garde « 1re fois » : son envoi compte pour son auteur, pas pour
+// l'invitée ; case du duo décochée, pour chacun des deux.
+test('file des téléphones : « 1re fois » sur un duo de deux nouveaux déjà dans KaraFun', () => {
+  const f = harness();
+  f.sched.opts.requirePresence = false;
+  f.settings.autoPlay = false;
+  const fred = f.sched.join({ tableId: '4', name: 'Fred', headcount: 1 });
+  const eva = f.sched.join({ tableId: '5', name: 'Eva', headcount: 1 });
+  const duo = f.sched.inviteDuet(fred, eva.id, { songId: 806, title: 'Duo Fred' });
+  f.sched.answerDuet(eva, true, duo.entryId);
+  const sel = f.sched.select();
+  f.sched.commit(sel);
+  f.tracked.push({ queueId: 61, sel, startedAt: null, addedAt: Date.now() });
+  f.setBridge(fakeBridge([], [{ queueId: 61, songId: 806, singer: sel.label }]));
+  f.sync();
+  const line = () => f.publicState().queue.find(item => item.source === 'karafun');
+  assert.equal(line().isNew, true);
+  f.sched.opts.guestIsTurn = true;
+  assert.equal(line().isNew, true, 'case décochée : envoyé, le duo compte déjà pour chacun');
+});
+
 // Relecture du 1er décembre 2026 (passe 3) : KaraFun nomme aussi la Battle
 // qui attend en tête de sa file (état 1, titre annoncé ; état 3, chargé et
 // prêt). Elle ne part pas encore : « ▶ Lancer la Battle » la lance.

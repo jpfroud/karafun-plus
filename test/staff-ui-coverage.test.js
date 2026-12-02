@@ -870,18 +870,29 @@ test('file du bar : solos et duos déjà chantés, heure et durée du dernier, a
   assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
   assert.equal(stage(lines[4]).title.split('\n')[1], 'Dora : 0 solo · 0 duo');
   assert.equal(stage(lines[1]), null, 'Dora seule n’a encore rien chanté : pas de repère');
-  // Menu ⋯ (téléphone et tablette) : le même détail en tête, une ligne par
-  // chanteur, avant les actions ; une ligne sans action a quand même son menu.
-  const info = line => line.querySelector('.row-actions .queue-actions .row-info');
-  assert.equal(info(lines[0]).textContent, stage(lines[0]).title);
-  const menu = lines[0].querySelector('.queue-actions').children.filter(child => typeof child !== 'string');
-  assert.deepEqual(menu.map(child => child.tagName), ['P', 'BUTTON'], 'le détail, puis l’action « Retirer »');
-  assert.equal(info(lines[4]).querySelectorAll('br').length, 1, 'un duo : une ligne par chanteur');
-  assert.equal(info(lines[1]), null);
-  assert.equal(lines[2].querySelector('.row-menu-toggle').getAttribute('aria-label'), 'Solos et duos pour Bruno');
-  assert.match(info(lines[2]).textContent, /^Bruno : 1 solo \(dernier à \d\d:\d\d, il y a 1 h 00\) · 0 duo$/);
-  await page.click(lines[2].querySelector('.row-menu-toggle'));
-  assert.ok(rows(page)[2].querySelector('.row-actions').classList.contains('open'), 'le menu ⋯ s’ouvre au toucher');
+  // Menu ⋯ (téléphone et tablette, sans survol) : le toucher ouvre le même
+  // détail sous la ligne, sur toute sa largeur, une ligne par chanteur ; le
+  // menu garde ses seules actions (relecture du 2 décembre 2026 : dans le
+  // menu, le détail tenait dans 48 px et le menu passait sous les onglets).
+  // Une ligne sans action a quand même son ⋯.
+  const info = line => line.querySelector('.row-info');
+  assert.ok(!info(lines[0]), 'menu fermé : pas de détail dans la ligne');
+  const actionsOf = line => line.querySelector('.queue-actions').children.filter(child => typeof child !== 'string');
+  assert.deepEqual(actionsOf(lines[0]).map(child => child.tagName), ['BUTTON'], 'le menu garde la seule action « Retirer »');
+  await page.click(lines[0].querySelector('.row-menu-toggle'));
+  let open = rows(page)[0];
+  assert.ok(open.querySelector('.row-actions').classList.contains('open'), 'le menu ⋯ s’ouvre au toucher');
+  assert.ok(info(open)?.parent === open, 'détail sous la ligne, hors du menu');
+  assert.equal(info(open).textContent, stage(open).title);
+  await page.click(rows(page)[4].querySelector('.row-menu-toggle'));
+  assert.equal(info(rows(page)[4]).querySelectorAll('br').length, 1, 'un duo : une ligne par chanteur');
+  assert.ok(!info(rows(page)[0]), 'un seul détail ouvert à la fois');
+  assert.equal(rows(page)[1].querySelector('.row-menu-toggle')?.getAttribute('aria-label'), 'Actions pour Dora');
+  assert.equal(rows(page)[2].querySelector('.row-menu-toggle').getAttribute('aria-label'), 'Solos et duos pour Bruno');
+  await page.click(rows(page)[2].querySelector('.row-menu-toggle'));
+  open = rows(page)[2];
+  assert.match(info(open).textContent, /^Bruno : 1 solo \(dernier à \d\d:\d\d, il y a 1 h 00\) · 0 duo$/);
+  assert.equal(actionsOf(open).length, 0, 'ligne sans action : menu vide, caché');
 });
 
 test('file du bar : statuts, badges, doublons, repères et séparateur de fermeture', async () => {
