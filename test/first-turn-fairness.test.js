@@ -1042,7 +1042,7 @@ test('répit de l’invitée : pas de duo d’un habitué dans un tour neuf ; le
   assert.deepEqual(newcomer, ['X', 'Y', 'O+G', 'N+G', 'X', 'Y', 'G']);
 });
 
-test('répit de l’invitée : deux chansons quand quelqu’un de neuf dans le tour peut passer', () => {
+test('répit de l’invitée : deux chansons quand un passage dont personne n’a encore chanté dans le tour peut partir', () => {
   for (const spacingSongs of [0, 1]) {
     const played = restScene({ spacingSongs }, ({ s, tune, step }) => {
       const X = person(s, 'TX', 'X'), Y = person(s, 'TY', 'Y'), R = person(s, 'TR', 'R');
@@ -1111,6 +1111,72 @@ test('duo avec une invitée déjà montée sur scène : pas devant ceux qui n’
   assert.deepEqual(s.readyView().map(t => t.ids.map(name).join('+')), ['Q', 'R1+D'], 'file annoncée');
   step(); step();
   assert.deepEqual(seq.slice(-2), ['Q', 'R1+D|'], 'Q d’abord, puis le duo de R1 ouvre le tour suivant');
+});
+
+// Une invitée déjà montée sur scène reste nouvelle pour son premier titre à
+// elle, même en duo avec un habitué : ce duo passe avant un retour (règle 1).
+test('premier titre en duo d’une invitée déjà montée sur scène : il passe avant un retour', () => {
+  const played = restScene({}, ({ s, tune, step }) => {
+    const R1 = person(s, 'A', 'R1'), R2 = person(s, 'B', 'R2', 2), N = person(s, 'B', 'N', 2);
+    const S = ['S1', 'S2', 'S3'].map((nm, i) => person(s, `E${i}`, nm)), Q = person(s, 'C', 'Q');
+    [R1, R2, ...S, Q].forEach(p => s.chooseSong(p, tune()));
+    restPlay(step, s, 6); // tour 1
+    s.chooseSong(R1, tune()); restPlay(step, s, 1); // tour 2 : R1
+    s.inviteDuet(R2, N.id, tune()); restPlay(step, s, 1); // R2+N : N seulement invitée
+    S.forEach(p => s.chooseSong(p, tune())); restPlay(step, s, 3);
+    s.chooseSong(Q, tune()); // Q attend son passage du tour 2
+    const d = s.inviteDuet(N, R1.id, tune()); s.answerDuet(R1, true, d.entryId); // premier titre de N
+    restPlay(step, s, 2);
+  });
+  assert.deepEqual(played.slice(-2), ['N+R1', 'Q']);
+});
+
+// Contre-relecture du 2 décembre 2026 : pendant le répit d'une invitée, le
+// duo d'un habitué déjà passé dans le tour, avec une invitée qui n'a chanté
+// aucun de ses titres mais est déjà montée sur scène dans ce tour, ne fait
+// monter personne de neuf dans le tour : il est pris sur le tour suivant.
+test('répit de l’invitée : le duo d’un habitué avec une invitée déjà montée dans le tour est pris sur le tour suivant', () => {
+  const played = restScene({}, ({ s, tune, step }) => {
+    const R1 = person(s, 'A', 'R1'), R2 = person(s, 'B', 'R2', 2), D = person(s, 'B', 'D', 2);
+    const O = person(s, 'C', 'O', 2), G = person(s, 'C', 'G', 2);
+    const S = ['S1', 'S2', 'S3'].map((nm, i) => person(s, `E${i}`, nm));
+    [R1, R2, O, ...S].forEach(p => s.chooseSong(p, tune()));
+    restPlay(step, s, 6); // tour 1
+    s.chooseSong(R1, tune()); restPlay(step, s, 1); // tour 2 : R1
+    s.inviteDuet(R2, D.id, tune()); restPlay(step, s, 1); // R2+D : D montée en invitée dans le tour
+    S.forEach(p => s.chooseSong(p, tune())); restPlay(step, s, 3);
+    s.inviteDuet(O, G.id, tune());
+    const duo = step(); // O+G
+    s.chooseSong(G, tune());
+    const d = s.inviteDuet(R1, D.id, tune()); s.answerDuet(D, true, d.entryId);
+    s.songEnded(duo.ids);
+    restPlay(step, s, 2);
+  });
+  assert.deepEqual(played.slice(-3), ['O+G', 'R1+D*', 'G']);
+});
+
+// Contre-relecture du 2 décembre 2026 : le premier titre d'une nouvelle ne
+// paie jamais la dette du répit, même quand ses passages en invitée comptent
+// déjà pour son tour (aucun plafond de passages par tour).
+test('répit de l’invitée : le premier titre d’une nouvelle déjà invitée deux fois dans le tour ne crée pas de dette', () => {
+  const played = restScene({ roundAppearanceCap: 0 }, ({ s, tune, step }) => {
+    const [A, B, C, D, E] = ['A', 'B', 'C', 'D', 'E'].map(name => person(s, `T${name}`, name));
+    const N = person(s, 'TN', 'N'), G = person(s, 'TG', 'G');
+    const invite = (owner, guest) => { const d = s.inviteDuet(owner, guest.id, tune()); s.answerDuet(guest, true, d.entryId); };
+    [A, B, C, D, E].forEach(p => s.chooseSong(p, tune(), 'append'));
+    restPlay(step, s, 5); // tour 1
+    [C, D, E].forEach(p => s.chooseSong(p, tune(), 'append'));
+    restPlay(step, s, 1); // tour 2 : C
+    invite(A, N); invite(B, N);
+    restPlay(step, s, 4); // A+N, D, E, B+N : N invitée deux fois dans le tour
+    s.chooseSong(N, tune(), 'append');
+    invite(D, G);
+    [A, B, C, E].forEach(p => s.chooseSong(p, tune(), 'append'));
+    restPlay(step, s, 1); // D+G : répit de G
+    s.chooseSong(G, tune(), 'append');
+    restPlay(step, s, 2);
+  });
+  assert.deepEqual(played, ['A', 'B', 'C', 'D', 'E', 'C', 'A+N', 'D', 'E', 'B+N', 'D+G', 'N', 'G']);
 });
 
 // Suites de premiers passages (case du duo invité, « Nouveaux de suite au
