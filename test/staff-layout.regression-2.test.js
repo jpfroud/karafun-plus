@@ -77,8 +77,13 @@ for (const width of [899, 650, 390, 360]) {
 assert.ok(px(computed('html:has(body.staff)', 390)['scroll-padding-bottom']) >= 80, 'scroll-padding-bottom au-dessus de la barre d’onglets');
 
 // Le menu ⋯ des deux dernières lignes de la File s'ouvre au-dessus de la ligne.
+// Depuis le 2 décembre 2026, il est ancré à la ligne entière (sous le détail
+// des solos et duos quand il s'ouvre vers le bas) : au-dessus d'elle, pas
+// seulement du bouton (vérifié en navigateur, test/staff-idle-layout.test.js).
 assert.equal(computed('.row-actions.up .queue-actions', 390).top, 'auto');
-assert.ok(px(computed('.row-actions.up .queue-actions', 390).bottom) >= 44, 'menu au-dessus du bouton ⋯');
+assert.equal(computed('.row-actions.up .queue-actions', 390).bottom, '100%', 'menu au-dessus de la ligne');
+assert.equal(computed('.queue-item', 390).position, 'relative', 'menu ancré à la ligne entière');
+assert.equal(computed('.queue-item .row-actions', 390).position, 'static', 'pas au bouton ⋯');
 
 // ---------------------------------------------------------- ISSUE-011
 // La barre du haut est collante au téléphone (88 px mesurés à 390 px) :

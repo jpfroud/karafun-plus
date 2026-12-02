@@ -489,7 +489,7 @@ const UNGROUPED_RECEIPT_KEYS = {
   turnCredit: ['rolledBack', 'roundCharged', 'emptied'],
   state: ['appearanceSerial', 'roundPeople', 'roundUse', 'roundApps', 'roundOwed', 'departures', 'duetCooldowns', 'qIndex', 'people'],
   row: ['id', 'sung', 'duetGuestCount', 'lastAppearanceTurn', 'lastSungAt', 'waitingSince', 'confirmedAt', 'over', 'held',
-    'readySerial', 'readySince'],
+    'readySerial', 'readySince', 'firstAskedAt'],
   staffDuo: ['ownerId', 'partnerId', 'at', 'entryId', 'serialBefore', 'before', 'after', 'serialAfter', 'placed', 'kindBefore'],
 };
 

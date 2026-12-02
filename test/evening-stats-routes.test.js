@@ -321,6 +321,10 @@ test('actions du bar notées : réglages, fermeture, départs, retour, transfert
   await ok('/api/staff/settings', { tableRotation: true, presenceGraceSec: 40 });
   assert.ok(has('settings.changed', e => e.setting === 'tableRotation' && e.from === false && e.to === true));
   assert.ok(has('settings.changed', e => e.setting === 'presenceGraceSec' && e.to === 40));
+  // Réglages de la file du 1er décembre 2026 : notés pour les rejeux.
+  await ok('/api/staff/settings', { firstRunMax: 2, guestIsTurn: true });
+  assert.ok(has('settings.changed', e => e.setting === 'firstRunMax' && e.from === 0 && e.to === 2));
+  assert.ok(has('settings.changed', e => e.setting === 'guestIsTurn' && e.from === false && e.to === true));
   // Heure à venir quelle que soit l'heure du lancement : passée (« 23:30 »
   // lancé à 23:36), la fermeture décalée repartirait de maintenant.
   const soon = new Date(Date.now() + 2 * 3600000);

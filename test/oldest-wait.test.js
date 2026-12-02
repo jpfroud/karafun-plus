@@ -798,3 +798,43 @@ test('reprise dans la milliseconde des derniers ajouts : heures et plan Timefold
     assert.deepEqual(back.readyView().map(row => row.entryId), desired, `plan repris : ${view().join(' ')}`);
   } finally { e.done(); }
 });
+
+// Relecture du 2 décembre 2026 : l'heure de la demande du premier titre
+// (`firstAskedAt`, relevée à son envoi, _commit) recule avec les autres
+// heures de la sauvegarde, sur les personnes et dans les reçus. Sinon, reprise
+// sur une horloge en retard, les premiers passages déjà chantés comptaient
+// comme des arrivées d'après l'attente des autres : le premier titre de
+// l'invitée d'un duo passait devant les tables qui avaient demandé avant elle.
+test('reprise sur une horloge en retard : l’heure de la première demande recule avec les autres', () => {
+  const e = evening();
+  try {
+    const { s, tick, add, step, song } = e;
+    const [a, b] = ['A', 'B'].map(name => s.join({ tableId: `T-${name}`, name, headcount: 1 }));
+    tick();
+    const duo = s.inviteDuet(a, b.id, song());
+    s.answerDuet(b, true, duo.entryId);
+    const others = ['D', 'F', 'H', 'J', 'L'].map(name => s.join({ tableId: `T-${name}`, name, headcount: 1 }));
+    others.slice(0, 3).forEach(p => add(p));
+    add(b); // son titre à elle, demandé après D, F et H, avant J et L
+    others.slice(3).forEach(p => add(p));
+    let onStage = null;
+    for (let k = 0; k < 4; k++) onStage = step();
+    assert.deepEqual(e.passages, ['A & B', 'D', 'F', 'H']);
+    const before = s.readyView().map(item => item.name);
+    assert.deepEqual(before, ['J', 'L', 'B']);
+    const saved = save(s, { tracked: [{ sel: onStage, queueId: 7 }] });
+    tick(-30);
+    const { back, recovered, warnings, view } = restart(s, saved);
+    assert.ok(warnings.some(text => /en avance de 30 s/.test(text)), warnings.join(' ; '));
+    for (const p of back.people.values()) {
+      const old = s.people.get(p.id);
+      if (old.firstAskedAt) assert.equal(p.firstAskedAt, old.firstAskedAt - 30000, `${p.name} : première demande ramenée`);
+    }
+    const rows = credit => ['before', 'after'].flatMap(side => credit?.[side]?.people || []);
+    const savedRows = rows(onStage.turnCredit), restoredRows = rows(recovered.tracked[0].sel.turnCredit);
+    assert.ok(savedRows.some(row => row.firstAskedAt), 'le reçu garde des premières demandes');
+    savedRows.forEach((row, index) => assert.equal(restoredRows[index].firstAskedAt,
+      row.firstAskedAt ? row.firstAskedAt - 30000 : row.firstAskedAt, `reçu, ligne ${index} : première demande ramenée`));
+    assert.deepEqual(view(), before);
+  } finally { e.done(); }
+});

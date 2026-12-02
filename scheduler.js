@@ -97,6 +97,13 @@ class Scheduler {
 
   constructor(opts = {}) {
     this.opts = Object.assign({}, DEFAULTS, opts);
+    // Réglages de la file relus d'une sauvegarde ou d'un rejeu : une valeur
+    // abîmée prend celle d'origine, comme la lit rotation.js#_pick (la page
+    // du bar et le journal montrent ainsi ce qui s'applique).
+    if (!(Number.isInteger(this.opts.firstRunMax) && this.opts.firstRunMax >= 0 && this.opts.firstRunMax <= 50)) {
+      this.opts.firstRunMax = DEFAULTS.firstRunMax;
+    }
+    if (typeof this.opts.guestIsTurn !== 'boolean') this.opts.guestIsTurn = DEFAULTS.guestIsTurn;
     this.people = new Map();  // personId -> personne
     this.byToken = new Map(); // token -> personId
     this.tables = new Map();  // tableId -> table
@@ -228,7 +235,10 @@ class Scheduler {
   // repassait aussi tôt que les autres au tour suivant (un soliste deux fois
   // pendant une attente de 65 min, soirée du 10 octobre). Le prochain annoncé
   // quand le tour semblait fini, puis rattrapé par une arrivée, est dans le
-  // même cas (`reservedNext.borrowable`). Une dette pèse sur les titres du
+  // même cas (`reservedNext.borrowable`), comme le passage choisi pendant le
+  // répit de l'invitée d'un duo quand tous ceux qui peuvent partir ont déjà
+  // chanté dans le tour (`restBorrow`), et celui d'un habitué intercalé entre
+  // des arrivées par « Nouveaux de suite au plus » (rotation.js#_pick). Une dette pèse sur les titres du
   // débiteur : invité du duo d'un auteur encore neuf dans le tour, il ne
   // retarde pas cet auteur (`inRound` dans `_pick`). Sans bonus ni malus, un
   // passage non emprunté d'une personne déjà comptée dans le tour (invitée de
@@ -643,7 +653,9 @@ class Scheduler {
     // Sa propre ligne plus tôt ne compte que si elle reste : placée par le
     // bar, ou prochain annoncé.
     const stays = line => line !== guest.id || anchors.has(line) || line === reserved;
-    const heard = p => (p.sung || 0) + (p.duetGuestCount || 0) > 0;
+    // Déjà entendue : un de ses titres chanté ; un duo où elle n'était
+    // qu'invitée ne compte pas, comme dans la file (case du bar `guestIsTurn`).
+    const heard = p => (p.sung || 0) + (this.opts.guestIsTurn === true ? p.duetGuestCount || 0 : 0) > 0;
     // `at` passages partent avant cette ligne : espacement compté comme _pick.
     const last = guest.lastAppearanceTurn || 0;
     const early = (heard(guest) && !heard(owner)) ||
@@ -859,7 +871,8 @@ class Scheduler {
       roundUse: [...this.roundUse], roundApps: [...this.roundApps], roundOwed: [...this.roundOwed],
       recentGroups: this.recentGroups.slice(-HISTORY_LIMIT),
       duetCooldowns: [...this.duetCooldowns],
-      rotation: [!!this.opts.tableRotation, !!this.opts.weightedTables, this.opts.interleaveArrivals !== false],
+      rotation: [!!this.opts.tableRotation, !!this.opts.weightedTables, this.opts.interleaveArrivals !== false,
+        this.opts.firstRunMax, this.opts.guestIsTurn === true],
       appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
       registered: this.opts.tableRotation && this.opts.weightedTables ?
         [...this._registeredWeights()].filter(([group]) => sized.has(group)) : null,

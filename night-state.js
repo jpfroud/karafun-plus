@@ -39,14 +39,20 @@ const DAY_MS = 24 * 3600 * 1000;
 // chaque `movedFrom` est retiré (restoreNight), et un téléphone déplacé
 // retrouve sa personne par le QR de reprise du bar. v3.6.0 y ajoute les
 // solos et duos de chacun montés sur scène (`stageCount`, infobulle de la file
-// du bar) : une v3.5 le garde sans s'en servir ni le tenir à jour.
+// du bar) : une v3.5 le garde sans s'en servir ni le tenir à jour. v3.7.0 y
+// ajoute deux règles de l'ordonnanceur : « Nouveaux de suite au plus »
+// (`opts.firstRunMax`) et la case du duo invité (`opts.guestIsTurn`), avec
+// l'heure de la demande du premier titre de chacun (`firstAskedAt`, aussi
+// dans le reçu d'un envoi) ; une v3.6 les garde sans s'en servir (les
+// nouveaux passent tous d'abord, et un duo où l'on n'est qu'invité compte
+// comme son premier titre).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.6.0';
+const FULL_RESTORE_SINCE = 'v3.7.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -410,6 +416,10 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
       if (typeof c !== 'object' || !count(c.solo) || !count(c.duo) || !time(c.soloAt) || !time(c.duoAt)) delete p.stageCount;
     }
     const person = clone(p);
+    // Heure de la demande du premier titre (v3.7.0, suites de premiers
+    // passages) : abîmée, elle est oubliée ; le passage ne compte alors pas
+    // comme une arrivée.
+    if (person.firstAskedAt !== undefined && !(Number.isFinite(person.firstAskedAt) && person.firstAskedAt >= 0)) delete person.firstAskedAt;
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
     // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
     // et un `why` qui n'est pas un code connu est retiré, sans échec.
@@ -817,8 +827,10 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // une chanson passerait après le titre suivant de son chanteur. Elles
   // reculent ensemble, du même écart, la plus tardive à l'heure de la
   // reprise : leur ordre et leurs écarts ne changent pas. Leurs copies aussi :
-  // l'attente d'une place cédée à quelqu'un encore sans titre (`givenWait`,
-  // giveSpot), les heures de demande gardées par son reçu (`turnCredit`),
+  // l'heure de la demande du premier titre (`firstAskedAt`, relevée à son
+  // envoi, rotation.js#_pick la compare à _waitSince), l'attente d'une place
+  // cédée à quelqu'un encore sans titre (`givenWait`, giveSpot), les heures
+  // de demande gardées par son reçu (`turnCredit`, avec la première demande),
   // qu'un retrait sans chanter rend à ses chanteurs (rollbackUnplayed), et
   // celles des reçus d'avant un duo noté par le bar (`staffDuo`), que son
   // annulation rend aux titres encore suivis (staffUncountPartner). Moins
@@ -839,6 +851,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     const printsBefore = gesturePrints(tmp);
     for (const p of tmp.people.values()) {
       if (p.readySince) p.readySince -= ahead;
+      if (p.firstAskedAt) p.firstAskedAt -= ahead;
       if (givenSince(p)) p.givenWait.readySince -= ahead;
     }
     for (const [turn, at] of tmp.stageEnds) tmp.stageEnds.set(turn, at - ahead);
@@ -850,6 +863,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
         const rows = credit[side]?.people;
         for (const row of Array.isArray(rows) ? rows : []) {
           if (Number.isFinite(row?.readySince) && row.readySince) row.readySince -= ahead;
+          if (Number.isFinite(row?.firstAskedAt) && row.firstAskedAt) row.firstAskedAt -= ahead;
         }
       }
     };

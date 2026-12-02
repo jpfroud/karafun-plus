@@ -456,7 +456,8 @@ sched.duoOnlyRule = () => !!settings.duoOnly;
 // Règles en vigueur, notées au début de chaque soirée.
 function journalRules() {
   return { tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
-    interleaveArrivals: sched.opts.interleaveArrivals !== false, requirePresence: !!sched.opts.requirePresence,
+    interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
+    guestIsTurn: !!sched.opts.guestIsTurn, requirePresence: !!sched.opts.requirePresence,
     roundAppearanceCap: sched.opts.roundAppearanceCap, spacingSongs: sched.opts.spacingSongs,
     auto: !!settings.auto, autoPlay: !!settings.autoPlay, pushDelaySec: settings.pushDelaySec,
     presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips, duoOnly: !!settings.duoOnly };
@@ -3392,13 +3393,17 @@ function battleForPhone(battle, tableId, person, managed) {
 
 // Premier passage de la soirée (règle 1, rotation.js#_pick), montré à toute
 // la salle (demande du 30 novembre 2026 : « Ah, c'est la première fois qu'il
-// chante ») : personne du passage n'était encore montée sur scène, ni pour
-// son titre ni en invitée d'un duo. Envoyé à KaraFun (`sent`), le passage
-// compte déjà pour chacun.
+// chante ») : personne du passage n'avait chanté un de ses titres avant lui ;
+// un duo où l'on était invité ne compte pas (1er décembre 2026), sauf case
+// du bar décochée (`guestIsTurn`). Envoyé à KaraFun (`sent`), il compte déjà
+// pour son auteur (pour chacun, quand le duo compte pour l'invité).
 function firstPassage(sel, sent) {
+  const guestIsTurn = sched.opts.guestIsTurn === true;
+  const owners = new Set(sel.consumedIds || sel.ids.slice(0, 1));
   return sel.ids.every(pid => {
     const p = sched.people.get(pid);
-    return !!p && (p.sung || 0) + (p.duetGuestCount || 0) === (sent ? 1 : 0);
+    const count = (p?.sung || 0) + (guestIsTurn ? p?.duetGuestCount || 0 : 0);
+    return !!p && count === (sent && (guestIsTurn || owners.has(pid)) ? 1 : 0);
   });
 }
 
@@ -3451,14 +3456,17 @@ function publicState(person, tableId, managed = null) {
     // Titre retiré de KaraFun pour une priorité du bar : pas un « Pas prêt ».
     deferred: !v.future && sched.isDeferred(sched.people.get(v.ids[0])) &&
       !sched.people.get(v.ids[0]).deferral.afterPriority });
-  // « 1re fois » dans l'ordre affiché : une personne déjà sur scène ou plus
-  // haut dans la file (invitée d'un duo prévu avant son titre, envoi en
-  // cours) n'a plus son premier passage plus bas (relecture du 1er décembre
-  // 2026).
-  const seen = new Set(stage?.ids || []);
+  // « 1re fois » dans l'ordre affiché : une personne qui chante un de ses
+  // titres plus haut (sur scène, envoi en cours, titre prévu avant) n'a plus
+  // son premier passage plus bas (relecture du 1er décembre 2026). Un duo où
+  // elle n'est qu'invitée, plus haut, ne le lui prend pas, comme dans la file
+  // (règle 1), sauf case du bar décochée. L'auteur d'un passage est son
+  // premier chanteur.
+  const counted = ids => sched.opts.guestIsTurn === true ? ids : ids.slice(0, 1);
+  const seen = new Set(counted(stage?.ids || []));
   for (const item of queue) {
     if (item.isNew && (item.ids || []).some(pid => seen.has(pid))) item.isNew = false;
-    for (const pid of item.ids || []) seen.add(pid);
+    for (const pid of counted(item.ids || [])) seen.add(pid);
   }
   // Heure de fermeture : titres qui passeront encore avant elle (la moitié
   // d'un titre moyen avant l'heure).
@@ -3782,7 +3790,8 @@ function staffState() {
     log: sched.log.slice(-120).reverse(),
     settings: { ...settings, gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: sched.opts.requirePresence,
       tableRotation: sched.opts.tableRotation, weightedTables: sched.opts.weightedTables,
-      interleaveArrivals: sched.opts.interleaveArrivals !== false,
+      interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
+      guestIsTurn: !!sched.opts.guestIsTurn,
       battleCooldownMin: battleVote.cooldownMs / 60000,
       battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
       battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters },
@@ -6225,6 +6234,7 @@ function journalSettingsState() {
     repeatWarnMin: settings.repeatWarnMin, presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips,
     gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: !!sched.opts.requirePresence, tableRotation: !!sched.opts.tableRotation,
     weightedTables: !!sched.opts.weightedTables, interleaveArrivals: sched.opts.interleaveArrivals !== false,
+    firstRunMax: sched.opts.firstRunMax || 0, guestIsTurn: !!sched.opts.guestIsTurn,
     battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
     battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters, baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
@@ -6609,6 +6619,18 @@ const handlers = {
     if (nextCap !== null && (!Number.isInteger(nextCap) || nextCap < 1 || nextCap > 50)) {
       throw new Error('Le recul maximal doit être de 1 à 50 places.');
     }
+    // Nouveaux de suite au plus devant une personne qui attend son tour
+    // (rotation.js#_pick, règle 1) : 0, sans limite.
+    const nextFirstRun = 'firstRunMax' in body ? strictInt(body.firstRunMax) : null;
+    if (nextFirstRun !== null && (!Number.isInteger(nextFirstRun) || nextFirstRun < 0 || nextFirstRun > 50)) {
+      throw new Error('Le nombre de nouveaux de suite doit être de 0 à 50 (0 : sans limite).');
+    }
+    // Case « Un duo où l'on est invité ne fait pas perdre son premier titre »,
+    // cochée par défaut : `guestIsTurn` vrai quand elle est décochée.
+    const nextGuestIsTurn = 'guestIsTurn' in body ? body.guestIsTurn : !!sched.opts.guestIsTurn;
+    if (typeof nextGuestIsTurn !== 'boolean') {
+      throw new Error('Le duo où l’on est invité compte comme son premier titre, ou non (oui ou non).');
+    }
     const nextMinVoters = 'battleMinVoters' in body ? Number(body.battleMinVoters) : null;
     if (nextMinVoters !== null && (!Number.isInteger(nextMinVoters) || nextMinVoters < 1 || nextMinVoters > 100)) {
       throw new Error('Le nombre minimal de votants doit être de 1 à 100.');
@@ -6642,6 +6664,16 @@ const handlers = {
     if ('interleaveArrivals' in body && !!body.interleaveArrivals !== (sched.opts.interleaveArrivals !== false)) {
       sched.opts.interleaveArrivals = !!body.interleaveArrivals;
       sched.note(`Grande table qui arrive : ${sched.opts.interleaveArrivals ? 'intercalée avec la rotation' : 'passe d’abord en entier'}`, 'staff');
+    }
+    if (nextGuestIsTurn !== !!sched.opts.guestIsTurn) {
+      sched.opts.guestIsTurn = nextGuestIsTurn;
+      sched.note(nextGuestIsTurn ? 'Duo invité : il compte comme le premier titre de la personne invitée, comme avant' :
+        'Duo invité : la personne invitée garde la priorité de son premier titre', 'staff');
+    }
+    if (nextFirstRun !== null && nextFirstRun !== (sched.opts.firstRunMax || 0)) {
+      sched.opts.firstRunMax = nextFirstRun;
+      sched.note(nextFirstRun ? `Arrivées : ${nextFirstRun} nouveau${nextFirstRun > 1 ? 'x' : ''} de suite au plus, puis une personne qui attend son tour` :
+        'Arrivées : les nouveaux passent tous d’abord', 'staff');
     }
     if ('auto' in body) {
       setAuto(!!body.auto);
@@ -6704,7 +6736,8 @@ const handlers = {
     await handlers['POST /api/staff/settings'](req, res, { ...rest, ...(autoBlocked ? {} : { auto }),
       gap: SCHED_DEFAULTS.gap, cap: SCHED_DEFAULTS.cap, requirePresence: SCHED_DEFAULTS.requirePresence,
       tableRotation: SCHED_DEFAULTS.tableRotation, weightedTables: SCHED_DEFAULTS.weightedTables,
-      interleaveArrivals: SCHED_DEFAULTS.interleaveArrivals,
+      interleaveArrivals: SCHED_DEFAULTS.interleaveArrivals, firstRunMax: SCHED_DEFAULTS.firstRunMax,
+      guestIsTurn: SCHED_DEFAULTS.guestIsTurn,
       battleCooldownMin: COOLDOWN_MS / 60000, battleRejectedCooldownMin: REJECTED_COOLDOWN_MS / 60000,
       battleVoteMin: VOTE_DURATION_MS / 60000, battleMinVoters: MIN_VOTERS });
     if (settings.closingAt != null) { clearClosing('settings-reset'); sched.version++; }

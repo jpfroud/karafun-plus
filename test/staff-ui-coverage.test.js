@@ -841,17 +841,24 @@ const badges = row => texts(row.querySelectorAll('.queue-tags .badge'));
 
 // Demande du 30 novembre 2026 : solos et duos déjà chantés par chaque
 // chanteur de la ligne, le nombre sur la ligne et le détail (heure du
-// dernier) au survol ; rien pour qui n'a encore rien chanté.
-test('file du bar : solos et duos déjà chantés, détail et heure du dernier au survol', async () => {
+// dernier) au survol ; rien pour qui n'a encore rien chanté. Le 1er décembre :
+// la durée écoulée depuis (« il y a 35 min »), et le même détail au téléphone,
+// sans survol, en tête du menu ⋯ de la ligne.
+test('file du bar : solos et duos déjà chantés, heure et durée du dernier, au survol et dans le menu ⋯', async () => {
   const world = queueWorld();
-  const soloAt = Date.now() - 3600000, duoAt = Date.now() - 1200000;
+  // Horloge du serveur au début d'une minute : durées exactes.
+  const now = Math.floor(Date.now() / 60000) * 60000;
+  world.now = now;
+  const soloAt = now - 3600000, duoAt = now - 1230000;
   world.people.find(p => p.id === 'alice').stages = { solo: 2, duo: 1, soloAt, duoAt };
   world.people.find(p => p.id === 'bruno').stages = { solo: 1, duo: 0, soloAt, duoAt: null };
+  world.queue[2].ids = ['bruno']; // envoi en cours, sans action
   const page = await openPage({ world });
   const lines = rows(page);
   const stage = line => line.querySelector('.queue-tags .badge.stage-count');
   assert.equal(stage(lines[0]).textContent, 'S2 D1');
-  assert.equal(stage(lines[0]).title, `Alice : 2 solos (dernier à ${hhmm(soloAt)}) · 1 duo (dernier à ${hhmm(duoAt)})`);
+  assert.equal(stage(lines[0]).title,
+    `Alice : 2 solos (dernier à ${hhmm(soloAt)}, il y a 1 h 00) · 1 duo (dernier à ${hhmm(duoAt)}, il y a 20 min)`);
   assert.equal(stage(lines[0]).getAttribute('aria-label'), null, 'le détail n’est lu qu’une fois (title)');
   // Le badge, en fin de ligne, peut être coupé : le prénom donne le même
   // détail au survol, bouton du repère (Alice) ou prénom seul (Bruno) ; la
@@ -863,6 +870,29 @@ test('file du bar : solos et duos déjà chantés, détail et heure du dernier a
   assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
   assert.equal(stage(lines[4]).title.split('\n')[1], 'Dora : 0 solo · 0 duo');
   assert.equal(stage(lines[1]), null, 'Dora seule n’a encore rien chanté : pas de repère');
+  // Menu ⋯ (téléphone et tablette, sans survol) : le toucher ouvre le même
+  // détail sous la ligne, sur toute sa largeur, une ligne par chanteur ; le
+  // menu garde ses seules actions (relecture du 2 décembre 2026 : dans le
+  // menu, le détail tenait dans 48 px et le menu passait sous les onglets).
+  // Une ligne sans action a quand même son ⋯.
+  const info = line => line.querySelector('.row-info');
+  assert.ok(!info(lines[0]), 'menu fermé : pas de détail dans la ligne');
+  const actionsOf = line => line.querySelector('.queue-actions').children.filter(child => typeof child !== 'string');
+  assert.deepEqual(actionsOf(lines[0]).map(child => child.tagName), ['BUTTON'], 'le menu garde la seule action « Retirer »');
+  await page.click(lines[0].querySelector('.row-menu-toggle'));
+  let open = rows(page)[0];
+  assert.ok(open.querySelector('.row-actions').classList.contains('open'), 'le menu ⋯ s’ouvre au toucher');
+  assert.ok(info(open)?.parent === open, 'détail sous la ligne, hors du menu');
+  assert.equal(info(open).textContent, stage(open).title);
+  await page.click(rows(page)[4].querySelector('.row-menu-toggle'));
+  assert.equal(info(rows(page)[4]).querySelectorAll('br').length, 1, 'un duo : une ligne par chanteur');
+  assert.ok(!info(rows(page)[0]), 'un seul détail ouvert à la fois');
+  assert.equal(rows(page)[1].querySelector('.row-menu-toggle')?.getAttribute('aria-label'), 'Actions pour Dora');
+  assert.equal(rows(page)[2].querySelector('.row-menu-toggle').getAttribute('aria-label'), 'Solos et duos pour Bruno');
+  await page.click(rows(page)[2].querySelector('.row-menu-toggle'));
+  open = rows(page)[2];
+  assert.match(info(open).textContent, /^Bruno : 1 solo \(dernier à \d\d:\d\d, il y a 1 h 00\) · 0 duo$/);
+  assert.equal(actionsOf(open).length, 0, 'ligne sans action : menu vide, caché');
 });
 
 test('file du bar : statuts, badges, doublons, repères et séparateur de fermeture', async () => {
@@ -2677,12 +2707,14 @@ test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
 test('règles de la soirée, envoi et lecture automatiques, rotation et version', async () => {
   const world = baseWorld();
   world.app = { version: '0.4.0', commit: 'abc1234', builtAt: '2026-10-01T12:00:00.000Z' };
-  world.settings = { ...world.settings, repeatWarnMin: 30, presenceGraceSec: 45, presenceMaxSkips: 2, interleaveArrivals: false };
+  world.settings = { ...world.settings, repeatWarnMin: 30, presenceGraceSec: 45, presenceMaxSkips: 2, interleaveArrivals: false,
+    guestIsTurn: true };
   const page = await openPage({ world });
   assert.equal(page.$('appVersion').textContent, '0.4.0 · abc1234');
   assert.match(page.$('appVersion').title, /^Version installée, construite le /);
   assert.equal(page.$('repeatWarnMin').value, 30);
   assert.equal(page.$('interleaveArrivals').checked, false);
+  assert.equal(page.$('guestKeepsFirst').checked, false, 'duo invité compté comme le premier titre');
   assert.equal(page.$('rotationPeople').checked, true);
   assert.equal(page.doc.getElementById('saveRules'), null, 'plus de bouton « Enregistrer les règles »');
   page.$('requirePresence').checked = true;
@@ -2690,7 +2722,8 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   await page.change(page.$('requirePresence'));
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { requirePresence: true });
   assert.equal(page.postsTo('/api/staff/settings').length, 1, 'une case cochée part une seule fois');
-  for (const [id, value, body] of [['gap', '3', { gap: 3 }], ['cap', '5', { cap: 5 }], ['playDelaySec', '6', { playDelaySec: 6 }],
+  for (const [id, value, body] of [['gap', '3', { gap: 3 }], ['cap', '5', { cap: 5 }], ['firstRunMax', '2', { firstRunMax: 2 }],
+    ['playDelaySec', '6', { playDelaySec: 6 }],
     ['pushDelaySec', '20', { pushDelaySec: 20 }], ['repeatWarnMin', '0', { repeatWarnMin: 0 }],
     ['presenceGraceSec', '60', { presenceGraceSec: 60 }], ['presenceMaxSkips', '4', { presenceMaxSkips: 4 }]]) {
     await page.type(page.$(id), value);
@@ -2741,6 +2774,8 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.equal(page.posts.length, count, 'un bouton radio décoché n’envoie rien');
   await page.change(page.$('interleaveArrivals'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { interleaveArrivals: true });
+  await page.change(page.$('guestKeepsFirst'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { guestIsTurn: false });
   await page.update({ settings: { ...world.settings, tableRotation: true, weightedTables: true }, app: {} });
   assert.equal(page.$('rotationCompromise').checked, true);
   assert.equal(page.$('rotationTables').checked, false);
@@ -5781,7 +5816,7 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
   const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
   assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
-  assert.deepEqual(['rotationPeople', 'interleaveArrivals'].map(inFold), ['Ordre de passage', 'Ordre de passage']);
+  assert.deepEqual(['rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold), Array(4).fill('Ordre de passage'));
   assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
   assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
   assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');

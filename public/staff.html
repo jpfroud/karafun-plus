@@ -224,6 +224,11 @@
       <p class="small muted">Priorité : la rotation des tables, puis la patience, comme « Tables à tour de rôle », mais une grande table passe un peu plus tôt dans le tour : une table de 4 compte comme 2 solistes, une table de 9 comme 3. Taille d’une table : les inscrits que le bar n’a pas marqués « Parti » qui ont un titre, prêt ou non, ou ont déjà chanté un de leurs titres ce soir (pas seulement en invité d’un duo) ; pas les places déclarées.</p>
       <label class="switch"><input id="interleaveArrivals" type="checkbox"> Intercaler une table qui arrive en nombre</label>
       <p class="small muted">Recommandé. Quand une nouvelle table inscrit plusieurs chanteurs d’un coup, les habitués peuvent chanter une fois entre eux au lieu d’attendre toute la table. Personne ne chante deux fois pendant l’attente d’un nouveau.</p>
+      <label class="switch"><input id="guestKeepsFirst" type="checkbox"> Un duo où l’on est invité ne fait pas perdre son premier titre</label>
+      <p class="small muted">Cochée par défaut. Tant qu’une personne n’a chanté aucun de ses titres, un duo où elle n’était qu’invitée ne compte pas : son premier titre reste un premier passage et ne suit pas le duo quand d’autres attendent (une ou deux chansons au moins entre les deux). Décochée : le duo compte comme son passage et son titre attend le tour suivant, comme avant ; les autres attendent un peu moins.</p>
+    </div>
+    <div class="rule-fields">
+      <label for="firstRunMax">Nouveaux de suite au plus devant un habitué (0 à 50) <span class="hint">Quand des personnes arrivent, de plusieurs tables ou non : au plus ce nombre de premiers passages d’affilée ; ensuite une personne qui a déjà chanté et attend son tour passe, la plus ancienne attente d’abord. 1 : un nouveau, un habitué, un nouveau… 0 : les nouveaux passent tous d’abord, comme avant ce réglage.</span><span class="field-number"><input id="firstRunMax" type="number" inputmode="numeric" min="0" max="50"> nouveaux</span><span class="save-status" data-save-status="firstRunMax" aria-live="polite"></span></label>
     </div>
     </details>
     <details class="disclosure"><summary>Durée et réglages des titres</summary>
@@ -249,7 +254,7 @@
     <details class="disclosure"><summary>Équité : réglages avancés</summary>
       <div class="rule-fields">
         <label for="gap">Écart à l’inscription entre deux chanteurs d’une même table (1 à 10) <span class="hint">Quand un nouveau chanteur ajoute son premier titre, on essaie de l’éloigner des chanteurs déjà inscrits à sa table. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : cet écart ne change plus leur ordre, sauf pour un duo avec quelqu’un qui a déjà chanté.</span><span class="field-number"><input id="gap" type="number" inputmode="numeric" min="1" max="10"> places</span><span class="save-status" data-save-status="gap" aria-live="polite"></span></label>
-        <label for="cap">Recul maximal d’un chanteur pendant une attente (1 à 50) <span class="hint">Les nouveaux arrivants ne peuvent pas repousser indéfiniment quelqu’un.</span><span class="field-number"><input id="cap" type="number" inputmode="numeric" min="1" max="50"> places</span><span class="save-status" data-save-status="cap" aria-live="polite"></span></label>
+        <label for="cap">Recul maximal d’un chanteur pendant une attente (1 à 50) <span class="hint">Place donnée au titre d’un nouveau parmi les inscrits. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : ce recul ne sert plus qu’à départager deux passages à égalité. Pour limiter les nouveaux qui passent d’affilée : « Nouveaux de suite au plus », dans « Ordre de passage ».</span><span class="field-number"><input id="cap" type="number" inputmode="numeric" min="1" max="50"> places</span><span class="save-status" data-save-status="cap" aria-live="polite"></span></label>
       </div>
     </details>
   </section>
@@ -881,6 +886,7 @@
     pushDelaySec: settingsField('pushDelaySec', 0, 180, 'secondes', 10),
     gap: settingsField('gap', 1, 10, 'places', 4),
     cap: settingsField('cap', 1, 50, 'places', 2),
+    firstRunMax: settingsField('firstRunMax', 0, 50, 'nouveaux', 0),
     battleCooldownMin: settingsField('battleCooldownMin', 1, 120, 'minutes', 30),
     battleRejectedCooldownMin: settingsField('battleRejectedCooldownMin', 1, 120, 'minutes', 5),
     battleVoteMin: settingsField('battleVoteMin', 1, 120, 'minutes', 15),
@@ -2577,7 +2583,7 @@
     $('recoveryBox').hidden = !S.recoveredPending;
     $('helperLogin').textContent = S.kf?.username || 'FileKaraoke';
     for (const id of ['battleCooldownMin', 'battleRejectedCooldownMin', 'battleVoteMin', 'battleMinVoters', 'requirePresence',
-      'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'gap', 'cap', 'singerSongSettings',
+      'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'gap', 'cap', 'firstRunMax', 'singerSongSettings',
       'duoOnly', 'maxSongOn', 'maxSongMin', 'maxSongSecPart']) syncField($(id));
     renderMaxSong();
     renderSongSupport();
@@ -2598,6 +2604,7 @@
     $('rotationTables').checked = !!S.settings.tableRotation && !S.settings.weightedTables;
     $('rotationCompromise').checked = !!S.settings.tableRotation && !!S.settings.weightedTables;
     $('interleaveArrivals').checked = S.settings.interleaveArrivals !== false;
+    $('guestKeepsFirst').checked = S.settings.guestIsTurn !== true;
     renderSolver();
     renderStageHistory();
 
@@ -2682,9 +2689,12 @@
     let plannedIndex = 0;
     const lineKey = q => q.source === 'helper' && q.id ? `p:${q.id}|${q.song?.entryId || ''}` :
       q.source === 'karafun' && q.ours && q.queueId ? `k:${q.queueId}` : null;
+    // Menu ⋯ d'une ligne : celle qu'on peut sélectionner, ou une ligne qui n'a
+    // que le détail de ses solos et duos (envoi en cours).
+    const menuKey = q => lineKey(q) || (q.ids?.length ? `i:${q.source}|${q.ids.join('+')}` : null);
     const liveKeys = new Set(S.queue.map(lineKey).filter(Boolean));
     for (const key of [...selectedLines]) if (!liveKeys.has(key)) selectedLines.delete(key);
-    if (openRowMenu && !liveKeys.has(openRowMenu)) openRowMenu = null;
+    if (openRowMenu && !S.queue.some(q => menuKey(q) === openRowMenu)) openRowMenu = null;
     $('removeSelected').disabled = selectedLines.size === 0;
     $('removeSelected').textContent = selectedLines.size ? `Retirer la sélection (${selectedLines.size})` : 'Retirer la sélection';
     $('selectAllQueue').checked = liveKeys.size > 0 && selectedLines.size === liveKeys.size;
@@ -2700,7 +2710,7 @@
     function queueRow(q, up) {
       const movable = q.source === 'helper' && q.id && !q.future;
       const index = movable ? plannedIndex++ : -1;
-      const key = lineKey(q);
+      const key = lineKey(q), menu = menuKey(q);
       const title = q.song?.title || q.title || '—';
       const artist = q.song?.artist || q.artist || '';
       const status = q.leaving ? 'Sort de KaraFun' : q.waitingPresence ? (q.source === 'karafun' ? 'Dans KaraFun · Je suis là attendu' : 'Je suis là attendu') : q.source === 'karafun' ? (q.ours ? 'Dans KaraFun' : 'Ajouté dans KaraFun') : q.source === 'envoi' ? 'Envoi' : q.future ? 'Titre suivant' : 'À venir';
@@ -2715,8 +2725,16 @@
       // l'heure du dernier de chaque au survol, pour repérer d'un coup d'œil
       // une attente trop longue (demande du 30 novembre 2026). En dernier :
       // faute de place, il est coupé avant les badges qui appellent un geste.
+      // Avec la durée écoulée depuis, à la minute de l'horloge du serveur
+      // comme l'activité des solos (demande du 1er décembre 2026 : « il y a
+      // 35 minutes » plutôt que l'heure seule). Sous 900 px, sans survol, le
+      // toucher du ⋯ de la ligne ouvre le même détail sous elle, sur toute sa
+      // largeur (`stageInfo`) ; dans le menu, il tenait dans 48 px et le menu
+      // passait sous la barre d'onglets (relecture du 2 décembre 2026).
       const singers = lineIds.map(personOf).filter(Boolean);
-      const stageCount = (n, one, many, at) => `${n} ${n > 1 ? many : one}${at ? ` (dernier à ${hhmm(at)})` : ''}`;
+      const minuteStart = Math.floor((Number(S?.now) || Date.now()) / 60000) * 60000;
+      const ago = at => { const minutes = Math.max(0, Math.floor((minuteStart - at) / 60000)); return minutes < 1 ? 'à l’instant' : `il y a ${sinceText(minutes)}`; };
+      const stageCount = (n, one, many, at) => `${n} ${n > 1 ? many : one}${at ? ` (dernier à ${hhmm(at)}, ${ago(at)})` : ''}`;
       const stageDetail = singers.map(p => `${p.name} : ${stageCount(p.stages?.solo || 0, 'solo', 'solos', p.stages?.soloAt)}` +
         ` · ${stageCount(p.stages?.duo || 0, 'duo', 'duos', p.stages?.duoAt)}`).join('\n');
       const stageShown = singers.some(p => p.stages?.solo || p.stages?.duo);
@@ -2727,6 +2745,7 @@
       const personTitle = [q.name || q.singer || '—', stageShown ? stageDetail : ''].filter(Boolean).join('\n');
       const stageBadge = stageShown ?
         `<span class="badge stage-count" role="img" title="${esc(stageDetail)}">${esc(singers.map(p => `S${p.stages?.solo || 0} D${p.stages?.duo || 0}`).join(' / '))}</span>` : '';
+      const stageInfo = stageShown ? `<p class="row-info">${stageDetail.split('\n').map(esc).join('<br>')}</p>` : '';
       const idleTags = lineIds.map(personOf).map(p => [p, activityOf(p)]).filter(([, a]) => a?.level === 'late')
         .map(([p, a]) => {
           // Duo : « Prénom : inactif 52 min » forme un bloc, qui passe à la ligne
@@ -2760,7 +2779,7 @@
         <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère"${stageShown ? ` title="${esc(stageDetail)}"` : ''}>${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(personTitle)}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${previousBadge(lineIds)}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}${stageBadge}</span></div>
         <div class="song-cell${marks ? ' has-marks' : ''}" title="${esc(title)}${artist ? ` — ${esc(artist)}` : ''}">${marks ? `${marks}<span class="song-main">${songMain}</span>` : songMain}${songArtist}</div>
         <div class="eta">${q.eta ? hhmm(q.eta) : '—'}</div>
-        <div class="row-actions${actions && openRowMenu === key ? ' open' : ''}${up ? ' up' : ''}">${actions ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(key || '')}" aria-expanded="${openRowMenu === key}" aria-label="Actions pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>
+        <div class="row-actions${(actions || stageInfo) && openRowMenu === menu ? ' open' : ''}${up ? ' up' : ''}">${actions || stageInfo ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(menu || '')}" aria-expanded="${openRowMenu === menu}" aria-label="${actions ? 'Actions' : 'Solos et duos'} pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>${stageInfo && openRowMenu === menu ? stageInfo : ''}
       </div>`;
     }
     $('queueHint').textContent = moveArmed ? 'Choisis maintenant la ligne où placer cette chanson, ou retouche sa poignée pour annuler.'
@@ -3389,6 +3408,7 @@
     };
   }
   $('interleaveArrivals').onchange = () => act('/api/staff/settings', { interleaveArrivals: $('interleaveArrivals').checked }, 'Réglage enregistré');
+  $('guestKeepsFirst').onchange = () => act('/api/staff/settings', { guestIsTurn: !$('guestKeepsFirst').checked }, 'Réglage enregistré');
   $('battleCloseVote').onclick = () => {
     if (confirm('Clore le vote maintenant et décider avec les votes déjà exprimés ?')) act('/api/staff/battle/close', {}, 'Vote clos');
   };

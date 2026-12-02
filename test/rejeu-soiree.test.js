@@ -14,7 +14,12 @@ const FIXTURE = path.join(__dirname, 'fixtures', 'soiree-2026-10-15-anonyme.json
 const JAR = path.join(__dirname, '..', 'solver', 'target', 'karafun-solver.jar');
 const ev = rejeu.loadEvening(FIXTURE);
 let forced = null;
-const forcedRun = async () => forced ||= await rejeu.runForced(ev);
+// Règles du soir du 15 octobre, pour les essais de fidélité à la soirée
+// vécue : un duo où l'on est invité comptait comme son passage (réglage de
+// comparaison de l'ordonnanceur, depuis le 1er décembre 2026), et les premiers
+// passages passaient tous avant les habitués (« Nouveaux de suite au plus » à 0).
+const RULES_15_OCT = { guestIsTurn: true, firstRunMax: 0 };
+const forcedRun = async () => forced ||= await rejeu.runForced(ev, { options: RULES_15_OCT });
 const ids = d => d?.ids.join('+');
 // Envois réels du 15 octobre servis avant un premier passage demandé plus tôt.
 const FIRST_COME_MISSES = ['21:02:29', '21:09:20', '21:17:43', '21:21:38'];
@@ -136,7 +141,7 @@ test('CLI : rejeu libre, résumé, trace et JSON', async t => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const json = path.join(dir, 'rejeu.json');
   const code = await rejeu.main([FIXTURE, '--libre', '--court', '--trace', '21:39', '--json', json,
-    '--option', 'spacingSongs=2'], l => lines.push(l));
+    '--option', 'spacingSongs=2', '--option', 'guestIsTurn=true', '--option', 'firstRunMax=0'], l => lines.push(l));
   assert.equal(code, 0);
   const text = lines.join('\n');
   assert.match(text, /^REJEU LIBRE \[sans Timefold\] options spacingSongs=2/);
@@ -2677,7 +2682,7 @@ test('rejeu forcé avec Timefold : l’égalité de 21:06:30 est départagée co
   { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
     // Jusqu'au nouveau tour de 21:49:51 seulement : un calcul court par décision.
     const until = ev.events.find(e => e.ev === 'turn.sent' && rejeu.timeOf(e.t) === '21:49:51').t;
-    const res = await rejeu.runForced(ev, { solver: JAR, moves: 1000, until });
+    const res = await rejeu.runForced(ev, { solver: JAR, moves: 1000, until, options: RULES_15_OCT });
     const sends = res.decisions.filter(d => d.kind === 'send');
     assert.equal(sends.at(-1).time, '21:49:51');
     const tie = sends.find(d => d.time === '21:06:30');
@@ -3308,13 +3313,13 @@ test('C5 : rejeu --gestes : une fusion écrite en quatre person.moved refaite pa
 test('C5 : rejeu --gestes : deux gestes de suite vers deux cibles, deux appels ; ancienne version sans moveToTable : non rejoué, avertissement', async () => {
   const two = withMoves([[parisAt('22:00:00'), 'S05', 'T4', 'T1'], [parisAt('22:00:00'), 'S06', 'T4', 'T3']]);
   const spy = spyMoves();
-  try { await rejeu.runFree(two, { gestures: true }); } finally { spy.restore(); }
+  try { await rejeu.runFree(two, { gestures: true, options: RULES_15_OCT }); } finally { spy.restore(); }
   assert.deepEqual(spy.calls, [{ ids: 1, to: 'T1', from: 'T4' }, { ids: 1, to: 'T3', from: 'T4' }]);
   const { Scheduler } = require('../scheduler');
   const move = Scheduler.prototype.moveToTable;
   delete Scheduler.prototype.moveToTable;
   let old;
-  try { old = await rejeu.runFree(two, { gestures: true }); } finally { Scheduler.prototype.moveToTable = move; }
+  try { old = await rejeu.runFree(two, { gestures: true, options: RULES_15_OCT }); } finally { Scheduler.prototype.moveToTable = move; }
   assert.equal(old.notReplayed['person.moved'], 2);
   assert.ok(old.warnings.some(w => /déplacements de table non rejoués : .* n'a pas moveToTable/.test(w)), old.warnings.join(' | '));
   assert.deepEqual(old.gestures, {});
