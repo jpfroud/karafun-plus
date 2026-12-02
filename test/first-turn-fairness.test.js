@@ -834,9 +834,9 @@ test('invitée d’un duo en début de soirée : son premier titre n’est plus 
 // invitée en duo par une autre, nouvelle elle aussi, puis ajoute son propre
 // titre. Sans le duo, son titre était 2e ; avec, il partait 26e, comme si le
 // duo était son premier titre. Un duo où l'on n'est qu'invitée ne compte pas :
-// son titre reste un premier passage, deux chansons après le duo : les
-// habitués ont tous chanté dans le tour, deux s'intercalent et leur passage
-// compte pour le tour suivant (dette).
+// son titre reste un premier passage, pas juste après le duo : les habitués
+// ont tous chanté dans le tour, un seul s'intercale et son passage compte
+// pour le tour suivant (dette).
 // Case du bar décochée (`guestIsTurn`) : comme avant, il attend la fin du tour.
 test('nouvelle invitée en duo par un autre nouveau : son propre titre reste un premier passage', () => {
   for (const options of [{}, { tableRotation: true }, { tableRotation: true, weightedTables: true }, { guestIsTurn: true }]) {
@@ -860,9 +860,9 @@ test('nouvelle invitée en duo par un autre nouveau : son propre titre reste un 
       assert.equal(own, forecast.length - 1, `case décochée : son titre attend la fin du tour (${context})`);
       continue;
     }
-    // Deux chansons après le duo (répit), pas en fin de tour : les habitués
-    // qui s'intercalent paient leur dette (relectures du 2 décembre 2026).
-    assert.equal(own, 3, `son titre part après deux habitués intercalés, pas en fin de tour : ${own + 1}e (${context})`);
+    // Une chanson de répit, pas en fin de tour : l'habitué qui s'intercale
+    // paie sa dette (relectures du 2 décembre 2026).
+    assert.equal(own, 2, `son titre part après un habitué intercalé, pas en fin de tour : ${own + 1}e (${context})`);
     const sent = Array.from({ length: own + 1 }, () => label(play(s)));
     assert.deepEqual(sent, forecast.slice(0, own + 1), `${JSON.stringify(options)} : l’envoi suit la file annoncée`);
     assert.equal(guest.duetGuestCount, 1);
@@ -871,11 +871,12 @@ test('nouvelle invitée en duo par un autre nouveau : son propre titre reste un 
 });
 
 // ---------------------------------------------------------------- relecture du 2 décembre 2026
-// Répit de deux chansons après un duo : si tous ceux qui peuvent passer ont
-// déjà chanté dans le tour, ceux qui s'intercalent paient leur dette (leur
+// Répit après un duo : si tous ceux qui peuvent passer ont déjà chanté dans
+// le tour, une seule chanson, celle d'un habitué qui paie sa dette (son
 // passage compte pour le tour suivant). Sans dette, des habitués rechantaient
 // dans le tour ; sans répit, l'invitée suivait son duo (« Intercaler une table
-// qui arrive en nombre » décochée).
+// qui arrive en nombre » décochée) ; à deux dettes par duo, les habitués
+// perdaient un passage au fil des arrivées.
 test('répit de l’invitée d’un duo : personne ne rechante dans le tour en attendant son titre', () => {
   for (const options of [{}, { tableRotation: true }, { interleaveArrivals: false }]) {
     const s = new Scheduler(options);
@@ -892,12 +893,99 @@ test('répit de l’invitée d’un duo : personne ne rechante dans le tour en a
     const sung = sels.map(sel => sel.ids.map(id => s.people.get(id).name).join('&'));
     const context = `${JSON.stringify(options)} : ${sung.join(' ')}`;
     // Après le duo : le titre de G et un passage pour chaque habitué, sans
-    // personne deux fois ; les deux habitués du répit paient leur dette.
+    // personne deux fois ; l'habitué du répit paie sa dette, pas les autres.
     assert.equal(sung[0], 'O&G', context);
     assert.deepEqual([...sung.slice(1)].sort(), ['G', 'R1', 'R2', 'R3', 'R4'], context);
-    assert.equal(sung.indexOf('G'), 3, `son titre part deux chansons après le duo, pas en fin de tour : ${context}`);
-    assert.ok(sels.slice(1, 3).every(sel => sel.borrowedIds?.length === 1), `passages du répit pris sur le tour suivant : ${context}`);
+    assert.equal(sung.indexOf('G'), 2, `son titre part une chanson après le duo, pas en fin de tour : ${context}`);
+    assert.equal(sels[1].borrowedIds?.length, 1, `passage du répit pris sur le tour suivant : ${context}`);
+    assert.ok(sels.slice(3).every(sel => !sel.borrowedIds), `les autres habitués ne paient rien : ${context}`);
   }
+});
+
+// Relecture de convergence du 2 décembre 2026 : pendant le répit de
+// l'invitée, (1) elle ne remonte pas en invitée d'un autre duo, son premier
+// titre passe d'abord ; (2) l'auteur du duo ne rechante pas dans la foulée
+// quand il est la seule autre personne qui attend ; (3) une priorité du bar
+// ne crée pas de dette ; (4) un duo qui présente un nouveau non plus.
+// `*` : passage pris sur le tour suivant (dette).
+test('répit de l’invitée d’un duo : ni duo d’un autre, ni auteur qui enchaîne, ni dette sur un geste du bar ou un nouveau', () => {
+  const scene = setup => {
+    const s = new Scheduler();
+    let n = 1;
+    const tune = () => song(n++);
+    const name = id => s.people.get(id).name;
+    const played = [];
+    const step = () => {
+      const sel = s.select();
+      if (!sel) return null;
+      s.commit(sel);
+      played.push(sel.ids.map(name).join('+') + (sel.borrowedIds?.length ? '*' : ''));
+      return sel;
+    };
+    setup({ s, tune, step });
+    return played;
+  };
+  const guestAgain = scene(({ s, tune, step }) => {
+    const [X, Y, P] = ['X', 'Y', 'P'].map(name => person(s, `T${name}`, name));
+    const O = person(s, 'A', 'O', 2), G = person(s, 'A', 'G');
+    [X, Y, P].forEach(p => s.chooseSong(p, tune()));
+    s.inviteDuet(O, G.id, tune());
+    for (let k = 0; k < 3; k++) s.songEnded(step().ids);
+    const duo = step(); // O+G
+    s.chooseSong(G, tune());
+    const d = s.inviteDuet(P, G.id, tune());
+    s.answerDuet(G, true, d.entryId);
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.songEnded(duo.ids);
+    for (let k = 0; k < 6; k++) {
+      const sel = step();
+      if (!sel) break;
+      s.songEnded(sel.ids);
+      for (const p of [X, Y, O, P]) if (!s.songsOf(p).length) s.chooseSong(p, tune());
+    }
+  });
+  assert.deepEqual(guestAgain, ['X', 'Y', 'P', 'O+G', 'X*', 'G', 'Y', 'O', 'P+G', 'X'], 'son titre avant le duo de P');
+  const ownerAlone = scene(({ s, tune, step }) => {
+    s.setHeadcount('A', 2); s.setHeadcount('B', 1);
+    const [X, O, G] = [['B', 'X'], ['A', 'O'], ['A', 'G']].map(([tableId, name]) => s.join({ tableId, name }));
+    s.chooseSong(X, tune());
+    s.inviteDuet(O, G.id, tune()); // premier titre d'O : duo avec G, de sa table
+    s.chooseSong(O, tune(), 'append'); // second titre d'O, après le duo
+    s.songEnded(step().ids);
+    const duo = step();
+    s.chooseSong(G, tune()); // pendant le duo
+    s.songEnded(duo.ids);
+    for (let k = 0; k < 2; k++) s.songEnded(step().ids);
+  });
+  assert.deepEqual(ownerAlone, ['X', 'O+G', 'G', 'O'], 'l’auteur du duo n’enchaîne pas');
+  const barPriority = scene(({ s, tune, step }) => {
+    const X = person(s, 'B', 'X'), Y = person(s, 'C', 'Y'), O = person(s, 'A', 'O', 2), G = person(s, 'A', 'G');
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.inviteDuet(O, G.id, tune());
+    for (let k = 0; k < 2; k++) s.songEnded(step().ids);
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    const duo = step();
+    s.chooseSong(G, tune()); s.chooseSong(O, tune());
+    s.staffMove(Y.id, 0); // « Priorité » pendant le répit
+    s.songEnded(duo.ids);
+    for (let k = 0; k < 4; k++) { const sel = step(); if (!sel) break; s.songEnded(sel.ids); }
+  });
+  assert.deepEqual(barPriority, ['X', 'Y', 'O+G', 'Y', 'G', 'X', 'O'], 'la priorité du bar ne crée pas de dette');
+  const newcomerDuo = scene(({ s, tune, step }) => {
+    const X = person(s, 'B', 'X'), Y = person(s, 'C', 'Y'), W = person(s, 'D', 'W');
+    const O = person(s, 'A', 'O', 2), G = person(s, 'A', 'G');
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.inviteDuet(O, G.id, tune());
+    for (let k = 0; k < 2; k++) s.songEnded(step().ids);
+    const duo = step();
+    s.chooseSong(G, tune());
+    const d = s.inviteDuet(X, W.id, tune()); // W n'est jamais montée sur scène
+    s.answerDuet(W, true, d.entryId);
+    s.chooseSong(Y, tune());
+    s.songEnded(duo.ids);
+    for (let k = 0; k < 3; k++) { const sel = step(); if (!sel) break; s.songEnded(sel.ids); }
+  });
+  assert.deepEqual(newcomerDuo, ['X', 'Y', 'O+G', 'X+W', 'G', 'Y'], 'le duo qui présente W ne crée pas de dette');
 });
 
 // Suites de premiers passages (case du duo invité, « Nouveaux de suite au
@@ -1036,7 +1124,7 @@ test('céder sa place : ni à soi-même, ni à quelqu’un marqué « Parti »',
   const order = () => s.readyView().map(turn => s.people.get(turn.ids[0]).name);
   assert.throws(() => s.giveSpot(lea, lea.id), /propre place/);
   s.leave(max, 'staff');
-  assert.throws(() => s.giveSpot(lea, max.id), /Parti/);
+  assert.throws(() => s.giveSpot(lea, max.id), /marquée partie/);
   assert.deepEqual(order(), ['Léa']);
   assert.equal(max.givenWait, undefined, 'aucune attente gardée pour son retour');
 });

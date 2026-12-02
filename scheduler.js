@@ -235,7 +235,9 @@ class Scheduler {
   // repassait aussi tôt que les autres au tour suivant (un soliste deux fois
   // pendant une attente de 65 min, soirée du 10 octobre). Le prochain annoncé
   // quand le tour semblait fini, puis rattrapé par une arrivée, est dans le
-  // même cas (`reservedNext.borrowable`). Une dette pèse sur les titres du
+  // même cas (`reservedNext.borrowable`), comme le passage choisi pendant le
+  // répit de l'invitée d'un duo quand tous ceux qui peuvent partir ont déjà
+  // chanté dans le tour (`restBorrow`, rotation.js#_pick). Une dette pèse sur les titres du
   // débiteur : invité du duo d'un auteur encore neuf dans le tour, il ne
   // retarde pas cet auteur (`inRound` dans `_pick`). Sans bonus ni malus, un
   // passage non emprunté d'une personne déjà comptée dans le tour (invitée de
