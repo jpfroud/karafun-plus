@@ -988,6 +988,131 @@ test('répit de l’invitée d’un duo : ni duo d’un autre, ni auteur qui enc
   assert.deepEqual(newcomerDuo, ['X', 'Y', 'O+G', 'X+W', 'G', 'Y'], 'le duo qui présente W ne crée pas de dette');
 });
 
+// Relecture de convergence du 2 décembre 2026, essais des relecteurs : la
+// clause du duo pendant le répit, la branche des deux chansons et l'ordre
+// fixé par le bar (glisser-déposer) pendant le répit.
+const restScene = (options, setup) => {
+  const s = new Scheduler(options);
+  let n = 1;
+  const tune = () => song(n++);
+  const name = id => s.people.get(id).name;
+  const played = [];
+  const step = () => {
+    const sel = s.select();
+    if (!sel) return null;
+    s.commit(sel);
+    played.push(sel.ids.map(name).join('+') + (sel.borrowedIds?.length ? '*' : ''));
+    return sel;
+  };
+  setup({ s, tune, step });
+  return played;
+};
+const restPlay = (step, s, k) => { for (let i = 0; i < k; i++) { const sel = step(); if (!sel) break; s.songEnded(sel.ids); } };
+
+test('répit de l’invitée : pas de duo d’un habitué dans un tour neuf ; le duo d’un nouveau, si', () => {
+  const reinvited = restScene({}, ({ s, tune, step }) => {
+    const [X, Y, P] = ['X', 'Y', 'P'].map(name => person(s, `T${name}`, name));
+    const O = person(s, 'A', 'O', 2), G = person(s, 'A', 'G');
+    [X, Y, P, O].forEach(p => s.chooseSong(p, tune()));
+    restPlay(step, s, 4);
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.inviteDuet(O, G.id, tune());
+    restPlay(step, s, 2); // X* O+G
+    const y = step(); // Y ouvre un tour neuf
+    s.chooseSong(G, tune());
+    const d = s.inviteDuet(P, G.id, tune()); s.answerDuet(G, true, d.entryId);
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.songEnded(y.ids);
+    restPlay(step, s, 4);
+  });
+  assert.deepEqual(reinvited, ['X', 'Y', 'P', 'O', 'X*', 'O+G', 'Y', 'G', 'X*', 'P+G', 'Y']);
+  const newcomer = restScene({ interleaveArrivals: false }, ({ s, tune, step }) => {
+    const X = person(s, 'B', 'X'), Y = person(s, 'C', 'Y'), O = person(s, 'A', 'O', 2), G = person(s, 'A', 'G');
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.inviteDuet(O, G.id, tune());
+    restPlay(step, s, 2);
+    const duo = step();
+    s.chooseSong(G, tune());
+    const N = person(s, 'D', 'N');
+    const d = s.inviteDuet(N, G.id, tune()); s.answerDuet(G, true, d.entryId);
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.songEnded(duo.ids);
+    restPlay(step, s, 4);
+  });
+  assert.deepEqual(newcomer, ['X', 'Y', 'O+G', 'N+G', 'X', 'Y', 'G']);
+});
+
+test('répit de l’invitée : deux chansons quand quelqu’un de neuf dans le tour peut passer', () => {
+  for (const spacingSongs of [0, 1]) {
+    const played = restScene({ spacingSongs }, ({ s, tune, step }) => {
+      const X = person(s, 'TX', 'X'), Y = person(s, 'TY', 'Y'), R = person(s, 'TR', 'R');
+      const O = person(s, 'A', 'O', 2), G = person(s, 'A', 'G');
+      [X, Y, R].forEach(p => s.chooseSong(p, tune()));
+      restPlay(step, s, 3);
+      s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+      restPlay(step, s, 1);
+      s.inviteDuet(O, G.id, tune());
+      const duo = step();
+      s.chooseSong(G, tune()); s.chooseSong(R, tune());
+      s.songEnded(duo.ids);
+      restPlay(step, s, 3);
+    });
+    assert.deepEqual(played, ['X', 'Y', 'R', 'X', 'O+G', 'Y', 'R', 'G'], `spacingSongs ${spacingSongs}`);
+  }
+});
+
+test('répit de l’invitée : un glisser-déposer du bar ne crée pas de dette', () => {
+  const played = restScene({}, ({ s, tune, step }) => {
+    const X = person(s, 'B', 'X'), Y = person(s, 'C', 'Y'), O = person(s, 'A', 'O', 2), G = person(s, 'A', 'G');
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    s.inviteDuet(O, G.id, tune());
+    restPlay(step, s, 2);
+    s.chooseSong(X, tune()); s.chooseSong(Y, tune());
+    const duo = step();
+    s.chooseSong(G, tune()); s.chooseSong(O, tune());
+    s.staffMove(Y.id, 1); // glissé, pas « Priorité »
+    s.songEnded(duo.ids);
+    restPlay(step, s, 4);
+  });
+  assert.deepEqual(played, ['X', 'Y', 'O+G', 'X', 'Y', 'G', 'O']);
+});
+
+// Contre-relecture du 2 décembre 2026 : une invitée déjà montée sur scène en
+// invitée d'un duo n'est pas « présentée » de nouveau par un autre duo où
+// elle n'est qu'invitée. Ce duo passait devant Q, qui n'avait pas chanté
+// dans le tour, et son auteur R1 y rechantait sans dette.
+test('duo avec une invitée déjà montée sur scène : pas devant ceux qui n’ont pas chanté dans le tour', () => {
+  const s = new Scheduler();
+  let n = 1;
+  const tune = () => song(n++);
+  const name = id => s.people.get(id).name;
+  const seq = [];
+  const step = () => {
+    const sel = s.select();
+    if (!sel) return null;
+    s.commit(sel); s.songEnded(sel.ids);
+    seq.push(sel.ids.map(name).join('+') + (sel.borrowedIds?.length ? '*' : '') + (sel.newPersonRound ? '|' : ''));
+    return sel;
+  };
+  const R1 = s.join({ tableId: 'A', name: 'R1', headcount: 1 });
+  const R2 = s.join({ tableId: 'B', name: 'R2', headcount: 2 });
+  const D = s.join({ tableId: 'B', name: 'D', headcount: 2 });
+  const S = ['S1', 'S2', 'S3'].map((nm, i) => s.join({ tableId: `E${i}`, name: nm, headcount: 1 }));
+  const Q = s.join({ tableId: 'C', name: 'Q', headcount: 1 });
+  [R1, R2, ...S, Q].forEach(p => s.chooseSong(p, tune()));
+  for (let k = 0; k < 6; k++) step(); // tour 1
+  s.chooseSong(R1, tune()); step(); // tour 2 : R1
+  s.inviteDuet(R2, D.id, tune()); step(); // R2+D, D seulement invitée
+  S.forEach(p => s.chooseSong(p, tune()));
+  for (let k = 0; k < 3; k++) step();
+  s.chooseSong(Q, tune()); // Q attend son passage du tour 2
+  const d2 = s.inviteDuet(R1, D.id, tune()); // R1, déjà passé dans le tour 2, invite D
+  s.answerDuet(D, true, d2.entryId);
+  assert.deepEqual(s.readyView().map(t => t.ids.map(name).join('+')), ['Q', 'R1+D'], 'file annoncée');
+  step(); step();
+  assert.deepEqual(seq.slice(-2), ['Q', 'R1+D|'], 'Q d’abord, puis le duo de R1 ouvre le tour suivant');
+});
+
 // Suites de premiers passages (case du duo invité, « Nouveaux de suite au
 // plus ») : n'y comptent que les arrivées, des personnes qui ont demandé leur
 // titre après le début de l'attente, à l'heure de la demande de leur premier
