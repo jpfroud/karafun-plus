@@ -4280,6 +4280,26 @@ test('page du bar au téléphone : champs de saisie d’au moins 16 px, QR entie
   assert.ok(viewport && !/maximum-scale|user-scalable/.test(viewport), `zoom de l’utilisateur laissé libre : ${viewport}`);
 });
 
+// Regression: ISSUE-001 — fiche « Détails » d'une table coupée sur iPhone : son bas
+// (« Fermer », « Table partie », barre « Déplacer » collée) passait sous la barre du
+// navigateur, et le défilement partait vers la page derrière la fiche.
+// Found by /qa on 2026-12-03
+// Report: .gstack/qa-reports/run-20261203T203134Z/qa-report-fiche-table-2026-12-03.md (rapport local)
+test('fenêtres du bar au téléphone : hauteur bornée par la zone visible, jamais par vh, défilement gardé dans la fenêtre', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Sur iPhone, 100vh vaut l'écran barres du navigateur repliées : barres affichées, une
+  // fenêtre de 100vh - 24 px dépasse la zone visible et son bas passe sous la barre. Une
+  // fenêtre modale est fixe : son bloc conteneur est la zone visible, et un % la suit
+  // (c'est ce que fait la règle par défaut du navigateur). Chromium, sans barres
+  // dynamiques, ne montre pas la différence : la règle se vérifie ici.
+  const body = [...css.matchAll(/^\s*\.staff-dialog\s*\{([^}]*)\}/gm)].map(m => m[1]).join(';');
+  const heights = [...body.matchAll(/max-height:\s*([^;]+)/g)].map(m => m[1].trim());
+  assert.ok(heights.length > 0 && heights.every(value => value.includes('%') && !/\d(?:[sld]?v(?:h|w|b|i|min|max))\b/.test(value)),
+    `hauteur des fenêtres du bar en % de la zone visible, sans unité vh : ${JSON.stringify(heights)}`);
+  assert.match(body, /overflow:\s*auto/, 'la fenêtre défile');
+  assert.match(body, /overscroll-behavior:\s*contain/, 'au bout de la fenêtre, le défilement ne passe pas à la page derrière');
+});
+
 test('repère : un simple indice noté sur la personne, consultable sur Scène, dans Repères et la file, sans vérification', async () => {
   const world = baseWorld();
   world.stage = { ours: true, ids: ['alice'], queueId: 'q1', singers: [{ id: 'alice', name: 'Alice', table: 'Table 1' }], title: 'Titre' };

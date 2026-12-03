@@ -522,7 +522,12 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .end-panel { border-color: rgba(255,93,108,.45); }
 .end-panel h2 { color: var(--bad); }
 .battle-settings label .save-status { flex-basis: 100%; }
-.staff-dialog { max-height: calc(100vh - 24px); overflow: auto; }
+/* Fenêtres du bar : hauteur bornée par la zone visible (fenêtre modale, donc fixe : son bloc
+   conteneur est cette zone, comme dans la règle par défaut du navigateur), jamais par 100vh :
+   sur iPhone, vh vaut l'écran barres du navigateur repliées ; barres affichées, le bas de la
+   fenêtre (« Fermer », barre « Déplacer ») passait sous la barre. Au bout de la fenêtre, le
+   défilement ne passe pas à la page derrière. */
+.staff-dialog { max-height: calc(100% - 24px); overflow: auto; overscroll-behavior: contain; }
 /* Titre qui reçoit le focus à l'ouverture d'une fenêtre de QR : pas une commande, pas de cadre. */
 .staff-dialog [tabindex="-1"]:focus { outline: none; }
 .qr-dialog { width: min(520px, calc(100vw - 16px)); text-align: center; }
