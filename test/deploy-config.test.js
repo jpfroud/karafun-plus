@@ -81,9 +81,13 @@ test('D1 Dockerfile et contrat', () => {
   }
 
   // Mises à niveau ciblées de paquets Debian (SECURITY.md) : une étape par paquet et
-  // une seule mise à niveau par étape. Avant elle, la construction s'arrête si l'image
-  // de base a déjà le correctif (retirer l'étape) ; après, si la version installée ne
-  // l'a pas (un miroir de Debian en retard laisserait sinon l'ancienne sans erreur).
+  // une seule mise à niveau par étape, limitée à ce paquet. Par défaut, apt met aussi
+  // à niveau les autres paquets installés de la même source (libssl3t64 entraînerait
+  // openssl-provider-legacy), et la garde de leur propre étape, les trouvant déjà
+  // corrigés, arrêterait la construction. Avant la mise à niveau, la construction
+  // s'arrête si l'image de base a déjà le correctif (retirer l'étape) ; après, si la
+  // version installée ne l'a pas (un miroir de Debian en retard laisserait sinon
+  // l'ancienne sans erreur).
   // Chaque garde lit la version de ce même paquet et s'arrête elle-même par exit 1 ;
   // les listes d'apt ne restent pas dans l'image. L'en-tête du Dockerfile vaut pour
   // toutes ces étapes : il ne nomme aucun de leurs paquets.
@@ -96,6 +100,9 @@ test('D1 Dockerfile et contrat', () => {
     const paquets = mises[0][1].trim().split(/\s+/);
     assert.equal(paquets.length, 1, `un seul paquet par étape --only-upgrade : ${paquets.join(' ')}`);
     const [paquet] = paquets;
+    const installation = /apt-get install\b([^&]*?)--only-upgrade\b/.exec(etape);
+    assert.ok(installation && /(?:^|\s)-o APT::Get::Upgrade-By-Source-Package=false(?:\s|$)/.test(installation[1]),
+      `${paquet} : apt-get install -o APT::Get::Upgrade-By-Source-Package=false, sinon apt met aussi à niveau les autres paquets installés de la même source, et leur propre étape s'arrête`);
     const corrige = /\bcorrige=(\S+)/.exec(etape)?.[1];
     assert.ok(corrige, `version corrigée de ${paquet} nommée dans l’étape`);
     const avant = [...etape.matchAll(GARDE_AVANT)];
