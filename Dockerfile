@@ -1,7 +1,10 @@
 # Images de base épinglées par empreinte (index multi-architecture) : même
 # construction partout, sauf les mises à niveau ciblées de paquets Debian de l'étape
 # finale (version du jour de Debian, SECURITY.md) ; Dependabot propose chaque
-# nouvelle empreinte en PR.
+# nouvelle empreinte en PR. Chaque mise à niveau ciblée ne touche que son paquet
+# (APT::Get::Upgrade-By-Source-Package=false) : sinon apt mettrait aussi à niveau
+# les autres paquets installés de la même source, et leur propre étape, les trouvant
+# déjà corrigés, arrêterait la construction.
 FROM --platform=$BUILDPLATFORM maven:3.10-eclipse-temurin-25@sha256:047a82fc82c613266cfb1b66fd920be9c8ba51fd67edc68245e4542768f45e36 AS solveur
 WORKDIR /build
 COPY solver/pom.xml solver/pom.xml
@@ -67,7 +70,7 @@ RUN corrige=1:1.3.dfsg+really1.3.1-1+deb13u1 \
       echo "zlib1g de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
     fi \
  && apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade zlib1g \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade zlib1g \
  && rm -rf /var/lib/apt/lists/* \
  && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge "$corrige"; then \
       echo "zlib1g sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
@@ -83,10 +86,38 @@ RUN corrige=1.5.7+dfsg-1+deb13u1 \
       echo "libzstd1 de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
     fi \
  && apt-get update \
- && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libzstd1 \
  && rm -rf /var/lib/apt/lists/* \
  && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge "$corrige"; then \
       echo "libzstd1 sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
+    fi
+# Correctif d'OpenSSL publié par Debian (CVE-2026-107494, CVE-2026-124709) que
+# l'image node:26-trixie-slim n'embarque pas encore (3.5.7-1~deb13u3 au
+# 6 décembre 2026), pour ses deux paquets installés, libssl3t64 et
+# openssl-provider-legacy : une étape chacun. Mise à niveau de ce seul paquet, puis
+# version vérifiée : un miroir de Debian en retard laisserait sinon l'ancienne,
+# sans erreur. À retirer dès que l'empreinte de l'image de base contient le
+# correctif : la construction échoue alors en le disant, et le retrait se fait
+# dans la PR d'empreinte de Dependabot (SECURITY.md).
+RUN corrige=3.5.10-1~deb13u1 \
+ && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge "$corrige"; then \
+      echo "libssl3t64 de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libssl3t64 \
+ && rm -rf /var/lib/apt/lists/* \
+ && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge "$corrige"; then \
+      echo "libssl3t64 sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
+    fi
+RUN corrige=3.5.10-1~deb13u1 \
+ && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge "$corrige"; then \
+      echo "openssl-provider-legacy de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade openssl-provider-legacy \
+ && rm -rf /var/lib/apt/lists/* \
+ && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge "$corrige"; then \
+      echo "openssl-provider-legacy sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
     fi
 # L'application n'utilise que node : npm, npx, corepack et yarn de l'image de
 # base (et leurs propres dépendances, souvent signalées vulnérables) sont retirés.
