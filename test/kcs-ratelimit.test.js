@@ -805,6 +805,82 @@ test('AppLeftEvent sans fin, la page relue redonne une URL refermée aussitôt :
   assert.equal(bridge.connectionState().phase, 'ready');
 });
 
+// Soirées des 2, 3 et 4 décembre : KaraFun a fini la session d'une connexion
+// qui marchait depuis des heures (fermeture 4220, ou AppLeftEvent). L'URL
+// gardée menait ensuite à une session vide (état en mémoire de KaraFun puis
+// AppLeftEvent aussitôt), « Reconnecter » compris ; la page, relue seulement
+// au bout de 20 reconnexions (2 à 5 min avec les clics du bar), donnait la
+// session ouverte entre-temps par KaraFun.
+const sessionUrl = session => `wss://kcs.exemple.invalid/remote?token=jeton-factice-${session}`;
+const sessionPage = session => ok(`<script>var Settings = ${JSON.stringify({ kcs_url: sessionUrl(session) })};</script>`);
+
+test('coupure d’une connexion qui marchait (4220), puis session vide par l’URL gardée : page relue aussitôt, reconnectée en quelques secondes', async t => {
+  mockTime(t, Date.parse('2026-12-03T19:54:00Z'));
+  let session = 'a';
+  const env = fakes(t, () => sessionPage(session));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  for (let i = 0; i < 6; i++) { env.sockets[0].receive({ id: 900 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(2000); }
+  // KaraFun finit la session et en ouvre une autre, que donne sa page.
+  session = 'b';
+  const lostAt = Date.now();
+  env.sockets[0].serverClose(4220);
+  await untilNextTry(t, bridge);
+  assert.equal(env.sockets[1].url, sessionUrl('a'), 'premier essai par l’URL gardée, sans page');
+  assert.equal(env.calls.length, 1);
+  accept(env.sockets[1], { appLeft: true });
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 2, 'session vide : la page est relue aussitôt');
+  assert.equal(env.sockets[2].url, sessionUrl('b'));
+  accept(env.sockets[2]);
+  assert.equal(bridge.connectionState().phase, 'ready');
+  assert.ok(Date.now() - lostAt < 10000, `reconnectée ${Date.now() - lostAt} ms après la coupure`);
+  assert.ok(bridge.events.some(e => e.name === 'url-kcs-oubliee' && e.data.cause === 'session vide après une coupure'));
+});
+
+// Vendredi 4 décembre vers 21 h 30 : la page relue donnait elle aussi une
+// session vide ; seule la Télécommande arrêtée puis réactivée dans KaraFun a
+// rétabli la connexion. KaraFun peut aussi revenir seul (PC du bar privé
+// d'Internet un moment) : l'URL de la page est réessayée sans relire la page
+// à chaque essai, et la file repart seule dès que KaraFun refuse l'ancienne
+// URL (Télécommande relancée).
+test('session vide aussi par la page relue : URL réessayée sans autre page, Télécommande relancée dans KaraFun : reconnectée seule', async t => {
+  mockTime(t, Date.parse('2026-12-04T20:30:00Z'));
+  let session = 'a';
+  const env = fakes(t, () => sessionPage(session));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  for (let i = 0; i < 6; i++) { env.sockets[0].receive({ id: 900 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(2000); }
+  env.sockets[0].receive({ type: 'remote.AppLeftEvent', payload: {} });
+  await untilNextTry(t, bridge);
+  accept(env.sockets[1], { appLeft: true });
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 2, 'session vide : la page est relue aussitôt');
+  // La page donne la même session, toujours vide.
+  accept(env.sockets[2], { appLeft: true });
+  for (let i = 3; i < 6; i++) {
+    await untilNextTry(t, bridge);
+    assert.equal(env.sockets[i].url, sessionUrl('a'), `essai ${i} : URL de la page réessayée`);
+    accept(env.sockets[i], { appLeft: true });
+  }
+  assert.equal(env.calls.length, 2, 'pas d’autre page');
+  assert.equal(bridge.connectionState().phase, 'retry', 'essais poursuivis');
+  // Télécommande arrêtée puis réactivée : l'ancienne URL est refusée, la page donne la nouvelle session.
+  session = 'b';
+  await untilNextTry(t, bridge);
+  env.sockets[6].open();
+  env.sockets[6].serverClose(4210);
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 3);
+  assert.equal(env.sockets[7].url, sessionUrl('b'));
+  accept(env.sockets[7]);
+  assert.equal(bridge.connectionState().phase, 'ready');
+});
+
 test('URL gardée refusée avant authentification (4403) : une seule nouvelle découverte', async t => {
   mockTime(t, Date.parse('2026-10-02T18:00:00Z'));
   const env = fakes(t);
