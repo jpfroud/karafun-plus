@@ -203,18 +203,34 @@ const LINK_STABLE_MS = 10000;
 // du serveur (chacun reste dans le journal de KaraFun).
 const IGNORED_LOG_EVERY_MS = 60000;
 // 20 connexions de suite closes aussitôt par AppLeftEvent (environ 10 min) :
-// l'URL gardée est peut-être périmée, la page est relue une fois (budgétée).
-// Sans ce filet, même « Reconnecter » réessaierait la même URL. Si l'URL que
-// donne cette page se referme aussi aussitôt, KaraFun reste absent : essais
-// arrêtés, comme pour « KaraFun fermé » (sinon le cycle durerait la nuit).
-// Après la coupure d'une connexion qui avait tenu, la page est relue dès la
-// première connexion close aussitôt : KaraFun a fini cette session et en a
-// ouvert une autre (fermeture 4220 ou AppLeftEvent, soirées des 2, 3 et 4
+// l'URL gardée est peut-être périmée, la page est relue une fois (budgétée,
+// après l'essai prévu à la fin d'une limite de KaraFun). Sans ce filet, même
+// « Reconnecter » réessaierait la même URL. Si l'URL que donne cette page se
+// referme aussi aussitôt, KaraFun reste absent : essais arrêtés, comme pour
+// « KaraFun fermé » (sinon le cycle durerait la nuit).
+// Après la coupure d'une connexion qui avait tenu, la page est lue dès la
+// première connexion close aussitôt : KaraFun a peut-être fini cette session
+// et ouvert une autre (fermeture 4220 ou AppLeftEvent, soirées des 2, 3 et 4
 // décembre : 2 à 5 min de coupure à réessayer l'URL d'une session vide,
-// « Reconnecter » compris). Si la page redonne une session vide, son URL est
-// réessayée sans autre page jusqu'aux 20 connexions (KaraFun peut revenir
-// seul, ou refuser l'ancienne URL quand sa Télécommande est relancée).
+// « Reconnecter » compris). Simple vérification (EMPTY_SESSION_CHECK) : seule
+// l'URL que donne la page remplace l'URL gardée ; page « fermé » (KaraFun qui
+// redémarre, sa session encore ouverte), refusée ou en panne, l'URL gardée
+// est réessayée comme avant, sans relances rapides ni arrêt. Tant que la
+// session reste vide, la page est revérifiée 1 min puis 2 min après la
+// vérification précédente (KaraFun qui rouvre sa session un peu plus tard,
+// ou redémarre) : trois lectures au plus par coupure, aucune une fois les 20
+// connexions atteintes (leur relecture suffit), jamais avant l'essai prévu
+// après une limite de KaraFun ni avec la dernière page automatique de
+// l'heure (gardée pour les autres relances). Si la page redonne une session
+// vide, son URL est réessayée (KaraFun peut revenir seul, ou refuser
+// l'ancienne URL quand sa Télécommande est relancée).
 const APP_LEFT_REDISCOVER = 20;
+const EMPTY_SESSION_CHECK = 'session vide après une coupure';
+// Attente avant chaque vérification, comptée depuis la précédente (depuis la
+// coupure pour la première) ; 15 s seulement après une vérification restée
+// sans réponse du site de KaraFun.
+const EMPTY_SESSION_CHECKS_MS = [0, 60000, 120000];
+const EMPTY_SESSION_RETRY_MS = 15000;
 // Page de découverte (https://www.karafun.com/<code>/) : KaraFun ne répond
 // qu'aux 20 à 40 premières requêtes de chaque heure pleine depuis une même
 // adresse, les deux domaines confondus, puis refuse tout jusqu'à l'heure
@@ -247,8 +263,10 @@ const DISCOVERY_COVER_MS = 420000;
 // URL KCS gardée en échec 20 fois de suite sans refus de KaraFun (erreur,
 // coupure 1006, délai dépassé : le réseau plutôt que l'URL), soit environ
 // 9 min : la page est relue une fois pour la vérifier, si le budget le
-// permet. L'URL n'est oubliée que si KaraFun répond (réseau revenu) ; réseau
-// toujours coupé, elle reste gardée et les relances du WebSocket continuent.
+// permet et hors limite de KaraFun. L'URL n'est remplacée que par celle que
+// donne la page, ou oubliée si la page dit le code inconnu (KaraFun fermé) ;
+// réseau toujours coupé, page refusée, en panne ou inattendue, elle reste
+// gardée et les relances du WebSocket continuent.
 const URL_FAIL_REDISCOVER = 20;
 // Fermeture du WebSocket par laquelle KaraFun refuse l'URL avant
 // l'authentification : session finie (4403, observé la nuit du 2 octobre),
@@ -480,9 +498,10 @@ class KaraFunBridge extends EventEmitter {
     this._appLeftStreak = 0;
     // Page déjà relue après une série d'AppLeftEvent, sans connexion qui tienne depuis.
     this._appLeftChecked = false;
-    // Connexion qui avait tenu perdue depuis la dernière lecture de la page :
-    // l'URL gardée date d'avant la coupure (APP_LEFT_REDISCOVER).
-    this._lostSincePage = false;
+    // Vérifications de l'URL gardée depuis la coupure d'une connexion qui
+    // avait tenu (EMPTY_SESSION_CHECKS_MS) : null, ou { step : vérifications
+    // faites, at : moment permis pour la suivante }.
+    this._emptyCheck = null;
     this._retryKind = null;
     // Heure pleine du dernier arrêt des essais (KaraFun fermé), oubliée dès
     // que KaraFun est joint : pas de nouvelle série de relances rapides avant.
@@ -539,6 +558,13 @@ class KaraFunBridge extends EventEmitter {
     return byBar ? this._pageBudget(now).used < PAGE_LIMIT : this._autoLeft(now) > 0;
   }
 
+  // Vérification automatique de l'URL gardée par la page : jamais avant
+  // l'essai prévu après une limite de KaraFun (l'URL reste réessayée), et
+  // `reserve` pages automatiques de l'heure laissées aux autres relances.
+  _canCheckPage(reserve = 0, now = Date.now()) {
+    return !this._limitPending(now) && this._autoLeft(now) > reserve;
+  }
+
   // Une page de plus. Le fichier est relu d'abord : une autre File karaoké
   // du même dossier (même connexion Internet) a pu en lire aussi.
   _countPage(byBar, now = Date.now()) {
@@ -560,6 +586,14 @@ class KaraFunBridge extends EventEmitter {
 
   _limitActive(now = Date.now()) {
     return this._limit && now < this._limit.until ? this._limit : null;
+  }
+
+  // Limite encore due par une vérification de l'URL gardée : jusqu'à l'essai
+  // automatique prévu après elle (heure pleine plus la gigue, comme dans
+  // _pageGate), pas seulement jusqu'à l'heure pleine.
+  _limitPending(now = Date.now()) {
+    const limit = this._limit;
+    return !!limit && now < Math.max(limit.until, limit.retryAt ?? 0);
   }
 
   // Refus de KaraFun : rien avant l'heure donnée par Retry-After, sinon avant
@@ -929,19 +963,35 @@ class KaraFunBridge extends EventEmitter {
     if (!active()) return;
     // Une vraie réponse de KaraFun lève la limite.
     if (found.status && found.kind !== 'refused' && this._limit) { this._limit = null; this._savePages(); }
-    // Vérification de l'URL gardée : KaraFun répond, elle est oubliée (une
-    // URL neuve la remplace) ; pas de réponse, le réseau est toujours coupé :
-    // elle reste gardée et le WebSocket est réessayé toutes les 30 s.
+    // Vérification de l'URL gardée : seule l'URL que donne la page la
+    // remplace. Sans réponse (réseau toujours coupé), page refusée, en panne
+    // ou inattendue, elle reste gardée et le WebSocket est réessayé (3 à
+    // 30 s). Code inconnu : oubliée après 20 échecs du réseau (KaraFun
+    // fermé), gardée après une session vide (KaraFun qui redémarre peut
+    // rejoindre sa session).
+    const empty = kcs?.check === EMPTY_SESSION_CHECK;
     if (kcs) {
-      if (!found.status) { kcs.check = false; this._discoveryFailed({ ...found, sentAt }, 'socket'); return; }
-      this._forgetKcs(null, 'échecs répétés');
+      if (!found.settings && (empty || found.kind !== 'unknown-code')) {
+        kcs.check = false;
+        // Vérification restée sans réponse du site de KaraFun (réseau, délai
+        // dépassé, site en panne, page inattendue) : la suivante 15 s après.
+        if (empty && this._emptyCheck && !['refused', 'unknown-code'].includes(found.kind)) {
+          this._emptyCheck.at = Math.min(this._emptyCheck.at, Date.now() + EMPTY_SESSION_RETRY_MS);
+        }
+        this._discoveryFailed({ ...found, sentAt }, 'socket');
+        return;
+      }
+      this._forgetKcs(null, empty ? EMPTY_SESSION_CHECK : 'échecs répétés');
     }
     if (!found.settings) { this._discoveryFailed({ ...found, sentAt }); return; }
     this._record('info', 'discovery', { host: found.host, status: found.status, keys: found.keys });
     if (!found.settings.kcs_url) { this._openLegacy(base, active); return; }
     this._kcs = { code: this.code, url: found.settings.kcs_url };
     this._urlFailures = 0;
-    this._lostSincePage = false;
+    // Page lue pour une autre raison (clic, nouveau code, URL refusée,
+    // relecture des 20 connexions) : plus de vérification avant la prochaine
+    // coupure d'une connexion qui tient.
+    if (!empty) this._emptyCheck = null;
     // La cadence des échecs de découverte ne repart de 5 s qu'une fois l'URL
     // acceptée par KaraFun (proven), au premier « KaraFun fermé » après une
     // autre panne, ou après un arrêt des essais : une URL toute neuve refusée,
@@ -968,7 +1018,9 @@ class KaraFunBridge extends EventEmitter {
     return classifyDiscovery(info.host, response, html);
   }
 
-  // `mode` : 'socket' quand une URL gardée reste à réessayer (réseau coupé).
+  // `mode` : 'socket' quand une URL gardée reste à réessayer (réseau coupé,
+  // vérification sans URL neuve) : ni relances rapides de « KaraFun fermé »,
+  // ni attente ou alerte de la limite, qui ne vise que la page.
   _discoveryFailed(found, mode = 'discovery') {
     const [reason, message] = DISCOVERY_ERRORS[found.kind];
     this.lastError = (this.appMode === 'server' && Object.hasOwn(SERVER_DISCOVERY_MESSAGES, found.kind) ? SERVER_DISCOVERY_MESSAGES[found.kind] : message)(found.status);
@@ -978,8 +1030,10 @@ class KaraFunBridge extends EventEmitter {
     if (this.bases.length > 1) this.baseIdx++;
     const where = [kind, status && `HTTP ${status}`, host, finalHost && `→ ${finalHost}`,
       keys && `Settings ${keys.Settings ? 'présent' : 'absent'}, kcs_url ${keys.kcs_url ? 'présent' : 'absent'}`].filter(Boolean).join(', ');
+    const socket = mode === 'socket';
     this._retry(reason, { detail: `${this.lastError} [${where}]`, same: `${kind}|${status}|${this.lastError}`,
-      mode: kind === 'unknown-code' ? 'closed' : mode, kind: kind === 'refused' ? 'limited' : kind === 'unknown-code' ? 'closed' : null });
+      mode: kind === 'unknown-code' && !socket ? 'closed' : mode,
+      kind: socket ? null : kind === 'refused' ? 'limited' : kind === 'unknown-code' ? 'closed' : null });
     // Jamais le code ni l'URL KCS : l'hôte, l'état HTTP, le budget de l'heure.
     // `nextAt` null : essais arrêtés.
     const limit = this._limitActive();
@@ -1006,11 +1060,11 @@ class KaraFunBridge extends EventEmitter {
     if (mode === 'socket' && !this._isLocal() && this._kcs?.code !== this.code) mode = 'discovery';
     // Connexion qui a tenu : une série d'AppLeftEvent repart de zéro (la
     // coupure compte pour une, comme un AppLeftEvent sur cette connexion), et
-    // l'URL gardée date désormais d'avant la coupure.
+    // l'URL gardée, qui date désormais d'avant la coupure, sera vérifiée.
     if (link.provenAt != null && now - link.provenAt >= LINK_STABLE_MS) {
       this._appLeftChecked = false;
       this._appLeftStreak = 1;
-      this._lostSincePage = true;
+      this._emptyCheck = { step: 0, at: now };
     }
     // Premier « KaraFun fermé » après une autre panne (réseau coupé au
     // démarrage…), y compris l'URL gardée refusée : la série de relances
@@ -1203,7 +1257,8 @@ class KaraFunBridge extends EventEmitter {
         // KaraFun absent : le serveur KCS renvoie son dernier état puis
         // AppLeftEvent dès la connexion (session vide). Reconnexion par l'URL
         // gardée ; si elle date d'avant la coupure d'une connexion qui
-        // marchait, page relue aussitôt (APP_LEFT_REDISCOVER) ; après la
+        // marchait, page lue aussitôt pour la vérifier, puis 1 min et 2 min
+        // après si la session reste vide (APP_LEFT_REDISCOVER) ; après la
         // relecture des 20 reconnexions sans connexion qui tienne, essais
         // arrêtés.
         const brief = this._link.provenAt != null && Date.now() - this._link.provenAt < LINK_STABLE_MS;
@@ -1219,15 +1274,24 @@ class KaraFunBridge extends EventEmitter {
           this._retry(reason, { mode: 'stop', kind: 'closed' });
           return;
         }
-        // Une page au plus par coupure, et seulement si le budget le permet ;
-        // sinon, l'URL gardée est réessayée comme avant.
-        if (brief && this._lostSincePage && this._kcs && this._canReadPage(false)) {
-          this._lostSincePage = false;
-          this._forgetKcs(null, 'session vide après une coupure');
+        // Vérifications de l'URL gardée, trois au plus par coupure : elle
+        // n'est remplacée que par celle que donne la page (_open) ; sinon,
+        // réessayée comme avant. Aucune à partir des 20 reconnexions : leur
+        // relecture, juste après, suffit.
+        const check = this._emptyCheck, now = Date.now();
+        if (brief && check && check.step < EMPTY_SESSION_CHECKS_MS.length && now >= check.at && this._kcs &&
+          this._appLeftStreak < APP_LEFT_REDISCOVER && this._canCheckPage(1, now)) {
+          check.step++;
+          check.at = now + (EMPTY_SESSION_CHECKS_MS[check.step] ?? 0);
+          this._kcs.check = EMPTY_SESSION_CHECK;
           this._retry(reason, { mode: 'page' });
           return;
         }
-        if (this._appLeftStreak < APP_LEFT_REDISCOVER) { this._retry(reason); return; }
+        // Relecture des 20 reconnexions : après l'essai prévu à la fin d'une
+        // limite de KaraFun, l'URL gardée restant réessayée en attendant. Sans
+        // budget, elle est oubliée : « Reconnecter » lit alors la page sur la
+        // réserve du bar.
+        if (this._appLeftStreak < APP_LEFT_REDISCOVER || this._limitPending(now)) { this._retry(reason); return; }
         this._appLeftStreak = 0;
         this._appLeftChecked = true;
         this._forgetKcs(null, 'AppLeftEvent répétés');
@@ -1269,7 +1333,9 @@ class KaraFunBridge extends EventEmitter {
     // arrêtés.
     // Erreur, coupure 1006 ou délai dépassé : le réseau plutôt que l'URL
     // (Wi-Fi qui saute). Elle est gardée et réessayée toutes les 3 à 30 s,
-    // sans page ; après 20 échecs de suite, la page est relue une fois.
+    // sans page ; après 20 échecs de suite, la page est relue une fois pour
+    // la vérifier (URL_FAIL_REDISCOVER), jamais avant l'essai prévu après une
+    // limite de KaraFun.
     const lost = (message, reason, code = null) => {
       if (!active()) return;
       this.unreachable = true;
@@ -1278,10 +1344,14 @@ class KaraFunBridge extends EventEmitter {
       if (this._link.provenAt != null) { this._retry(reason); return; }
       if (urlRejected(code)) {
         this._forgetKcs(code);
-        this._retry(CLOSED_REASON, { mode: kept ? 'page' : 'closed', kind: 'closed' });
+        // Page à relire retenue par une limite de KaraFun (vérification
+        // refusée, URL gardée réessayée entre-temps) : le bar voit la limite.
+        const limited = kept && this._limitActive();
+        this._retry(limited ? DISCOVERY_ERRORS.refused[0] : CLOSED_REASON,
+          { mode: kept ? 'page' : 'closed', kind: limited ? 'limited' : 'closed' });
         return;
       }
-      if (++this._urlFailures < URL_FAIL_REDISCOVER || !this._kcs || !this._canReadPage(false)) { this._retry(reason); return; }
+      if (++this._urlFailures < URL_FAIL_REDISCOVER || !this._kcs || !this._canCheckPage()) { this._retry(reason); return; }
       this._urlFailures = 0;
       this._kcs.check = true;
       this._retry(reason, { mode: 'page' });
