@@ -805,6 +805,292 @@ test('AppLeftEvent sans fin, la page relue redonne une URL refermée aussitôt :
   assert.equal(bridge.connectionState().phase, 'ready');
 });
 
+// Soirées des 2, 3 et 4 décembre : KaraFun a fini la session d'une connexion
+// qui marchait depuis des heures (fermeture 4220, ou AppLeftEvent). L'URL
+// gardée menait ensuite à une session vide (état en mémoire de KaraFun puis
+// AppLeftEvent aussitôt), « Reconnecter » compris ; la page, relue seulement
+// au bout de 20 reconnexions (2 à 5 min avec les clics du bar), donnait la
+// session ouverte entre-temps par KaraFun.
+const sessionUrl = session => `wss://kcs.exemple.invalid/remote?token=jeton-factice-${session}`;
+const sessionPage = session => ok(`<script>var Settings = ${JSON.stringify({ kcs_url: sessionUrl(session) })};</script>`);
+// Connexion qui tient 12 s (KaraFun envoie ses Ping) : au-delà des 10 s d'une connexion brève.
+const hold = (t, ws) => { for (let i = 0; i < 6; i++) { ws.receive({ id: 900 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(2000); } };
+
+test('coupure d’une connexion qui marchait (4220), puis session vide par l’URL gardée : page relue aussitôt, reconnectée en quelques secondes', async t => {
+  mockTime(t, Date.parse('2026-12-03T19:54:00Z'));
+  let session = 'a';
+  const env = fakes(t, () => sessionPage(session));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  // KaraFun finit la session et en ouvre une autre, que donne sa page.
+  session = 'b';
+  const lostAt = Date.now();
+  env.sockets[0].serverClose(4220);
+  await untilNextTry(t, bridge);
+  assert.equal(env.sockets[1].url, sessionUrl('a'), 'premier essai par l’URL gardée, sans page');
+  assert.equal(env.calls.length, 1);
+  accept(env.sockets[1], { appLeft: true });
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 2, 'session vide : la page est relue aussitôt');
+  assert.equal(env.sockets[2].url, sessionUrl('b'));
+  accept(env.sockets[2]);
+  assert.equal(bridge.connectionState().phase, 'ready');
+  assert.ok(Date.now() - lostAt < 10000, `reconnectée ${Date.now() - lostAt} ms après la coupure`);
+  assert.ok(bridge.events.some(e => e.name === 'url-kcs-oubliee' && e.data.cause === 'session vide après une coupure'));
+});
+
+// Vendredi 4 décembre vers 21 h 30 : la page relue donnait elle aussi une
+// session vide ; seule la Télécommande arrêtée puis réactivée dans KaraFun a
+// rétabli la connexion. KaraFun peut aussi revenir seul (PC du bar privé
+// d'Internet un moment) : l'URL de la page est réessayée sans relire la page
+// à chaque essai, et la file repart seule dès que KaraFun refuse l'ancienne
+// URL (Télécommande relancée).
+test('session vide aussi par la page relue : URL réessayée sans autre page, Télécommande relancée dans KaraFun : reconnectée seule', async t => {
+  mockTime(t, Date.parse('2026-12-04T20:30:00Z'));
+  let session = 'a';
+  const env = fakes(t, () => sessionPage(session));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  env.sockets[0].receive({ type: 'remote.AppLeftEvent', payload: {} });
+  await untilNextTry(t, bridge);
+  accept(env.sockets[1], { appLeft: true });
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 2, 'session vide : la page est relue aussitôt');
+  // La page donne la même session, toujours vide.
+  accept(env.sockets[2], { appLeft: true });
+  for (let i = 3; i < 6; i++) {
+    await untilNextTry(t, bridge);
+    assert.equal(env.sockets[i].url, sessionUrl('a'), `essai ${i} : URL de la page réessayée`);
+    accept(env.sockets[i], { appLeft: true });
+  }
+  assert.equal(env.calls.length, 2, 'pas d’autre page');
+  assert.equal(bridge.connectionState().phase, 'retry', 'essais poursuivis');
+  // Télécommande arrêtée puis réactivée : l'ancienne URL est refusée, la page donne la nouvelle session.
+  session = 'b';
+  await untilNextTry(t, bridge);
+  env.sockets[6].open();
+  env.sockets[6].serverClose(4210);
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 3);
+  assert.equal(env.sockets[7].url, sessionUrl('b'));
+  accept(env.sockets[7]);
+  assert.equal(bridge.connectionState().phase, 'ready');
+});
+
+// La page lue après une session vide ne fait que vérifier l'URL gardée :
+// seule l'URL qu'elle donne la remplace. Page refusée (KaraFun limite les
+// essais) : l'URL gardée reste réessayée, clics compris, jusqu'au retour de
+// KaraFun dans sa session, même au-delà des 20 reconnexions tant que dure la
+// limite.
+test('session vide après une coupure, page refusée (429) : URL gardée réessayée, clic permis, reconnectée au retour de KaraFun', async t => {
+  mockTime(t, Date.parse('2026-12-04T20:30:00Z'));
+  let answer = () => sessionPage('a');
+  const env = fakes(t, () => answer());
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  answer = () => refused();
+  const lostAt = Date.now();
+  env.sockets[0].serverClose(1006);
+  await untilNextTry(t, bridge);
+  accept(env.sockets[1], { appLeft: true });
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 2, 'session vide : la page est relue aussitôt');
+  assert.ok(bridge.retryAt - Date.now() <= 30000, 'URL gardée réessayée sans attendre la fin de la limite');
+  assert.equal(bridge.connectionState().alert, null, 'pas d’alerte de limite : le WebSocket est réessayé');
+  assert.equal(bridge.connect(CODE), 'started', '« Reconnecter » réessaie l’URL gardée');
+  const backAt = lostAt + 12 * MIN;
+  await drive(t, bridge, env, { end: backAt + MIN, onSocket: ws => accept(ws, { appLeft: Date.now() < backAt }), done: () => bridge.ready });
+  assert.equal(bridge.connectionState().phase, 'ready');
+  assert.equal(env.calls.length, 2, 'aucune autre page pendant la limite');
+  assert.ok(env.sockets.every(ws => ws.url === sessionUrl('a')));
+});
+
+// Fin de la limite : la relecture des 20 connexions attend l'essai prévu
+// après elle (heure pleine plus la gigue, comme les autres essais
+// automatiques), et c'est la seule : pas de vérification juste avant.
+test('session vide après une coupure, page refusée (429), KaraFun toujours absent : une seule relecture après la limite, pas avant son essai prévu, puis arrêt', async t => {
+  mockTime(t, Date.parse('2026-12-04T20:30:00Z'));
+  let answer = () => sessionPage('a');
+  const env = fakes(t, () => answer());
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  answer = () => refused();
+  env.sockets[0].serverClose(1006);
+  const empty = ws => accept(ws, { appLeft: true });
+  await drive(t, bridge, env, { end: Date.parse('2026-12-04T20:59:59Z'), onSocket: empty });
+  assert.equal(env.calls.length, 2, 'aucune page pendant la limite');
+  // KaraFun toujours absent ; sa page répond de nouveau (même session).
+  answer = () => sessionPage('a');
+  await drive(t, bridge, env, { end: Date.parse('2026-12-04T21:30:00Z'), onSocket: empty,
+    done: () => bridge.connectionState().phase === 'stopped' });
+  assert.equal(env.calls.length, 3, 'une seule relecture après la limite');
+  assert.ok(env.calls[2].at >= Date.parse('2026-12-04T21:00:32.500Z'),
+    `page relue à ${new Date(env.calls[2].at).toISOString()} : pas avant l’essai prévu après la limite`);
+  assert.equal(bridge.connectionState().label, STOPPED);
+});
+
+// Vérification refusée, URL gardée réessayée ; la Télécommande relancée dans
+// KaraFun lui fait refuser l'ancienne URL (4210) : la page à relire attend la
+// fin de la limite, et le bar voit l'alerte de limite, pas « KaraFun fermé ».
+test('session vide après une coupure, vérification refusée (429), puis ancienne URL refusée (4210) : alerte de limite jusqu’à la page relue', async t => {
+  mockTime(t, Date.parse('2026-12-04T20:30:00Z'));
+  let answer = () => sessionPage('a');
+  const env = fakes(t, () => answer());
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  answer = () => refused();
+  env.sockets[0].serverClose(1006);
+  await untilNextTry(t, bridge);
+  accept(env.sockets[1], { appLeft: true });
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 2, 'vérification refusée');
+  await untilNextTry(t, bridge);
+  // Télécommande arrêtée puis réactivée : KaraFun refuse l'ancienne URL.
+  env.sockets[2].open();
+  env.sockets[2].serverClose(4210);
+  const until = Date.parse('2026-12-04T21:00:00Z');
+  const state = bridge.connectionState();
+  assert.equal(state.label, `KaraFun limite les essais jusqu’à ${clockOf(until)}`);
+  assert.equal(state.alert, LIMIT_ALERT(clockOf(until)));
+  assert.equal(bridge.retryAt, until + 32500, 'page relue à l’essai prévu après la limite');
+  answer = () => sessionPage('b');
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 3);
+  accept(env.sockets.at(-1));
+  assert.equal(bridge.connectionState().phase, 'ready');
+});
+
+// KaraFun redémarré (mise à jour, PC relancé) pendant que sa session KCS
+// traîne : sa page dit « fermé » quelques minutes. L'URL gardée reste
+// réessayée comme avant, sans relances rapides ni arrêt des essais ; la page
+// n'est revérifiée que deux fois, 1 min puis 2 min après la précédente.
+test('session vide après une coupure, page « KaraFun fermé » pendant un redémarrage de 5 min : pas d’arrêt des essais, reconnectée seule', async t => {
+  mockTime(t, Date.parse('2026-12-03T20:05:00Z'));
+  let away = false;
+  const env = fakes(t, () => (away ? CLOSED : sessionPage('a')));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  away = true;
+  const backAt = Date.now() + 5 * MIN;
+  env.sockets[0].receive({ type: 'remote.AppLeftEvent', payload: {} });
+  await drive(t, bridge, env, { end: backAt + MIN, onSocket: ws => { away = Date.now() < backAt; accept(ws, { appLeft: away }); },
+    done: () => bridge.ready || bridge.connectionState().phase === 'stopped' });
+  assert.equal(bridge.connectionState().phase, 'ready');
+  assert.equal(env.calls.length, 4, 'trois vérifications au plus pendant le redémarrage');
+  assert.ok(env.calls[2].at - env.calls[1].at >= MIN && env.calls[3].at - env.calls[2].at >= 2 * MIN,
+    'page « fermé » : vérifications espacées de 1 min, puis de 2 min');
+});
+
+// KaraFun rouvre sa session un peu plus tard (reconnexion, redémarrage) : sa
+// page donne encore l'ancienne session jusque-là. Tant que la session reste
+// vide, la page est revérifiée 1 min puis 2 min après la vérification
+// précédente, sans attendre la relecture des 20 connexions.
+test('session vide après une coupure, nouvelle session ouverte par KaraFun 2 min 30 plus tard : trouvée par la page revérifiée, sans clic', async t => {
+  mockTime(t, Date.parse('2026-12-03T19:54:00Z'));
+  let backAt = Infinity;
+  const env = fakes(t, () => sessionPage(Date.now() >= backAt ? 'b' : 'a'));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  const lostAt = Date.now();
+  backAt = lostAt + 150000;
+  env.sockets[0].serverClose(4220);
+  // L'ancienne session reste vide ; KaraFun est dans la nouvelle.
+  await drive(t, bridge, env, { end: lostAt + 15 * MIN, onSocket: ws => accept(ws, { appLeft: ws.url === sessionUrl('a') }),
+    done: () => bridge.ready || bridge.connectionState().phase === 'stopped' });
+  assert.equal(bridge.connectionState().phase, 'ready');
+  assert.equal(env.sockets.at(-1).url, sessionUrl('b'));
+  assert.ok(Date.now() - lostAt < 4 * MIN, `reconnectée ${Math.round((Date.now() - lostAt) / 1000)} s après la coupure`);
+  assert.equal(env.calls.length, 4, 'démarrage, puis trois vérifications');
+  assert.ok(env.calls[2].at - env.calls[1].at >= MIN && env.calls[3].at - env.calls[2].at >= 2 * MIN,
+    'vérifications espacées de 1 min, puis de 2 min');
+});
+
+// Vérification restée sans réponse du site de KaraFun (délai dépassé, site
+// en panne, page inattendue) : la suivante 15 s après, pas 1 min.
+test('session vide après une coupure, page de vérification en panne (502) : revérifiée 15 s après, nouvelle session trouvée', async t => {
+  mockTime(t, Date.parse('2026-12-03T19:54:00Z'));
+  let pages = 0;
+  const env = fakes(t, () => (++pages === 1 ? sessionPage('a') : pages === 2 ? SITE_DOWN() : sessionPage('b')));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  const lostAt = Date.now();
+  env.sockets[0].serverClose(4220);
+  await drive(t, bridge, env, { end: lostAt + 15 * MIN, onSocket: ws => accept(ws, { appLeft: ws.url === sessionUrl('a') }),
+    done: () => bridge.ready || bridge.connectionState().phase === 'stopped' });
+  assert.equal(bridge.connectionState().phase, 'ready');
+  assert.equal(env.sockets.at(-1).url, sessionUrl('b'));
+  assert.equal(env.calls.length, 3, 'démarrage, la vérification en panne, puis la suivante');
+  assert.ok(env.calls[2].at - env.calls[1].at >= 15000, 'pas avant 15 s');
+  assert.ok(Date.now() - lostAt < 45000, `reconnectée ${Math.round((Date.now() - lostAt) / 1000)} s après la coupure`);
+});
+
+test('session vide après une coupure, une seule page automatique restante dans l’heure : gardée pour les autres relances', async t => {
+  const start = Date.parse('2026-12-04T20:30:00Z');
+  mockTime(t, start);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-reserve-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const budgetFile = path.join(dir, 'karafun-pages.json');
+  // 8 pages déjà lues cette heure, dont 8 automatiques ; le démarrage en lit une de plus.
+  fs.writeFileSync(budgetFile, JSON.stringify({ hour: hourOf(start), used: 8, auto: 8 }));
+  const env = fakes(t, () => sessionPage('a'));
+  const { bridge } = bridgeFor(t, { budgetFile });
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  hold(t, env.sockets[0]);
+  env.sockets[0].serverClose(4220);
+  await untilNextTry(t, bridge);
+  accept(env.sockets[1], { appLeft: true });
+  await untilNextTry(t, bridge);
+  assert.equal(env.calls.length, 1, 'pas de relecture : dernière page automatique de l’heure gardée');
+  assert.equal(env.sockets[2].url, sessionUrl('a'), 'URL gardée réessayée');
+});
+
+// La coupure d'une connexion qui marchait remet la série d'AppLeftEvent à 1 :
+// des sessions vides d'avant ne raccourcissent pas les essais suivants.
+test('session vide après une coupure qui suit des sessions vides : la série repart de 1, 20 connexions avant l’arrêt', async t => {
+  mockTime(t, Date.parse('2026-12-04T20:05:00Z'));
+  const env = fakes(t, () => sessionPage('a'));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0], { appLeft: true });
+  for (let i = 1; i < 15; i++) { await untilNextTry(t, bridge); accept(env.sockets.at(-1), { appLeft: true }); }
+  await untilNextTry(t, bridge);
+  const ws = env.sockets.at(-1);
+  accept(ws);
+  hold(t, ws);
+  const before = env.sockets.length;
+  ws.serverClose(4220);
+  await drive(t, bridge, env, { onSocket: s => accept(s, { appLeft: true }), done: () => bridge.connectionState().phase === 'stopped' });
+  assert.equal(env.sockets.length - before, 20, '20 connexions après la coupure, comme une série neuve');
+  assert.equal(bridge.connectionState().label, STOPPED);
+});
+
 test('URL gardée refusée avant authentification (4403) : une seule nouvelle découverte', async t => {
   mockTime(t, Date.parse('2026-10-02T18:00:00Z'));
   const env = fakes(t);
@@ -1226,6 +1512,45 @@ test('URL gardée en échec 20 fois de suite sans refus de KaraFun : page relue 
   assert.equal(pagesSeen.filter(count => count === 1).length, 20, '20 essais par l’URL gardée, sans page');
   assert.equal(env.calls.length, 2, 'une seule page relue ensuite');
   assert.ok(bridge.events.some(e => e.name === 'url-kcs-oubliee' && e.data.cause === 'échecs répétés'));
+});
+
+// Code inconnu de la page après 20 échecs du réseau (KaraFun fermé) : l'URL
+// est oubliée, relances rapides de « KaraFun fermé », puis essais arrêtés.
+test('URL gardée en échec 20 fois de suite, page « KaraFun fermé » : URL oubliée, relances rapides, puis essais arrêtés', async t => {
+  mockTime(t, Date.parse('2026-10-02T17:20:00Z'));
+  let closed = false;
+  const env = fakes(t, url => (closed ? CLOSED : openPage(url)));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await drive(t, bridge, env, { onSocket: accept, done: () => bridge.connectionState().phase === 'ready' });
+  closed = true;
+  env.sockets.at(-1).serverClose(1006);
+  await drive(t, bridge, env, { end: Date.now() + HOUR, onSocket: ws => { ws.fail(); ws.serverClose(1006); },
+    done: () => bridge.connectionState().phase === 'stopped' });
+  assert.equal(bridge.connectionState().label, STOPPED);
+  assert.equal(env.calls.length, 7, 'démarrage, la vérification, puis 5 relances rapides');
+  assert.ok(bridge.events.some(e => e.name === 'url-kcs-oubliee' && e.data.cause === 'échecs répétés'));
+});
+
+// Un refus de la page ne dit rien de l'URL : elle reste gardée et réessayée,
+// sans autre page tant que dure la limite de KaraFun.
+test('URL gardée en échec 20 fois de suite, page de vérification refusée (429) : URL gardée, WebSocket réessayé pendant la limite', async t => {
+  mockTime(t, Date.parse('2026-10-02T17:20:00Z'));
+  let failing = false;
+  const env = fakes(t, url => (failing ? refused() : openPage(url)));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await drive(t, bridge, env, { onSocket: accept, done: () => bridge.connectionState().phase === 'ready' });
+  failing = true;
+  env.sockets.at(-1).serverClose(1006);
+  const fail = ws => { ws.fail(); ws.serverClose(1006); };
+  await drive(t, bridge, env, { onSocket: fail, done: () => env.calls.length === 2 });
+  assert.ok(bridge.retryAt - Date.now() <= 30000, 'URL gardée réessayée sans attendre la fin de la limite');
+  const sockets = env.sockets.length;
+  await drive(t, bridge, env, { end: Date.now() + 15 * MIN, onSocket: fail });
+  assert.equal(env.calls.length, 2, 'pas d’autre page pendant la limite');
+  assert.ok(env.sockets.length >= sockets + 25, `WebSocket réessayé pendant la limite (${env.sockets.length - sockets} essais)`);
+  assert.equal(bridge.events.some(e => e.name === 'url-kcs-oubliee'), false);
 });
 
 test('relancer la file dans la même heure ne remet pas le budget à zéro : 12 pages au plus', async t => {
