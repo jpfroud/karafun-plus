@@ -937,11 +937,15 @@ function makeContext(ev, opts) {
   // catalogue, jamais pendant son envoi, ce que le journal ne dit pas
   // autrement : sans cette règle, le rejeu retenait hors de la file un refus
   // que la soirée avait laissé partir en solo (relecture, passe 12). « Duos
-  // uniquement » remplacé par --option : le journal ne dit rien des titres
-  // que cette règle aurait rouverts, tous peuvent l'être, comme avant.
+  // uniquement » imposé par --option là où la soirée ne l'avait pas : le
+  // journal ne dit rien des titres que cette règle aurait rouverts, tous
+  // peuvent l'être, comme avant. Là où elle l'avait, dès le début ou allumé en
+  // cours de soirée (`recordedDuoOnly`, suivi même remplacé par --option),
+  // seuls ceux du journal : une option qui ne changeait rien retenait un refus
+  // parti en solo (relecture, passe 12).
   const reopenedReal = new Set(ev.events.filter(e => e.ev === 'duo.openReopened').map(e => e.entryId));
-  if (!('duoOnly' in overrides)) s.openCallRule = song => reopenedReal.has(ctx.rep2real.get(song?.entryId));
-  const ctx = { ev, s, rules, overrides, duoOnly: !!rules.duoOnly, key2pid: new Map(), pid2key: new Map(), real2rep: new Map(), rep2real: new Map(),
+  s.openCallRule = song => (ctx.duoOnly && !ctx.recordedDuoOnly) || reopenedReal.has(ctx.rep2real.get(song?.entryId));
+  const ctx = { ev, s, rules, overrides, duoOnly: !!rules.duoOnly, recordedDuoOnly: !!ev.rules.duoOnly, key2pid: new Map(), pid2key: new Map(), real2rep: new Map(), rep2real: new Map(),
     notes: [], ignored: {}, notReplayed: {}, gestures: opts.gestures ? {} : null, barGestures: [],
     decisions: [], budget: opts.budget || SOLVER_TIME_MS, moves: 0, solver: null, jar: null,
     solverDir: null, code, warnings, plans: { asked: 0, ok: 0, failed: 0, lastError: null, ceiling: 0, retried: 0 }, unapplied: new Set(), aliases: new Map(), added: new Map(),
@@ -1526,6 +1530,9 @@ function applyExternal(ctx, e, upcoming) {
       }
       case 'person.gaveSpot': { const p = P(e.personId); if (!p) return skip('personne inconnue'); s.giveSpot(p, pid(e.toId)); return true; }
       case 'settings.changed': {
+        // « Duos uniquement » de la soirée, suivi même remplacé par --option :
+        // là où il était allumé, le journal dit quels titres ont été rouverts.
+        if (e.setting === 'duoOnly') ctx.recordedDuoOnly = !!e.to;
         // Une règle remplacée par --option garde la valeur demandée.
         if (e.setting === 'duoOnly' && !(e.setting in ctx.overrides)) { ctx.duoOnly = !!e.to; return true; }
         if (!SCHED_RULES.includes(e.setting) || e.setting in ctx.overrides) return false;

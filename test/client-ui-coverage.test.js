@@ -5075,9 +5075,11 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   const switched = await open({ state: stateWith(three.slice(0, 1)) });
   await switched.tap('attentionChoices', '[data-attn="later"]');
   assert.equal(switched.node('attention').hidden, true, 'remise à plus tard');
+  const quiet = switched.vibrations.length;
   switched.state.rules = { duoOnly: true };
   await switched.poll();
   assert.equal(switched.node('attention').hidden, false, '« Duos uniquement » allumé : la fenêtre revient');
+  assert.equal(switched.vibrations.length, quiet + 1, 'en sonnant, comme une demande qui revient');
   assert.equal(switched.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard (10 min)');
   switched.state.rules = {};
   await switched.poll();
@@ -5165,6 +5167,58 @@ test('candidatures : « Plus tard » tient quand le titre est repoussé ou l’o
   assert.equal(back.node('attention').hidden, false, 'repoussé : toujours ouverte');
   const backReloaded = await open({ state: stateWith([other, line('e1')]), session: kept });
   assert.equal(backReloaded.node('attention').hidden, false, 'onglet rechargé : toujours ouverte');
+});
+
+// Fenêtre des candidats d'Alice (un candidat), avec les règles du bar données.
+const pickState = (rules = {}) => {
+  const state = baseState({ rules });
+  state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } }];
+  state.tablePeople[0].joinRequests = [{ open: true, fromId: 'max', fromName: 'Max', fromLabel: 'Max · Table 2', entryId: 'e1',
+    song: { title: 'Mon titre' }, level: 1, at: 1000 }];
+  return state;
+};
+
+// Relecture (passe 12) : « Duos uniquement » fait partie de la clé de la
+// fenêtre des candidats (`:duo`), pas de son annonce. Le bar qui bascule ce
+// mode la redessine avec le « Plus tard » de la règle du moment, sans la
+// refaire sonner ni vibrer : chaque bascule la signalait comme une nouvelle
+// demande, et une page cachée recevait une deuxième notification.
+test('candidatures : « Duos uniquement » basculé par le bar, la fenêtre ouverte est redessinée sans sonner de nouveau', async () => {
+  const page = await open({ state: pickState({ duoOnly: true }) });
+  assert.equal(page.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard (10 min)');
+  const rung = page.vibrations.length;
+  assert.ok(rung > 0, 'la fenêtre a sonné à son arrivée');
+  page.state.rules = {};
+  await page.poll();
+  assert.equal(page.node('attention').hidden, false);
+  assert.equal(page.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard', 'coupé : redessinée');
+  assert.equal(page.vibrations.length, rung, 'coupé : la même demande ne vibre pas deux fois');
+  page.state.rules = { duoOnly: true };
+  await page.poll();
+  assert.equal(page.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard (10 min)', 'rallumé : redessinée');
+  assert.equal(page.vibrations.length, rung, 'rallumé : pas de nouvelle vibration');
+});
+
+// Relecture (passe 12) : « Plus tard (10 min) » en « Duos uniquement » tient
+// jusqu'à son terme quand le bar coupe ce mode (la fenêtre revenait aussitôt,
+// en sonnant), puis la fenêtre revient avec le « Plus tard » d'une soirée
+// ordinaire. Rechargé, l'onglet garde la même remise à plus tard.
+test('candidatures : « Plus tard (10 min) » tient quand le bar coupe « Duos uniquement » ou que l’onglet est rechargé', async () => {
+  const relaxed = await open({ state: pickState({ duoOnly: true }) });
+  await relaxed.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(relaxed.node('attention').hidden, true, 'remise à plus tard');
+  relaxed.state.rules = {};
+  await relaxed.poll();
+  assert.equal(relaxed.node('attention').hidden, true, 'coupé : la remise à plus tard de dix minutes tient');
+  await later(10 * 60000 + 1000, () => relaxed.poll());
+  assert.equal(relaxed.node('attention').hidden, false, 'de retour au bout de dix minutes');
+  assert.equal(relaxed.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard');
+  const kept = sessionMap();
+  await (await open({ state: pickState({ duoOnly: true }), session: kept })).tap('attentionChoices', '[data-attn="later"]');
+  const reloaded = await open({ state: pickState({ duoOnly: true }), session: kept });
+  assert.equal(reloaded.node('attention').hidden, true, 'onglet rechargé : toujours remise à plus tard');
+  await later(10 * 60000 + 1000, () => reloaded.poll());
+  assert.equal(reloaded.node('attention').hidden, false, 'de retour au bout de dix minutes');
 });
 
 test('duo ouvert : proposé depuis le catalogue ou la liste sans niveau de son auteur, plusieurs à la fois, fermé par son auteur, repéré dans la file, avis à l’auteur', async () => {

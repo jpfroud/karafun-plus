@@ -1290,7 +1290,9 @@
     // fait partie (`:duo`) : le bar qui l'allume fait revenir une fenêtre remise
     // à plus tard pour douze heures, puisque le titre attend désormais le
     // choix de son auteur hors de la file, et une fenêtre ouverte est
-    // redessinée avec le « Plus tard » de la règle du moment.
+    // redessinée avec le « Plus tard » de la règle du moment, sans sonner de
+    // nouveau : son annonce suit la clé sans `:duo` (`ring`). Coupé, un « Plus
+    // tard (10 min) » tient jusqu'à son terme (pendingActions).
     const nextLine = list(state?.queue).find(item => item.source === 'helper' && !item.future);
     const nextEntry = nextLine?.song?.entryId != null ? String(nextLine.song.entryId) : null;
     const requestsOf = person => {
@@ -1310,7 +1312,11 @@
           memory.picks[mark] = { newest, next };
           saveMemory();
         }
-        item.key = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${next ? ':next' : ''}${duoOnly() ? ':duo' : ''}`;
+        // Annonce (son, vibration, notification) : la clé sans `:duo`. Une
+        // fenêtre déjà affichée ne sonne pas de nouveau quand le bar bascule
+        // « Duos uniquement » ; remise à plus tard, elle revient en sonnant.
+        item.ring = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${next ? ':next' : ''}`;
+        item.key = `${item.ring}${duoOnly() ? ':duo' : ''}`;
         item.snoozeMs = duoOnly() ? PICK_SNOOZE_DUO_ONLY_MS : PICK_SNOOZE_MS;
       }
       return items;
@@ -1337,7 +1343,12 @@
       }
     }
     const now = Date.now();
-    return out.filter(item => !answered.has(item.key) && (withSnoozed || !(item.snooze && (memory.snoozed[item.key] || 0) > now)));
+    // « Plus tard (10 min) » donné en « Duos uniquement » tient jusqu'à son
+    // terme quand le bar coupe ce mode ; celui d'une soirée ordinaire (douze
+    // heures) ne tient pas quand il l'allume (le titre attend alors le choix).
+    const snoozedUntil = item => Math.max(memory.snoozed[item.key] || 0,
+      item.kind === 'pick' && !duoOnly() ? memory.snoozed[`${item.key}:duo`] || 0 : 0);
+    return out.filter(item => !answered.has(item.key) && (withSnoozed || !(item.snooze && snoozedUntil(item) > now)));
   }
 
   const battleClock = value => {
@@ -1461,8 +1472,9 @@
     }
     const head = attentionItems[0];
     // L'étape du refus n'est pas une demande nouvelle : ni son, ni vibration, ni notification.
-    const fresh = attentionItems.filter(item => item.kind !== 'confirm' && item.kind !== 'decline' && !announcedActions.has(item.key));
-    announcedActions = new Set(attentionItems.map(item => item.key));
+    // Fenêtre des candidats : annoncée sous sa clé sans « Duos uniquement » (`ring`).
+    const fresh = attentionItems.filter(item => item.kind !== 'confirm' && item.kind !== 'decline' && !announcedActions.has(item.ring || item.key));
+    announcedActions = new Set(attentionItems.map(item => item.ring || item.key));
     if (!head) {
       if (!$('attention').hidden) closeAttention();
       updateTitle();
@@ -1491,7 +1503,7 @@
       if (typing) $('attentionTitle').focus();
       else $('attentionChoices').querySelector('button')?.focus();
     }
-    for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.key);
+    for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.ring || item.key);
     markSeen(head);
     updateTitle();
     return fresh.length > 0;
