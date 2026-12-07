@@ -193,6 +193,13 @@ test('bar : marquer partie l’invitée d’un duo envoyé garde le titre de son
   const [row] = plain(f.staffState().joinRequests);
   assert.deepEqual({ ...row, at: typeof row.at }, { ownerId: alice.p.id, ownerName: 'Alice', requesterId: dan.p.id, requesterName: 'Dan',
     entryId: alice.p.song.entryId, title: 'Six', at: 'number', seenAt: null });
+  // Candidature à un appel ouvert : le bar la voit comme telle, avec le niveau annoncé.
+  f.sched.cancelDuetJoin(dan.p, alice.p.id, alice.p.song.entryId);
+  f.sched.openDuet(alice.p, { entryId: alice.p.song.entryId });
+  f.sched.requestDuetJoin(dan.p, alice.p.id, alice.p.song.entryId, 2);
+  const [application] = plain(f.staffState().joinRequests);
+  assert.deepEqual({ open: application.open, level: application.level, requesterId: application.requesterId, title: application.title },
+    { open: true, level: 2, requesterId: dan.p.id, title: 'Six' });
 });
 
 test('bar : départ de la table de l’invitée d’un duo envoyé garde le titre de son auteur', async () => {

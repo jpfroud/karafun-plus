@@ -1621,7 +1621,8 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
   assert.deepEqual(listed[1].replace(/\s+/g, ' ').split(',').map(x => x.trim().replace(/'/g, '')), ownControl,
     'une route de plus à contrôle propre doit avoir ses propres cas');
   const matrix = routes.filter(route => !ownControl.includes(route));
-  assert.equal(matrix.length, 24, `${matrix.length} routes dans la matrice`);
+  // 25 depuis « Rouvrir l'appel » (`/api/table/duet/open/reopen`, 6 décembre 2026).
+  assert.equal(matrix.length, 25, `${matrix.length} routes dans la matrice`);
   const f = harness({ persistent: true });
   const t4 = openTable(f, '4'), t5 = openTable(f, '5'), t6 = openTable(f, '6'), t7 = openTable(f, '7');
   const { tb, invite } = openSolo(f);

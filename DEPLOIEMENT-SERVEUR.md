@@ -608,7 +608,7 @@ réussie depuis 3 heures, la liste disparaît de la page.
 
 Les tables, les chansons et l'ordre de passage sont conservés. Une fonction apparue après
 la version choisie n'y existe pas. Tant que la soirée n'est pas remplacée par « Nouvelle
-soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.7.0 sont
+soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.8.0 sont
 grisées (« après la soirée seulement ») et refusées : elles ne reprendraient pas toute la
 soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités, le prochain
 annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une
@@ -617,7 +617,10 @@ de file notée pendant une alerte de KaraFun ; une v3.4 ignorerait la fin de soi
 automatique et son bandeau ; une v3.5 ne tiendrait plus le compte des solos et duos de la
 file du bar (`stageCount` y est un champ inconnu) ; une v3.6 ignorerait le réglage « Nouveaux
 de suite au plus » et la case du duo invité (les nouveaux passeraient tous d'abord, et un duo
-où l'on n'est qu'invité compterait comme son premier titre). Ce qui est perdu l'est aussi au retour à
+où l'on n'est qu'invité compterait comme son premier titre). Une v3.7 ignorerait les niveaux des
+appels à duo et des candidatures, et ne laisserait pas choisir parmi les candidats d'un appel :
+le premier qui touche « Je chante avec » l'emporterait. Un duo né d'un appel y redeviendrait un
+solo au départ de l'invité, au lieu de rouvrir l'appel. Ce qui est perdu l'est aussi au retour à
 une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un

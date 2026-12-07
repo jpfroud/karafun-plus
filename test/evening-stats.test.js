@@ -611,6 +611,45 @@ test('invité retiré d’un duo prévu puis revenu : le duo chanté compte pour
   }
 });
 
+// Demande du 6 décembre 2026 : les candidatures à un duo ouvert, le choix
+// d'office à l'envoi et l'appel rouvert comptent avec les duos ouverts, pas
+// avec les demandes « Duo ? » ; l'invité écarté par la réouverture ne compte
+// pas sur scène.
+test('duo ouvert : candidatures, appel rouvert puis choix d’office à l’envoi, à part des demandes « Duo ? »', () => {
+  const { Scheduler } = require('../scheduler');
+  const s = new Scheduler();
+  const events = [];
+  let clock = T0;
+  s.onEvent = (ev, fields) => events.push({ t: clock += 1000, seq: events.length + 1, ev, ...JSON.parse(JSON.stringify(fields)) });
+  const alice = s.join({ tableId: '1', name: 'Alice', headcount: 1 });
+  const bob = s.join({ tableId: '2', name: 'Bob', headcount: 2 });
+  const carl = s.join({ tableId: '2', name: 'Carl', headcount: 2 });
+  const dana = s.join({ tableId: '3', name: 'Dana', headcount: 1 });
+  const open = s.openDuet(alice, { song: { songId: 1, title: 'Un', artist: 'A' }, level: 2 });
+  s.requestDuetJoin(bob, alice.id, open.entryId, 1);
+  s.requestDuetJoin(carl, alice.id, open.entryId, 3);
+  s.answerDuetJoin(alice, open.entryId, bob.id, true);
+  s.reopenCall(alice, open.entryId);
+  s.requestDuetJoin(carl, alice.id, open.entryId, 3);
+  s.requestDuetJoin(dana, alice.id, open.entryId, 2);
+  s.cancelDuetJoin(dana, alice.id, open.entryId);
+  s.chooseSong(dana, { songId: 2, title: 'Deux' });
+  s.requestDuetJoin(bob, dana.id, dana.song.entryId);
+  s.answerDuetJoin(dana, dana.song.entryId, bob.id, false);
+  const sel = s.select({ sending: true });
+  assert.deepEqual([...sel.ids], [alice.id, carl.id], 'Alice n’a pas choisi : Carl, qui connaît le mieux la chanson');
+  s.commit(sel);
+  events.push({ t: clock += 1000, seq: events.length + 1, ev: 'stage.started', queueId: 1, entryId: open.entryId, ids: [...sel.ids], source: 'queue' });
+  events.push({ t: clock += 180000, seq: events.length + 1, ev: 'stage.ended', queueId: 1, playedSec: 180 });
+  const stats = computeStats({ meta: {}, events, now: clock });
+  const { openRequests, openApplications, openAccepted, openAuto, openReopened, joinRequests, joinDeclined, joinCancelled, joinExpired } = stats.global.duos;
+  assert.deepEqual({ openRequests, openApplications, openAccepted, openAuto, openReopened, joinRequests, joinDeclined, joinCancelled, joinExpired },
+    { openRequests: 1, openApplications: 4, openAccepted: 2, openAuto: 1, openReopened: 1, joinRequests: 1, joinDeclined: 1, joinCancelled: 0, joinExpired: 0 });
+  assert.equal(stats.global.duoStages, 1);
+  assert.equal(singerOf(stats, carl.id).guestTurns, 1);
+  assert.equal(singerOf(stats, bob.id).guestTurns, 0, 'Bob, écarté par la réouverture, n’est pas monté sur scène');
+});
+
 // Regression: relecture PR #11 — un bonus ou un réglage fait par le bar
 // comptait comme un signe d'activité de la personne.
 test('présence : un geste du bar (bonus, réglage d’un titre) n’est pas un signe d’activité', () => {
@@ -1824,7 +1863,9 @@ const figer = require('./figer-resume');
 // chemin depuis « stats. » ou « export. », « [] » pour tout élément d'une
 // liste (par exemple 'stats.singers[].reported').
 // Lot C : déplacements de table par le bar (C5), 0 sans déplacement.
-const NOUVEAUX_CHAMPS = ['stats.global.staff.tableMoves', 'export.stats.global.staff.tableMoves'];
+const NOUVEAUX_CHAMPS = ['stats.global.staff.tableMoves', 'export.stats.global.staff.tableMoves',
+  // Candidatures aux duos ouverts, choix d'office et appels rouverts (6 décembre 2026).
+  ...['openApplications', 'openAuto', 'openReopened'].flatMap(k => [`stats.global.duos.${k}`, `export.stats.global.duos.${k}`])];
 
 const ORIGINAL_TZ = process.env.TZ;
 const ORIGINAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -2077,6 +2118,8 @@ const CITING_TYPES = new Map([
   ['songLength.refused', 'champs'], ['presence.confirmed', 'champs'], ['person.renamed', 'champs'],
   ['person.transferred', 'champs'], ['person.gaveSpot', 'champs'], ['duo.invited', 'champs'], ['duo.answered', 'champs'],
   ['duo.cancelled', 'champs'], ['duo.openRequested', 'champs'], ['duo.openAccepted', 'champs'], ['duo.openClosed', 'champs'],
+  // Appel rouvert : personId seulement quand son auteur le rouvre.
+  ['duo.openReopened', 'champs'],
   ['duo.joinRequested', 'champs'], ['duo.joinAnswered', 'champs'], ['duo.joinCancelled', 'champs'], ['battle.vote', 'champs'],
   ['battle.proposed', 'champs'],
   // Deux gestes du bar qui disent qu'elle est là : « Toujours là » et son retour.
@@ -2116,7 +2159,7 @@ const NOT_ACTIVITY_TYPES = [
   'closing.cleared', 'closing.reached', 'closing.set', 'defer.ended', 'defer.requested', 'duo.answered', 'duo.cancelled',
   'duo.improvised', 'duo.improvisedCancelled', 'duo.improvisedReplaced', 'duo.inviteExpired', 'duo.invited',
   'duo.joinAnswered', 'duo.joinCancelled', 'duo.joinExpired', 'duo.joinRequested', 'duo.left', 'duo.openAccepted',
-  'duo.openClosed', 'duo.openExpired', 'duo.openRequested', 'evening.closed', 'evening.started', 'karafun.renamed',
+  'duo.openClosed', 'duo.openExpired', 'duo.openReopened', 'duo.openRequested', 'evening.closed', 'evening.started', 'karafun.renamed',
   'karaoke.phase', 'notice.sent', 'person.bonus', 'person.gaveSpot', 'person.left', 'person.reactivated', 'person.renamed',
   'person.seen', 'person.transferred', 'presence.asked', 'presence.confirmed', 'presence.skipped', 'presence.stillHere',
   'queue.entered', 'queue.sample', 'send.unconfirmed', 'settings.changed', 'song.removed', 'song.reordered', 'song.settings',
@@ -2777,7 +2820,7 @@ test('A4 : suites des demandes de duo faites avant la coupure (invitation annul�
   // et trois annulations (w1, et les duos de v1 et de o2 formés dans le morceau).
   assert.deepEqual(stats.global.duos, { ...none, invites: 3, accepted: 1, cancelled: 3, inviteExpired: 1, left: 1,
     joinRequests: 4, joinAccepted: 1, joinDeclined: 1, joinCancelled: 1, joinExpired: 1,
-    openRequests: 3, openAccepted: 1, openClosed: 1, openExpired: 1 });
+    openRequests: 3, openAccepted: 1, openClosed: 1, openExpired: 1, openApplications: 0, openAuto: 0, openReopened: 0 });
   // d s'est retirée du duo ouvert de la veille : elle ne compte pas sur scène.
   assert.deepEqual(stats.timeline.stages.find(st => st.entryId === 'o1').ids, ['a']);
   assert.equal(singerOf(stats, 'd').guestTurns, 0);
@@ -2785,7 +2828,7 @@ test('A4 : suites des demandes de duo faites avant la coupure (invitation annul�
   const merged = computeStats({ meta, events, now: events.at(-1).t });
   assert.deepEqual(merged.global.duos, { ...none, invites: 6, accepted: 2, cancelled: 5, inviteExpired: 2, left: 3,
     joinRequests: 8, joinAccepted: 2, joinDeclined: 2, joinCancelled: 2, joinExpired: 2,
-    openRequests: 6, openAccepted: 2, openClosed: 2, openExpired: 2 });
+    openRequests: 6, openAccepted: 2, openClosed: 2, openExpired: 2, openApplications: 0, openAuto: 0, openReopened: 0 });
   assert.deepEqual(merged.timeline.stages.find(st => st.entryId === 'o1').ids, ['a']);
 });
 

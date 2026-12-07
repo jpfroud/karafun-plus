@@ -35,6 +35,13 @@
 // aussitôt toute la salle. Une ligne sous la liste la nomme, dans la carte,
 // et un appui ouvre d'abord une confirmation qui tient dans l'écran.
 //
+// Demande du 6 décembre 2026 : une seule carte pour tous les duos ouverts
+// (un bandeau par appel n'en laissait voir que deux ou trois), une ligne
+// courte par appel dans une liste bornée qui défile, « Postuler » puis la
+// fiche du niveau ; l'auteur choisit parmi les candidats dans une fenêtre.
+// Le bouton « Postuler », court, tenait à côté du texte de la carte d'un seul
+// appel et l'écrasait à 164 px (360 px de large) : le texte garde 200 px.
+//
 // Le DOM simulé de client-ui-coverage.test.js ne calcule pas la mise en page :
 // seul un vrai navigateur mesure ces tailles. Aucun serveur ni port : la vraie
 // page (client.html, app.css, client-i18n.js) est servie par Playwright.
@@ -51,8 +58,8 @@ const FILES = { '/t/1/secret': ['client.html', 'text/html'], '/app.css': ['app.c
 
 const person = (id, name, extra = {}) => ({ id, name, active: true, songs: [], invites: [], inKaraFun: [], joinRequests: [],
   sentJoinRequests: [], canDefer: false, deferral: null, inbox: [], guestDuos: [], ...extra });
-const openDuet = (entryId, name, table, title) => ({ ownerId: `o-${entryId}`, ownerName: name, ownerLabel: `${name} · Table ${table}`,
-  entryId, openedAt: 1000, song: { songId: 50, title, artist: 'Artiste' }, volunteerIds: ['alice'] });
+const openDuet = (entryId, name, table, title, extra = {}) => ({ ownerId: `o-${entryId}`, ownerName: name, ownerLabel: `${name} · Table ${table}`,
+  entryId, openedAt: 1000, song: { songId: 50, title, artist: 'Artiste' }, volunteerIds: ['alice'], ...extra });
 const stateOf = (extra = {}) => ({
   table: { id: '1', name: 'Table 1', headcount: 4, activeCount: 1 },
   tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi' }] })],
@@ -71,7 +78,7 @@ async function openPage(browser, { width, height, locale = 'fr-FR', state, ready
     try { localStorage.setItem('kfAlerts:1:secret', '1'); for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value); } catch (_) { /* privé */ }
   }, storage);
   const page = await context.newPage();
-  const accepted = [], opened = [], control = { hold: false };
+  const joined = [], opened = [], control = { hold: false };
   await page.route(`${ORIGIN}/**`, route => {
     const url = new URL(route.request().url());
     const file = FILES[url.pathname];
@@ -79,13 +86,14 @@ async function openPage(browser, { width, height, locale = 'fr-FR', state, ready
     if (url.pathname === '/api/state' && control.hold) return undefined;
     if (url.pathname === '/api/state') return route.fulfill({ json: state });
     if (url.pathname in replies) return route.fulfill({ json: replies[url.pathname] });
-    if (url.pathname === '/api/table/duet/open/accept') accepted.push(JSON.parse(route.request().postData() || '{}').entryId);
-    if (url.pathname === '/api/table/duet/open') opened.push(JSON.parse(route.request().postData() || '{}').entryId);
+    const body = () => JSON.parse(route.request().postData() || '{}');
+    if (url.pathname === '/api/table/duet/join') joined.push([body().entryId, body().level]);
+    if (url.pathname === '/api/table/duet/open') opened.push([body().entryId, body().level]);
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto(`${ORIGIN}/t/1/secret`);
   await page.waitForSelector(ready);
-  return { page, context, accepted, opened, control };
+  return { page, context, joined, opened, control };
 }
 
 // Débordement horizontal, mesuré contre la largeur fixée pour la page (pas
@@ -119,56 +127,87 @@ const barBox = page => page.evaluate(() => {
   const chromium = loadPlaywright();
   if (!chromium) { skipped('Bandeau du duo ouvert en navigateur'); return; }
   const browser = await chromium.launch();
+  // Mesures relevées, écrites à la fin (RAPPORT-TEST.md les reprend).
+  const measures = [];
   try {
-    // Un bandeau : texte lisible et bandeau compact, même avec un long prénom.
+    // Un appel : texte lisible et carte compacte, même avec un long prénom,
+    // le niveau de son auteur et ses candidats ; « Postuler » de 44 px.
     for (const [width, height] of [[320, 568], [360, 640], [375, 667]]) {
-      for (const [name, locale] of [['Léa', 'fr-FR'], ['Maximilien', 'fr-FR'], ['Marie-Christine', 'fr-FR'], ['Marie-Christine', 'en-GB']]) {
-        const at = `${width}x${height}, ${name}, ${locale}`;
+      for (const [name, locale, extra] of [['Léa', 'fr-FR', {}], ['Maximilien', 'fr-FR', {}], ['Marie-Christine', 'fr-FR', {}],
+        ['Marie-Christine', 'en-GB', {}], ['Marie-Christine', 'fr-FR', { level: 3, applicants: 2 }]]) {
+        const at = `${width}x${height}, ${name}, ${locale}${extra.level ? ', niveau et candidats' : ''}`;
         const { page, context } = await openPage(browser, { width, height, locale,
-          state: stateOf({ openDuets: [openDuet('o1', name, 12, 'Je veux te voir')] }) });
+          state: stateOf({ openDuets: [openDuet('o1', name, 12, 'Je veux te voir', extra)] }) });
         const box = await barBox(page);
         assert.equal(box.items.length, 1, at);
-        assert.ok(box.items[0].text >= 200, `${at} : texte du bandeau lisible (${JSON.stringify(box)})`);
-        assert.ok(box.items[0].h <= 150, `${at} : bandeau compact (${JSON.stringify(box)})`);
+        assert.ok(box.items[0].text >= 200, `${at} : texte de la carte lisible (${JSON.stringify(box)})`);
+        assert.ok(box.items[0].h <= (extra.level ? 170 : 150), `${at} : carte compacte (${JSON.stringify(box)})`);
+        const join = await page.locator('#infoBar [data-open-join="o1"]').boundingBox();
+        assert.ok(join.height >= 44, `${at} : « Postuler » de 44 px (${JSON.stringify(join)})`);
         await assertNoOverflowX(page, width, '#infoBar', at);
         await context.close();
       }
     }
 
     // Téléphone occupé : son passage imminent, la fermeture et quatre duos
-    // ouverts. L'annonce du passage d'abord, un seul duo ouvert, puis « +N » ;
-    // la barre reste au-dessus des onglets ; dépliés, les quatre se rejoignent.
+    // ouverts. L'annonce du passage d'abord, puis la carte des quatre appels
+    // (une ligne chacun, dans une liste bornée qui défile), puis « +N » ; la
+    // barre reste au-dessus des onglets ; chaque appel se touche, la fiche du
+    // niveau tient dans l'écran et la candidature part avec son niveau.
     const opens = [openDuet('o1', 'Marie-Christine', 12, 'Je veux te voir'), openDuet('o2', 'Maximilien', 4, 'Rock'),
       openDuet('o3', 'Anne-Sophie', 7, 'Slow'), openDuet('o4', 'Jean-Baptiste', 9, 'Tube')];
-    for (const [width, height] of [[320, 568], [375, 667]]) {
-      const at = `${width}x${height}, quatre duos ouverts`;
-      const { page, context, accepted } = await openPage(browser, { width, height, state: stateOf({
+    const listBox = page => page.evaluate(() => {
+      const list = document.querySelector('#infoBar .open-calls'), box = list.getBoundingClientRect();
+      const rows = [...list.querySelectorAll('li')].map(li => li.getBoundingClientRect());
+      return { h: Math.round(box.height), scroll: list.scrollHeight > list.clientHeight + 1,
+        visible: rows.filter(row => row.top >= box.top - 0.5 && row.bottom <= box.bottom + 0.5).length,
+        rows: rows.map(row => Math.round(row.height)),
+        buttons: [...list.querySelectorAll('button')].map(button => Math.round(button.getBoundingClientRect().height)) };
+    });
+    for (const [width, height, locale] of [[320, 568, 'fr-FR'], [375, 667, 'fr-FR'], [320, 568, 'en-GB']]) {
+      const at = `${width}x${height}, quatre duos ouverts, ${locale}`;
+      const { page, context, joined } = await openPage(browser, { width, height, locale, state: stateOf({
         next: { ours: true, ids: ['alice'], song: { entryId: 'e1' }, title: 'Mon titre' },
         closing: { at: Date.now() + 3600000, full: false, passed: false }, openDuets: opens }) });
       const box = await barBox(page);
-      assert.match(box.items[0].p, /Alice passe juste après la chanson en cours : prépare-toi/, `${at} : ce téléphone d'abord (${JSON.stringify(box)})`);
-      // Moins de 600 px de haut (E7) : une seule info, puis « +5 » ; au-dessus, deux.
+      assert.match(box.items[0].p, /Alice passe juste après la chanson en cours : prépare-toi|Alice is up right after the current song/, `${at} : ce téléphone d'abord (${JSON.stringify(box)})`);
+      // Moins de 600 px de haut (E7) : une seule info, puis « +2 » ; au-dessus, deux.
       if (height < 600) {
         assert.equal(box.items.length, 1, `${at} : une info sur un petit écran`);
-        assert.equal(box.more, '+5 autres messages', at);
+        assert.match(box.more, /^(\+2 autres messages|\+2 more messages)$/, at);
+        await page.locator('#infoBar [data-info-more]').click();
       } else {
-        assert.match(box.items[1].p, /Marie-Christine · Table 12 cherche un partenaire/, `${at} : puis un duo ouvert`);
         assert.equal(box.items.length, 2, `${at} : deux messages au plus`);
-        assert.equal(box.more, '+4 autres messages', at);
+        assert.equal(box.more, '+1 autre message', at);
       }
-      assert.ok(box.bottom <= box.nav, `${at} : barre au-dessus des onglets (${JSON.stringify(box)})`);
-      await page.locator('#infoBar [data-info-more]').click();
+      const card = (await barBox(page)).items[1];
+      assert.match(card.p, /^(4 duos cherchent un partenaire|4 duets are looking for a partner)$/, `${at} : une seule carte pour les quatre (${JSON.stringify(card)})`);
+      const list = await listBox(page);
+      measures.push(`${at} : ${list.visible} appels visibles sur 4, lignes de ${list.rows.join('/')} px`);
+      assert.ok(list.h <= 164, `${at} : liste bornée (${JSON.stringify(list)})`);
+      assert.ok(list.visible >= 2, `${at} : deux appels au moins sans défiler (${JSON.stringify(list)})`);
+      assert.ok(list.scroll, `${at} : les autres défilent dans la carte (${JSON.stringify(list)})`);
+      assert.ok(list.buttons.every(h => h >= 44), `${at} : « Postuler » de 44 px (${JSON.stringify(list)})`);
       const expanded = await barBox(page);
-      assert.ok(expanded.bottom <= expanded.nav, `${at} : dépliés, hauteur bornée (${JSON.stringify(expanded)})`);
-      // Chaque « Je chante avec … » se touche (Playwright fait défiler la barre
-      // et vérifie que rien ne le recouvre), et la demande part. On attend sa
-      // réponse, pas son départ : l'événement de départ pouvait arriver avant
-      // que la route simulée ait noté le duo, et le dernier manquait (o4).
-      for (const open of opens) {
-        await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/table/duet/open/accept')),
-          page.locator(`#infoBar [data-open-join="${open.entryId}"]`).click()]);
+      assert.ok(expanded.bottom <= expanded.nav, `${at} : barre au-dessus des onglets (${JSON.stringify(expanded)})`);
+      await assertNoOverflowX(page, width, '#infoBar', at);
+      // Chaque « Postuler » se touche (Playwright fait défiler la liste et
+      // vérifie que rien ne le recouvre) ; la fiche du niveau s'ouvre, ses
+      // réponses de 48 px dans l'écran, et la candidature part. On attend la
+      // réponse, pas le départ : la route simulée doit l'avoir notée.
+      for (const [index, open] of opens.entries()) {
+        await page.locator(`#infoBar [data-open-join="${open.entryId}"]`).click();
+        await page.waitForSelector('#sheetPanel [data-level="3"]');
+        if (index === 0) {
+          const levels = await page.evaluate(() => [...document.querySelectorAll('#sheetPanel [data-level]')].map(button => Math.round(button.getBoundingClientRect().height)));
+          assert.ok(levels.length === 3 && levels.every(h => h >= 48), `${at} : trois niveaux de 48 px (${levels})`);
+          await assertNoOverflowX(page, width, '#sheetPanel', `${at}, fiche du niveau`);
+        }
+        await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/table/duet/join')),
+          page.locator(`#sheetPanel [data-level="${(index % 3) + 1}"]`).click()]);
+        await page.waitForSelector('#sheet', { state: 'hidden' });
       }
-      assert.deepEqual(accepted, opens.map(open => open.entryId), `${at} : chaque duo ouvert se rejoint`);
+      assert.deepEqual(joined, opens.map((open, index) => [open.entryId, (index % 3) + 1]), `${at} : chaque appel reçoit sa candidature`);
       await context.close();
     }
 
@@ -198,11 +237,13 @@ const barBox = page => page.evaluate(() => {
     // dans sa ligne ; déplié, ses boutons à texte (44 px de haut) forment une
     // rangée sous le titre, dans la carte et dans l'écran, un seul « ⋯ »
     // déplié à la fois ; « Chercher un duo » (ou « Fermer la demande »,
-    // « Annuler duo ») y est, et demande une confirmation avant de prévenir la
-    // salle. Plus de ligne d'aide sous la liste.
+    // « Annuler duo », « Rouvrir l'appel » et « Chanter seul » d'un duo né
+    // d'un appel) y est, et demande le niveau avant de prévenir la salle.
+    // Plus de ligne d'aide sous la liste.
     const songs = duet => [{ entryId: 'e1', songId: 1, title: 'Je veux te voir', artist: 'Artiste', ...(duet ? { duet } : {}) },
       { entryId: 'e2', songId: 2, title: 'Bohemian Rhapsody', artist: 'Queen' }, { entryId: 'e3', songId: 3, title: 'Tube', artist: 'Groupe' }];
-    const duets = { aucun: null, ouvert: { state: 'open', kind: 'duo' }, proposé: { state: 'pending', kind: 'duo', partnerName: 'Max', seen: true } };
+    const duets = { aucun: null, ouvert: { state: 'open', kind: 'duo' }, proposé: { state: 'pending', kind: 'duo', partnerName: 'Max', seen: true },
+      appel: { state: 'accepted', kind: 'duo', partnerName: 'Marie-Christine', call: { level: 2 } } };
     const toggleOf = entry => `#peopleList [data-song-more="r:alice:${entry}"]`;
     const unfolded = (page, entry) => page.evaluate(selector => {
       const toggle = document.querySelector(selector), card = toggle.closest('.person-card').getBoundingClientRect();
@@ -241,28 +282,35 @@ const barBox = page => page.evaluate(() => {
             const texts = menu.buttons.map(button => button.text);
             if (entry === 'e1' && label === 'ouvert') assert.ok(texts.some(text => /^(Fermer la demande|Close the request)$/.test(text)), `${at} : « Fermer la demande »`);
             if (entry === 'e1' && label === 'proposé') assert.ok(texts.some(text => /^(Annuler duo|Cancel duet)$/.test(text)), `${at} : « Annuler duo »`);
+            if (entry === 'e1' && label === 'appel') {
+              assert.ok(texts.some(text => /^(Rouvrir l’appel|Reopen the call)$/.test(text)), `${at} : « Rouvrir l’appel »`);
+              assert.ok(texts.some(text => /^(Chanter seul|Sing solo)$/.test(text)), `${at} : « Chanter seul »`);
+            }
             if (label === 'aucun') assert.ok(texts.some(text => /^(Chercher un duo|Find a duet)$/.test(text)), `${at} : « Chercher un duo » à texte`);
             assert.match(texts.at(-1), /^(Retirer|Remove)$/, `${at} : « Retirer » en dernier`);
             await assertNoOverflowX(page, width, '#peopleList', `${at}, ⋯ de ${entry} déplié`);
           }
           assert.equal(await page.locator('#peopleList .duo-hint, #peopleList .order-hint').count(), 0, `${at} : plus de ligne d'aide`);
-          // « Chercher un duo » ne prévient pas la salle : une confirmation
-          // s'ouvre, ses boutons tiennent dans l'écran ; « Annuler » n'envoie
-          // rien, « Oui, chercher un duo » envoie la demande.
+          // « Chercher un duo » ne prévient pas la salle : la fiche du niveau
+          // s'ouvre et dit que toute la salle sera prévenue, ses réponses de
+          // 48 px dans l'écran ; ✕ n'envoie rien, un niveau envoie l'appel.
           if (label === 'aucun' && width !== 1024) {
             await page.locator(toggleOf('e2')).click();
             await page.locator('#peopleList [data-duet-open="e2"]').click();
-            await page.waitForSelector('#attention:not([hidden]) [data-attn="yes"]');
-            assert.deepEqual(opened, [], `${at} : rien d'envoyé avant la confirmation`);
-            assert.match(await page.locator('#attentionText').textContent(), /toute la salle|whole room/, `${at} : la salle sera prévenue`);
-            await assertNoOverflowX(page, width, '#attention', `${at}, confirmation`);
-            await page.locator('#attentionChoices [data-attn="cancel"]').click();
-            await page.waitForSelector('#attention', { state: 'hidden' });
-            assert.deepEqual(opened, [], `${at} : annulé, rien d'envoyé`);
+            await page.waitForSelector('#sheetPanel [data-level="2"]');
+            assert.deepEqual(opened, [], `${at} : rien d'envoyé avant le niveau`);
+            assert.match(await page.locator('#sheetPanel').textContent(), /toute la salle|whole room/, `${at} : la salle sera prévenue`);
+            const levels = await page.evaluate(() => [...document.querySelectorAll('#sheetPanel [data-level]')].map(button => Math.round(button.getBoundingClientRect().height)));
+            assert.ok(levels.length === 3 && levels.every(h => h >= 48), `${at} : trois niveaux de 48 px (${levels})`);
+            await assertNoOverflowX(page, width, '#sheetPanel', `${at}, fiche du niveau`);
+            await page.locator('#sheetPanel [data-close-sheet]').click();
+            await page.waitForSelector('#sheet', { state: 'hidden' });
+            assert.deepEqual(opened, [], `${at} : fermée, rien d'envoyé`);
+            if (!await page.locator('#peopleList [data-duet-open="e2"]').isVisible()) await page.locator(toggleOf('e2')).click();
             await page.locator('#peopleList [data-duet-open="e2"]').click();
             await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/table/duet/open')),
-              page.locator('#attentionChoices [data-attn="yes"]').click()]);
-            assert.deepEqual(opened, ['e2'], `${at} : envoyé après « Oui »`);
+              page.locator('#sheetPanel [data-level="2"]').click()]);
+            assert.deepEqual(opened, [['e2', 2]], `${at} : envoyé avec son niveau`);
           }
           await context.close();
         }
@@ -303,6 +351,44 @@ const barBox = page => page.evaluate(() => {
         await context.close();
       }
     }
+    // Fenêtre de l'auteur d'un appel (6 décembre 2026) : cinq candidats, le
+    // plus que le serveur en garde (DUET_JOIN_MAX), un bouton chacun avec son
+    // niveau, de 44 px, dans la fenêtre et dans l'écran ; le dernier
+    // candidat et « Plus tard » se touchent (Playwright fait défiler la fenêtre).
+    const applicants = ['Marie-Christine', 'Jean-Baptiste', 'Anne-Sophie', 'Maximilien', 'Léa'].map((name, index) => ({ open: true,
+      fromId: `c${index}`, fromName: name, fromLabel: `${name} · Table ${index + 3}`, entryId: 'e1', song: { title: 'Je veux te voir' },
+      level: (index % 3) + 1, at: 1000 + index }));
+    for (const [width, height, locale] of [[320, 568, 'fr-FR'], [375, 667, 'fr-FR'], [320, 568, 'en-GB']]) {
+      const at = `fenêtre de l'auteur, ${width}x${height}, ${locale}`;
+      const { page, context } = await openPage(browser, { width, height, locale, ready: '#attention:not([hidden]) [data-attn="pick"]',
+        state: stateOf({ tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Je veux te voir', artist: 'Moi',
+          duet: { state: 'open', kind: 'duo', level: 2 } }], joinRequests: applicants })] }) });
+      const box = await page.evaluate(() => [...document.querySelectorAll('#attentionChoices button')].map(button => {
+        const r = button.getBoundingClientRect();
+        return { text: button.textContent.trim(), h: Math.round(r.height) };
+      }));
+      assert.equal(box.length, 6, `${at} : cinq candidats et « Plus tard » (${JSON.stringify(box)})`);
+      assert.ok(box.every(button => button.h >= 44), `${at} : boutons de 44 px (${JSON.stringify(box)})`);
+      await assertNoOverflowX(page, width, '#attentionPanel', at);
+      await page.locator('#attentionChoices [data-attn="pick"]').last().click({ trial: true, timeout: 2000 });
+      await page.locator('#attentionChoices [data-attn="later"]').click({ trial: true, timeout: 2000 });
+      // « Plus tard » : la carte de « Ma table » garde les cinq candidats ;
+      // chacun a une ligne de texte lisible (150 px au moins, les boutons
+      // passent dessous s'il le faut) et ses deux boutons de 44 px.
+      await page.locator('#attentionChoices [data-attn="later"]').click();
+      await page.waitForSelector('#attention', { state: 'hidden' });
+      const rows = await page.evaluate(() => [...document.querySelectorAll('#peopleList .applicants li')].map(li => {
+        const name = li.querySelector('.grow');
+        return { text: name.textContent, w: Math.round(name.getBoundingClientRect().width),
+          buttons: [...li.querySelectorAll('button')].map(button => Math.round(button.getBoundingClientRect().height)) };
+      }));
+      assert.equal(rows.length, 5, `${at} : cinq candidats dans la carte (${JSON.stringify(rows)})`);
+      assert.ok(rows.every(row => row.w >= 150), `${at} : prénom, table et niveau lisibles (${JSON.stringify(rows)})`);
+      assert.ok(rows.every(row => row.buttons.length === 2 && row.buttons.every(h => h >= 44)), `${at} : « Choisir » et « Refuser » de 44 px (${JSON.stringify(rows)})`);
+      await assertNoOverflowX(page, width, '#peopleList', at);
+      await context.close();
+    }
+
     // Refus motivé (plan du 8 novembre, B3 et B4) : après le focus du champ,
     // le petit mot et « Envoyer » restent visibles, sur une même ligne (même
     // haut à 1 px près), « Envoyer » à sa largeur et à la hauteur du champ ;
@@ -331,8 +417,6 @@ const barBox = page => page.evaluate(() => {
     }
 
     // ------------------------------------------------------------ lot E (E1 à E7)
-    // Mesures relevées, écrites à la fin (RAPPORT-TEST.md les reprend).
-    const measures = [];
     const now = Date.now();
     const playing = (singer, title) => ({ singer, title, artist: 'Groupe', progress: { durationSec: 200, elapsedSec: 60, rate: 1 } });
     // État proche du scénario des captures : quelqu'un sur scène, « Ensuite »,
@@ -483,9 +567,9 @@ const barBox = page => page.evaluate(() => {
       }
       await context.close();
     }
-    // Rotation : le × de la seconde info a le focus, l'état n'est plus relu ;
-    // en largeur, une info et « +5 », qui reçoit le focus ; revenue en hauteur,
-    // deux infos, et « +4 » garde le focus.
+    // Rotation : le × de la seconde info (la carte des duos ouverts) a le
+    // focus, l'état n'est plus relu ; en largeur, une info et « +2 », qui
+    // reçoit le focus ; revenue en hauteur, deux infos, et « +1 » garde le focus.
     {
       const { page, context, control } = await openPage(browser, { width: 375, height: 667, state: stateOf({
         next: { ours: true, ids: ['alice'], song: { entryId: 'e1' }, title: 'Mon titre' },
@@ -493,13 +577,13 @@ const barBox = page => page.evaluate(() => {
       await page.locator('#infoBar .info-item').nth(1).locator('[data-info-dismiss]').focus();
       control.hold = true;
       await page.setViewportSize({ width: 667, height: 375 });
-      await page.waitForFunction(() => document.querySelector('#infoBar [data-info-more]')?.textContent === '+5 autres messages');
+      await page.waitForFunction(() => document.querySelector('#infoBar [data-info-more]')?.textContent === '+2 autres messages');
       assert.equal((await barBox(page)).items.length, 1, 'rotation : une info');
-      assert.ok(await page.evaluate(() => document.activeElement?.hasAttribute('data-info-more')), 'rotation : focus sur « +5 »');
+      assert.ok(await page.evaluate(() => document.activeElement?.hasAttribute('data-info-more')), 'rotation : focus sur « +2 »');
       await page.setViewportSize({ width: 375, height: 667 });
-      await page.waitForFunction(() => document.querySelector('#infoBar [data-info-more]')?.textContent === '+4 autres messages');
+      await page.waitForFunction(() => document.querySelector('#infoBar [data-info-more]')?.textContent === '+1 autre message');
       assert.equal((await barBox(page)).items.length, 2, 'retour : deux infos');
-      assert.ok(await page.evaluate(() => document.activeElement?.hasAttribute('data-info-more')), 'retour : « +4 » garde le focus');
+      assert.ok(await page.evaluate(() => document.activeElement?.hasAttribute('data-info-more')), 'retour : « +1 » garde le focus');
       await context.close();
     }
     // Clavier qui réduit la fenêtre : le champ de recherche garde son focus et son texte.
@@ -519,5 +603,5 @@ const barBox = page => page.evaluate(() => {
   } finally {
     await browser.close();
   }
-  console.log('Étape du refus de duo : champ et « Envoyer » sur une ligne à 320, 375 et en écran bas. Bandeau du duo ouvert en navigateur : texte lisible et bandeau compact à 320, 360 et 375 px, passage de ce téléphone d’abord, un duo ouvert puis « +N », tous atteignables, ligne de la file lisible, « ⋯ » de 44 px et ses boutons dans la carte (1024 px compris), « Chercher un duo » confirmé avant l’envoi, fiche « personne pour un duo » sans toast par-dessus, critères du premier écran, carte « Sur scène » compacte, pastille de « Ma table », suivi, une info sous 600 px de haut, rotation et clavier, sans défilement horizontal OK');
+  console.log('Étape du refus de duo : champ et « Envoyer » sur une ligne à 320, 375 et en écran bas. Carte des duos ouverts en navigateur : texte lisible et carte compacte à 320, 360 et 375 px, passage de ce téléphone d’abord, une carte pour tous les appels puis « +N », liste bornée qui défile, chaque « Postuler » atteignable et sa fiche du niveau dans l’écran, fenêtre de l’auteur à cinq candidats, ligne de la file lisible, « ⋯ » de 44 px et ses boutons dans la carte (1024 px compris), « Chercher un duo » par la fiche du niveau avant l’envoi, fiche « personne pour un duo » sans toast par-dessus, critères du premier écran, carte « Sur scène » compacte, pastille de « Ma table », suivi, une info sous 600 px de haut, rotation et clavier, sans défilement horizontal OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

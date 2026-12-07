@@ -2525,6 +2525,39 @@ test('rejeu libre : duo ouvert rejoint par une autre table, duo ouvert fermé pa
   assert.deepEqual(res.notes.filter(n => /duo\.open/.test(n)), [], 'tout rejoué sans erreur');
 });
 
+// Candidatures (demande du 6 décembre 2026) : en rejeu libre, le candidat
+// pris d'office est celui que choisit l'envoi rejoué, à son heure ; le choix
+// réel est retiré du journal rejoué, sinon l'attente de l'invité rejoué
+// manquait et celle du candidat réel comptait (relecture, passe 8). Un duo né
+// d'un appel rouvert par son auteur, sans autre candidat, part en solo.
+test('rejeu libre : candidatures avec niveau, choix d’office rejoué à l’envoi, appel rouvert par son auteur', async () => {
+  const raw = structuredClone(ev.raw);
+  const events = raw.events;
+  const at = adder(events);
+  const startOf = new Map(events.filter(e => e.ev === 'stage.started' && e.entryId).map(e => [e.entryId, e.t]));
+  const firstJoin = events.find(e => e.ev === 'person.joined');
+  for (const [k, key] of ['S96', 'S97', 'S98'].entries()) at(firstJoin.t + k + 1, 'person.joined', { personId: key, tableId: firstJoin.tableId });
+  const solos = events.filter(e => e.ev === 'song.requested' && startOf.get(e.entryId) > e.t + 20 * 60000 &&
+    !events.some(x => x.entryId === e.entryId && /^duo\./.test(x.ev)));
+  const a = solos[0];
+  at(a.t + 1000, 'duo.openRequested', { personId: a.personId, entryId: a.entryId, fromCatalog: true, level: 2 });
+  at(a.t + 2000, 'duo.joinRequested', { requesterId: 'S97', ownerId: a.personId, entryId: a.entryId, direct: false, open: true, level: 1 });
+  at(a.t + 3000, 'duo.joinRequested', { requesterId: 'S98', ownerId: a.personId, entryId: a.entryId, direct: false, open: true, level: 3 });
+  at(a.t + 4000, 'duo.joinAnswered', { personId: a.personId, ownerId: a.personId, requesterId: 'S97', entryId: a.entryId,
+    accepted: true, open: true, auto: true });
+  const b = solos.find(e => e !== a && e.personId !== a.personId);
+  at(b.t + 1000, 'duo.openRequested', { personId: b.personId, entryId: b.entryId, fromCatalog: true, level: 1 });
+  at(b.t + 2000, 'duo.joinRequested', { requesterId: 'S96', ownerId: b.personId, entryId: b.entryId, direct: false, open: true, level: 2 });
+  at(b.t + 3000, 'duo.joinAnswered', { personId: b.personId, ownerId: b.personId, requesterId: 'S96', entryId: b.entryId, accepted: true, open: true });
+  at(b.t + 4000, 'duo.openReopened', { personId: b.personId, ownerId: b.personId, entryId: b.entryId, partnerId: 'S96', by: 'owner' });
+  const res = await rejeu.runFree(rejeu.loadEvening(raw));
+  assert.deepEqual(res.passages.find(p => p.entryId === a.entryId)?.ids, [a.personId, 'S98'], 'S98 connaît la chanson « beaucoup »');
+  assert.deepEqual(res.passages.find(p => p.entryId === b.entryId)?.ids, [b.personId], 'appel rouvert sans candidat : solo');
+  assert.equal(res.stageWaits.replay.S98?.guestN, 1, 'l’attente de S98, invitée du duo rejoué, est comptée');
+  assert.equal(res.stageWaits.replay.S97, undefined, 'S97, pris dans la vraie soirée, ne chante pas dans le rejeu');
+  assert.deepEqual(res.notes.filter(n => /duo\.|join/.test(n)), [], 'tout rejoué sans erreur');
+});
+
 test('rejeu libre : retrait réel d’un titre déjà chanté dans le rejeu, et demandes refusées, hors du journal', async () => {
   const base = await rejeu.runFree(ev);
   const raw = structuredClone(ev.raw);

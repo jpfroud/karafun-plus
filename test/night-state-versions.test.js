@@ -56,6 +56,15 @@ function populatedNight() {
   const invite = scheduler.inviteDuet(third, guest.id, { songId: 45, title: 'T4', artist: 'A' });
   scheduler.answerDuet(guest, false, invite.entryId, { reason: 'tooHard', message: 'Une autre fois !' });
   scheduler.moveToTable([mover.id], '1', { from: '2' });
+  // Duos ouverts (v3.8.0) : niveau de son auteur, candidature avec niveau,
+  // et duo né d'un appel (`call`, qui se rouvre si l'invité s'en va).
+  scheduler.table('3'); scheduler.setHeadcount('3', 1); access.issue('3');
+  const caller = scheduler.join({ tableId: '3', name: 'S06' });
+  const open = scheduler.openDuet(caller, { song: { songId: 46, title: 'T5', artist: 'A' }, level: 3 });
+  scheduler.requestDuetJoin(guest, caller.id, open.entryId, 2);
+  const called = scheduler.openDuet(caller, { song: { songId: 47, title: 'T6', artist: 'A' }, level: 1 });
+  scheduler.requestDuetJoin(first, caller.id, called.entryId, 3);
+  scheduler.answerDuetJoin(caller, called.entryId, first.id, true);
   const pending = { sel: next, before: new Set([7]), at: now, attempts: 1, retryAt: null };
   const tracked = [{ queueId: 7, sel: turn, addedAt: now, startedAt: now, awaitingPlay: true }];
   // Fin de soirée automatique (v3.5.0) : bandeau complet, marque durable d'un
