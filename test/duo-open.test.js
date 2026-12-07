@@ -1745,3 +1745,186 @@ test('duo ouvert ou invitation sur un titre déjà envoyé à KaraFun pour soi :
   await f.call('POST /api/table/duet/open', { ...ines.body, song: song(2, 'Deux') });
   assert.equal(ines.p.song.duet.state, 'open');
 });
+
+// Relecture (passe 10) : l'essai du choix d'office (la file prendrait-elle ce
+// duo d'elle-même ?) ne valait que dans le cas simple. Une table par
+// personne, des titres de durée connue ; `play` envoie le passage suivant et
+// le termine sur scène.
+function room(cast, opts = {}) {
+  const s = new Scheduler(opts);
+  const P = Object.fromEntries(cast.map((name, i) => [name, s.join({ tableId: `T${i + 1}`, name, headcount: 2 })]));
+  let id = 0;
+  const add = (p, n = 1) => {
+    for (let k = 0; k < n; k++) { id++; s.chooseSong(p, { ...song(id, `${p.name} ${id}`), duration: 200 }, 'append'); }
+  };
+  const play = () => {
+    const sel = s.select({ sending: true });
+    s.commit(sel); s.recordStage(sel); s.songEnded(sel.ids); s.endStage(sel);
+    return sel;
+  };
+  return { s, P, add, play, who: sel => sel?.ids.map(pid => s.people.get(pid).name).join(' & ') };
+}
+
+// Avec « Je suis là » obligatoire, l'essai ne mettait en lice que les
+// personnes confirmées : le duo y était seul et prenait n'importe quel
+// candidat, même celle qui venait de chanter, alors que le choix de l'auteur
+// repassait par les règles de la file (annonce sans la présence).
+test('choix d’office, « Je suis là » obligatoire : pas un candidat qui vient de chanter devant ceux qui attendent', () => {
+  const build = () => {
+    const r = room(['Bea', 'Ana', 'Cléo', 'Dan', 'Eva']);
+    const { s, P, add } = r;
+    for (const name of ['Bea', 'Ana', 'Cléo', 'Dan', 'Eva']) add(P[name]);
+    const first = s.select({ sending: true });
+    s.commit(first); s.recordStage(first);
+    assert.deepEqual(first.ids, [P.Bea.id], 'Bea sur scène');
+    s.opts.requirePresence = true;
+    s.reservePresenceNext([P.Bea.id]);
+    assert.equal(s.reservedNext?.personId, P.Ana.id, 'Ana annoncée');
+    s.confirm(P.Ana);
+    return { ...r, call: s.openDuet(P.Ana, { entryId: P.Ana.song.entryId, level: 2 }) };
+  };
+  {
+    const { s, P, call, who } = build();
+    s.requestDuetJoin(P.Bea, P.Ana.id, call.entryId, 3);
+    assert.equal(who(s.select({ sending: true })), 'Ana', 'Bea vient de chanter : Ana chante seule');
+    assert.equal(call.duet.state, 'open', 'l’appel reste ouvert jusqu’à l’accusé de KaraFun');
+    assert.deepEqual(inbox(P.Bea), [], 'personne n’est prévenu à l’envoi');
+  }
+  {
+    const { s, P, call, who } = build();
+    s.requestDuetJoin(P.Bea, P.Ana.id, call.entryId, 3);
+    s.requestDuetJoin(P.Cléo, P.Ana.id, call.entryId, 1);
+    assert.equal(who(s.select({ sending: true })), 'Ana & Cléo', 'Cléo attend son premier passage : elle est prise');
+    assert.equal(s.reservedNext?.personId, P.Ana.id, 'l’annonce d’Ana tient');
+  }
+});
+
+// Une ligne de l'ordre fixé que le bar n'a pas placée (gardée devant son
+// geste) ne garde sa place qu'avec une invitée qui peut la suivre
+// (_guestJoined) : le choix d'office la traitait comme une ligne placée par
+// le bar et prenait un candidat déjà passé dans le tour. La ligne placée par
+// le bar, elle, garde sa place avec tout candidat reposé, sous le plafond.
+test('choix d’office, ordre fixé : une ligne gardée devant un geste du bar ne prend pas un candidat déjà passé dans le tour', () => {
+  const cast = ['Gus', 'Xavier', 'Yan', 'Zoé', 'Olivia', 'Hugo', 'Inès', 'Jules'];
+  const build = (moved, to) => {
+    const night = regulars(cast, { then: ['Gus', 'Xavier', 'Yan', 'Zoé'] });
+    const { s, P } = night;
+    s.staffMove(P[moved].id, to);
+    s.recordManualChange({ kind: 'move', personId: P[moved].id, name: moved, from: 0, to: to + 1, before: null, native: null });
+    return night;
+  };
+  const open = ({ s, P }) => s.openDuet(P.Olivia, { entryId: P.Olivia.song.entryId, level: 2 });
+  // Inès placée juste derrière Olivia : la ligne d'Olivia est gardée devant
+  // ce geste, sans être placée par le bar.
+  {
+    const night = build('Inès', 1);
+    const { s, P, who } = night;
+    assert.deepEqual(plain(s.manualOrder), [P.Olivia.id, P.Inès.id]);
+    assert.equal(who(s.reserveNext()), 'Olivia');
+    const call = open(night);
+    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
+    assert.equal(who(s.select({ sending: true })), 'Olivia', 'Gus a déjà chanté dans ce tour : Olivia chante seule');
+    assert.equal(call.duet.state, 'open');
+  }
+  {
+    const night = build('Inès', 1);
+    const { s, P, who } = night;
+    s.reserveNext();
+    const call = open(night);
+    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
+    s.requestDuetJoin(P.Hugo, P.Olivia.id, call.entryId, 1);
+    assert.equal(who(s.select({ sending: true })), 'Olivia & Hugo', 'Hugo attend encore son tour : il est pris');
+    assert.equal(s.reservedNext?.personId, P.Olivia.id, 'l’annonce d’Olivia tient');
+  }
+  // Olivia placée par le bar (derrière Hugo, qui part d'abord) : sa ligne
+  // garde sa place avec Gus, reposé et sous le plafond du tour.
+  {
+    const night = build('Olivia', 1);
+    const { s, P, who } = night;
+    assert.equal(who(s.select({ sending: true })), 'Hugo');
+    s.commit(s.select({ sending: true }));
+    assert.equal(who(s.reserveNext()), 'Olivia');
+    const call = open(night);
+    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
+    s.requestDuetJoin(P.Inès, P.Olivia.id, call.entryId, 1);
+    assert.equal(who(s.select({ sending: true })), 'Olivia & Gus', 'ligne placée par le bar : le meilleur niveau reposé est pris');
+  }
+});
+
+// Scène libre et aucune annonce : la ligne placée par le bar partait par
+// l'essai, où l'ordre fixé la rend avant toute règle, et prenait un candidat
+// qui venait de chanter.
+test('choix d’office, ligne placée par le bar envoyée scène libre sans annonce : pas un candidat qui vient de chanter', () => {
+  const build = () => {
+    const r = room(['Bea', 'Cléo', 'Dan', 'Eva', 'Ana']);
+    const { s, P, add, play } = r;
+    for (const name of ['Bea', 'Cléo', 'Dan', 'Eva', 'Ana']) add(P[name]);
+    assert.deepEqual(play().ids, [P.Bea.id]);
+    s.staffMove(P.Ana.id, 1);
+    s.recordManualChange({ kind: 'move', personId: P.Ana.id, name: 'Ana', from: 4, to: 2, before: null, native: null });
+    assert.deepEqual(play().ids, [P.Cléo.id]);
+    assert.equal(s.reservedNext, null, 'aucune annonce');
+    return { ...r, call: s.openDuet(P.Ana, { entryId: P.Ana.song.entryId, level: 2 }) };
+  };
+  {
+    const { s, P, call, who } = build();
+    s.requestDuetJoin(P.Bea, P.Ana.id, call.entryId, 3);
+    assert.equal(who(s.select({ stageFree: true, sending: true })), 'Ana', 'Bea a chanté il y a un passage : Ana chante seule');
+    assert.equal(call.duet.state, 'open');
+  }
+  {
+    const { s, P, call, who } = build();
+    s.requestDuetJoin(P.Bea, P.Ana.id, call.entryId, 3);
+    s.requestDuetJoin(P.Eva, P.Ana.id, call.entryId, 1);
+    assert.equal(who(s.select({ stageFree: true, sending: true })), 'Ana & Eva', 'Eva n’a pas encore chanté : elle est prise');
+    assert.equal(s.reservedNext?.personId, P.Ana.id, 'le duo devient le passage annoncé');
+  }
+});
+
+// Quand la file ne prendrait pas d'elle-même le solo de l'auteur annoncé
+// (une arrivée depuis l'annonce, un plan Timefold que le duo d'essai faisait
+// perdre), l'essai refusait tous les candidats : l'auteur chantait seul à la
+// même place et apprenait qu'aucun candidat ne pouvait chanter.
+test('choix d’office : une arrivée depuis l’annonce ou un plan adopté ne font pas refuser un candidat qui peut chanter', () => {
+  // Arrivée : Ana, Cléo, Dan et Eva ont chanté leur premier titre ; Ana est
+  // annoncée pour son deuxième ; Bea, jamais montée sur scène, postule ; Nils
+  // ajoute son premier titre avant l'envoi.
+  {
+    const { s, P, add, play, who } = room(['Ana', 'Bea', 'Cléo', 'Dan', 'Eva']);
+    for (const name of ['Ana', 'Cléo', 'Dan', 'Eva']) add(P[name], 2);
+    for (let k = 0; k < 4; k++) play();
+    assert.equal(who(s.reserveNext()), 'Ana');
+    const call = s.openDuet(P.Ana, { entryId: P.Ana.song.entryId, level: 2 });
+    s.requestDuetJoin(P.Bea, P.Ana.id, call.entryId, 3);
+    const nils = s.join({ tableId: 'T6', name: 'Nils', headcount: 2 });
+    add(nils);
+    assert.equal(who(s.select({ sending: true })), 'Ana & Bea', 'Bea est prise malgré l’arrivée de Nils');
+    assert.equal(s.reservedNext?.personId, P.Ana.id, 'l’annonce d’Ana tient');
+  }
+  // Plan adopté (« Tables à tour de rôle ») qui place Ana devant Cléo,
+  // arrivée avant elle : Ana est annoncée avec le plan ; Bea, jamais montée
+  // sur scène, postule.
+  {
+    const { s, P, add, who } = room(['Cléo', 'Dan', 'Ana', 'Bea'], { tableRotation: true });
+    for (const name of ['Cléo', 'Dan', 'Ana']) add(P[name]);
+    s.solverPlan = { version: s.version, fingerprint: s.solverContextFingerprint(), source: 'timefold',
+      ranks: new Map(['Ana', 'Cléo', 'Dan'].map((name, i) => [P[name].song.entryId, i])) };
+    assert.equal(who(s.reserveNext()), 'Ana', 'Ana annoncée avec le plan');
+    const call = s.openDuet(P.Ana, { entryId: P.Ana.song.entryId, level: 2 });
+    s.requestDuetJoin(P.Bea, P.Ana.id, call.entryId, 3);
+    assert.equal(who(s.select({ sending: true })), 'Ana & Bea', 'Bea est prise avec le plan');
+  }
+});
+
+// Relecture (passe 3 des duos, essais) : le titre revenu de KaraFun en tête
+// garde sa place pour le choix d'office, comme une priorité du bar.
+test('choix d’office : un titre revenu de KaraFun en tête prend un candidat reposé, sous le plafond du tour', () => {
+  const cast = ['Gus', 'Xavier', 'Yan', 'Zoé', 'Olivia', 'Hugo', 'Inès', 'Jules'];
+  const { s, P, who } = regulars(cast, { then: ['Gus', 'Xavier', 'Yan', 'Zoé'] });
+  assert.equal(who(s.reserveNext()), 'Olivia');
+  s.reservedNext = { ...s.reservedNext, pulledBack: Date.now() };
+  const call = s.openDuet(P.Olivia, { entryId: P.Olivia.song.entryId, level: 2 });
+  s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
+  assert.equal(who(s.select({ sending: true })), 'Olivia & Gus');
+  assert.equal(s.reservedNext?.personId, P.Olivia.id);
+});

@@ -1649,7 +1649,7 @@
       case 'inviteUnanswered': return t('{name} n’a pas répondu à temps : {person} chante « {title} » en solo.', values);
       // Duo ouvert (« Qui veut chanter en duo avec moi ? »), chez son auteur.
       case 'openAccepted': return t('{name} rejoint {person} en duo sur « {title} ».', values);
-      // Des candidats, mais aucun ne pouvait chanter tout de suite (_canJoinNow).
+      // Des candidats, mais aucun ne convenait au choix d'office (select, _settleOpenCall).
       case 'openUnanswered': return p.applicants ? t('Aucun candidat ne pouvait chanter tout de suite : {person} chante « {title} » en solo.', values)
         : t('Personne n’a rejoint le duo de {person} sur « {title} » : {person} le chante en solo.', values);
       // Pas de choix avant l'envoi : le candidat qui connaît le mieux la chanson est pris.

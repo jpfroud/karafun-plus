@@ -650,6 +650,25 @@ class Scheduler {
         { pid: line, ahead, changeIds, kept, serial: this.appearanceSerial, epoch: this.manualEpoch || 0 }];
     };
     const anchors = this._manualAnchors(), reserved = this.reservedNext?.personId;
+    if (!anchors.has(owner.id) && this._guestEarly(owner, guest, { at })) {
+      unpin(owner.id);
+      return;
+    }
+    [...this.manualOrder].forEach((line, index) => {
+      if (line === owner.id || anchors.has(line) || !this._singsOnLine(line, guest.id)) return;
+      if (line === guest.id ? line !== reserved : index > at) unpin(line);
+    });
+  }
+
+  // Invitée que la ligne de `owner` ne peut pas garder à sa place, `at`
+  // passages partant avant elle (_guestJoined la rend alors au calcul) : déjà
+  // entendue alors que l'auteur passe pour la première fois, déjà montée dans
+  // ce tour alors que lui non, trop récemment sur scène, ou qui chante plus tôt
+  // dans l'ordre fixé. Le choix d'office ne la prend pas dans ces cas (select),
+  // et compte `at` à 0 hors de l'ordre fixé. `newRound` : le passage ouvre un
+  // tour neuf, où personne n'est encore monté.
+  _guestEarly(owner, guest, { at = Math.max(0, this.manualOrder.indexOf(owner?.id)), newRound = false } = {}) {
+    const anchors = this._manualAnchors(), reserved = this.reservedNext?.personId;
     // Sa propre ligne plus tôt ne compte que si elle reste : placée par le
     // bar, ou prochain annoncé.
     const stays = line => line !== guest.id || anchors.has(line) || line === reserved;
@@ -658,18 +677,10 @@ class Scheduler {
     const heard = p => (p.sung || 0) + (this.opts.guestIsTurn === true ? p.duetGuestCount || 0 : 0) > 0;
     // `at` passages partent avant cette ligne : espacement compté comme _pick.
     const last = guest.lastAppearanceTurn || 0;
-    const early = (heard(guest) && !heard(owner)) ||
-      (this.roundPeople.has(guest.id) && !this.roundPeople.has(owner.id)) ||
+    return (heard(guest) && !heard(owner)) ||
+      (!newRound && this.roundPeople.has(guest.id) && !this.roundPeople.has(owner.id)) ||
       (last > 0 && last > this.appearanceSerial + at - this._spacing()) ||
       this.manualOrder.slice(0, at).some(line => this._singsOnLine(line, guest.id) && stays(line));
-    if (!anchors.has(owner.id) && early) {
-      unpin(owner.id);
-      return;
-    }
-    [...this.manualOrder].forEach((line, index) => {
-      if (line === owner.id || anchors.has(line) || !this._singsOnLine(line, guest.id)) return;
-      if (line === guest.id ? line !== reserved : index > at) unpin(line);
-    });
   }
 
   // Duo défait avant son envoi (invitée qui se retire, duo annulé, titre
