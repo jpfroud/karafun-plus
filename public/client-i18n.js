@@ -22,6 +22,7 @@ window.CLIENT_TRANSLATIONS = {
       'Notifications du navigateur désactivées.': 'Browser notifications turned off.',
       'Le navigateur refuse ses notifications : le son et la vibration restent actifs.': 'The browser refuses notifications: sound and vibration stay on.',
       'Plus tard (1 min)': 'Later (1 min)',
+      'Plus tard (10 min)': 'Later (10 min)',
       'Plus tard': 'Later',
       'Annuler': 'Cancel',
       'Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.': 'Confirm they’re here. With no answer by their turn, the song lets the next one go first and comes back right after. For a duet, one answer is enough.',

@@ -5180,10 +5180,12 @@ function assertDuoAllowed() {
 // « Duos uniquement » : un duo accepté et encore prévu ne redevient pas un
 // solo par le client (inviter puis annuler contournait la règle) : ni par
 // son auteur, ni par l'invitée de la même table (duo accepté d'office). Le
-// titre peut être retiré ; une invitation en attente peut être annulée, et
-// une invitation d'une autre table déclinée, expirée ou quittée part en solo.
-// Un duo ouvert, qui ne part pas sans partenaire dans ce mode, ne se ferme
-// pas non plus en solo.
+// titre peut être retiré ; une invitation en attente peut être annulée. Une
+// invitation d'une autre table déclinée ou quittée avant l'envoi devient un
+// appel à toute la salle sur un titre du catalogue (Scheduler#_reopenCall),
+// sinon elle part en solo, comme une invitation expirée ou refusée pendant
+// l'envoi. Un duo ouvert, qui ne part pas sans partenaire dans ce mode, ne
+// se ferme pas non plus en solo.
 function assertDuoKept(p, entryId) {
   if (!settings.duoOnly) return;
   const key = entryId ? String(entryId) : null;
@@ -5584,6 +5586,10 @@ function openDuetSong(p, body) {
 function sendingEntryId() {
   return pending && !pending.cancelled ? pending.sel.song.entryId : null;
 }
+// Ce titre part tel quel : un refus, un retrait ou un départ de l'invité n'y
+// rouvre pas d'appel, que l'accusé fermerait aussitôt (Scheduler#_mayReopen ;
+// relecture, passe 12). Branché ici, après la déclaration de `pending`.
+sched.sendingRule = song => !!song?.entryId && song.entryId === sendingEntryId();
 
 // Personnes d'un passage déjà parti vers KaraFun (envoi en cours, titre
 // chargé pas encore commencé) : annuler un geste du bar ne leur rend pas la

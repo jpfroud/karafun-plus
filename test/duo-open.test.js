@@ -659,14 +659,17 @@ test('« Changer de partenaire » : duo d’invitation, acceptée ou en attente,
 // toute la salle, sans la personne qui a refusé ou s'est retirée, et attend
 // un partenaire hors de la file. Un titre qu'un appel ne peut pas annoncer
 // (`openCallRule`) part en solo, comme avant ; une soirée ordinaire aussi.
+// Relecture (passe 12, cellule sans essai) : l'invité qui part sans avoir
+// répondu laisse aussi le titre à toute la salle.
 test('« Duos uniquement » : invitation refusée, quittée ou laissée par un départ, rouverte à toute la salle sauf à cette personne ; sinon en solo', () => {
   for (const [mode, duoOnly, announce] of [['duos uniquement', true, true], ['soirée ordinaire', false, true], ['hors catalogue', true, false]]) {
-    for (const how of ['refuse', 'se retire', 'marqué parti']) {
+    for (const how of ['refuse', 'se retire', 'marqué parti', 'parti sans répondre']) {
       const { s, events, lea, max, zoe } = night();
       s.duoOnlyRule = () => duoOnly;
       s.openCallRule = () => announce;
       const invited = s.inviteDuet(lea, max.id, song(9, 'Neuf'));
       if (how === 'refuse') s.answerDuet(max, false, invited.entryId, { reason: 'notNow' });
+      else if (how === 'parti sans répondre') s.leave(max, 'staff');
       else {
         s.answerDuet(max, true, invited.entryId);
         if (how === 'se retire') s.leaveDuet(max, lea.id, invited.entryId);
@@ -681,18 +684,54 @@ test('« Duos uniquement » : invitation refusée, quittée ou laissée par un d
         assert.deepEqual(of(events, 'duo.openReopened'), [], label);
         continue;
       }
-      const gone = how === 'marqué parti';
+      const gone = how === 'marqué parti' || how === 'parti sans répondre';
       assert.deepEqual(invited.duet, { state: 'open', openedAt: invited.duet.openedAt, ...(gone ? {} : { excludedIds: [max.id] }) }, label);
       assert.equal(s._openHeld(invited), true, `${label} : il attend un partenaire hors de la file`);
       assert.deepEqual(s.openDuets().map(row => row.entryId), [invited.entryId], `${label} : proposé à toute la salle`);
       assert.deepEqual(of(events, 'duo.openReopened'), [{ ownerId: lea.id, entryId: invited.entryId, partnerId: max.id,
-        by: { refuse: 'declined', 'se retire': 'left', 'marqué parti': 'departed' }[how], fromInvite: true }], label);
+        by: { refuse: 'declined', 'se retire': 'left', 'marqué parti': 'departed', 'parti sans répondre': 'departed' }[how], fromInvite: true }], label);
       if (!gone) assert.throws(() => s.requestDuetJoin(max, lea.id, invited.entryId, 3), { message: 'Ce duo cherche un autre partenaire.' }, label);
       s.requestDuetJoin(zoe, lea.id, invited.entryId, 2);
       s.answerDuetJoin(lea, invited.entryId, zoe.id, true);
       assert.equal(s._openHeld(invited), false, label);
       assert.ok(s.readyView().some(line => names(s, line.ids) === 'Léa & Zoé'), `${label} : Léa chante avec Zoé`);
     }
+  }
+});
+
+// Relecture (passe 12) : un titre en route vers KaraFun (envoi sans accusé,
+// `sendingRule` du serveur) part tel quel. Un refus, un retrait ou un départ
+// de l'invité n'y rouvre pas d'appel, que l'accusé fermerait aussitôt (son
+// auteur lisait « ouvert à toute la salle », puis « personne n'a rejoint ») ;
+// « Changer de partenaire » est refusé avant de défaire le duo.
+test('titre en route vers KaraFun : refus, retrait ou départ de l’invité sans appel rouvert, duo né d’un appel compris ; « Changer de partenaire » refusé', () => {
+  for (const how of ['refuse', 'se retire', 'marqué parti', 'parti sans répondre', 'appel, marqué parti']) {
+    const { s, events, lea, max } = night();
+    s.duoOnlyRule = () => true;
+    s.openCallRule = () => true;
+    let sending = null;
+    s.sendingRule = item => item?.entryId === sending;
+    let duo;
+    if (how === 'appel, marqué parti') {
+      duo = s.openDuet(lea, { song: song(9, 'Neuf') });
+      s.requestDuetJoin(max, lea.id, duo.entryId, 2);
+      s.answerDuetJoin(lea, duo.entryId, max.id, true);
+    } else {
+      duo = s.inviteDuet(lea, max.id, song(9, 'Neuf'));
+      if (how === 'se retire' || how === 'marqué parti') s.answerDuet(max, true, duo.entryId);
+    }
+    assert.equal(s._mayReopen(duo, duo.duet, 'left'), true, `${how} : avant l’envoi, l’appel se rouvrirait`);
+    sending = duo.entryId;
+    assert.equal(s._mayReopen(duo, duo.duet, 'left'), false, `${how} : en route vers KaraFun, plus`);
+    const kept = structuredClone(duo.duet);
+    assert.throws(() => s.reopenCall(lea, duo.entryId), { message: 'Ce titre est en cours d’envoi à KaraFun : le duo n’est plus possible.' }, how);
+    assert.deepEqual(duo.duet, kept, `${how} : « Changer de partenaire » ne défait rien`);
+    if (how === 'refuse') s.answerDuet(max, false, duo.entryId);
+    else if (how === 'se retire') s.leaveDuet(max, lea.id, duo.entryId);
+    else s.leave(max, 'staff');
+    assert.equal(duo.duet, undefined, `${how} : le titre part tel quel, au nom de Léa`);
+    assert.deepEqual(inbox(lea).filter(([, params]) => params.reopened), [], `${how} : Léa n’apprend pas un appel rouvert`);
+    assert.deepEqual(of(events, 'duo.openReopened'), [], how);
   }
 });
 
@@ -1662,6 +1701,53 @@ test('serveur, « Duos uniquement » : invitation refusée, appel à toute la sa
   await assert.rejects(f.call('POST /api/table/duet/open/reopen', { ...max.body, entryId: made }),
     { message: 'Retrouve ce titre dans le catalogue avant de chercher un duo.' });
   assert.deepEqual(plain(max.p.song.duet), { partnerId: nina.p.id, state: 'accepted' }, 'rien ne change');
+});
+
+// Relecture (passe 12), par le serveur : refus et départ de l'invité restent
+// possibles pendant l'envoi (« la refuser ne change rien au titre »). Le titre
+// part en solo sans appel rouvert ni avis contradictoire, et le journal ne
+// compte ni réouverture ni expiration. La confirmation « Je ne chante plus ce
+// duo » de l'invitée d'une invitation acceptée sur un titre du catalogue
+// annonce l'appel rouvert en « Duos uniquement » seulement, et plus pendant l'envoi.
+test('serveur, « Duos uniquement » : refus ou départ de l’invité pendant l’envoi à KaraFun, solo sans appel rouvert ; l’invitée lit « l’appel est rouvert » seulement avant', async () => {
+  for (const how of ['refuse', 'marqué parti']) {
+    const f = harness();
+    f.rememberBattleSongs(plain(CATALOG));
+    const elsa = person(f, '1', 'Elsa'), max = person(f, '3', 'Max');
+    f.settings.duoOnly = true;
+    f.sched.version++;
+    const events = [];
+    const journal = f.sched.onEvent;
+    f.sched.onEvent = (type, fields) => { events.push(type); journal?.(type, fields); };
+    await f.call('POST /api/table/duet', { ...elsa.body, partnerId: max.p.id, song: song(1, 'Titre') });
+    const entryId = elsa.p.song.entryId;
+    const sel = f.sched.select({ stageFree: true, sending: true });
+    assert.deepEqual(plain(sel.ids), [elsa.p.id], `${how} : l’invitation sans réponse part en solo`);
+    f.setPending({ sel, cancelled: false, before: new Set(), at: Date.now(), attempts: 1, retryAt: null });
+    if (how === 'refuse') await f.call('POST /api/table/duet/answer', { ...max.body, entryId, accept: false });
+    else await f.call('POST /api/staff/person/leave', { personId: max.p.id });
+    assert.equal(elsa.p.song.duet, undefined, `${how} : le titre part tel quel`);
+    f.sched.commit(sel);
+    f.setPending(null);
+    assert.deepEqual(plain(inbox(elsa.p)), [how === 'refuse' ? ['duoRefused', { name: 'Max', title: 'Titre' }]
+      : ['duoLeft', { name: 'Max', title: 'Titre', sent: false }]], `${how} : un seul avis, ni appel rouvert, ni « personne n’a rejoint »`);
+    assert.deepEqual(events.filter(type => type === 'duo.openReopened' || type === 'duo.openExpired'), [], how);
+  }
+  const f = harness();
+  f.rememberBattleSongs(plain(CATALOG));
+  const elsa = person(f, '1', 'Elsa'), nina = person(f, '4', 'Nina');
+  const guestOf = () => plain(f.view('4', [nina.p.id]).tablePeople.find(row => row.id === nina.p.id).guestDuos
+    .map(duo => [duo.fromName, duo.reopens ?? null]));
+  await f.call('POST /api/table/duet', { ...elsa.body, partnerId: nina.p.id, song: song(2, 'Deux') });
+  await f.call('POST /api/table/duet/answer', { ...nina.body, entryId: elsa.p.song.entryId, accept: true });
+  assert.deepEqual(guestOf(), [['Elsa', null]], 'soirée ordinaire : Elsa le chanterait en solo');
+  f.settings.duoOnly = true;
+  f.sched.version++;
+  assert.deepEqual(guestOf(), [['Elsa', true]], '« Duos uniquement », titre du catalogue : l’appel se rouvrirait');
+  const sel = f.sched.select({ stageFree: true, sending: true });
+  assert.deepEqual(plain(sel.ids), [elsa.p.id, nina.p.id]);
+  f.setPending({ sel, cancelled: false, before: new Set(), at: Date.now(), attempts: 1, retryAt: null });
+  assert.deepEqual(guestOf(), [['Elsa', null]], 'en route vers KaraFun : plus d’appel rouvert');
 });
 
 test('critère 6 par le serveur : après un redémarrage, le bandeau et les candidatures sont toujours là, et l’auteur choisit', async () => {

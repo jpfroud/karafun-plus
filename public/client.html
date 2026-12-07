@@ -605,17 +605,20 @@
   // Demandes remises à plus tard, infos fermées ou déjà signalées : gardées
   // pour cet onglet, pour qu'un rechargement ne les rejoue pas.
   const sessionStore = () => { try { return window.sessionStorage || null; } catch (_) { return null; } };
-  let memory = { snoozed: {}, dismissed: [], seen: [] };
+  // `picks` : fenêtre des candidats de chaque titre (requestsOf), gardée aussi.
+  const asObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  let memory = { snoozed: {}, dismissed: [], seen: [], picks: {} };
   try {
     const saved = JSON.parse(sessionStore()?.getItem(attentionKey) || 'null');
-    if (saved && typeof saved === 'object') memory = { snoozed: saved.snoozed && typeof saved.snoozed === 'object' ? saved.snoozed : {},
-      dismissed: list(saved.dismissed), seen: list(saved.seen) };
+    if (saved && typeof saved === 'object') memory = { snoozed: asObject(saved.snoozed),
+      dismissed: list(saved.dismissed), seen: list(saved.seen), picks: asObject(saved.picks) };
   } catch (_) { /* Rien de gardé : tout est signalé de nouveau. */ }
   function saveMemory() {
     const now = Date.now();
     for (const [key, until] of Object.entries(memory.snoozed)) if (!(until > now)) delete memory.snoozed[key];
     memory.dismissed = memory.dismissed.slice(-200);
     memory.seen = memory.seen.slice(-200);
+    memory.picks = Object.fromEntries(Object.entries(memory.picks).slice(-200));
     try { sessionStore()?.setItem(attentionKey, JSON.stringify(memory)); } catch (_) { /* Gardé pour cette page seulement. */ }
   }
 
@@ -702,7 +705,7 @@
       const snoozed = { ...(other.snoozed && typeof other.snoozed === 'object' ? other.snoozed : {}) };
       for (const [item, until] of Object.entries(memory.snoozed)) if (until > now) snoozed[item] = until;
       store?.setItem(key('kfAttention'), JSON.stringify({ snoozed, dismissed: [...new Set([...list(other.dismissed), ...memory.dismissed])].slice(-200),
-        seen: list(other.seen) }));
+        seen: list(other.seen), picks: { ...asObject(other.picks), ...memory.picks } }));
     } catch (_) { /* Rien de recopié. */ }
   }
   function forgetToken(id) {
@@ -1207,6 +1210,11 @@
   // quand le titre devient le prochain envoyé à KaraFun (le choix d'office
   // approche) : sa clé change alors (requestsOf). D'ici là, douze heures.
   const PICK_SNOOZE_MS = 12 * 3600000;
+  // « Duos uniquement » : personne n'est choisi d'office, et le titre attend
+  // hors de la file avec ses titres suivants, sans jamais devenir le prochain
+  // envoyé. Remise à plus tard, la fenêtre revient dans dix minutes
+  // (relecture, passe 12 : douze heures sans autre rappel).
+  const PICK_SNOOZE_DUO_ONLY_MS = 10 * 60000;
   const invitesOf = person => list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
   let confirmItem = null;         // confirmation demandée depuis la page
   const answered = new Map();     // demande répondue → heure, masquée jusqu'au prochain état
@@ -1215,7 +1223,6 @@
   let attentionReturn = null;
   let announcedActions = new Set();
   const seenSent = new Set();      // demandes de duo déjà signalées « vues »
-  const pickNewest = new Map();    // titre ouvert en duo → arrivée du candidat le plus récent vu
   // Refus motivé (plan du 8 novembre, B3) : étape « Que dire à {from} ? »,
   // ouverte pour une invitation (sa clé), depuis la fenêtre ou depuis la fiche,
   // à la place de cette invitation. Le petit mot en cours est gardé par invitation.
@@ -1275,6 +1282,11 @@
     // Elle change aussi quand le titre devient le prochain envoyé à KaraFun
     // (`:next`, comme le repère « réponse avant l'envoi » de « La file ») :
     // la fenêtre remise à plus tard revient une fois avant le choix d'office.
+    // Ce repère reste acquis jusqu'au candidat suivant : le titre repoussé
+    // ensuite (« Pas prêt », un titre placé devant) ne la fait ni revenir ni
+    // sonner. Les deux sont gardés avec l'onglet (`memory.picks`) : rechargé,
+    // il retrouve la même clé, même après le retrait du candidat le plus
+    // récent (relecture, passe 12).
     const nextLine = list(state?.queue).find(item => item.source === 'helper' && !item.future);
     const nextEntry = nextLine?.song?.entryId != null ? String(nextLine.song.entryId) : null;
     const requestsOf = person => {
@@ -1287,10 +1299,12 @@
       }
       for (const item of picks.values()) {
         const mark = `${person.id}:${item.request.entryId}`;
-        const newest = Math.max(pickNewest.get(mark) || 0, ...item.requests.map(row => Number(row.at) || 0));
-        pickNewest.set(mark, newest);
-        item.key = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${String(item.request.entryId) === nextEntry ? ':next' : ''}`;
-        item.snoozeMs = PICK_SNOOZE_MS;
+        const seen = asObject(memory.picks[mark]);
+        const newest = Math.max(Number(seen.newest) || 0, ...item.requests.map(row => Number(row.at) || 0));
+        const next = String(item.request.entryId) === nextEntry || (newest === seen.newest && seen.next === true);
+        memory.picks[mark] = { newest, next };
+        item.key = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${next ? ':next' : ''}`;
+        item.snoozeMs = duoOnly() ? PICK_SNOOZE_DUO_ONLY_MS : PICK_SNOOZE_MS;
       }
       return items;
     };
@@ -1329,7 +1343,8 @@
     const name = item.person?.name || '';
     const button = (what, label, primary = false, extra = '') =>
       `<button type="button" class="btn${primary ? ' primary' : ''}" data-attn="${what}"${extra}>${esc(label)}</button>`;
-    const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(item.kind === 'pick' ? t('Plus tard') : t('Plus tard (1 min)'))}</button>` : '';
+    const laterLabel = item.kind !== 'pick' ? t('Plus tard (1 min)') : item.snoozeMs === PICK_SNOOZE_DUO_ONLY_MS ? t('Plus tard (10 min)') : t('Plus tard');
+    const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(laterLabel)}</button>` : '';
     if (item.kind === 'presence') return {
       title: t('C’est bientôt au tour de {name} !', { name }),
       text: t('Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.'),
@@ -1682,9 +1697,11 @@
       // Des candidats, mais aucun ne convenait au choix d'office (select, _settleOpenCall).
       case 'openUnanswered': return p.applicants ? t('Aucun candidat ne pouvait chanter tout de suite : {person} chante « {title} » en solo.', values)
         : t('Personne n’a rejoint le duo de {person} sur « {title} » : {person} le chante en solo.', values);
-      // Pas de choix avant l'envoi : le candidat qui connaît le mieux la chanson est pris.
+      // Pas de choix avant l'envoi : le candidat qui connaît le mieux la chanson
+      // est pris. Texte brut (barre d'infos, notification) : les étoiles
+      // suivies du mot, qu'un lecteur d'écran lit (relecture, passe 12).
       case 'openAutoChosen': return levelStars(p.level)
-        ? t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person} (connaît la chanson : {level}).', { ...values, level: levelStars(p.level) })
+        ? t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person} (connaît la chanson : {level}).', { ...values, level: `${levelStars(p.level)} ${levelText(p.level)}` })
         : t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person}.', values);
       case 'presenceRemoved': return tp(Number(p.skips) || 1, '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.',
         '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.', values);

@@ -165,6 +165,9 @@ class Scheduler {
     // Titre qu'un appel à duo peut annoncer à toute la salle (texte reçu du
     // catalogue) : branché par le serveur. Sans règle, tous.
     this.openCallRule = null;
+    // Titre en route vers KaraFun (envoi sans accusé) : branché par le
+    // serveur. Aucun appel ne s'y rouvre (Scheduler#_mayReopen).
+    this.sendingRule = null;
   }
 
   // Événement du journal de soirée : identifiants seulement, jamais de prénom.

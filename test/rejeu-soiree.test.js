@@ -2569,6 +2569,41 @@ test('rejeu libre : candidatures avec niveau, choix d’office rejoué à l’en
   assert.deepEqual(res.notes.filter(n => /duo\.|join/.test(n)), [], 'tout rejoué sans erreur');
 });
 
+// Relecture (passe 12) : en « Duos uniquement », le serveur ne rouvre une
+// invitation refusée que sur un titre au texte du catalogue, et jamais pendant
+// son envoi ; le journal ne le dit que par duo.openReopened. Le rejeu ne la
+// rouvre que là où la soirée l'a fait : l'autre refus part en solo, comme
+// dans la soirée, au lieu d'attendre hors de la file un partenaire.
+test('rejeu « Duos uniquement » : une invitation refusée ne se rouvre que là où la soirée l’a rouverte', async () => {
+  const T0 = Date.UTC(2026, 9, 15, 19, 0);
+  const events = [];
+  const e = (t, name, f = {}) => events.push({ v: 1, seq: events.length + 1, t: T0 + t * 1000, ev: name, ...f });
+  e(0, 'evening.started', { rules: { tableRotation: true, duoOnly: true } });
+  const seats = [['S01', 'T1'], ['S02', 'T3'], ['S03', 'T6'], ['S04', 'T8']];
+  for (const [, tableId] of seats) e(0, 'table.opened', { tableId });
+  for (const [personId, tableId] of seats) e(0, 'person.joined', { personId, tableId });
+  // La scène est prise : les deux invitations ont leur réponse avant tout envoi.
+  e(0.5, 'song.requested', { personId: 'S04', entryId: 'm1', songId: 9, title: 'm1', mode: 'append' });
+  e(0.6, 'turn.sent', { entryId: 'm1', ownerId: 'S04', ids: ['S04'], queueId: 'q1' });
+  e(1, 'stage.started', { entryId: 'm1', ids: ['S04'], queueId: 'q1', source: 'queue', title: 'm1' });
+  for (const [t, ownerId, entryId, songId] of [[2, 'S01', 'a1', 1], [3, 'S03', 'b1', 2]]) {
+    e(t, 'song.requested', { personId: ownerId, entryId, songId, title: entryId, mode: 'append' });
+    e(t, 'duo.invited', { personId: ownerId, entryId, ownerId, partnerId: 'S02', sameGroup: false });
+  }
+  e(5, 'duo.answered', { personId: 'S02', entryId: 'a1', ownerId: 'S01', partnerId: 'S02', accepted: false });
+  e(5, 'duo.openReopened', { ownerId: 'S01', entryId: 'a1', partnerId: 'S02', by: 'declined', fromInvite: true });
+  e(6, 'duo.answered', { personId: 'S02', entryId: 'b1', ownerId: 'S03', partnerId: 'S02', accepted: false });
+  e(181, 'stage.ended', { queueId: 'q1', playedSec: 180 });
+  e(185, 'turn.sent', { entryId: 'b1', ownerId: 'S03', ids: ['S03'], queueId: 'q2' });
+  e(190, 'stage.started', { entryId: 'b1', ids: ['S03'], queueId: 'q2', source: 'queue', title: 'b1' });
+  e(370, 'stage.ended', { queueId: 'q2', playedSec: 180 });
+  const res = await rejeu.runFree(rejeu.loadEvening({ people: seats.map(([key, table]) => ({ key, table })),
+    tables: seats.map(([, key]) => ({ key })), events }));
+  assert.deepEqual(res.passages.map(p => [p.entryId, p.ids]), [['m1', ['S04']], ['b1', ['S03']]],
+    'b1 (refus laissé en solo par le serveur) chanté comme dans la soirée ; a1, rouvert, attend un partenaire');
+  assert.deepEqual(res.notes.filter(n => /duo\./.test(n)), [], 'tout rejoué sans erreur');
+});
+
 // Relecture (passe 9) : le rejeu forcé appliquait un choix d'office réel sans
 // `auto` : l'annonce de l'auteur, que le serveur garde, repassait par les
 // règles (la table de S03 venait de chanter), la réservation suivante prenait
