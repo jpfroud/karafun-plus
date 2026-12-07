@@ -936,9 +936,11 @@ function makeContext(ev, opts) {
   // rouvert (duo.openReopened). Le serveur ne rouvre qu'un titre au texte du
   // catalogue, jamais pendant son envoi, ce que le journal ne dit pas
   // autrement : sans cette règle, le rejeu retenait hors de la file un refus
-  // que la soirée avait laissé partir en solo (relecture, passe 12).
+  // que la soirée avait laissé partir en solo (relecture, passe 12). « Duos
+  // uniquement » remplacé par --option : le journal ne dit rien des titres
+  // que cette règle aurait rouverts, tous peuvent l'être, comme avant.
   const reopenedReal = new Set(ev.events.filter(e => e.ev === 'duo.openReopened').map(e => e.entryId));
-  s.openCallRule = song => reopenedReal.has(ctx.rep2real.get(song?.entryId));
+  if (!('duoOnly' in overrides)) s.openCallRule = song => reopenedReal.has(ctx.rep2real.get(song?.entryId));
   const ctx = { ev, s, rules, overrides, duoOnly: !!rules.duoOnly, key2pid: new Map(), pid2key: new Map(), real2rep: new Map(), rep2real: new Map(),
     notes: [], ignored: {}, notReplayed: {}, gestures: opts.gestures ? {} : null, barGestures: [],
     decisions: [], budget: opts.budget || SOLVER_TIME_MS, moves: 0, solver: null, jar: null,

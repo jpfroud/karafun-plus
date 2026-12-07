@@ -5067,6 +5067,31 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   assert.equal(strict.node('attention').hidden, true, 'pas avant dix minutes');
   await later(10 * 60000 + 1000, () => strict.poll());
   assert.equal(strict.node('attention').hidden, false, 'de retour au bout de dix minutes');
+  // « Plus tard » d'une soirée ordinaire (douze heures), puis « Duos
+  // uniquement » allumé par le bar : le titre attend désormais hors de la
+  // file, la fenêtre revient aussitôt, avec « Plus tard (10 min) » ; coupé de
+  // nouveau, la remise à plus tard ordinaire tient encore (relecture, passe
+  // 12 : cachée jusqu'au candidat suivant).
+  const switched = await open({ state: stateWith(three.slice(0, 1)) });
+  await switched.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(switched.node('attention').hidden, true, 'remise à plus tard');
+  switched.state.rules = { duoOnly: true };
+  await switched.poll();
+  assert.equal(switched.node('attention').hidden, false, '« Duos uniquement » allumé : la fenêtre revient');
+  assert.equal(switched.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard (10 min)');
+  switched.state.rules = {};
+  await switched.poll();
+  assert.equal(switched.node('attention').hidden, true, 'coupé : la remise à plus tard ordinaire tient');
+  // Fenêtre ouverte quand le bar coupe « Duos uniquement » : redessinée, son
+  // « Plus tard » suit la règle du moment (relecture, passe 12 : libellé de
+  // l'ancienne règle, remise à plus tard de la nouvelle).
+  const open10 = await open({ state: stateWith(three.slice(0, 1), { rules: { duoOnly: true } }) });
+  assert.equal(open10.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard (10 min)');
+  open10.state.rules = {};
+  await open10.poll();
+  assert.equal(open10.node('attention').hidden, false);
+  assert.equal(open10.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard', 'coupé : plus de dix minutes');
+  assert.equal(open10.node('attentionText').textContent, 'Choisis le partenaire d’Alice avant son passage : sinon, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là.');
   const english = await open({ state: stateWith(three), languages: ['en'] });
   assert.equal(english.node('attentionTitle').textContent, '3 people want to sing “Mon titre” with Alice');
   assert.equal(english.node('attentionText').textContent, 'Choose Alice’s partner before their turn: otherwise, the person who knows the song best is picked, among those who can sing at that point.');
@@ -5124,6 +5149,22 @@ test('candidatures : « Plus tard » tient quand le titre est repoussé ou l’o
   await shown.poll();
   assert.equal(shown.node('attention').hidden, false);
   assert.equal(shown.vibrations.length, atNext, 'titre repoussé : pas de nouvelle sonnerie');
+  // Remise à plus tard, revenue quand son titre devient le prochain, sans
+  // réponse, puis titre repoussé : l'onglet rechargé la garde ouverte. La
+  // mémoire des candidats est gardée dès qu'elle change, pas seulement au
+  // prochain geste (relecture, passe 12 : rechargée, elle reprenait la clé
+  // déjà remise à plus tard).
+  const kept = sessionMap();
+  const back = await open({ state: stateWith([other, line('e1')]), session: kept });
+  await back.tap('attentionChoices', '[data-attn="later"]');
+  back.state.queue = [line('e1'), other];
+  await back.poll();
+  assert.equal(back.node('attention').hidden, false, 'prochain envoyé : elle revient');
+  back.state.queue = [other, line('e1')];
+  await back.poll();
+  assert.equal(back.node('attention').hidden, false, 'repoussé : toujours ouverte');
+  const backReloaded = await open({ state: stateWith([other, line('e1')]), session: kept });
+  assert.equal(backReloaded.node('attention').hidden, false, 'onglet rechargé : toujours ouverte');
 });
 
 test('duo ouvert : proposé depuis le catalogue ou la liste sans niveau de son auteur, plusieurs à la fois, fermé par son auteur, repéré dans la file, avis à l’auteur', async () => {
@@ -5933,6 +5974,19 @@ test('C3 : personne seule déplacée : un seul follow, jeton recopié sous la no
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton oublié pour cette table');
   assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
   assert.equal(page.node('infoBar').attrs['aria-atomic'], 'false');
+});
+
+// Relecture (passe 12) : la mémoire des candidats vus (`picks`) suit la
+// personne déplacée, comme ses « Plus tard » : sa fenêtre des candidats
+// remise à plus tard ne revient pas en sonnant sur la page de sa nouvelle table.
+test('C3 : personne déplacée : la mémoire des candidats suit dans la mémoire de l’onglet', async () => {
+  const picks = { 'alice:e1': { newest: 2000, next: true } };
+  const session = sessionMap({ 'kfAttention:1:secret': JSON.stringify({ snoozed: {}, dismissed: [], seen: [], picks }) });
+  const state = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] });
+  const page = await open({ state, session, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }) },
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+  assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
+  assert.deepEqual(JSON.parse(session.map.get('kfAttention:Anniv Julie:acces-neuf')).picks, picks);
 });
 
 test('C3 : une personne déplacée parmi deux : « Ouvrir sa page », sans × avant le premier usage, onglet nommé, repli dans cet onglet', async () => {

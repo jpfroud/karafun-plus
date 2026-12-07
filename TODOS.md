@@ -140,6 +140,18 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 ## Bar
 
+### Duo défait pendant un envoi que KaraFun n'a pas confirmé
+
+**What:** Quand le bar vérifie un envoi que KaraFun n'a pas confirmé et constate que le titre n'y est pas, rouvrir l'appel à toute la salle pour un duo défait pendant cette vérification (refus, retrait ou départ de l'invité), comme avant l'envoi.
+
+**Why:** Tant que le bar n'a pas vérifié l'envoi, le titre compte comme en route vers KaraFun : un refus ou un départ de l'invité le laisse en solo, sans appel rouvert. Si KaraFun ne l'avait pas reçu, le titre revient dans la file en solo, alors qu'en « Duos uniquement » le gérant veut un nouvel appel (retours d'essai du 7 décembre 2026).
+
+**Context:** Relevé par l'audit des cas limites de la relecture du 7 décembre 2026 (passe 12) et laissé en limite : il faut un envoi sans accusé de KaraFun (15 s) ou un redémarrage pendant l'envoi, puis un départ ou un refus de l'invité avant la vérification du bar, et un titre que KaraFun n'avait pas reçu. Points de départ : `recoveredPending`, `sendingEntryId()` et la route `POST /api/staff/reconcile-pending` de `server.js` ; `sendingRule`, `Scheduler#_mayReopen` et `leaveSentDuet` de `lib/scheduler/duets.js` (ce dernier ne rouvre jamais). Il faudrait garder le duo défait avec l'envoi (`pending.sel`, sauvegardé avec la soirée), puis le rouvrir quand la vérification trouve le titre absent, avec ses avis et sa ligne `duo.openReopened`.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** —
+
 ### « Annuler » exact d'un déplacement de personnes entre tables
 
 **What:** Un bouton « Annuler » de quelques secondes après un déplacement, qui rend l'état exact d'avant (tables, groupes et historique de rotation).

@@ -1284,9 +1284,13 @@
     // la fenêtre remise à plus tard revient une fois avant le choix d'office.
     // Ce repère reste acquis jusqu'au candidat suivant : le titre repoussé
     // ensuite (« Pas prêt », un titre placé devant) ne la fait ni revenir ni
-    // sonner. Les deux sont gardés avec l'onglet (`memory.picks`) : rechargé,
-    // il retrouve la même clé, même après le retrait du candidat le plus
-    // récent (relecture, passe 12).
+    // sonner. Les deux sont gardés avec l'onglet (`memory.picks`) dès qu'ils
+    // changent : rechargé, il retrouve la même clé, même après le retrait du
+    // candidat le plus récent (relecture, passe 12). « Duos uniquement » en
+    // fait partie (`:duo`) : le bar qui l'allume fait revenir une fenêtre remise
+    // à plus tard pour douze heures, puisque le titre attend désormais le
+    // choix de son auteur hors de la file, et une fenêtre ouverte est
+    // redessinée avec le « Plus tard » de la règle du moment.
     const nextLine = list(state?.queue).find(item => item.source === 'helper' && !item.future);
     const nextEntry = nextLine?.song?.entryId != null ? String(nextLine.song.entryId) : null;
     const requestsOf = person => {
@@ -1302,8 +1306,11 @@
         const seen = asObject(memory.picks[mark]);
         const newest = Math.max(Number(seen.newest) || 0, ...item.requests.map(row => Number(row.at) || 0));
         const next = String(item.request.entryId) === nextEntry || (newest === seen.newest && seen.next === true);
-        memory.picks[mark] = { newest, next };
-        item.key = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${next ? ':next' : ''}`;
+        if (seen.newest !== newest || seen.next !== next) {
+          memory.picks[mark] = { newest, next };
+          saveMemory();
+        }
+        item.key = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${next ? ':next' : ''}${duoOnly() ? ':duo' : ''}`;
         item.snoozeMs = duoOnly() ? PICK_SNOOZE_DUO_ONLY_MS : PICK_SNOOZE_MS;
       }
       return items;
