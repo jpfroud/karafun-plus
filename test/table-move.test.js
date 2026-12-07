@@ -467,7 +467,7 @@ const UNGROUPED_FIELDS = [
   'stageHistory', 'playedSongs', 'log', 'slotSamples', 'songGapSamples', '_views', '_version', 'appearanceSerial',
   'solverBridge', 'solverPlan', 'solverRequestedFingerprint', 'solverPendingFingerprint', 'solverPendingRequestId',
   'solverPendingSince', 'solverPendingBudgetMs', 'solverPromise', 'solverLastError', 'solverLastRun', 'solverForced',
-  'solverRefine', 'solverRefineTimer', 'solverRefineAt', 'solverRefineStats', 'onEvent', 'duoOnlyRule',
+  'solverRefine', 'solverRefineTimer', 'solverRefineAt', 'solverRefineStats', 'onEvent', 'duoOnlyRule', 'openCallRule',
 ];
 // `people` et `tables` : le déplacement change lui-même la table et le
 // groupe de chaque personne, jamais par _regroupState ; `stageHistory` : ses

@@ -432,7 +432,8 @@ function pieceMembers(list) {
     if ((e.ev === 'person.joined' || e.ev === 'table.opened') && isId(e.tableId)) tables.add(e.tableId);
     if (isCarried(e) || e.entryId == null) continue;
     if (e.ev === 'duo.invited') invitations.add(e.entryId);
-    else if (e.ev === 'duo.openRequested') asked(opens, e.entryId, e);
+    // Duo sans appel devenu appel (Scheduler#_reopenCall) : un appel du morceau.
+    else if (e.ev === 'duo.openRequested' || (e.ev === 'duo.openReopened' && e.fromInvite)) asked(opens, e.entryId, e);
     else if (e.ev === 'duo.joinRequested') asked(joins, joinKey(e.entryId, e.requesterId), e);
   }
   return { people, tables, invitations, opens, joins };
@@ -848,9 +849,11 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
       case 'duo.openClosed': if (!priorOpen(e)) duos.openClosed++; break;
       case 'duo.joinCancelled': answeredJoin(e.entryId, e.requesterId || e.personId); if (!priorJoin(e) && !e.open) duos.joinCancelled++; break;
       case 'duo.joinExpired': answeredJoin(e.entryId, e.requesterId); if (!priorJoin(e) && !e.open) duos.joinExpired++; break;
-      // Duo né d'un appel rouvert : par son auteur, au départ de l'invité
-      // (« duo.left » l'a déjà retiré) ou à sa sortie de la soirée. L'invité
-      // n'attend plus ce duo ; le prochain choisi le rejoint (duo.joinAnswered).
+      // Duo rouvert en appel : par son auteur (« Changer de partenaire »), au
+      // départ de l'invité (« duo.left » l'a déjà retiré), à sa sortie de la
+      // soirée ou, en « Duos uniquement », à son refus (`fromInvite` : duo
+      // qui ne venait pas d'un appel). L'invité n'attend plus ce duo ; le
+      // prochain choisi le rejoint (duo.joinAnswered).
       case 'duo.openReopened': {
         if (!priorOpen(e)) duos.openReopened++;
         const guest = e.partnerId;

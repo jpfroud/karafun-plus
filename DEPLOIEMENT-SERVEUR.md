@@ -618,9 +618,10 @@ automatique et son bandeau ; une v3.5 ne tiendrait plus le compte des solos et d
 file du bar (`stageCount` y est un champ inconnu) ; une v3.6 ignorerait le réglage « Nouveaux
 de suite au plus » et la case du duo invité (les nouveaux passeraient tous d'abord, et un duo
 où l'on n'est qu'invité compterait comme son premier titre). Une v3.7 ignorerait les niveaux des
-appels à duo et des candidatures, et ne laisserait pas choisir parmi les candidats d'un appel :
-le premier qui touche « Je chante avec » l'emporterait. Un duo né d'un appel y redeviendrait un
-solo au départ de l'invité, au lieu de rouvrir l'appel. Ce qui est perdu l'est aussi au retour à
+candidatures et ne laisserait pas choisir parmi les candidats d'un appel : le premier qui touche
+« Je chante avec » l'emporterait ; la personne qui a refusé ou quitté un duo rouvert pourrait y
+postuler de nouveau. Un duo né d'un appel y redeviendrait un solo au départ de l'invité, au lieu
+de rouvrir l'appel. Ce qui est perdu l'est aussi au retour à
 une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un

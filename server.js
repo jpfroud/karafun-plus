@@ -454,6 +454,10 @@ function journalEvent(type, fields = {}) {
 sched.onEvent = journalEvent;
 // « Duos uniquement » : un duo ouvert sans partenaire ne part pas (lib/scheduler/duets.js, _openHeld).
 sched.duoOnlyRule = () => !!settings.duoOnly;
+// Un duo d'invitation qui devient un appel (« Changer de partenaire », refus
+// en « Duos uniquement ») n'annonce à toute la salle qu'un titre au texte du
+// catalogue, comme « Chercher un duo » (openDuetSong).
+sched.openCallRule = song => catalogText(song);
 // Règles en vigueur, notées au début de chaque soirée.
 function journalRules() {
   return { tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
@@ -3271,13 +3275,12 @@ function staffDuoView(record) {
 // ------------------------------------------------------------------ vues
 const fmtSong = (s) => s ? { entryId: s.entryId || null, songId: s.songId, title: s.title, artist: s.artist, img: coverUrl(s.img), duration: s.duration || null,
   settings: s.settings || null,
-  // Duo ouvert (« Qui veut chanter en duo avec moi ? ») : pas encore de
-  // partenaire ; `level`, à quel point son auteur connaît la chanson.
-  duet: s.duet?.state === 'open' ? { state: 'open', kind: 'duo', ...(duetLevel(s.duet.level) ? { level: duetLevel(s.duet.level) } : {}) } :
+  // Duo ouvert (« Qui veut chanter en duo avec moi ? ») : pas encore de partenaire.
+  duet: s.duet?.state === 'open' ? { state: 'open', kind: 'duo' } :
     s.duet ? { partnerName: sched.people.get(s.duet.partnerId)?.name || 'Un chanteur', state: s.duet.state, kind: s.duet.kind || 'duo',
     // Invitation en attente : vue ou non sur le téléphone de l'invité.
     ...(s.duet.state === 'pending' ? { seen: !!s.duet.seenAt } : {}),
-    // Duo né d'un appel : son auteur peut le rouvrir (« Rouvrir l'appel »).
+    // Duo né d'un appel : « Chanter seul » plutôt qu'« Annuler duo ».
     ...(s.duet.call ? { call: true } : {}) } : null } : null;
 
 // Nom affiché d'un passage suivi : recalculé à partir de ses personnes
@@ -3557,17 +3560,17 @@ function publicState(person, tableId, managed = null) {
   // KaraFun (en solo) : c'est le seul moyen de les rejoindre, et en « Duos
   // uniquement » un duo retenu n'est pas dans la file. La page replie
   // l'affichage (client.html, renderInfos).
-  // `level` : niveau de son auteur ; `applicants` : candidatures reçues
-  // (chaque téléphone retrouve les siennes dans sentJoinRequests).
+  // `applicants` : candidatures reçues (chaque téléphone retrouve les
+  // siennes dans sentJoinRequests). Une personne écartée de l'appel (refus,
+  // retrait, partenaire remplacé : Scheduler#_reopenCall) ne le voit pas.
   const volunteers = presentManaged(managed);
   if (volunteers.length) {
     out.openDuets = sched.openDuets().filter(open => open.entryId !== sending).map(open => ({
       ownerId: open.owner.id, ownerName: open.owner.name, ownerLabel: sched.passageLabel([open.owner.id]),
       entryId: open.entryId, openedAt: open.openedAt,
-      ...(duetLevel(open.song.duet?.level) ? { level: duetLevel(open.song.duet.level) } : {}),
       ...(sched._joinRequests(open.song).length ? { applicants: sched._joinRequests(open.song).length } : {}),
       song: { songId: open.song.songId, title: open.song.title, artist: open.song.artist, img: coverUrl(open.song.img), duration: open.song.duration || null },
-      volunteerIds: volunteers.filter(p => p.id !== open.owner.id).map(p => p.id) }))
+      volunteerIds: volunteers.filter(p => p.id !== open.owner.id && !sched._excludedFrom(open.song, p.id)).map(p => p.id) }))
       .filter(open => open.volunteerIds.length);
   }
 
@@ -3575,7 +3578,10 @@ function publicState(person, tableId, managed = null) {
     const duos = [];
     for (const owner of sched.people.values()) for (const song of sched.songsOf(owner)) {
       if (song.duet?.partnerId === person.id && song.duet.state === 'accepted') {
-        duos.push({ entryId: song.entryId, ownerId: owner.id, fromName: owner.name, song: fmtSong(song) });
+        // `reopens` : s'en retirer rouvre l'appel (duo né d'un appel, ou
+        // « Duos uniquement » sur un titre du catalogue), pas un solo.
+        duos.push({ entryId: song.entryId, ownerId: owner.id, fromName: owner.name, song: fmtSong(song),
+          ...(sched._mayReopen(song, song.duet, 'left') ? { reopens: true } : {}) });
       }
     }
     return duos;
@@ -6428,7 +6434,7 @@ const handlers = {
     if (body.song) { assertSongLength(p, [body.song], 'duet'); assertNotInKaraFun(p, body.song); }
     else assertNotSending(body.entryId);
     const { request, certify } = openDuetSong(p, body);
-    const song = certify(sched.openDuet(p, { ...request, level: body.level })); syncAfterChange();
+    const song = certify(sched.openDuet(p, request)); syncAfterChange();
     return { ok: true, entryId: song.entryId, ...(body.song ? { notice: routeRead(() => repeatNotice(song, p.tableId, song.entryId)) } : {}) };
   },
   'POST /api/table/duet/open/close': async (req, res, body) => {
@@ -6452,8 +6458,9 @@ const handlers = {
     assertNotSending(body.entryId);
     sched.requestDuetJoin(p, body.ownerId, body.entryId, body.level); syncAfterChange(); return { ok: true, applied: true };
   },
-  // « Rouvrir l'appel » : l'auteur d'un duo né d'un appel laisse son invité
-  // et cherche un autre partenaire, avant l'envoi du titre à KaraFun.
+  // « Changer de partenaire » : l'auteur d'un duo laisse son partenaire et
+  // cherche quelqu'un d'autre dans toute la salle, avant l'envoi du titre à
+  // KaraFun ; seulement un titre au texte du catalogue (openCallRule).
   'POST /api/table/duet/open/reopen': async (req, res, body) => {
     const p = personAtTable(body);
     requireNamed(p);

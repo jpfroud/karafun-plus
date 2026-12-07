@@ -1486,7 +1486,7 @@ function applyExternal(ctx, e, upcoming) {
       case 'duo.openRequested': {
         const owner = P(e.personId);
         if (!owner || !entry(e.entryId)) return skip('titre inconnu');
-        s.openDuet(owner, { entryId: entry(e.entryId), level: e.level });
+        s.openDuet(owner, { entryId: entry(e.entryId) });
         return true;
       }
       case 'duo.openAccepted': {
@@ -1502,8 +1502,10 @@ function applyExternal(ctx, e, upcoming) {
         s.closeOpenDuet(owner, entry(e.entryId));
         return true;
       }
-      // Duo né d'un appel rouvert par son auteur ; au départ de l'invité
-      // (`left`, `departed`), il suit duo.left ou person.left rejoués.
+      // Duo rouvert en appel par son auteur (« Changer de partenaire ») ; au
+      // départ de l'invité (`left`, `departed`) ou à un refus en « Duos
+      // uniquement » (`declined`), il suit duo.left, person.left ou
+      // duo.answered rejoués.
       case 'duo.openReopened': {
         if (e.by !== 'owner') return false;
         const owner = P(e.ownerId || e.personId);

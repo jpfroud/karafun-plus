@@ -76,7 +76,8 @@ test('se retirer d’un duo accepté avant l’envoi, puis messages lus par le t
   const duo = f.sched.inviteDuet(alice.p, bruno.p.id, song(1, 'Un'));
   await f.call('POST /api/table/duet/answer', { ...bruno.body, accept: true, entryId: duo.entryId });
   const view = f.publicState(null, '2', new Set([bruno.p.id]));
-  assert.deepEqual(plain(view.tablePeople[0].guestDuos.map(d => [d.ownerId, d.entryId])), [[alice.p.id, duo.entryId]]);
+  // Invitation d'une soirée ordinaire : s'en retirer laisse Alice en solo (pas `reopens`).
+  assert.deepEqual(plain(view.tablePeople[0].guestDuos.map(d => [d.ownerId, d.entryId, d.reopens ?? null])), [[alice.p.id, duo.entryId, null]]);
   const result = plain(await f.call('POST /api/table/duet/leave', { ...bruno.body, ownerId: alice.p.id, entryId: duo.entryId }));
   assert.deepEqual(result, { ok: true, stage: 'planned' });
   assert.equal(duo.duet, undefined);

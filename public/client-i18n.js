@@ -22,6 +22,7 @@ window.CLIENT_TRANSLATIONS = {
       'Notifications du navigateur désactivées.': 'Browser notifications turned off.',
       'Le navigateur refuse ses notifications : le son et la vibration restent actifs.': 'The browser refuses notifications: sound and vibration stay on.',
       'Plus tard (1 min)': 'Later (1 min)',
+      'Plus tard': 'Later',
       'Annuler': 'Cancel',
       'Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.': 'Confirm they’re here. With no answer by their turn, the song lets the next one go first and comes back right after. For a duet, one answer is enough.',
       '{from} propose un duo à {name}': '{from} invites {name} to a duet',
@@ -39,6 +40,10 @@ window.CLIENT_TRANSLATIONS = {
       // puis les deux.
       '{name} ne chantera pas « {title} » avec {person} : « {why} ». {person} le chantera en solo.': '{name} won’t sing “{title}” with {person}: “{why}”. {person} will sing it solo.',
       '{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». {person} le chantera en solo.': '{name} won’t sing “{title}” with {person}: “{why}” · “{message}”. {person} will sing it solo.',
+      // « Duos uniquement » (7 décembre 2026) : le duo s'ouvre à toute la salle.
+      '{name} ne chantera pas « {title} » avec {person} : le duo est ouvert à toute la salle.': '{name} won’t sing “{title}” with {person}: the duet is open to the whole room.',
+      '{name} ne chantera pas « {title} » avec {person} : « {why} ». Le duo est ouvert à toute la salle.': '{name} won’t sing “{title}” with {person}: “{why}”. The duet is open to the whole room.',
+      '{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». Le duo est ouvert à toute la salle.': '{name} won’t sing “{title}” with {person}: “{why}” · “{message}”. The duet is open to the whole room.',
       // Déplacement de table par le bar (plan du 8 novembre, C3)
       '{names} passent en solo : ce téléphone ne garde qu’une personne. Qui le garde ?': '{names} are going solo: this phone keeps only one person. Who keeps it?',
       'et': 'and',
@@ -71,9 +76,8 @@ window.CLIENT_TRANSLATIONS = {
       // Candidatures à un duo ouvert (6 décembre 2026) : choix, refus, appel rouvert.
       '{name} a choisi {person} pour chanter « {title} » en duo.': '{name} chose {person} to sing “{title}” as a duet.',
       '{name} n’a pas choisi à temps : {person} chante « {title} » avec {name}.': '{name} didn’t choose in time: {person} sings “{title}” with {name}.',
-      '{name} chantera « {title} » avec {chosen} : la candidature de {person} est close.': '{name} will sing “{title}” with {chosen}: {person}’s application is closed.',
       '{name} ne cherche plus de partenaire pour « {title} » : la candidature de {person} est close.': '{name} is no longer looking for a partner for “{title}”: {person}’s application is closed.',
-      '{name} ne chante plus « {title} » avec {person} : l’appel est rouvert, d’autres peuvent postuler.': '{name} no longer sings “{title}” with {person}: the call is open again, others can apply.',
+      '{name} ne chante plus « {title} » avec {person} : le duo est ouvert à toute la salle.': '{name} no longer sings “{title}” with {person}: the duet is open to the whole room.',
       '{person} n’a pas choisi à temps : {name} chante « {title} » avec {person} (connaît la chanson : {level}).': '{person} didn’t choose in time: {name} sings “{title}” with {person} (knows the song: {level}).',
       '{person} n’a pas choisi à temps : {name} chante « {title} » avec {person}.': '{person} didn’t choose in time: {name} sings “{title}” with {person}.',
       'La demande de duo de {person} à {name} a expiré : « {title} » est parti dans KaraFun.': '{person}’s duet request to {name} expired: “{title}” went to KaraFun.',
@@ -653,17 +657,21 @@ window.CLIENT_TRANSLATIONS = {
       'Choisir {name}': 'Choose {name}',
       'Refuser {name}': 'Decline {name}',
       'Candidature refusée.': 'Application declined.',
-      'Duo avec {name} : les autres candidats sont prévenus.': 'Duet with {name}: the other applicants are told.',
+      'Duo avec {name}.': 'Duet with {name}.',
       'ton partenaire': 'your partner',
       'Candidature envoyée à {name} pour « {title} »': 'Application sent to {name} for “{title}”',
       '{name} choisit son partenaire avant son passage.': '{name} chooses a partner before their turn.',
       'Retirer ma candidature': 'Withdraw my application',
       'Retirer sa candidature': 'Withdraw the application',
-      // Duo né d'un appel : rouvrir l'appel ou chanter seul.
-      'Rouvrir l’appel': 'Reopen the call',
-      'Rouvrir l’appel pour {title}': 'Reopen the call for {title}',
+      // Changer de partenaire (7 décembre 2026) ; duo né d'un appel : chanter seul.
+      'Changer de partenaire': 'Change partner',
+      'Changer de partenaire pour {title}': 'Change partner for {title}',
+      'Changer de partenaire pour « {title} » ?': 'Change partner for “{title}”?',
+      'Toute la salle pourra postuler, sauf {partner}, et tu choisiras avec qui tu chantes.': 'Anyone in the room can apply except {partner}, and you will choose who sings with you.',
+      'Toute la salle pourra postuler, sauf {partner}, et {name} choisira avec qui chanter.': 'Anyone in the room can apply except {partner}, and {name} will choose who to sing with.',
+      'Ce soir, le bar ne prend que des duos : ce titre attendra un partenaire pour passer.': 'Tonight the bar only takes duets: this song will wait for a partner before it goes up.',
+      'Oui, changer': 'Yes, change',
       'Chanter seul sur {title}': 'Sing solo on {title}',
-      'Appel rouvert : toute la salle peut postuler de nouveau.': 'Call reopened: anyone in the room can apply again.',
       '{owner} cherchera un autre partenaire pour « {title} » : l’appel est rouvert. {name} garde ses propres chansons.': '{owner} will look for another partner for “{title}”: the call is open again. {name} keeps their own songs.',
       'duo ouvert, en attente d’un partenaire': 'open duet, waiting for a partner',
       'duo ouvert': 'open duet',
@@ -678,6 +686,7 @@ window.CLIENT_TRANSLATIONS = {
       'Fermer la demande de duo pour {title}': 'Close the request for {title}',
       'Demande fermée : le titre reste en solo.': 'Request closed: the song stays solo.',
       'Chercher un duo pour « {title} » ?': 'Find a duet partner for “{title}”?',
+      'Lancer l’appel': 'Start the call',
       'Ce soir, le bar ne prend que des duos : ce titre attendra un partenaire pour passer. Ce téléphone ne pourra plus le repasser en solo, seulement le retirer.':
         'Tonight the bar only takes duets: this song will wait for a partner before it goes up. This phone can no longer switch it back to solo, only remove it.',
       'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chantes seul.':
@@ -855,7 +864,8 @@ window.CLIENT_TRANSLATIONS = {
       'Tu chantes déjà ce titre avec cette personne.': 'You’re already singing this song with this person.',
       'Ta candidature est déjà envoyée.': 'Your application has already been sent.',
       'Plusieurs personnes se proposent déjà pour ce duo. Attends le choix.': 'Several people have already applied for this duet. Wait for the choice.',
-      'Ce duo ne vient pas d’un appel : annule-le ou chante seul.': 'This duet didn’t come from a call: cancel it or sing solo.',
+      'Ce titre n’a pas de partenaire à remplacer.': 'This song has no partner to replace.',
+      'Ce duo cherche un autre partenaire.': 'This duet is looking for another partner.',
       'Retrouve ce titre dans le catalogue avant de chercher un duo.': 'Find this song in the catalogue before looking for a duet partner.',
       'Titre manquant.': 'Missing song title.',
       // Réglages de titre (v1.4)

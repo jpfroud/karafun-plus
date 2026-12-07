@@ -162,6 +162,9 @@ class Scheduler {
     this.onEvent = null;
     // « Duos uniquement » du bar (settings.duoOnly) : branché par le serveur.
     this.duoOnlyRule = null;
+    // Titre qu'un appel à duo peut annoncer à toute la salle (texte reçu du
+    // catalogue) : branché par le serveur. Sans règle, tous.
+    this.openCallRule = null;
   }
 
   // Événement du journal de soirée : identifiants seulement, jamais de prénom.

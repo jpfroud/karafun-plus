@@ -71,7 +71,12 @@
   .client .open-what small, .client .info-item .open-what-sub { display: block; font-weight: 600; font-size: 12px; opacity: .85; }
   .client .open-calls .btn { min-height: 44px; min-width: 0; padding: 6px 12px; font-size: 14px; background: rgba(0,0,0,.18);
     border-color: rgba(0,0,0,.25); color: inherit; white-space: normal; }
-  .client .level-choices .btn { flex: 1 1 6em; min-height: 48px; }
+  .client .level-choices .btn { flex: 1 1 6em; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+  /* Niveau en étoiles (retours d'essai du 7 décembre 2026 : « Beaucoup », « Un peu » restaient trop textuels) :
+     sur la fiche du niveau, au-dessus du mot ; dans la carte jaune des duos ouverts, de la couleur du texte (l'or n'y
+     aurait pas assez de contraste). */
+  .client .level-choices .stars { font-size: 24px; line-height: 1; }
+  .client .info-item .stars { color: inherit; }
   .client .applicants { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
   .client .applicants li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   /* Candidats dans « Ma table » : le prénom garde sa place, « Choisir » et « Refuser » passent dessous plutôt
@@ -1191,9 +1196,17 @@
   // ---------------------------------------------------------- demandes à traiter
   // Présence, invitation et demande de duo, vote Battle : une fenêtre qui
   // bloque la page jusqu'à la réponse, une demande à la fois, dans cet
-  // ordre. « Plus tard » (une minute) pour les duos et la Battle seulement.
-  // La page dessous (catalogue, fenêtre ouverte) reste telle quelle.
+  // ordre. « Plus tard » (une minute) pour les duos et la Battle seulement ;
+  // pour les candidats d'un appel, jusqu'à ce qu'il y ait du neuf
+  // (PICK_SNOOZE_MS). La page dessous (catalogue, fenêtre ouverte) reste
+  // telle quelle.
   const SNOOZE_MS = 60000;
+  // Retours d'essai du 7 décembre 2026 : un appel dure souvent 10 à 15
+  // minutes, et une fenêtre qui revient chaque minute lasse. Remise à plus
+  // tard, celle des candidats ne revient que pour un nouveau candidat, ou
+  // quand le titre devient le prochain envoyé à KaraFun (le choix d'office
+  // approche) : sa clé change alors (requestsOf). D'ici là, douze heures.
+  const PICK_SNOOZE_MS = 12 * 3600000;
   const invitesOf = person => list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
   let confirmItem = null;         // confirmation demandée depuis la page
   const answered = new Map();     // demande répondue → heure, masquée jusqu'au prochain état
@@ -1253,12 +1266,17 @@
     const out = confirmItem ? [confirmItem] : [];
     // Une demande de duo sur le titre dont la présence est demandée passe
     // avant « Je suis là » : la confirmation peut faire partir le titre tout
-    // de suite. « Plus tard (1 min) » reste possible, comme pour tout duo ;
-    // si la demande expire alors, l'auteur du titre en est prévenu (joinMissed).
+    // de suite. « Plus tard » reste possible, comme pour tout duo ; si une
+    // demande « Duo ? » expire alors, son auteur en est prévenu (joinMissed).
     // Candidatures à un duo ouvert (`open`, demande du 6 décembre 2026) : une
     // fenêtre par titre qui les regroupe pour choisir. Sa clé suit l'arrivée
     // du candidat le plus récent vu sur ce titre : un candidat de plus la fait
     // revenir, même remise à plus tard ; un candidat refusé ou retiré, non.
+    // Elle change aussi quand le titre devient le prochain envoyé à KaraFun
+    // (`:next`, comme le repère « réponse avant l'envoi » de « La file ») :
+    // la fenêtre remise à plus tard revient une fois avant le choix d'office.
+    const nextLine = list(state?.queue).find(item => item.source === 'helper' && !item.future);
+    const nextEntry = nextLine?.song?.entryId != null ? String(nextLine.song.entryId) : null;
     const requestsOf = person => {
       const items = [], picks = new Map();
       for (const request of list(person.joinRequests)) {
@@ -1271,7 +1289,8 @@
         const mark = `${person.id}:${item.request.entryId}`;
         const newest = Math.max(pickNewest.get(mark) || 0, ...item.requests.map(row => Number(row.at) || 0));
         pickNewest.set(mark, newest);
-        item.key = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}`;
+        item.key = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${String(item.request.entryId) === nextEntry ? ':next' : ''}`;
+        item.snoozeMs = PICK_SNOOZE_MS;
       }
       return items;
     };
@@ -1310,7 +1329,7 @@
     const name = item.person?.name || '';
     const button = (what, label, primary = false, extra = '') =>
       `<button type="button" class="btn${primary ? ' primary' : ''}" data-attn="${what}"${extra}>${esc(label)}</button>`;
-    const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(t('Plus tard (1 min)'))}</button>` : '';
+    const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(item.kind === 'pick' ? t('Plus tard') : t('Plus tard (1 min)'))}</button>` : '';
     if (item.kind === 'presence') return {
       title: t('C’est bientôt au tour de {name} !', { name }),
       text: t('Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.'),
@@ -1349,15 +1368,16 @@
       choices: button('yes', t('Accepter'), true) + button('no', t('Refuser')) + later,
     };
     // Candidats d'un duo ouvert : du niveau le plus haut au plus bas, puis par
-    // ordre d'arrivée (le choix d'office du serveur prend le premier).
+    // ordre d'arrivée (le choix d'office du serveur prend le premier). Le
+    // niveau en étoiles se lit en mots (starsMarkup) : chaque bouton reste
+    // nommé par son texte visible.
     if (item.kind === 'pick') {
       const title = item.request.song?.title || t('ce titre');
       const rows = [...item.requests].sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
       return {
         title: tp(rows.length, '{n} personne veut chanter « {title} » avec {name}', '{n} personnes veulent chanter « {title} » avec {name}', { title, name }),
         text: pickHint(item.person),
-        choices: rows.map(row => button('pick', [row.fromLabel || row.fromName || t('Quelqu’un'), knowsText(row.level)].filter(Boolean).join(' · '), false,
-          ` data-from="${esc(row.fromId)}"`)).join('') + later,
+        choices: rows.map(row => `<button type="button" class="btn" data-attn="pick" data-from="${esc(row.fromId)}">${esc(row.fromLabel || row.fromName || t('Quelqu’un'))}${starsMarkup(row.level)}</button>`).join('') + later,
       };
     }
     if (item.kind === 'battle') {
@@ -1503,7 +1523,8 @@
     if (item.kind === 'pick') {
       const chosen = item.requests.find(row => String(row.fromId) === button.dataset.from);
       await post('/api/table/duet/join/answer', { personId, entryId: item.request.entryId, fromId: button.dataset.from, accept: true });
-      return t('Duo avec {name} : les autres candidats sont prévenus.', { name: chosen?.fromName || t('ton partenaire') });
+      // Les autres candidats ne sont pas prévenus (retours d'essai du 7 décembre 2026).
+      return t('Duo avec {name}.', { name: chosen?.fromName || t('ton partenaire') });
     }
     await post('/api/table/battle/vote', { personId, choice: button.dataset.choice });
     return t('Vote enregistré.');
@@ -1541,7 +1562,7 @@
     if (!button || !item) return;
     const what = button.dataset.attn;
     if (what === 'later') {
-      memory.snoozed[item.key] = Date.now() + SNOOZE_MS;
+      memory.snoozed[item.key] = Date.now() + (item.snoozeMs || SNOOZE_MS);
       saveMemory();
       renderAttention();
       return;
@@ -1620,6 +1641,13 @@
         // (la barre d'infos l'échappe). Code inconnu ou absent : le refus d'avant.
         const why = declineAnswers().find(([code]) => code === p.why)?.[2] || null;
         const note = typeof p.message === 'string' && p.message ? p.message : null;
+        // « Duos uniquement » : le duo s'ouvre à toute la salle (`reopened`,
+        // retours d'essai du 7 décembre 2026), le titre ne part pas en solo.
+        if (p.reopened) {
+          if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». Le duo est ouvert à toute la salle.', { ...values, why, message: note });
+          if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». Le duo est ouvert à toute la salle.', { ...values, why: why || note });
+          return t('{name} ne chantera pas « {title} » avec {person} : le duo est ouvert à toute la salle.', values);
+        }
         if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». {person} le chantera en solo.', { ...values, why, message: note });
         if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». {person} le chantera en solo.', { ...values, why: why || note });
         return t('{name} ne chantera pas « {title} » avec {person} : {person} le chantera en solo.', values);
@@ -1628,16 +1656,18 @@
       case 'duoAccepted': return t('{name} accepte de chanter « {title} » avec {person}.', values);
       case 'duoLeft': return p.sent
         ? t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo. KaraFun affiche encore les deux noms.', values)
-        // Duo né d'un appel : l'appel est rouvert (demande du 6 décembre 2026).
-        : p.reopened ? t('{name} ne chante plus « {title} » avec {person} : l’appel est rouvert, d’autres peuvent postuler.', values)
+        // Duo né d'un appel, ou « Duos uniquement » : l'appel est rouvert à
+        // toute la salle (6 et 7 décembre 2026).
+        : p.reopened ? t('{name} ne chante plus « {title} » avec {person} : le duo est ouvert à toute la salle.', values)
           : t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo.', values);
       case 'duoAdded': return t('{name} chantera « {title} » en duo avec {person}.', values);
       // Candidature à un duo ouvert : choisie par son auteur, ou d'office à l'envoi.
       case 'joinAccepted': return p.auto ? t('{name} n’a pas choisi à temps : {person} chante « {title} » avec {name}.', values)
         : p.open ? t('{name} a choisi {person} pour chanter « {title} » en duo.', values)
           : t('{name} accepte de chanter « {title} » avec {person}.', values);
-      case 'joinRefused': return p.open && p.chosen ? t('{name} chantera « {title} » avec {chosen} : la candidature de {person} est close.', { ...values, chosen: p.chosen })
-        : t('{name} préfère chanter « {title} » sans {person}.', values);
+      // Refus d'une demande ou d'une candidature ; un candidat non choisi
+      // n'est plus prévenu (retours d'essai du 7 décembre 2026).
+      case 'joinRefused': return t('{name} préfère chanter « {title} » sans {person}.', values);
       case 'joinMissed': return t('{name} demandait à chanter « {title} » avec {person} : le titre est parti dans KaraFun avant la réponse, la demande a expiré.', values);
       // Candidature à un duo ouvert (`open`) : pas « La demande de duo ».
       case 'joinExpired': return p.reason === 'closed' ? t('{name} ne cherche plus de partenaire pour « {title} » : la candidature de {person} est close.', values)
@@ -1653,8 +1683,8 @@
       case 'openUnanswered': return p.applicants ? t('Aucun candidat ne pouvait chanter tout de suite : {person} chante « {title} » en solo.', values)
         : t('Personne n’a rejoint le duo de {person} sur « {title} » : {person} le chante en solo.', values);
       // Pas de choix avant l'envoi : le candidat qui connaît le mieux la chanson est pris.
-      case 'openAutoChosen': return levelText(p.level)
-        ? t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person} (connaît la chanson : {level}).', { ...values, level: levelText(p.level) })
+      case 'openAutoChosen': return levelStars(p.level)
+        ? t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person} (connaît la chanson : {level}).', { ...values, level: levelStars(p.level) })
         : t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person}.', values);
       case 'presenceRemoved': return tp(Number(p.skips) || 1, '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.',
         '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.', values);
@@ -1774,14 +1804,15 @@
     const applied = new Set(appliedTo(open).map(({ person }) => String(person.id)));
     return openVolunteers(open).filter(person => !applied.has(String(person.id)));
   }
-  // Détail d'un appel (niveau de son auteur, candidatures reçues, la sienne)
-  // et ses boutons : « Postuler », « Me retirer » (« Retirer Bob » quand ce
-  // téléphone gère plusieurs personnes) pour chaque candidature de ce téléphone.
+  // Détail d'un appel (candidatures reçues, celles de ce téléphone avec leur
+  // niveau en étoiles ; son auteur ne donne plus de niveau, retours d'essai
+  // du 7 décembre 2026), en HTML, et ses boutons : « Postuler », « Me
+  // retirer » (« Retirer Bob » quand ce téléphone gère plusieurs personnes)
+  // pour chaque candidature de ce téléphone.
   function openCallParts(open) {
     const several = managedPeople().length > 1;
-    const sub = [knowsText(open.level),
-      open.applicants ? tp(open.applicants, '{n} candidat', '{n} candidats') : '',
-      ...appliedTo(open).map(({ person, request }) => [several ? t('{name} a postulé', { name: person.name }) : t('Candidature envoyée'), knownBy(person, request.level)].filter(Boolean).join(' · '))]
+    const sub = [open.applicants ? esc(tp(open.applicants, '{n} candidat', '{n} candidats')) : '',
+      ...appliedTo(open).map(({ person, request }) => `${esc(several ? t('{name} a postulé', { name: person.name }) : t('Candidature envoyée'))}${starsMarkup(request.level)}`)]
       .filter(Boolean).join(' · ');
     const buttons = (openApplicants(open).length ? `<button type="button" class="btn small" data-open-join="${esc(open.entryId)}" aria-label="${esc(t('Postuler pour chanter avec {name}', { name: open.ownerName || t('cette personne') }))}">${esc(t('Postuler'))}</button>` : '') +
       appliedTo(open).map(({ person }) => `<button type="button" class="btn small" data-open-withdraw="${esc(open.entryId)}" data-owner-id="${esc(open.ownerId)}" data-person-id="${esc(person.id)}" aria-label="${esc(several ? t('Retirer {name} des candidats', { name: person.name }) : t('Me retirer du duo avec {name}', { name: open.ownerName || t('cette personne') }))}">${esc(several ? t('Retirer {name}', { name: person.name }) : t('Me retirer'))}</button>`).join('');
@@ -1880,7 +1911,7 @@
     const shown = infoExpanded ? ordered : head.slice(0, limit);
     const more = ordered.length - shown.length;
     const lines = shown.map(info => ({ info, card: info.opens ? openCard(info) : null })).map(({ info, card }) => ({ key: info.key, html: `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}${card?.sub
-      ? `<span class="open-what-sub">${esc(card.sub)}</span>` : ''}</p><div class="info-actions">${info.keep
+      ? `<span class="open-what-sub">${card.sub}</span>` : ''}</p><div class="info-actions">${info.keep
       ? info.keep.map(person => `<button type="button" class="btn small" data-follow-keep="${esc(person.id)}" aria-label="${esc(t('{name} garde ce téléphone', { name: person.name }))}">${esc(person.name)}</button>`).join('') : ''}${info.follow
       ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${card?.buttons || ''}${info.defer
       ? `<button type="button" class="btn small" data-info-defer="${esc(info.defer)}">${esc(t('Pas prêt'))}</button>` : ''}${info.leave
@@ -1934,7 +1965,7 @@
     if (info.opens.length === 1) return { ...openCallParts(info.opens[0]), list: '' };
     return { sub: '', buttons: '', list: `<ul class="open-calls">${info.opens.map(open => {
       const { sub, buttons } = openCallParts(open);
-      return `<li><div class="open-what"><b>${esc(open.ownerLabel || open.ownerName || t('Quelqu’un'))}</b> · « ${esc(open.song?.title || t('ce titre'))} »${sub ? `<small>${esc(sub)}</small>` : ''}</div>${buttons}</li>`;
+      return `<li><div class="open-what"><b>${esc(open.ownerLabel || open.ownerName || t('Quelqu’un'))}</b> · « ${esc(open.song?.title || t('ce titre'))} »${sub ? `<small>${sub}</small>` : ''}</div>${buttons}</li>`;
     }).join('')}</ul>` };
   }
 
@@ -1966,8 +1997,8 @@
     return managedPeople().filter(person => !person.nameRequired && ids.has(String(person.id)));
   }
 
-  // Niveau d'un appel à duo ou d'une candidature (demande du 6 décembre
-  // 2026) : à quel point la personne connaît la chanson.
+  // Niveau d'une candidature (demande du 6 décembre 2026) : à quel point la
+  // personne connaît la chanson.
   function levelText(level) {
     return Number(level) === 1 ? t('Un peu') : Number(level) === 2 ? t('Moyen') : Number(level) === 3 ? t('Beaucoup') : '';
   }
@@ -1976,17 +2007,21 @@
   function knowsText(level) {
     return levelText(level) ? t('connaît : {level}', { level: levelText(level) }) : '';
   }
-  // Niveau d'une personne de ce téléphone, avec son sujet : « Tu la connais :
-  // Beaucoup », « Bob la connaît : Beaucoup ». Relecture (passe 9) : sur la
-  // carte d'un appel, le niveau de l'auteur et celui de la candidature se
-  // lisaient tous deux « connaît : … ».
-  function knownBy(person, level) {
-    if (!levelText(level)) return '';
-    return `${state?.table?.individual ? t('Tu la connais :') : t('{name} la connaît :', { name: person.name })} ${levelText(level)}`;
+  // Niveau en étoiles (retours d'essai du 7 décembre 2026 : plus visuel que
+  // « Beaucoup ») : ★☆☆, ★★☆, ★★★ ; rien pour un niveau inconnu.
+  function levelStars(level) {
+    const n = Number(level);
+    return [1, 2, 3].includes(n) ? '★'.repeat(n) + '☆'.repeat(3 - n) : '';
+  }
+  // Étoiles après un prénom ou « Candidature envoyée », lues en mots par un
+  // lecteur d'écran (« connaît : Beaucoup ») ; une espace avant.
+  function starsMarkup(level) {
+    return levelStars(level) ? ` <span class="stars" role="img" aria-label="${esc(knowsText(level))}">${levelStars(level)}</span>` : '';
   }
 
-  // Fiche du niveau : un appui donne le niveau et fait le geste (ouvrir un
-  // appel, postuler) ; ✕ ferme sans rien envoyer. `notes` : mises en garde.
+  // Fiche du niveau : un appui donne le niveau et postule ; ✕ ferme sans
+  // rien envoyer. `notes` : mises en garde. Chaque réponse montre ses
+  // étoiles au-dessus de son mot, qui seul la nomme.
   function askLevel({ heading, text, person, notes = [], run }) {
     const known = state?.table?.individual ? t('Tu la connais :') : t('{name} la connaît :', { name: person.name });
     openSheet(`<div class="row"><h3 class="grow">${esc(heading)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
@@ -1994,15 +2029,17 @@
       ${notes.map(note => `<p class="notice warn small" role="status">${esc(note)}</p>`).join('')}
       <p class="small" id="levelQuestion"><b>${esc(known)}</b></p>
       <div class="sheet-actions level-choices" role="group" aria-labelledby="levelQuestion">${[1, 2, 3].map(level =>
-        `<button type="button" class="btn" data-level="${level}">${esc(levelText(level))}</button>`).join('')}</div>`);
+        `<button type="button" class="btn" data-level="${level}"><span class="stars" aria-hidden="true">${levelStars(level)}</span> <span class="level-word">${esc(levelText(level))}</span></button>`).join('')}</div>`);
     for (const node of $('sheetPanel').querySelectorAll('[data-level]')) {
       node.addEventListener('click', () => perform(node, () => run(Number(node.dataset.level))));
     }
   }
 
-  // Chercher un duo (« Ma table », catalogue) : la fiche du niveau tient lieu
-  // de confirmation, car l'appel fait vibrer et sonner les téléphones de toute
-  // la salle (relecture, passe 6). « Duos uniquement » : le titre attend le
+  // Chercher un duo (« Ma table », catalogue) : une fiche de confirmation,
+  // car l'appel fait vibrer et sonner les téléphones de toute la salle
+  // (relecture, passe 6). Pas de niveau : ce sont les candidats qui disent
+  // s'ils connaissent la chanson, et l'auteur choisit parmi eux (retours
+  // d'essai du 7 décembre 2026). « Duos uniquement » : le titre attend le
   // choix d'un partenaire, et ce téléphone ne pourra plus le repasser en solo,
   // seulement le retirer (assertDuoKept du serveur).
   function openCallSheet(person, title, send) {
@@ -2011,7 +2048,11 @@
       : state?.table?.individual
         ? t('Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chantes seul.')
         : t('Les téléphones de toute la salle seront prévenus : chacun peut postuler, et {name} choisit avec qui chanter. Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, {name} chante seul.', { name: person.name });
-    askLevel({ heading: t('Chercher un duo pour « {title} » ?', { title: title || t('ce titre') }), text, person, run: send });
+    openSheet(`<div class="row"><h3 class="grow">${esc(t('Chercher un duo pour « {title} » ?', { title: title || t('ce titre') }))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      <p class="small muted">${esc(text)}</p>
+      <div class="sheet-actions"><button type="button" class="btn primary" data-open-call>${esc(t('Lancer l’appel'))}</button></div>`);
+    const go = $('sheetPanel').querySelector('[data-open-call]');
+    go.addEventListener('click', () => perform(go, () => send()));
   }
 
   // Ce que l'auteur d'un appel doit savoir de ses candidats : sans choix
@@ -2066,8 +2107,8 @@
   function openDuetFromCatalog(song, personId) {
     const person = personById(personId);
     if (!person) return;
-    openCallSheet(person, song.title, async level => {
-      const result = await post('/api/table/duet/open', { personId, level,
+    openCallSheet(person, song.title, async () => {
+      const result = await post('/api/table/duet/open', { personId,
         song: { songId: song.songId, title: song.title, artist: song.artist, duration: song.duration } });
       closeSheet();
       targetPersonId = personId;
@@ -2087,13 +2128,14 @@
   }
 
   // Invitée qui ne chante plus un duo (avant ou après son envoi à KaraFun).
-  // Duo né d'un appel (`call`), avant son envoi : l'appel est rouvert.
-  function confirmLeave({ personId, ownerId, entryId, owner, title, call = false }) {
+  // `reopens` (vue du serveur, avant l'envoi) : l'appel est rouvert, pour un
+  // duo né d'un appel ou en « Duos uniquement » (7 décembre 2026).
+  function confirmLeave({ personId, ownerId, entryId, owner, title, reopens = false }) {
     const person = personById(personId);
     if (!person) return;
     const values = { owner: owner || t('Quelqu’un'), title: title || t('ce titre'), name: person.name };
     askConfirm(person, t('{name} ne chante plus ce duo ?', { name: person.name }),
-      call ? t('{owner} cherchera un autre partenaire pour « {title} » : l’appel est rouvert. {name} garde ses propres chansons.', values)
+      reopens ? t('{owner} cherchera un autre partenaire pour « {title} » : l’appel est rouvert. {name} garde ses propres chansons.', values)
         : t('{owner} chantera « {title} » en solo. {name} garde ses propres chansons.', values),
       t('Oui, je me retire'), async () => {
         await post('/api/table/duet/leave', { personId, ownerId, entryId });
@@ -2898,17 +2940,20 @@
               : t('Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, {name} chantera seul.', { name: person.name }))}</div>` : '';
         const editable = canEdit && song.entryId != null;
         // Ordre de la rangée (E1) : ♪ Paroles, Réglages, Changer l'ordre, Chercher
-        // un duo (ou Fermer la demande, Rouvrir l'appel, Annuler duo), Retirer en
-        // dernier. « Chercher un duo » demande le niveau avant de prévenir la
-        // salle, sur chaque titre (plusieurs appels à la fois, 6 décembre 2026).
-        // Duo né d'un appel (`call`) : « Rouvrir l'appel » cherche un autre
-        // partenaire, « Chanter seul » l'annule.
+        // un duo (ou Fermer la demande, Changer de partenaire, Annuler duo),
+        // Retirer en dernier. « Chercher un duo » demande confirmation avant de
+        // prévenir la salle, sur chaque titre (plusieurs appels à la fois,
+        // 6 décembre 2026). Duo prévu ou invitation en attente : « Changer de
+        // partenaire » rouvre l'appel à toute la salle sauf au partenaire, après
+        // confirmation, aussi en « Duos uniquement » où le titre ne repasse pas en
+        // solo (retours d'essai du 7 décembre 2026). Duo né d'un appel (`call`) :
+        // « Chanter seul » l'annule.
         const actions = editable ? [...lyrics(song),
           ...(tuneEnabled() ? [tune(song)] : []),
           ...(ready.length > 1 ? [{ row: `<button type="button" class="btn small ghost song-order" data-reorder-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Changer l’ordre de {title}', { title: songName(song) }))}">${esc(t('Changer l’ordre'))}</button>` }] : []),
           ...(duet?.state === 'open' ? (duoOnly() ? [] : [{ row: `<button type="button" class="btn small ghost" data-duet-close="${esc(song.entryId)}" ${by} aria-label="${esc(t('Fermer la demande de duo pour {title}', { title: songName(song) }))}">${esc(t('Fermer la demande'))}</button>` }])
             : !duet ? [{ row: `<button type="button" class="btn small ghost duo-open" data-duet-open="${esc(song.entryId)}" ${by} aria-label="${esc(t('Chercher un duo pour {title}', { title: songName(song) }))}">${esc(t('Chercher un duo'))}</button>` }] : []),
-          ...(duet?.state === 'accepted' && duet.call ? [{ row: `<button type="button" class="btn small ghost" data-duet-reopen="${esc(song.entryId)}" ${by} aria-label="${esc(t('Rouvrir l’appel pour {title}', { title: songName(song) }))}">${esc(t('Rouvrir l’appel'))}</button>` }] : []),
+          ...(duet?.state === 'accepted' || duet?.state === 'pending' ? [{ row: `<button type="button" class="btn small ghost" data-duet-reopen="${esc(song.entryId)}" ${by} data-partner-name="${esc(duet.partnerName || '')}" data-title="${esc(song.title || '')}" aria-label="${esc(t('Changer de partenaire pour {title}', { title: songName(song) }))}">${esc(t('Changer de partenaire'))}</button>` }] : []),
           ...(duet && duet.state !== 'open' && !(duoOnly() && duet.state !== 'pending') ? [{ row: duet.call
             ? `<button type="button" class="btn small ghost" data-duet-cancel="${esc(song.entryId)}" ${by} aria-label="${esc(t('Chanter seul sur {title}', { title: songName(song) }))}">${esc(t('Chanter seul'))}</button>`
             : `<button type="button" class="btn small ghost" data-duet-cancel="${esc(song.entryId)}" ${by} aria-label="${esc(t('Annuler duo sur {title}', { title: songName(song) }))}">${esc(t('Annuler duo'))}</button>` }] : []),
@@ -2923,7 +2968,7 @@
       const inviteMarkup = invites.map(invite => `<div class="notice warn"><b>${esc(t('{name} propose un duo sur « {title} ».', { name: invite.fromName || t('Un chanteur'), title: invite.song?.title || t('une chanson') }))}</b>
         ${canEdit ? `<div class="invite-actions"><button type="button" class="btn primary small" data-duet-answer="yes" ${by} data-invite-entry="${esc(invite.entryId || '')}">${esc(t('Accepter'))}</button><button type="button" class="btn small" data-duet-answer="no" ${by} data-invite-entry="${esc(invite.entryId || '')}">${esc(t('Refuser'))}</button></div>` : leftNotice(person)}</div>`).join('');
       const guestMarkup = list(person.guestDuos).map(duo => `<div class="notice ok small">${esc(t('{name} chantera aussi en duo avec {from} sur « {title} ».',
-        { name: person.name, from: duo.fromName, title: duo.song?.title || t('une chanson') }))}${tuneBadge(duo.song)}${canEdit && duo.ownerId && !(duoOnly() && !individual && personById(duo.ownerId)) ? `<div class="invite-actions"><button type="button" class="btn small ghost" data-duet-leave="${esc(duo.entryId)}" data-owner-id="${esc(duo.ownerId)}" data-owner-name="${esc(duo.fromName || '')}" data-title="${esc(duo.song?.title || '')}"${duo.song?.duet?.call ? ' data-call="1"' : ''} ${by}>${esc(t('Je ne chante plus ce duo'))}</button></div>` : ''}</div>`).join('');
+        { name: person.name, from: duo.fromName, title: duo.song?.title || t('une chanson') }))}${tuneBadge(duo.song)}${canEdit && duo.ownerId && !(duoOnly() && !individual && personById(duo.ownerId)) ? `<div class="invite-actions"><button type="button" class="btn small ghost" data-duet-leave="${esc(duo.entryId)}" data-owner-id="${esc(duo.ownerId)}" data-owner-name="${esc(duo.fromName || '')}" data-title="${esc(duo.song?.title || '')}"${duo.reopens ? ' data-reopens="1"' : ''} ${by}>${esc(t('Je ne chante plus ce duo'))}</button></div>` : ''}</div>`).join('');
       // Présence demandée et report possible : une seule question, deux réponses.
       const askBoth = person.needConfirm && canEdit && person.canDefer && !person.deferral;
       const presenceMarkup = askBoth ? `<div class="notice warn"><b>${esc(t('Confirme la présence de {name} pour son prochain passage.', { name: person.name }))}</b>
@@ -2947,14 +2992,14 @@
         rows.sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
         const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" aria-label="${esc(yes ? t('Choisir {name}', { name: row.fromName || t('Quelqu’un') }) : t('Refuser {name}', { name: row.fromName || t('Quelqu’un') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
         return `<div class="notice warn"><b>${esc(tp(rows.length, '{n} candidature pour « {title} »', '{n} candidatures pour « {title} »', { title: rows[0].song?.title || t('ce titre') }))}</b>
-          <ul class="applicants">${rows.map(row => `<li><span class="grow">${esc([row.fromLabel || row.fromName || t('Quelqu’un'), knowsText(row.level)].filter(Boolean).join(' · '))}</span>${canEdit ? `<span class="pick-actions">${choice(row, true)}${choice(row, false)}</span>` : ''}</li>`).join('')}</ul>
+          <ul class="applicants">${rows.map(row => `<li><span class="grow">${esc(row.fromLabel || row.fromName || t('Quelqu’un'))}${starsMarkup(row.level)}</span>${canEdit ? `<span class="pick-actions">${choice(row, true)}${choice(row, false)}</span>` : ''}</li>`).join('')}</ul>
           ${canEdit ? `<p class="tiny muted">${esc(pickHint(person))}</p>` : leftNotice(person)}</div>`;
       }).join('');
       // Demandes de duo reçues sur ses titres, et envoyées sur ceux des autres.
       const joinMarkup = pickMarkup + list(person.joinRequests).filter(request => !request.open).map(request => `<div class="notice warn"><b>${esc(t('{from} aimerait chanter « {title} » avec {name}.', { from: request.fromName || t('Quelqu’un'), title: request.song?.title || t('ce titre'), name: person.name }))}</b> ${esc(t('{name} garde son passage.', { name: person.name }))}
           ${canEdit ? `<div class="invite-actions"><button type="button" class="btn primary small" data-join-answer="yes" ${by} data-join-entry="${esc(request.entryId)}" data-join-from="${esc(request.fromId)}">${esc(t('Accepter'))}</button><button type="button" class="btn small" data-join-answer="no" ${by} data-join-entry="${esc(request.entryId)}" data-join-from="${esc(request.fromId)}">${esc(t('Refuser'))}</button></div>` : leftNotice(person)}</div>`).join('')
-        // Candidature à un duo ouvert : son niveau, et l'auteur qui choisit.
-        + list(person.sentJoinRequests).map(request => request.open ? `<div class="notice small">${esc(t('Candidature envoyée à {name} pour « {title} »', { name: request.ownerName || t('quelqu’un'), title: request.song?.title || t('ce titre') }))}${knowsText(request.level) ? ` · ${esc(knowsText(request.level))}` : ''}. ${esc(t('{name} choisit son partenaire avant son passage.', { name: request.ownerName || t('quelqu’un') }))}
+        // Candidature à un duo ouvert : son niveau en étoiles, et l'auteur qui choisit.
+        + list(person.sentJoinRequests).map(request => request.open ? `<div class="notice small">${esc(t('Candidature envoyée à {name} pour « {title} »', { name: request.ownerName || t('quelqu’un'), title: request.song?.title || t('ce titre') }))}${starsMarkup(request.level)}. ${esc(t('{name} choisit son partenaire avant son passage.', { name: request.ownerName || t('quelqu’un') }))}
           ${canEdit ? `<button type="button" class="btn small ghost" data-join-cancel="${esc(request.ownerId)}" data-join-open="1" data-join-entry="${esc(request.entryId)}" ${by}>${esc(individual ? t('Retirer ma candidature') : t('Retirer sa candidature'))}</button>` : ''}</div>`
           : `<div class="notice small">${esc(t('Demande de duo envoyée à {name} pour « {title} ».', { name: request.ownerName || t('quelqu’un'), title: request.song?.title || t('ce titre') }))} ${request.seen === false ? `<b>${esc(t('{name} ne l’a pas encore vue : va lui en parler !', { name: request.ownerName || t('quelqu’un') }))}</b> ` : request.seen ? `${esc(t('{name} l’a vue.', { name: request.ownerName || t('quelqu’un') }))} ` : ''}${esc(t('Sans réponse avant l’envoi de son titre, elle expire.'))}
           ${canEdit ? `<button type="button" class="btn small ghost" data-join-cancel="${esc(request.ownerId)}" data-join-entry="${esc(request.entryId)}" ${by}>${esc(t('Annuler la demande'))}</button>` : ''}</div>`).join('');
@@ -3780,7 +3825,7 @@
           fromId: joinAnswer.dataset.joinFrom, accept: joinAnswer.dataset.joinAnswer === 'yes' });
         await refresh();
         toast(joinAnswer.dataset.joinAnswer !== 'yes' ? (joinAnswer.dataset.joinOpen ? t('Candidature refusée.') : t('Demande refusée.'))
-          : joinAnswer.dataset.joinOpen ? t('Duo avec {name} : les autres candidats sont prévenus.', { name: joinAnswer.dataset.joinName || t('ton partenaire') }) : t('Duo accepté.'));
+          : joinAnswer.dataset.joinOpen ? t('Duo avec {name}.', { name: joinAnswer.dataset.joinName || t('ton partenaire') }) : t('Duo accepté.'));
       });
       return;
     }
@@ -3821,7 +3866,7 @@
     const leave = event.target.closest('[data-duet-leave]');
     if (leave) {
       confirmLeave({ personId: leave.dataset.personId, ownerId: leave.dataset.ownerId, entryId: leave.dataset.duetLeave,
-        owner: leave.dataset.ownerName, title: leave.dataset.title, call: leave.dataset.call === '1' });
+        owner: leave.dataset.ownerName, title: leave.dataset.title, reopens: leave.dataset.reopens === '1' });
       return;
     }
     const solo = event.target.closest('[data-duet-solo]');
@@ -3836,17 +3881,18 @@
         });
       return;
     }
-    // Duo ouvert : proposer un titre de la liste à toute la salle (fiche du
-    // niveau, openCallSheet), fermer la demande, ou rouvrir l'appel d'un duo
-    // qui en est né (« Rouvrir l'appel » : l'invité est prévenu).
+    // Duo ouvert : proposer un titre de la liste à toute la salle (fiche de
+    // confirmation, openCallSheet), fermer la demande, ou changer de
+    // partenaire (« Changer de partenaire » : confirmation, puis l'appel
+    // s'ouvre à toute la salle sauf à l'ancien partenaire, qui est prévenu).
     const openSong = event.target.closest('[data-duet-open]');
     if (openSong) {
       const person = personById(openSong.dataset.personId);
       if (!person) return;
       const body = { personId: openSong.dataset.personId, entryId: openSong.dataset.duetOpen };
       const song = list(person.songs).find(item => String(item.entryId) === body.entryId);
-      openCallSheet(person, song?.title, async level => {
-        await post('/api/table/duet/open', { ...body, level });
+      openCallSheet(person, song?.title, async () => {
+        await post('/api/table/duet/open', body);
         closeSheet();
         await refresh();
         toast(t('Duo ouvert : toute la salle peut postuler pour chanter avec {name}.', { name: person.name }));
@@ -3855,11 +3901,17 @@
     }
     const reopen = event.target.closest('[data-duet-reopen]');
     if (reopen) {
-      perform(reopen, async () => {
-        await post('/api/table/duet/open/reopen', { personId: reopen.dataset.personId, entryId: reopen.dataset.duetReopen });
-        await refresh();
-        toast(t('Appel rouvert : toute la salle peut postuler de nouveau.'));
-      });
+      const person = personById(reopen.dataset.personId);
+      if (!person) return;
+      const values = { title: reopen.dataset.title || t('ce titre'), partner: reopen.dataset.partnerName || t('un autre chanteur'), name: person.name };
+      askConfirm(person, t('Changer de partenaire pour « {title} » ?', values),
+        [state?.table?.individual ? t('Toute la salle pourra postuler, sauf {partner}, et tu choisiras avec qui tu chantes.', values)
+          : t('Toute la salle pourra postuler, sauf {partner}, et {name} choisira avec qui chanter.', values),
+        ...(duoOnly() ? [t('Ce soir, le bar ne prend que des duos : ce titre attendra un partenaire pour passer.')] : [])].join(' '),
+        t('Oui, changer'), async () => {
+          await post('/api/table/duet/open/reopen', { personId: person.id, entryId: reopen.dataset.duetReopen });
+          return t('Duo ouvert : toute la salle peut postuler pour chanter avec {name}.', { name: person.name });
+        });
       return;
     }
     const closeOpen = event.target.closest('[data-duet-close]');

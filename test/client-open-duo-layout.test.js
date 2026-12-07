@@ -130,18 +130,18 @@ const barBox = page => page.evaluate(() => {
   // Mesures relevées, écrites à la fin (RAPPORT-TEST.md les reprend).
   const measures = [];
   try {
-    // Un appel : texte lisible et carte compacte, même avec un long prénom,
-    // le niveau de son auteur et ses candidats ; « Postuler » de 44 px.
+    // Un appel : texte lisible et carte compacte, même avec un long prénom et
+    // ses candidats ; « Postuler » de 44 px.
     for (const [width, height] of [[320, 568], [360, 640], [375, 667]]) {
       for (const [name, locale, extra] of [['Léa', 'fr-FR', {}], ['Maximilien', 'fr-FR', {}], ['Marie-Christine', 'fr-FR', {}],
-        ['Marie-Christine', 'en-GB', {}], ['Marie-Christine', 'fr-FR', { level: 3, applicants: 2 }]]) {
-        const at = `${width}x${height}, ${name}, ${locale}${extra.level ? ', niveau et candidats' : ''}`;
+        ['Marie-Christine', 'en-GB', {}], ['Marie-Christine', 'fr-FR', { applicants: 2 }]]) {
+        const at = `${width}x${height}, ${name}, ${locale}${extra.applicants ? ', candidats' : ''}`;
         const { page, context } = await openPage(browser, { width, height, locale,
           state: stateOf({ openDuets: [openDuet('o1', name, 12, 'Je veux te voir', extra)] }) });
         const box = await barBox(page);
         assert.equal(box.items.length, 1, at);
         assert.ok(box.items[0].text >= 200, `${at} : texte de la carte lisible (${JSON.stringify(box)})`);
-        assert.ok(box.items[0].h <= (extra.level ? 170 : 150), `${at} : carte compacte (${JSON.stringify(box)})`);
+        assert.ok(box.items[0].h <= (extra.applicants ? 170 : 150), `${at} : carte compacte (${JSON.stringify(box)})`);
         const join = await page.locator('#infoBar [data-open-join="o1"]').boundingBox();
         assert.ok(join.height >= 44, `${at} : « Postuler » de 44 px (${JSON.stringify(join)})`);
         await assertNoOverflowX(page, width, '#infoBar', at);
@@ -237,13 +237,13 @@ const barBox = page => page.evaluate(() => {
     // dans sa ligne ; déplié, ses boutons à texte (44 px de haut) forment une
     // rangée sous le titre, dans la carte et dans l'écran, un seul « ⋯ »
     // déplié à la fois ; « Chercher un duo » (ou « Fermer la demande »,
-    // « Annuler duo », « Rouvrir l'appel » et « Chanter seul » d'un duo né
-    // d'un appel) y est, et demande le niveau avant de prévenir la salle.
+    // « Annuler duo », « Changer de partenaire » et « Chanter seul » d'un duo
+    // né d'un appel) y est, et demande confirmation avant de prévenir la salle.
     // Plus de ligne d'aide sous la liste.
     const songs = duet => [{ entryId: 'e1', songId: 1, title: 'Je veux te voir', artist: 'Artiste', ...(duet ? { duet } : {}) },
       { entryId: 'e2', songId: 2, title: 'Bohemian Rhapsody', artist: 'Queen' }, { entryId: 'e3', songId: 3, title: 'Tube', artist: 'Groupe' }];
     const duets = { aucun: null, ouvert: { state: 'open', kind: 'duo' }, proposé: { state: 'pending', kind: 'duo', partnerName: 'Max', seen: true },
-      appel: { state: 'accepted', kind: 'duo', partnerName: 'Marie-Christine', call: { level: 2 } } };
+      appel: { state: 'accepted', kind: 'duo', partnerName: 'Marie-Christine', call: true } };
     const toggleOf = entry => `#peopleList [data-song-more="r:alice:${entry}"]`;
     const unfolded = (page, entry) => page.evaluate(selector => {
       const toggle = document.querySelector(selector), card = toggle.closest('.person-card').getBoundingClientRect();
@@ -282,8 +282,10 @@ const barBox = page => page.evaluate(() => {
             const texts = menu.buttons.map(button => button.text);
             if (entry === 'e1' && label === 'ouvert') assert.ok(texts.some(text => /^(Fermer la demande|Close the request)$/.test(text)), `${at} : « Fermer la demande »`);
             if (entry === 'e1' && label === 'proposé') assert.ok(texts.some(text => /^(Annuler duo|Cancel duet)$/.test(text)), `${at} : « Annuler duo »`);
+            if (entry === 'e1' && (label === 'proposé' || label === 'appel')) {
+              assert.ok(texts.some(text => /^(Changer de partenaire|Change partner)$/.test(text)), `${at} : « Changer de partenaire »`);
+            }
             if (entry === 'e1' && label === 'appel') {
-              assert.ok(texts.some(text => /^(Rouvrir l’appel|Reopen the call)$/.test(text)), `${at} : « Rouvrir l’appel »`);
               assert.ok(texts.some(text => /^(Chanter seul|Sing solo)$/.test(text)), `${at} : « Chanter seul »`);
             }
             if (label === 'aucun') assert.ok(texts.some(text => /^(Chercher un duo|Find a duet)$/.test(text)), `${at} : « Chercher un duo » à texte`);
@@ -291,26 +293,29 @@ const barBox = page => page.evaluate(() => {
             await assertNoOverflowX(page, width, '#peopleList', `${at}, ⋯ de ${entry} déplié`);
           }
           assert.equal(await page.locator('#peopleList .duo-hint, #peopleList .order-hint').count(), 0, `${at} : plus de ligne d'aide`);
-          // « Chercher un duo » ne prévient pas la salle : la fiche du niveau
-          // s'ouvre et dit que toute la salle sera prévenue, ses réponses de
-          // 48 px dans l'écran ; ✕ n'envoie rien, un niveau envoie l'appel.
+          // « Chercher un duo » ne prévient pas la salle : la fiche de
+          // confirmation s'ouvre et dit que toute la salle sera prévenue,
+          // « Lancer l'appel » de 44 px dans l'écran ; ✕ n'envoie rien. Pas de
+          // niveau : ce sont les candidats qui le donnent (7 décembre 2026).
           if (label === 'aucun' && width !== 1024) {
             await page.locator(toggleOf('e2')).click();
             await page.locator('#peopleList [data-duet-open="e2"]').click();
-            await page.waitForSelector('#sheetPanel [data-level="2"]');
-            assert.deepEqual(opened, [], `${at} : rien d'envoyé avant le niveau`);
+            await page.waitForSelector('#sheetPanel [data-open-call]');
+            assert.deepEqual(opened, [], `${at} : rien d'envoyé avant la confirmation`);
             assert.match(await page.locator('#sheetPanel').textContent(), /toute la salle|whole room/, `${at} : la salle sera prévenue`);
-            const levels = await page.evaluate(() => [...document.querySelectorAll('#sheetPanel [data-level]')].map(button => Math.round(button.getBoundingClientRect().height)));
-            assert.ok(levels.length === 3 && levels.every(h => h >= 48), `${at} : trois niveaux de 48 px (${levels})`);
-            await assertNoOverflowX(page, width, '#sheetPanel', `${at}, fiche du niveau`);
+            assert.equal(await page.locator('#sheetPanel [data-level]').count(), 0, `${at} : pas de niveau`);
+            const confirm = await page.locator('#sheetPanel [data-open-call]').boundingBox();
+            assert.ok(confirm.height >= 44, `${at} : « Lancer l'appel » de 44 px (${JSON.stringify(confirm)})`);
+            await page.locator('#sheetPanel [data-open-call]').click({ trial: true, timeout: 2000 });
+            await assertNoOverflowX(page, width, '#sheetPanel', `${at}, fiche de l'appel`);
             await page.locator('#sheetPanel [data-close-sheet]').click();
             await page.waitForSelector('#sheet', { state: 'hidden' });
             assert.deepEqual(opened, [], `${at} : fermée, rien d'envoyé`);
             if (!await page.locator('#peopleList [data-duet-open="e2"]').isVisible()) await page.locator(toggleOf('e2')).click();
             await page.locator('#peopleList [data-duet-open="e2"]').click();
             await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/table/duet/open')),
-              page.locator('#sheetPanel [data-level="2"]').click()]);
-            assert.deepEqual(opened, [['e2', 2]], `${at} : envoyé avec son niveau`);
+              page.locator('#sheetPanel [data-open-call]').click()]);
+            assert.deepEqual(opened, [['e2', undefined]], `${at} : envoyé, sans niveau`);
           }
           await context.close();
         }
@@ -353,7 +358,7 @@ const barBox = page => page.evaluate(() => {
     }
     // Fenêtre de l'auteur d'un appel (6 décembre 2026) : cinq candidats, le
     // plus que le serveur en garde (DUET_JOIN_MAX), un bouton chacun avec son
-    // niveau, de 44 px, dans la fenêtre et dans l'écran ; le dernier
+    // niveau en étoiles, de 44 px, dans la fenêtre et dans l'écran ; le dernier
     // candidat et « Plus tard » se touchent (Playwright fait défiler la fenêtre).
     const applicants = ['Marie-Christine', 'Jean-Baptiste', 'Anne-Sophie', 'Maximilien', 'Léa'].map((name, index) => ({ open: true,
       fromId: `c${index}`, fromName: name, fromLabel: `${name} · Table ${index + 3}`, entryId: 'e1', song: { title: 'Je veux te voir' },
@@ -362,7 +367,7 @@ const barBox = page => page.evaluate(() => {
       const at = `fenêtre de l'auteur, ${width}x${height}, ${locale}`;
       const { page, context } = await openPage(browser, { width, height, locale, ready: '#attention:not([hidden]) [data-attn="pick"]',
         state: stateOf({ tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Je veux te voir', artist: 'Moi',
-          duet: { state: 'open', kind: 'duo', level: 2 } }], joinRequests: applicants })] }) });
+          duet: { state: 'open', kind: 'duo' } }], joinRequests: applicants })] }) });
       const box = await page.evaluate(() => [...document.querySelectorAll('#attentionChoices button')].map(button => {
         const r = button.getBoundingClientRect();
         return { text: button.textContent.trim(), h: Math.round(r.height) };
