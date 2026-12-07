@@ -645,8 +645,8 @@ window.CLIENT_TRANSLATIONS = {
       // Choix de l'auteur d'un appel.
       '{n} personne veut chanter « {title} » avec {name}': ['{n} person wants to sing “{title}” with {name}', '{n} people want to sing “{title}” with {name}'],
       '{n} candidature pour « {title} »': ['{n} application for “{title}”', '{n} applications for “{title}”'],
-      'Choisis ton partenaire avant ton passage : sinon, la personne qui connaît le mieux la chanson est prise.': 'Choose your partner before your turn: otherwise, the person who knows the song best is picked.',
-      'Choisis le partenaire de {name} avant son passage : sinon, la personne qui connaît le mieux la chanson est prise.': 'Choose {name}’s partner before their turn: otherwise, the person who knows the song best is picked.',
+      'Choisis ton partenaire avant ton passage : sinon, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là.': 'Choose your partner before your turn: otherwise, the person who knows the song best is picked, among those who can sing at that point.',
+      'Choisis le partenaire de {name} avant son passage : sinon, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là.': 'Choose {name}’s partner before their turn: otherwise, the person who knows the song best is picked, among those who can sing at that point.',
       'Ce soir, le bar ne prend que des duos : ton titre passe une fois ton partenaire choisi.': 'Tonight the bar only takes duets: your song goes up once you’ve chosen your partner.',
       'Ce soir, le bar ne prend que des duos : le titre de {name} passe une fois son partenaire choisi.': 'Tonight the bar only takes duets: {name}’s song goes up once their partner is chosen.',
       'Choisir': 'Choose',
@@ -670,8 +670,8 @@ window.CLIENT_TRANSLATIONS = {
       'Ce soir, le bar ne prend que des duos : ce titre attend un partenaire pour passer.': 'Tonight the bar only takes duets: this song waits for a partner before it goes up.',
       'Sans partenaire avant ton tour, tu chanteras seul.': 'Without a partner before your turn, you’ll sing solo.',
       'Sans partenaire avant son tour, {name} chantera seul.': 'Without a partner before their turn, {name} will sing solo.',
-      'Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, tu chanteras seul.': 'Without a choice before your turn, the person who knows the song best is picked; with no applicant, you’ll sing solo.',
-      'Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, {name} chantera seul.': 'Without a choice before their turn, the person who knows the song best is picked; with no applicant, {name} will sing solo.',
+      'Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chanteras seul.': 'Without a choice before your turn, the person who knows the song best is picked, among those who can sing at that point; otherwise, you’ll sing solo.',
+      'Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, {name} chantera seul.': 'Without a choice before their turn, the person who knows the song best is picked, among those who can sing at that point; otherwise, {name} will sing solo.',
       'Chercher un duo': 'Find a duet',
       'Chercher un duo pour {title}': 'Find a duet for {title}',
       'Fermer la demande': 'Close the request',
@@ -680,10 +680,10 @@ window.CLIENT_TRANSLATIONS = {
       'Chercher un duo pour « {title} » ?': 'Find a duet partner for “{title}”?',
       'Ce soir, le bar ne prend que des duos : ce titre attendra un partenaire pour passer. Ce téléphone ne pourra plus le repasser en solo, seulement le retirer.':
         'Tonight the bar only takes duets: this song will wait for a partner before it goes up. This phone can no longer switch it back to solo, only remove it.',
-      'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, tu chantes seul.':
-        'Phones across the whole room will be alerted: anyone can apply, and you choose who sings with you. Without a choice before your turn, the person who knows the song best is picked; with no applicant, you sing solo.',
-      'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et {name} choisit avec qui chanter. Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, {name} chante seul.':
-        'Phones across the whole room will be alerted: anyone can apply, and {name} chooses who to sing with. Without a choice before their turn, the person who knows the song best is picked; with no applicant, {name} sings solo.',
+      'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chantes seul.':
+        'Phones across the whole room will be alerted: anyone can apply, and you choose who sings with you. Without a choice before your turn, the person who knows the song best is picked, among those who can sing at that point; otherwise, you sing solo.',
+      'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et {name} choisit avec qui chanter. Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, {name} chante seul.':
+        'Phones across the whole room will be alerted: anyone can apply, and {name} chooses who to sing with. Without a choice before their turn, the person who knows the song best is picked, among those who can sing at that point; otherwise, {name} sings solo.',
       '{name} rejoint {person} en duo sur « {title} ».': '{name} joins {person} for a duet on “{title}”.',
       'Personne n’a rejoint le duo de {person} sur « {title} » : {person} le chante en solo.': 'Nobody joined {person}’s duet on “{title}”: {person} sings it solo.',
       'Aucun candidat ne pouvait chanter tout de suite : {person} chante « {title} » en solo.': 'No applicant could sing right away: {person} sings “{title}” solo.',

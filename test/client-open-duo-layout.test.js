@@ -358,7 +358,7 @@ const barBox = page => page.evaluate(() => {
     const applicants = ['Marie-Christine', 'Jean-Baptiste', 'Anne-Sophie', 'Maximilien', 'Léa'].map((name, index) => ({ open: true,
       fromId: `c${index}`, fromName: name, fromLabel: `${name} · Table ${index + 3}`, entryId: 'e1', song: { title: 'Je veux te voir' },
       level: (index % 3) + 1, at: 1000 + index }));
-    for (const [width, height, locale] of [[320, 568, 'fr-FR'], [375, 667, 'fr-FR'], [320, 568, 'en-GB']]) {
+    for (const [width, height, locale] of [[320, 568, 'fr-FR'], [360, 640, 'fr-FR'], [375, 667, 'fr-FR'], [390, 844, 'fr-FR'], [412, 915, 'fr-FR'], [320, 568, 'en-GB']]) {
       const at = `fenêtre de l'auteur, ${width}x${height}, ${locale}`;
       const { page, context } = await openPage(browser, { width, height, locale, ready: '#attention:not([hidden]) [data-attn="pick"]',
         state: stateOf({ tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Je veux te voir', artist: 'Moi',
@@ -374,17 +374,21 @@ const barBox = page => page.evaluate(() => {
       await page.locator('#attentionChoices [data-attn="later"]').click({ trial: true, timeout: 2000 });
       // « Plus tard » : la carte de « Ma table » garde les cinq candidats ;
       // chacun a une ligne de texte lisible (150 px au moins, les boutons
-      // passent dessous s'il le faut) et ses deux boutons de 44 px.
+      // passent dessous s'il le faut) et ses deux boutons de 44 px, côte à
+      // côte (relecture, passe 9 : de 360 à 412 px, « Refuser » passait seul
+      // à la ligne).
       await page.locator('#attentionChoices [data-attn="later"]').click();
       await page.waitForSelector('#attention', { state: 'hidden' });
       const rows = await page.evaluate(() => [...document.querySelectorAll('#peopleList .applicants li')].map(li => {
         const name = li.querySelector('.grow');
         return { text: name.textContent, w: Math.round(name.getBoundingClientRect().width),
-          buttons: [...li.querySelectorAll('button')].map(button => Math.round(button.getBoundingClientRect().height)) };
+          buttons: [...li.querySelectorAll('button')].map(button => Math.round(button.getBoundingClientRect().height)),
+          tops: [...li.querySelectorAll('button')].map(button => Math.round(button.getBoundingClientRect().top)) };
       }));
       assert.equal(rows.length, 5, `${at} : cinq candidats dans la carte (${JSON.stringify(rows)})`);
       assert.ok(rows.every(row => row.w >= 150), `${at} : prénom, table et niveau lisibles (${JSON.stringify(rows)})`);
       assert.ok(rows.every(row => row.buttons.length === 2 && row.buttons.every(h => h >= 44)), `${at} : « Choisir » et « Refuser » de 44 px (${JSON.stringify(rows)})`);
+      assert.ok(rows.every(row => Math.abs(row.tops[0] - row.tops[1]) <= 1), `${at} : « Choisir » et « Refuser » sur la même ligne (${JSON.stringify(rows)})`);
       await assertNoOverflowX(page, width, '#peopleList', at);
       await context.close();
     }

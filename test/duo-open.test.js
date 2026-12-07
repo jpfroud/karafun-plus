@@ -280,7 +280,7 @@ test('choix automatique à l’envoi seulement : le meilleur niveau, puis le pre
 // Seul un candidat qui peut chanter tout de suite est pris d'office, et le
 // passage annoncé part tel quel, en duo ; sans tel candidat, le titre part en
 // solo, à sa place.
-test('choix d’office : seulement un candidat qui peut chanter tout de suite ; l’annonce de l’auteur tient, sinon il chante seul', () => {
+test('choix d’office : seulement un candidat avec qui la file prendrait le duo ; l’annonce de l’auteur tient, sinon il chante seul', () => {
   // Le meilleur candidat vient de chanter (espacement), est au plafond du
   // tour ou a un « Pas prêt » en cours : une autre candidate est prise et
   // Léa, annoncée, part juste après Max, en duo.
@@ -340,37 +340,224 @@ test('choix d’office : seulement un candidat qui peut chanter tout de suite ; 
 
 // Relecture (passe 8, revue transversale) : la sélection refaite après un
 // choix d'office remplissait aussi l'appel de chaque passage qu'elle
-// rencontrait, même s'il ne partait pas (ici, le duo de Léa, écarté hors de
-// l'annonce parce que Gus attend aussi le duo repoussé de Yan). Un envoi
-// remplit au plus un appel, et ce passage part en duo.
+// rencontrait, même s'il ne partait pas. Un envoi remplit au plus un appel,
+// celui du passage qui part. Relecture (passe 9) : un candidat qu'attend le
+// duo repoussé de sa table (Gus, quand Yan a dit « Pas prêt ») n'est pas pris
+// d'office, comme la file ne le prendrait pas : Léa part seule.
 test('choix d’office : un seul appel rempli par envoi, celui du passage qui part, même si un autre reste annoncé', () => {
+  for (const deferred of [false, true]) {
+    const s = new Scheduler();
+    const events = [];
+    s._event = (type, fields) => events.push([type, fields]);
+    const join = (tableId, name) => s.join({ tableId, name, headcount: 2 });
+    const max = join('3', 'Max'), xav = join('6', 'Xavier');
+    const yan = deferred ? join('7', 'Yan') : null;
+    const gus = join('7', 'Gus'), lea = join('1', 'Léa'), tom = join('5', 'Tom'), ana = join('4', 'Ana');
+    s.chooseSong(max, song(5, 'Cinq'));
+    s.chooseSong(xav, song(6, 'Six'));
+    if (yan) s.inviteDuet(yan, gus.id, song(7, 'Sept')); // même table : duo direct
+    s.commit(s.select()); // Max
+    // Le duo de Yan avec Gus est repoussé (« Pas prêt » de Yan) : Gus, lui, est prêt.
+    if (yan) s.deferPassage(yan.id, s.presenceView().find(line => line.ids[0] === yan.id), 1);
+    const callLea = s.openDuet(lea, { song: song(1, 'Un'), level: 2 });
+    const callTom = s.openDuet(tom, { song: song(2, 'Deux'), level: 2 });
+    s.requestDuetJoin(gus, lea.id, callLea.entryId, 3);
+    s.requestDuetJoin(ana, tom.id, callTom.entryId, 3);
+    // Xavier, annoncé, a manqué son « Je suis là » : il laisse passer le suivant.
+    xav.presenceRetry = true;
+    xav.presenceEntryId = xav.song.entryId;
+    s.reservedNext = { personId: xav.id, reservedAt: Date.now(), retry: true };
+    const sel = s.select({ sending: true });
+    const label = deferred ? 'Gus attendu par Yan' : 'Gus libre';
+    assert.deepEqual(sel.ids, deferred ? [lea.id] : [lea.id, gus.id], `${label} : Léa, choisie, part ${deferred ? 'seule' : 'avec Gus'}`);
+    assert.deepEqual(of(events, 'duo.joinAnswered').map(e => e.ownerId), deferred ? [] : [lea.id], `${label} : au plus un choix d’office`);
+    assert.equal(callTom.duet.state, 'open', `${label} : l’appel de Tom reste ouvert`);
+    assert.deepEqual(plain(callTom.duoRequests.map(row => row.fromId)), [ana.id], `${label} : avec la candidature d’Ana`);
+    assert.deepEqual(inbox(tom), [], label);
+    assert.equal(s.reservedNext?.personId, xav.id, `${label} : Xavier reste annoncé`);
+  }
+});
+
+// Relecture (passe 9) : le choix d'office suit les règles de la file. Une
+// personne par table, chacune avec toujours un titre ; `rounds` tours
+// complets, puis les premiers du tour suivant (`then`), par l'annonce.
+function regulars(cast, { rounds = 1, then = [] } = {}) {
   const s = new Scheduler();
-  const events = [];
-  s._event = (type, fields) => events.push([type, fields]);
-  const join = (tableId, name) => s.join({ tableId, name, headcount: 2 });
-  const max = join('3', 'Max'), xav = join('6', 'Xavier'), yan = join('7', 'Yan'), gus = join('7', 'Gus'), lea = join('1', 'Léa'),
-    tom = join('5', 'Tom'), ana = join('4', 'Ana');
-  s.chooseSong(max, song(5, 'Cinq'));
-  s.chooseSong(xav, song(6, 'Six'));
-  s.inviteDuet(yan, gus.id, song(7, 'Sept')); // même table : duo direct
-  s.commit(s.select()); // Max
-  // Le duo de Yan avec Gus est repoussé (« Pas prêt » de Yan) : Gus, lui, est prêt.
-  s.deferPassage(yan.id, s.presenceView().find(line => line.ids[0] === yan.id), 1);
-  const callLea = s.openDuet(lea, { song: song(1, 'Un'), level: 2 });
-  const callTom = s.openDuet(tom, { song: song(2, 'Deux'), level: 2 });
-  s.requestDuetJoin(gus, lea.id, callLea.entryId, 3);
-  s.requestDuetJoin(ana, tom.id, callTom.entryId, 3);
-  // Xavier, annoncé, a manqué son « Je suis là » : il laisse passer le suivant.
-  xav.presenceRetry = true;
-  xav.presenceEntryId = xav.song.entryId;
-  s.reservedNext = { personId: xav.id, reservedAt: Date.now(), retry: true };
-  const sel = s.select({ sending: true });
-  assert.deepEqual(sel.ids, [lea.id, gus.id], 'Léa, choisie, part avec Gus');
-  assert.deepEqual(of(events, 'duo.joinAnswered').map(e => e.ownerId), [lea.id], 'un seul choix d’office');
-  assert.equal(callTom.duet.state, 'open', 'l’appel de Tom reste ouvert');
-  assert.deepEqual(plain(callTom.duoRequests.map(row => row.fromId)), [ana.id], 'avec la candidature d’Ana');
-  assert.deepEqual(inbox(tom), []);
-  assert.equal(s.reservedNext?.personId, xav.id, 'Xavier reste annoncé');
+  const P = Object.fromEntries(cast.map((name, i) => [name, s.join({ tableId: String(i + 1), name, headcount: 1 })]));
+  let id = 0;
+  const refill = () => { for (const name of cast) if (!s.songsOf(P[name]).length) { id++; s.chooseSong(P[name], song(id, `Titre ${id}`), 'append'); } };
+  refill();
+  for (let k = 0; k < rounds * cast.length; k++) { s.commit(s.select({ stageFree: true, sending: true })); refill(); }
+  for (const name of then) {
+    s.reservedNext = { personId: P[name].id, reservedAt: Date.now() };
+    s.commit(s.select({ sending: true }));
+    refill();
+  }
+  return { s, P, who: sel => sel?.ids.map(pid => s.people.get(pid).name).join(' & ') };
+}
+
+// Un candidat déjà passé dans le tour était pris d'office et passait devant
+// ceux qui attendaient, alors que le même candidat, choisi par l'auteur
+// pendant la retenue, repassait par les règles de la file (_duetOnAnnounced).
+test('choix d’office : le duo part seulement si la file le prendrait, comme un choix de l’auteur pendant la retenue', () => {
+  const cast = ['Gus', 'Xavier', 'Yan', 'Zoé', 'Olivia', 'Hugo', 'Inès', 'Jules'];
+  const build = () => {
+    const night = regulars(cast, { then: ['Gus', 'Xavier', 'Yan', 'Zoé'] });
+    const { s, P } = night;
+    assert.deepEqual(s.reserveNext().ids, [P.Olivia.id], 'Olivia annoncée');
+    return { ...night, call: s.openDuet(P.Olivia, { entryId: P.Olivia.song.entryId, level: 2 }) };
+  };
+  // Gus a déjà chanté dans ce tour, Hugo, Inès et Jules pas encore : il n'est
+  // pas pris d'office, Olivia part seule, à sa place.
+  {
+    const { s, P, call, who } = build();
+    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
+    assert.equal(who(s.select({ sending: true })), 'Olivia', 'Gus attendrait son tour : Olivia chante seule');
+    assert.equal(call.duet.state, 'open');
+    assert.deepEqual(inbox(P.Gus), []);
+  }
+  // Hugo, qui attend encore son tour, est pris même s'il connaît moins bien
+  // la chanson ; l'annonce d'Olivia tient.
+  {
+    const { s, P, call, who } = build();
+    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
+    s.requestDuetJoin(P.Hugo, P.Olivia.id, call.entryId, 1);
+    assert.equal(who(s.select({ sending: true })), 'Olivia & Hugo');
+    assert.equal(s.reservedNext?.personId, P.Olivia.id);
+    assert.deepEqual(inbox(P.Gus), [['joinRefused', { name: 'Olivia', title: call.title, open: true, chosen: 'Hugo' }]]);
+  }
+  // Même règle que le choix d'Olivia : choisi par elle, Gus fait passer Hugo
+  // en premier (_duetOnAnnounced).
+  {
+    const { s, P, call, who } = build();
+    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
+    s.answerDuetJoin(P.Olivia, call.entryId, P.Gus.id, true);
+    assert.equal(who(s.reserveNext()), 'Hugo');
+  }
+});
+
+// Relecture (passe 9) : une candidate « peut-être partie » était prise
+// d'office, et l'envoi effaçait l'alerte du bar.
+test('choix d’office : jamais une personne « peut-être partie » ou passée faute de « Je suis là » ; l’alerte du bar reste', () => {
+  for (const absent of ['peut-être partie', 'titre passé faute de « Je suis là »']) {
+    const s = new Scheduler({ requirePresence: true });
+    const olivia = s.join({ tableId: '1', name: 'Olivia', headcount: 1 });
+    const gaston = s.join({ tableId: '2', name: 'Gaston', headcount: 1 });
+    const hugo = s.join({ tableId: '3', name: 'Hugo', headcount: 1 });
+    const call = s.openDuet(olivia, { song: song(1, 'Titre'), level: 2 });
+    s.requestDuetJoin(gaston, olivia.id, call.entryId, 3);
+    s.requestDuetJoin(hugo, olivia.id, call.entryId, 1);
+    if (absent === 'peut-être partie') gaston.maybeGone = { at: Date.now(), title: 'Ancien titre', skips: 3 };
+    else {
+      s.chooseSong(gaston, song(2, 'Deux'));
+      gaston.presenceRetry = true;
+      gaston.presenceEntryId = gaston.song.entryId;
+    }
+    olivia.confirmedAt = Date.now();
+    const sel = s.select({ stageFree: true, sending: true });
+    assert.deepEqual(sel.ids, [olivia.id, hugo.id], absent);
+    s.commit(sel);
+    if (absent === 'peut-être partie') assert.ok(gaston.maybeGone, `${absent} : l’alerte du bar reste`);
+  }
+});
+
+// Relecture (passe 9) : dans une petite salle, l'espacement écartait tous
+// les candidats, même quand la file aurait pris le duo.
+test('choix d’office, petite salle : l’espacement n’écarte pas tout le monde quand la file prendrait le duo', () => {
+  for (const n of [3, 4]) {
+    const cast = ['Ana', 'Ben', 'Cléo', 'Dan'].slice(0, n);
+    const { s, P, who } = regulars(cast, { rounds: 2 });
+    const next = s.select({ stageFree: true });
+    const owner = s.people.get(next.ids[0]);
+    const call = s.openDuet(owner, { entryId: owner.song.entryId, level: 2 });
+    for (const name of cast) if (P[name] !== owner) s.requestDuetJoin(P[name], owner.id, call.entryId, 2);
+    const sel = s.select({ stageFree: true, sending: true });
+    assert.equal(sel.ids.length, 2, `${n} habitués : ${who(sel)}`);
+    assert.equal(sel.ids[0], owner.id);
+  }
+});
+
+// Relecture (passe 9) : le duo complété d'office perdait la dette du passage
+// choisi, et son auteur rechantait avant ceux qui attendaient.
+test('choix d’office : le duo garde la dette du passage choisi, annoncé ou non', () => {
+  // Olivia, Gaston et Ana ont chanté ; la table d'Ana arrive au complet. Pour
+  // ne pas faire chanter cette table deux fois de suite, Olivia repasse avant
+  // les nouveaux venus (anti-série), en dette sur le tour suivant.
+  for (const announced of [false, true]) {
+    const s = new Scheduler();
+    const olivia = s.join({ tableId: 'B', name: 'Olivia', headcount: 1 });
+    const gaston = s.join({ tableId: 'C', name: 'Gaston', headcount: 1 });
+    const ana = s.join({ tableId: 'A', name: 'Ana', headcount: 6 });
+    [olivia, gaston, ana].forEach((p, i) => s.chooseSong(p, song(i + 1, `Titre ${i + 1}`), 'append'));
+    for (let k = 0; k < 3; k++) s.commit(s.select({ stageFree: true, sending: true }));
+    for (let i = 2; i <= 5; i++) s.chooseSong(s.join({ tableId: 'A', name: `Ana ${i}`, headcount: 6 }), song(10 + i, `Titre ${10 + i}`), 'append');
+    s.chooseSong(olivia, song(4, 'Quatre'), 'append');
+    const solo = s.select({ stageFree: !announced });
+    assert.deepEqual(solo.ids, [olivia.id], 'Olivia passe par l’anti-série');
+    assert.deepEqual(solo.borrowedIds, [olivia.id], 'en dette');
+    if (announced) s.reserveNext();
+    s.openDuet(olivia, { entryId: olivia.song.entryId, level: 2 });
+    s.requestDuetJoin(gaston, olivia.id, olivia.song.entryId, 3);
+    const sel = s.select({ stageFree: !announced, sending: true });
+    assert.deepEqual(sel.ids, [olivia.id, gaston.id], announced ? 'annoncée' : 'scène libre');
+    assert.deepEqual(sel.borrowedIds, [olivia.id], `${announced ? 'annoncée' : 'scène libre'} : la dette reste`);
+  }
+});
+
+// Relecture (passe 9, revue transversale) : le plafond du tour fini écartait
+// un candidat alors que le passage ouvre un tour neuf.
+test('choix d’office à l’ouverture d’un tour neuf : le plafond de l’ancien tour n’écarte personne', () => {
+  for (const staff of [false, true]) {
+    const s = new Scheduler();
+    const olga = s.join({ tableId: '1', name: 'Olga', headcount: 1 });
+    const gil = s.join({ tableId: '2', name: 'Gil', headcount: 1 });
+    s.chooseSong(olga, song(1, 'Un'));
+    const call = s.openDuet(olga, { entryId: olga.song.entryId, level: 2 });
+    s.requestDuetJoin(gil, olga.id, call.entryId, 3);
+    s.appearanceSerial = 10;
+    olga.sung = gil.sung = 1;
+    olga.lastAppearanceTurn = 6;
+    gil.lastAppearanceTurn = 5;
+    s.roundPeople = new Set([olga.id, gil.id]);
+    s.roundUse = new Map([[olga.id, 1], [gil.id, 1]]);
+    s.roundApps = new Map([[olga.id, 1], [gil.id, s._roundCap()]]);
+    if (staff) s.staffMove(olga.id, 0);
+    const sel = s.select({ stageFree: true, sending: true });
+    assert.ok(sel.roundResets > 0 || sel.newPersonRound, `${staff ? 'priorité du bar' : 'file'} : tour neuf`);
+    assert.deepEqual(sel.ids, [olga.id, gil.id], staff ? 'priorité du bar' : 'file');
+  }
+});
+
+// Priorité du bar (_barKeeps) : l'annonce tient, et le candidat pris d'office
+// peut chanter tout de suite : espacement compté comme la file (trois
+// passages depuis le sien), plafond du tour.
+test('choix d’office sur une priorité du bar : la place tient ; espacement compté comme la file, plafond du tour', () => {
+  const build = sangAgo => {
+    const { s, lea, max } = night();
+    const ana = s.join({ tableId: '4', name: 'Ana', headcount: 2 });
+    s.commit(s.select()); // Max
+    const call = s.openDuet(lea, { song: song(1, 'Titre'), level: 2 });
+    s.requestDuetJoin(max, lea.id, call.entryId, 3);
+    s.requestDuetJoin(ana, lea.id, call.entryId, 1);
+    s.appearanceSerial = 10;
+    max.lastAppearanceTurn = 10 - sangAgo;
+    s.staffMove(lea.id, 0);
+    return { s, lea, max, ana };
+  };
+  {
+    const { s, lea, max } = build(3);
+    assert.deepEqual(s.select({ sending: true }).ids, [lea.id, max.id], 'trois passages depuis Max : il est pris');
+    assert.equal(s.reservedNext?.personId, lea.id);
+  }
+  {
+    const { s, lea, ana } = build(2);
+    assert.deepEqual(s.select({ sending: true }).ids, [lea.id, ana.id], 'deux passages seulement : Ana');
+  }
+  {
+    const { s, lea, max, ana } = build(3);
+    s.roundApps.set(max.id, s._roundCap());
+    assert.deepEqual(s.select({ sending: true }).ids, [lea.id, ana.id], 'Max au plafond du tour : Ana');
+  }
 });
 
 // Demande 2 du 6 décembre 2026 : un duo né d'un appel qui perd son invité
@@ -829,6 +1016,95 @@ test('statistiques : une demande « Duo ? » devenue candidature quand l’auteu
   s.answerDuetJoin(lea, entryId, max.id, true);
   const d = computeStats({ meta: {}, events, now: t }).global.duos;
   assert.deepEqual([d.joinRequests, d.openApplications, d.openAccepted], [0, 1, 1]);
+});
+
+// Relecture (passe 9, cellules sans test) : candidature et « Duo ? » quand
+// l'auteur part avec un candidat de sa table ; invitation au départ de
+// l'invité, et avec lui.
+test('cellules : candidature et « Duo ? » quand l’auteur part avec un candidat ; invitation au départ de l’invité, et avec lui', () => {
+  {
+    // Léa et Bob à la table 1 ; Bob et Zoé postulent ; la table 1 part.
+    const { s, events, lea, zoe } = night();
+    const bob = s.join({ tableId: '1', name: 'Bob', headcount: 2 });
+    const open = s.openDuet(lea, { song: song(1, 'Titre'), level: 2 });
+    s.requestDuetJoin(bob, lea.id, open.entryId, 3);
+    s.requestDuetJoin(zoe, lea.id, open.entryId, 1);
+    s.tableLeft('1');
+    assert.deepEqual(inbox(bob), [], 'Bob, parti avec Léa, n’apprend rien');
+    assert.deepEqual(plain(inbox(zoe)), [['joinExpired', { name: 'Léa', title: 'Titre', reason: 'removed', open: true }]]);
+    assert.deepEqual(of(events, 'duo.joinExpired').map(row => row.requesterId), [zoe.id]);
+    assert.deepEqual(of(events, 'duo.openClosed'), [{ ownerId: lea.id, entryId: open.entryId, reason: 'left' }]);
+  }
+  {
+    // Ana et Ben au Comptoir ; Ben et Max demandent « Duo ? » à Ana ; le Comptoir part.
+    const { s, events, max } = night();
+    const ana = s.join({ tableId: 'Comptoir', name: 'Ana' });
+    const ben = s.join({ tableId: 'Comptoir', name: 'Ben' });
+    s.chooseSong(ana, song(1, 'Titre'));
+    s.requestDuetJoin(ben, ana.id, ana.song.entryId);
+    s.requestDuetJoin(max, ana.id, ana.song.entryId);
+    s.tableLeft('Comptoir');
+    assert.deepEqual(inbox(ben), []);
+    assert.deepEqual(plain(inbox(max)), [['joinExpired', { name: 'Ana', title: 'Titre', reason: 'removed' }]]);
+    assert.deepEqual(of(events, 'duo.joinExpired').map(row => row.requesterId), [max.id]);
+  }
+  {
+    // Léa invite Max, qui part avant de répondre.
+    const { s, lea, max } = night();
+    const inv = s.inviteDuet(lea, max.id, song(1, 'Un'));
+    s.leave(max);
+    assert.equal(inv.duet, undefined, 'le titre redevient un solo');
+    assert.equal(inbox(lea)[0][0], 'duoLeft');
+    assert.equal(inbox(lea)[0][1].sent, false);
+  }
+  {
+    // Ben invite Ana, toutes deux au Comptoir ; le Comptoir part.
+    const { s } = night();
+    const ana = s.join({ tableId: 'Comptoir', name: 'Ana' });
+    const ben = s.join({ tableId: 'Comptoir', name: 'Ben' });
+    s.inviteDuet(ben, ana.id, song(1, 'Un'));
+    s.tableLeft('Comptoir');
+    assert.deepEqual([inbox(ana), inbox(ben)], [[], []]);
+  }
+});
+
+// Relecture (passe 9) : une demande « Duo ? » close sans ligne de journal
+// (une autre est acceptée, ou un duo direct se forme) restait en attente dans
+// les statistiques ; l'ouverture d'un appel sur ce titre la comptait comme
+// candidature.
+test('statistiques : une demande « Duo ? » close sans ligne de journal ou finie ne devient pas une candidature', () => {
+  const run = end => {
+    const s = new Scheduler();
+    const events = [];
+    let t = Date.UTC(2026, 11, 6, 20);
+    s.onEvent = (ev, fields) => events.push({ v: 1, t: t += 1000, seq: events.length + 1, ev, ...plain(fields) });
+    const lea = s.join({ tableId: '1', name: 'Léa', headcount: 2 });
+    const max = s.join({ tableId: '3', name: 'Max', headcount: 2 });
+    const zoe = s.join({ tableId: '4', name: 'Zoé', headcount: 2 });
+    s.chooseSong(lea, song(1, 'Titre'));
+    const entryId = lea.song.entryId;
+    s.requestDuetJoin(max, lea.id, entryId);
+    end({ s, lea, max, zoe, entryId });
+    s.openDuet(lea, { entryId, level: 2 });
+    return computeStats({ meta: {}, events, now: t }).global.duos;
+  };
+  // Zoé est acceptée, la demande de Max tombe sans ligne de journal ; le duo
+  // s'arrête, Léa ouvre un appel : rien à recompter.
+  const accepted = run(({ s, lea, zoe, entryId }) => {
+    s.requestDuetJoin(zoe, lea.id, entryId);
+    s.answerDuetJoin(lea, entryId, zoe.id, true);
+    s.leaveDuet(zoe, lea.id, entryId);
+  });
+  assert.deepEqual([accepted.joinRequests, accepted.openApplications], [2, 0], 'acceptée');
+  for (const [label, end] of [
+    ['refusée', ({ s, lea, max, entryId }) => s.answerDuetJoin(lea, entryId, max.id, false)],
+    ['annulée', ({ s, lea, max, entryId }) => s.cancelDuetJoin(max, lea.id, entryId)],
+    ['partie', ({ s, max }) => s.leave(max)],
+    ['table partie', ({ s }) => s.tableLeft('3')],
+  ]) {
+    const d = run(end);
+    assert.deepEqual([d.joinRequests, d.openApplications], [1, 0], label);
+  }
 });
 
 // ---------------------------------------------------------------- serveur
@@ -1419,6 +1695,29 @@ test('retenue du duo annoncé : chaque réponse la lève ; titre sans durée con
         assert.equal(f.duoAnswerHold(current, [], start + 1000), false, `${label} : la réponse lève la retenue`);
       }
     }
+  }
+});
+
+// Relecture (passe 9) : la retenue n'était essayée que sur des titres sans
+// durée connue. Titre de durée sûre (catalogue) : elle tient jusqu'à 30 s
+// avant sa fin, qu'il dure plus ou moins qu'un titre moyen.
+test('retenue du duo annoncé : titre de durée connue, elle cesse 30 s avant sa fin, plus longue ou plus courte qu’un titre moyen', () => {
+  const start = Date.UTC(2026, 11, 6, 21);
+  for (const durationSec of [300, 180]) {
+    const f = harness();
+    f.sched.opts.defaultSlotSec = 240;
+    f.sched.opts.defaultSongGapSec = 20;
+    f.setBridge({ status: { state: 'playing' } });
+    f.setCurSince(start);
+    f.rememberBattleSongs([{ songId: 4242, title: 'Connu', artist: 'Artiste', duration: durationSec }]);
+    const current = { queueId: 7, songId: 4242, title: 'Connu', singer: 'Max' };
+    f.tracked().push({ queueId: 7, sel: { ids: [], song: { songId: 4242, title: 'Connu' } }, startedAt: start });
+    const lea = f.sched.join({ tableId: '1', name: 'Léa', headcount: 2 });
+    f.sched.openDuet(lea, { song: song(1, 'Titre'), level: 2 });
+    assert.deepEqual(plain(f.sched.reserveNext().ids), [lea.id]);
+    const deadline = start + durationSec * 1000 - 30000;
+    assert.equal(f.duoAnswerHold(current, [], deadline - 1000), true, `${durationSec} s : encore retenu`);
+    assert.equal(f.duoAnswerHold(current, [], deadline + 1000), false, `${durationSec} s : 30 s avant la fin du titre, il part`);
   }
 });
 

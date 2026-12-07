@@ -4852,7 +4852,7 @@ test('duo ouvert : un téléphone qui gère plusieurs personnes choisit qui post
   page.state.openDuets = [{ ...call, applicants: 1 }];
   page.state.tablePeople[1].sentJoinRequests = [application(call, 3)];
   await page.poll();
-  assert.equal(page.find('infoBar', '.open-what-sub').textContent, '1 candidat · Bob a postulé · connaît : Beaucoup');
+  assert.equal(page.find('infoBar', '.open-what-sub').textContent, '1 candidat · Bob a postulé · Bob la connaît : Beaucoup');
   assert.deepEqual(page.node('infoBar').querySelectorAll('.info-actions button').map(button => [button.textContent, button.getAttribute('aria-label')]),
     [['Postuler', 'Postuler pour chanter avec Léa'], ['Retirer Bob', 'Retirer Bob des candidats'], ['×', 'Masquer ce message']]);
   await page.tap('infoBar', '[data-open-join="o1"]');
@@ -4872,7 +4872,7 @@ test('duo ouvert : un téléphone qui gère plusieurs personnes choisit qui post
   const one = baseState({ openDuets: [{ ...openDuet('o1', 'Léa', 'Titre'), applicants: 1 }] });
   one.tablePeople[0].sentJoinRequests = [application(openDuet('o1', 'Léa', 'Titre'), 1)];
   const single = await open({ state: one });
-  assert.equal(single.find('infoBar', '.open-what-sub').textContent, '1 candidat · Candidature envoyée · connaît : Un peu');
+  assert.equal(single.find('infoBar', '.open-what-sub').textContent, '1 candidat · Candidature envoyée · Alice la connaît : Un peu');
   assert.equal(single.node('infoBar').querySelector('[data-open-join]'), null, 'plus rien à postuler');
   assert.deepEqual([single.find('infoBar', '[data-open-withdraw="o1"]').textContent, single.find('infoBar', '[data-open-withdraw="o1"]').getAttribute('aria-label')],
     ['Me retirer', 'Me retirer du duo avec Léa']);
@@ -4910,7 +4910,7 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   const choices = () => page.node('attentionChoices').querySelectorAll('button').map(button => [button.textContent, button.dataset.attn, button.dataset.from]);
   assert.equal(page.node('attention').hidden, false, 'la fenêtre s’ouvre');
   assert.equal(page.node('attentionTitle').textContent, '3 personnes veulent chanter « Mon titre » avec Alice');
-  assert.equal(page.node('attentionText').textContent, 'Choisis le partenaire d’Alice avant son passage : sinon, la personne qui connaît le mieux la chanson est prise.');
+  assert.equal(page.node('attentionText').textContent, 'Choisis le partenaire d’Alice avant son passage : sinon, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là.');
   assert.deepEqual(choices(), [['Zoé · Table 3 · connaît : Beaucoup', 'pick', 'zoe'], ['Gus · Table 4 · connaît : Beaucoup', 'pick', 'gus'],
     ['Max · Table 2 · connaît : Un peu', 'pick', 'max'], ['Plus tard (1 min)', 'later', undefined]], 'du niveau le plus haut au plus bas, puis par arrivée');
   assert.ok(page.node('attentionChoices').querySelectorAll('[data-attn="pick"]').every(button => button.getAttribute('aria-label') == null),
@@ -4953,12 +4953,12 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   // QR individuel, « Duos uniquement », en anglais.
   const solo = await open({ state: stateWith(three.slice(0, 1), { table: { id: 'Comptoir', name: 'En solo', individual: true, count: 2 } }) });
   assert.equal(solo.node('attentionTitle').textContent, '1 personne veut chanter « Mon titre » avec Alice');
-  assert.equal(solo.node('attentionText').textContent, 'Choisis ton partenaire avant ton passage : sinon, la personne qui connaît le mieux la chanson est prise.');
+  assert.equal(solo.node('attentionText').textContent, 'Choisis ton partenaire avant ton passage : sinon, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là.');
   const strict = await open({ state: stateWith(three.slice(0, 1), { rules: { duoOnly: true } }) });
   assert.equal(strict.node('attentionText').textContent, 'Ce soir, le bar ne prend que des duos : le titre d’Alice passe une fois son partenaire choisi.');
   const english = await open({ state: stateWith(three), languages: ['en'] });
   assert.equal(english.node('attentionTitle').textContent, '3 people want to sing “Mon titre” with Alice');
-  assert.equal(english.node('attentionText').textContent, 'Choose Alice’s partner before their turn: otherwise, the person who knows the song best is picked.');
+  assert.equal(english.node('attentionText').textContent, 'Choose Alice’s partner before their turn: otherwise, the person who knows the song best is picked, among those who can sing at that point.');
   assert.deepEqual(english.node('attentionChoices').querySelectorAll('button').map(button => button.textContent),
     ['Zoé · Table 3 · knows it: Very well', 'Gus · Table 4 · knows it: Very well', 'Max · Table 2 · knows it: A little', 'Later (1 min)']);
 });
@@ -4989,7 +4989,7 @@ test('duo ouvert : proposé depuis le catalogue ou la liste avec un niveau, plus
   await page.poll();
   const card = page.node('peopleList').innerHTML;
   assert.match(card, /duo ouvert, en attente d’un partenaire/);
-  assert.match(card, /Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, Alice chantera seul\./);
+  assert.match(card, /Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, Alice chantera seul\./);
   assert.deepEqual(page.node('peopleList').querySelectorAll('[data-duet-open]').map(button => button.dataset.duetOpen), ['e2'], 'plusieurs appels à la fois, un par titre');
   assert.doesNotMatch(card, /data-duet-cancel="e1"/, 'pas « Annuler duo » : « Fermer la demande »');
   await page.tap('peopleList', '[data-duet-close="e1"]');
@@ -5369,7 +5369,7 @@ test('Chercher un duo : rien ne part vers la salle avant le niveau, hors Duos un
   assert.ok(!page.posts.some(([url]) => url === '/api/table/duet/open'), 'un appui ne prévient pas encore la salle');
   assert.equal(sheetTitle(page), 'Chercher un duo pour « Mon titre » ?');
   assert.equal(page.find('sheetPanel', 'p.muted').textContent,
-    'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et Alice choisit avec qui chanter. Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, Alice chante seul.');
+    'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et Alice choisit avec qui chanter. Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, Alice chante seul.');
   assert.equal(page.find('sheetPanel', '[id="levelQuestion"]').textContent, 'Alice la connaît :');
   assert.deepEqual(levelChoices(page), [['1', 'Un peu'], ['2', 'Moyen'], ['3', 'Beaucoup']]);
   await page.tap('sheetPanel', '[data-close-sheet]');
@@ -5384,19 +5384,19 @@ test('Chercher un duo : rien ne part vers la salle avant le niveau, hors Duos un
   const mine = await open({ state: solo });
   await mine.tap('peopleList', '[data-duet-open="e1"]');
   assert.equal(mine.find('sheetPanel', 'p.muted').textContent,
-    'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, tu chantes seul.');
+    'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chantes seul.');
   assert.equal(mine.find('sheetPanel', '[id="levelQuestion"]').textContent, 'Tu la connais :');
   const english = await open({ languages: ['en'] });
   await english.tap('peopleList', '[data-duet-open="e1"]');
   assert.ok(!english.posts.some(([url]) => url === '/api/table/duet/open'));
   assert.equal(sheetTitle(english), 'Find a duet partner for “Mon titre”?');
   assert.equal(english.find('sheetPanel', 'p.muted').textContent,
-    'Phones across the whole room will be alerted: anyone can apply, and Alice chooses who to sing with. Without a choice before their turn, the person who knows the song best is picked; with no applicant, Alice sings solo.');
+    'Phones across the whole room will be alerted: anyone can apply, and Alice chooses who to sing with. Without a choice before their turn, the person who knows the song best is picked, among those who can sing at that point; otherwise, Alice sings solo.');
   assert.deepEqual(levelChoices(english), [['1', 'A little'], ['2', 'Somewhat'], ['3', 'Very well']]);
   const englishSolo = await open({ state: structuredClone(solo), languages: ['en'] });
   await englishSolo.tap('peopleList', '[data-duet-open="e1"]');
   assert.equal(englishSolo.find('sheetPanel', 'p.muted').textContent,
-    'Phones across the whole room will be alerted: anyone can apply, and you choose who sings with you. Without a choice before your turn, the person who knows the song best is picked; with no applicant, you sing solo.');
+    'Phones across the whole room will be alerted: anyone can apply, and you choose who sings with you. Without a choice before your turn, the person who knows the song best is picked, among those who can sing at that point; otherwise, you sing solo.');
   assert.equal(englishSolo.find('sheetPanel', '[id="levelQuestion"]').textContent, 'You know it:');
 });
 

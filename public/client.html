@@ -75,8 +75,10 @@
   .client .applicants { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
   .client .applicants li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   /* Candidats dans « Ma table » : le prénom garde sa place, « Choisir » et « Refuser » passent dessous plutôt
-     que de l'écraser, chacun avec ses 44 px (relecture, passe 8). */
+     que de l'écraser, chacun avec ses 44 px (relecture, passe 8), et toujours ensemble, à droite (relecture,
+     passe 9 : de 360 à 412 px, « Refuser » passait seul à la ligne). */
   .client .applicants li > .grow { flex: 1 1 11em; min-width: 0; overflow-wrap: anywhere; }
+  .client .applicants .pick-actions { display: flex; gap: 6px; flex: 0 0 auto; margin-left: auto; }
   .client .applicants .btn { margin: 0; min-height: 44px; }
   /* Une ligne par info (C3) : le conteneur ne compte pas dans la grille. */
   .client .info-line { display: contents; }
@@ -1779,7 +1781,7 @@
     const several = managedPeople().length > 1;
     const sub = [knowsText(open.level),
       open.applicants ? tp(open.applicants, '{n} candidat', '{n} candidats') : '',
-      ...appliedTo(open).map(({ person, request }) => [several ? t('{name} a postulé', { name: person.name }) : t('Candidature envoyée'), knowsText(request.level)].filter(Boolean).join(' · '))]
+      ...appliedTo(open).map(({ person, request }) => [several ? t('{name} a postulé', { name: person.name }) : t('Candidature envoyée'), knownBy(person, request.level)].filter(Boolean).join(' · '))]
       .filter(Boolean).join(' · ');
     const buttons = (openApplicants(open).length ? `<button type="button" class="btn small" data-open-join="${esc(open.entryId)}" aria-label="${esc(t('Postuler pour chanter avec {name}', { name: open.ownerName || t('cette personne') }))}">${esc(t('Postuler'))}</button>` : '') +
       appliedTo(open).map(({ person }) => `<button type="button" class="btn small" data-open-withdraw="${esc(open.entryId)}" data-owner-id="${esc(open.ownerId)}" data-person-id="${esc(person.id)}" aria-label="${esc(several ? t('Retirer {name} des candidats', { name: person.name }) : t('Me retirer du duo avec {name}', { name: open.ownerName || t('cette personne') }))}">${esc(several ? t('Retirer {name}', { name: person.name }) : t('Me retirer'))}</button>`).join('');
@@ -1974,6 +1976,14 @@
   function knowsText(level) {
     return levelText(level) ? t('connaît : {level}', { level: levelText(level) }) : '';
   }
+  // Niveau d'une personne de ce téléphone, avec son sujet : « Tu la connais :
+  // Beaucoup », « Bob la connaît : Beaucoup ». Relecture (passe 9) : sur la
+  // carte d'un appel, le niveau de l'auteur et celui de la candidature se
+  // lisaient tous deux « connaît : … ».
+  function knownBy(person, level) {
+    if (!levelText(level)) return '';
+    return `${state?.table?.individual ? t('Tu la connais :') : t('{name} la connaît :', { name: person.name })} ${levelText(level)}`;
+  }
 
   // Fiche du niveau : un appui donne le niveau et fait le geste (ouvrir un
   // appel, postuler) ; ✕ ferme sans rien envoyer. `notes` : mises en garde.
@@ -1999,19 +2009,20 @@
     const text = duoOnly()
       ? t('Ce soir, le bar ne prend que des duos : ce titre attendra un partenaire pour passer. Ce téléphone ne pourra plus le repasser en solo, seulement le retirer.')
       : state?.table?.individual
-        ? t('Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, tu chantes seul.')
-        : t('Les téléphones de toute la salle seront prévenus : chacun peut postuler, et {name} choisit avec qui chanter. Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, {name} chante seul.', { name: person.name });
+        ? t('Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chantes seul.')
+        : t('Les téléphones de toute la salle seront prévenus : chacun peut postuler, et {name} choisit avec qui chanter. Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, {name} chante seul.', { name: person.name });
     askLevel({ heading: t('Chercher un duo pour « {title} » ?', { title: title || t('ce titre') }), text, person, run: send });
   }
 
   // Ce que l'auteur d'un appel doit savoir de ses candidats : sans choix
-  // avant son passage, le serveur prend celui qui connaît le mieux la chanson ;
-  // en « Duos uniquement », le titre attend son choix.
+  // avant son passage, le serveur prend celui qui connaît le mieux la chanson,
+  // parmi ceux que la file prendrait à ce moment-là ; en « Duos uniquement »,
+  // le titre attend son choix.
   function pickHint(person) {
     if (duoOnly()) return state?.table?.individual ? t('Ce soir, le bar ne prend que des duos : ton titre passe une fois ton partenaire choisi.')
       : t('Ce soir, le bar ne prend que des duos : le titre de {name} passe une fois son partenaire choisi.', { name: person.name });
-    return state?.table?.individual ? t('Choisis ton partenaire avant ton passage : sinon, la personne qui connaît le mieux la chanson est prise.')
-      : t('Choisis le partenaire de {name} avant son passage : sinon, la personne qui connaît le mieux la chanson est prise.', { name: person.name });
+    return state?.table?.individual ? t('Choisis ton partenaire avant ton passage : sinon, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là.')
+      : t('Choisis le partenaire de {name} avant son passage : sinon, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là.', { name: person.name });
   }
 
   // « Postuler » (carte des duos ouverts, ligne de la file, fiche d'un titre
@@ -2879,11 +2890,12 @@
         const soloHint = duet?.state === 'pending' ? `<div class="tiny muted invite-solo">${esc(individual ? t('Sans réponse avant ton tour, tu chanteras seul.')
           : t('Sans réponse avant son tour, {name} chantera seul.', { name: person.name }))}</div>`
           // Duo ouvert : sans choix, le candidat qui connaît le mieux la
-          // chanson est pris, sans candidat il part en solo ; en « Duos
-          // uniquement », il attend un partenaire.
+          // chanson est pris, parmi ceux que la file prendrait à ce moment-là,
+          // sinon il part en solo ; en « Duos uniquement », il attend un
+          // partenaire.
           : duet?.state === 'open' ? `<div class="tiny muted invite-solo">${esc(duoOnly() ? t('Ce soir, le bar ne prend que des duos : ce titre attend un partenaire pour passer.')
-            : individual ? t('Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, tu chanteras seul.')
-              : t('Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise ; sans candidat, {name} chantera seul.', { name: person.name }))}</div>` : '';
+            : individual ? t('Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chanteras seul.')
+              : t('Sans choix avant son tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, {name} chantera seul.', { name: person.name }))}</div>` : '';
         const editable = canEdit && song.entryId != null;
         // Ordre de la rangée (E1) : ♪ Paroles, Réglages, Changer l'ordre, Chercher
         // un duo (ou Fermer la demande, Rouvrir l'appel, Annuler duo), Retirer en
@@ -2935,7 +2947,7 @@
         rows.sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
         const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" aria-label="${esc(yes ? t('Choisir {name}', { name: row.fromName || t('Quelqu’un') }) : t('Refuser {name}', { name: row.fromName || t('Quelqu’un') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
         return `<div class="notice warn"><b>${esc(tp(rows.length, '{n} candidature pour « {title} »', '{n} candidatures pour « {title} »', { title: rows[0].song?.title || t('ce titre') }))}</b>
-          <ul class="applicants">${rows.map(row => `<li><span class="grow">${esc([row.fromLabel || row.fromName || t('Quelqu’un'), knowsText(row.level)].filter(Boolean).join(' · '))}</span>${canEdit ? choice(row, true) + choice(row, false) : ''}</li>`).join('')}</ul>
+          <ul class="applicants">${rows.map(row => `<li><span class="grow">${esc([row.fromLabel || row.fromName || t('Quelqu’un'), knowsText(row.level)].filter(Boolean).join(' · '))}</span>${canEdit ? `<span class="pick-actions">${choice(row, true)}${choice(row, false)}</span>` : ''}</li>`).join('')}</ul>
           ${canEdit ? `<p class="tiny muted">${esc(pickHint(person))}</p>` : leftNotice(person)}</div>`;
       }).join('');
       // Demandes de duo reçues sur ses titres, et envoyées sur ceux des autres.

@@ -797,12 +797,18 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
       case 'duo.joinRequested': {
         if (e.open) duos.openApplications++; else duos.joinRequests++;
         const r = personOf(e.requesterId, t); if (r) r.joinRequests++;
-        if (e.direct) { duos.joinAccepted++; const s = songs.get(e.entryId); if (s) { s.partnerId = e.requesterId; s.guestSince.set(e.requesterId, t); } rejoin(e.entryId, e.requesterId); }
+        // Duo formé tout de suite (même table) : les autres demandes du titre
+        // se closent sans ligne de journal (Scheduler#requestDuetJoin).
+        if (e.direct) { pendingJoins.delete(e.entryId); duos.joinAccepted++; const s = songs.get(e.entryId); if (s) { s.partnerId = e.requesterId; s.guestSince.set(e.requesterId, t); } rejoin(e.entryId, e.requesterId); }
         else if (!e.open && e.entryId != null && e.requesterId != null) pendingJoins.set(e.entryId, (pendingJoins.get(e.entryId) || new Set()).add(e.requesterId));
         break;
       }
       case 'duo.joinAnswered': {
         answeredJoin(e.entryId, e.requesterId);
+        // Une demande acceptée clôt les autres du titre sans ligne de journal
+        // (Scheduler#answerDuetJoin) : un appel ouvert plus tard ne les compte
+        // pas comme candidatures (relecture, passe 9).
+        if (e.accepted) pendingJoins.delete(e.entryId);
         // Réponse à une demande de la veille (A4) : ignorée, comme la réponse
         // à une invitation.
         if (priorJoin(e)) break;
@@ -827,6 +833,7 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
       }
       case 'duo.openAccepted': {
         // Duo ouvert de la veille (A4) : ignoré, comme la réponse à une invitation.
+        pendingJoins.delete(e.entryId);
         if (priorOpen(e)) break;
         duos.openAccepted++;
         const guest = e.partnerId || e.personId;

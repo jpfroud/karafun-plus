@@ -5501,8 +5501,8 @@ function stageFreeInfo(current, now = Date.now()) {
 // envoi attend la réponse, au plus tard `DUO_HOLD_MARGIN_MS` avant sa fin
 // estimée (stageFreeAt moins l'écart entre deux titres) : rien ne change sur
 // scène, ni l'ordre ni les tours.
-// À l'échéance, il part : avec le meilleur candidat d'un duo ouvert, sinon en
-// solo. Scène libre : aucune retenue (une scène vide coûte plus qu'un duo).
+// À l'échéance, il part : avec le meilleur candidat d'un duo ouvert que la
+// file prendrait à ce moment-là, sinon en solo. Scène libre : aucune retenue (une scène vide coûte plus qu'un duo).
 // La marge se compte depuis la fin de la chanson, l'heure de scène libre moins
 // l'écart entre deux titres : un bar qui lance les titres à la main mesure
 // des écarts de 30 s et plus, et l'envoi retenu partait alors scène vide
