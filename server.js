@@ -3287,14 +3287,19 @@ const fmtSong = (s) => s ? { entryId: s.entryId || null, songId: s.songId, title
 // invitation refusée, partenaire retiré ou remplacé, candidat refusé), que
 // « Changer de partenaire » cite parmi celles qui ne pourront plus postuler
 // (relecture de 281cf3b) : prénom et table (passageLabel, « Max · Table 3 »),
-// un prénom n'étant unique qu'à sa table (relecture de e375fe2). Jamais dans
-// la file publique, sur une autre table ni pour un autre téléphone de la
-// table (fmtSong).
+// un prénom n'étant unique qu'à sa table (relecture de e375fe2), et alors le
+// partenaire aussi (`partnerLabel`), pour que la phrase ne mêle pas « Léa » et
+// « Léa · Table 3 » (relecture de 4c6c2af). Jamais dans la file publique, sur
+// une autre table ni pour un autre téléphone de la table (fmtSong).
 const fmtTableSong = (s) => {
   const out = fmtSong(s);
   const ids = Array.isArray(s?.duet?.call?.excludedIds) ? s.duet.call.excludedIds : [];
   const names = ids.filter(pid => pid !== s.duet.partnerId).map(pid => sched.passageLabel([pid])).filter(Boolean);
-  if (out?.duet && names.length) out.duet.excludedNames = names;
+  if (out?.duet && names.length) {
+    out.duet.excludedNames = names;
+    const partner = s.duet.partnerId ? sched.passageLabel([s.duet.partnerId]) : '';
+    if (partner) out.duet.partnerLabel = partner;
+  }
   return out;
 };
 

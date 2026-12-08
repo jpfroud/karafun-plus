@@ -4985,7 +4985,7 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   assert.equal(page.node('attentionTitle').textContent, 'Refuser Max · Table 2 pour « Mon titre »\u00a0?', 'nommé avec sa table, comme la liste');
   assert.equal(page.node('attentionText').textContent, 'Max ne verra plus cet appel et ne pourra plus y postuler.');
   assert.deepEqual(page.node('attentionChoices').querySelectorAll('button').map(button => button.textContent), ['Oui, refuser', 'Annuler']);
-  assert.equal(page.document.activeElement, page.find('attentionChoices', '[data-attn="cancel"]'), 'le focus sur « Annuler » : le refus est sans retour');
+  assert.ok(page.document.activeElement === page.find('attentionChoices', '[data-attn="cancel"]'), 'le focus sur « Annuler » : le refus est sans retour');
   await page.tap('attentionChoices', '[data-attn="cancel"]');
   assert.equal(refusals(), 0, 'annulée : rien d’envoyé');
   assert.equal(page.node('attention').hidden, true, 'annulée : la fenêtre remise à plus tard ne revient pas');
@@ -5027,7 +5027,11 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   assert.equal(page.node('attention').hidden, true, 'la confirmation périmée se ferme');
   assert.equal(page.toast().text, 'Cette candidature n’est plus en attente.');
   assert.equal(refusals(), 1, 'rien d’envoyé pour Ana');
-  assert.equal(page.document.activeElement, card().querySelector('[data-join-answer="no"][data-join-from="zoe"]'), 'Ana partie : le focus va au premier « Refuser » de la fiche');
+  // Ana partie : le focus va à la première action de la fiche, pas au
+  // « Refuser » d'une autre candidature, sans faire défiler la page
+  // (relecture de 4c6c2af).
+  assert.ok(page.document.activeElement === card().querySelector('.person-actions button'), 'Ana partie : la première action de la fiche');
+  assert.equal(page.document.activeElement.focusOptions?.preventScroll, true, 'sans faire défiler la page');
   await page.tap(card(), '[data-join-answer="yes"][data-join-from="zoe"]');
   assert.deepEqual(page.posts.at(-1), ['/api/table/duet/join/answer', { table: '1', access: 'secret', personId: 'alice', entryId: 'e1', fromId: 'zoe', accept: true }]);
   assert.equal(page.node('attention').hidden, true);
@@ -5086,6 +5090,13 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   const listed = await open({ state: paired({}, ['Max', 'Gus']), languages: ['en'] });
   await listed.tap('peopleList', '[data-duet-reopen="e1"]');
   assert.equal(listed.node('attentionText').textContent, 'Anyone in the room can apply except Zoé, Max and Gus, and Alice will choose who to sing with.');
+  // Partenaire et personne écartée du même prénom : tous deux avec leur table
+  // (relecture de 4c6c2af).
+  const twins = paired({}, ['Léa · Table 3']);
+  Object.assign(twins.tablePeople[0].songs[0].duet, { partnerName: 'Léa', partnerLabel: 'Léa · Table 2' });
+  const namesakes = await open({ state: twins });
+  await namesakes.tap('peopleList', '[data-duet-reopen="e1"]');
+  assert.equal(namesakes.node('attentionText').textContent, 'Toute la salle pourra postuler, sauf Léa · Table 2 et Léa · Table 3, et Alice choisira avec qui chanter.');
   const declineEnglish = await open({ state: stateWith(three.slice(0, 1)), languages: ['en'] });
   await declineEnglish.tap('attentionChoices', '[data-attn="later"]');
   await declineEnglish.tap(declineEnglish.find('peopleList', '[data-person-card="alice"]'), '[data-join-answer="no"][data-join-from="max"]');
@@ -5175,13 +5186,19 @@ test('candidatures : refus nommé avec sa table, refus en échec gardé jusqu’
   // rend le focus au « Refuser » du même candidat (revue transversale).
   const refuse = () => page.find('peopleList', '[data-person-card="alice"]').querySelector('[data-join-answer="no"][data-join-from="lea3"]');
   const before = refuse();
+  // Boutons nommés avec la table, comme la liste (relecture de 4c6c2af).
+  assert.equal(before.getAttribute('aria-label'), 'Refuser Léa · Table 3');
+  assert.equal(page.find('peopleList', '[data-person-card="alice"]').querySelector('[data-join-answer="yes"][data-join-from="lea3"]').getAttribute('aria-label'), 'Choisir Léa · Table 3');
   before.focus();
   await page.click(before);
   assert.equal(page.node('attentionTitle').textContent, 'Refuser Léa · Table 3 pour « Mon titre »\u00a0?');
   await page.poll();
   assert.equal(page.document.contains(before), false, 'liste redessinée pendant la confirmation');
+  assert.equal(page.node('attention').hidden, false, 'candidature toujours là : la confirmation reste');
+  assert.ok(page.document.activeElement === page.find('attentionChoices', '[data-attn="cancel"]'), 'focus toujours sur « Annuler »');
   await page.tap('attentionChoices', '[data-attn="cancel"]');
-  assert.equal(page.document.activeElement, refuse(), 'le focus revient au « Refuser » de Léa · Table 3');
+  assert.ok(page.document.activeElement === refuse(), 'le focus revient au « Refuser » de Léa · Table 3');
+  assert.equal(page.document.activeElement.focusOptions?.preventScroll, true, 'sans faire défiler la page');
   await page.click(refuse());
   assert.equal(page.node('attentionText').textContent, 'Léa ne verra plus cet appel et ne pourra plus y postuler.');
   await page.tap('attentionChoices', '[data-attn="yes"]');
@@ -5199,6 +5216,79 @@ test('candidatures : refus nommé avec sa table, refus en échec gardé jusqu’
     [['/api/table/duet/join/answer', { table: '1', access: 'secret', personId: 'alice', entryId: 'e1', fromId: 'max', accept: false }]], 'part d’un appui');
   assert.equal(asked.node('attention').hidden, true, 'aucune confirmation');
   assert.equal(asked.toast().text, 'Demande refusée.');
+  // Deux appels sur la même fiche, Léa · Table 3 candidate aux deux : la liste
+  // redessinée pendant la confirmation, « Annuler » rend le focus au « Refuser »
+  // de Léa sur le même titre, pas sur le premier venu (relecture de 4c6c2af).
+  const two = baseState();
+  two.tablePeople[0].songs = [
+    { entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } },
+    { entryId: 'e2', songId: 2, title: 'Autre titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } }];
+  two.tablePeople[0].joinRequests = [row('lea3', 'Table 3', 1, 2000), { ...row('lea3', 'Table 3', 2, 3000), entryId: 'e2', song: { title: 'Autre titre' } }];
+  const both = await open({ state: two });
+  for (let i = 0; i < 3 && !both.node('attention').hidden; i++) await both.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(both.node('attention').hidden, true);
+  const second = () => both.find('peopleList', '[data-person-card="alice"]').querySelector('[data-join-answer="no"][data-join-from="lea3"][data-join-entry="e2"]');
+  const used = second();
+  used.focus();
+  await both.click(used);
+  assert.equal(both.node('attentionTitle').textContent, 'Refuser Léa · Table 3 pour « Autre titre » ?');
+  await both.poll();
+  assert.ok(!both.document.contains(used), 'liste redessinée pendant la confirmation');
+  await both.tap('attentionChoices', '[data-attn="cancel"]');
+  assert.ok(both.document.activeElement === second(), 'le focus revient au « Refuser » de Léa sur « Autre titre »');
+  // Seul candidat refusé et confirmé, demande « Duo ? » de Bob sur un autre
+  // titre : le focus va à la première action de la fiche, jamais au « Refuser »
+  // de Bob, qui partirait d'un appui (relecture de 4c6c2af ; sonde QA C6).
+  const mixed = baseState();
+  mixed.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } },
+    { entryId: 'e2', songId: 2, title: 'Autre titre', artist: 'Moi' }];
+  mixed.tablePeople[0].joinRequests = [{ open: true, fromId: 'ana', fromName: 'Ana', fromLabel: 'Ana · Table 5', entryId: 'e1', song: { title: 'Mon titre' }, level: 2, at: 1000 },
+    { entryId: 'e2', fromId: 'bob', fromName: 'Bob', song: { title: 'Autre titre' } }];
+  const lone = await open({ state: mixed, respond: (url, body, self) => {
+    if (url === '/api/table/duet/join/answer') self.state.tablePeople[0].joinRequests = self.state.tablePeople[0].joinRequests.filter(item => item.fromId !== body.fromId);
+    return undefined;
+  } });
+  for (let i = 0; i < 3 && !lone.node('attention').hidden; i++) await lone.tap('attentionChoices', '[data-attn="later"]');
+  const loneCard = () => lone.find('peopleList', '[data-person-card="alice"]');
+  const anaRefuse = loneCard().querySelector('[data-join-answer="no"][data-join-from="ana"]');
+  anaRefuse.focus();
+  await lone.click(anaRefuse);
+  await lone.tap('attentionChoices', '[data-attn="yes"]');
+  assert.equal(lone.toast().text, 'Candidature refusée.');
+  assert.equal(lone.node('attention').hidden, true);
+  assert.ok(lone.document.activeElement !== loneCard().querySelector('[data-join-answer="no"][data-join-from="bob"]'), 'jamais le « Refuser » de Bob');
+  assert.ok(lone.document.activeElement === loneCard().querySelector('.person-actions button'), 'la première action de la fiche');
+  // Gestion d'Alice passée sur un autre téléphone pendant la confirmation :
+  // elle se ferme sans mot, et le message du transfert reste ; rien ne part
+  // (relecture de 4c6c2af).
+  const moved = baseState();
+  moved.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } }];
+  moved.tablePeople[0].joinRequests = [row('lea3', 'Table 3', 1, 2000)];
+  const handed = await open({ state: moved, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }) } });
+  await handed.tap('attentionChoices', '[data-attn="later"]');
+  await handed.tap(handed.find('peopleList', '[data-person-card="alice"]'), '[data-join-answer="no"][data-join-from="lea3"]');
+  assert.equal(handed.node('attention').hidden, false);
+  handed.state.managedIds = [];
+  await handed.poll();
+  assert.equal(handed.node('attention').hidden, true, 'la confirmation se ferme');
+  assert.equal(handed.toast().text, 'La gestion d’Alice est passée sur un autre téléphone.', 'le message du transfert reste');
+  assert.equal(handed.posts.filter(([url]) => url === '/api/table/duet/join/answer').length, 0, 'rien d’envoyé');
+  // Refus en cours d'envoi, candidature disparue entre-temps : la confirmation
+  // reste jusqu'à la réponse (exemption de l'envoi, relecture de 4c6c2af).
+  let release;
+  const busy = baseState();
+  busy.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo' } }];
+  busy.tablePeople[0].joinRequests = [row('lea3', 'Table 3', 1, 2000)];
+  const sending = await open({ state: busy, respond: url => url === '/api/table/duet/join/answer' ? new Promise(resolve => { release = () => resolve({ ok: true }); }) : undefined });
+  await sending.tap('attentionChoices', '[data-attn="later"]');
+  await sending.tap(sending.find('peopleList', '[data-person-card="alice"]'), '[data-join-answer="no"][data-join-from="lea3"]');
+  await sending.tap('attentionChoices', '[data-attn="yes"]');
+  sending.state.tablePeople[0].joinRequests = [];
+  await sending.poll();
+  assert.equal(sending.node('attention').hidden, false, 'pendant l’envoi, la confirmation reste');
+  release();
+  await sending.settle();
+  assert.equal(sending.toast().text, 'Candidature refusée.');
 });
 
 // Relecture (passe 12) : la fenêtre des candidats remise à plus tard quand
@@ -6042,6 +6132,34 @@ test('B3 : petit mot de 80 points de code au plus, émojis compris, compteur à 
     await page.type('declineNote', 'é');
     assert.equal(page.node('declineCount').textContent, '1 / 80', '« é » composé (NFC) compte pour un');
   }
+});
+
+// Relecture de 4c6c2af : deux invitations sur la fiche, liste redessinée. Le
+// focus revient au bouton de la même invitation, jamais à celui de l'autre,
+// qui partirait d'un appui (focusMark, findMark : `data-invite-entry`).
+test('B3 : deux invitations sur la fiche, liste redessinée : le focus revient au bouton de la même invitation, jamais à celui de l’autre', async () => {
+  const state = invitedState();
+  state.tablePeople[0].invites.push({ entryId: 'x2', fromName: 'Max', song: { title: 'Autre' } });
+  const page = await open({ state, respond: answerRoute });
+  for (let i = 0; i < 3 && !page.node('attention').hidden; i++) await page.tap('attentionChoices', '[data-attn="later"]');
+  assert.equal(page.node('attention').hidden, true);
+  const button = (answer, entry) => page.find('peopleList', `[data-duet-answer="${answer}"][data-invite-entry="${entry}"]`);
+  const pressed = button('no', 'x2');
+  pressed.focus();
+  await page.click(pressed);
+  assert.match(page.node('attentionTitle').textContent, /Max/);
+  await page.poll();
+  assert.ok(!page.document.contains(pressed), 'liste redessinée pendant l’étape');
+  await page.tap('attentionChoices', '[data-attn="back"]');
+  assert.equal(page.node('attention').hidden, true);
+  assert.ok(page.document.activeElement === button('no', 'x2'), 'le focus revient au « Refuser » de l’invitation de Max');
+  // « Accepter » l'invitation de Zoé : elle disparaît, le focus ne passe pas à
+  // l'« Accepter » de l'invitation de Max.
+  const accept = button('yes', 'x1');
+  accept.focus();
+  await page.click(accept);
+  assert.equal(page.toast().text, 'Duo accepté.');
+  assert.ok(page.document.activeElement !== button('yes', 'x2'), 'jamais l’« Accepter » de l’invitation de Max');
 });
 
 test('B3 : Retour depuis la fenêtre (invitation rendue, brouillon gardé), depuis la fiche (fenêtre fermée, focus rendu) ; invitation disparue : l’étape se ferme', async () => {
