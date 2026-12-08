@@ -3282,15 +3282,18 @@ const fmtSong = (s) => s ? { entryId: s.entryId || null, songId: s.songId, title
     ...(s.duet.state === 'pending' ? { seen: !!s.duet.seenAt } : {}),
     // Duo né d'un appel : « Chanter seul » plutôt qu'« Annuler duo ».
     ...(s.duet.call ? { call: true } : {}) } : null } : null;
-// Titre vu par la table de son auteur (tablePeople) : un duo né d'un appel
-// nomme aussi les personnes écartées de l'appel (`excludedNames` : invitation
-// refusée, partenaire retiré ou remplacé, candidat refusé), que « Changer de
-// partenaire » cite parmi celles qui ne pourront plus postuler (relecture de
-// 281cf3b). Jamais dans la file publique ni sur une autre table (fmtSong).
+// Titre d'une personne que le téléphone gère (tablePeople) : un duo né d'un
+// appel nomme aussi les personnes écartées de l'appel (`excludedNames` :
+// invitation refusée, partenaire retiré ou remplacé, candidat refusé), que
+// « Changer de partenaire » cite parmi celles qui ne pourront plus postuler
+// (relecture de 281cf3b) : prénom et table (passageLabel, « Max · Table 3 »),
+// un prénom n'étant unique qu'à sa table (relecture de e375fe2). Jamais dans
+// la file publique, sur une autre table ni pour un autre téléphone de la
+// table (fmtSong).
 const fmtTableSong = (s) => {
   const out = fmtSong(s);
   const ids = Array.isArray(s?.duet?.call?.excludedIds) ? s.duet.call.excludedIds : [];
-  const names = ids.filter(pid => pid !== s.duet.partnerId).map(pid => sched.people.get(pid)?.name).filter(Boolean);
+  const names = ids.filter(pid => pid !== s.duet.partnerId).map(pid => sched.passageLabel([pid])).filter(Boolean);
   if (out?.duet && names.length) out.duet.excludedNames = names;
   return out;
 };
@@ -3638,7 +3641,8 @@ function publicState(person, tableId, managed = null) {
       // le téléphone conseille de le rescanner depuis la même application.
       ...(t?.individual && p.viaEvent ? { viaEvent: true } : {}),
       active: !p.withdrawnAt,
-      songs: sched.songsOf(p).map(fmtTableSong),
+      // Personnes écartées d'un appel : pour le seul téléphone qui gère l'auteur.
+      songs: sched.songsOf(p).map(managed?.has(p.id) ? fmtTableSong : fmtSong),
       confirmed: confirmedForPage(p),
       needConfirm: needsPresence(p),
       ...(invites => ({ invite: invites[0] ? { fromName: invites[0].fromName, song: invites[0].song } : null, invites }))(invitesFor(p)),

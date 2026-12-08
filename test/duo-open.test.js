@@ -1666,12 +1666,14 @@ test('candidatures en même temps, pages en cache comprises : toutes gardées, l
 });
 
 // Relecture de 281cf3b (passe 2) : « Changer de partenaire » nomme toutes les
-// personnes qui ne pourront plus postuler, candidats refusés compris. Seule
-// la table de l'auteur reçoit leurs prénoms (`excludedNames`) : ni la file
-// publique, ni une autre table, ni le bar.
-test('serveur : duo né d’un appel, les personnes écartées nommées à la table de son auteur seulement', async () => {
+// personnes qui ne pourront plus postuler, candidats refusés compris, avec
+// leur table (un prénom n'est unique qu'à sa table ; relecture de e375fe2).
+// Seul le téléphone qui gère l'auteur les reçoit (`excludedNames`) : ni la
+// file publique, ni une autre table, ni un autre téléphone de sa table, ni le bar.
+test('serveur : duo né d’un appel, les personnes écartées nommées avec leur table au seul téléphone qui gère son auteur', async () => {
   const { f, lea, max, zoe } = serverNight();
   const bob = person(f, '4', 'Bob');
+  const ana = person(f, '1', 'Ana');
   await f.call('POST /api/table/duet/open', { ...lea.body, song: song(1, 'Titre') });
   const entryId = lea.p.song.entryId;
   for (const [who, level] of [[zoe, 3], [max, 2], [bob, 1]]) await f.call('POST /api/table/duet/join', { ...who.body, ownerId: lea.p.id, entryId, level });
@@ -1679,13 +1681,13 @@ test('serveur : duo né d’un appel, les personnes écartées nommées à la ta
   await f.call('POST /api/table/duet/join/answer', { ...lea.body, entryId, fromId: max.p.id, accept: true });
   const leaDuet = () => plain(f.view('1', [lea.p.id]).tablePeople.find(row => row.id === lea.p.id).songs[0].duet);
   assert.deepEqual(leaDuet(), { partnerName: 'Max', state: 'accepted', kind: 'duo', call: true, excludedNames: ['Zoé'] });
-  const elsewhere = () => JSON.stringify([f.view('3', [max.p.id]), f.view('Comptoir', [zoe.p.id]), f.view('4', [bob.p.id]), f.staffState()]);
-  assert.ok(!elsewhere().includes('excludedNames'), 'ni la file publique, ni une autre table, ni le bar');
+  const elsewhere = () => JSON.stringify([f.view('3', [max.p.id]), f.view('Comptoir', [zoe.p.id]), f.view('4', [bob.p.id]), f.view('1', [ana.p.id]), f.staffState()]);
+  assert.ok(!elsewhere().includes('excludedNames'), 'ni la file publique, ni une autre table, ni le téléphone d’Ana à la table de Léa, ni le bar');
   // « Changer de partenaire », puis Bob : Zoé et Max sont nommés.
   await f.call('POST /api/table/duet/open/reopen', { ...lea.body, entryId });
   await f.call('POST /api/table/duet/join', { ...bob.body, ownerId: lea.p.id, entryId, level: 1 });
   await f.call('POST /api/table/duet/join/answer', { ...lea.body, entryId, fromId: bob.p.id, accept: true });
-  assert.deepEqual(leaDuet(), { partnerName: 'Bob', state: 'accepted', kind: 'duo', call: true, excludedNames: ['Zoé', 'Max'] });
+  assert.deepEqual(leaDuet(), { partnerName: 'Bob', state: 'accepted', kind: 'duo', call: true, excludedNames: ['Zoé', 'Max · Table 3'] });
   assert.ok(!elsewhere().includes('excludedNames'));
 });
 

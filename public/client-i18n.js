@@ -661,6 +661,7 @@ window.CLIENT_TRANSLATIONS = {
       'Refuser {name} pour « {title} » ?': 'Decline {name} for “{title}”?',
       '{name} ne verra plus cet appel et ne pourra plus y postuler.': '{name} will no longer see this call and can’t apply to it again.',
       'Oui, refuser': 'Yes, decline',
+      'Cette candidature n’est plus en attente.': 'This application is no longer pending.',
       'Duo avec {name}.': 'Duet with {name}.',
       'ton partenaire': 'your partner',
       'Candidature envoyée à {name} pour « {title} »': 'Application sent to {name} for “{title}”',

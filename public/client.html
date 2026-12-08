@@ -1231,7 +1231,7 @@
   const answered = new Map();     // demande répondue → heure, masquée jusqu'au prochain état
   let attentionItems = [];
   let attentionShown = '';
-  let attentionReturn = null;
+  let attentionReturn = null, attentionReturnMark = null;
   let announcedActions = new Set();
   const seenSent = new Set();      // demandes de duo déjà signalées « vues »
   // Refus motivé (plan du 8 novembre, B3) : étape « Que dire à {from} ? »,
@@ -1466,13 +1466,26 @@
     $('attention').hidden = true;
     attentionShown = '';
     syncBackground();
-    const back = attentionReturn;
+    // Liste redessinée pendant la fenêtre : le focus revient au même bouton
+    // de la fiche (le « Refuser » du même candidat), sinon à la première
+    // action de la fiche (revue transversale de e375fe2).
+    const mark = attentionReturnMark;
+    const back = attentionReturn && document.contains(attentionReturn) ? attentionReturn : findMark(mark)
+      || (mark && [...$('peopleList').querySelectorAll('[data-person-card]')].find(node => node.dataset.personCard === mark.card)?.querySelector('.person-actions button')) || null;
     attentionReturn = null;
-    if (back && document.contains(back)) back.focus?.();
+    attentionReturnMark = null;
+    back?.focus?.();
   }
 
   // Renvoie vrai si une nouvelle demande vient d'arriver.
   function renderAttention() {
+    // Confirmation périmée (son objet a disparu à la mise à jour) : elle se
+    // ferme avec un mot, sauf pendant l'envoi de sa réponse.
+    if (confirmItem?.valid && !attentionBusy && !confirmItem.valid()) {
+      const gone = confirmItem.gone;
+      confirmItem = null;
+      if (gone) toast(gone);
+    }
     attentionItems = pendingActions();
     // Invitation disparue (expirée, annulée, partie vers KaraFun) : l'étape se ferme.
     if (declineOpen && !attentionItems.some(item => item.kind === 'decline')) {
@@ -1496,6 +1509,7 @@
     if (signature !== attentionShown || $('attention').hidden) {
       if ($('attention').hidden) {
         attentionReturn = document.activeElement;
+        attentionReturnMark = focusMark(attentionReturn);
         $('attention').hidden = false;
         syncBackground();
       }
@@ -1510,9 +1524,10 @@
       $('attentionError').hidden = true;
       $('attentionError').textContent = '';
       syncDeclineSend();
-      // Le focus va sur la première réponse ; depuis un champ de saisie, au titre.
+      // Le focus va sur la première réponse, sur « Annuler » pour une action
+      // sans retour (`cancelFirst`) ; depuis un champ de saisie, au titre.
       if (typing) $('attentionTitle').focus();
-      else $('attentionChoices').querySelector('button')?.focus();
+      else ((head.cancelFirst && $('attentionChoices').querySelector('[data-attn="cancel"]')) || $('attentionChoices').querySelector('button'))?.focus();
     }
     for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.ring || item.key);
     markSeen(head);
@@ -1640,8 +1655,11 @@
   });
 
   // Confirmation d'une action de la page (retrait d'un duo) dans la même fenêtre.
-  function askConfirm(person, title, text, yes, run) {
-    confirmItem = { key: `confirm:${Date.now()}`, kind: 'confirm', person, title, text, yes, run };
+  // `cancelFirst` : le focus va sur « Annuler » (action sans retour) ; `valid` :
+  // à chaque mise à jour, faux si son objet a disparu ; elle se ferme alors
+  // avec le mot `gone` (renderAttention).
+  function askConfirm(person, title, text, yes, run, { cancelFirst = false, valid = null, gone = '' } = {}) {
+    confirmItem = { key: `confirm:${Date.now()}`, kind: 'confirm', person, title, text, yes, run, cancelFirst, valid, gone };
     renderAttention();
   }
 
@@ -2903,9 +2921,11 @@
   function focusMark(node) {
     const card = node?.closest?.('[data-person-card]');
     const attr = card && FOCUS_ATTRS.find(name => node.hasAttribute(name));
-    return attr ? { attr, value: node.getAttribute(attr), card: card.dataset.personCard, row: node.closest('[data-song-row]')?.dataset.songRow || '' } : null;
+    return attr ? { attr, value: node.getAttribute(attr), card: card.dataset.personCard, row: node.closest('[data-song-row]')?.dataset.songRow || '',
+      from: node.getAttribute('data-join-from') || '' } : null;
   }
-  // Le même bouton dans la liste redessinée ; titre parti de sa liste : le
+  // Le même bouton dans la liste redessinée (une réponse à une demande : de
+  // préférence celle du même demandeur, `from`) ; titre parti de sa liste : le
   // premier bouton de la fiche (« ＋ Chanson », sinon « ＋ Duo » ou « Chanter en duo »).
   function findMark(mark) {
     if (!mark) return null;
@@ -2913,7 +2933,8 @@
     if (!card) return null;
     const row = mark.row ? [...card.querySelectorAll('[data-song-row]')].find(node => node.dataset.songRow === mark.row) : card;
     if (!row) return card.querySelector('.person-actions button');
-    return [...row.querySelectorAll(`[${mark.attr}]`)].find(node => node.getAttribute(mark.attr) === mark.value)
+    const same = [...row.querySelectorAll(`[${mark.attr}]`)].filter(node => node.getAttribute(mark.attr) === mark.value);
+    return same.find(node => !mark.from || node.getAttribute('data-join-from') === mark.from) || same[0]
       || (mark.row ? row.querySelector('[data-song-more]') || row.querySelector('button') : null);
   }
   function setSongMenu(key) {
@@ -3037,7 +3058,7 @@
       }
       const pickMarkup = [...applications.values()].map(rows => {
         rows.sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
-        const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" data-join-title="${esc(row.song?.title || '')}" aria-label="${esc(yes ? t('Choisir {name}', { name: row.fromName || t('Quelqu’un') }) : t('Refuser {name}', { name: row.fromName || t('Quelqu’un') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
+        const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" data-join-label="${esc(row.fromLabel || row.fromName || '')}" data-join-title="${esc(row.song?.title || '')}" aria-label="${esc(yes ? t('Choisir {name}', { name: row.fromName || t('Quelqu’un') }) : t('Refuser {name}', { name: row.fromName || t('Quelqu’un') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
         return `<div class="notice warn"><b>${esc(tp(rows.length, '{n} candidature pour « {title} »', '{n} candidatures pour « {title} »', { title: rows[0].song?.title || t('ce titre') }))}</b>
           <ul class="applicants">${rows.map(row => `<li><span class="grow">${esc(row.fromLabel || row.fromName || t('Quelqu’un'))}${starsMarkup(row.level)}</span>${canEdit ? `<span class="pick-actions">${choice(row, true)}${choice(row, false)}</span>` : ''}</li>`).join('')}</ul>
           ${canEdit ? `<p class="tiny muted">${esc(pickHint(person))}</p>` : leftNotice(person)}</div>`;
@@ -3871,16 +3892,23 @@
         fromId: joinAnswer.dataset.joinFrom, accept: joinAnswer.dataset.joinAnswer === 'yes' };
       // Candidat d'un appel refusé : il ne verra plus l'appel et ne pourra plus
       // y postuler (Scheduler#answerDuetJoin) ; la liste se réordonne quand un
-      // candidat arrive. Confirmation qui le nomme (relecture de 281cf3b).
+      // candidat arrive. Confirmation qui le nomme avec sa table, comme la liste
+      // (un prénom n'est unique qu'à sa table), le focus sur « Annuler » ; elle
+      // se ferme si la candidature disparaît entre-temps : retirée, choisie
+      // d'office, appel fermé, titre parti, auteur plus géré par ce téléphone
+      // (relectures de 281cf3b et e375fe2).
       if (!body.accept && joinAnswer.dataset.joinOpen) {
         const person = personById(body.personId);
         if (!person) return;
         const values = { name: joinAnswer.dataset.joinName || t('Quelqu’un'), title: joinAnswer.dataset.joinTitle || t('ce titre') };
-        askConfirm(person, t('Refuser {name} pour « {title} » ?', values), t('{name} ne verra plus cet appel et ne pourra plus y postuler.', values),
+        const stillPending = () => managedPeople().some(item => String(item.id) === String(body.personId) && list(item.joinRequests)
+          .some(row => row.open && String(row.entryId) === String(body.entryId) && String(row.fromId) === String(body.fromId)));
+        askConfirm(person, t('Refuser {name} pour « {title} » ?', { ...values, name: joinAnswer.dataset.joinLabel || values.name }),
+          t('{name} ne verra plus cet appel et ne pourra plus y postuler.', values),
           t('Oui, refuser'), async () => {
             await post('/api/table/duet/join/answer', body);
             return t('Candidature refusée.');
-          });
+          }, { cancelFirst: true, valid: stillPending, gone: t('Cette candidature n’est plus en attente.') });
         return;
       }
       perform(joinAnswer, async () => {
@@ -3948,7 +3976,7 @@
     // partenaire (« Changer de partenaire » : confirmation, puis l'appel
     // s'ouvre à toute la salle sauf à l'ancien partenaire, qui est prévenu, et
     // aux personnes déjà écartées de l'appel, que la confirmation nomme avec
-    // lui : `{partner}`, tiré de duet.excludedNames).
+    // lui, avec leur table : `{partner}`, tiré de duet.excludedNames).
     const openSong = event.target.closest('[data-duet-open]');
     if (openSong) {
       const person = personById(openSong.dataset.personId);
