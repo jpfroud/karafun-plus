@@ -432,7 +432,8 @@ function pieceMembers(list) {
     if ((e.ev === 'person.joined' || e.ev === 'table.opened') && isId(e.tableId)) tables.add(e.tableId);
     if (isCarried(e) || e.entryId == null) continue;
     if (e.ev === 'duo.invited') invitations.add(e.entryId);
-    else if (e.ev === 'duo.openRequested') asked(opens, e.entryId, e);
+    // Duo sans appel devenu appel (Scheduler#_reopenCall) : un appel du morceau.
+    else if (e.ev === 'duo.openRequested' || (e.ev === 'duo.openReopened' && e.fromInvite)) asked(opens, e.entryId, e);
     else if (e.ev === 'duo.joinRequested') asked(joins, joinKey(e.entryId, e.requesterId), e);
   }
   return { people, tables, invitations, opens, joins };
@@ -586,6 +587,17 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
   const improvisedLater = new Map(); // entryId → invité noté avant le lancement
   let lastImprovised = null; // dernier duo noté par le bar (changement de partenaire)
   const leftDuo = new Map();   // entryId → invités retirés du duo
+  // Demandes « Duo ? » encore sans réponse : entryId → personnes. Si l'auteur
+  // fait de ce titre un duo ouvert, elles en deviennent les candidatures
+  // (Scheduler#openDuet) et sont recomptées comme telles, sinon le duo formé
+  // comptait un choix sans candidature (relecture, passe 8).
+  const pendingJoins = new Map();
+  const answeredJoin = (entryId, requesterId) => {
+    const set = pendingJoins.get(entryId);
+    if (set) { set.delete(requesterId); if (!set.size) pendingJoins.delete(entryId); }
+  };
+  // Une personne partie emporte ses demandes, sans ligne de journal.
+  const leftJoins = pid => { for (const entryId of [...pendingJoins.keys()]) answeredJoin(entryId, pid); };
   // Invité de nouveau partenaire de ce titre : il n'est plus « retiré ».
   const rejoin = (entryId, guest) => {
     const gone = leftDuo.get(entryId);
@@ -598,7 +610,7 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
   const battles = { proposals: 0, votes: 0, outcomes: {}, staffLaunches: 0, external: 0, voters: [], list: [], cooldownLifted: 0 };
   const duos = { invites: 0, accepted: 0, declined: 0, cancelled: 0, joinRequests: 0, joinAccepted: 0, joinDeclined: 0,
     joinCancelled: 0, joinExpired: 0, inviteExpired: 0, improvised: 0, improvisedCancelled: 0, improvisedReplaced: 0, left: 0,
-    openRequests: 0, openAccepted: 0, openExpired: 0, openClosed: 0 };
+    openRequests: 0, openAccepted: 0, openExpired: 0, openClosed: 0, openApplications: 0, openAuto: 0, openReopened: 0 };
   const staff = { moves: 0, priorities: 0, undo: 0, recalculate: 0, removedSongs: 0, queueCleared: 0, absent: 0,
     play: 0, next: 0, restarts: 0, bonus: 0, settings: 0, tableMoves: 0 };
   const closing = { sets: 0, closingAt: null, reachedAt: null, pulled: 0, refused: 0, unsungAtClose: null, cleared: 0 };
@@ -684,7 +696,7 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
       case 'table.opened': { if (!tableOk(e.tableId)) break; const tb = tableOf(e.tableId); tb.openedAt ??= t; tb.individual = individualOf(e) || tb.individual; break; }
       case 'table.left': {
         if (tableOk(e.tableId)) tableOf(e.tableId).leftAt = t;
-        for (const pid of Array.isArray(e.personIds) ? e.personIds : []) leave(people.get(pid), t, 'staff');
+        for (const pid of Array.isArray(e.personIds) ? e.personIds : []) { leftJoins(pid); leave(people.get(pid), t, 'staff'); }
         break;
       }
       // Dernier niveau (affiché) et historique (pondération par le temps).
@@ -700,7 +712,7 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
         if (p.tableId != null && tableOk(p.tableId)) tableOf(p.tableId);
         break;
       }
-      case 'person.left': leave(personOf(e.personId, t), t, e.by === 'staff' ? 'staff' : 'self'); break;
+      case 'person.left': leftJoins(e.personId); leave(personOf(e.personId, t), t, e.by === 'staff' ? 'staff' : 'self'); break;
       // Déplacement de table par le bar (C5) : la personne est rangée à sa
       // table finale, son bonus de table suit la table de chaque instant. Une
       // personne partie qui suit les personnes déplacées n'est pas comptée.
@@ -781,25 +793,48 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
         duos.cancelled++;
         break;
       }
+      // Candidature à un duo ouvert (`open`, depuis le 6 décembre 2026) :
+      // comptée avec les duos ouverts, pas avec les demandes « Duo ? ».
       case 'duo.joinRequested': {
-        duos.joinRequests++;
+        if (e.open) duos.openApplications++; else duos.joinRequests++;
         const r = personOf(e.requesterId, t); if (r) r.joinRequests++;
-        if (e.direct) { duos.joinAccepted++; const s = songs.get(e.entryId); if (s) { s.partnerId = e.requesterId; s.guestSince.set(e.requesterId, t); } rejoin(e.entryId, e.requesterId); }
+        // Duo formé tout de suite (même table) : les autres demandes du titre
+        // se closent sans ligne de journal (Scheduler#requestDuetJoin).
+        if (e.direct) { pendingJoins.delete(e.entryId); duos.joinAccepted++; const s = songs.get(e.entryId); if (s) { s.partnerId = e.requesterId; s.guestSince.set(e.requesterId, t); } rejoin(e.entryId, e.requesterId); }
+        else if (!e.open && e.entryId != null && e.requesterId != null) pendingJoins.set(e.entryId, (pendingJoins.get(e.entryId) || new Set()).add(e.requesterId));
         break;
       }
       case 'duo.joinAnswered': {
+        answeredJoin(e.entryId, e.requesterId);
+        // Une demande acceptée clôt les autres du titre sans ligne de journal
+        // (Scheduler#answerDuetJoin) : un appel ouvert plus tard ne les compte
+        // pas comme candidatures (relecture, passe 9).
+        if (e.accepted) pendingJoins.delete(e.entryId);
         // Réponse à une demande de la veille (A4) : ignorée, comme la réponse
         // à une invitation.
         if (priorJoin(e)) break;
-        if (e.accepted) { duos.joinAccepted++; const s = songs.get(e.entryId); if (s) { s.partnerId = e.requesterId; s.guestSince.set(e.requesterId, t); } rejoin(e.entryId, e.requesterId); }
-        else duos.joinDeclined++;
+        // Candidat choisi par l'auteur de l'appel, ou d'office à l'envoi
+        // (`auto`) : le duo ouvert est rejoint.
+        if (e.accepted) {
+          if (!e.open) duos.joinAccepted++;
+          else { duos.openAccepted++; if (e.auto) duos.openAuto++; }
+          const s = songs.get(e.entryId); if (s) { s.partnerId = e.requesterId; s.guestSince.set(e.requesterId, t); } rejoin(e.entryId, e.requesterId);
+        } else if (!e.open) duos.joinDeclined++;
         break;
       }
       // Duo ouvert (« Qui veut chanter en duo avec moi ? ») : son volontaire
       // attend le duo dès qu'il le rejoint, comme l'invité d'un duo accepté.
-      case 'duo.openRequested': duos.openRequests++; break;
+      case 'duo.openRequested': {
+        duos.openRequests++;
+        const asked = pendingJoins.get(e.entryId)?.size || 0;
+        duos.joinRequests -= asked;
+        duos.openApplications += asked;
+        pendingJoins.delete(e.entryId);
+        break;
+      }
       case 'duo.openAccepted': {
         // Duo ouvert de la veille (A4) : ignoré, comme la réponse à une invitation.
+        pendingJoins.delete(e.entryId);
         if (priorOpen(e)) break;
         duos.openAccepted++;
         const guest = e.partnerId || e.personId;
@@ -812,8 +847,23 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
       // duo ouvert ou d'une demande de la veille (A4) : ignorées.
       case 'duo.openExpired': if (!priorOpen(e)) duos.openExpired++; break;
       case 'duo.openClosed': if (!priorOpen(e)) duos.openClosed++; break;
-      case 'duo.joinCancelled': if (!priorJoin(e)) duos.joinCancelled++; break;
-      case 'duo.joinExpired': if (!priorJoin(e)) duos.joinExpired++; break;
+      case 'duo.joinCancelled': answeredJoin(e.entryId, e.requesterId || e.personId); if (!priorJoin(e) && !e.open) duos.joinCancelled++; break;
+      case 'duo.joinExpired': answeredJoin(e.entryId, e.requesterId); if (!priorJoin(e) && !e.open) duos.joinExpired++; break;
+      // Duo rouvert en appel : par son auteur (« Changer de partenaire »), au
+      // départ de l'invité (« duo.left » l'a déjà retiré), à sa sortie de la
+      // soirée ou, en « Duos uniquement », à son refus (`fromInvite` : duo
+      // qui ne venait pas d'un appel). L'invité n'attend plus ce duo ; le
+      // prochain choisi le rejoint (duo.joinAnswered).
+      case 'duo.openReopened': {
+        if (!priorOpen(e)) duos.openReopened++;
+        const guest = e.partnerId;
+        const s = songs.get(e.entryId); if (s && guest && s.partnerId === guest) s.partnerId = null;
+        if (guest) s?.guestSince.delete(guest);
+        if (e.entryId && guest && !stages.some(st => st.entryId === e.entryId) && !(leftDuo.get(e.entryId) || []).includes(guest)) {
+          leftDuo.set(e.entryId, [...(leftDuo.get(e.entryId) || []), guest]);
+        }
+        break;
+      }
       // Invitation sans réponse au départ du titre : il est parti en solo. Ni
       // refusée ni annulée, elle n'est comptée qu'ici. Invitation de la veille
       // (A4) : ignorée.

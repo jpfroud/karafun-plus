@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Scheduler, DEFER_MAX } = require('./scheduler');
 const { STAGE_ENDS_LIMIT } = require('./lib/scheduler/passages');
-const { BEHIND_MAX, DECLINE_REASONS } = require('./lib/scheduler/common');
+const { BEHIND_MAX, DECLINE_REASONS, duetLevel } = require('./lib/scheduler/common');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent } = require('./private-event');
@@ -45,14 +45,22 @@ const DAY_MS = 24 * 3600 * 1000;
 // l'heure de la demande du premier titre de chacun (`firstAskedAt`, aussi
 // dans le reçu d'un envoi) ; une v3.6 les garde sans s'en servir (les
 // nouveaux passent tous d'abord, et un duo où l'on n'est qu'invité compte
-// comme son premier titre).
+// comme son premier titre). v3.8.0 y ajoute les niveaux des candidatures
+// (`duoRequests[].level`), les personnes écartées d'un appel (rouvert, ou
+// candidat refusé par son auteur : `duet.excludedIds`, aussi dans
+// `duet.call`) et le duo né d'un appel
+// (`duet.call`), qui se rouvre si l'invité s'en va ; une v3.7 les ignore (un
+// duo né d'un appel y est un duo ordinaire, solo si l'invité s'en va) et n'y
+// accepte pas une candidature à un duo ouvert. Le niveau de l'auteur d'un
+// appel (`duet.level`, `call.level`), retiré avant la publication de la
+// v3.8.0 (retours d'essai du 7 décembre 2026), est oublié à la reprise.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.7.0';
+const FULL_RESTORE_SINCE = 'v3.8.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -81,10 +89,30 @@ function cleanSongSettings(song) {
 // version d'avant le duo ouvert le lit comme un duo dont le partenaire est
 // inconnu et l'efface sans erreur (Scheduler#_refreshDuetViews) : le titre
 // reste en solo.
+// Niveaux (v3.8.0) : 1 à 3, sinon retirés, sans échec ; `call` d'un duo né
+// d'un appel réduit à ses deux niveaux ; une candidature au niveau abîmé est
+// gardée sans niveau.
+// Personnes écartées d'un appel (rouvert, ou candidat refusé) : des
+// identifiants, chacun une fois.
+function cleanIds(ids) {
+  return Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string' && id))] : [];
+}
 function cleanOpenDuet(song) {
   const d = song?.duet;
-  if (!d || typeof d !== 'object' || d.state !== 'open') return;
-  song.duet = { state: 'open', openedAt: Number.isFinite(d.openedAt) && d.openedAt > 0 ? d.openedAt : Date.now() };
+  if (d && typeof d === 'object' && d.state === 'open') {
+    const excludedIds = cleanIds(d.excludedIds);
+    song.duet = { state: 'open', openedAt: Number.isFinite(d.openedAt) && d.openedAt > 0 ? d.openedAt : Date.now(),
+      ...(excludedIds.length ? { excludedIds } : {}) };
+  } else if (d && typeof d === 'object' && 'call' in d) {
+    const call = d.state === 'accepted' && d.call && typeof d.call === 'object' ? d.call : null;
+    const excludedIds = cleanIds(call?.excludedIds);
+    if (!call) delete d.call;
+    else d.call = { ...(duetLevel(call.partnerLevel) ? { partnerLevel: duetLevel(call.partnerLevel) } : {}),
+      ...(excludedIds.length ? { excludedIds } : {}) };
+  }
+  for (const row of Array.isArray(song?.duoRequests) ? song.duoRequests : []) {
+    if (row && typeof row === 'object' && 'level' in row && !duetLevel(row.level)) delete row.level;
+  }
 }
 // Sauvegarde d'avant les voix guides réglées une à une (`guideVoicesSaved`
 // absent) : dans un duo, la voix 2 suivait la voix 1. Elle reçoit donc le

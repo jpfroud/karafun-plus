@@ -138,7 +138,79 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P4
 **Depends on:** Lot B du plan du 8 novembre 2026 (service worker, décision 2a) ; l'entrée « Notifications sur un téléphone verrouillé (Web Push) ».
 
+### Une seule alerte par demande quand deux onglets de la même table sont ouverts
+
+**What:** Quand un téléphone a deux onglets ouverts sur la même table (QR scanné deux fois), ne faire sonner qu'une fois une notification que les deux onglets montrent.
+
+**Why:** Chaque notification du téléphone porte `renotify` (`systemNotice`, `public/client.html`), pour qu'une notification qui revient sous son étiquette sonne même quand la précédente est encore dans le volet : par exemple une invitation, une demande « Duo ? » ou un vote Battle remis à plus tard, la fenêtre des candidats à son terme ou quand « Duos uniquement » s'allume, « Je suis là » redemandé après un manque ou au tour suivant, une demande renvoyée. Mais les onglets ne partagent ni `announcedActions` ni la mémoire de l'onglet (`sessionStorage`) : chacun montre chaque notification (demandes, messages de duo, annonces d'appel, Battle), à son arrivée comme à son retour, et le téléphone sonne deux fois. Avant `renotify`, la seconde notification remplaçait la première sans bruit.
+
+**Context:** Relecture de f33419d (contrats d'API, audit des cas limites), complétée par celle de 0524e65. Réserver `renotify` aux retours vus par l'onglet ne suffit pas : il ne distingue pas un doublon d'un autre onglet d'une notification d'un tour précédent restée dans le volet. Or une présence ratée fait passer le titre après le suivant, avec une nouvelle demande, et le titre est retiré au troisième manque (réglable, `presenceMaxSkips`) : d'où le choix de toujours alerter. Pistes : un `BroadcastChannel` par table qui laisse un seul onglet notifier, avec une relève quand Android gèle cet onglet en arrière-plan ; ou l'heure de la dernière notification de chaque étiquette dans `localStorage`, lue, écrite et suivie de la notification sous `navigator.locks.request(tag, …)`, sans quoi deux onglets cachés, dont Chrome aligne les minuteurs, la liraient en même temps. Les renvois d'une même demande ont leur propre entrée (« Borner les renvois d'une candidature ou d'une demande « Duo ? » »). Firefox et Safari ignorent `renotify` : y fermer la notification précédente (`registration.getNotifications({ tag })`) avant d'en montrer une nouvelle la ferait sonner aussi.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P4
+**Depends on:** Rien.
+
+### Une seule notification par appel dans le volet de son auteur
+
+**What:** Quand la fenêtre des candidats revient pour un nouveau candidat ou parce que le titre devient le prochain envoyé, remplacer sa notification précédente au lieu d'en ajouter une.
+
+**Why:** Son étiquette suit `ring` (`requestsOf`, `public/client.html`) : l'auteur, le titre, l'heure du candidat le plus récent et `:next`. Chaque nouveau candidat et `:next` donnent donc une nouvelle notification, et les précédentes restent dans le volet tant qu'on ne les touche pas. Un appel de dix à quinze minutes avec cinq candidats peut en laisser six, davantage si un candidat retire sa candidature puis la renvoie, ce qui compte comme un nouveau candidat (entrée suivante).
+
+**Context:** Relecture de 0524e65 (audit des cas limites). Une étiquette de notification fixe par appel (`pick:<auteur>:<titre>`), avec `renotify`, remplacerait la notification en sonnant encore à chaque nouveau candidat, ce qui reste voulu. Seule l'étiquette change alors : la clé d'annonce (`announcedActions`) et celle de « Plus tard » (`item.key`), tirées de `ring` comme elle aujourd'hui, gardent le candidat le plus récent et `:next`, sans quoi un nouveau candidat ne serait plus annoncé et ne ferait plus revenir une fenêtre remise à plus tard. Sur Firefox et Safari, qui ignorent `renotify`, il faut d'abord fermer la notification précédente (`registration.getNotifications({ tag })`), sinon elle y est remplacée sans bruit. Laissé hors de la PR des duos : ici, seul l'empilement gêne ; les renvois ont leur entrée.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P4
+**Depends on:** Rien.
+
+### Borner les renvois d'une candidature ou d'une demande « Duo ? »
+
+**What:** Empêcher une personne de faire sonner sans fin le téléphone de l'auteur d'un titre en retirant puis en renvoyant sa candidature à un appel, ou sa demande « Duo ? ».
+
+**Why:** Une candidature renvoyée prend une nouvelle heure (`requestDuetJoin`, `lib/scheduler/duets.js`) : pour le téléphone de l'auteur, c'est un nouveau candidat (`ring`, `public/client.html`), et la fenêtre revient en sonnant, même remise à plus tard. Une demande « Duo ? » retirée ou refusée puis renvoyée reprend son étiquette et sonne à chaque envoi (`renotify`). Rien ne borne ces renvois : `DUET_JOIN_MAX` ne compte que les demandes en attente au même moment. Le geste ordinaire, retirer sa candidature pour la renvoyer avec d'autres étoiles, ne sonne qu'une fois de plus ; répété exprès toutes les dix secondes, il fait sonner l'auteur pendant tout l'appel. Un candidat refusé par l'auteur, lui, ne peut plus postuler à cet appel (`excludedIds`, relecture de 8f516bb).
+
+**Context:** Relecture de 8f516bb (audit des cas limites) pour les candidatures ; relecture de 0524e65 pour « Duo ? », dont le renvoi après un refus existe sur `main`. Pistes : garder l'heure de la première candidature d'une personne quand elle la renvoie au même appel (un changement d'étoiles ne sonne plus), ou un délai minimal entre deux envois d'une même personne sur un même titre. Une limite par étiquette côté téléphone ne suffit pas pour les candidatures, dont l'étiquette change à chaque renvoi.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Étendre l'exclusion d'un appel : nouvelle place, refus « Duo ? » d'avant l'appel
+
+**What:** Qu'une personne écartée d'un appel (candidat refusé, invitation refusée, partenaire retiré ou remplacé) ne puisse pas y postuler de nouveau sous une nouvelle place, et qu'une personne dont l'auteur a refusé la demande « Duo ? » sur un titre ne soit pas prise d'office sur l'appel qu'il ouvre ensuite sur ce titre.
+
+**Why:** `excludedIds` retient des identifiants de place (`_excludedFrom`, `lib/scheduler/duets.js`). Une nouvelle place pour la même personne (ajoutée de nouveau à une table, ou « Je pars » puis le QR d'un événement privé scanné de nouveau) a un autre identifiant : elle voit l'appel et peut y postuler. Un départ suivi d'un retour sur la même place garde l'exclusion. Par ailleurs, l'exclusion ne vaut que pour un refus sur un appel déjà ouvert (`answerDuetJoin`) : une demande « Duo ? » refusée avant l'appel ne laisse rien, et `openDuet` crée l'appel sans `excludedIds` ; la personne peut y postuler, et `_settleOpenCall` la prendre à l'envoi si l'auteur n'a pas choisi. Sans gravité dans les deux cas : l'auteur voit la candidature et peut la refuser de nouveau ; `GUIDE-BAR.md` le dit.
+
+**Context:** Relecture de 281cf3b (audit des cas limites, revue transversale). Pistes : retenir aussi le prénom et la table de la personne écartée, au risque d'écarter un homonyme, ou le téléphone qui la gère, au risque d'écarter toute une table qui partage un téléphone ; retenir sur le titre les demandes « Duo ? » refusées (sauvegardées comme `excludedIds`) et les copier dans `excludedIds` à l'ouverture de l'appel, ou seulement les écarter du choix d'office.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Annoncer chaque demande « Je suis là », pas seulement chaque personne
+
+**What:** Faire sonner et notifier la nouvelle demande « Je suis là » qui suit un manque, même quand le téléphone ne l'a pas vue s'effacer entre les deux demandes.
+
+**Why:** Sans réponse une fois la scène libre (30 s par défaut), le titre laisse passer le suivant et revient juste après lui, avec une nouvelle demande (`skipUnconfirmed`, `lib/scheduler/presence.js`). Le titre suivant, déjà confirmé, part dans le même tour de boucle (`server.js`), et la personne redevient candidate dès qu'il démarre : sa demande ne s'efface que quelques secondes. Le téléphone annonce une demande que son dessin précédent n'avait pas (`announcedActions`, clé `presence:<id>`, `public/client.html`). S'il ne lit pas l'état pendant ces quelques secondes (toutes les 4 s, au plus une fois par minute dans Chrome après cinq minutes en arrière-plan), la nouvelle demande n'est pas annoncée : ni son, ni vibration, ni notification sur une page cachée, et le rappel de 20 s ne joue que sur une page visible. Au troisième manque, le titre est retiré (`presenceMaxSkips`).
+
+**Context:** Revue transversale de la relecture de 0524e65. Comportement antérieur à la PR des duos : même clé et même mémoire des annonces sur `main`. Piste : envoyer au téléphone de quoi distinguer chaque demande (le titre et le nombre de manques, par exemple) et l'ajouter à la clé d'annonce, en gardant l'étiquette `presence:<id>` de la notification, pour que la nouvelle remplace l'ancienne en sonnant (`renotify`). Cela sépare la clé d'annonce de l'étiquette, toutes deux `item.ring || item.key` aujourd'hui. Essai : aucune lecture de l'état ne voit la demande s'effacer entre les deux demandes.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
 ## Bar
+
+### Duo défait pendant un envoi que KaraFun n'a pas confirmé
+
+**What:** Quand le bar vérifie un envoi que KaraFun n'a pas confirmé et constate que le titre n'y est pas, rouvrir l'appel à toute la salle pour un duo défait pendant cette vérification (refus, retrait ou départ de l'invité), comme avant l'envoi.
+
+**Why:** Tant que le bar n'a pas vérifié l'envoi, le titre compte comme en route vers KaraFun : un refus ou un départ de l'invité le laisse en solo, sans appel rouvert. Si KaraFun ne l'avait pas reçu, le titre revient dans la file en solo, alors qu'en « Duos uniquement » le gérant veut un nouvel appel (retours d'essai du 7 décembre 2026).
+
+**Context:** Relevé par l'audit des cas limites de la relecture du 7 décembre 2026 (passe 12) et laissé en limite : il faut un envoi sans accusé de KaraFun (15 s) ou un redémarrage pendant l'envoi, puis un départ ou un refus de l'invité avant la vérification du bar, et un titre que KaraFun n'avait pas reçu. Points de départ : `recoveredPending`, `sendingEntryId()` et la route `POST /api/staff/reconcile-pending` de `server.js` ; `sendingRule`, `Scheduler#_mayReopen` et `leaveSentDuet` de `lib/scheduler/duets.js` (ce dernier ne rouvre jamais). Il faudrait garder le duo défait avec l'envoi (`pending.sel`, sauvegardé avec la soirée), puis le rouvrir quand la vérification trouve le titre absent, avec ses avis et sa ligne `duo.openReopened`.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** —
 
 ### « Annuler » exact d'un déplacement de personnes entre tables
 

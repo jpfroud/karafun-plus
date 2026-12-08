@@ -47,6 +47,7 @@ const BUILD = readBuildInfo();
 // Identifie ce démarrage : une alerte fermée au bar revient après un redémarrage.
 const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const { Scheduler, DEFER_MAX, SONG_GAP_MIN_SAMPLES, DEFAULTS: SCHED_DEFAULTS } = require('./scheduler');
+const { duetLevel } = require('./lib/scheduler/common');
 const { KaraFunBridge, BATTLE_MOD, isBattleItem, maskCode, unknownSettingsSupport } = require('./karafun');
 const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
@@ -453,6 +454,10 @@ function journalEvent(type, fields = {}) {
 sched.onEvent = journalEvent;
 // « Duos uniquement » : un duo ouvert sans partenaire ne part pas (lib/scheduler/duets.js, _openHeld).
 sched.duoOnlyRule = () => !!settings.duoOnly;
+// Un duo d'invitation qui devient un appel (« Changer de partenaire », refus
+// en « Duos uniquement ») n'annonce à toute la salle qu'un titre au texte du
+// catalogue, comme « Chercher un duo » (openDuetSong).
+sched.openCallRule = song => catalogText(song);
 // Règles en vigueur, notées au début de chaque soirée.
 function journalRules() {
   return { tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
@@ -2529,11 +2534,17 @@ function sync() {
   if (closingHold && settings.auto && !pending && sched.readyView().some(turn => turn.song)) noteClosingStop();
   const staleTracked = tracked.some(tr => !qids.has(tr.queueId));
   const emptySettled = emptySince === null || now - emptySince >= 1000;
-  if (!sendStop() && !awaitingPresence && !staleTracked && upcoming.length === 0 && canPush && emptySettled && !closingHold) {
+  // Prochain passage annoncé dont le duo attend une réponse (duo ouvert,
+  // invitation, demandes de duo) : pendant la chanson en cours, son envoi
+  // attend, au plus tard 30 s avant sa fin estimée (duoAnswerHold).
+  const duoHold = duoAnswerHold(current, upcoming, now);
+  if (!sendStop() && !awaitingPresence && !duoHold && !staleTracked && upcoming.length === 0 && canPush && emptySettled && !closingHold) {
     if (!pending) {
       // Après un échec, la chanson du chanteur peut avoir changé : le choix
       // actuel de l'ordonnanceur prévaut au moment de la nouvelle tentative.
-      const sel = sched.select({ stageFree: !current });
+      // Envoi réel (`sending`) : un duo ouvert qui a des candidats sans choix
+      // de son auteur y prend le meilleur (Scheduler#_settleOpenCall).
+      const sel = sched.select({ stageFree: !current, sending: true });
       if (sel) {
         pending = { sel, before: qids, at: now, attempts: 1, retryAt: null };
         try {
@@ -3268,7 +3279,29 @@ const fmtSong = (s) => s ? { entryId: s.entryId || null, songId: s.songId, title
   duet: s.duet?.state === 'open' ? { state: 'open', kind: 'duo' } :
     s.duet ? { partnerName: sched.people.get(s.duet.partnerId)?.name || 'Un chanteur', state: s.duet.state, kind: s.duet.kind || 'duo',
     // Invitation en attente : vue ou non sur le téléphone de l'invité.
-    ...(s.duet.state === 'pending' ? { seen: !!s.duet.seenAt } : {}) } : null } : null;
+    ...(s.duet.state === 'pending' ? { seen: !!s.duet.seenAt } : {}),
+    // Duo né d'un appel : « Chanter seul » plutôt qu'« Annuler duo ».
+    ...(s.duet.call ? { call: true } : {}) } : null } : null;
+// Titre d'une personne que le téléphone gère (tablePeople) : un duo né d'un
+// appel nomme aussi les personnes écartées de l'appel (`excludedNames` :
+// invitation refusée, partenaire retiré ou remplacé, candidat refusé), que
+// « Changer de partenaire » cite parmi celles qui ne pourront plus postuler
+// (relecture de 281cf3b) : prénom et table (passageLabel, « Max · Table 3 »),
+// un prénom n'étant unique qu'à sa table (relecture de e375fe2), et alors le
+// partenaire aussi (`partnerLabel`), pour que la phrase ne mêle pas « Léa » et
+// « Léa · Table 3 » (relecture de 4c6c2af). Jamais dans la file publique, sur
+// une autre table ni pour un autre téléphone de la table (fmtSong).
+const fmtTableSong = (s) => {
+  const out = fmtSong(s);
+  const ids = Array.isArray(s?.duet?.call?.excludedIds) ? s.duet.call.excludedIds : [];
+  const names = ids.filter(pid => pid !== s.duet.partnerId).map(pid => sched.passageLabel([pid])).filter(Boolean);
+  if (out?.duet && names.length) {
+    out.duet.excludedNames = names;
+    const partner = s.duet.partnerId ? sched.passageLabel([s.duet.partnerId]) : '';
+    if (partner) out.duet.partnerLabel = partner;
+  }
+  return out;
+};
 
 // Nom affiché d'un passage suivi : recalculé à partir de ses personnes
 // (Scheduler#passageLabel), jamais repris du texte enregistré, si bien
@@ -3547,13 +3580,18 @@ function publicState(person, tableId, managed = null) {
   // KaraFun (en solo) : c'est le seul moyen de les rejoindre, et en « Duos
   // uniquement » un duo retenu n'est pas dans la file. La page replie
   // l'affichage (client.html, renderInfos).
+  // `applicants` : candidatures reçues (chaque téléphone retrouve les
+  // siennes dans sentJoinRequests). Une personne écartée de l'appel (refus,
+  // retrait, partenaire remplacé : Scheduler#_reopenCall ; candidat refusé :
+  // Scheduler#answerDuetJoin) ne le voit pas.
   const volunteers = presentManaged(managed);
   if (volunteers.length) {
     out.openDuets = sched.openDuets().filter(open => open.entryId !== sending).map(open => ({
       ownerId: open.owner.id, ownerName: open.owner.name, ownerLabel: sched.passageLabel([open.owner.id]),
       entryId: open.entryId, openedAt: open.openedAt,
+      ...(sched._joinRequests(open.song).length ? { applicants: sched._joinRequests(open.song).length } : {}),
       song: { songId: open.song.songId, title: open.song.title, artist: open.song.artist, img: coverUrl(open.song.img), duration: open.song.duration || null },
-      volunteerIds: volunteers.filter(p => p.id !== open.owner.id).map(p => p.id) }))
+      volunteerIds: volunteers.filter(p => p.id !== open.owner.id && !sched._excludedFrom(open.song, p.id)).map(p => p.id) }))
       .filter(open => open.volunteerIds.length);
   }
 
@@ -3561,7 +3599,10 @@ function publicState(person, tableId, managed = null) {
     const duos = [];
     for (const owner of sched.people.values()) for (const song of sched.songsOf(owner)) {
       if (song.duet?.partnerId === person.id && song.duet.state === 'accepted') {
-        duos.push({ entryId: song.entryId, ownerId: owner.id, fromName: owner.name, song: fmtSong(song) });
+        // `reopens` : s'en retirer rouvre l'appel (duo né d'un appel, ou
+        // « Duos uniquement » sur un titre du catalogue), pas un solo.
+        duos.push({ entryId: song.entryId, ownerId: owner.id, fromName: owner.name, song: fmtSong(song),
+          ...(sched._mayReopen(song, song.duet, 'left') ? { reopens: true } : {}) });
       }
     }
     return duos;
@@ -3605,17 +3646,23 @@ function publicState(person, tableId, managed = null) {
       // le téléphone conseille de le rescanner depuis la même application.
       ...(t?.individual && p.viaEvent ? { viaEvent: true } : {}),
       active: !p.withdrawnAt,
-      songs: sched.songsOf(p).map(fmtSong),
+      // Personnes écartées d'un appel : pour le seul téléphone qui gère l'auteur.
+      songs: sched.songsOf(p).map(managed?.has(p.id) ? fmtTableSong : fmtSong),
       confirmed: confirmedForPage(p),
       needConfirm: needsPresence(p),
       ...(invites => ({ invite: invites[0] ? { fromName: invites[0].fromName, song: invites[0].song } : null, invites }))(invitesFor(p)),
       guestDuos: guestDuosOf(p),
       // Demandes de duo reçues sur ses titres, et envoyées à d'autres.
       // Titre en cours d'envoi : la demande expirera à son accusé.
+      // Sur un duo ouvert (`open`), ce sont des candidatures : niveau et
+      // table du candidat, pour que l'auteur choisisse.
       joinRequests: sched.duetJoinRequestsFor(p).filter(r => !(pending && !pending.cancelled && pending.sel.song.entryId === r.entryId))
-        .map(r => ({ entryId: r.entryId, fromId: r.fromId, fromName: r.fromName, song: fmtSong(r.song) })),
+        .map(r => ({ entryId: r.entryId, fromId: r.fromId, fromName: r.fromName, song: fmtSong(r.song),
+          ...(r.song.duet?.state === 'open' ? { open: true, fromLabel: sched.passageLabel([r.fromId]), at: r.at } : {}),
+          ...(duetLevel(r.level) ? { level: duetLevel(r.level) } : {}) })),
       sentJoinRequests: (sentJoinRequests.get(p.id) || []).map(r => ({ ownerId: r.ownerId, ownerName: r.ownerName,
-        entryId: r.entryId, song: fmtSong(r.song), seen: !!r.seenAt })),
+        entryId: r.entryId, song: fmtSong(r.song), seen: !!r.seenAt,
+        ...(r.song.duet?.state === 'open' ? { open: true } : {}), ...(duetLevel(r.level) ? { level: duetLevel(r.level) } : {}) })),
       ...(deferral => ({ deferral, canDefer: !p.withdrawnAt && deferrable.has(p.id) && !deferral,
         deferAlone: !p.withdrawnAt && !deferral && deferAlone.has(p.id) }))(deferralOf(p.id)),
       duet: p.duet?.state === 'open' ? { state: 'open' } : p.duet ? { partnerName: sched.people.get(p.duet.partnerId)?.name || 'Un chanteur',
@@ -3740,11 +3787,15 @@ function staffState() {
     // Durée maximale : titres de la file qu'un retrait groupé enlèverait.
     tooLong: { limitSec: maxSongLimit(), count: tooLongEntries().length },
     battle: { ...battleVote.view(), registered: battleElectorate().length },
-    // Demandes de duo encore sans réponse de l'auteur du titre.
+    // Demandes de duo encore sans réponse de l'auteur du titre. Sur un appel
+    // ouvert, ce sont des candidatures (`open`), avec le niveau annoncé par la
+    // personne qui postule (`level`, 1 à 3) : le bar ne les lit pas comme des
+    // « Duo ? » (revue transversale).
     joinRequests: [...sched.duetJoinRequestsByPerson()].flatMap(([requesterId, rows]) => rows.map(row => ({
       ownerId: row.ownerId, ownerName: row.ownerName, requesterId,
       requesterName: sched.people.get(requesterId)?.name || '', entryId: row.entryId, title: row.song.title,
-      at: sched._joinRequests(row.song).find(item => item.fromId === requesterId)?.at || null, seenAt: row.seenAt }))),
+      at: sched._joinRequests(row.song).find(item => item.fromId === requesterId)?.at || null, seenAt: row.seenAt,
+      ...(row.song.duet?.state === 'open' ? { open: true } : {}), ...(row.level ? { level: row.level } : {}) }))),
     // Invitations de duo envoyées par l'auteur d'un titre, encore sans réponse
     // de l'invitée (vue ou pas encore vue sur son téléphone).
     duoInvites: [...sched.people.values()].filter(owner => !owner.withdrawnAt).flatMap(owner => sched.songsOf(owner)
@@ -5151,10 +5202,12 @@ function assertDuoAllowed() {
 // « Duos uniquement » : un duo accepté et encore prévu ne redevient pas un
 // solo par le client (inviter puis annuler contournait la règle) : ni par
 // son auteur, ni par l'invitée de la même table (duo accepté d'office). Le
-// titre peut être retiré ; une invitation en attente peut être annulée, et
-// une invitation d'une autre table déclinée, expirée ou quittée part en solo.
-// Un duo ouvert, qui ne part pas sans partenaire dans ce mode, ne se ferme
-// pas non plus en solo.
+// titre peut être retiré ; une invitation en attente peut être annulée. Une
+// invitation d'une autre table déclinée ou quittée avant l'envoi devient un
+// appel à toute la salle sur un titre du catalogue (Scheduler#_reopenCall),
+// sinon elle part en solo, comme une invitation expirée ou refusée pendant
+// l'envoi. Un duo ouvert, qui ne part pas sans partenaire dans ce mode, ne
+// se ferme pas non plus en solo.
 function assertDuoKept(p, entryId) {
   if (!settings.duoOnly) return;
   const key = entryId ? String(entryId) : null;
@@ -5450,7 +5503,15 @@ function closingView(queue, firstFreeAt, slot, step = slot) {
 // moyen » plaçait encore 1 min 30 de chanson devant « Hello » ; retiré pour la
 // fermeture, sa chanteuse prévenue, puis renvoyé une seconde plus tard.
 function stageFreeAt(current, now = Date.now()) {
-  if (!current) return now;
+  return stageFreeInfo(current, now).at;
+}
+
+// Même heure (`at`) ; `estimated` : elle vient d'un titre moyen, faute de
+// durée sûre ou envoyée plus courte. Pour un titre que la file ne suit pas
+// (ajouté au bar, Battle), elle glisse avec l'horloge : maintenant plus un
+// demi-titre (voir duoAnswerHold).
+function stageFreeInfo(current, now = Date.now()) {
+  if (!current) return { at: now, estimated: false };
   const slot = sched.avgSlotSec() * 1000, gap = sched.songGapSec() * 1000;
   const live = tracked.find(tr => isOnStage(tr, current));
   const kind = isBattleItem(current) ? 'battle' : null;
@@ -5458,7 +5519,37 @@ function stageFreeAt(current, now = Date.now()) {
   const told = !sure?.durationSec ? stageProgressView(current, kind, now, { fromStart: true }) : null;
   const endsAt = view => now + Math.max(0, view.durationSec - view.elapsedSec) * 1000 / (view.rate > 0 ? view.rate : 1) + gap;
   const estimate = (live ? Math.max(now, (live.startedAt || now) + slot) : now + slot / 2) + gap;
-  return sure?.durationSec ? endsAt(sure) : told?.durationSec ? Math.min(estimate, endsAt(told)) : estimate;
+  if (sure?.durationSec) return { at: endsAt(sure), estimated: false };
+  if (told?.durationSec && endsAt(told) <= estimate) return { at: endsAt(told), estimated: false };
+  return { at: estimate, estimated: true };
+}
+
+// Demande du 6 décembre 2026 : le duo du prochain passage (duo ouvert,
+// invitation, demandes de duo) partait dans KaraFun 45 s après le début de la
+// chanson en cours (`pushDelaySec`), avant que quiconque ait pu répondre, et
+// la demande se fermait à l'envoi. Pendant que la chanson en cours joue, son
+// envoi attend la réponse, au plus tard `DUO_HOLD_MARGIN_MS` avant sa fin
+// estimée (stageFreeAt moins l'écart entre deux titres) : rien ne change sur
+// scène, ni l'ordre ni les tours.
+// À l'échéance, il part : avec le meilleur candidat d'un duo ouvert que la
+// file prendrait à ce moment-là, sinon en solo. Scène libre : aucune retenue (une scène vide coûte plus qu'un duo).
+// La marge se compte depuis la fin de la chanson, l'heure de scène libre moins
+// l'écart entre deux titres : un bar qui lance les titres à la main mesure
+// des écarts de 30 s et plus, et l'envoi retenu partait alors scène vide
+// (relecture, passe 8, revue transversale). Fin estimée d'un titre moyen
+// (`estimated`) : bornée par celle d'un titre moyen compté depuis le début de
+// la chanson en cours (`curSince`). Relecture (passe 8) : sur un titre ajouté
+// au bar ou une Battle, l'estimation glissait avec l'horloge et la file
+// restait arrêtée.
+const DUO_HOLD_MARGIN_MS = 30 * 1000;
+function duoAnswerHold(current, upcoming, now = Date.now()) {
+  if (!current || upcoming.length || pending) return false;
+  const owner = sched.reservedNext ? sched.people.get(sched.reservedNext.personId) : null;
+  if (!owner?.song || !sched.duoAwaitsAnswer(owner.song)) return false;
+  const free = stageFreeInfo(current, now);
+  const slot = sched.avgSlotSec() * 1000, gap = sched.songGapSec() * 1000;
+  const songEnd = (free.estimated ? Math.min(free.at, curSince + slot + gap) : free.at) - gap;
+  return now < songEnd - DUO_HOLD_MARGIN_MS;
 }
 
 // Fermeture du bar : un titre qui démarrerait dans `ahead` passages (titre
@@ -5517,6 +5608,10 @@ function openDuetSong(p, body) {
 function sendingEntryId() {
   return pending && !pending.cancelled ? pending.sel.song.entryId : null;
 }
+// Ce titre part tel quel : un refus, un retrait ou un départ de l'invité n'y
+// rouvre pas d'appel, que l'accusé fermerait aussitôt (Scheduler#_mayReopen ;
+// relecture, passe 12). Branché ici, après la déclaration de `pending`.
+sched.sendingRule = song => !!song?.entryId && song.entryId === sendingEntryId();
 
 // Personnes d'un passage déjà parti vers KaraFun (envoi en cours, titre
 // chargé pas encore commencé) : annuler un geste du bar ne leur rend pas la
@@ -6375,18 +6470,30 @@ const handlers = {
     assertDuoKept(p, body.entryId);
     sched.closeOpenDuet(p, body.entryId); syncAfterChange(); return { ok: true };
   },
-  // « Je chante avec … » : le premier volontaire devient l'invité du duo, les
-  // suivants reçoivent le refus. Titre en route vers KaraFun : il part en solo.
+  // « Je chante avec … » d'une page en cache (avant le 6 décembre 2026, le
+  // premier volontaire devenait l'invité) : une candidature sans niveau,
+  // comme « Postuler » (POST /api/table/duet/join). Titre en route vers
+  // KaraFun : il part sans elle.
   'POST /api/table/duet/open/accept': async (req, res, body) => {
     const p = personAtTable(body);
     requireNamed(p);
-    // Second appui de celui qui l'a déjà rejoint (réponse perdue) : c'est
-    // fait, même si le duo part déjà dans KaraFun.
+    // Second appui (réponse perdue) : déjà son invité, même si le duo part
+    // déjà dans KaraFun, ou déjà candidat : c'est fait.
     const owner = sched.people.get(String(body.ownerId || ''));
     const song = owner && sched.songsOf(owner).find(item => item.entryId === String(body.entryId || ''));
-    if (sched._joinedOpenDuet(p, song)) return { ok: true };
+    if (sched._joinedOpenDuet(p, song) || sched._joinRequests(song).some(row => row.fromId === p.id)) return { ok: true };
+    if (song?.duet?.state !== 'open') throw new Error(song?.duet ? 'Quelqu’un a déjà rejoint ce duo.' : 'Cette demande de duo n’est plus ouverte.');
     assertNotSending(body.entryId);
-    sched.acceptOpenDuet(p, body.ownerId, body.entryId); syncAfterChange(); return { ok: true };
+    sched.requestDuetJoin(p, body.ownerId, body.entryId, body.level); syncAfterChange(); return { ok: true, applied: true };
+  },
+  // « Changer de partenaire » : l'auteur d'un duo laisse son partenaire et
+  // cherche quelqu'un d'autre dans toute la salle, avant l'envoi du titre à
+  // KaraFun ; seulement un titre au texte du catalogue (openCallRule).
+  'POST /api/table/duet/open/reopen': async (req, res, body) => {
+    const p = personAtTable(body);
+    requireNamed(p);
+    assertNotSending(body.entryId);
+    sched.reopenCall(p, body.entryId); syncAfterChange(); return { ok: true };
   },
   'POST /api/table/duet/answer': async (req, res, body) => {
     const p = personAtTable(body);
@@ -6433,8 +6540,9 @@ const handlers = {
     const p = personAtTable(body);
     requireNamed(p);
     assertNotSending(body.entryId);
-    const result = sched.requestDuetJoin(p, body.ownerId, body.entryId); syncAfterChange();
-    return { ok: true, direct: result.direct };
+    // Sur un duo ouvert, une candidature avec son niveau (`level`, 1 à 3).
+    const result = sched.requestDuetJoin(p, body.ownerId, body.entryId, body.level); syncAfterChange();
+    return { ok: true, direct: result.direct, ...(result.open ? { open: true } : {}) };
   },
   'POST /api/table/duet/join/answer': async (req, res, body) => {
     const p = personAtTable(body);

@@ -3346,6 +3346,17 @@ test('scène : demandes de duo en attente et Battle à décider sans quitter l�
   // Le bar sait qui n'a pas encore vu sa demande, pour aller le lui dire.
   assert.deepEqual(texts(page.all('joinRequestsList', '.join-request')),
     [`Bruno demande à chanter « Africa » avec Alice · ${hhmm(at)} · pas encore vue par Alice`, 'Alice demande à chanter « Hello » avec Dora · vue']);
+  // Candidatures à un duo ouvert : « postule », avec ce que la personne
+  // connaît de la chanson, en étoiles comme sur les téléphones (retours
+  // d'essai du 7 décembre 2026), lues en mots.
+  await page.update({ joinRequests: [{ ...world.joinRequests[0], open: true, level: 3 },
+    { ownerId: 'alice', ownerName: 'Alice', requesterId: 'dora', requesterName: 'Dora', entryId: 'e1', title: 'Africa', seenAt: at, open: true, level: 1 },
+    { ownerId: 'alice', ownerName: 'Alice', requesterId: 'eve', requesterName: 'Eve', entryId: 'e1', title: 'Africa', seenAt: at, open: true }] });
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request')),
+    [`Bruno ★★★ postule pour chanter « Africa » avec Alice · ${hhmm(at)} · pas encore vue par Alice`, 'Dora ★☆☆ postule pour chanter « Africa » avec Alice · vue',
+      'Eve postule pour chanter « Africa » avec Alice · vue']);
+  assert.deepEqual(page.all('joinRequestsList', '.join-request .stars').map(stars => [stars.getAttribute('role'), stars.getAttribute('aria-label')]),
+    [['img', 'connaît : beaucoup'], ['img', 'connaît : un peu']]);
   await page.update({ joinRequests: [] });
   assert.equal(page.$('joinRequestsBox').hidden, true);
   assert.equal(page.$('battleStrip').hidden, true, 'rien à décider : pas de Battle sur Scène');

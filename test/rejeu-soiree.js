@@ -161,7 +161,7 @@ const SCHED_RULES = ['tableRotation', 'weightedTables', 'interleaveArrivals', 'r
 // Événements du journal que le rejeu sait refaire (les autres sont ignorés).
 const REPLAYED = new Set(['table.opened', 'table.headcount', 'person.joined', 'song.requested',
   'duo.invited', 'duo.answered', 'duo.cancelled', 'duo.left', 'duo.joinRequested', 'duo.joinAnswered',
-  'duo.joinCancelled', 'duo.openRequested', 'duo.openAccepted', 'duo.openClosed', 'song.removed', 'song.reordered', 'person.gaveSpot',
+  'duo.joinCancelled', 'duo.openRequested', 'duo.openAccepted', 'duo.openClosed', 'duo.openReopened', 'song.removed', 'song.reordered', 'person.gaveSpot',
   'table.left', 'person.left', 'person.reactivated', 'person.bonus', 'table.bonus', 'person.transferred',
   'settings.changed']);
 // Gestes qui changent la file mais que le rejeu ne refait pas : signalés.
@@ -180,11 +180,22 @@ const REPLAY_NATIVE = '0'.repeat(64);
 // rejoué, sinon evening-stats.js le compterait comme fait.
 const MUST_MATCH = new Set(['song.requested', 'song.removed', 'song.reordered', 'duo.answered', 'duo.cancelled',
   'duo.left', 'duo.joinRequested', 'duo.joinAnswered', 'duo.joinCancelled', 'duo.openRequested', 'duo.openAccepted',
-  'duo.openClosed', 'person.gaveSpot']);
+  'duo.openClosed', 'duo.openReopened', 'person.gaveSpot']);
 // Gestes non rejoués dont evening-stats.js tiendrait compte (titres vidés,
 // « Pas prêt ») : hors du journal rejoué.
 const NOT_IN_JOURNAL = new Set(['staff.queueCleared', 'defer.requested', 'defer.ended']);
 const GAP_MS = 9500;     // fin d'un titre → début du suivant quand l'export ne dit rien
+const DUO_HOLD_MARGIN_MS = 30000; // server.js : envoi d'un duo sans réponse au plus tard 30 s avant la fin estimée
+// Fin de la retenue du duo du prochain passage pendant le titre `current`
+// (server.js, duoAnswerHold) : DUO_HOLD_MARGIN_MS avant sa fin rejouée, sans
+// l'écart entre deux titres. Fin que le serveur ne connaît pas (titre ajouté
+// au bar, Battle, titre sans durée connue) : comme lui, bornée par un titre
+// moyen (`slotMs`) compté depuis son début. Relecture (passe 9) : le rejeu
+// retenait jusqu'à la vraie fin de ces titres, plus tard que le serveur.
+function duoHoldEnd(current, slotMs) {
+  const known = current.kind === 'song' && Number(current.sel?.song?.duration) > 0;
+  return (known ? current.end : current.start + slotMs) - DUO_HOLD_MARGIN_MS;
+}
 const SONG_GAP_MS = 20000; // temps entre deux titres compté par la fermeture avant sa mesure (server.js d'avant)
 const BATTLE_PRE_GAP_MS = 132000; // scène libre → début d'une Battle (téléphones qui rejoignent), sans mesure
 const BATTLE_STAGE_WINDOW_MS = 60000; // écart toléré entre le « playing » d'une Battle et sa scène
@@ -622,8 +633,10 @@ const STAGE_EVENTS = new Set(['stage.started', 'stage.ended', 'stage.restarted',
 // pas non plus. `added` : gestes que le rejeu a faits en plus, juste après
 // celui qui les a causés ; `aliases` : geste → { from, to } : après lui, les
 // gestes réels sur le titre `from` visent le titre `to` (même chanson
-// redemandée par « remplacer » : le rejeu chante l'ancien titre).
-function replayJournal(ev, passages, skip = new Set(), aliases = new Map(), added = new Map()) {
+// redemandée par « remplacer » : le rejeu chante l'ancien titre). `own` :
+// gestes du rejeu lui-même, à leur heure rejouée (choix d'office de l'envoi
+// rejoué), avant un passage envoyé à la même heure.
+function replayJournal(ev, passages, skip = new Set(), aliases = new Map(), added = new Map(), own = []) {
   const target = new Map();
   const merged = [];
   for (const e of ev.events) {
@@ -636,6 +649,7 @@ function replayJournal(ev, passages, skip = new Set(), aliases = new Map(), adde
     for (const a of added.get(e) || []) merged.push({ e: a, order: merged.length });
     if (aliases.has(e)) target.set(aliases.get(e).from, aliases.get(e).to);
   }
+  for (const e of own) merged.push({ e, order: merged.length });
   passages.forEach((st, k) => {
     const queueId = `rejeu-${k}`;
     if (st.sentAt != null && st.source === 'queue') {
@@ -917,7 +931,21 @@ function makeContext(ev, opts) {
   // « Duos uniquement » : un duo ouvert sans partenaire ne part pas (règle
   // lue par l'ordonnanceur ; une version d'avant le duo ouvert l'ignore).
   s.duoOnlyRule = () => !!ctx.duoOnly;
-  const ctx = { ev, s, rules, overrides, duoOnly: !!rules.duoOnly, key2pid: new Map(), pid2key: new Map(), real2rep: new Map(), rep2real: new Map(),
+  // Titre qu'un appel annonce à toute la salle (refus, retrait ou départ en
+  // « Duos uniquement », « Changer de partenaire ») : celui que la soirée a
+  // rouvert (duo.openReopened). Le serveur ne rouvre qu'un titre au texte du
+  // catalogue, jamais pendant son envoi, ce que le journal ne dit pas
+  // autrement : sans cette règle, le rejeu retenait hors de la file un refus
+  // que la soirée avait laissé partir en solo (relecture, passe 12). « Duos
+  // uniquement » imposé par --option là où la soirée ne l'avait pas : le
+  // journal ne dit rien des titres que cette règle aurait rouverts, tous
+  // peuvent l'être, comme avant. Là où elle l'avait, dès le début ou allumé en
+  // cours de soirée (`recordedDuoOnly`, suivi même remplacé par --option),
+  // seuls ceux du journal : une option qui ne changeait rien retenait un refus
+  // parti en solo (relecture, passe 12).
+  const reopenedReal = new Set(ev.events.filter(e => e.ev === 'duo.openReopened').map(e => e.entryId));
+  s.openCallRule = song => (ctx.duoOnly && !ctx.recordedDuoOnly) || reopenedReal.has(ctx.rep2real.get(song?.entryId));
+  const ctx = { ev, s, rules, overrides, duoOnly: !!rules.duoOnly, recordedDuoOnly: !!ev.rules.duoOnly, key2pid: new Map(), pid2key: new Map(), real2rep: new Map(), rep2real: new Map(),
     notes: [], ignored: {}, notReplayed: {}, gestures: opts.gestures ? {} : null, barGestures: [],
     decisions: [], budget: opts.budget || SOLVER_TIME_MS, moves: 0, solver: null, jar: null,
     solverDir: null, code, warnings, plans: { asked: 0, ok: 0, failed: 0, lastError: null, ceiling: 0, retried: 0 }, unapplied: new Set(), aliases: new Map(), added: new Map(),
@@ -1437,16 +1465,27 @@ function applyExternal(ctx, e, upcoming) {
       case 'person.reactivated': { const p = P(e.personId); if (!p) return false; p.withdrawnAt = null; return true; }
       case 'person.bonus': if (!pid(e.personId)) return false; s.setPersonBonus(pid(e.personId), e.level); return true;
       case 'table.bonus': s.setTableBonus(e.tableId, e.level); return true;
+      // Candidature à un duo ouvert (`open`) avec son niveau, comme une
+      // demande « Duo ? » ; une version d'avant le niveau l'ignore.
       case 'duo.joinRequested': {
         const requester = P(e.requesterId);
         if (!requester || !entry(e.entryId)) return skip('duo inconnu');
-        s.requestDuetJoin(requester, pid(e.ownerId), entry(e.entryId));
+        s.requestDuetJoin(requester, pid(e.ownerId), entry(e.entryId), e.level);
         return true;
       }
       case 'duo.joinAnswered': {
+        // Candidat pris d'office à l'envoi (`auto`) : en rejeu libre, l'envoi
+        // rejoué fait ce choix à son heure (select, `sending`). Le choix réel
+        // quitte le journal rejoué, où celui du rejeu le remplace (`ctx.own`) ;
+        // sinon l'attente de l'invité réel comptait, celle de l'invité rejoué
+        // manquait (relecture, passe 8).
+        if (e.auto && ctx.free) { ctx.unapplied.add(e); return false; }
         const owner = P(e.ownerId || e.personId);
         if (!owner || !entry(e.entryId)) return skip('duo inconnu');
-        s.answerDuetJoin(owner, entry(e.entryId), pid(e.requesterId), !!e.accepted);
+        // Choix d'office réel (rejeu forcé) : comme au serveur, le passage
+        // annoncé garde sa place (`keepAnnounced`) au lieu de repasser par
+        // les règles (relecture, passe 9).
+        s.answerDuetJoin(owner, entry(e.entryId), pid(e.requesterId), !!e.accepted, { auto: !!e.auto });
         return true;
       }
       case 'duo.joinCancelled': {
@@ -1477,8 +1516,23 @@ function applyExternal(ctx, e, upcoming) {
         s.closeOpenDuet(owner, entry(e.entryId));
         return true;
       }
+      // Duo rouvert en appel par son auteur (« Changer de partenaire ») ; au
+      // départ de l'invité (`left`, `departed`) ou à un refus en « Duos
+      // uniquement » (`declined`), il suit duo.left, person.left ou
+      // duo.answered rejoués.
+      case 'duo.openReopened': {
+        if (e.by !== 'owner') return false;
+        const owner = P(e.ownerId || e.personId);
+        if (!owner || !entry(e.entryId)) return skip('duo inconnu');
+        if (typeof s.reopenCall !== 'function') return skip(`${ctx.code.label} ne rouvre pas un appel à duo,`);
+        s.reopenCall(owner, entry(e.entryId));
+        return true;
+      }
       case 'person.gaveSpot': { const p = P(e.personId); if (!p) return skip('personne inconnue'); s.giveSpot(p, pid(e.toId)); return true; }
       case 'settings.changed': {
+        // « Duos uniquement » de la soirée, suivi même remplacé par --option :
+        // là où il était allumé, le journal dit quels titres ont été rouverts.
+        if (e.setting === 'duoOnly') ctx.recordedDuoOnly = !!e.to;
         // Une règle remplacée par --option garde la valeur demandée.
         if (e.setting === 'duoOnly' && !(e.setting in ctx.overrides)) { ctx.duoOnly = !!e.to; return true; }
         if (!SCHED_RULES.includes(e.setting) || e.setting in ctx.overrides) return false;
@@ -1714,8 +1768,25 @@ async function runFree(evening, opts = {}) {
   return withClock(async () => {
     clock.now = ev.events[0]?.t || 0;
     const ctx = makeContext(ev, opts);
+    ctx.free = true;
     const { s } = ctx;
+    // Choix d'office de l'envoi rejoué (_settleOpenCall), à leur heure
+    // rejouée : ils prennent dans le journal rejoué la place des choix réels.
+    ctx.own = [];
+    s.onEvent = (type, fields) => {
+      if (type === 'duo.joinAnswered' && fields?.auto) ctx.own.push({ v: 1, t: clock.now, ev: type, ...fields });
+    };
     const pushMs = 1000 * Number(ctx.rules.pushDelaySec ?? 45);
+    // Retenue du duo du prochain passage (server.js, duoAnswerHold) : son
+    // envoi attend une réponse (duo ouvert, invitation, demandes) jusqu'à la
+    // fin de retenue du titre en cours (duoHoldEnd). Ordonnanceur d'avant
+    // cette retenue (bilan avant/après) : aucune.
+    const duoHoldUntil = () => {
+      if (!current || upcoming || typeof s.duoAwaitsAnswer !== 'function') return null;
+      const owner = s.reservedNext ? s.people.get(s.reservedNext.personId) : null;
+      if (!owner?.song || !s.duoAwaitsAnswer(owner.song)) return null;
+      return duoHoldEnd(current, s.avgSlotSec() * 1000);
+    };
     const ext = ev.events.filter(e => REPLAYED.has(e.ev) || NOT_REPLAYED.has(e.ev) ||
       ['battle.decided', 'battle.staffLaunch', 'battle.external', 'closing.set', 'closing.cleared'].includes(e.ev));
     for (const e of ev.events) countIgnored(ctx, e);
@@ -1873,10 +1944,13 @@ async function runFree(evening, opts = {}) {
         if (sel) ctx.decisions.push({ kind: 'reserve', at: clock.now, time: timeOf(clock.now, ev.timezone), pick: pickOf(ctx, sel), state });
       }
       const canPush = !current || clock.now - current.start >= pushMs;
-      if (!upcoming && !hold && canPush && !closingBlocks() && !over() && !noSendAt(clock.now)) {
+      const duoHeld = clock.now < (duoHoldUntil() ?? -Infinity);
+      if (!upcoming && !hold && !duoHeld && canPush && !closingBlocks() && !over() && !noSendAt(clock.now)) {
         await ensurePlan(ctx);
         const state = explain(ctx);
-        const sel = s.select({ stageFree: !current });
+        // Envoi réel : un duo ouvert sans choix de son auteur prend son
+        // meilleur candidat (une version d'avant ignore `sending`).
+        const sel = s.select({ stageFree: !current, sending: true });
         if (sel) {
           s.commit(sel);
           const decision = { kind: 'send', at: clock.now, time: timeOf(clock.now, ev.timezone), pick: pickOf(ctx, sel), state };
@@ -1957,7 +2031,7 @@ async function runFree(evening, opts = {}) {
         retryDeferred();
         const next = [];
         if (i < ext.length) next.push(ext[i].t);
-        if (current) next.push(current.end, current.start + pushMs);
+        if (current) next.push(current.end, current.start + pushMs, duoHoldUntil() ?? -Infinity);
         if (!current && upcoming) next.push(startAt());
         if (!current && (!upcoming || battleFirst()) && battle === 'queued') next.push(Math.max(lastEnd, battleQueuedAt) + battleNow.preGapMs);
         if (battle === 'after' && Number.isFinite(afterUntil)) next.push(afterUntil);
@@ -1988,7 +2062,10 @@ async function runFree(evening, opts = {}) {
       start: st.start, end: st.end, sentAt: st.sentAt, source: 'queue', title: st.sel.song.title,
       newRound: !!st.decision?.pick.newRound, borrowedIds: st.decision?.pick.borrowedIds || [] } :
       { entryId: null, ids: [], start: st.start, end: st.end, source: st.source || st.kind, title: st.source || st.kind });
-    const journal = replayJournal(ev, replayPassages, ctx.unapplied, ctx.aliases, ctx.added);
+    // Personnes et titres du rejeu aux clés de l'export, comme ses passages.
+    const own = ctx.own.map(e => ({ ...e, ...Object.fromEntries(['personId', 'ownerId', 'requesterId']
+      .filter(k => e[k] != null).map(k => [k, keyOf(ctx, e[k])])), entryId: ctx.rep2real.get(e.entryId) || e.entryId }));
+    const journal = replayJournal(ev, replayPassages, ctx.unapplied, ctx.aliases, ctx.added, own);
     const passages = computeWaits(replayPassages, ev, journal).map(w => ({ ...w, borrowedIds: w.borrowedIds || [] }));
     return finish(ctx, 'libre', passages, compareOrders(ev, passages), journal);
   });
@@ -2656,6 +2733,6 @@ async function main(argv = process.argv.slice(2), print = console.log, printErro
 
 module.exports = { loadEvening, readExport, soireeOf, soireesOf, runForced, runFree, runCompare, runReference, report, compareReport, analyse,
   peopleChanges, INDICATORS, verdict,
-  computeWaits, replayJournal, BLOCKER_PRIORITY, UNCONFIRMED_MS,
+  computeWaits, replayJournal, duoHoldEnd, BLOCKER_PRIORITY, UNCONFIRMED_MS,
   stageWaitsOf, passagesFromEvents, balanceOf, summary, main, parseArgs, timeOf, UsageError };
 if (require.main === module) main().then(code => { process.exitCode = code; }, err => { console.error(err); process.exitCode = 1; });

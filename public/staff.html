@@ -381,6 +381,8 @@
   const selectedLines = new Set();
   const BONUS_LABELS = { '-3': '−3 : un tour sur deux', '-2': '−2 : deux tours sur trois', '-1': '−1 : un peu moins souvent',
     0: 'Aucun', 1: '+1 : un peu plus souvent', 2: '+2 : une fois et demie plus', 3: '+3 : deux fois plus' };
+  // Ce qu'une personne dit connaître d'une chanson de duo (1 à 3), comme sur les téléphones.
+  const KNOWS_WORDS = { 1: 'un peu', 2: 'moyen', 3: 'beaucoup' };
   const bonusOptions = level => [-3, -2, -1, 0, 1, 2, 3].map(value =>
     `<option value="${value}" ${Number(level || 0) === value ? 'selected' : ''}>${BONUS_LABELS[value]}</option>`).join('');
   // Ce que fait le niveau choisi (page du bar seulement). Une personne passe
@@ -2634,7 +2636,13 @@
     // « Pas encore vue » : le téléphone qui doit répondre ne l'a pas affichée ;
     // le bar peut aller prévenir la personne.
     const seenText = (seenAt, who) => seenAt ? ' · vue' : seenAt === null ? ` · <span class="unseen">pas encore vue par ${esc(who)}</span>` : '';
-    $('joinRequestsList').innerHTML = requests.map(r => `<div class="join-request small"><b>${esc(r.requesterName)}</b> demande à chanter « ${esc(r.title)} » avec <b>${esc(r.ownerName)}</b>${r.at ? ` · ${hhmm(r.at)}` : ''}${seenText(r.seenAt, r.ownerName)}</div>`).join('') +
+    // Candidature à un duo ouvert (`open`) : « postule », avec ce que la
+    // personne dit connaître de la chanson en étoiles après son prénom, comme
+    // sur les téléphones (retours d'essai du 7 décembre 2026), lues en mots ;
+    // sinon une demande « Duo ? ».
+    const knows = level => KNOWS_WORDS[level] && [1, 2, 3].includes(Number(level))
+      ? ` <span class="stars" role="img" aria-label="connaît : ${KNOWS_WORDS[level]}">${'★'.repeat(Number(level))}${'☆'.repeat(3 - Number(level))}</span>` : '';
+    $('joinRequestsList').innerHTML = requests.map(r => `<div class="join-request small"><b>${esc(r.requesterName)}</b>${knows(r.level)} ${r.open ? 'postule pour chanter' : 'demande à chanter'} « ${esc(r.title)} » avec <b>${esc(r.ownerName)}</b>${r.at ? ` · ${hhmm(r.at)}` : ''}${seenText(r.seenAt, r.ownerName)}</div>`).join('') +
       invites.map(r => `<div class="join-request small"><b>${esc(r.ownerName)}</b> invite <b>${esc(r.partnerName)}</b> à chanter « ${esc(r.title)} » en duo${seenText(r.seenAt, r.partnerName)}</div>`).join('') +
       opens.map(r => {
         const text = `<span class="badge wait invite open-duo">Duo ouvert</span> <b>${esc(r.ownerName)}</b>${r.table ? ` (${esc(r.table)})` : ''} cherche un partenaire pour « ${esc(r.title)} »${r.openedAt ? ` · ${hhmm(r.openedAt)}` : ''}${r.held ? ' · Duos uniquement : le titre attend un volontaire hors de la file' : ''}`;

@@ -2525,6 +2525,239 @@ test('rejeu libre : duo ouvert rejoint par une autre table, duo ouvert fermé pa
   assert.deepEqual(res.notes.filter(n => /duo\.open/.test(n)), [], 'tout rejoué sans erreur');
 });
 
+// Candidatures (demande du 6 décembre 2026) : en rejeu libre, le candidat
+// pris d'office est celui que choisit l'envoi rejoué, à son heure : à la fin
+// de la retenue, 30 s avant la fin du titre précédent. Le choix réel quitte
+// le journal rejoué, où celui du rejeu le remplace, et l'attente de l'invité
+// rejoué compte (relecture, passe 8). Relecture (passe 9) : le choix réel
+// était daté 4 s après la demande, et l'essai sur S97 ne pouvait pas échouer.
+// Un candidat n'est pris d'office que si la file prendrait le duo d'elle-même :
+// le titre choisi part sans dette dans le rejeu de référence. Un duo né d'un
+// appel rouvert par son auteur, sans autre candidat, part en solo.
+test('rejeu libre : candidatures avec niveau, choix d’office rejoué à l’envoi, appel rouvert par son auteur', async () => {
+  const base = await rejeu.runFree(ev);
+  const raw = structuredClone(ev.raw);
+  const events = raw.events;
+  const at = adder(events);
+  const startOf = new Map(events.filter(e => e.ev === 'stage.started' && e.entryId).map(e => [e.entryId, e.t]));
+  const firstJoin = events.find(e => e.ev === 'person.joined');
+  for (const [k, key] of ['S96', 'S97', 'S98'].entries()) at(firstJoin.t + k + 1, 'person.joined', { personId: key, tableId: firstJoin.tableId });
+  const solos = events.filter(e => e.ev === 'song.requested' && startOf.get(e.entryId) > e.t + 20 * 60000 &&
+    !events.some(x => x.entryId === e.entryId && /^duo\./.test(x.ev)));
+  const a = solos.find(e => base.passages.find(p => p.entryId === e.entryId)?.borrowedIds.length === 0);
+  at(a.t + 1000, 'duo.openRequested', { personId: a.personId, entryId: a.entryId, fromCatalog: true, level: 2 });
+  at(a.t + 2000, 'duo.joinRequested', { requesterId: 'S97', ownerId: a.personId, entryId: a.entryId, direct: false, open: true, level: 1 });
+  at(a.t + 3000, 'duo.joinRequested', { requesterId: 'S98', ownerId: a.personId, entryId: a.entryId, direct: false, open: true, level: 3 });
+  // Dans la vraie soirée, S97 a été pris d'office 50 s avant le début du titre.
+  at(startOf.get(a.entryId) - 50000, 'duo.joinAnswered', { personId: a.personId, ownerId: a.personId, requesterId: 'S97', entryId: a.entryId,
+    accepted: true, open: true, auto: true });
+  const b = solos.find(e => e !== a && e.personId !== a.personId);
+  at(b.t + 1000, 'duo.openRequested', { personId: b.personId, entryId: b.entryId, fromCatalog: true, level: 1 });
+  at(b.t + 2000, 'duo.joinRequested', { requesterId: 'S96', ownerId: b.personId, entryId: b.entryId, direct: false, open: true, level: 2 });
+  at(b.t + 3000, 'duo.joinAnswered', { personId: b.personId, ownerId: b.personId, requesterId: 'S96', entryId: b.entryId, accepted: true, open: true });
+  at(b.t + 4000, 'duo.openReopened', { personId: b.personId, ownerId: b.personId, entryId: b.entryId, partnerId: 'S96', by: 'owner' });
+  const res = await rejeu.runFree(rejeu.loadEvening(raw));
+  const k = res.passages.findIndex(p => p.entryId === a.entryId);
+  const [prev, sung] = [res.passages[k - 1], res.passages[k]];
+  assert.deepEqual(sung?.ids, [a.personId, 'S98'], 'S98 connaît la chanson « beaucoup »');
+  const send = res.decisions.find(d => d.kind === 'send' && d.pick?.entryId === a.entryId);
+  assert.equal(send.at, prev.end - 30000, 'choix fait à l’envoi rejoué, 30 s avant la fin du titre précédent');
+  const waited = Math.round((sung.start - send.at) / 1000);
+  assert.deepEqual(res.stageWaits.replay.S98, { n: 1, guestN: 1, maxSec: waited, avgSec: waited },
+    'S98, invitée du duo rejoué, attend depuis ce choix');
+  assert.deepEqual(res.passages.find(p => p.entryId === b.entryId)?.ids, [b.personId], 'appel rouvert sans candidat : solo');
+  assert.deepEqual(res.notes.filter(n => /duo\.|join/.test(n)), [], 'tout rejoué sans erreur');
+});
+
+// Relecture (passe 12) : en « Duos uniquement », le serveur ne rouvre une
+// invitation refusée que sur un titre au texte du catalogue, et jamais pendant
+// son envoi ; le journal ne le dit que par duo.openReopened. Le rejeu ne la
+// rouvre que là où la soirée l'a fait : l'autre refus part en solo, comme
+// dans la soirée, au lieu d'attendre hors de la file un partenaire.
+test('rejeu « Duos uniquement » : une invitation refusée ne se rouvre que là où la soirée l’a rouverte', async () => {
+  const T0 = Date.UTC(2026, 9, 15, 19, 0);
+  const events = [];
+  const e = (t, name, f = {}) => events.push({ v: 1, seq: events.length + 1, t: T0 + t * 1000, ev: name, ...f });
+  e(0, 'evening.started', { rules: { tableRotation: true, duoOnly: true } });
+  const seats = [['S01', 'T1'], ['S02', 'T3'], ['S03', 'T6'], ['S04', 'T8']];
+  for (const [, tableId] of seats) e(0, 'table.opened', { tableId });
+  for (const [personId, tableId] of seats) e(0, 'person.joined', { personId, tableId });
+  // La scène est prise : les deux invitations ont leur réponse avant tout envoi.
+  e(0.5, 'song.requested', { personId: 'S04', entryId: 'm1', songId: 9, title: 'm1', mode: 'append' });
+  e(0.6, 'turn.sent', { entryId: 'm1', ownerId: 'S04', ids: ['S04'], queueId: 'q1' });
+  e(1, 'stage.started', { entryId: 'm1', ids: ['S04'], queueId: 'q1', source: 'queue', title: 'm1' });
+  for (const [t, ownerId, entryId, songId] of [[2, 'S01', 'a1', 1], [3, 'S03', 'b1', 2]]) {
+    e(t, 'song.requested', { personId: ownerId, entryId, songId, title: entryId, mode: 'append' });
+    e(t, 'duo.invited', { personId: ownerId, entryId, ownerId, partnerId: 'S02', sameGroup: false });
+  }
+  e(5, 'duo.answered', { personId: 'S02', entryId: 'a1', ownerId: 'S01', partnerId: 'S02', accepted: false });
+  e(5, 'duo.openReopened', { ownerId: 'S01', entryId: 'a1', partnerId: 'S02', by: 'declined', fromInvite: true });
+  e(6, 'duo.answered', { personId: 'S02', entryId: 'b1', ownerId: 'S03', partnerId: 'S02', accepted: false });
+  e(181, 'stage.ended', { queueId: 'q1', playedSec: 180 });
+  e(185, 'turn.sent', { entryId: 'b1', ownerId: 'S03', ids: ['S03'], queueId: 'q2' });
+  e(190, 'stage.started', { entryId: 'b1', ids: ['S03'], queueId: 'q2', source: 'queue', title: 'b1' });
+  e(370, 'stage.ended', { queueId: 'q2', playedSec: 180 });
+  const res = await rejeu.runFree(rejeu.loadEvening({ people: seats.map(([key, table]) => ({ key, table })),
+    tables: seats.map(([, key]) => ({ key })), events }));
+  assert.deepEqual(res.passages.map(p => [p.entryId, p.ids]), [['m1', ['S04']], ['b1', ['S03']]],
+    'b1 (refus laissé en solo par le serveur) chanté comme dans la soirée ; a1, rouvert, attend un partenaire');
+  assert.deepEqual(res.notes.filter(n => /duo\./.test(n)), [], 'tout rejoué sans erreur');
+});
+
+// Relecture (passe 12) : « Duos uniquement » forcé par --option sur une soirée
+// qui ne l'avait pas. Le journal ne dit rien des titres que la soirée aurait
+// rouverts : une invitation refusée s'y rouvre et attend un partenaire, comme
+// avant la règle du journal, au lieu de partir en solo.
+test('rejeu --option duoOnly=true sur une soirée ordinaire : une invitation refusée attend un partenaire', async () => {
+  const T0 = Date.UTC(2026, 9, 15, 19, 0);
+  const events = [];
+  const e = (t, name, f = {}) => events.push({ v: 1, seq: events.length + 1, t: T0 + t * 1000, ev: name, ...f });
+  e(0, 'evening.started', { rules: { tableRotation: true } });
+  const seats = [['S01', 'T1'], ['S02', 'T3'], ['S04', 'T8']];
+  for (const [, tableId] of seats) e(0, 'table.opened', { tableId });
+  for (const [personId, tableId] of seats) e(0, 'person.joined', { personId, tableId });
+  // La scène est prise : l'invitation a sa réponse avant tout envoi.
+  e(0.5, 'song.requested', { personId: 'S04', entryId: 'm1', songId: 9, title: 'm1', mode: 'append' });
+  e(0.6, 'turn.sent', { entryId: 'm1', ownerId: 'S04', ids: ['S04'], queueId: 'q1' });
+  e(1, 'stage.started', { entryId: 'm1', ids: ['S04'], queueId: 'q1', source: 'queue', title: 'm1' });
+  e(2, 'song.requested', { personId: 'S01', entryId: 'a1', songId: 1, title: 'a1', mode: 'append' });
+  e(2, 'duo.invited', { personId: 'S01', entryId: 'a1', ownerId: 'S01', partnerId: 'S02', sameGroup: false });
+  e(5, 'duo.answered', { personId: 'S02', entryId: 'a1', ownerId: 'S01', partnerId: 'S02', accepted: false });
+  e(181, 'stage.ended', { queueId: 'q1', playedSec: 180 });
+  e(185, 'turn.sent', { entryId: 'a1', ownerId: 'S01', ids: ['S01'], queueId: 'q2' });
+  e(190, 'stage.started', { entryId: 'a1', ids: ['S01'], queueId: 'q2', source: 'queue', title: 'a1' });
+  e(370, 'stage.ended', { queueId: 'q2', playedSec: 180 });
+  const evening = () => rejeu.loadEvening({ people: seats.map(([key, table]) => ({ key, table })),
+    tables: seats.map(([, key]) => ({ key })), events });
+  const ordinary = await rejeu.runFree(evening());
+  assert.deepEqual(ordinary.passages.map(p => [p.entryId, p.ids]), [['m1', ['S04']], ['a1', ['S01']]], 'soirée ordinaire : a1 en solo, comme dans la soirée');
+  const forced = await rejeu.runFree(evening(), { options: { duoOnly: true } });
+  assert.deepEqual(forced.passages.map(p => [p.entryId, p.ids]), [['m1', ['S04']]], '« Duos uniquement » forcé : a1, rouvert, attend un partenaire');
+  assert.deepEqual(forced.notes.filter(n => /duo\./.test(n)), [], 'tout rejoué sans erreur');
+});
+
+// Relecture (passe 12) : « Duos uniquement » imposé par --option là où la
+// soirée l'avait déjà, dès le début ou allumé en cours de soirée. Le journal y
+// dit quels titres le serveur a rouverts : le rejeu s'y tient, comme sans
+// option (b1, refus laissé en solo, est chanté ; une option qui ne changeait
+// rien le retenait). Un refus d'avant l'allumage (a1) peut se rouvrir, comme
+// sur une soirée ordinaire. Relecture de 0074278 : un refus d'après sa coupure
+// aussi (b1), et --option duoOnly=false laisse chaque refus en solo.
+test('rejeu --option duoOnly : là où la soirée était en « Duos uniquement », seuls les titres que le journal a rouverts ; coupé par l’option, chaque refus en solo', async () => {
+  const T0 = Date.UTC(2026, 9, 15, 19, 0);
+  const seats = [['S01', 'T1'], ['S02', 'T3'], ['S03', 'T6'], ['S04', 'T8']];
+  // mode : 'start' (allumé dès le début), 'mid' (allumé après le refus de a1),
+  // 'cut' (allumé dès le début, coupé entre les deux refus : l'appel rouvert
+  // de a1 passe alors comme un solo).
+  const journal = mode => {
+    const events = [];
+    const e = (t, name, f = {}) => events.push({ v: 1, seq: events.length + 1, t: T0 + t * 1000, ev: name, ...f });
+    e(0, 'evening.started', { rules: mode === 'mid' ? { tableRotation: true } : { tableRotation: true, duoOnly: true } });
+    for (const [, tableId] of seats) e(0, 'table.opened', { tableId });
+    for (const [personId, tableId] of seats) e(0, 'person.joined', { personId, tableId });
+    // La scène est prise : les deux invitations ont leur réponse avant tout envoi.
+    e(0.5, 'song.requested', { personId: 'S04', entryId: 'm1', songId: 9, title: 'm1', mode: 'append' });
+    e(0.6, 'turn.sent', { entryId: 'm1', ownerId: 'S04', ids: ['S04'], queueId: 'q1' });
+    e(1, 'stage.started', { entryId: 'm1', ids: ['S04'], queueId: 'q1', source: 'queue', title: 'm1' });
+    e(2, 'song.requested', { personId: 'S01', entryId: 'a1', songId: 1, title: 'a1', mode: 'append' });
+    e(2, 'duo.invited', { personId: 'S01', entryId: 'a1', ownerId: 'S01', partnerId: 'S02', sameGroup: false });
+    e(3, 'duo.answered', { personId: 'S02', entryId: 'a1', ownerId: 'S01', partnerId: 'S02', accepted: false });
+    if (mode === 'mid') e(4, 'settings.changed', { setting: 'duoOnly', from: false, to: true });
+    else e(3, 'duo.openReopened', { ownerId: 'S01', entryId: 'a1', partnerId: 'S02', by: 'declined', fromInvite: true });
+    if (mode === 'cut') e(4, 'settings.changed', { setting: 'duoOnly', from: true, to: false });
+    e(5, 'song.requested', { personId: 'S03', entryId: 'b1', songId: 2, title: 'b1', mode: 'append' });
+    e(5, 'duo.invited', { personId: 'S03', entryId: 'b1', ownerId: 'S03', partnerId: 'S02', sameGroup: false });
+    e(6, 'duo.answered', { personId: 'S02', entryId: 'b1', ownerId: 'S03', partnerId: 'S02', accepted: false });
+    e(181, 'stage.ended', { queueId: 'q1', playedSec: 180 });
+    let t = 185, q = 2;
+    for (const [entryId, ownerId] of mode === 'start' ? [['b1', 'S03']] : [['a1', 'S01'], ['b1', 'S03']]) {
+      e(t, 'turn.sent', { entryId, ownerId, ids: [ownerId], queueId: `q${q}` });
+      e(t + 5, 'stage.started', { entryId, ids: [ownerId], queueId: `q${q}`, source: 'queue', title: entryId });
+      e(t + 185, 'stage.ended', { queueId: `q${q}`, playedSec: 180 });
+      t += 190; q += 1;
+    }
+    return () => rejeu.loadEvening({ people: seats.map(([key, table]) => ({ key, table })),
+      tables: seats.map(([, key]) => ({ key })), events });
+  };
+  const sung = res => res.passages.map(p => [p.entryId, p.ids]);
+  const fromStart = journal('start');
+  const asIs = await rejeu.runFree(fromStart());
+  assert.deepEqual(sung(asIs), [['m1', ['S04']], ['b1', ['S03']]], 'soirée en « Duos uniquement » : b1 en solo, a1 rouvert');
+  const same = await rejeu.runFree(fromStart(), { options: { duoOnly: true } });
+  assert.deepEqual(sung(same), sung(asIs), 'option qui ne change rien : même rejeu');
+  const midEvening = journal('mid');
+  assert.deepEqual(sung(await rejeu.runFree(midEvening())), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]],
+    'allumé après le refus de a1 : les deux refus en solo, comme dans la soirée');
+  const forced = await rejeu.runFree(midEvening(), { options: { duoOnly: true } });
+  assert.deepEqual(sung(forced), [['m1', ['S04']], ['b1', ['S03']]], 'imposé dès le début : a1 rouvert, b1 suit le journal');
+  // Coupé par le bar entre les deux refus : b1, refusé hors « Duos uniquement »,
+  // part en solo dans la soirée ; imposé par l'option, il se rouvre aussi.
+  const cut = journal('cut');
+  assert.deepEqual(sung(await rejeu.runFree(cut())), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]],
+    'coupé avant le refus de b1 : a1, appel rouvert, et b1 en solo, comme dans la soirée');
+  const forcedCut = await rejeu.runFree(cut(), { options: { duoOnly: true } });
+  assert.deepEqual(sung(forcedCut), [['m1', ['S04']]], 'imposé : a1 attend son partenaire, et b1, refusé après la coupure, se rouvre aussi');
+  // Coupé par l'option : chaque refus laisse le titre en solo, rouvert ou non
+  // dans la soirée, comme une soirée ordinaire.
+  const off = await rejeu.runFree(fromStart(), { options: { duoOnly: false } });
+  assert.deepEqual(sung(off), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]], 'coupé par l’option : a1, rouvert dans la soirée, et b1 en solo');
+  const offMid = await rejeu.runFree(midEvening(), { options: { duoOnly: false } });
+  assert.deepEqual(sung(offMid), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]], 'refus d’avant l’allumage : en solo, comme sans option');
+  const offCut = await rejeu.runFree(cut(), { options: { duoOnly: false } });
+  assert.deepEqual(sung(offCut), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]],
+    'soirée coupée en cours, option coupée : a1, rouvert avant la coupure, et b1, refusé après, en solo');
+  for (const res of [same, forced, forcedCut, off, offMid, offCut]) assert.deepEqual(res.notes.filter(n => /duo\./.test(n)), [], 'tout rejoué sans erreur');
+});
+
+// Relecture (passe 9) : le rejeu forcé appliquait un choix d'office réel sans
+// `auto` : l'annonce de l'auteur, que le serveur garde, repassait par les
+// règles (la table de S03 venait de chanter), la réservation suivante prenait
+// le titre de S04, et l'envoi réel du duo devenait un passage forcé.
+test('rejeu forcé : choix d’office réel, l’annonce de son auteur tient comme au serveur ; l’envoi du duo est celui du rejeu', async () => {
+  const T0 = Date.UTC(2026, 9, 15, 19, 0);
+  const events = [];
+  const e = (t, name, f = {}) => events.push({ v: 1, seq: events.length + 1, t: T0 + t * 1000, ev: name, ...f });
+  e(0, 'evening.started', { rules: { tableRotation: true } });
+  for (const tableId of ['T1', 'T3', 'T6']) e(0, 'table.opened', { tableId });
+  for (const [personId, tableId] of [['S01', 'T1'], ['S02', 'T3'], ['S03', 'T3'], ['S04', 'T6']]) e(0, 'person.joined', { personId, tableId });
+  e(1, 'song.requested', { personId: 'S02', entryId: 'm1', songId: 5, title: 'm1', mode: 'append' });
+  e(5, 'turn.sent', { entryId: 'm1', ownerId: 'S02', ids: ['S02'], queueId: 'q1' });
+  e(10, 'stage.started', { entryId: 'm1', ids: ['S02'], queueId: 'q1', source: 'queue', title: 'm1' });
+  e(20, 'song.requested', { personId: 'S01', entryId: 'l1', songId: 1, title: 'l1', mode: 'append' });
+  e(21, 'duo.openRequested', { personId: 'S01', entryId: 'l1', fromCatalog: true, level: 2 });
+  e(25, 'song.requested', { personId: 'S04', entryId: 't1', songId: 8, title: 't1', mode: 'append' });
+  e(30, 'duo.joinRequested', { requesterId: 'S03', ownerId: 'S01', entryId: 'l1', direct: false, open: true, level: 3 });
+  // Fin de la retenue, 30 s avant la fin de m1 : S03 est prise d'office.
+  e(160, 'duo.joinAnswered', { personId: 'S01', ownerId: 'S01', requesterId: 'S03', entryId: 'l1', accepted: true, open: true, auto: true });
+  e(160.5, 'turn.sent', { entryId: 'l1', ownerId: 'S01', ids: ['S01', 'S03'], queueId: 'q2' });
+  e(190, 'stage.ended', { queueId: 'q1', playedSec: 180 });
+  e(200, 'stage.started', { entryId: 'l1', ids: ['S01', 'S03'], queueId: 'q2', source: 'queue', title: 'l1' });
+  e(380, 'stage.ended', { queueId: 'q2', playedSec: 180 });
+  e(385, 'turn.sent', { entryId: 't1', ownerId: 'S04', ids: ['S04'], queueId: 'q3' });
+  e(390, 'stage.started', { entryId: 't1', ids: ['S04'], queueId: 'q3', source: 'queue', title: 't1' });
+  e(570, 'stage.ended', { queueId: 'q3', playedSec: 180 });
+  const res = await rejeu.runForced(rejeu.loadEvening({ people: [['S01', 'T1'], ['S02', 'T3'], ['S03', 'T3'], ['S04', 'T6']]
+    .map(([key, table]) => ({ key, table })), tables: ['T1', 'T3', 'T6'].map(key => ({ key })), events }));
+  const send = res.decisions.find(d => d.kind === 'send' && d.real.entryId === 'l1');
+  assert.deepEqual([send.match, send.forced], [true, false], 'l’envoi réel du duo est celui que le rejeu choisit');
+  assert.equal(send.reservation?.match, true, 'S01, annoncée, le reste');
+  assert.deepEqual(res.passages.find(p => p.entryId === 'l1')?.ids, ['S01', 'S03']);
+  assert.deepEqual(res.notes, [], res.notes.join(' | '));
+});
+
+// Relecture (passe 9) : pendant un titre dont le serveur ne connaît pas la
+// fin (titre ajouté au bar, Battle, titre sans durée), le rejeu retenait
+// l'envoi du duo suivant jusqu'à la vraie fin ; le serveur, 30 s avant la fin
+// d'un titre moyen compté depuis son début (duoAnswerHold).
+test('rejeu : fin de la retenue du duo suivant, comme le serveur', () => {
+  const start = Date.UTC(2026, 9, 15, 21), slot = 240000;
+  const song = duration => ({ kind: 'song', start, end: start + 300000, sel: { song: { duration } } });
+  assert.equal(rejeu.duoHoldEnd(song(300), slot), start + 270000, 'durée connue : 30 s avant la fin du titre');
+  assert.equal(rejeu.duoHoldEnd(song(null), slot), start + 210000, 'sans durée : 30 s avant la fin d’un titre moyen');
+  assert.equal(rejeu.duoHoldEnd({ kind: 'outside', start, end: start + 300000 }, slot), start + 210000, 'titre ajouté au bar');
+  assert.equal(rejeu.duoHoldEnd({ kind: 'battle', start, end: start + 600000 }, slot), start + 210000, 'Battle');
+});
+
 test('rejeu libre : retrait réel d’un titre déjà chanté dans le rejeu, et demandes refusées, hors du journal', async () => {
   const base = await rejeu.runFree(ev);
   const raw = structuredClone(ev.raw);
