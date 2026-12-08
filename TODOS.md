@@ -142,12 +142,36 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **What:** Quand un téléphone a deux onglets ouverts sur la même table (QR scanné deux fois), ne faire sonner qu'une fois une demande que les deux onglets notifient.
 
-**Why:** Chaque notification du téléphone porte `renotify` (`systemNotice`, `public/client.html`), pour qu'une demande qui revient sous son étiquette sonne même quand la précédente est encore dans le volet : fenêtre des candidats ou invitation remise à plus tard, « Je suis là » du tour suivant. Mais les onglets ne partagent ni `announcedActions` ni la mémoire de l'onglet (`sessionStorage`) : chacun notifie la même demande, et le téléphone sonne deux fois. Avant `renotify`, la seconde notification remplaçait la première sans bruit.
+**Why:** Chaque notification du téléphone porte `renotify` (`systemNotice`, `public/client.html`), pour qu'une notification qui revient sous son étiquette sonne même quand la précédente est encore dans le volet : par exemple une invitation, une demande « Duo ? » ou un vote Battle remis à plus tard, la fenêtre des candidats à son terme ou quand « Duos uniquement » s'allume, « Je suis là » redemandé après un manque ou au tour suivant, une demande renvoyée. Mais les onglets ne partagent ni `announcedActions` ni la mémoire de l'onglet (`sessionStorage`) : chacun notifie chaque demande, à son arrivée comme à son retour, et le téléphone sonne deux fois. Avant `renotify`, la seconde notification remplaçait la première sans bruit.
 
-**Context:** Relecture de f33419d (contrats d'API, audit des cas limites). Réserver `renotify` aux retours vus par l'onglet ne suffit pas : il ne distingue pas un doublon d'un autre onglet d'une notification d'un tour précédent restée dans le volet, et une présence ratée coûte un passage, d'où le choix de toujours alerter. Pistes : un `BroadcastChannel` par table qui laisse un seul onglet notifier, ou l'heure de la dernière notification de chaque étiquette dans `localStorage`. Firefox et Safari ignorent `renotify` : y fermer la notification précédente (`registration.getNotifications({ tag })`) avant d'en montrer une nouvelle la ferait sonner aussi.
+**Context:** Relecture de f33419d (contrats d'API, audit des cas limites), complétée par celle de 0524e65. Réserver `renotify` aux retours vus par l'onglet ne suffit pas : il ne distingue pas un doublon d'un autre onglet d'une notification d'un tour précédent restée dans le volet. Or une présence ratée fait passer le titre après le suivant, avec une nouvelle demande, et le titre est retiré au troisième manque (réglable, `presenceMaxSkips`) : d'où le choix de toujours alerter. Pistes : un `BroadcastChannel` par table qui laisse un seul onglet notifier, avec une relève quand Android gèle cet onglet en arrière-plan ; ou l'heure de la dernière notification de chaque étiquette dans `localStorage`, lue, écrite et suivie de la notification sous `navigator.locks.request(tag, …)`, sans quoi deux onglets cachés, dont Chrome aligne les minuteurs, la liraient en même temps. Une demande « Duo ? » retirée puis renvoyée sur le même titre reprend la même étiquette et sonne à chaque envoi (`requestDuetJoin` n'impose aucun délai) : la même heure par étiquette pourrait borner ces alertes. Firefox et Safari ignorent `renotify` : y fermer la notification précédente (`registration.getNotifications({ tag })`) avant d'en montrer une nouvelle la ferait sonner aussi.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P4
+**Depends on:** Rien.
+
+### Une seule notification par appel dans le volet de son auteur
+
+**What:** Quand la fenêtre des candidats revient pour un nouveau candidat ou parce que le titre devient le prochain envoyé, remplacer sa notification précédente au lieu d'en ajouter une.
+
+**Why:** Son étiquette suit `ring` (`requestsOf`, `public/client.html`) : l'auteur, le titre, l'heure du candidat le plus récent et `:next`. Chaque nouveau candidat et `:next` donnent donc une nouvelle notification, et les précédentes restent dans le volet tant qu'on ne les touche pas. Un appel de dix à quinze minutes avec cinq candidats peut en laisser six.
+
+**Context:** Relecture de 0524e65 (audit des cas limites). Une étiquette fixe par appel (`pick:<auteur>:<titre>`), avec `renotify`, remplacerait la notification en sonnant encore à chaque nouveau candidat, ce qui reste voulu. Laissé hors de la PR des duos : seul l'empilement gêne.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P4
+**Depends on:** Rien.
+
+### Annoncer chaque demande « Je suis là », pas seulement chaque personne
+
+**What:** Faire sonner et notifier la nouvelle demande « Je suis là » qui suit un manque, même quand le téléphone ne l'a pas vue s'effacer entre les deux demandes.
+
+**Why:** Sans réponse une fois la scène libre (30 s par défaut), le titre laisse passer le suivant et revient juste après lui, avec une nouvelle demande (`skipUnconfirmed`, `lib/scheduler/presence.js`). Le titre suivant, déjà confirmé, part dans le même tour de boucle (`server.js`), et la personne redevient candidate dès qu'il démarre : sa demande ne s'efface que quelques secondes. Le téléphone annonce une demande que son dessin précédent n'avait pas (`announcedActions`, clé `presence:<id>`, `public/client.html`). S'il ne lit pas l'état pendant ces quelques secondes (toutes les 4 s, au plus une fois par minute dans Chrome après cinq minutes en arrière-plan), la nouvelle demande n'est pas annoncée : ni son, ni vibration, ni notification sur une page cachée, et le rappel de 20 s ne joue que sur une page visible. Au troisième manque, le titre est retiré (`presenceMaxSkips`).
+
+**Context:** Revue transversale de la relecture de 0524e65. Comportement antérieur à la PR des duos : même clé et même mémoire des annonces sur `main`. Piste : envoyer au téléphone de quoi distinguer chaque demande (le titre et le nombre de manques, par exemple) et l'ajouter à la clé d'annonce, en gardant l'étiquette `presence:<id>` de la notification, pour que la nouvelle remplace l'ancienne en sonnant (`renotify`). Cela sépare la clé d'annonce de l'étiquette, toutes deux `item.ring || item.key` aujourd'hui. Essai : aucune lecture de l'état ne voit la demande s'effacer entre les deux demandes.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
 **Depends on:** Rien.
 
 ## Bar

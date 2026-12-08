@@ -5320,23 +5320,38 @@ test('candidatures : remise à plus tard, la fenêtre revient en alertant sur un
   }
 });
 
-// Relecture de f33419d : `renotify` sert toute demande qui revient sous son
-// étiquette, pas seulement la fenêtre des candidats. Une invitation remise à
-// plus tard (une minute) et « Je suis là » du tour suivant reprennent celle de
-// leur première notification ; un `renotify` réservé aux candidats laisserait
-// de nouveau passer ce tour sans son ni vibration sur un téléphone verrouillé.
-test('notifications : invitation remise à plus tard et « Je suis là » du tour suivant reviennent sous leur étiquette, en alertant', async () => {
+// Relecture de f33419d, complétée par celle de 0524e65 : `renotify` sert
+// toute demande qui revient sous son étiquette, pas seulement la fenêtre des
+// candidats. Une invitation, une demande « Duo ? » ou un vote Battle remis à
+// plus tard (une minute), et « Je suis là » du tour suivant, reprennent celle
+// de leur première notification ; un `renotify` réservé à certaines étiquettes
+// laisserait de nouveau passer ces retours sans son ni vibration sur un
+// téléphone verrouillé.
+test('notifications : invitation, « Duo ? » et vote Battle remis à plus tard, « Je suis là » du tour suivant reviennent sous leur étiquette, en alertant', async () => {
   const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
-  const state = baseState();
-  state.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }];
-  const page = await open({ ...alerts, state });
-  const hide = async hidden => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
-  await hide(false);
-  await page.tap('attentionChoices', '[data-attn="later"]');
-  await hide(true);
-  await later(61000, () => page.poll());
-  assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify]), [['invite:alice:x1-1', true], ['invite:alice:x1-1', true]],
-    'invitation : arrivée, puis retour au bout d’une minute');
+  const snoozed = async (state, tag, what) => {
+    for (const worker of [false, true]) {
+      const page = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: state() });
+      const hide = async hidden => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
+      await page.settle();
+      await hide(false);
+      await page.tap('attentionChoices', '[data-attn="later"]');
+      await hide(true);
+      await later(30000, () => page.poll());
+      assert.equal(page.notifications.length, 1, `${what} : pas avant la minute`);
+      await later(61000, () => page.poll());
+      assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify, !!n.worker]), [[tag, true, worker], [tag, true, worker]],
+        `${what}, ${worker ? 'service worker' : 'notification de la page'} : arrivée, puis retour au bout d’une minute`);
+    }
+  };
+  await snoozed(() => invitedState(), 'invite:alice:x1-1', 'invitation');
+  await snoozed(() => {
+    const join = baseState();
+    join.tablePeople[0].joinRequests = [{ entryId: 'e1', fromId: 'marc', fromName: 'Marc', song: { title: 'Mon titre' } }];
+    return join;
+  }, 'join:alice:e1:marc-1', '« Duo ? »');
+  await snoozed(() => baseState({ battle: { id: 'b1', phase: 'voting', mode: 'yesno', eligiblePersonIds: ['alice'], votedPersonIds: [],
+    closesAt: Date.now() + 120000, eligible: 4, threshold: 2, minVoters: 2, registered: 4 } }), 'battle:b1:alice-1', 'vote Battle');
   const turn = await open({ ...alerts });
   for (const needConfirm of [true, false, true]) { turn.state.tablePeople[0].needConfirm = needConfirm; await turn.poll(); }
   assert.deepEqual(turn.notifications.map(n => [n.tag, n.renotify]), [['presence:alice-1', true], ['presence:alice-1', true]],
