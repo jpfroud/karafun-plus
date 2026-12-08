@@ -5079,7 +5079,9 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   switched.state.rules = { duoOnly: true };
   await switched.poll();
   assert.equal(switched.node('attention').hidden, false, '« Duos uniquement » allumé : la fenêtre revient');
-  assert.equal(switched.vibrations.length, quiet + 1, 'en sonnant, comme une demande qui revient');
+  // Le motif, pas le nombre : le message « Duos uniquement » vibre aussi,
+  // brièvement (relecture de 0074278).
+  assert.deepEqual(switched.vibrations.slice(quiet), [ACTION_BUZZ], 'en sonnant, comme une demande qui revient');
   assert.equal(switched.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard (10 min)');
   switched.state.rules = {};
   await switched.poll();
@@ -5219,6 +5221,66 @@ test('candidatures : « Plus tard (10 min) » tient quand le bar coupe « Duos u
   assert.equal(reloaded.node('attention').hidden, true, 'onglet rechargé : toujours remise à plus tard');
   await later(10 * 60000 + 1000, () => reloaded.poll());
   assert.equal(reloaded.node('attention').hidden, false, 'de retour au bout de dix minutes');
+});
+
+// Relecture de 0074278 : coupé puis rallumé par le bar avant son terme, le
+// « Plus tard (10 min) » tient jusqu'au bout, sans sonner.
+test('candidatures : « Plus tard (10 min) » tient quand le bar coupe puis rallume « Duos uniquement »', async () => {
+  const bounce = await open({ state: pickState({ duoOnly: true }) });
+  await bounce.tap('attentionChoices', '[data-attn="later"]');
+  const rung = bounce.vibrations.length;
+  bounce.state.rules = {};
+  await bounce.poll();
+  bounce.state.rules = { duoOnly: true };
+  await later(5 * 60000, () => bounce.poll());
+  assert.equal(bounce.node('attention').hidden, true, 'coupé puis rallumé : la remise à plus tard tient');
+  assert.equal(bounce.vibrations.length, rung, 'sans sonner');
+  await later(10 * 60000 + 1000, () => bounce.poll());
+  assert.equal(bounce.node('attention').hidden, false, 'de retour au bout de dix minutes');
+  assert.equal(bounce.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard (10 min)');
+});
+
+// Relecture de 0074278 : la moitié « rechargement » de l'essai précédent
+// rechargeait avec « Duos uniquement » encore allumé. Coupé par le bar puis
+// l'onglet rechargé, le « Plus tard (10 min) » tient aussi, sans sonner.
+test('candidatures : « Plus tard (10 min) » tient quand le bar coupe « Duos uniquement » puis que l’onglet est rechargé', async () => {
+  const kept = sessionMap();
+  await (await open({ state: pickState({ duoOnly: true }), session: kept })).tap('attentionChoices', '[data-attn="later"]');
+  const cut = await open({ state: pickState(), session: kept });
+  assert.equal(cut.node('attention').hidden, true, 'coupé, onglet rechargé : toujours remise à plus tard');
+  assert.deepEqual(cut.vibrations, [], 'sans sonner');
+  await later(10 * 60000 + 1000, () => cut.poll());
+  assert.equal(cut.node('attention').hidden, false, 'de retour au bout de dix minutes');
+  assert.equal(cut.find('attentionChoices', '[data-attn="later"]').textContent, 'Plus tard');
+});
+
+// Relecture de 0074278 : la fenêtre des candidats qui revient (remise à plus
+// tard puis « Duos uniquement » allumé par le bar, ou terme des dix minutes)
+// reprend l'étiquette de sa première notification, une seule par fenêtre dans
+// le volet. Sans `renotify`, la notification encore affichée était remplacée
+// sans son ni vibration, et une page cachée ne vibre pas.
+test('candidatures : remise à plus tard, la fenêtre revient en alertant sur une page cachée, sous l’étiquette de sa première notification', async () => {
+  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  for (const worker of [false, true]) {
+    const page = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: pickState() });
+    const hide = async hidden => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
+    // Arrivée, téléphone verrouillé ; ouvert depuis les applications récentes
+    // (la notification reste dans le volet), remis à plus tard, reverrouillé.
+    await page.settle();
+    await hide(false);
+    await page.tap('attentionChoices', '[data-attn="later"]');
+    await hide(true);
+    page.state.rules = { duoOnly: true };
+    await page.poll();
+    // De nouveau remis à plus tard (dix minutes), puis revenu à leur terme.
+    await hide(false);
+    await page.tap('attentionChoices', '[data-attn="later"]');
+    await hide(true);
+    await later(10 * 60000 + 1000, () => page.poll());
+    const tag = 'pick:alice:e1:1000-1';
+    assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify, !!n.worker]), [[tag, true, worker], [tag, true, worker], [tag, true, worker]],
+      `${worker ? 'service worker' : 'notification de la page'} : arrivée, retour au basculement, retour au terme, chacun en alertant`);
+  }
 });
 
 test('duo ouvert : proposé depuis le catalogue ou la liste sans niveau de son auteur, plusieurs à la fois, fermé par son auteur, repéré dans la file, avis à l’auteur', async () => {
@@ -6041,6 +6103,28 @@ test('C3 : personne déplacée : la mémoire des candidats suit dans la mémoire
     respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
   assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
   assert.deepEqual(JSON.parse(session.map.get('kfAttention:Anniv Julie:acces-neuf')).picks, picks);
+});
+
+// Relecture de 0074278 : « Plus tard » de douze heures ou de dix minutes
+// (« Duos uniquement »), puis la personne déplacée : sa fenêtre reste cachée
+// sur la page de sa nouvelle table jusqu'au terme, mode coupé compris.
+test('C3 : personne déplacée : sa fenêtre des candidats remise à plus tard reste cachée sur la page de sa nouvelle table jusqu’au terme', async () => {
+  for (const [rules, term] of [[{ duoOnly: true }, 10 * 60000], [{}, 12 * 3600000]]) {
+    const session = sessionMap();
+    const page = await open({ state: pickState(rules), session, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }) },
+      respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+    await page.tap('attentionChoices', '[data-attn="later"]');
+    page.state = { ...page.state, managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] };
+    await page.poll();
+    assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
+    const moved = await open({ state: pickState(), session, path: '/t/Anniv%20Julie/acces-neuf' });
+    assert.equal(moved.node('attention').hidden, true, 'nouvelle table : toujours remise à plus tard');
+    assert.deepEqual(moved.vibrations, [], 'sans sonner');
+    await later(term - 60000, () => moved.poll());
+    assert.equal(moved.node('attention').hidden, true, 'pas avant le terme');
+    await later(term + 1000, () => moved.poll());
+    assert.equal(moved.node('attention').hidden, false, 'de retour au terme');
+  }
 });
 
 test('C3 : une personne déplacée parmi deux : « Ouvrir sa page », sans × avant le premier usage, onglet nommé, repli dans cet onglet', async () => {

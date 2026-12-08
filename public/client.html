@@ -1185,13 +1185,17 @@
       if (!document.hidden) return;
     }
     // Adresse sans paramètres : invitation, reprise et événement sont des
-    // secrets d'un seul usage.
+    // secrets d'un seul usage. `renotify` : une demande qui revient (remise à
+    // plus tard) reprend l'étiquette de sa première notification ; sans lui,
+    // celle encore dans le volet serait remplacée sans son ni vibration, et une
+    // page cachée ne vibre pas. Les autres étiquettes ne servent qu'une fois.
+    const options = { body, tag: `${tag}-${tableId}`, renotify: true };
     if (registration?.showNotification) {
-      try { await registration.showNotification(title, { body, tag: `${tag}-${tableId}`, data: { url: location.pathname } }); return; }
+      try { await registration.showNotification(title, { ...options, data: { url: location.pathname } }); return; }
       catch (_) { /* Repli sur la notification de la page. */ }
     }
     try {
-      const notice = new Notification(title, { body, tag: `${tag}-${tableId}` });
+      const notice = new Notification(title, options);
       notice.onclick = () => { window.focus(); notice.close(); };
     } catch (_) { /* La demande reste affichée dans la page. */ }
   }
