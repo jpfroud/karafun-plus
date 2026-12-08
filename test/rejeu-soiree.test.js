@@ -2703,7 +2703,10 @@ test('rejeu --option duoOnly : là où la soirée était en « Duos uniquement �
   assert.deepEqual(sung(off), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]], 'coupé par l’option : a1, rouvert dans la soirée, et b1 en solo');
   const offMid = await rejeu.runFree(midEvening(), { options: { duoOnly: false } });
   assert.deepEqual(sung(offMid), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]], 'refus d’avant l’allumage : en solo, comme sans option');
-  for (const res of [same, forced, forcedCut, off, offMid]) assert.deepEqual(res.notes.filter(n => /duo\./.test(n)), [], 'tout rejoué sans erreur');
+  const offCut = await rejeu.runFree(cut(), { options: { duoOnly: false } });
+  assert.deepEqual(sung(offCut), [['m1', ['S04']], ['a1', ['S01']], ['b1', ['S03']]],
+    'soirée coupée en cours, option coupée : a1, rouvert avant la coupure, et b1, refusé après, en solo');
+  for (const res of [same, forced, forcedCut, off, offMid, offCut]) assert.deepEqual(res.notes.filter(n => /duo\./.test(n)), [], 'tout rejoué sans erreur');
 });
 
 // Relecture (passe 9) : le rejeu forcé appliquait un choix d'office réel sans

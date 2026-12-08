@@ -1185,10 +1185,12 @@
       if (!document.hidden) return;
     }
     // Adresse sans paramètres : invitation, reprise et événement sont des
-    // secrets d'un seul usage. `renotify` : une demande qui revient (remise à
-    // plus tard) reprend l'étiquette de sa première notification ; sans lui,
-    // celle encore dans le volet serait remplacée sans son ni vibration, et une
-    // page cachée ne vibre pas. Les autres étiquettes ne servent qu'une fois.
+    // secrets d'un seul usage. `renotify` : une demande qui revient reprend
+    // l'étiquette de sa première notification, encore dans le volet si
+    // personne n'y a touché (fenêtre des candidats ou invitation remise à plus
+    // tard, « Je suis là » du tour suivant) ; sans lui, elle la remplacerait
+    // sans son ni vibration, et une page cachée ne vibre pas. Revers : deux
+    // onglets de la même table notifient chacun la même demande (TODOS.md).
     const options = { body, tag: `${tag}-${tableId}`, renotify: true };
     if (registration?.showNotification) {
       try { await registration.showNotification(title, { ...options, data: { url: location.pathname } }); return; }

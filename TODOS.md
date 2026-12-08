@@ -138,6 +138,18 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P4
 **Depends on:** Lot B du plan du 8 novembre 2026 (service worker, décision 2a) ; l'entrée « Notifications sur un téléphone verrouillé (Web Push) ».
 
+### Une seule alerte par demande quand deux onglets de la même table sont ouverts
+
+**What:** Quand un téléphone a deux onglets ouverts sur la même table (QR scanné deux fois), ne faire sonner qu'une fois une demande que les deux onglets notifient.
+
+**Why:** Chaque notification du téléphone porte `renotify` (`systemNotice`, `public/client.html`), pour qu'une demande qui revient sous son étiquette sonne même quand la précédente est encore dans le volet : fenêtre des candidats ou invitation remise à plus tard, « Je suis là » du tour suivant. Mais les onglets ne partagent ni `announcedActions` ni la mémoire de l'onglet (`sessionStorage`) : chacun notifie la même demande, et le téléphone sonne deux fois. Avant `renotify`, la seconde notification remplaçait la première sans bruit.
+
+**Context:** Relecture de f33419d (contrats d'API, audit des cas limites). Réserver `renotify` aux retours vus par l'onglet ne suffit pas : il ne distingue pas un doublon d'un autre onglet d'une notification d'un tour précédent restée dans le volet, et une présence ratée coûte un passage, d'où le choix de toujours alerter. Pistes : un `BroadcastChannel` par table qui laisse un seul onglet notifier, ou l'heure de la dernière notification de chaque étiquette dans `localStorage`. Firefox et Safari ignorent `renotify` : y fermer la notification précédente (`registration.getNotifications({ tag })`) avant d'en montrer une nouvelle la ferait sonner aussi.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P4
+**Depends on:** Rien.
+
 ## Bar
 
 ### Duo défait pendant un envoi que KaraFun n'a pas confirmé
