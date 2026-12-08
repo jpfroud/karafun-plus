@@ -3000,7 +3000,7 @@
           ...(ready.length > 1 ? [{ row: `<button type="button" class="btn small ghost song-order" data-reorder-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Changer l’ordre de {title}', { title: songName(song) }))}">${esc(t('Changer l’ordre'))}</button>` }] : []),
           ...(duet?.state === 'open' ? (duoOnly() ? [] : [{ row: `<button type="button" class="btn small ghost" data-duet-close="${esc(song.entryId)}" ${by} aria-label="${esc(t('Fermer la demande de duo pour {title}', { title: songName(song) }))}">${esc(t('Fermer la demande'))}</button>` }])
             : !duet ? [{ row: `<button type="button" class="btn small ghost duo-open" data-duet-open="${esc(song.entryId)}" ${by} aria-label="${esc(t('Chercher un duo pour {title}', { title: songName(song) }))}">${esc(t('Chercher un duo'))}</button>` }] : []),
-          ...(duet?.state === 'accepted' || duet?.state === 'pending' ? [{ row: `<button type="button" class="btn small ghost" data-duet-reopen="${esc(song.entryId)}" ${by} data-partner-name="${esc(duet.partnerName || '')}" data-title="${esc(song.title || '')}" aria-label="${esc(t('Changer de partenaire pour {title}', { title: songName(song) }))}">${esc(t('Changer de partenaire'))}</button>` }] : []),
+          ...(duet?.state === 'accepted' || duet?.state === 'pending' ? [{ row: `<button type="button" class="btn small ghost" data-duet-reopen="${esc(song.entryId)}" ${by} data-partner-name="${esc(listNames([duet.partnerName, ...list(duet.excludedNames)].filter(Boolean)))}" data-title="${esc(song.title || '')}" aria-label="${esc(t('Changer de partenaire pour {title}', { title: songName(song) }))}">${esc(t('Changer de partenaire'))}</button>` }] : []),
           ...(duet && duet.state !== 'open' && !(duoOnly() && duet.state !== 'pending') ? [{ row: duet.call
             ? `<button type="button" class="btn small ghost" data-duet-cancel="${esc(song.entryId)}" ${by} aria-label="${esc(t('Chanter seul sur {title}', { title: songName(song) }))}">${esc(t('Chanter seul'))}</button>`
             : `<button type="button" class="btn small ghost" data-duet-cancel="${esc(song.entryId)}" ${by} aria-label="${esc(t('Annuler duo sur {title}', { title: songName(song) }))}">${esc(t('Annuler duo'))}</button>` }] : []),
@@ -3037,7 +3037,7 @@
       }
       const pickMarkup = [...applications.values()].map(rows => {
         rows.sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
-        const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" aria-label="${esc(yes ? t('Choisir {name}', { name: row.fromName || t('Quelqu’un') }) : t('Refuser {name}', { name: row.fromName || t('Quelqu’un') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
+        const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" data-join-title="${esc(row.song?.title || '')}" aria-label="${esc(yes ? t('Choisir {name}', { name: row.fromName || t('Quelqu’un') }) : t('Refuser {name}', { name: row.fromName || t('Quelqu’un') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
         return `<div class="notice warn"><b>${esc(tp(rows.length, '{n} candidature pour « {title} »', '{n} candidatures pour « {title} »', { title: rows[0].song?.title || t('ce titre') }))}</b>
           <ul class="applicants">${rows.map(row => `<li><span class="grow">${esc(row.fromLabel || row.fromName || t('Quelqu’un'))}${starsMarkup(row.level)}</span>${canEdit ? `<span class="pick-actions">${choice(row, true)}${choice(row, false)}</span>` : ''}</li>`).join('')}</ul>
           ${canEdit ? `<p class="tiny muted">${esc(pickHint(person))}</p>` : leftNotice(person)}</div>`;
@@ -3867,11 +3867,26 @@
     }
     const joinAnswer = event.target.closest('[data-join-answer]');
     if (joinAnswer) {
+      const body = { personId: joinAnswer.dataset.personId, entryId: joinAnswer.dataset.joinEntry,
+        fromId: joinAnswer.dataset.joinFrom, accept: joinAnswer.dataset.joinAnswer === 'yes' };
+      // Candidat d'un appel refusé : il ne verra plus l'appel et ne pourra plus
+      // y postuler (Scheduler#answerDuetJoin) ; la liste se réordonne quand un
+      // candidat arrive. Confirmation qui le nomme (relecture de 281cf3b).
+      if (!body.accept && joinAnswer.dataset.joinOpen) {
+        const person = personById(body.personId);
+        if (!person) return;
+        const values = { name: joinAnswer.dataset.joinName || t('Quelqu’un'), title: joinAnswer.dataset.joinTitle || t('ce titre') };
+        askConfirm(person, t('Refuser {name} pour « {title} » ?', values), t('{name} ne verra plus cet appel et ne pourra plus y postuler.', values),
+          t('Oui, refuser'), async () => {
+            await post('/api/table/duet/join/answer', body);
+            return t('Candidature refusée.');
+          });
+        return;
+      }
       perform(joinAnswer, async () => {
-        await post('/api/table/duet/join/answer', { personId: joinAnswer.dataset.personId, entryId: joinAnswer.dataset.joinEntry,
-          fromId: joinAnswer.dataset.joinFrom, accept: joinAnswer.dataset.joinAnswer === 'yes' });
+        await post('/api/table/duet/join/answer', body);
         await refresh();
-        toast(joinAnswer.dataset.joinAnswer !== 'yes' ? (joinAnswer.dataset.joinOpen ? t('Candidature refusée.') : t('Demande refusée.'))
+        toast(!body.accept ? t('Demande refusée.')
           : joinAnswer.dataset.joinOpen ? t('Duo avec {name}.', { name: joinAnswer.dataset.joinName || t('ton partenaire') }) : t('Duo accepté.'));
       });
       return;
@@ -3931,7 +3946,9 @@
     // Duo ouvert : proposer un titre de la liste à toute la salle (fiche de
     // confirmation, openCallSheet), fermer la demande, ou changer de
     // partenaire (« Changer de partenaire » : confirmation, puis l'appel
-    // s'ouvre à toute la salle sauf à l'ancien partenaire, qui est prévenu).
+    // s'ouvre à toute la salle sauf à l'ancien partenaire, qui est prévenu, et
+    // aux personnes déjà écartées de l'appel, que la confirmation nomme avec
+    // lui : `{partner}`, tiré de duet.excludedNames).
     const openSong = event.target.closest('[data-duet-open]');
     if (openSong) {
       const person = personById(openSong.dataset.personId);

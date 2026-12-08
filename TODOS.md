@@ -174,6 +174,18 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P3
 **Depends on:** Rien.
 
+### Étendre l'exclusion d'un appel : nouvelle place, refus « Duo ? » d'avant l'appel
+
+**What:** Qu'une personne écartée d'un appel (candidat refusé, invitation refusée, partenaire retiré ou remplacé) ne puisse pas y postuler de nouveau sous une nouvelle place, et qu'une personne dont l'auteur a refusé la demande « Duo ? » sur un titre ne soit pas prise d'office sur l'appel qu'il ouvre ensuite sur ce titre.
+
+**Why:** `excludedIds` retient des identifiants de place (`_excludedFrom`, `lib/scheduler/duets.js`). Une nouvelle place pour la même personne (ajoutée de nouveau à une table, ou « Je pars » puis le QR d'un événement privé scanné de nouveau) a un autre identifiant : elle voit l'appel et peut y postuler. Un départ suivi d'un retour sur la même place garde l'exclusion. Par ailleurs, l'exclusion ne vaut que pour un refus sur un appel déjà ouvert (`answerDuetJoin`) : une demande « Duo ? » refusée avant l'appel ne laisse rien, et `openDuet` crée l'appel sans `excludedIds` ; la personne peut y postuler, et `_settleOpenCall` la prendre à l'envoi si l'auteur n'a pas choisi. Sans gravité dans les deux cas : l'auteur voit la candidature et peut la refuser de nouveau ; `GUIDE-BAR.md` le dit.
+
+**Context:** Relecture de 281cf3b (audit des cas limites, revue transversale). Pistes : retenir aussi le prénom et la table de la personne écartée, au risque d'écarter un homonyme, ou le téléphone qui la gère, au risque d'écarter toute une table qui partage un téléphone ; retenir sur le titre les demandes « Duo ? » refusées (sauvegardées comme `excludedIds`) et les copier dans `excludedIds` à l'ouverture de l'appel, ou seulement les écarter du choix d'office.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
 ### Annoncer chaque demande « Je suis là », pas seulement chaque personne
 
 **What:** Faire sonner et notifier la nouvelle demande « Je suis là » qui suit un manque, même quand le téléphone ne l'a pas vue s'effacer entre les deux demandes.

@@ -4949,7 +4949,7 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
     const alice = self.state.tablePeople[0];
     if (url === '/api/table/duet/join/answer' && !body.accept) alice.joinRequests = alice.joinRequests.filter(item => item.fromId !== body.fromId);
     if (url === '/api/table/duet/join/answer' && body.accept) {
-      alice.songs[0].duet = { state: 'accepted', kind: 'duo', partnerName: 'Zoé', call: true };
+      alice.songs[0].duet = { state: 'accepted', kind: 'duo', partnerName: 'Zoé', call: true, excludedNames: ['Max'] };
       alice.joinRequests = [];
     }
     return undefined;
@@ -4977,7 +4977,20 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   await later(60000 + 1000, () => page.poll());
   await later(30 * 60000, () => page.poll());
   assert.equal(page.node('attention').hidden, true, 'pas de retour à la minute');
+  // « Refuser » écarte le candidat de l'appel pour de bon : la page demande
+  // confirmation, en le nommant, avant d'envoyer (relecture de 281cf3b).
+  const refusals = () => page.posts.filter(([url, body]) => url === '/api/table/duet/join/answer' && body.accept === false).length;
   await page.tap(card(), '[data-join-answer="no"][data-join-from="max"]');
+  assert.equal(refusals(), 0, 'rien ne part avant la confirmation');
+  assert.equal(page.node('attentionTitle').textContent, 'Refuser Max pour « Mon titre »\u00a0?');
+  assert.equal(page.node('attentionText').textContent, 'Max ne verra plus cet appel et ne pourra plus y postuler.');
+  assert.deepEqual(page.node('attentionChoices').querySelectorAll('button').map(button => button.textContent), ['Oui, refuser', 'Annuler']);
+  await page.tap('attentionChoices', '[data-attn="cancel"]');
+  assert.equal(refusals(), 0, 'annulée : rien d’envoyé');
+  assert.equal(page.node('attention').hidden, true, 'annulée : la fenêtre remise à plus tard ne revient pas');
+  await page.tap(card(), '[data-join-answer="no"][data-join-from="max"]');
+  await page.tap('attentionChoices', '[data-attn="yes"]');
+  assert.equal(refusals(), 1);
   assert.deepEqual(page.posts.at(-1), ['/api/table/duet/join/answer', { table: '1', access: 'secret', personId: 'alice', entryId: 'e1', fromId: 'max', accept: false }]);
   assert.equal(page.toast().text, 'Candidature refusée.');
   assert.equal(page.node('attention').hidden, true, 'un candidat de moins ne rouvre pas la fenêtre');
@@ -5007,15 +5020,16 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   assert.equal(page.toast().text, 'Duo avec Zoé.', 'les autres candidats ne sont pas prévenus');
   page.state.queue = [];
   await page.poll();
-  // Duo né de l'appel : « Changer de partenaire » demande confirmation puis
-  // rouvre l'appel à toute la salle, sauf à Zoé ; « Chanter seul » l'annule.
+  // Duo né de l'appel : « Changer de partenaire » demande confirmation, en
+  // nommant Zoé et Max, refusé plus tôt, puis rouvre l'appel à toute la salle,
+  // sauf à eux deux ; « Chanter seul » l'annule.
   assert.match(card().textContent, /duo avec Zoé/);
   const change = page.find('peopleList', '[data-duet-reopen="e1"]');
   assert.deepEqual([visibleText(change), change.getAttribute('aria-label')], ['Changer de partenaire', 'Changer de partenaire pour Mon titre']);
   await page.tap('peopleList', '[data-duet-reopen="e1"]');
   assert.ok(!page.posts.some(([url]) => url === '/api/table/duet/open/reopen'), 'rien ne part avant la confirmation');
   assert.equal(page.node('attentionTitle').textContent, 'Changer de partenaire pour « Mon titre »\u00a0?');
-  assert.equal(page.node('attentionText').textContent, 'Toute la salle pourra postuler, sauf Zoé, et Alice choisira avec qui chanter.');
+  assert.equal(page.node('attentionText').textContent, 'Toute la salle pourra postuler, sauf Zoé et Max, et Alice choisira avec qui chanter.');
   assert.deepEqual(page.node('attentionChoices').querySelectorAll('button').map(button => button.textContent), ['Oui, changer', 'Annuler']);
   await page.tap('attentionChoices', '[data-attn="cancel"]');
   assert.ok(!page.posts.some(([url]) => url === '/api/table/duet/open/reopen'), 'annulée : rien d’envoyé');
@@ -5032,9 +5046,10 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   assert.equal(fromPopup.toast().text, 'Duo avec Max.');
   // QR individuel : « Changer de partenaire » parle à la personne ; « Duos
   // uniquement » : le titre attendra son nouveau partenaire.
-  const paired = (extra = {}) => {
+  const paired = (extra = {}, excludedNames = null) => {
     const state = baseState(extra);
-    state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'accepted', kind: 'duo', partnerName: 'Zoé', call: true } }];
+    state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi',
+      duet: { state: 'accepted', kind: 'duo', partnerName: 'Zoé', call: true, ...(excludedNames ? { excludedNames } : {}) } }];
     return state;
   };
   const mine = await open({ state: paired({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 2 } }) });
@@ -5052,6 +5067,20 @@ test('candidatures : la fenêtre de l’auteur les range par niveau puis par arr
   assert.deepEqual(heldEnglish.node('attentionChoices').querySelectorAll('button').map(button => button.textContent), ['Yes, change', 'Cancel']);
   await heldEnglish.tap('attentionChoices', '[data-attn="yes"]');
   assert.equal(heldEnglish.toast().text, 'Open duet: anyone in the room can apply to sing with Alice.');
+  // En anglais : la confirmation nomme toutes les personnes écartées, et celle
+  // du refus d'un candidat.
+  const listed = await open({ state: paired({}, ['Max', 'Gus']), languages: ['en'] });
+  await listed.tap('peopleList', '[data-duet-reopen="e1"]');
+  assert.equal(listed.node('attentionText').textContent, 'Anyone in the room can apply except Zoé, Max and Gus, and Alice will choose who to sing with.');
+  const declineEnglish = await open({ state: stateWith(three.slice(0, 1)), languages: ['en'] });
+  await declineEnglish.tap('attentionChoices', '[data-attn="later"]');
+  await declineEnglish.tap(declineEnglish.find('peopleList', '[data-person-card="alice"]'), '[data-join-answer="no"][data-join-from="max"]');
+  assert.equal(declineEnglish.node('attentionTitle').textContent, 'Decline Max for “Mon titre”?');
+  assert.equal(declineEnglish.node('attentionText').textContent, 'Max will no longer see this call and can’t apply to it again.');
+  assert.deepEqual(declineEnglish.node('attentionChoices').querySelectorAll('button').map(button => button.textContent), ['Yes, decline', 'Cancel']);
+  await declineEnglish.tap('attentionChoices', '[data-attn="yes"]');
+  assert.deepEqual(declineEnglish.posts.at(-1), ['/api/table/duet/join/answer', { table: '1', access: 'secret', personId: 'alice', entryId: 'e1', fromId: 'max', accept: false }]);
+  assert.equal(declineEnglish.toast().text, 'Application declined.');
   // QR individuel, « Duos uniquement », en anglais.
   const solo = await open({ state: stateWith(three.slice(0, 1), { table: { id: 'Comptoir', name: 'En solo', individual: true, count: 2 } }) });
   assert.equal(solo.node('attentionTitle').textContent, '1 personne veut chanter « Mon titre » avec Alice');

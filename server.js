@@ -3282,6 +3282,18 @@ const fmtSong = (s) => s ? { entryId: s.entryId || null, songId: s.songId, title
     ...(s.duet.state === 'pending' ? { seen: !!s.duet.seenAt } : {}),
     // Duo né d'un appel : « Chanter seul » plutôt qu'« Annuler duo ».
     ...(s.duet.call ? { call: true } : {}) } : null } : null;
+// Titre vu par la table de son auteur (tablePeople) : un duo né d'un appel
+// nomme aussi les personnes écartées de l'appel (`excludedNames` : invitation
+// refusée, partenaire retiré ou remplacé, candidat refusé), que « Changer de
+// partenaire » cite parmi celles qui ne pourront plus postuler (relecture de
+// 281cf3b). Jamais dans la file publique ni sur une autre table (fmtSong).
+const fmtTableSong = (s) => {
+  const out = fmtSong(s);
+  const ids = Array.isArray(s?.duet?.call?.excludedIds) ? s.duet.call.excludedIds : [];
+  const names = ids.filter(pid => pid !== s.duet.partnerId).map(pid => sched.people.get(pid)?.name).filter(Boolean);
+  if (out?.duet && names.length) out.duet.excludedNames = names;
+  return out;
+};
 
 // Nom affiché d'un passage suivi : recalculé à partir de ses personnes
 // (Scheduler#passageLabel), jamais repris du texte enregistré, si bien
@@ -3562,7 +3574,8 @@ function publicState(person, tableId, managed = null) {
   // l'affichage (client.html, renderInfos).
   // `applicants` : candidatures reçues (chaque téléphone retrouve les
   // siennes dans sentJoinRequests). Une personne écartée de l'appel (refus,
-  // retrait, partenaire remplacé : Scheduler#_reopenCall) ne le voit pas.
+  // retrait, partenaire remplacé : Scheduler#_reopenCall ; candidat refusé :
+  // Scheduler#answerDuetJoin) ne le voit pas.
   const volunteers = presentManaged(managed);
   if (volunteers.length) {
     out.openDuets = sched.openDuets().filter(open => open.entryId !== sending).map(open => ({
@@ -3625,7 +3638,7 @@ function publicState(person, tableId, managed = null) {
       // le téléphone conseille de le rescanner depuis la même application.
       ...(t?.individual && p.viaEvent ? { viaEvent: true } : {}),
       active: !p.withdrawnAt,
-      songs: sched.songsOf(p).map(fmtSong),
+      songs: sched.songsOf(p).map(fmtTableSong),
       confirmed: confirmedForPage(p),
       needConfirm: needsPresence(p),
       ...(invites => ({ invite: invites[0] ? { fromName: invites[0].fromName, song: invites[0].song } : null, invites }))(invitesFor(p)),

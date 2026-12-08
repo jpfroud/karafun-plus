@@ -46,8 +46,9 @@ const DAY_MS = 24 * 3600 * 1000;
 // dans le reçu d'un envoi) ; une v3.6 les garde sans s'en servir (les
 // nouveaux passent tous d'abord, et un duo où l'on n'est qu'invité compte
 // comme son premier titre). v3.8.0 y ajoute les niveaux des candidatures
-// (`duoRequests[].level`), les personnes écartées d'un appel rouvert
-// (`duet.excludedIds`, aussi dans `duet.call`) et le duo né d'un appel
+// (`duoRequests[].level`), les personnes écartées d'un appel (rouvert, ou
+// candidat refusé par son auteur : `duet.excludedIds`, aussi dans
+// `duet.call`) et le duo né d'un appel
 // (`duet.call`), qui se rouvre si l'invité s'en va ; une v3.7 les ignore (un
 // duo né d'un appel y est un duo ordinaire, solo si l'invité s'en va) et n'y
 // accepte pas une candidature à un duo ouvert. Le niveau de l'auteur d'un
@@ -91,7 +92,8 @@ function cleanSongSettings(song) {
 // Niveaux (v3.8.0) : 1 à 3, sinon retirés, sans échec ; `call` d'un duo né
 // d'un appel réduit à ses deux niveaux ; une candidature au niveau abîmé est
 // gardée sans niveau.
-// Personnes écartées d'un appel rouvert : des identifiants, chacun une fois.
+// Personnes écartées d'un appel (rouvert, ou candidat refusé) : des
+// identifiants, chacun une fois.
 function cleanIds(ids) {
   return Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string' && id))] : [];
 }
