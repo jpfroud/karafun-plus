@@ -151,8 +151,10 @@ test('candidatures : toute table, même la sienne, avec un niveau ; l’auteur c
   assert.deepEqual(inbox(ben), [['joinRefused', { name: 'Léa', title: 'Titre' }]]);
   assert.equal(open.duet.state, 'open');
   // Léa choisit Max, qui connaît moins la chanson que Bob : son choix prime.
+  // Ben, refusé, reste écarté si le duo se rouvre ; Ana, qui s'est retirée,
+  // non (relecture de 8f516bb).
   s.answerDuetJoin(lea, open.entryId, max.id, true);
-  assert.deepEqual(open.duet, { partnerId: max.id, state: 'accepted', call: { partnerLevel: 1 } });
+  assert.deepEqual(open.duet, { partnerId: max.id, state: 'accepted', call: { partnerLevel: 1, excludedIds: [ben.id] } });
   assert.equal(open.duoRequests, undefined);
   assert.deepEqual(s.openDuets(), [], 'plus aucun bandeau');
   assert.deepEqual(inbox(max), [['joinAccepted', { name: 'Léa', title: 'Titre', open: true }]]);
@@ -175,6 +177,36 @@ test('candidatures : toute table, même la sienne, avec un niveau ; l’auteur c
   assert.ok(!s.Q.includes(zoe.id), 'Zoé, sans titre, n’entre pas dans la file en rejoignant un duo');
   assert.equal(new Set(s.Q).size, s.Q.length, 'aucun ticket en double');
   assert.deepEqual(s.Q.filter(pid => pid === max.id), [max.id], 'Max : un seul ticket, invité ou pas');
+});
+
+// Relecture de 8f516bb (audit des cas limites) : un candidat que l'auteur
+// refuse ne voit plus l'appel et ne peut plus y postuler, comme qui a refusé
+// une invitation ou s'est retiré (`excludedIds`). Avant, il repostulait
+// aussitôt : sa nouvelle heure faisait revenir et sonner la fenêtre de
+// l'auteur remise à plus tard, et le choix d'office pouvait le prendre à
+// l'envoi. Une candidature que son candidat retire se renvoie toujours, par
+// exemple avec d'autres étoiles.
+test('candidature refusée : ni nouvelle candidature ni choix d’office pour ce candidat ; une candidature retirée se renvoie', () => {
+  const { s, events, lea, zoe } = night();
+  const bob = s.join({ tableId: '4', name: 'Bob', headcount: 2 });
+  const open = s.openDuet(lea, { song: song(1, 'Titre') });
+  s.requestDuetJoin(zoe, lea.id, open.entryId, 3);
+  s.requestDuetJoin(bob, lea.id, open.entryId, 1);
+  s.answerDuetJoin(lea, open.entryId, zoe.id, false);
+  assert.deepEqual(open.duet, { state: 'open', openedAt: open.duet.openedAt, excludedIds: [zoe.id] }, 'Zoé, refusée : écartée de l’appel');
+  assert.deepEqual(inbox(zoe), [['joinRefused', { name: 'Léa', title: 'Titre' }]]);
+  assert.throws(() => s.requestDuetJoin(zoe, lea.id, open.entryId, 3), { message: 'Ce duo cherche un autre partenaire.' },
+    'Zoé ne repostule pas : la fenêtre de Léa remise à plus tard ne revient pas pour elle');
+  assert.deepEqual(of(events, 'duo.joinRequested').map(row => row.requesterId), [zoe.id, bob.id]);
+  // Bob retire sa candidature et la renvoie avec plus d'étoiles.
+  s.cancelDuetJoin(bob, lea.id, open.entryId);
+  s.requestDuetJoin(bob, lea.id, open.entryId, 2);
+  assert.deepEqual(s.duetJoinRequestsFor(lea).map(row => [row.fromName, row.level]), [['Bob', 2]]);
+  // À l'envoi, sans choix de Léa : Bob, jamais Zoé, qui connaissait mieux la
+  // chanson ; l'exclusion suit le duo, pour une réouverture.
+  s.commit(s.select()); // Max d'abord (titre ajouté avant)
+  assert.deepEqual(s.select({ sending: true }).ids, [lea.id, bob.id]);
+  assert.deepEqual(open.duet, { partnerId: bob.id, state: 'accepted', call: { partnerLevel: 2, excludedIds: [zoe.id] } });
 });
 
 // Règle d'avant le 6 décembre 2026, gardée pour rejouer les anciens journaux
