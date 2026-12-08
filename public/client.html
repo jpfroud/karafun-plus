@@ -1240,6 +1240,10 @@
   let declineOpen = null;
   const declineDrafts = new Map();
   let attentionBusy = false;
+  // Message du transfert annoncé par le relevé en cours (`refresh`) : une
+  // confirmation qui se ferme pendant ce relevé y ajoute son mot au lieu de
+  // l'écraser (relecture de 80e4e33).
+  let transferNotice = '';
   const DECLINE_MAX = 80;
   const declineAnswers = () => [['unfamiliar', '🤔', t('Je ne la connais pas bien')],
     ['tooHard', '😅', t('Trop dur pour moi')], ['notNow', '🙏', t('Pas cette fois, merci !')]];
@@ -1483,12 +1487,14 @@
   // Renvoie vrai si une nouvelle demande vient d'arriver.
   function renderAttention() {
     // Confirmation périmée (son objet a disparu à la mise à jour) : elle se
-    // ferme avec un mot (`gone`, lu à la fermeture ; vide : sans mot), sauf
+    // ferme avec un mot (`gone`, lu à la fermeture ; vide : sans mot), à la
+    // suite du message d'un transfert annoncé par le même relevé, sauf
     // pendant l'envoi de sa réponse.
     if (confirmItem?.valid && !attentionBusy && !confirmItem.valid()) {
       const gone = typeof confirmItem.gone === 'function' ? confirmItem.gone() : confirmItem.gone;
       confirmItem = null;
-      if (gone) toast(gone);
+      if (gone && transferNotice) toast(`${transferNotice} ${gone}`, false, { ms: 9000 });
+      else if (gone) toast(gone);
     }
     attentionItems = pendingActions();
     // Invitation disparue (expirée, annulée, partie vers KaraFun) : l'étape se ferme.
@@ -2349,14 +2355,16 @@
         if (person) movedAway.push(person.name);
       }
       if (changed) try { localStorage.setItem(tokensKey, JSON.stringify(personTokens)); } catch (_) {}
-      if (movedAway.length) toast(t('La gestion de {names} est passée sur un autre téléphone.', { names: movedAway.join(', ') }));
+      const transferText = movedAway.length ? t('La gestion de {names} est passée sur un autre téléphone.', { names: movedAway.join(', ') }) : '';
+      if (transferText) toast(transferText);
       // Transfert terminé : sa fiche (QR, liens, code) n'a plus d'objet ici.
       if (transferSheetFor && !granted.has(transferSheetFor) && !$('sheet').hidden) closeSheet();
       if (targetPersonId && !managedPeople().some(person => String(person.id) === targetPersonId)) {
         targetPersonId = '';
         duetMode = false;
       }
-      render();
+      transferNotice = transferText;
+      try { render(); } finally { transferNotice = ''; }
       setConnection(() => t('À jour'), 'ok');
       openPersonalEntry();
       if (Object.keys(follows).length) runFollows();
@@ -3073,7 +3081,7 @@
       }
       const pickMarkup = [...applications.values()].map(rows => {
         rows.sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
-        const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" data-join-label="${esc(row.fromLabel || row.fromName || '')}" data-join-title="${esc(row.song?.title || '')}" aria-label="${esc(yes ? t('Choisir {name}', { name: row.fromLabel || row.fromName || t('Quelqu’un') }) : t('Refuser {name}', { name: row.fromLabel || row.fromName || t('Quelqu’un') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
+        const choice = (row, yes) => `<button type="button" class="btn small${yes ? ' primary' : ' ghost'}" data-join-answer="${yes ? 'yes' : 'no'}" data-join-open="1" ${by} data-join-entry="${esc(row.entryId)}" data-join-from="${esc(row.fromId)}" data-join-name="${esc(row.fromName || '')}" data-join-label="${esc(row.fromLabel || row.fromName || '')}" data-join-title="${esc(row.song?.title || '')}" aria-label="${esc(yes ? t('Choisir {name} pour « {title} »', { name: row.fromLabel || row.fromName || t('Quelqu’un'), title: row.song?.title || t('ce titre') }) : t('Refuser {name} pour « {title} »', { name: row.fromLabel || row.fromName || t('Quelqu’un'), title: row.song?.title || t('ce titre') }))}">${esc(yes ? t('Choisir') : t('Refuser'))}</button>`;
         return `<div class="notice warn"><b>${esc(tp(rows.length, '{n} candidature pour « {title} »', '{n} candidatures pour « {title} »', { title: rows[0].song?.title || t('ce titre') }))}</b>
           <ul class="applicants">${rows.map(row => `<li><span class="grow">${esc(row.fromLabel || row.fromName || t('Quelqu’un'))}${starsMarkup(row.level)}</span>${canEdit ? `<span class="pick-actions">${choice(row, true)}${choice(row, false)}</span>` : ''}</li>`).join('')}</ul>
           ${canEdit ? `<p class="tiny muted">${esc(pickHint(person))}</p>` : leftNotice(person)}</div>`;
