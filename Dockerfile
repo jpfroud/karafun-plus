@@ -5,7 +5,7 @@
 # (APT::Get::Upgrade-By-Source-Package=false) : sinon apt mettrait aussi à niveau
 # les autres paquets installés de la même source, et leur propre étape, les trouvant
 # déjà corrigés, arrêterait la construction.
-FROM --platform=$BUILDPLATFORM maven:3.10-eclipse-temurin-25@sha256:047a82fc82c613266cfb1b66fd920be9c8ba51fd67edc68245e4542768f45e36 AS solveur
+FROM --platform=$BUILDPLATFORM maven:3.10-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e AS solveur
 WORKDIR /build
 COPY solver/pom.xml solver/pom.xml
 COPY solver/src solver/src
@@ -118,6 +118,34 @@ RUN corrige=3.5.10-1~deb13u1 \
  && rm -rf /var/lib/apt/lists/* \
  && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge "$corrige"; then \
       echo "openssl-provider-legacy sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
+    fi
+# Correctif de la glibc publié par Debian (CVE-2026-136270) que l'image
+# node:26-trixie-slim n'embarque pas encore (2.41-12+deb13u4 au 14 décembre 2026),
+# pour ses deux paquets installés, libc6 et libc-bin : une étape chacun (libc-bin
+# accepte toute libc6 2.41, l'une monte sans l'autre). Mise à niveau de ce seul
+# paquet, puis version vérifiée : un miroir de Debian en retard laisserait sinon
+# l'ancienne, sans erreur. À retirer dès que l'empreinte de l'image de base
+# contient le correctif : la construction échoue alors en le disant, et le retrait
+# se fait dans la PR d'empreinte de Dependabot (SECURITY.md).
+RUN corrige=2.41-12+deb13u6 \
+ && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge "$corrige"; then \
+      echo "libc6 de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libc6 \
+ && rm -rf /var/lib/apt/lists/* \
+ && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge "$corrige"; then \
+      echo "libc6 sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
+    fi
+RUN corrige=2.41-12+deb13u6 \
+ && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge "$corrige"; then \
+      echo "libc-bin de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libc-bin \
+ && rm -rf /var/lib/apt/lists/* \
+ && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge "$corrige"; then \
+      echo "libc-bin sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
     fi
 # L'application n'utilise que node : npm, npx, corepack et yarn de l'image de
 # base (et leurs propres dépendances, souvent signalées vulnérables) sont retirés.
