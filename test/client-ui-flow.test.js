@@ -262,13 +262,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   finishTyping();
   await settle(); await settle();
   assert.match(get('battleSearchResults').innerHTML, /Bohemian Rhapsody/, 'nouvel essai après l’échec');
-  // Trois titres à choisir avant le vote (demande du 18 décembre 2026).
+  // Un titre suffit pour le vote ; on peut en ajouter deux autres (demande
+  // du 18 décembre 2026 : plusieurs titres possibles, aucun imposé).
   const pickResult = index => get('battleSearchResults').listeners.click({ target: { closest: selector => selector === '[data-battle-result]'
     ? { dataset: { battleResult: String(index) } } : null } });
   pickResult(0);
   assert.match(get('battleSelected').innerHTML, /Bohemian Rhapsody/);
   assert.equal(get('battleMyChoice').value, '42');
-  assert.equal(get('startBattleVote').disabled, true, 'un seul titre : pas encore de vote');
+  assert.equal(get('startBattleVote').disabled, false, 'un seul titre : le vote peut déjà partir');
   pickResult(1);
   pickResult(2);
   assert.equal(get('startBattleVote').disabled, false);

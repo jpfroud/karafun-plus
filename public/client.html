@@ -3633,8 +3633,8 @@
     $('battleText').hidden = idle;
     $('battleHelp').hidden = !idle;
     $('battleHelpText').textContent = idle ? [t('Le bar lance un titre collectif. Au départ, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.'),
-      battle.minVoters > 1 ? t('Envie de chanter tous ensemble ? Propose trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.', { n: battle.minVoters })
-        : t('Envie de chanter tous ensemble ? Propose trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.')].join(' ') : '';
+      battle.minVoters > 1 ? t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.', { n: battle.minVoters })
+        : t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.')].join(' ') : '';
     $('battleText').textContent = idle ? '' : battle.phase === 'voting'
       ? [songVote ? t('Choisis un titre ou « Pas de Battle ».') : t('Vote ouvert : oui ou non.'),
         t('Fin du vote dans {clock}.', { clock: clock(battle.closesAt) }),
@@ -4275,7 +4275,7 @@
       !(Number.isFinite(battle.registered) && battle.registered < (battle.minVoters || 1));
   }
 
-  // Titres d'une proposition de Battle : trois, à remplir avant le vote.
+  // Titres d'une proposition de Battle : trois au plus, un seul suffit.
   const BATTLE_SONGS = 3;
   function addToBattleDraft(song) {
     if (!song?.songId) return false;
@@ -4336,15 +4336,15 @@
     renderBattlePick();
     const selected = battleDraft;
     let found = [];
-    // Trois créneaux numérotés, à remplir avant de lancer le vote (demande du
-    // 18 décembre 2026 : beaucoup de Battles partaient avec un seul titre, faute
-    // de savoir qu'on pouvait en proposer plusieurs). Un créneau vide mène à la
-    // recherche ; « Lancer le vote » dit combien de titres manquent. Le serveur
-    // accepte toujours de 1 à 3 titres (pages restées ouvertes, bar).
+    // Trois créneaux numérotés, toujours visibles (demande du 18 décembre 2026 :
+    // beaucoup de Battles partaient avec un seul titre, faute de savoir qu'on
+    // pouvait en proposer plusieurs). Un créneau vide mène à la recherche ; un
+    // seul titre suffit pour lancer le vote, comme au serveur (1 à 3 titres) :
+    // le gérant a demandé de montrer la possibilité, pas de l'imposer.
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Proposer une Battle'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
-      <p class="small muted">${esc(t('Toute la salle chante ensemble. Choisis 3 titres du catalogue : chaque personne votera pour son préféré ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.'))}</p>
+      <p class="small muted">${esc(t('Toute la salle chante ensemble. Propose jusqu’à 3 titres du catalogue : chaque personne votera pour son préféré ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.'))}</p>
       ${owned.length === 1 ? `<input type="hidden" id="battleProposer" value="${esc(owned[0].id)}">` : `<label class="field" for="battleProposer">${esc(t('Qui propose la Battle ?'))}</label><select id="battleProposer">${owned.map(person => `<option value="${esc(person.id)}"${String(person.id) === String(battleProposerId) ? ' selected' : ''}>${esc(person.name)}</option>`).join('')}</select>`}
-      <div class="battle-slots-head"><b id="battleSelectedTitle">${esc(t('Les 3 titres de la Battle'))}</b><span id="battleSlotCount"></span></div>
+      <div class="battle-slots-head"><b id="battleSelectedTitle">${esc(t('Jusqu’à 3 titres'))}</b><span id="battleSlotCount"></span></div>
       <ul id="battleSelected" class="battle-slots" aria-labelledby="battleSelectedTitle"></ul>
       <form id="battleSearchForm"><label class="field" for="battleSearch">${esc(t('Chercher un titre ou un artiste'))}</label><div class="search-field"><input id="battleSearch" type="search" placeholder="${esc(t('Ex. Queen'))}" autocomplete="off" enterkeyhint="search"><button type="button" class="clear-input" id="battleSearchClear" aria-label="${esc(t('Effacer la recherche'))}" hidden>×</button></div></form>
       <div id="battleSearchResults" class="battle-search-results small muted"></div>
@@ -4354,7 +4354,6 @@
     const resultsNode = $('battleSearchResults');
     const renderPicked = () => {
       const current = $('battleMyChoice').value;
-      const missing = BATTLE_SONGS - selected.length;
       $('battleSelected').innerHTML = Array.from({ length: BATTLE_SONGS }, (_, index) => {
         const song = selected[index];
         const number = `<span class="slot-num" aria-hidden="true">${index + 1}</span>`;
@@ -4362,15 +4361,15 @@
           : `<li class="battle-slot empty"><button type="button" data-battle-slot="${index}">${number}<span>＋ ${esc(t('Choisir le titre {n}', { n: index + 1 }))}</span></button></li>`;
       }).join('');
       $('battleSlotCount').textContent = `${selected.length}/${BATTLE_SONGS}`;
-      $('battleSlotCount').className = missing ? '' : 'done';
+      $('battleSlotCount').className = selected.length === BATTLE_SONGS ? 'done' : '';
       $('battleMyChoice').innerHTML = selected.length
         ? selected.map(song => `<option value="${song.songId}">${esc(fullSong(song))}</option>`).join('')
         : `<option value="">${esc(t('Ajoute d’abord un titre'))}</option>`;
       $('battleMyChoice').value = selected.some(song => String(song.songId) === current)
         ? current : String(selected[0]?.songId || '');
       $('battleMyChoice').disabled = !selected.length;
-      $('startBattleVote').disabled = missing > 0;
-      $('startBattleVote').textContent = missing > 0 ? tp(missing, 'Encore {n} titre à choisir', 'Encore {n} titres à choisir') : t('Lancer le vote');
+      $('startBattleVote').disabled = !selected.length;
+      $('startBattleVote').textContent = t('Lancer le vote');
       // Résultats déjà retenus : marqués ✓.
       for (const button of resultsNode.querySelectorAll('[data-battle-result]')) {
         const song = found[Number(button.dataset.battleResult)];
@@ -4430,7 +4429,7 @@
       const song = found[Number(button.dataset.battleResult)];
       if (!song || !addToBattleDraft(song)) return;
       renderPicked();
-      // Troisième titre : le bouton du vote, désormais actif, se montre.
+      // Créneaux pleins : le bouton du vote se montre.
       if (selected.length === BATTLE_SONGS) $('startBattleVote').scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
     });
     $('battleSelected').addEventListener('click', event => {
@@ -4443,7 +4442,7 @@
       renderPicked();
     });
     $('startBattleVote').addEventListener('click', () => perform($('startBattleVote'), async () => {
-      if (selected.length < BATTLE_SONGS) throw new Error(t('Choisis 3 titres pour la Battle.'));
+      if (!selected.length) throw new Error(t('Choisis au moins un titre.'));
       const result = await post('/api/table/battle/propose', { personId: $('battleProposer').value,
         songs: selected, proposerChoice: Number($('battleMyChoice').value) });
       battleDraft = [];

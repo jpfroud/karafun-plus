@@ -1958,21 +1958,26 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   assert.equal(page.node('battleSearchResults').textContent, 'Aucun titre trouvé.');
   await search('x');
   assert.equal(page.node('battleSearchResults').textContent, 'Tape au moins 2 lettres.');
-  // Trois créneaux numérotés, vides ; le vote attend trois titres (demande du 18 décembre 2026).
+  // Trois créneaux numérotés, toujours visibles : on voit qu'on peut proposer
+  // jusqu'à trois titres ; un seul suffit pour le vote (demande du 18 décembre
+  // 2026, sans obligation de trois titres).
   const slots = () => page.node('battleSelected').querySelectorAll('li').map(li => li.querySelector('b')?.textContent || li.querySelector('[data-battle-slot]')?.textContent);
   assert.deepEqual(slots(), ['1＋ Choisir le titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleSlotCount').textContent, '0/3');
   assert.equal(page.node('startBattleVote').disabled, true);
-  assert.equal(page.node('startBattleVote').textContent, 'Encore 3 titres à choisir');
+  assert.equal(page.node('startBattleVote').textContent, 'Lancer le vote');
   // Un créneau vide mène à la recherche.
   await page.click(page.find('battleSelected', '[data-battle-slot="1"]'));
   assert.ok(page.document.activeElement === page.node('battleSearch'), 'créneau vide : curseur dans la recherche');
   await search('Titre');
-  for (const index of [0, 1]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
+  await page.tap('battleSearchResults', '[data-battle-result="0"]');
+  assert.deepEqual(slots(), ['Titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3'], 'les créneaux libres restent proposés');
+  assert.equal(page.node('battleSlotCount').textContent, '1/3');
+  assert.equal(page.node('startBattleVote').disabled, false, 'un titre : le vote peut partir');
+  assert.equal(page.node('startBattleVote').textContent, 'Lancer le vote');
+  await page.tap('battleSearchResults', '[data-battle-result="1"]');
   assert.deepEqual(slots(), ['Titre 1', 'Titre 2', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleSlotCount').textContent, '2/3');
-  assert.equal(page.node('startBattleVote').textContent, 'Encore 1 titre à choisir');
-  assert.equal(page.node('startBattleVote').disabled, true, 'deux titres : pas encore de vote');
   assert.deepEqual(page.node('battleSearchResults').querySelectorAll('[data-battle-result]').map(button => button.getAttribute('aria-pressed')),
     ['true', 'true', 'false', 'false'], 'titres retenus marqués ✓ dans les résultats');
   assert.equal(page.node('battleMyChoice').value, '41', 'son vote : premier titre');
@@ -1980,9 +1985,8 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   await page.tap('battleSearchResults', '[data-battle-result="2"]');
   assert.equal(page.node('battleMyChoice').value, '42', 'le vote choisi est gardé quand on ajoute un titre');
   assert.equal(page.node('battleSlotCount').textContent, '3/3');
-  assert.equal(page.node('startBattleVote').disabled, false, 'trois titres : le vote peut partir');
-  assert.equal(page.node('startBattleVote').textContent, 'Lancer le vote');
-  assert.ok(page.node('startBattleVote').scrolled, 'le bouton du vote se montre au troisième titre');
+  assert.equal(page.node('startBattleVote').disabled, false);
+  assert.ok(page.node('startBattleVote').scrolled, 'créneaux pleins : le bouton du vote se montre');
   await page.tap('battleSearchResults', '[data-battle-result="2"]');
   assert.deepEqual(page.toast(), { text: 'Titre déjà proposé.', bad: true, warn: false, hidden: false });
   await page.tap('battleSearchResults', '[data-battle-result="3"]');
@@ -1990,22 +1994,21 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   await page.tap('battleSelected', '[data-battle-remove="1"]');
   assert.deepEqual(slots(), ['Titre 1', 'Titre 3', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleMyChoice').value, '41', 'titre retiré : le vote revient au premier');
-  assert.equal(page.node('startBattleVote').disabled, true, 'titre retiré : le vote attend de nouveau');
+  assert.equal(page.node('startBattleVote').disabled, false, 'titre retiré : deux titres, le vote peut toujours partir');
   await page.tap('battleSelected', '[data-battle-remove="0"]');
   await page.tap('battleSelected', '[data-battle-remove="0"]');
   assert.deepEqual(slots(), ['1＋ Choisir le titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleMyChoice').textContent, 'Ajoute d’abord un titre');
   assert.equal(page.node('battleMyChoice').disabled, true);
   assert.equal(page.node('startBattleVote').disabled, true, 'rien à proposer');
-  // Bouton forcé (page restée ouverte) : rien ne part sans trois titres.
-  await page.tap('battleSearchResults', '[data-battle-result="3"]');
+  // Bouton forcé (page restée ouverte) : rien ne part sans titre.
   const posted = page.posts.length;
   page.dispatch(page.node('startBattleVote'), 'click');
   await page.settle();
   assert.equal(page.posts.length, posted);
-  assert.deepEqual(page.toast(), { text: 'Choisis 3 titres pour la Battle.', bad: true, warn: false, hidden: false });
+  assert.deepEqual(page.toast(), { text: 'Choisis au moins un titre.', bad: true, warn: false, hidden: false });
 
-  for (const index of [0, 1]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
+  for (const index of [3, 0, 1]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
   await page.change('battleProposer', 'bob');
   await page.click(page.node('startBattleVote'));
   assert.deepEqual(page.posts.at(-1), ['/api/table/battle/propose', { table: '1', access: 'secret', personId: 'bob',
@@ -2020,9 +2023,10 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
     assert.equal(page.node('battleSlotCount').textContent, '0/3', 'nouvelle proposition : créneaux vides');
     assert.equal(page.node('battleProposer').value, 'bob', 'la personne qui propose est retenue');
     await search('Titre');
-    for (const index of [0, 1, 2]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
+    await page.tap('battleSearchResults', '[data-battle-result="0"]');
     await page.click(page.node('startBattleVote'));
     assert.equal(page.toast().text, message);
+    assert.equal(page.posts.at(-1)[1].songs.length, 1, 'proposition d’un seul titre envoyée');
   }
 
   // Recherche en panne, puis lien de table refusé.
@@ -7571,7 +7575,7 @@ test('E3, E4 : Battle au repos repliée sous « Comment ça marche ? » ; carte 
   assert.equal(help.hidden, false);
   assert.equal(help.open, undefined, 'replié');
   assert.match(help.querySelector('summary').textContent, /^Comment ça marche\s\?$/);
-  assert.match(page.node('battleHelpText').textContent, /^Le bar lance un titre collectif\..*Propose trois titres/);
+  assert.match(page.node('battleHelpText').textContent, /^Le bar lance un titre collectif\..*Propose jusqu’à trois titres/);
   page.state.battle = { ...page.state.battle, phase: 'voting', mode: 'songs', songOptions: [{ songId: 9, title: 'Tube', artist: 'Groupe', votes: 0 }],
     eligiblePersonIds: ['alice'], closesAt: Date.now() + 60000 };
   await page.poll();
