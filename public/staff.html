@@ -2781,8 +2781,8 @@
       // Solos et duos déjà chantés ce soir par chaque chanteur de la ligne
       // (invitée de duo comprise) : le nombre sur la ligne, le détail et
       // l'heure du dernier de chaque au survol, pour repérer d'un coup d'œil
-      // une attente trop longue (demande du 30 novembre 2026). En dernier :
-      // faute de place, il est coupé avant les badges qui appellent un geste.
+      // une attente trop longue (demande du 30 novembre 2026). En dernier
+      // des badges, qui ont leur ligne sous le nom à partir de 651 px.
       // Avec la durée écoulée depuis, à la minute de l'horloge du serveur
       // comme l'activité des solos (demande du 1er décembre 2026 : « il y a
       // 35 minutes » plutôt que l'heure seule). Sous 900 px, sans survol, le
@@ -2796,8 +2796,8 @@
       const stageDetail = singers.map(p => `${p.name} : ${stageCount(p.stages?.solo || 0, 'solo', 'solos', p.stages?.soloAt)}` +
         ` · ${stageCount(p.stages?.duo || 0, 'duo', 'duos', p.stages?.duoAt)}`).join('\n');
       const stageShown = singers.some(p => p.stages?.solo || p.stages?.duo);
-      // Le prénom donne le même détail au survol : le badge, en fin de ligne,
-      // peut être coupé faute de place (relecture du 1er décembre 2026). La
+      // Le prénom donne le même détail au survol : le badge est caché au
+      // téléphone (relecture du 1er décembre 2026). La
       // bulle d'un repère garde sa taille : plus haute, elle couvrait la
       // ligne du dessous et ses boutons.
       const personTitle = [q.name || q.singer || '—', stageShown ? stageDetail : ''].filter(Boolean).join('\n');
@@ -2818,12 +2818,13 @@
       // largeurs (comme « ⚠ Doublon ») ; la phrase complète est dans l'infobulle.
       const tooLongTitle = q.tooLongSec && S.tooLong?.limitSec ? `Ce titre dure ${minSec(q.tooLongSec)}, plus que la durée maximale de ${minSec(S.tooLong.limitSec)} (« Plus » › « Règles de la soirée » › « Durée et réglages des titres ») : ajouté avant la limite, il reste dans la file sauf retrait.` : '';
       const tooLongTag = tooLongTitle ? `<span class="badge too-long-tag" title="${esc(tooLongTitle)}">trop long</span>` : '';
-      // Repères au début du titre : avec eux, le titre (et ses réglages) forme
-      // un bloc qui passe dessous quand il ne tient pas à côté ; l'interprète
-      // n'a que la place qui reste (app.css, .song-main).
+      // Repères au début du titre : avec eux, le titre (et ses réglages,
+      // .song-main) forme un bloc qui passe dessous quand il ne tient pas à
+      // côté. Au téléphone, l'interprète suit le titre après « · » ; à partir
+      // de 651 px, il a sa ligne sous le titre, sans « · » (app.css).
       const marks = tooLongTag + repeatBadge(q.repeat);
       const songMain = `<span class="song-title">${esc(title)}</span>${q.song?.settings ? ` ${tuneBadge(q.song.settings, q.tracks)}` : ''}`;
-      const songArtist = artist ? `<span class="song-artist"> · ${esc(artist)}</span>` : '';
+      const songArtist = artist ? `<span class="song-artist"><span class="song-sep"> · </span>${esc(artist)}</span>` : '';
       // Réglages de titre : tout titre à venir de la file, même déjà chargé dans KaraFun.
       const tunable = q.song?.entryId && (q.source === 'helper' || (q.ours && (q.source === 'karafun' || q.source === 'envoi')));
       const tune = tunable ? `<button class="btn small" data-song-settings="${esc(q.song.entryId)}" data-person-id="${esc(q.ids?.[0] ?? q.id ?? '')}" aria-label="Réglages de « ${esc(title)} » : tonalité, tempo, voix">Réglages</button>` : '';
@@ -2837,8 +2838,9 @@
       return `<div class="queue-item${moveArmed === q.id ? ' move-selected' : ''}${key && selectedLines.has(key) ? ' picked' : ''}" ${movable ? `data-drag-id="${esc(q.id)}" data-visible-index="${index}"` : ''}>
         <span class="row-pick">${key ? `<input type="checkbox" data-pick="${esc(key)}" ${selectedLines.has(key) ? 'checked' : ''} aria-label="Sélectionner ${esc(q.name || q.singer || 'ce titre')}">` : '<span></span>'}<button class="drag-handle" type="button" ${movable ? `draggable="true" data-handle="${esc(q.id)}" aria-label="Déplacer ${esc(q.name || q.singer || 'ce passage')}"` : 'disabled aria-hidden="true"'}>⠿</button></span>
         <strong>${q.pos}</strong>
-        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère"${stageShown ? ` title="${esc(stageDetail)}"` : ''}>${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(personTitle)}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${phoneTags}${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${previousBadge(lineIds)}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}${stageBadge}</span></div>
-        <div class="song-cell${marks ? ' has-marks' : ''}" title="${esc(title)}${artist ? ` — ${esc(artist)}` : ''}">${marks ? `${marks}<span class="song-main">${songMain}</span>` : songMain}${songArtist}</div>
+        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère"${stageShown ? ` title="${esc(stageDetail)}"` : ''}>${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(personTitle)}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}</div>
+        <span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${phoneTags}${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${previousBadge(lineIds)}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}${stageBadge}</span>
+        <div class="song-cell${marks ? ' has-marks' : ''}" title="${esc(title)}${artist ? ` — ${esc(artist)}` : ''}">${marks}<span class="song-main">${songMain}</span>${songArtist}</div>
         <div class="eta">${q.eta ? hhmm(q.eta) : '—'}</div>
         <div class="row-actions${(actions || stageInfo) && openRowMenu === menu ? ' open' : ''}${up ? ' up' : ''}">${actions || stageInfo ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(menu || '')}" aria-expanded="${openRowMenu === menu}" aria-label="${actions ? 'Actions' : 'Solos et duos'} pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>${stageInfo && openRowMenu === menu ? stageInfo : ''}
       </div>`;

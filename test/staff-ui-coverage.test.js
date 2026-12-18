@@ -855,6 +855,13 @@ test('file du bar : solos et duos déjà chantés, heure et durée du dernier, a
   world.queue[2].ids = ['bruno']; // envoi en cours, sans action
   const page = await openPage({ world });
   const lines = rows(page);
+  // Demande du 18 décembre 2026 : les badges ont leur propre case de la ligne,
+  // sous le nom à partir de 651 px (app.css), et non plus le bout de la
+  // cellule du nom, où ils étaient coupés (« Premier passage » réduit à « Pr »).
+  for (const line of lines) {
+    assert.equal(line.querySelector('.person-cell .queue-tags'), null, 'badges hors de la cellule du nom');
+    assert.ok(line.children.includes(line.querySelector('.queue-tags')), 'badges dans une case de la ligne');
+  }
   const stage = line => line.querySelector('.queue-tags .badge.stage-count');
   assert.equal(stage(lines[0]).textContent, 'S2 D1');
   assert.equal(stage(lines[0]).title,
@@ -3868,8 +3875,13 @@ test('réglages de titre : file au téléphone, nom du titre avant le badge des 
   const page = await openPage({ world: tuneWorld() });
   const cell = page.in('qBody', '[data-song-settings="k1"]').closest('.queue-item').querySelector('.song-cell');
   // Cellule sur une ligne coupée à droite : le titre doit passer en premier, le badge ensuite.
-  assert.deepEqual(cell.children.filter(child => typeof child !== 'string').map(child => child.className),
-    ['song-title', 'badge tune', 'song-artist']);
+  // Le titre et son badge forment .song-main, puis l'interprète, sur sa ligne
+  // à partir de 651 px (demande du 18 décembre 2026, app.css).
+  const kids = node => node.children.filter(child => typeof child !== 'string').map(child => child.className);
+  assert.deepEqual(kids(cell), ['song-main', 'song-artist']);
+  assert.deepEqual(kids(cell.querySelector('.song-main')), ['song-title', 'badge tune']);
+  // « · » à part, caché quand l'interprète a sa ligne : au téléphone, il suit le titre.
+  assert.equal(cell.querySelector('.song-artist .song-sep').textContent, ' · ');
 });
 
 test('réglages de titre : refus arrivé fiche fermée, signalé au bar par un message et sur la ligne de la file', async () => {
@@ -5083,8 +5095,11 @@ test('troisième relecture : titre sous ses repères « trop long » et « ⚠ C
   assert.deepEqual(kids(both.querySelector('.song-main')), ['song-title']);
   assert.equal(both.querySelector('.song-main .song-title').textContent, 'Épopée');
   assert.equal(both.title, 'Épopée — Groupe');
-  assert.equal(plain.classList.contains('has-marks'), false, 'sans repère : cellule inchangée');
-  assert.deepEqual(kids(plain), ['song-title', 'song-artist']);
+  assert.equal(plain.classList.contains('has-marks'), false, 'sans repère : pas de cellule en flex');
+  // Le titre a aussi son bloc sans repère (18 décembre 2026) : deux lignes au
+  // plus à partir de 651 px, l'interprète dessous (app.css).
+  assert.deepEqual(kids(plain), ['song-main', 'song-artist']);
+  assert.deepEqual(kids(plain.querySelector('.song-main')), ['song-title']);
 });
 
 // Retours du 11 octobre : « Duos uniquement » et « Options par défaut ».
