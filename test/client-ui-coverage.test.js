@@ -653,17 +653,17 @@ test('durée maximale : titre trop long grisé « trop long », fiche avec le me
   assert.ok(page.$('appendSong'), 'titre normal : la fiche d’ajout habituelle');
   await page.tap('sheetPanel', '[data-close-sheet]');
 
-  // Proposition de Battle : le titre trop long est grisé et refusé.
+  // Proposition de Battle : un créneau ouvre le catalogue, où le titre trop
+  // long reste grisé et refusé.
   await page.click(page.node('nav-queue'));
   await page.tap('battleVotes', '[data-battle-propose]');
-  page.node('battleSearch').value = 'Rock';
-  await page.submit('battleSearchForm');
-  const result = page.find('battleSearchResults', '[data-battle-result="1"]');
-  assert.equal(result.className, 'too-long');
-  assert.match(page.node('battleSearchResults').innerHTML, /Rock · 6:12 · trop long/);
-  assert.match(page.node('battleSearchResults').innerHTML, />Groupe</, 'les autres titres gardent leur artiste seul');
-  await page.click(result);
-  assert.deepEqual(page.toast(), { text: 'Ce titre dure 6:12 : le bar limite les chansons à 5:00.', bad: true, warn: false, hidden: false });
+  await page.tap('battleSelected', '[data-battle-slot="0"]');
+  assert.equal(page.tabShown(), 'catalog');
+  assert.equal(page.find('catalogContent', '[data-song-index="1"]').className, 'song-row too-long');
+  await page.tap('catalogContent', '[data-song-index="1"]');
+  assert.match(page.sheetHtml(), /Ce titre dure 6:12 : le bar limite les chansons à 5:00\./);
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await page.click(page.node('battlePickDone'));
   assert.equal(page.node('battleSelected').querySelectorAll('[data-battle-remove]').length, 0, 'titre trop long non retenu');
 
   // En anglais, et sans limite : rien de grisé.
@@ -1933,17 +1933,14 @@ test('Battle : la personne admise au vote après son ouverture voit le vote au p
   }
 });
 
-test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limites et messages du vote', async () => {
+test('Battle : proposition à plusieurs, créneaux ouverts sur le catalogue, retrait, limites et messages du vote', async () => {
   const state = baseState();
   state.tablePeople.push(person('bob', 'Bob'));
   state.managedIds = ['alice', 'bob'];
   let proposeAnswer = { ok: true, battle: { phase: 'requested' } };
-  let searchAnswer = null;
-  let stateAnswer;
   const songs = [1, 2, 3, 4].map(n => ({ songId: 40 + n, title: `Titre ${n}`, artist: 'Groupe' }));
   const page = await open({ state, respond: url => {
-    if (url.startsWith('/api/state?')) return stateAnswer;
-    if (url.startsWith('/api/search?')) return searchAnswer || (url.includes('q=xyz') ? [] : songs);
+    if (url.startsWith('/api/search?')) return songs;
     if (url === '/api/table/battle/propose') return proposeAnswer;
     return undefined;
   } });
@@ -1951,46 +1948,74 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
     await page.tap('battleVotes', '[data-battle-propose]');
     assert.equal(page.find('sheetPanel', 'h3').textContent, 'Proposer une Battle');
   };
-  const search = async term => { page.node('battleSearch').value = term; await page.submit('battleSearchForm'); };
+  const slots = () => page.node('battleSelected').querySelectorAll('li').map(li => li.querySelector('b')?.textContent || li.querySelector('[data-battle-slot]')?.textContent);
+  // Un créneau vide ouvre le catalogue, champ vidé et prêt à la frappe ; le
+  // titre touché remplit le créneau et ramène à la proposition (demande du
+  // 18 décembre 2026, suite : deux gestes avant de pouvoir taper).
+  const openSlot = async slot => {
+    await page.tap('battleSelected', `[data-battle-slot="${slot}"]`);
+    assert.equal(page.sheetOpen(), false, 'la fenêtre laisse la place au catalogue');
+    assert.equal(page.tabShown(), 'catalog');
+    assert.equal(page.node('battlePickBar').hidden, false, 'choix Battle annoncé');
+    assert.equal(page.document.activeElement, page.node('searchInput'), 'curseur dans la recherche du catalogue');
+    assert.equal(page.node('searchInput').value, '', 'champ vidé pour taper tout de suite');
+  };
+  const pick = async (slot, index) => {
+    await openSlot(slot);
+    await page.tap('catalogContent', `[data-song-index="${index}"]`);
+    assert.equal(page.sheetOpen(), true, 'titre touché : retour à la proposition');
+  };
   await openProposal();
   assert.deepEqual(page.node('battleProposer').querySelectorAll('option').map(option => option.textContent), ['Alice', 'Bob'], 'qui propose ?');
-  await search('xyz');
-  assert.equal(page.node('battleSearchResults').textContent, 'Aucun titre trouvé.');
-  await search('x');
-  assert.equal(page.node('battleSearchResults').textContent, 'Tape au moins 2 lettres.');
+  assert.equal(page.$('battleSearch'), null, 'la recherche est celle du catalogue');
+  assert.doesNotMatch(page.sheetHtml(), /Parcourir le catalogue/);
   // Trois créneaux numérotés, toujours visibles : on voit qu'on peut proposer
   // jusqu'à trois titres ; un seul suffit pour le vote (demande du 18 décembre
   // 2026, sans obligation de trois titres).
-  const slots = () => page.node('battleSelected').querySelectorAll('li').map(li => li.querySelector('b')?.textContent || li.querySelector('[data-battle-slot]')?.textContent);
   assert.deepEqual(slots(), ['1＋ Choisir le titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleSlotCount').textContent, '0/3');
   assert.equal(page.node('startBattleVote').disabled, true);
   assert.equal(page.node('startBattleVote').textContent, 'Lancer le vote');
-  // Un créneau vide mène à la recherche.
-  await page.click(page.find('battleSelected', '[data-battle-slot="1"]'));
-  assert.ok(page.document.activeElement === page.node('battleSearch'), 'créneau vide : curseur dans la recherche');
-  await search('Titre');
-  await page.tap('battleSearchResults', '[data-battle-result="0"]');
+  await page.change('battleProposer', 'bob');
+  await openSlot(0);
+  await page.type('searchInput', 'Titre');
+  await page.runTimers(300);
+  assert.match(page.node('catalogContent').textContent, /^Résultats pour « Titre »/);
+  await page.tap('catalogContent', '[data-song-index="0"]');
+  assert.equal(page.sheetOpen(), true, 'titre touché : retour à la proposition');
+  assert.equal(page.toast().text, '« Titre 1 » ajouté à la Battle.');
   assert.deepEqual(slots(), ['Titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3'], 'les créneaux libres restent proposés');
   assert.equal(page.node('battleSlotCount').textContent, '1/3');
   assert.equal(page.node('startBattleVote').disabled, false, 'un titre : le vote peut partir');
-  assert.equal(page.node('startBattleVote').textContent, 'Lancer le vote');
-  await page.tap('battleSearchResults', '[data-battle-result="1"]');
+  assert.equal(page.node('battleProposer').value, 'bob', 'la personne qui propose est gardée');
+  // Créneau suivant : la recherche d'avant reste affichée, le titre déjà
+  // retenu y est marqué ; le toucher de nouveau laisse le catalogue ouvert.
+  await openSlot(1);
+  assert.equal(page.find('catalogContent', '[data-song-index="0"]').getAttribute('aria-pressed'), 'true', 'titre retenu marqué ✓');
+  await page.tap('catalogContent', '[data-song-index="0"]');
+  assert.deepEqual(page.toast(), { text: 'Titre déjà proposé.', bad: true, warn: false, hidden: false });
+  assert.equal(page.sheetOpen(), false);
+  assert.equal(page.tabShown(), 'catalog');
+  await page.tap('catalogContent', '[data-song-index="1"]');
+  assert.equal(page.sheetOpen(), true);
   assert.deepEqual(slots(), ['Titre 1', 'Titre 2', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleSlotCount').textContent, '2/3');
-  assert.deepEqual(page.node('battleSearchResults').querySelectorAll('[data-battle-result]').map(button => button.getAttribute('aria-pressed')),
-    ['true', 'true', 'false', 'false'], 'titres retenus marqués ✓ dans les résultats');
   assert.equal(page.node('battleMyChoice').value, '41', 'son vote : premier titre');
   await page.change('battleMyChoice', '42');
-  await page.tap('battleSearchResults', '[data-battle-result="2"]');
-  assert.equal(page.node('battleMyChoice').value, '42', 'le vote choisi est gardé quand on ajoute un titre');
+  await pick(2, 2);
+  assert.equal(page.node('battleMyChoice').value, '42', 'le vote choisi est gardé au retour du catalogue');
   assert.equal(page.node('battleSlotCount').textContent, '3/3');
+  assert.equal(page.node('battleSelected').querySelector('[data-battle-slot]'), null, 'créneaux pleins : plus de case vide');
   assert.equal(page.node('startBattleVote').disabled, false);
-  assert.ok(page.node('startBattleVote').scrolled, 'créneaux pleins : le bouton du vote se montre');
-  await page.tap('battleSearchResults', '[data-battle-result="2"]');
-  assert.deepEqual(page.toast(), { text: 'Titre déjà proposé.', bad: true, warn: false, hidden: false });
-  await page.tap('battleSearchResults', '[data-battle-result="3"]');
+  // Créneaux pleins : « Proposer en Battle » depuis la fiche d'un titre refuse un quatrième.
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-song-index="3"]');
+  await page.click(page.node('songBattle'));
   assert.deepEqual(page.toast(), { text: 'Trois titres maximum.', bad: true, warn: false, hidden: false });
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await openProposal();
+  assert.equal(page.node('battleMyChoice').value, '42', 'fenêtre rouverte : le vote choisi reste');
   await page.tap('battleSelected', '[data-battle-remove="1"]');
   assert.deepEqual(slots(), ['Titre 1', 'Titre 3', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleMyChoice').value, '41', 'titre retiré : le vote revient au premier');
@@ -2008,8 +2033,7 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   assert.equal(page.posts.length, posted);
   assert.deepEqual(page.toast(), { text: 'Choisis au moins un titre.', bad: true, warn: false, hidden: false });
 
-  for (const index of [3, 0, 1]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
-  await page.change('battleProposer', 'bob');
+  for (const [slot, index] of [[0, 3], [1, 0], [2, 1]]) await pick(slot, index);
   await page.click(page.node('startBattleVote'));
   assert.deepEqual(page.posts.at(-1), ['/api/table/battle/propose', { table: '1', access: 'secret', personId: 'bob',
     songs: [44, 41, 42].map(songId => ({ songId, title: `Titre ${songId - 40}`, artist: 'Groupe' })), proposerChoice: 44 }]);
@@ -2022,23 +2046,11 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
     await openProposal();
     assert.equal(page.node('battleSlotCount').textContent, '0/3', 'nouvelle proposition : créneaux vides');
     assert.equal(page.node('battleProposer').value, 'bob', 'la personne qui propose est retenue');
-    await search('Titre');
-    await page.tap('battleSearchResults', '[data-battle-result="0"]');
+    await pick(0, 0);
     await page.click(page.node('startBattleVote'));
     assert.equal(page.toast().text, message);
     assert.equal(page.posts.at(-1)[1].songs.length, 1, 'proposition d’un seul titre envoyée');
   }
-
-  // Recherche en panne, puis lien de table refusé.
-  await openProposal();
-  searchAnswer = reply(503, { error: 'Recherche KaraFun indisponible.' });
-  await search('Queen');
-  assert.equal(page.node('battleSearchResults').textContent, 'Recherche KaraFun indisponible.');
-  searchAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
-  stateAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }); // QR révoqué : la relecture de l'état est refusée aussi (C3)
-  await search('Queen');
-  await page.settle();
-  assertInvalidLink(page);
 });
 
 // Demande du gérant du 26 octobre 2026 : rejoindre la Battle depuis la page,
@@ -2195,29 +2207,6 @@ test('catalogue saturé : Réessayer attend Retry-After, même après un changem
   await page.tap('catalogContent', '[data-retry]');
   assert.equal(attempts, 2);
   assert.match(page.node('catalogContent').textContent, /Années 80/);
-});
-
-test('recherche Battle saturée : la saisie suivante attend aussi Retry-After', async () => {
-  let attempts = 0;
-  let now = Date.now();
-  class Clock extends Date { static now() { return now; } }
-  const page = await open({ clock: Clock, respond: url => {
-    if (!url.startsWith('/api/search?')) return undefined;
-    return attempts++ === 0
-      ? reply(429, { error: 'Beaucoup de recherches en ce moment. Réessaie dans quelques secondes.' }, { 'Retry-After': '4' })
-      : [{ songId: 42, title: 'La chanson', artist: 'Groupe' }];
-  } });
-  await page.tap('battleVotes', '[data-battle-propose]');
-  page.node('battleSearch').value = 'Queen';
-  await page.submit('battleSearchForm');
-  assert.match(page.node('battleSearchResults').textContent, /Beaucoup de recherches/);
-  page.node('battleSearch').value = 'ABBA';
-  await page.submit('battleSearchForm');
-  assert.equal(attempts, 1, 'aucun appel réseau pendant le délai KaraFun');
-  now += 4000;
-  await page.submit('battleSearchForm');
-  assert.equal(attempts, 2);
-  assert.match(page.node('battleSearchResults').textContent, /La chanson/);
 });
 
 test('catalogue : Nouveautés, À découvrir, sélections vides, « Voir plus » et « Réessayer »', async () => {

@@ -165,10 +165,8 @@
   .client .battle-picked { list-style: none; padding: 0; margin: 8px 0 12px; }
   .client .battle-picked li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 7px 0; }
   .client .battle-picked li span { min-width: 0; overflow-wrap: anywhere; }
-  .client .battle-search-results { max-height: 180px; overflow: auto; }
-  .client .battle-search-results .picked b::after { content: ' ✓'; color: var(--ok); }
   /* Proposer une Battle (demande du 18 décembre 2026 : beaucoup de Battles partaient avec un seul titre) : trois
-     créneaux numérotés à remplir avant de lancer le vote ; un créneau vide, en pointillés, mène à la recherche. */
+     créneaux numérotés à remplir avant de lancer le vote ; un créneau vide, en pointillés, ouvre le catalogue. */
   .client .battle-slots-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 14px 0 6px; }
   .client .battle-slots-head b { font-size: 15px; }
   .client .battle-slots-head span { font-size: 13px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -188,7 +186,6 @@
     text-align: left; cursor: pointer; }
   .client .battle-slot.empty button:hover, .client .battle-slot.empty button:focus-visible { color: var(--text); border-color: var(--accent-2); }
   .client .battle-slot.empty .slot-num { background: transparent; border: 1.5px dashed rgba(169,163,199,.6); color: var(--muted); }
-  .client #battleBrowse { margin-top: 10px; }
   .client #battleSelectedTitle { margin: 12px 0 6px; color: var(--muted); font-size: 14px; }
   .client .sheet .panel { max-height: 88dvh; }
   .client .sheet-actions { display: grid; gap: 8px; margin-top: 14px; }
@@ -656,6 +653,9 @@
   let noticeRequest = 0;
   // Titres retenus pour proposer une Battle, gardés pendant la visite du catalogue.
   let battleDraft = [];
+  // Vote du proposant (« Ton vote ») : gardé quand la fenêtre se referme pour
+  // choisir un titre dans le catalogue, puis se rouvre.
+  let battleVoteChoice = '';
   let battlePickMode = false;
   let battleProposerId = '';
 
@@ -4406,6 +4406,11 @@
     }
   }
 
+  // Créneau vide de la Battle : le catalogue s'ouvre, champ vidé et prêt à la
+  // frappe, comme « ＋ Chanson » ; on y tape un titre ou on parcourt les
+  // sélections. Le titre touché remplit le créneau et ramène à la proposition
+  // (chooseSong), sans passer par « Voir ma proposition » (demande du 18
+  // décembre 2026, suite : deux gestes avant de pouvoir taper).
   function browseForBattle() {
     battleProposerId = $('battleProposer')?.value || battleProposerId;
     battlePickMode = true;
@@ -4414,8 +4419,13 @@
     duetMode = false;
     renderBattlePick();
     updateTarget();
+    clearTimeout(searchTimer);
+    $('searchInput').value = '';
+    renderSearchClear();
     setTab('catalog');
+    if (catalogView === shortTermView) reloadCatalog();
     window.scrollTo({ top: 0, behavior: scrollBehavior() });
+    $('searchInput').focus();
   }
 
   $('battlePickDone').addEventListener('click', () => { battlePickMode = false; renderBattlePick(); updateTarget(); openBattleProposal(); });
@@ -4427,25 +4437,21 @@
     battlePickMode = false;
     renderBattlePick();
     const selected = battleDraft;
-    let found = [];
     // Trois créneaux numérotés, toujours visibles (demande du 18 décembre 2026 :
     // beaucoup de Battles partaient avec un seul titre, faute de savoir qu'on
-    // pouvait en proposer plusieurs). Un créneau vide mène à la recherche ; un
-    // seul titre suffit pour lancer le vote, comme au serveur (1 à 3 titres) :
-    // le gérant a demandé de montrer la possibilité, pas de l'imposer.
+    // pouvait en proposer plusieurs). Un créneau vide ouvre le catalogue
+    // (browseForBattle), qui a déjà sa recherche ; un seul titre suffit pour
+    // lancer le vote, comme au serveur (1 à 3 titres) : le gérant a demandé de
+    // montrer la possibilité, pas de l'imposer.
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Proposer une Battle'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       <p class="small muted">${esc(t('Toute la salle chante ensemble. Propose jusqu’à 3 titres du catalogue : chaque personne votera pour son préféré ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.'))}</p>
       ${owned.length === 1 ? `<input type="hidden" id="battleProposer" value="${esc(owned[0].id)}">` : `<label class="field" for="battleProposer">${esc(t('Qui propose la Battle ?'))}</label><select id="battleProposer">${owned.map(person => `<option value="${esc(person.id)}"${String(person.id) === String(battleProposerId) ? ' selected' : ''}>${esc(person.name)}</option>`).join('')}</select>`}
       <div class="battle-slots-head"><b id="battleSelectedTitle">${esc(t('Jusqu’à 3 titres'))}</b><span id="battleSlotCount"></span></div>
       <ul id="battleSelected" class="battle-slots" aria-labelledby="battleSelectedTitle"></ul>
-      <form id="battleSearchForm"><label class="field" for="battleSearch">${esc(t('Chercher un titre ou un artiste'))}</label><div class="search-field"><input id="battleSearch" type="search" placeholder="${esc(t('Ex. Queen'))}" autocomplete="off" enterkeyhint="search"><button type="button" class="clear-input" id="battleSearchClear" aria-label="${esc(t('Effacer la recherche'))}" hidden>×</button></div></form>
-      <div id="battleSearchResults" class="battle-search-results small muted"></div>
-      <button type="button" class="btn wide" id="battleBrowse">${esc(t('Pas d’idée ? Parcourir le catalogue'))}</button>
       <label class="field" for="battleMyChoice">${esc(t('Ton vote'))}</label><select id="battleMyChoice" disabled><option value="">${esc(t('Ajoute d’abord un titre'))}</option></select>
       <div class="sheet-actions"><button type="button" id="startBattleVote" class="btn primary" disabled></button></div>`);
-    const resultsNode = $('battleSearchResults');
     const renderPicked = () => {
-      const current = $('battleMyChoice').value;
+      const current = $('battleMyChoice').value || battleVoteChoice;
       $('battleSelected').innerHTML = Array.from({ length: BATTLE_SONGS }, (_, index) => {
         const song = selected[index];
         const number = `<span class="slot-num" aria-hidden="true">${index + 1}</span>`;
@@ -4462,72 +4468,14 @@
       $('battleMyChoice').disabled = !selected.length;
       $('startBattleVote').disabled = !selected.length;
       $('startBattleVote').textContent = t('Lancer le vote');
-      // Résultats déjà retenus : marqués ✓.
-      for (const button of resultsNode.querySelectorAll('[data-battle-result]')) {
-        const song = found[Number(button.dataset.battleResult)];
-        const picked = !!song && selected.some(item => Number(item.songId) === Number(song.songId));
-        button.classList.toggle('picked', picked);
-        button.setAttribute('aria-pressed', String(picked));
-      }
+      battleVoteChoice = $('battleMyChoice').value;
     };
     renderPicked();
-    // Recherche à la frappe, comme dans le catalogue. Chaque frappe prend un
-    // nouveau numéro : une réponse arrivée pendant l'attente de fin de frappe
-    // est ignorée, seule celle de la dernière saisie s'affiche.
-    let searchNumber = 0;
-    let battleSearchTimer = null;
-    const searchBattle = (term, number) => {
-      resultsNode.textContent = t('Recherche…');
-      request(`/api/search?q=${encodeURIComponent(term)}`).then(data => {
-        if (number !== searchNumber || $('sheet').hidden || $('battleSearchResults') !== resultsNode) return;
-        found = list(data).slice(0, 20).filter(song => Number.isSafeInteger(Number(song?.songId)) &&
-          Number(song.songId) > 0 && String(song.title || '').trim());
-        resultsNode.innerHTML = found.length
-          ? `<ul class="catalog-list">${found.map((song, index) => `<li><button type="button" data-battle-result="${index}"${songTooLong(song) ? ' class="too-long"' : ''}><b>${esc(song.title)}</b><br><span class="tiny muted">${esc(songTooLong(song) ? lengthLabel(song.artist || '', song) : song.artist || '')}</span></button></li>`).join('')}</ul>`
-          : `<p>${esc(t('Aucun titre trouvé.'))}</p>`;
-        renderPicked();
-      }).catch(error => {
-        if (number !== searchNumber) return;
-        if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
-        resultsNode.textContent = error.message || t('Recherche indisponible.');
-      });
-    };
-    const battleSearchInput = (immediate = false) => {
-      clearTimeout(battleSearchTimer);
-      const number = ++searchNumber;
-      const term = $('battleSearch').value.trim();
-      if (term.length < 2) {
-        found = [];
-        resultsNode.textContent = term ? t('Tape au moins 2 lettres.') : '';
-        return;
-      }
-      if (immediate) searchBattle(term, number);
-      else battleSearchTimer = setTimeout(() => searchBattle(term, number), 300);
-    };
-    $('battleSearch').addEventListener('input', () => { $('battleSearchClear').hidden = !$('battleSearch').value; battleSearchInput(); });
-    $('battleSearchClear').addEventListener('click', () => {
-      $('battleSearch').value = '';
-      $('battleSearchClear').hidden = true;
-      battleSearchInput();
-      $('battleSearch').focus();
-    });
-    $('battleBrowse').addEventListener('click', browseForBattle);
     $('battleProposer').addEventListener?.('change', () => { battleProposerId = $('battleProposer').value; });
-    // Entrée lance la recherche tout de suite (sans recharger la page).
-    $('battleSearchForm').addEventListener('submit', event => { event.preventDefault(); battleSearchInput(true); });
-    $('battleSearchResults').addEventListener('click', event => {
-      const button = event.target.closest('[data-battle-result]');
-      if (!button) return;
-      const song = found[Number(button.dataset.battleResult)];
-      if (!song || !addToBattleDraft(song)) return;
-      renderPicked();
-      // Créneaux pleins : le bouton du vote se montre.
-      if (selected.length === BATTLE_SONGS) $('startBattleVote').scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
-    });
+    $('battleMyChoice').addEventListener('change', () => { battleVoteChoice = $('battleMyChoice').value; });
     $('battleSelected').addEventListener('click', event => {
-      // Créneau vide : la recherche, prête à la frappe.
-      const slot = event.target.closest('[data-battle-slot]');
-      if (slot) { $('battleSearch').focus(); $('battleSearch').scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() }); return; }
+      // Créneau vide : le catalogue, prêt à la frappe.
+      if (event.target.closest('[data-battle-slot]')) { browseForBattle(); return; }
       const button = event.target.closest('[data-battle-remove]');
       if (!button) return;
       selected.splice(Number(button.dataset.battleRemove), 1);
@@ -5099,11 +5047,14 @@
         <p class="notice warn small" role="status">${esc(tooLongText(song))}</p>`);
       return;
     }
-    // Choix des titres d'une Battle depuis le catalogue.
+    // Titre d'une Battle choisi dans le catalogue : il remplit le créneau et
+    // ramène à la proposition. Déjà proposé (ou trois titres) : le catalogue
+    // reste ouvert, avec la raison.
     if (battlePickMode) {
       if (addToBattleDraft(song)) {
         toast(t('« {title} » ajouté à la Battle.', { title: song.title }));
-        if (battleDraft.length >= BATTLE_SONGS) { openBattleProposal(); return; }
+        openBattleProposal();
+        return;
       }
       renderBattlePick(songs.indexOf(song));
       return;

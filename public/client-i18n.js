@@ -452,15 +452,11 @@ window.CLIENT_TRANSLATIONS = {
       'Battle terminée': 'Battle over',
       'Touche ici pour revenir à ta page karaoké.': 'Tap here to get back to your karaoke page.',
       'Te revoilà !': 'Welcome back!',
-      'Chercher un titre ou un artiste': 'Search for a song or an artist',
-      'Ex. Queen': 'e.g. Queen',
       'Jusqu’à 3 titres': 'Up to 3 songs',
       'Choisir le titre {n}': 'Pick song {n}',
       'Ton vote': 'Your vote',
       'Ajoute d’abord un titre': 'Add a song first',
       'Lancer le vote': 'Start the vote',
-      'Aucun titre trouvé.': 'No song found.',
-      'Recherche indisponible.': 'Search unavailable.',
       'Titre déjà proposé.': 'Song already suggested.',
       'Trois titres maximum.': 'Three songs maximum.',
       'Choisis au moins un titre.': 'Choose at least one song.',
@@ -541,7 +537,6 @@ window.CLIENT_TRANSLATIONS = {
       // Bouton Retour, recherche et Battle depuis le catalogue
       'Appuie encore sur Retour pour quitter le karaoké.': 'Press Back again to leave the karaoke.',
       'Effacer la recherche': 'Clear the search',
-      'Pas d’idée ? Parcourir le catalogue': 'No idea? Browse the catalogue',
       'Battle : touche un titre pour l’ajouter ({n}/3 choisi).': [
         'Battle: tap a song to add it ({n}/3 chosen).',
         'Battle: tap a song to add it ({n}/3 chosen).',
