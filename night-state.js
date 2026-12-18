@@ -54,13 +54,19 @@ const DAY_MS = 24 * 3600 * 1000;
 // accepte pas une candidature à un duo ouvert. Le niveau de l'auteur d'un
 // appel (`duet.level`, `call.level`), retiré avant la publication de la
 // v3.8.0 (retours d'essai du 7 décembre 2026), est oublié à la reprise.
+// v3.9.0 y ajoute la règle d'un prénom par téléphone (demande du 18 décembre
+// 2026) : l'empreinte du téléphone qui gère chaque personne (`deviceHash`),
+// les accords du bar et les demandes en attente (`phones`), et son
+// interrupteur (`settings.onePersonPerPhone`, coupé par défaut) ; une v3.8
+// les ignore (un téléphone y inscrit autant de personnes qu'il veut, et le
+// bar n'y voit pas les téléphones partagés).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.8.0';
+const FULL_RESTORE_SINCE = 'v3.9.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -290,7 +296,7 @@ function snapshotSolverPlan(scheduler) {
 }
 
 function snapshotNight({ scheduler, access, settings, pending = null, tracked = [], photoDir = null,
-  soloInvitations = null, privateEvent = null, transfers = [], evening = null, stageClock = null }) {
+  soloInvitations = null, privateEvent = null, transfers = [], phones = null, evening = null, stageClock = null }) {
   if (!scheduler || !access || !settings) throw new Error('État de soirée incomplet.');
   const tables = [...scheduler.tables.values()].map(t => ({ ...clone(t), secret: access.get(t.id) }));
   if (tables.some(t => !t.secret)) throw new Error('Secret QR manquant dans une table.');
@@ -350,6 +356,9 @@ function snapshotNight({ scheduler, access, settings, pending = null, tracked = 
     privateEvent: privateEvent ? privateEvent.serialize() : null,
     // Transferts en cours : empreintes seulement, jamais le lien ni le code.
     transfers: clone(transfers),
+    // Un prénom par téléphone (server.js, requirePhoneRoom) : personnes
+    // permises par le bar et demandes des téléphones, par empreinte de cookie.
+    phones: phones ? clone(phones) : null,
     pending: pending ? { ...clone(pending), before: [...pending.before] } : null,
     tracked: clone(tracked),
     // Soirée du journal (data/soirees/<id>) : reprise après un redémarrage.
@@ -389,6 +398,31 @@ function restoreEveningEnd(settings, evening, warnings) {
     settings.autoNewEvening = true;
     warnings.push('settings.autoNewEvening abîmé, remis à actif : nouvelle soirée automatique le matin');
   }
+}
+
+// Un prénom par téléphone : le bar permet au plus PHONE_LIMIT_MAX personnes
+// sur un téléphone. Champ ajouté le 18 décembre 2026 : absent, rien n'est
+// permis au-delà d'une personne ; une ligne abîmée, ou la demande d'une table
+// disparue ou d'une personne partie, est oubliée sans bloquer la reprise.
+const PHONE_LIMIT_MAX = 20;
+function restorePhones(phones, scheduler) {
+  const data = phones && typeof phones === 'object' ? phones : {};
+  const rows = value => Array.isArray(value) ? value.filter(row => Array.isArray(row) && row.length === 2 &&
+    typeof row[0] === 'string' && /^[0-9a-f]{64}$/.test(row[0])) : [];
+  const allowed = value => Number.isInteger(value) && value >= 2 && value <= PHONE_LIMIT_MAX;
+  const limits = rows(data.limits).filter(([, limit]) => allowed(limit));
+  const requests = rows(data.requests).filter(([, r]) => r && typeof r === 'object' &&
+    typeof r.id === 'string' && /^[0-9a-f]{16}$/.test(r.id) && scheduler.tables.has(r.tableId) &&
+    typeof r.name === 'string' && r.name.length > 0 && r.name.length <= 24 &&
+    (r.kind === 'add' ? r.personId === null : r.kind === 'claim' && scheduler.people.has(r.personId) &&
+      !scheduler.people.get(r.personId).withdrawnAt) &&
+    Number.isFinite(r.at) && ['pending', 'granted', 'refused'].includes(r.status) &&
+    (r.status === 'granted' ? allowed(r.limit) : r.limit === undefined))
+    .map(([hash, r]) => [hash, { id: r.id, tableId: r.tableId, name: r.name, kind: r.kind, personId: r.personId,
+      // Place « En solo » du téléphone qui demande (comptée par le bar) : oubliée si elle n'existe plus.
+      soloId: typeof r.soloId === 'string' && scheduler.people.has(r.soloId) ? r.soloId : null,
+      at: r.at, status: r.status, ...(r.status === 'granted' ? { limit: r.limit } : {}) }]);
+  return { limits: clone(limits), requests };
 }
 
 function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }) {
@@ -794,6 +828,11 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   if ('singerSongSettings' in restoredSettings && typeof restoredSettings.singerSongSettings !== 'boolean') {
     delete restoredSettings.singerSongSettings;
   }
+  // Interrupteur « un prénom par téléphone » (v3.9.0) abîmé : la valeur
+  // actuelle reste (coupé par défaut).
+  if ('onePersonPerPhone' in restoredSettings && typeof restoredSettings.onePersonPerPhone !== 'boolean') {
+    delete restoredSettings.onePersonPerPhone;
+  }
   // Chœurs par défaut relevés sur le KaraFun du bar (empreinte de son code,
   // provisional : pas encore confirmés par KaraFun) : une valeur abîmée est
   // oubliée, ils seront relevés de nouveau.
@@ -832,6 +871,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     (row.linkHash === null || hex(row.linkHash)) && Number.isFinite(row.expiresAt) &&
     Number.isFinite(row.linkExpiresAt) && Number.isInteger(row.attempts) && row.attempts >= 0 &&
     row.attempts <= 5 && Math.max(row.expiresAt, row.linkExpiresAt) > Date.now());
+  const restoredPhones = restorePhones(snapshot.phones, tmp);
   const restoredPending = pending ? { ...clone(pending), before: new Set(pending.before) } : null;
   // Champ ajouté en v1.4 : une soirée sans identifiant valable repart d'un nouveau journal.
   const evening = snapshot.evening && typeof snapshot.evening === 'object' &&
@@ -935,7 +975,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   if (restoredPending) settings.auto = false;
   return { pending: restoredPending, tracked: restoredTracked,
     recoveredPending: !!restoredPending, soloInvitations: restoredSoloInvitations.serialize(),
-    transfers: restoredTransfers, evening, stageClock: sanitizeClock(snapshot.stageClock),
+    transfers: restoredTransfers, phones: restoredPhones, evening, stageClock: sanitizeClock(snapshot.stageClock),
     // Champ ajouté avec l'événement privé : absent ou abîmé = mode coupé.
     privateEvent: PrivateEvent.normalize(snapshot.privateEvent), warnings };
 }
@@ -1029,4 +1069,4 @@ class NightStateStore {
   }
 }
 
-module.exports = { NightStateStore, snapshotNight, restoreNight, inspectRecoveredPending, FULL_RESTORE_SINCE };
+module.exports = { NightStateStore, snapshotNight, restoreNight, inspectRecoveredPending, FULL_RESTORE_SINCE, PHONE_LIMIT_MAX };

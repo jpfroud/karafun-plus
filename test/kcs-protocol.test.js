@@ -706,6 +706,43 @@ test('perte de droits signalée même après une reconnexion au même code, oubl
   assert.equal(bridge.permissionWarning, null, 'aucun droit connu auparavant pour ce code');
 });
 
+test('droits des invités : vus tant que la file n’est pas administrateur, gardés ensuite, oubliés avec un autre code', async t => {
+  mockTime(t);
+  const { bridge, ws } = await connected(t);
+  t.after(() => bridge.disconnect());
+  const admin = { manageQueue: true, viewQueue: true, addToQueue: true, managePlayback: true, manageVolumes: true,
+    sendPhotos: true, shownTypes: { karaoke: true, community: false, quiz: false, battle: true } };
+  const guest = rights => ({ ...admin, manageQueue: false, managePlayback: false, manageVolumes: false, sendPhotos: false, ...rights });
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: admin } });
+  assert.equal(bridge.guestRights, null, 'administrateur : droits des invités invisibles');
+  // Pas administrateur : ses droits sont ceux des invités, qui peuvent encore ajouter des titres.
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ sendPhotos: true }) } });
+  const seenAt = Date.now();
+  assert.deepEqual(bridge.guestRights, { rights: ['ajouter des titres', 'envoyer des photos'], seenAt });
+  assert.deepEqual(bridge.snapshot().guestRights, bridge.guestRights, 'transmis à la page du bar');
+  t.mock.timers.tick(5000);
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ sendPhotos: true }) } });
+  assert.equal(bridge.permissions.uploadPicture, true, 'relevé reçu');
+  assert.equal(bridge.guestRights.seenAt, seenAt, 'mêmes droits : premier relevé gardé (alerte fermée, pas rouverte)');
+  // Redevenue administrateur, la file ne voit plus les invités : le relevé reste.
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: admin } });
+  assert.deepEqual(bridge.guestRights?.rights, ['ajouter des titres', 'envoyer des photos']);
+  // Toujours pas administrateur, invités limités à « Voir la file d'attente » : réglé.
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ addToQueue: false }) } });
+  assert.equal(bridge.guestRights, null);
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ managePlayback: true, manageVolumes: true }) } });
+  assert.deepEqual(bridge.guestRights.rights, ['ajouter des titres', 'commander la lecture', 'régler les volumes']);
+  // Droits non précisés : rien n'est déduit.
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: {} });
+  assert.deepEqual(bridge.guestRights.rights, ['ajouter des titres', 'commander la lecture', 'régler les volumes']);
+  // Même code après une reconnexion : le relevé reste ; autre code : autre KaraFun.
+  bridge.connect(CODE);
+  await flush();
+  assert.ok(bridge.guestRights);
+  bridge.connect('654321');
+  assert.equal(bridge.guestRights, null);
+});
+
 test('authentification : la file demande son nom habituel, KaraFun le confirme', async t => {
   mockTime(t);
   const { bridge, ws } = await connected(t);

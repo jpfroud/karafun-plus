@@ -855,6 +855,13 @@ test('file du bar : solos et duos déjà chantés, heure et durée du dernier, a
   world.queue[2].ids = ['bruno']; // envoi en cours, sans action
   const page = await openPage({ world });
   const lines = rows(page);
+  // Demande du 18 décembre 2026 : les badges ont leur propre case de la ligne,
+  // sous le nom à partir de 651 px (app.css), et non plus le bout de la
+  // cellule du nom, où ils étaient coupés (« Premier passage » réduit à « Pr »).
+  for (const line of lines) {
+    assert.equal(line.querySelector('.person-cell .queue-tags'), null, 'badges hors de la cellule du nom');
+    assert.ok(line.children.includes(line.querySelector('.queue-tags')), 'badges dans une case de la ligne');
+  }
   const stage = line => line.querySelector('.queue-tags .badge.stage-count');
   assert.equal(stage(lines[0]).textContent, 'S2 D1');
   assert.equal(stage(lines[0]).title,
@@ -2286,6 +2293,35 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
   await page.poll();
   assert.equal(page.$('kfPill').textContent, 'Programme arrêté ?');
   assert.equal(page.$('kfPill').className, 'pill bad');
+});
+
+test('invités de la télécommande KaraFun avec des droits : alerte rouge en tête, rouverte par un nouveau titre', async () => {
+  const page = await openPage();
+  const at = (h, m) => new Date(2026, 11, 17, h, m).getTime();
+  const keepOnly = 'dans la télécommande KaraFun (« Autorisations »), ne laisse aux invités que « Voir la file d’attente »';
+  await page.update({ persistenceError: 'disque plein', removalPending: 1,
+    kf: { ...page.world.kf, username: 'FileKaraoke-1234', guestRights: { rights: ['ajouter des titres', 'envoyer des photos'], seenAt: at(21, 5) } },
+    foreignSongs: [{ queueId: 'q-1', title: 'Toxic', artist: 'Britney Spears', singer: 'Invité', at: at(21, 34) }] });
+  assert.deepEqual(texts(page.all('staffAlerts', '.staff-alert span')), [
+    'Sauvegarde impossible : disque plein. Envoi automatique suspendu.',
+    `Attention, les invités de la télécommande KaraFun peuvent encore ajouter des titres et envoyer des photos (vu à 21:05) : ${keepOnly}. Dans « Participants », FileKaraoke-1234 doit être administrateur.`,
+    `Attention, titre ajouté dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.`,
+    '1 retrait en attente de confirmation dans KaraFun. Vérifie sa file.']);
+  for (const key of ['guestRights', 'foreign']) {
+    assert.match(page.in('staffAlerts', `[data-alert="${key}"] .staff-alert`).className, /\brights-alert\b/, `${key} : alerte rouge`);
+  }
+  assert.doesNotMatch(page.in('staffAlerts', '[data-alert="removal"] .staff-alert').className, /rights-alert/);
+  // Fermée : elle ne revient pas tant que la liste ne change pas ; un nouveau titre la rouvre.
+  await page.click(page.in('staffAlerts', '[data-dismiss-alert="foreign"]'));
+  assert.equal(page.in('staffAlerts', '[data-alert="foreign"]'), null);
+  await page.poll();
+  assert.equal(page.in('staffAlerts', '[data-alert="foreign"]'), null, 'même titre : reste fermée');
+  await page.update({ foreignSongs: [...page.world.foreignSongs, { queueId: 'q-2', title: 'Wannabe', artist: 'Spice Girls', singer: '', at: at(21, 40) }] });
+  assert.equal(page.in('staffAlerts', '[data-alert="foreign"] .staff-alert span').textContent,
+    `Attention, titres ajoutés dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34) et « Wannabe » (21:40). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.`);
+  // Plus rien d'ouvert : plus d'alerte.
+  await page.update({ foreignSongs: [], kf: { ...page.world.kf, guestRights: null } });
+  assert.doesNotMatch(page.$('staffAlerts').textContent, /Attention/);
 });
 
 test('Spotify : configuration, connexion, appareils et commandes', async () => {
@@ -3839,8 +3875,13 @@ test('réglages de titre : file au téléphone, nom du titre avant le badge des 
   const page = await openPage({ world: tuneWorld() });
   const cell = page.in('qBody', '[data-song-settings="k1"]').closest('.queue-item').querySelector('.song-cell');
   // Cellule sur une ligne coupée à droite : le titre doit passer en premier, le badge ensuite.
-  assert.deepEqual(cell.children.filter(child => typeof child !== 'string').map(child => child.className),
-    ['song-title', 'badge tune', 'song-artist']);
+  // Le titre et son badge forment .song-main, puis l'interprète, sur sa ligne
+  // à partir de 651 px (demande du 18 décembre 2026, app.css).
+  const kids = node => node.children.filter(child => typeof child !== 'string').map(child => child.className);
+  assert.deepEqual(kids(cell), ['song-main', 'song-artist']);
+  assert.deepEqual(kids(cell.querySelector('.song-main')), ['song-title', 'badge tune']);
+  // « · » à part, caché quand l'interprète a sa ligne : au téléphone, il suit le titre.
+  assert.equal(cell.querySelector('.song-artist .song-sep').textContent, ' · ');
 });
 
 test('réglages de titre : refus arrivé fiche fermée, signalé au bar par un message et sur la ligne de la file', async () => {
@@ -5054,8 +5095,11 @@ test('troisième relecture : titre sous ses repères « trop long » et « ⚠ C
   assert.deepEqual(kids(both.querySelector('.song-main')), ['song-title']);
   assert.equal(both.querySelector('.song-main .song-title').textContent, 'Épopée');
   assert.equal(both.title, 'Épopée — Groupe');
-  assert.equal(plain.classList.contains('has-marks'), false, 'sans repère : cellule inchangée');
-  assert.deepEqual(kids(plain), ['song-title', 'song-artist']);
+  assert.equal(plain.classList.contains('has-marks'), false, 'sans repère : pas de cellule en flex');
+  // Le titre a aussi son bloc sans repère (18 décembre 2026) : deux lignes au
+  // plus à partir de 651 px, l'interprète dessous (app.css).
+  assert.deepEqual(kids(plain), ['song-main', 'song-artist']);
+  assert.deepEqual(kids(plain.querySelector('.song-main')), ['song-title']);
 });
 
 // Retours du 11 octobre : « Duos uniquement » et « Options par défaut ».
@@ -5880,4 +5924,94 @@ test('D3 : goTo et les alertes déplient chaque repli qui contient leur cible av
     for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') folded = up;
     assert.equal(folded, null, `${id} : cible hors de tout repli, ou dépliée par goTo`);
   }
+});
+
+// Demande du 18 décembre 2026 : un prénom par téléphone aux tables. Un
+// téléphone qui veut gérer une personne de plus le demande au bar, qui choisit
+// combien de personnes ce téléphone peut gérer au plus (pas d'interrupteur
+// général). Repères : « 📱 avec … » rapproche les personnes d'un même téléphone.
+test('un prénom par téléphone : demande au bar, nombre choisi, accepter, refuser, repère du téléphone', async () => {
+  const world = baseWorld();
+  const at = Date.now() - 60000;
+  world.phoneRequests = [
+    { id: 'r1', tableId: '1', table: 'Table 1', name: 'Zoé', kind: 'add', at, managed: ['Alice'], limit: 1 },
+    { id: 'r2', tableId: '2', table: 'Table 2', name: 'Chloé', kind: 'claim', at, managed: ['Bruno', 'Marc'], limit: 2 },
+  ];
+  world.people[0] = { ...world.people[0], phoneMates: ['Bruno'] };
+  world.people[1] = { ...world.people[1], phoneMates: ['Alice'] };
+  const page = await openPage({ world });
+  const alert = id => page.in('staffAlerts', `[data-phone-request="${id}"]`);
+  assert.equal(alert('r1').querySelector('span').textContent, `📱 Table 1 (${hhmm(at)}) : le téléphone d’Alice demande à inscrire aussi Zoé, sans téléphone.`);
+  assert.equal(alert('r2').querySelector('span').textContent, `📱 Table 2 (${hhmm(at)}) : le téléphone de Bruno et Marc demande à gérer aussi Chloé, inscrit sur un autre téléphone.`);
+  const limit = id => alert(id).querySelector('[data-phone-limit]');
+  assert.equal(limit('r1').value, '2', 'une personne de plus par défaut');
+  assert.deepEqual([limit('r1').getAttribute('min'), limit('r1').getAttribute('max')], ['2', '20']);
+  assert.equal(limit('r2').value, '3');
+  assert.equal(alert('r1').querySelector('[data-dismiss-alert]'), null, 'pas de croix : la demande attend une réponse');
+  // Le nombre choisi tient entre deux rafraîchissements de la page.
+  await page.type(limit('r1'), '4');
+  await page.poll();
+  assert.equal(limit('r1').value, '4');
+  await page.click(alert('r1').querySelector('[data-phone-grant]'));
+  assert.deepEqual(page.lastPost('/api/staff/phone/grant').body, { id: 'r1', limit: 4 });
+  assert.equal(page.toast().text, 'Accepté : ce téléphone peut gérer jusqu’à 4 personnes');
+  await page.click(alert('r2').querySelector('[data-phone-refuse]'));
+  assert.deepEqual(page.lastPost('/api/staff/phone/refuse').body, { id: 'r2' });
+  assert.equal(page.toast().text, 'Demande refusée');
+  // Demande déjà traitée ailleurs : le refus du serveur s'affiche.
+  const stale = 'Cette demande n’attend plus de réponse : la page est peut-être à recharger.';
+  page.replies['/api/staff/phone/grant'] = { status: 400, error: stale };
+  await page.click(alert('r2').querySelector('[data-phone-grant]'));
+  assert.deepEqual(page.toast(), { text: stale, bad: true });
+  await page.update({ phoneRequests: [] });
+  assert.equal(page.in('staffAlerts', '[data-phone-request]'), null, 'demande traitée : l’alerte disparaît');
+  // Repères : les personnes d'un même téléphone se voient d'un coup d'œil.
+  const mates = id => page.in('identityBody', `[data-identity-person="${id}"] .phone-mates`);
+  assert.equal(mates('alice').textContent, '📱 avec Bruno');
+  assert.equal(mates('bruno').textContent, '📱 avec Alice');
+  assert.equal(mates('dora'), null, 'seule sur son téléphone : pas de repère');
+});
+
+// Même jour, suite : la règle devient un interrupteur du bar, coupé par
+// défaut ; dans les deux cas, le bar voit les téléphones qui gèrent plusieurs
+// personnes (liste dans Repères, 📱 dans la file et sur scène).
+test('un prénom par téléphone : interrupteur coupé par défaut, téléphones partagés dans Repères, la file et sur scène', async () => {
+  const world = baseWorld();
+  world.people[0] = { ...world.people[0], phoneMates: ['Bruno'] };
+  world.people[1] = { ...world.people[1], phoneMates: ['Alice'] };
+  world.phoneShares = [['alice', 'bruno'], ['dora']];
+  world.queue = [{ source: 'helper', id: 'alice', pos: 1, name: 'Alice', table: 'Table 1', ids: ['alice'], song: { title: 'Valse', entryId: 'e1' } },
+    { source: 'helper', id: 'duo', pos: 2, name: 'Alice & Dora', table: 'Table 1', ids: ['alice', 'dora'], kind: 'duo', song: { title: 'Duo', entryId: 'e2' } },
+    { source: 'helper', id: 'dora', pos: 3, name: 'Dora', table: 'En solo', ids: ['dora'], song: { title: 'Rock', entryId: 'e3' } }];
+  world.stage = { ours: true, ids: ['bruno'], queueId: 'q1', singers: [{ id: 'bruno', name: 'Bruno', table: 'Table 1' }], title: 'Titre' };
+  const page = await openPage({ world });
+  // Interrupteur dans « Règles de la soirée », coupé par défaut, enregistré seul dans les deux sens.
+  assert.equal(page.$('onePersonPerPhone').checked, false, 'coupé par défaut');
+  assert.equal(page.$('onePersonPerPhone').closest('section').dataset.tab, 'plus');
+  page.replies['/api/staff/settings'] = body => { page.world.settings.onePersonPerPhone = body.onePersonPerPhone; return { ok: true }; };
+  await page.change(page.$('onePersonPerPhone'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: true });
+  await page.poll();
+  assert.equal(page.$('onePersonPerPhone').checked, true);
+  // « Options par défaut » annonce qu'elle coupe la règle.
+  page.confirmAnswer = false;
+  await page.click(page.$('resetSettings'));
+  assert.match(page.confirms.at(-1), /La règle « un prénom par téléphone » sera coupée\./);
+  page.confirmAnswer = true;
+  await page.change(page.$('onePersonPerPhone'), false);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: false });
+  // Repères : un téléphone par ligne, avec sa table ; une personne seule sur le sien n'y figure pas.
+  assert.equal(page.$('identityPhonesBox').hidden, false);
+  assert.deepEqual([...page.all('identityPhones', '[data-phone-share]')].map(row => row.textContent), ['📱 Alice et Bruno Table 1']);
+  // File : « 📱 avec … » sur le titre ; en duo, le prénom concerné en plus.
+  const lines = rows(page);
+  assert.equal(lines[0].querySelector('.phone-shared').textContent, '📱 avec Bruno');
+  assert.equal(lines[0].querySelector('.phone-shared').title, 'Même téléphone que Bruno : vérifie qui monte sur scène.');
+  assert.equal(lines[1].querySelector('.phone-shared').textContent, '📱 Alice : avec Bruno');
+  assert.equal(lines[2].querySelector('.phone-shared'), null, 'seule sur son téléphone : pas de 📱');
+  // Scène : la carte de la personne au micro porte le même repère.
+  assert.equal(page.in('stage', '[data-stage-person="bruno"] .phone-mates').textContent, '📱 avec Alice');
+  // Plus aucun téléphone partagé : la liste se cache.
+  await page.update({ phoneShares: [] });
+  assert.equal(page.$('identityPhonesBox').hidden, true);
 });

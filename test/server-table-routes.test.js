@@ -1614,8 +1614,10 @@ test('C3 : reprise à une table ordinaire puis retour « En solo » : l’ancien
 
 test('C3 : contrôle général des routes de table : PERSON_MOVED pour une personne déplacée, rien ne change', async () => {
   const routes = [...source.matchAll(/^ {2}'POST (\/api\/table\/[^']+)'/gm)].map(m => m[1]);
-  const ownControl = JSON.parse(source.match(/'\/api\/table\/solo\/open', '\/api\/table\/enter', '\/api\/table\/person\/follow'\]/) ?
-    '["/api/table/person","/api/table/person/claim","/api/table/solo/open","/api/table/enter","/api/table/person/follow"]' : '[]');
+  // Un prénom par téléphone (18 décembre 2026) : ses deux routes ont leurs
+  // propres cas (« un prénom par téléphone : routes du téléphone… »).
+  const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/solo/open', '/api/table/enter',
+    '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel'];
   const listed = source.match(/p\.startsWith\('\/api\/table\/'\) && !\[([^\]]+)\]\.includes\(p\)/);
   assert.ok(listed, 'liste des routes à contrôle propre introuvable');
   assert.deepEqual(listed[1].replace(/\s+/g, ' ').split(',').map(x => x.trim().replace(/'/g, '')), ownControl,
@@ -1658,4 +1660,121 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
     }
   }
   assert.equal(frozen(), before, 'ordonnanceur, sauvegardes et journal inchangés');
+});
+
+// Demande du 18 décembre 2026 : un prénom par téléphone aux tables. Les deux
+// routes du téléphone ne portent ni personne ni jeton (le téléphone est
+// reconnu par son cookie) : leur contrôle est propre, comme l'inscription.
+test('un prénom par téléphone : routes du téléphone, refus sans effet et sauvegarde sûre', async () => {
+  const f = harness({ persistent: true });
+  await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
+  const t4 = openTable(f, '4');
+  const { tb } = openSolo(f);
+  const lea = await joinTable(f, t4, 'Léa');
+  assert.match(String(lea.cookie), /^karaoke_device=/, 'empreinte du téléphone posée à l’inscription');
+  const frozen = () => JSON.stringify([[...f.sched.people.values()], [...f.sched.tables.values()], f.sched.version, f.night.saves.length,
+    plain(f.staffState().phoneRequests)]);
+  const before = frozen();
+  for (const [route, body, options, status, code, error] of [
+    ['/api/table/phone/request', { ...t4, access: 'faux', name: 'Zoé' }, { cookie: lea.cookie }, 403, 'TABLE_ACCESS'],
+    ['/api/table/phone/request/cancel', { ...t4, access: 'faux' }, { cookie: lea.cookie }, 403, 'TABLE_ACCESS'],
+    ['/api/table/phone/request', { ...tb, name: 'Zoé' }, {}, 400, null, 'En solo, chacun s’inscrit avec son propre téléphone.'],
+    ['/api/table/phone/request', { ...t4, personId: 'inconnu' }, { cookie: lea.cookie }, 400, null, 'Chanteur indisponible à cette table.'],
+    ['/api/table/phone/request', { ...t4, personId: lea.personId }, {}, 200],
+    ['/api/table/phone/request', { ...t4, name: '' }, {}, 400, null],
+    // Téléphone neuf, ou demande déjà effacée : rien à faire, rien d'écrit.
+    ['/api/table/phone/request', { ...t4, name: 'Zoé' }, {}, 200],
+    ['/api/table/phone/request/cancel', { ...t4 }, { cookie: lea.cookie }, 200],
+    ['/api/table/phone/request/cancel', { ...tb }, {}, 200],
+  ]) {
+    const r = await post(f, route, body, options);
+    assert.deepEqual([r.status, r.body.code, ...(error ? [r.body.error] : [])], [status, code, ...(error ? [error] : [])], `${route} ${r.text}`);
+    if (status === 200 && route.endsWith('/request')) assert.deepEqual(r.body, { room: true }, 'de la place : on peut inscrire ou reprendre');
+    assert.equal(r.headers['set-cookie'], undefined, `${route} : aucun cookie`);
+  }
+  assert.equal(frozen(), before, 'ordonnanceur, sauvegardes et demandes inchangés');
+
+  // Téléphone de Léa : la demande est sauvegardée avant d'être annoncée.
+  f.night.fail = 'disque plein';
+  let r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.deepEqual([r.status, r.body.error], [503, 'Sauvegarde impossible : réessaie dans un instant.']);
+  assert.equal(frozen(), before, 'sauvegarde en échec : aucune demande gardée');
+  f.night.fail = null;
+  const saved = f.night.saves.length;
+  r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.deepEqual(r.body, { request: { name: 'Zoé', kind: 'add', status: 'pending' } });
+  assert.equal(f.night.saves.length, saved + 1, 'une seule écriture');
+  assert.deepEqual(f.night.saves.at(-1).snapshot.phones.requests.map(([, request]) => request.name), ['Zoé']);
+  assert.deepEqual(plain(f.staffState().phoneRequests).map(request => [request.name, request.managed]), [['Zoé', ['Léa']]]);
+  // Annulation : écrite, ou rien ne change si l'écriture échoue.
+  f.night.fail = 'disque plein';
+  r = await post(f, '/api/table/phone/request/cancel', { ...t4 }, { cookie: lea.cookie });
+  assert.equal(r.status, 503);
+  assert.equal(f.staffState().phoneRequests.length, 1, 'la demande reste');
+  f.night.fail = null;
+  r = await post(f, '/api/table/phone/request/cancel', { ...t4 }, { cookie: lea.cookie });
+  assert.deepEqual([r.status, f.staffState().phoneRequests.length, f.night.saves.length], [200, 0, saved + 2]);
+  assert.deepEqual(f.night.saves.at(-1).snapshot.phones.requests, []);
+});
+
+// Relecture du 18 décembre 2026 : la place « En solo » d'un téléphone compte
+// parmi ses personnes, mais la page du bar ne voit pas son cookie. Notée avec
+// la demande (soloId), elle est comptée par l'alerte et par l'accord : « 2 au
+// plus » laisse une place à la table, « 1 » est refusé.
+test('un prénom par téléphone : la place « En solo » du téléphone comptée par le bar', async () => {
+  const f = harness({ persistent: true });
+  await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
+  const t4 = openTable(f, '4');
+  const { tb, invite } = openSolo(f);
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
+  let r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: sam.cookie });
+  assert.deepEqual([r.status, r.body.code], [409, 'PHONE_LIMIT'], 'sa place « En solo » compte');
+  r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: sam.cookie });
+  assert.equal(r.status, 200, r.text);
+  const device = soloCookie(r);
+  assert.match(String(device), /^karaoke_device=/, 'empreinte posée avec la demande');
+  const [request] = plain(f.staffState().phoneRequests);
+  assert.deepEqual(request.managed, ['Sam'], 'le bar voit Sam');
+  r = await staffPost(f, '/api/staff/phone/grant', { id: request.id, limit: 1 });
+  assert.equal(r.body.error, 'Choisis entre 2 et 20 personnes pour ce téléphone.');
+  r = await staffPost(f, '/api/staff/phone/grant', { id: request.id, limit: 2 });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(f.night.saves.at(-1).snapshot.phones.requests[0][1].soloId, sam.personId, 'place notée dans la sauvegarde');
+  r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: `${sam.cookie}; ${device}` });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(plain(f.staffState().phoneRequests), [], 'demande satisfaite, effacée');
+});
+
+// Demande du 18 décembre 2026 : la règle se coupe et se rallume depuis la page
+// du bar, coupée par défaut. Coupée, un téléphone inscrit plusieurs personnes
+// et le bar le voit (phoneShares, phoneMates) ; la couper efface les demandes.
+test('un prénom par téléphone : interrupteur du bar, coupé par défaut, téléphones partagés visibles', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4');
+  assert.equal(plain(f.staffState()).settings.onePersonPerPhone, false, 'coupée par défaut');
+  const lea = await joinTable(f, t4, 'Léa');
+  let r = await post(f, '/api/table/person', { ...t4, name: 'Max' }, { cookie: lea.cookie });
+  assert.equal(r.status, 200, r.text);
+  const maxId = r.body.id;
+  assert.deepEqual(plain(f.staffState()).phoneShares, [[lea.personId, maxId]], 'le bar voit le téléphone partagé');
+  assert.deepEqual(plain(f.staffState().people.find(p => p.id === lea.personId)).phoneMates, ['Max']);
+  const saved = f.night.saves.length;
+  r = await staffPost(f, '/api/staff/settings', { onePersonPerPhone: 'oui' });
+  assert.deepEqual([r.status, r.body.error, f.night.saves.length], [400, '« Un prénom par téléphone » est activé ou désactivé (oui ou non).', saved]);
+  assert.equal(plain(f.staffState()).settings.onePersonPerPhone, false, 'refus sans effet');
+  r = await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(f.night.saves.at(-1).snapshot.settings.onePersonPerPhone, true, 'réglage sauvegardé avec la soirée');
+  r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.deepEqual([r.status, r.body.code], [409, 'PHONE_LIMIT'], 'activée : deux personnes, plus de place');
+  r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(plain(f.staffState()).phoneRequests.length, 1);
+  r = await staffPost(f, '/api/staff/settings', { onePersonPerPhone: false });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([plain(f.staffState()).phoneRequests, f.night.saves.at(-1).snapshot.phones.requests], [[], []], 'demande effacée, sauvegarde comprise');
+  assert.ok(plain(f.staffState()).log.some(line => line.msg === 'Un prénom par téléphone aux tables : coupé ; un téléphone peut de nouveau inscrire plusieurs personnes (1 demande en attente effacée).'));
+  r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(plain(f.staffState()).phoneShares, [[lea.personId, maxId, r.body.id]]);
 });

@@ -64,19 +64,14 @@ const state = () => ({ table: { id: '1', name: 'Table 1', headcount: 2, activeCo
   battle, catalogAvailable: true, stage: null, next: null, rules: {} });
 const response = data => ({ ok: true, json: async () => data });
 const searches = [];
-let releaseAbba = null;
 const fetch = async (url, options = {}) => {
   if (url.startsWith('/api/state?')) return response(state());
   if (url.startsWith('/api/catalog/categories?')) return response([{ name: 'Top', filter: 'top' }]);
   if (url.startsWith('/api/catalog/songs?')) return response({ songs: [{ songId: 9, title: 'La chanson', artist: 'Artiste' }], total: 1 });
   if (url.startsWith('/api/search?')) {
-    const q = new URLSearchParams(url.split('?')[1]).get('q');
-    searches.push(q);
-    // Réponse retenue pour vérifier qu'une réponse en retard n'écrase pas la dernière.
-    if (q === 'Abba') await new Promise(resolve => { releaseAbba = resolve; });
-    if (q === 'Panne') return { ok: false, status: 503, json: async () => ({ error: 'Catalogue KaraFun indisponible.' }) };
-    return response(q === 'Abba' ? [{ songId: 7, title: 'Dancing Queen', artist: 'ABBA' }]
-      : [{ songId: 42, title: 'Bohemian Rhapsody', artist: 'Queen' }]);
+    searches.push(new URLSearchParams(url.split('?')[1]).get('q'));
+    return response([{ songId: 42, title: 'Bohemian Rhapsody', artist: 'Queen' }, { songId: 43, title: 'Don’t Stop Me Now', artist: 'Queen' },
+      { songId: 44, title: 'We Will Rock You', artist: 'Queen' }]);
   }
   if (url.startsWith('/api/duo/partners?')) return response(duetPartners);
   if (url === '/api/table/battle/propose') {
@@ -208,68 +203,45 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     ? { dataset: { battlePropose: '' } } : null } });
   assert.match(get('sheetPanel').innerHTML, /Qui propose la Battle\u00a0\?/);
   get('battleProposer').value = 'bob';
-  // Recherche pendant la frappe, sans bouton « Chercher ».
-  assert.doesNotMatch(get('sheetPanel').innerHTML, /battleFind|>Chercher</, 'plus de bouton Chercher');
-  searches.length = 0;
-  get('battleSearch').value = 'Q';
-  get('battleSearch').listeners.input();
-  finishTyping();
-  assert.match(get('battleSearchResults').textContent, /au moins 2 lettres/);
-  get('battleSearch').value = 'Abb';
-  get('battleSearch').listeners.input();
-  get('battleSearch').value = 'Abba';
-  get('battleSearch').listeners.input();
-  assert.deepEqual(searches, [], 'la recherche attend la fin de la frappe');
-  finishTyping();
-  assert.deepEqual(searches, ['Abba'], 'une recherche pour le dernier texte tapé');
-  get('battleSearch').value = 'Queen';
-  get('battleSearch').listeners.input();
-  let prevented = false;
-  get('battleSearchForm').listeners.submit({ preventDefault() { prevented = true; } });
-  assert.equal(prevented, true, 'Entrée ne recharge pas la page');
+  // Un créneau vide ouvre le catalogue, champ prêt à la frappe ; le titre
+  // touché remplit le créneau et ramène à la proposition (demande du
+  // 18 décembre 2026, suite). Plus de recherche dans la fenêtre Battle.
+  assert.doesNotMatch(get('sheetPanel').innerHTML, /battleSearch|Parcourir le catalogue/, 'la recherche est celle du catalogue');
+  const slotTap = () => get('battleSelected').listeners.click({ target: { closest: selector => selector === '[data-battle-slot]'
+    ? { dataset: { battleSlot: '0' } } : null } });
+  const songTap = index => get('catalogContent').listeners.click({ target: { closest: () => ({ dataset: { songIndex: String(index) },
+    hasAttribute: key => key === 'data-song-index' }) } });
+  slotTap();
   await settle();
-  finishTyping();
-  assert.deepEqual(searches, ['Abba', 'Queen'], 'Entrée cherche tout de suite, sans recherche en double');
-  assert.match(get('battleSearchResults').innerHTML, /Bohemian Rhapsody/);
-  releaseAbba();
-  await settle(); await settle();
-  assert.doesNotMatch(get('battleSearchResults').innerHTML, /Dancing Queen/,
-    'une réponse en retard n’écrase pas la dernière recherche');
-  // Réponse en retard pendant l'attente de fin de frappe de la saisie suivante.
-  // Regression: revue Codex de la PR #7 — le numéro de requête ne changeait
-  // qu'au lancement différé.
-  get('battleSearch').value = 'Abba';
-  get('battleSearch').listeners.input();
-  finishTyping();
-  get('battleSearch').value = 'Queen';
-  get('battleSearch').listeners.input();
-  releaseAbba();
-  await settle(); await settle();
-  assert.doesNotMatch(get('battleSearchResults').innerHTML, /Dancing Queen/,
-    'une réponse en retard ne s’affiche pas pendant la frappe suivante');
+  assert.equal(get('sheet').hidden, true, 'la fenêtre laisse la place au catalogue');
+  assert.equal(get('tab-catalog').hidden, false);
+  assert.equal(get('battlePickBar').hidden, false, 'choix Battle annoncé');
+  searches.length = 0;
+  get('searchInput').value = 'Queen';
+  get('searchInput').listeners.input();
   finishTyping();
   await settle(); await settle();
-  assert.match(get('battleSearchResults').innerHTML, /Bohemian Rhapsody/);
-  get('battleSearch').value = 'Panne';
-  get('battleSearch').listeners.input();
-  finishTyping();
-  await settle(); await settle();
-  assert.equal(get('battleSearchResults').textContent, 'Catalogue KaraFun indisponible.',
-    'une recherche en échec affiche la raison à la place des résultats');
-  get('battleSearch').value = 'Queen';
-  get('battleSearch').listeners.input();
-  finishTyping();
-  await settle(); await settle();
-  assert.match(get('battleSearchResults').innerHTML, /Bohemian Rhapsody/, 'nouvel essai après l’échec');
-  get('battleSearchResults').listeners.click({ target: { closest: selector => selector === '[data-battle-result]'
-    ? { dataset: { battleResult: '0' } } : null } });
+  assert.deepEqual(searches, ['Queen']);
+  songTap(0);
+  await settle();
+  assert.equal(get('sheet').hidden, false, 'titre touché : retour à la proposition');
   assert.match(get('battleSelected').innerHTML, /Bohemian Rhapsody/);
   assert.equal(get('battleMyChoice').value, '42');
+  assert.equal(get('startBattleVote').disabled, false, 'un seul titre : le vote peut déjà partir');
+  // Un titre suffit pour le vote ; on peut en ajouter deux autres (demande
+  // du 18 décembre 2026 : plusieurs titres possibles, aucun imposé).
+  for (const index of [1, 2]) {
+    slotTap();
+    await settle();
+    songTap(index);
+    await settle();
+  }
+  assert.equal(get('startBattleVote').disabled, false);
   get('startBattleVote').listeners.click();
   await settle(); await settle();
   assert.equal(proposedBy, 'bob', 'le demandeur est choisi après le clic');
-  assert.equal(proposedSongs[0].songId, 42, 'le titre est transmis au vote');
+  assert.deepEqual(proposedSongs.map(song => song.songId), [42, 43, 44], 'les trois titres sont transmis au vote');
   assert.equal(proposerChoice, 42, 'le vote du proposant est explicite');
   assert.equal(get('sheet').hidden, true);
-  console.log('Client : chanson, duo, Battle unique (recherche à la frappe) et alertes OK');
+  console.log('Client : chanson, duo, Battle par le catalogue et alertes OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

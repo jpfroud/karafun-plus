@@ -98,12 +98,16 @@ const measure = page => page.evaluate(() => {
       name: box(row.querySelector('.person')),
       song: box(row.querySelector('.song-cell')),
       title: box(row.querySelector('.song-title')),
+      main: box(row.querySelector('.song-main')),
       artist: row.querySelector('.song-artist') ? box(row.querySelector('.song-artist')) : null,
       repeat: row.querySelector('.song-cell .badge.repeat') ? box(row.querySelector('.song-cell .badge.repeat')) : null,
       tags: box(row.querySelector('.queue-tags')),
       tooLong: row.querySelector('.too-long-tag') ? box(row.querySelector('.too-long-tag')) : null,
       who: [...row.querySelectorAll('.idle-tag .idle-who')].map(box),
       for: [...row.querySelectorAll('.idle-tag .idle-for')].map(box),
+    })),
+    badges: [...document.querySelectorAll('#qBody .queue-item')].map(row => ({
+      tags: box(row.querySelector('.queue-tags')), list: [...row.querySelectorAll('.queue-tags .badge')].map(box),
     })),
     active: [...document.querySelectorAll('#qBody .queue-item')].filter(row => !row.querySelector('.idle-tag')).map(row => ({
       cell: box(row.querySelector('.person-cell')),
@@ -170,7 +174,7 @@ async function menuClear(page, name, at) {
       await page.goto(staff + '#file');
       if (phone) await page.locator('[data-tab-btn="file"]').tap();
       await page.waitForFunction(() => document.querySelectorAll('#qBody .idle-tag .idle-who').length === 5);
-      const { overflow, rows, active } = await measure(page);
+      const { overflow, rows, badges, active } = await measure(page);
       const at = `${width} px`;
       assert.equal(overflow, 0, `${at} : pas de défilement horizontal`);
       const duos = rows.filter(row => row.who.length);
@@ -209,8 +213,15 @@ async function menuClear(page, name, at) {
             `${label} : coupé à côté des repères (${Math.round(visible)} px visibles sur ${Math.round(row.song.width)})`);
         }
         assert.ok(visible >= Math.min(row.title.width, row.song.width - 1), `${label} : ${Math.round(visible)} px visibles`);
-        // L'interprète suit le titre sur sa ligne, jamais seul sur une ligne de plus.
-        if (row.artist) assert.ok(row.artist.top < row.title.bottom && row.artist.bottom > row.title.top, `${label} : interprète passé sous le titre (${JSON.stringify({ artist: row.artist, title: row.title })})`);
+        // Au téléphone, l'interprète suit le titre sur sa ligne, jamais seul sur
+        // une ligne de plus. Sur PC (demande du 18 décembre 2026), il a sa ligne
+        // sous le titre (deux lignes au plus, .song-main), au bord de la case.
+        if (row.artist && phone) assert.ok(row.artist.top < row.title.bottom && row.artist.bottom > row.title.top, `${label} : interprète passé sous le titre (${JSON.stringify({ artist: row.artist, title: row.title })})`);
+        if (row.artist && !phone) {
+          assert.ok(row.artist.top >= row.main.bottom - 1 && row.artist.left - row.song.left < 2 && inside(row.artist, row.song),
+            `${label} : interprète sous le titre (${JSON.stringify({ artist: row.artist, main: row.main, song: row.song })})`);
+          assert.ok(row.main.bottom - row.main.top <= 2 * 19 + 1, `${label} : titre sur deux lignes au plus (${JSON.stringify(row.main)})`);
+        }
         // Un titre qui tient à côté du dernier repère y reste (l'interprète ne le fait pas passer dessous).
         if (last.right + 5 + row.title.width <= row.song.right - 1) assert.ok(row.title.top < last.bottom, `${label} : passé sous « ${last.text} » alors qu'il tenait à côté`);
       }
@@ -263,6 +274,15 @@ async function menuClear(page, name, at) {
       }
       // Sur PC, les badges d'une ligne avec repère ont leur propre ligne, entiers.
       if (!phone) for (const row of rows) assert.ok(row.tags.width >= row.cell.width - 1, `${at}, ${row.name.text} : badges réduits à ${Math.round(row.tags.width)} px`);
+      // Demande du 18 décembre 2026 : sur PC, « Premier passage » était réduit à
+      // « Pr » au bout de la ligne du nom. Les badges de chaque ligne sont
+      // entiers, dans leur case sous le nom, qu'ils remplissent ligne après ligne.
+      if (!phone) {
+        assert.ok(badges.some(row => row.list.some(badge => badge.text === 'Premier passage')), `${at} : premiers passages dans la file`);
+        for (const row of badges) for (const badge of row.list) {
+          assert.ok(badge.scroll <= badge.client + 1 && inside(badge, row.tags), `${at} : badge « ${badge.text} » coupé (${JSON.stringify({ badge, tags: row.tags })})`);
+        }
+      }
       for (const row of duos) {
         const label = `${at}, duo ${row.name.text}`;
         assert.ok(row.name.width >= 40, `${label} : nom du duo réduit à ${Math.round(row.name.width)} px`);

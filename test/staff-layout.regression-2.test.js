@@ -184,7 +184,7 @@ assert.equal(computed('.soloist-list', 1366)['overflow-y'], 'auto', 'sur PC, la 
 // téléphone. Regression: U1 (seconde relecture) — sur PC, le badge était coupé
 // à « p » au bout de .queue-tags et le repère court caché au-delà de 650 px :
 // un seul repère « trop long », au début du titre et visible à toutes les largeurs.
-assert.equal(computed('.queue-item .person-cell .queue-tags', 390).display, 'none');
+assert.equal(computed('.queue-item .queue-tags', 390).display, 'none');
 for (const width of [360, 390, 650, 651, 1366]) {
   for (const rule of ALL.filter(r => applies(r.media, width) && r.selectors.some(s => s.includes('too-long-tag')))) {
     assert.doesNotMatch(rule.body, /display:\s*none/, `${width} px : repère « trop long » jamais caché (${rule.selectors.join(', ')})`);
@@ -249,19 +249,36 @@ for (const width of [360, 390, 650, 1366]) {
   // mais aussi à 1280 px selon les chiffres de l'heure) : le prénom passe
   // au-dessus de la durée à toutes les largeurs, au lieu d'être abrégé.
   assert.equal(duo['flex-wrap'], 'wrap', `${width} px : le prénom passe au-dessus de la durée quand elle ne tient pas`);
-  const named = computed('.queue-item .person-cell:has(.idle-tag) button.person', width);
+  // Le prénom avec repère (bouton) rétrécit devant la durée, comme tout
+  // prénom depuis que les badges ont quitté sa ligne (18 décembre 2026).
+  const named = computed('.queue-item button.person', width);
   assert.equal(named.flex, '0 1 auto', `${width} px : le prénom avec repère rétrécit devant la durée`);
   assert.equal(named['min-width'], '0');
 }
 // Regression: U1 (vérification de la seconde relecture) — sur PC, .queue-tags
 // (flex-basis : la largeur de tous ses badges) prenait la place du nom :
-// « Bob » coupé à 22 px, et à 6 px avec « inactif depuis 21:04 ». Les badges
-// n'ont que la place qui reste.
-for (const width of [700, 1366]) {
-  assert.equal(computed('.queue-item .queue-tags', width).flex, '1 1 0', `${width} px : les badges ne prennent pas la place du nom`);
-  // Dans une cellule avec repère « inactif », qui passe à la ligne, ils
-  // prennent la ligne suivante, entiers, comme avant pour les duos.
-  assert.equal(computed('.queue-item .person-cell:has(.idle-tag) .queue-tags', width)['flex-basis'], 'auto', `${width} px : badges d'une ligne avec repère sur leur propre ligne`);
+// « Bob » coupé à 22 px, et à 6 px avec « inactif depuis 21:04 ». Puis, n'ayant
+// que la place restante, les badges étaient coupés au bout de la ligne du nom
+// (demande du 18 décembre 2026 : « Premier passage » réduit à « Pr » à 1920 px).
+// Depuis, ils ont leur propre case, sous le nom, et passent à la ligne, entiers.
+for (const width of [651, 700, 1366, 1920]) {
+  assert.deepEqual([computed('.queue-item > .person-cell', width)['grid-row'], computed('.queue-item > .queue-tags', width)['grid-row']], ['1', '2'], `${width} px : badges sous le nom`);
+  assert.equal(computed('.queue-item > .queue-tags', width)['grid-column'], '3', `${width} px : dans la colonne du chanteur`);
+  for (const cell of ['.queue-item > .row-pick', '.queue-item > strong', '.queue-item > .song-cell', '.queue-item > .eta', '.queue-item > .row-actions']) {
+    assert.equal(computed(cell, width)['grid-row'], '1 / 3', `${width} px : ${cell} sur les deux lignes`);
+  }
+  const tags = computed('.queue-item .queue-tags', width);
+  assert.equal(tags['flex-wrap'], 'wrap', `${width} px : les badges passent à la ligne`);
+  assert.equal(tags.overflow, undefined, `${width} px : aucun badge caché au bout de la case`);
+  // Seul un badge plus large que la colonne prend les « … » (infobulle entière).
+  const badge = computed('.queue-item .queue-tags .badge', width);
+  assert.equal(badge['max-width'], '100%');
+  assert.equal(badge['text-overflow'], 'ellipsis');
+}
+for (const width of [360, 390, 650]) {
+  for (const cell of ['.queue-item > .person-cell', '.queue-item > .queue-tags', '.queue-item > .song-cell']) {
+    assert.equal(computed(cell, width)['grid-row'], undefined, `${width} px : placement du téléphone inchangé (${cell})`);
+  }
 }
 // Repère d'inactivité et « trop long » sur la même ligne : « trop long » est
 // dans la cellule du titre, la cellule du nom n'a plus à passer à la ligne pour lui.
@@ -272,9 +289,13 @@ assert.equal(ALL.some(r => r.selectors.some(s => /person-cell.*too-long-tag/.tes
 for (const width of [360, 390, 650, 1280, 1366]) {
   // Regression: D3-1 (troisième relecture) — soliste aussi : la durée passée à
   // la ligne, « Marie-Charlotte » restait bornée à 45 % (« Marie… » à 360 px).
-  for (const selector of ['.queue-item .person-cell:has(.idle-tag) .person', '.queue-item .person-cell:has(.idle-tag) button.person']) {
+  // Depuis le 18 décembre 2026, à toutes les largeurs : la ligne du nom n'a
+  // plus les badges, le nom prend la place que la table lui laisse.
+  for (const selector of ['.queue-item .person', '.queue-item button.person']) {
     assert.equal(computed(selector, width)['max-width'], '100%', `${width} px : ${selector} prend toute la ligne`);
   }
+  assert.equal(computed('.queue-item .table-tag', width).flex, '1 0 27%', `${width} px : la table garde sa part`);
+  assert.equal(computed('.queue-item .table-tag', width)['max-width'], 'max-content');
   // Regression: D3-4 (troisième relecture) — la table vide d'un duo passait à
   // la ligne avant le premier repère « inactif » et le décalait de 5 px.
   assert.equal(computed('.queue-item .table-tag:empty', width).display, 'none', `${width} px : table vide sans place`);
@@ -288,19 +309,32 @@ for (const width of [360, 390, 650, 1280, 1366]) {
   assert.equal(main.flex, '0 1 auto', `${width} px : le titre entier ou toute la ligne`);
   assert.equal(main['min-width'], '0');
   assert.equal(main['max-width'], '100%');
-  assert.equal(main['text-overflow'], 'ellipsis', `${width} px : titre plus long que la colonne coupé par « … »`);
   assert.equal(main.overflow, 'hidden');
-  assert.equal(main['white-space'], 'nowrap');
-  // L'interprète n'a que la place qui reste : il ne fait pas passer à la ligne
-  // un titre qui tient à côté des repères (« Dancing Queen » à 360 px).
   const artist = computed('.queue-item .song-cell.has-marks > .song-artist', width);
-  assert.equal(artist.flex, '1 1 0', `${width} px : interprète dans la place qui reste`);
   assert.equal(artist['min-width'], '0');
   assert.equal(artist['text-overflow'], 'ellipsis');
-  // Ni marge ni padding : un titre coupé occupe toute la ligne, l'interprète
-  // (largeur 0) le suit au lieu de passer seul sur une ligne de plus.
-  assert.equal(artist.padding, undefined); assert.equal(artist['padding-left'], undefined); assert.equal(artist['margin-left'], undefined);
-  assert.equal(artist['white-space'], 'pre', `${width} px : l’espace avant « · » reste en début d’élément`);
+  if (width <= 650) {
+    assert.equal(main['text-overflow'], 'ellipsis', `${width} px : titre plus long que la colonne coupé par « … »`);
+    assert.equal(main['white-space'], 'nowrap');
+    // L'interprète n'a que la place qui reste : il ne fait pas passer à la ligne
+    // un titre qui tient à côté des repères (« Dancing Queen » à 360 px).
+    assert.equal(artist.flex, '1 1 0', `${width} px : interprète dans la place qui reste`);
+    // Ni marge ni padding : un titre coupé occupe toute la ligne, l'interprète
+    // (largeur 0) le suit au lieu de passer seul sur une ligne de plus.
+    assert.equal(artist.padding, undefined); assert.equal(artist['padding-left'], undefined); assert.equal(artist['margin-left'], undefined);
+    assert.equal(artist['white-space'], 'pre', `${width} px : l’espace avant « · » reste en début d’élément`);
+  } else {
+    // Demande du 18 décembre 2026 : à partir de 651 px, le titre passe à la
+    // ligne (deux lignes au plus, le reste dans l'infobulle de la case) et
+    // l'interprète a sa propre ligne dessous, sans « · », repères ou non.
+    assert.equal(main['white-space'], 'normal', `${width} px : le titre passe à la ligne`);
+    assert.equal(main.display, '-webkit-box');
+    assert.equal(main['-webkit-box-orient'], 'vertical');
+    assert.equal(main['-webkit-line-clamp'], '2', `${width} px : deux lignes de titre au plus`);
+    assert.equal(artist.flex, '0 0 100%', `${width} px : interprète sur sa ligne, sous les repères et le titre`);
+    assert.equal(computed('.queue-item .song-cell .song-artist', width).display, 'block', `${width} px : interprète sur sa ligne, sans repères`);
+    assert.equal(computed('.queue-item .song-sep', width).display, 'none', `${width} px : sans « · »`);
+  }
 }
 // Regression: U4 (seconde relecture) — le disque des initiales de « Solistes »
 // avait le fond du panneau (--surface-2) : invisible.

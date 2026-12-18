@@ -153,6 +153,18 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .staff-alert .alert-close { appearance: none; flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .staff-alert .alert-close:hover { border-color: var(--accent); }
 .staff-alert.gone-alert { border-color: var(--warn); background: rgba(255,176,32,.12); flex-wrap: wrap; }
+/* Un prénom par téléphone : demande d'un téléphone, avec le nombre au plus. */
+.staff-alert.phone-alert { border-color: var(--warn); background: rgba(255,176,32,.12); }
+.staff-alert .phone-limit { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.staff-alert .phone-limit input { width: 4.2em; min-height: 40px; }
+.phone-mates { display: block; color: var(--warn); font-weight: 650; }
+/* Téléphones qui gèrent plusieurs personnes : liste de « Repères ». */
+.identity-phones { margin-bottom: 12px; padding: 10px 12px; border: 2px solid var(--warn); border-radius: 12px; background: rgba(255,176,32,.08); }
+.identity-phones h3 { margin: 0 0 2px; font-size: 14px; }
+.identity-phones p { margin: 0 0 6px; }
+.identity-phone-row { padding: 3px 0; overflow-wrap: anywhere; }
+.staff-alert.rights-alert { border-color: var(--bad); background: rgba(255,93,108,.16); box-shadow: 0 0 0 4px rgba(255,93,108,.14); }
+.staff-alert.rights-alert > span:first-child::before { content: '⚠'; margin-right: 8px; color: var(--bad); font-size: 1.15em; }
 /* Bandeau de fin de soirée sans rien à faire : aspect d'information. */
 .staff-alert.info { border-color: var(--line); background: var(--surface); font-weight: 400; }
 .staff-alert .alert-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -206,7 +218,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .mark-duo select { flex: 1 1 140px; min-width: 0; }
 .staff .switch { line-height: 1.25; }
 .staff .switch input { flex: none; }
-.queue-head, .queue-item { display: grid; grid-template-columns: 46px 24px minmax(0,1.05fr) minmax(0,1.15fr) 44px 118px; column-gap: 6px; align-items: center; }
+.queue-head, .queue-item { display: grid; grid-template-columns: 46px 24px minmax(0,1fr) minmax(0,1fr) 44px 118px; column-gap: 6px; align-items: center; }
 .row-pick { display: inline-flex; align-items: center; gap: 2px; }
 .row-pick input, .pick-row input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
 /* Ligne à cocher d'une liste de personnes (fenêtre « Retirer les personnes de la soirée précédente ») : 44 px au moins. */
@@ -252,23 +264,32 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .queue-item:nth-child(even) { background: rgba(255,255,255,.025); }
 .queue-item .person-cell, .queue-item .song-cell { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .queue-item .person-cell { display: flex; align-items: center; gap: 5px; }
-.queue-item .person { font-weight: 750; flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Le nom n'a plus les badges à côté de lui (demande du 18 décembre 2026 ;
+   au téléphone, ils sont cachés) : rien ne justifie plus une borne de 45 %
+   (60 % avec ✎). Il prend la place que la table, entière jusqu'à 27 %, lui
+   laisse (« Anne-… » suivi de 68 px vides à 360 px). */
+.queue-item .person { font-weight: 750; flex: 0 1 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .queue-item .person-cell.has-note { position: relative; overflow: visible; }
-.queue-item button.person { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; appearance: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 750; padding: 0; cursor: help; white-space: nowrap; text-decoration: underline dotted rgba(169,163,199,.7); text-underline-offset: 3px; }
+.queue-item button.person { flex: 0 1 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; appearance: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 750; padding: 0; cursor: help; white-space: nowrap; text-decoration: underline dotted rgba(169,163,199,.7); text-underline-offset: 3px; }
 .queue-item .note-mark { color: var(--accent-2); font-size: 11px; }
 .queue-item .note-pop { display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 20; width: max-content; max-width: min(320px, 80vw); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--accent-2); background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; white-space: normal; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
 .queue-item .person-cell.has-note:hover .note-pop, .queue-item .person-cell.has-note:focus-within .note-pop, .queue-item .person-cell.show-note .note-pop { display: block; }
-.queue-item .table-tag { display: inline-block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 27%; }
+/* La table a sa part (27 % de la colonne, ou sa largeur si elle est plus
+   courte), la garde face à un nom coupé (flex-shrink: 0) et grandit, jusqu'à
+   être entière, dans la place que le nom laisse : plus de « Terra… » suivi de
+   60 px vides. */
+.queue-item .table-tag { display: inline-block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; flex: 1 0 27%; max-width: max-content; }
 /* Table vide (duo de deux tables) : sans place ni écart, sinon elle passait à
    la ligne avant le premier repère « inactif » et le décalait de 5 px. */
 .queue-item .table-tag:empty { display: none; }
 .queue-item .song-title { font-weight: 600; }
 .queue-item .song-artist { color: var(--muted); font-size: 11px; }
-/* Badges : seulement la place qui reste après le nom, la table et le repère
-   « inactif » (flex-basis 0) ; sinon la largeur de tous les badges faisait
-   rétrécir le nom, « Bob » coupé à « B » sur PC. */
-.queue-item .queue-tags { display: inline-flex; gap: 3px; flex: 1 1 0; min-width: 0; overflow: hidden; }
-.queue-item .queue-tags .badge { font-size: 10px; padding: 1px 5px; }
+/* Badges : dans leur propre case, sous le nom à partir de 651 px (cachés au
+   téléphone). Ils passent à la ligne, entiers, au lieu d'être coupés au bout
+   de la ligne du nom (« Premier passage » réduit à « Pr ») ; seul un badge
+   plus large que la colonne prend les « … », son infobulle le donne entier. */
+.queue-item .queue-tags { display: flex; flex-wrap: wrap; gap: 2px 3px; min-width: 0; }
+.queue-item .queue-tags .badge { font-size: 10px; padding: 1px 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* Repères au début du titre (« ⚠ Doublon », « trop long ») : toujours entiers.
    Le titre (réglages compris, .song-main) reste à côté s'il y tient entier ;
    sinon il passe sous les repères, sur toute la largeur, et y prend les « … »
@@ -284,6 +305,25 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .queue-item .eta { font-size: 12px; font-weight: 700; white-space: nowrap; }
 .queue-item .queue-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 .queue-item .queue-actions button { white-space: nowrap; min-height: 30px; padding: 3px 7px; font-size: 11px; }
+/* File à partir de 651 px (demande du 18 décembre 2026 : sur PC, « Premier
+   passage » réduit à « Pr », titres et interprètes coupés) : deux lignes par
+   passage. Le nom et la table, et dessous les badges ; le titre (deux lignes
+   au plus, le reste dans l'infobulle de la case), et dessous l'interprète,
+   sans « · ». Les autres cases couvrent les deux lignes. */
+@media (min-width: 651px) {
+  .queue-item { grid-template-rows: auto auto; row-gap: 2px; }
+  .queue-item > .row-pick { grid-column: 1; grid-row: 1 / 3; }
+  .queue-item > strong { grid-column: 2; grid-row: 1 / 3; }
+  .queue-item > .person-cell { grid-column: 3; grid-row: 1; align-self: end; }
+  .queue-item > .queue-tags { grid-column: 3; grid-row: 2; align-self: start; }
+  .queue-item > .song-cell { grid-column: 4; grid-row: 1 / 3; white-space: normal; }
+  .queue-item > .eta { grid-column: 5; grid-row: 1 / 3; }
+  .queue-item > .row-actions { grid-column: 6; grid-row: 1 / 3; }
+  .queue-item .song-cell .song-main { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .queue-item .song-cell .song-artist { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .queue-item .song-cell.has-marks > .song-artist { flex: 0 0 100%; white-space: nowrap; }
+  .queue-item .song-sep { display: none; }
+}
 .queue-item.drag-target { outline: 2px solid var(--accent-2); background: rgba(124,92,255,.17); }
 .queue-item.move-selected { outline: 2px solid var(--accent-2); }
 .queue-item.dragging { opacity: .45; }
@@ -338,19 +378,11 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
    réduire le nom et les prénoms à rien et de couper la seconde durée. Seul un
    prénom plus long que la colonne prend les « … » (min-width: 0, max-width). */
 .queue-item .person-cell:has(.idle-tag) { flex-wrap: wrap; row-gap: 0; }
-/* Le nom, seul sur sa ligne quand le repère passe dessous, en prend toute la
-   largeur (sinon 45 %, ou 60 % avec ✎) : duo comme soliste (« Marie… » à 360 px). */
-.queue-item .person-cell:has(.idle-tag) .person, .queue-item .person-cell:has(.idle-tag) button.person { max-width: 100%; }
 /* Quand « Bob : inactif depuis 21:04 » ne tient pas sur une ligne de la
    colonne (134 px pour 123 à 360 px ; à 1280 px aussi, selon les chiffres de
    l'heure), le prénom passe au-dessus de la durée plutôt que de devenir « B. »,
    à toutes les largeurs. */
 .queue-item .idle-tag.duo { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
-/* Dans ces cellules qui passent à la ligne, les badges gardent leur largeur et
-   prennent la ligne suivante, entiers, au lieu du peu de place qui reste. */
-.queue-item .person-cell:has(.idle-tag) .queue-tags { flex-basis: auto; }
-/* Prénom avec repère (bouton, d'ordinaire entier) : il cède la place à la durée. */
-.queue-item .person-cell:has(.idle-tag) button.person { flex: 0 1 auto; min-width: 0; }
 .manual-history { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, #211d39); }
 .manual-history summary { cursor: pointer; font-weight: 700; }
 .manual-history .count { margin-left: 4px; }
@@ -611,16 +643,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
   .queue-head { display: none; }
   .queue-item { grid-template-columns: 44px 22px minmax(0,1fr) 43px 48px; row-gap: 2px; padding: 5px 3px; min-height: 58px; }
   .queue-item .person-cell { grid-column: 3; }
-  .queue-item .person-cell .queue-tags { display: none; }
-  /* Sans badges, rien ne justifie la borne de 45 % (60 % avec ✎) : le nom
-     prend la place que la table, entière jusqu'à 27 %, lui laisse
-     (« Anne-… » suivi de 68 px vides à 360 px). */
-  .queue-item .person, .queue-item button.person { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-  /* La table a sa part (27 % de la colonne, ou sa largeur si elle est plus
-     courte), la garde face à un nom coupé (flex-shrink: 0) et grandit,
-     jusqu'à être entière, dans la place que le nom laisse : plus de
-     « Terra… » suivi de 60 px vides. */
-  .queue-item .table-tag { flex: 1 0 27%; max-width: max-content; }
+  .queue-item .queue-tags { display: none; }
   .queue-item .song-cell { grid-column: 3 / 5; grid-row: 2; }
   .queue-item .eta { grid-column: 4; grid-row: 1; }
   .queue-item .row-actions { grid-column: 5; grid-row: 1 / 3; }
@@ -687,7 +710,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .live-tune .save-status { display: block; margin-top: 8px; }
 .song-sheet .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* File du bar sur grand écran : place pour « Priorité », « Réglages » et « Retirer ». */
-@media (min-width: 900px) { .queue-head, .queue-item { grid-template-columns: 46px 24px minmax(0,1.05fr) minmax(0,1.15fr) 44px 220px; } }
+@media (min-width: 900px) { .queue-head, .queue-item { grid-template-columns: 46px 24px minmax(0,1fr) minmax(0,1fr) 44px 220px; } }
 /* Après le nom du titre, qui garde la priorité dans la cellule coupée à droite. */
 .queue-item .song-cell .badge.tune { font-size: 10px; padding: 1px 5px; margin-left: 2px; vertical-align: 1px; }
 

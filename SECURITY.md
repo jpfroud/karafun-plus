@@ -222,11 +222,13 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   libzstd1 (CVE-2026-124851), et depuis décembre 2026 des deux paquets
   d'OpenSSL, libssl3t64 et openssl-provider-legacy (CVE-2026-107494 et
   CVE-2026-124709), puis des deux de la glibc, libc6 et libc-bin
-  (CVE-2026-136270), chacun dans sa propre étape : retirer celle d'un paquet
+  (CVE-2026-136270), et des deux de shadow, login.defs et passwd
+  (CVE-2026-150246), chacun dans sa propre étape : retirer celle d'un paquet
   quand l'empreinte de `node:26-trixie-slim` contient sa version corrigée,
   `1:1.3.dfsg+really1.3.1-1+deb13u1` pour zlib1g, `1.5.7+dfsg-1+deb13u1` pour
   libzstd1, `3.5.10-1~deb13u1` pour libssl3t64 et openssl-provider-legacy,
-  `2.41-12+deb13u6` pour libc6 et libc-bin. La
+  `2.41-12+deb13u6` pour libc6 et libc-bin, `1:4.17.5-0+deb13u1` pour
+  login.defs et passwd. La
   construction de l'image échoue alors en le disant : la PR
   d'empreinte de Dependabot qui l'apporte, qui fusionnerait
   seule, attend ce retrait au lieu de garder la ligne sans qu'on le voie. Le

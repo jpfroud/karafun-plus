@@ -36,7 +36,7 @@ PC du bar (Windows) : KaraFun et sa Télécommande, comme avant.
 
 Le serveur fait tourner deux conteneurs, décrits par `deploy/compose.yaml`. `caddy` reçoit tout le trafic d'Internet et obtient les certificats de Let's Encrypt. `app` est la file elle-même, en mode serveur.
 
-Les deux conteneurs tournent sans aucune capacité Linux ni élévation de privilèges ; `caddy` garde seulement le droit d'écouter les ports 80 et 443 et celui de lire son `Caddyfile`, quels que soient les droits de ce fichier sur l'hôte. Sa version est fixée par `deploy/compose.yaml`, avec l'empreinte de son image : chaque correctif de Caddy arrive avec une release de l'application, puis par la mise à jour de la section 17. L'image de l'application embarque Node 26 LTS sur Debian 13 et Java 25 LTS : rien de cela à installer sur le serveur, et un retour à une version précédente ramène les siens. Elle ne contient ni npm ni yarn. Les correctifs de Debian que l'image de base n'a pas encore (zlib et zstd en novembre 2026, OpenSSL et la glibc en décembre 2026) sont appliqués à la construction de l'image, jamais sur le serveur.
+Les deux conteneurs tournent sans aucune capacité Linux ni élévation de privilèges ; `caddy` garde seulement le droit d'écouter les ports 80 et 443 et celui de lire son `Caddyfile`, quels que soient les droits de ce fichier sur l'hôte. Sa version est fixée par `deploy/compose.yaml`, avec l'empreinte de son image : chaque correctif de Caddy arrive avec une release de l'application, puis par la mise à jour de la section 17. L'image de l'application embarque Node 26 LTS sur Debian 13 et Java 25 LTS : rien de cela à installer sur le serveur, et un retour à une version précédente ramène les siens. Elle ne contient ni npm ni yarn. Les correctifs de Debian que l'image de base n'a pas encore (zlib et zstd en novembre 2026, OpenSSL, la glibc et shadow en décembre 2026) sont appliqués à la construction de l'image, jamais sur le serveur.
 
 Le nom des clients (`clients.exemple.fr` dans ce guide) mène au port clients 3001. Le nom de la page du bar (`bar.exemple.fr`) mène au port 3000, derrière un mot de passe demandé par Caddy en plus de la clé du bar. Le port 3000 est aussi publié sur `127.0.0.1:3000` de l'hôte, pour le tunnel SSH de l'administrateur. Le port 3001 n'est jamais publié. Le pare-feu n'ouvre que 22, 80 et 443 (443 aussi en UDP).
 
@@ -608,7 +608,7 @@ réussie depuis 3 heures, la liste disparaît de la page.
 
 Les tables, les chansons et l'ordre de passage sont conservés. Une fonction apparue après
 la version choisie n'y existe pas. Tant que la soirée n'est pas remplacée par « Nouvelle
-soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.8.0 sont
+soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.9.0 sont
 grisées (« après la soirée seulement ») et refusées : elles ne reprendraient pas toute la
 soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités, le prochain
 annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une
@@ -621,7 +621,9 @@ où l'on n'est qu'invité compterait comme son premier titre). Une v3.7 ignorera
 candidatures et ne laisserait pas choisir parmi les candidats d'un appel : le premier qui touche
 « Je chante avec » l'emporterait ; la personne qui a refusé ou quitté un duo rouvert pourrait y
 postuler de nouveau. Un duo né d'un appel y redeviendrait un solo au départ de l'invité, au lieu
-de rouvrir l'appel. Ce qui est perdu l'est aussi au retour à
+de rouvrir l'appel. Une v3.8 ignorerait la règle d'un prénom par téléphone : un téléphone y
+inscrirait autant de personnes qu'il veut même l'interrupteur activé, la page du bar n'y listerait
+pas les téléphones partagés, et les accords du bar comme les demandes en attente seraient perdus. Ce qui est perdu l'est aussi au retour à
 une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un

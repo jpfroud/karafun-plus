@@ -296,34 +296,42 @@ const click = (node, picks) => node.listeners.click({ target: { closest: selecto
   assert.equal(get('tab-catalog').hidden, false);
 
   // ---------------------------------------------------------- Battle depuis le catalogue
+  // Un créneau vide ouvre le catalogue, champ vidé mais sans curseur (le
+  // clavier du téléphone cacherait les vignettes) ; le titre touché remplit le
+  // créneau et ramène à la proposition (18 décembre 2026, suite). La fenêtre
+  // n'a plus sa propre recherche.
   click(get('battleVotes'), { '[data-battle-propose]': { dataset: { battlePropose: 'alice' } } });
   await settle();
-  assert.match(get('sheetPanel').innerHTML, /Parcourir le catalogue/);
-  get('battleSearch').value = 'Qu';
-  get('battleSearch').listeners.input();
-  assert.equal(get('battleSearchClear').hidden, false);
-  get('battleSearchClear').listeners.click();
-  assert.equal(get('battleSearch').value, '', '× vide aussi la recherche Battle');
-  get('battleBrowse').listeners.click();
+  assert.doesNotMatch(get('sheetPanel').innerHTML, /Parcourir le catalogue|battleSearch/, 'la recherche est celle du catalogue');
+  const battleSlot = () => click(get('battleSelected'), { '[data-battle-slot]': { dataset: { battleSlot: '0' } } });
+  get('searchInput').value = 'Qu';
+  get('searchInput').focused = false;
+  battleSlot();
   await settle();
   assert.equal(get('tab-catalog').hidden, false);
   assert.equal(get('battlePickBar').hidden, false, 'mode choix Battle visible');
+  assert.equal(get('searchInput').value, '', 'champ vidé');
+  assert.equal(get('searchInput').focused, false, 'pas de clavier ouvert d’office : les vignettes restent visibles');
   assert.match(get('catalogContent').innerHTML, /category-tile[^>]*>\s*<img src="https:\/\/cdn\.test\/80s\.jpg"/, 'vignette de la sélection');
   click(get('catalogContent'), { button: { dataset: { categoryIndex: '0' }, hasAttribute: key => key === 'data-category-index' } });
   await settle();
   assert.match(get('catalogContent').innerHTML, /class="cover "[^>]*>T<img src="https:\/\/cdn\.test\/tube\.jpg"/, 'vignette du titre, initiale en attendant l’image');
   assert.match(get('catalogContent').innerHTML, /class="cover "[^>]*>A<\/span>/, 'sans image : pastille avec l’initiale');
   click(get('catalogContent'), { button: { dataset: { songIndex: '0' }, hasAttribute: key => key === 'data-song-index' } });
+  await settle();
+  assert.equal(get('sheet').hidden, false, 'titre touché : retour à la proposition');
+  assert.match(get('battleSelected').innerHTML, /Tube/);
+  // Regression: relecture de la refonte — les marques restaient après la sortie du choix Battle.
+  assert.doesNotMatch(get('catalogContent').innerHTML, /picked|✓ Choisi|aria-pressed/, 'hors du choix Battle : plus de marque');
+  battleSlot();
+  await settle();
   // Regression: ISSUE-002 (recette navigateur v0.4) — rien ne montrait les titres déjà choisis pour la Battle.
   assert.match(get('catalogContent').innerHTML, /song-row picked" data-song-index="0" aria-pressed="true"[\s\S]*✓ Choisi/, 'titre choisi marqué');
   click(get('catalogContent'), { button: { dataset: { songIndex: '1' }, hasAttribute: key => key === 'data-song-index' } });
-  assert.equal(get('sheet').hidden, true, 'en mode Battle, un titre s’ajoute sans fenêtre');
-  assert.match(get('battlePickText').textContent, /2\/3/);
-  get('battlePickDone').listeners.click();
   await settle();
-  // Regression: relecture de la refonte — les marques restaient après la sortie du choix Battle.
-  assert.doesNotMatch(get('catalogContent').innerHTML, /picked|✓ Choisi|aria-pressed/, 'hors du choix Battle : plus de marque');
+  assert.equal(get('sheet').hidden, false);
   assert.match(get('battleSelected').innerHTML, /Tube.*Autre tube/s, 'les titres choisis sont dans la proposition');
+  // Deux titres : le vote peut partir, sans troisième imposé (18 décembre 2026).
   assert.equal(get('startBattleVote').disabled, false);
   get('startBattleVote').listeners.click();
   await settle();

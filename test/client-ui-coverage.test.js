@@ -653,17 +653,17 @@ test('durée maximale : titre trop long grisé « trop long », fiche avec le me
   assert.ok(page.$('appendSong'), 'titre normal : la fiche d’ajout habituelle');
   await page.tap('sheetPanel', '[data-close-sheet]');
 
-  // Proposition de Battle : le titre trop long est grisé et refusé.
+  // Proposition de Battle : un créneau ouvre le catalogue, où le titre trop
+  // long reste grisé et refusé.
   await page.click(page.node('nav-queue'));
   await page.tap('battleVotes', '[data-battle-propose]');
-  page.node('battleSearch').value = 'Rock';
-  await page.submit('battleSearchForm');
-  const result = page.find('battleSearchResults', '[data-battle-result="1"]');
-  assert.equal(result.className, 'too-long');
-  assert.match(page.node('battleSearchResults').innerHTML, /Rock · 6:12 · trop long/);
-  assert.match(page.node('battleSearchResults').innerHTML, />Groupe</, 'les autres titres gardent leur artiste seul');
-  await page.click(result);
-  assert.deepEqual(page.toast(), { text: 'Ce titre dure 6:12 : le bar limite les chansons à 5:00.', bad: true, warn: false, hidden: false });
+  await page.tap('battleSelected', '[data-battle-slot="0"]');
+  assert.equal(page.tabShown(), 'catalog');
+  assert.equal(page.find('catalogContent', '[data-song-index="1"]').className, 'song-row too-long');
+  await page.tap('catalogContent', '[data-song-index="1"]');
+  assert.match(page.sheetHtml(), /Ce titre dure 6:12 : le bar limite les chansons à 5:00\./);
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await page.click(page.node('battlePickDone'));
   assert.equal(page.node('battleSelected').querySelectorAll('[data-battle-remove]').length, 0, 'titre trop long non retenu');
 
   // En anglais, et sans limite : rien de grisé.
@@ -1665,6 +1665,95 @@ test('renommer et changer l’ordre : fenêtres, contrôles et envois', async ()
   assert.equal(page.toast().text, 'Ordre des chansons mis à jour.');
 });
 
+// Demande du 18 décembre 2026 : l'ordre de sa liste se change au doigt (poignée
+// ⠿), plus par une liste déroulante. Le DOM simulé ne calcule pas la mise en
+// page : le glisser lui-même est essayé dans un vrai navigateur
+// (client-song-drag.test.js) ; ici, la poignée, le clavier, le toucher sans
+// glisser et la liste gardée telle quelle pendant l'enregistrement.
+test('glisser-déposer des titres : poignée sur chaque titre de sa liste, ↑ et ↓ au clavier, rappel du geste au toucher', async () => {
+  const single = await open();
+  assert.equal(single.node('peopleList').querySelectorAll('[data-drag-song]').length, 0, 'un seul titre : rien à réordonner');
+
+  const state = baseState();
+  state.tablePeople[0].songs.push({ entryId: 'e2', songId: 2, title: 'Deuxième', artist: 'Moi' }, { entryId: 'e3', songId: 3, title: 'Troisième', artist: 'Moi' });
+  let hold = null, refuse = false;
+  const page = await open({ state, respond: (url, body, current) => {
+    if (url !== '/api/table/song/reorder') return undefined;
+    if (refuse) return reply(400, { error: 'Le prochain titre est en cours d’envoi à KaraFun. Réordonne les suivants ou réessaie dans un instant.' });
+    const apply = () => {
+      const songs = current.state.tablePeople[0].songs;
+      const [moved] = songs.splice(songs.findIndex(song => song.entryId === body.entryId), 1);
+      songs.splice(body.toIndex, 0, moved);
+      return { ok: true };
+    };
+    return hold ? hold.then(apply) : apply();
+  } });
+  const order = () => page.node('peopleList').querySelectorAll('[data-drag-song]').map(node => node.dataset.dragSong);
+  const handle = id => page.find('peopleList', `[data-drag-song="${id}"]`);
+  assert.deepEqual(order(), ['e1', 'e2', 'e3'], 'une poignée par titre, dans l’ordre de la liste');
+  assert.equal(handle('e1').getAttribute('aria-label'), 'Déplacer « Mon titre » (flèches haut et bas)');
+  assert.equal(handle('e1').getAttribute('title'), 'Fais glisser pour changer l’ordre');
+  assert.equal(handle('e1').closest('[data-song-row]').dataset.songRow, 'r:alice:e1', 'poignée dans la ligne du titre, hors du « ⋯ »');
+  assert.equal(handle('e1').closest('.song-menu'), null);
+  assert.ok(handle('e1').querySelector('svg'), 'poignée dessinée (⠿)');
+
+  // Toucher sans glisser : le geste rappelé, rien d'envoyé.
+  await page.click(handle('e2'));
+  assert.deepEqual(page.toast(), { text: 'Fais glisser la poignée vers le haut ou le bas pour changer l’ordre.', bad: false, warn: false, hidden: false });
+  assert.equal(page.posts.length, 0);
+
+  // ↑ sur le deuxième titre : premier ; le focus reste sur sa poignée redessinée.
+  handle('e2').focus();
+  const up = page.dispatch(handle('e2'), 'keydown', { key: 'ArrowUp' });
+  assert.equal(up.defaultPrevented, true, 'la page ne défile pas');
+  await page.settle();
+  assert.deepEqual(page.posts.at(-1), ['/api/table/song/reorder', { table: '1', access: 'secret', personId: 'alice', entryId: 'e2', toIndex: 0 }]);
+  assert.deepEqual(order(), ['e2', 'e1', 'e3']);
+  assert.equal(page.toast().text, 'Ordre des chansons mis à jour.');
+  assert.ok(page.document.activeElement === handle('e2'), 'focus rendu à la même poignée');
+  // Déjà premier, déjà dernier, autre touche : rien.
+  page.dispatch(handle('e2'), 'keydown', { key: 'ArrowUp' });
+  page.dispatch(handle('e3'), 'keydown', { key: 'ArrowDown' });
+  assert.equal(page.dispatch(handle('e3'), 'keydown', { key: 'a' }).defaultPrevented, false);
+  await page.settle();
+  assert.equal(page.posts.length, 1);
+
+  // Enregistrement en cours : le relevé de 4 s ne redessine pas la liste ; une
+  // seconde flèche attend la fin du premier envoi.
+  let release;
+  hold = new Promise(resolve => { release = resolve; });
+  const held = handle('e1');
+  page.dispatch(held, 'keydown', { key: 'ArrowDown' });
+  await page.settle();
+  page.dispatch(held, 'keydown', { key: 'ArrowDown' });
+  page.state.tablePeople[0].songs[2].title = 'Troisième (renommé)';
+  await page.poll();
+  assert.equal(page.document.contains(held), true, 'liste gardée telle quelle pendant l’envoi');
+  assert.doesNotMatch(page.node('peopleList').textContent, /renommé/);
+  release();
+  hold = null;
+  await page.settle();
+  assert.equal(page.posts.filter(([url]) => url === '/api/table/song/reorder').length, 2, 'une seule flèche envoyée pendant l’envoi');
+  assert.deepEqual(order(), ['e2', 'e3', 'e1']);
+  assert.match(page.node('peopleList').textContent, /renommé/, 'liste redessinée après l’envoi');
+
+  // Refus du serveur : son message, la liste du serveur redessinée, la poignée de nouveau utilisable.
+  refuse = true;
+  page.dispatch(handle('e3'), 'keydown', { key: 'ArrowUp' });
+  await page.settle();
+  assert.deepEqual(page.toast(), { text: 'Le prochain titre est en cours d’envoi à KaraFun. Réordonne les suivants ou réessaie dans un instant.', bad: true, warn: false, hidden: false });
+  assert.deepEqual(order(), ['e2', 'e3', 'e1']);
+  refuse = false;
+  page.dispatch(handle('e3'), 'keydown', { key: 'ArrowUp' });
+  await page.settle();
+  assert.deepEqual(order(), ['e3', 'e2', 'e1'], 'après un refus, la poignée resservait');
+
+  // Personne partie : plus de poignée (titres en lecture seule).
+  page.state.tablePeople[0].active = false;
+  await page.poll();
+  assert.equal(page.node('peopleList').querySelectorAll('[data-drag-song]').length, 0);
+});
+
 test('fenêtre : Tab reste dans la fenêtre, Échap la ferme et rend le focus', async () => {
   const page = await open();
   const opener = page.find('peopleList', '[data-rename-person="alice"]');
@@ -1844,17 +1933,14 @@ test('Battle : la personne admise au vote après son ouverture voit le vote au p
   }
 });
 
-test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limites et messages du vote', async () => {
+test('Battle : proposition à plusieurs, créneaux ouverts sur le catalogue, retrait, limites et messages du vote', async () => {
   const state = baseState();
   state.tablePeople.push(person('bob', 'Bob'));
   state.managedIds = ['alice', 'bob'];
   let proposeAnswer = { ok: true, battle: { phase: 'requested' } };
-  let searchAnswer = null;
-  let stateAnswer;
   const songs = [1, 2, 3, 4].map(n => ({ songId: 40 + n, title: `Titre ${n}`, artist: 'Groupe' }));
   const page = await open({ state, respond: url => {
-    if (url.startsWith('/api/state?')) return stateAnswer;
-    if (url.startsWith('/api/search?')) return searchAnswer || (url.includes('q=xyz') ? [] : songs);
+    if (url.startsWith('/api/search?')) return songs;
     if (url === '/api/table/battle/propose') return proposeAnswer;
     return undefined;
   } });
@@ -1862,38 +1948,99 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
     await page.tap('battleVotes', '[data-battle-propose]');
     assert.equal(page.find('sheetPanel', 'h3').textContent, 'Proposer une Battle');
   };
-  const search = async term => { page.node('battleSearch').value = term; await page.submit('battleSearchForm'); };
+  const slots = () => page.node('battleSelected').querySelectorAll('li').map(li => li.querySelector('b')?.textContent || li.querySelector('[data-battle-slot]')?.textContent);
+  // Un créneau vide ouvre le catalogue, champ de recherche vidé ; le titre
+  // touché remplit le créneau et ramène à la proposition (demande du
+  // 18 décembre 2026, suite : deux gestes avant de pouvoir taper). Le curseur
+  // n'entre pas dans la recherche : au téléphone, le clavier cacherait les
+  // pochettes ; on touche le champ pour taper (retour du gérant, même jour).
+  const openSlot = async slot => {
+    const focused = page.node('searchInput').focusCount || 0;
+    await page.tap('battleSelected', `[data-battle-slot="${slot}"]`);
+    assert.equal(page.sheetOpen(), false, 'la fenêtre laisse la place au catalogue');
+    assert.equal(page.tabShown(), 'catalog');
+    assert.equal(page.node('battlePickBar').hidden, false, 'choix Battle annoncé');
+    assert.equal(page.node('searchInput').focusCount || 0, focused, 'pas de clavier ouvert d’office : le catalogue reste visible');
+    assert.notEqual(page.document.activeElement, page.node('searchInput'), 'curseur hors de la recherche');
+    assert.equal(page.node('searchInput').value, '', 'champ vidé');
+  };
+  const pick = async (slot, index) => {
+    await openSlot(slot);
+    await page.tap('catalogContent', `[data-song-index="${index}"]`);
+    assert.equal(page.sheetOpen(), true, 'titre touché : retour à la proposition');
+  };
   await openProposal();
   assert.deepEqual(page.node('battleProposer').querySelectorAll('option').map(option => option.textContent), ['Alice', 'Bob'], 'qui propose ?');
-  await search('xyz');
-  assert.equal(page.node('battleSearchResults').textContent, 'Aucun titre trouvé.');
-  await search('x');
-  assert.equal(page.node('battleSearchResults').textContent, 'Tape au moins 2 lettres.');
-  await search('Titre');
-  for (const index of [0, 1]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
+  assert.equal(page.$('battleSearch'), null, 'la recherche est celle du catalogue');
+  assert.doesNotMatch(page.sheetHtml(), /Parcourir le catalogue/);
+  // Trois créneaux numérotés, toujours visibles : on voit qu'on peut proposer
+  // jusqu'à trois titres ; un seul suffit pour le vote (demande du 18 décembre
+  // 2026, sans obligation de trois titres).
+  assert.deepEqual(slots(), ['1＋ Choisir le titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3']);
+  assert.equal(page.node('battleSlotCount').textContent, '0/3');
+  assert.equal(page.node('startBattleVote').disabled, true);
+  assert.equal(page.node('startBattleVote').textContent, 'Lancer le vote');
+  await page.change('battleProposer', 'bob');
+  await openSlot(0);
+  await page.type('searchInput', 'Titre');
+  await page.runTimers(300);
+  assert.match(page.node('catalogContent').textContent, /^Résultats pour « Titre »/);
+  await page.tap('catalogContent', '[data-song-index="0"]');
+  assert.equal(page.sheetOpen(), true, 'titre touché : retour à la proposition');
+  assert.equal(page.toast().text, '« Titre 1 » ajouté à la Battle.');
+  assert.deepEqual(slots(), ['Titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3'], 'les créneaux libres restent proposés');
+  assert.equal(page.node('battleSlotCount').textContent, '1/3');
+  assert.equal(page.node('startBattleVote').disabled, false, 'un titre : le vote peut partir');
+  assert.equal(page.node('battleProposer').value, 'bob', 'la personne qui propose est gardée');
+  // Créneau suivant : la recherche d'avant reste affichée, le titre déjà
+  // retenu y est marqué ; le toucher de nouveau laisse le catalogue ouvert.
+  await openSlot(1);
+  assert.equal(page.find('catalogContent', '[data-song-index="0"]').getAttribute('aria-pressed'), 'true', 'titre retenu marqué ✓');
+  await page.tap('catalogContent', '[data-song-index="0"]');
+  assert.deepEqual(page.toast(), { text: 'Titre déjà proposé.', bad: true, warn: false, hidden: false });
+  assert.equal(page.sheetOpen(), false);
+  assert.equal(page.tabShown(), 'catalog');
+  await page.tap('catalogContent', '[data-song-index="1"]');
+  assert.equal(page.sheetOpen(), true);
+  assert.deepEqual(slots(), ['Titre 1', 'Titre 2', '3＋ Choisir le titre 3']);
+  assert.equal(page.node('battleSlotCount').textContent, '2/3');
   assert.equal(page.node('battleMyChoice').value, '41', 'son vote : premier titre');
   await page.change('battleMyChoice', '42');
-  await page.tap('battleSearchResults', '[data-battle-result="2"]');
-  assert.equal(page.node('battleMyChoice').value, '42', 'le vote choisi est gardé quand on ajoute un titre');
-  await page.tap('battleSearchResults', '[data-battle-result="2"]');
-  assert.deepEqual(page.toast(), { text: 'Titre déjà proposé.', bad: true, warn: false, hidden: false });
-  await page.tap('battleSearchResults', '[data-battle-result="3"]');
+  await pick(2, 2);
+  assert.equal(page.node('battleMyChoice').value, '42', 'le vote choisi est gardé au retour du catalogue');
+  assert.equal(page.node('battleSlotCount').textContent, '3/3');
+  assert.equal(page.node('battleSelected').querySelector('[data-battle-slot]'), null, 'créneaux pleins : plus de case vide');
+  assert.equal(page.node('startBattleVote').disabled, false);
+  // Créneaux pleins : « Proposer en Battle » depuis la fiche d'un titre refuse un quatrième.
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-song-index="3"]');
+  await page.click(page.node('songBattle'));
   assert.deepEqual(page.toast(), { text: 'Trois titres maximum.', bad: true, warn: false, hidden: false });
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await openProposal();
+  assert.equal(page.node('battleMyChoice').value, '42', 'fenêtre rouverte : le vote choisi reste');
   await page.tap('battleSelected', '[data-battle-remove="1"]');
-  assert.deepEqual(page.node('battleSelected').querySelectorAll('span').map(span => span.textContent), ['Titre 1 — Groupe', 'Titre 3 — Groupe']);
+  assert.deepEqual(slots(), ['Titre 1', 'Titre 3', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleMyChoice').value, '41', 'titre retiré : le vote revient au premier');
+  assert.equal(page.node('startBattleVote').disabled, false, 'titre retiré : deux titres, le vote peut toujours partir');
   await page.tap('battleSelected', '[data-battle-remove="0"]');
   await page.tap('battleSelected', '[data-battle-remove="0"]');
-  assert.equal(page.node('battleSelected').textContent, 'Aucun titre choisi.');
+  assert.deepEqual(slots(), ['1＋ Choisir le titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleMyChoice').textContent, 'Ajoute d’abord un titre');
   assert.equal(page.node('battleMyChoice').disabled, true);
   assert.equal(page.node('startBattleVote').disabled, true, 'rien à proposer');
+  // Bouton forcé (page restée ouverte) : rien ne part sans titre.
+  const posted = page.posts.length;
+  page.dispatch(page.node('startBattleVote'), 'click');
+  await page.settle();
+  assert.equal(page.posts.length, posted);
+  assert.deepEqual(page.toast(), { text: 'Choisis au moins un titre.', bad: true, warn: false, hidden: false });
 
-  await page.tap('battleSearchResults', '[data-battle-result="3"]');
-  await page.change('battleProposer', 'bob');
+  for (const [slot, index] of [[0, 3], [1, 0], [2, 1]]) await pick(slot, index);
   await page.click(page.node('startBattleVote'));
   assert.deepEqual(page.posts.at(-1), ['/api/table/battle/propose', { table: '1', access: 'secret', personId: 'bob',
-    songs: [{ songId: 44, title: 'Titre 4', artist: 'Groupe' }], proposerChoice: 44 }]);
+    songs: [44, 41, 42].map(songId => ({ songId, title: `Titre ${songId - 40}`, artist: 'Groupe' })), proposerChoice: 44 }]);
   assert.equal(page.toast().text, 'Majorité obtenue : le bar est prévenu.');
   assert.equal(page.sheetOpen(), false);
 
@@ -1901,24 +2048,13 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
     [{ battle: { phase: 'voting', voteMinutes: 1 } }, 'Vote Battle ouvert pendant 1 minute.'], [{ ok: true }, 'Vote Battle ouvert.']]) {
     proposeAnswer = answer;
     await openProposal();
-    assert.equal(page.node('battleSelected').textContent, 'Aucun titre choisi.', 'nouvelle proposition : liste vide');
+    assert.equal(page.node('battleSlotCount').textContent, '0/3', 'nouvelle proposition : créneaux vides');
     assert.equal(page.node('battleProposer').value, 'bob', 'la personne qui propose est retenue');
-    await search('Titre');
-    await page.tap('battleSearchResults', '[data-battle-result="0"]');
+    await pick(0, 0);
     await page.click(page.node('startBattleVote'));
     assert.equal(page.toast().text, message);
+    assert.equal(page.posts.at(-1)[1].songs.length, 1, 'proposition d’un seul titre envoyée');
   }
-
-  // Recherche en panne, puis lien de table refusé.
-  await openProposal();
-  searchAnswer = reply(503, { error: 'Recherche KaraFun indisponible.' });
-  await search('Queen');
-  assert.equal(page.node('battleSearchResults').textContent, 'Recherche KaraFun indisponible.');
-  searchAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
-  stateAnswer = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }); // QR révoqué : la relecture de l'état est refusée aussi (C3)
-  await search('Queen');
-  await page.settle();
-  assertInvalidLink(page);
 });
 
 // Demande du gérant du 26 octobre 2026 : rejoindre la Battle depuis la page,
@@ -2075,29 +2211,6 @@ test('catalogue saturé : Réessayer attend Retry-After, même après un changem
   await page.tap('catalogContent', '[data-retry]');
   assert.equal(attempts, 2);
   assert.match(page.node('catalogContent').textContent, /Années 80/);
-});
-
-test('recherche Battle saturée : la saisie suivante attend aussi Retry-After', async () => {
-  let attempts = 0;
-  let now = Date.now();
-  class Clock extends Date { static now() { return now; } }
-  const page = await open({ clock: Clock, respond: url => {
-    if (!url.startsWith('/api/search?')) return undefined;
-    return attempts++ === 0
-      ? reply(429, { error: 'Beaucoup de recherches en ce moment. Réessaie dans quelques secondes.' }, { 'Retry-After': '4' })
-      : [{ songId: 42, title: 'La chanson', artist: 'Groupe' }];
-  } });
-  await page.tap('battleVotes', '[data-battle-propose]');
-  page.node('battleSearch').value = 'Queen';
-  await page.submit('battleSearchForm');
-  assert.match(page.node('battleSearchResults').textContent, /Beaucoup de recherches/);
-  page.node('battleSearch').value = 'ABBA';
-  await page.submit('battleSearchForm');
-  assert.equal(attempts, 1, 'aucun appel réseau pendant le délai KaraFun');
-  now += 4000;
-  await page.submit('battleSearchForm');
-  assert.equal(attempts, 2);
-  assert.match(page.node('battleSearchResults').textContent, /La chanson/);
 });
 
 test('catalogue : Nouveautés, À découvrir, sélections vides, « Voir plus » et « Réessayer »', async () => {
@@ -7564,21 +7677,198 @@ test('E7 : petits écrans : une info puis « +N » sous 600 px de haut, deux au-
 
 // Demande du 30 novembre 2026 : la file visible de tous montre le premier
 // passage de la soirée d'un chanteur, pour qu'on comprenne pourquoi il passe
-// devant (« Ah, c'est la première fois qu'il chante »).
+// devant (« Ah, c'est la première fois qu'il chante »). Demande du 18 décembre
+// 2026 : « pas assez visible » ; pastille dorée « ✦ 1re fois » et ligne
+// marquée (classe first : liseré, numéro et pochette dorés), la même pastille
+// dans l'explication au-dessus de la file.
 test('file : « 1re fois » sur un premier passage, en français et en anglais', async () => {
   const state = baseState({ queue: [
     { pos: 1, source: 'karafun', ours: true, queueId: 'k1', ids: ['zoe'], singer: 'Zoé', name: 'Zoé', title: 'Neuf', isNew: true },
     { pos: 2, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } }] });
   const page = await open({ state });
   const html = page.node('queueList').innerHTML;
-  assert.match(html, /Zoé <span class="badge new">1re fois<\/span>/);
+  assert.match(html, /Zoé <span class="badge new"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg>1re fois<\/span>/);
   assert.equal((html.match(/1re fois/g) || []).length, 1, 'pas de repère sur un chanteur qui a déjà chanté');
+  const rows = page.node('queueList').querySelectorAll('li');
+  assert.deepEqual(rows.map(row => row.classList.contains('first')), [true, false], 'seule la ligne d’un premier passage est marquée');
   // Explication en clair sous la file : un téléphone n'affiche pas d'infobulle.
-  assert.equal(page.node('queueLegend').hidden, false);
-  assert.match(page.node('queueLegend').textContent, /^« 1re fois » : premier passage de la soirée\./);
+  const legend = page.node('queueLegend');
+  assert.equal(legend.hidden, false);
+  assert.equal(legend.querySelector('.badge.new').textContent, '1re fois', 'la même pastille que dans la file');
+  assert.equal(legend.querySelector('[data-i18n]').textContent, 'Pas encore chanté ce soir : passe en priorité.');
   const english = await open({ state, languages: ['en'] });
-  assert.match(english.node('queueList').innerHTML, /<span class="badge new">1st time<\/span>/);
-  assert.match(english.node('queueLegend').textContent, /^“1st time”: first time singing tonight\./);
+  assert.match(english.node('queueList').innerHTML, /<span class="badge new"><svg [^>]*>.*?<\/svg>1st time<\/span>/);
+  assert.equal(english.node('queueLegend').querySelector('.badge.new').textContent, '1st time');
+  assert.equal(english.node('queueLegend').querySelector('[data-i18n]').textContent, 'Hasn’t sung yet tonight: goes first.');
   const none = await open({ state: baseState({ queue: [state.queue[1]] }) });
   assert.equal(none.node('queueLegend').hidden, true, 'pas de légende sans « 1re fois »');
+});
+
+// Demande du 18 décembre 2026 : un prénom par téléphone aux tables. Au-delà de
+// ce que le bar permet (un seul prénom d'office), le prénom part en demande au
+// bar ; sa réponse revient sur la page : accordée, la personne est ajoutée
+// toute seule ; refusée, la page le dit. Une reprise (code, lien) refusée faute
+// de place propose la même demande.
+const phoneState = (phone, extra = {}) => baseState({ phone: { managed: ['Alice'], limit: 1, request: null, ...phone }, ...extra });
+test('un prénom par téléphone : demande au bar, réponse affichée, ajout fait tout seul', async () => {
+  const page = await open({ state: phoneState(), respond: (url, body, self) => {
+    if (url === '/api/table/phone/request') {
+      self.state.phone.request = { name: body.name, kind: 'add', status: 'pending' };
+      return { request: self.state.phone.request };
+    }
+    if (url === '/api/table/person') {
+      self.state.tablePeople.push(person('zoe', 'Zoé'));
+      self.state.managedIds.push('zoe');
+      self.state.phone = { managed: ['Alice', 'Zoé'], limit: 2, request: null };
+      return { id: 'zoe', token: 'jeton-zoe' };
+    }
+    return undefined;
+  } });
+  assert.equal(page.node('addPersonForm').hidden, false, 'le prénom se saisit toujours');
+  assert.equal(page.node('addPersonSubmit').textContent, 'Demander au bar');
+  assert.equal(page.node('phoneLimitNotice').hidden, false);
+  assert.equal(page.node('phoneLimitNotice').textContent, 'Ce téléphone gère déjà Alice. Les autres s’inscrivent avec leur propre téléphone, en scannant le QR de la table. Pour quelqu’un sans téléphone, le bar doit d’abord accepter.');
+  assert.equal(page.node('phoneRequestNotice').hidden, true);
+
+  page.node('newName').value = 'Zoé';
+  await page.submit('addPersonForm');
+  assert.deepEqual(page.posts, [['/api/table/phone/request', { table: '1', access: 'secret', name: 'Zoé' }]], 'demande au bar, sans ajout');
+  assert.equal(page.node('newName').value, '', 'champ vidé');
+  assert.equal(page.toast().text, 'Demande envoyée au bar pour Zoé.');
+  assert.equal(page.node('addPersonForm').hidden, true, 'une demande à la fois');
+  assert.equal(page.node('phoneLimitNotice').hidden, true);
+  assert.equal(page.node('phoneRequestNotice').hidden, false);
+  assert.equal(page.node('phoneRequestText').textContent, 'Demande envoyée au bar pour Zoé. Garde cette page ouverte : la réponse s’affiche ici.');
+
+  // Le bar accepte jusqu'à 2 personnes : la page ajoute Zoé, une seule fois.
+  page.state.phone = { managed: ['Alice'], limit: 2, request: { name: 'Zoé', kind: 'add', status: 'granted', limit: 2 } };
+  await page.poll();
+  assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]]);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
+  assert.equal(page.toast().text, 'Le bar accepte : Zoé est ajouté à la table.');
+  assert.ok(page.find('peopleList', '[data-person-card="zoe"]'), 'Zoé apparaît parmi les chanteurs du téléphone');
+  assert.equal(page.node('phoneRequestNotice').hidden, true);
+  await page.poll();
+  assert.equal(page.posts.length, 2, 'pas de second ajout');
+  assert.equal(page.node('addPersonSubmit').textContent, 'Demander au bar', 'deux sur deux : la suivante se demande aussi');
+
+  // Place rendue entre-temps (le bar a déjà accepté ailleurs) : l'ajout se fait aussitôt.
+  const room = await open({ state: phoneState(), respond: url => url === '/api/table/phone/request' ? { room: true }
+    : url === '/api/table/person' ? { id: 'zoe', token: 'jeton-zoe' } : undefined });
+  room.node('newName').value = 'Zoé';
+  await room.submit('addPersonForm');
+  assert.deepEqual(room.posts.map(([url]) => url), ['/api/table/phone/request', '/api/table/person']);
+  assert.equal(room.toast().text, 'Zoé est ajouté à la table.');
+
+  // Anglais.
+  const english = await open({ state: phoneState(), languages: ['en'] });
+  assert.equal(english.node('addPersonSubmit').textContent, 'Ask the bar');
+  assert.equal(english.node('phoneLimitNotice').textContent, 'This phone already manages Alice. Everyone else signs up on their own phone by scanning the table’s QR code. For someone without a phone, the bar has to agree first.');
+  // Sans limite connue (ancien serveur) ou avec de la place : « Ajouter », sans avertissement.
+  const free = await open({ state: phoneState({ limit: 2 }) });
+  assert.equal(free.node('addPersonSubmit').textContent, 'Ajouter');
+  assert.equal(free.node('phoneLimitNotice').hidden, true);
+  assert.equal((await open({ state: baseState() })).node('addPersonSubmit').textContent, 'Ajouter');
+});
+
+test('un prénom par téléphone : refus du bar, annulation, refus du serveur et reprise sans place', async () => {
+  const pending = { name: 'Zoé', kind: 'add', status: 'pending' };
+  const cancelled = self => { self.state.phone.request = null; return { ok: true }; };
+  // Refus du bar : la page le dit, une fois, et efface la demande.
+  const refused = await open({ state: phoneState({ request: { ...pending, status: 'refused' } }),
+    respond: (url, body, self) => url === '/api/table/phone/request/cancel' ? cancelled(self) : undefined });
+  assert.deepEqual(refused.toast(), { text: 'Le bar n’a pas accepté Zoé sur ce téléphone.', bad: true, warn: false, hidden: false });
+  assert.deepEqual(refused.posts, [['/api/table/phone/request/cancel', { table: '1', access: 'secret' }]]);
+  assert.equal(refused.node('addPersonForm').hidden, false, 'le formulaire revient');
+  await refused.poll();
+  assert.equal(refused.posts.length, 1);
+
+  // « Annuler la demande ».
+  const cancel = await open({ state: phoneState({ request: pending }),
+    respond: (url, body, self) => url === '/api/table/phone/request/cancel' ? cancelled(self) : undefined });
+  assert.equal(cancel.node('phoneRequestNotice').hidden, false);
+  await cancel.click(cancel.node('phoneRequestCancel'));
+  assert.deepEqual(cancel.posts, [['/api/table/phone/request/cancel', { table: '1', access: 'secret' }]]);
+  assert.equal(cancel.node('phoneRequestNotice').hidden, true);
+  assert.equal(cancel.node('addPersonForm').hidden, false);
+
+  // Un autre onglet du même téléphone a pris la place : refus du serveur, page relue.
+  const limit = 'Ce téléphone gère déjà Alice et Bob. Chacun s’inscrit avec son propre téléphone ; pour quelqu’un sans téléphone, demande l’accord du bar.';
+  const raced = await open({ state: phoneState({ limit: 2 }), respond: (url, body, self) => {
+    if (url !== '/api/table/person') return undefined;
+    self.state.phone.managed = ['Alice', 'Bob'];
+    return reply(409, { error: limit, code: 'PHONE_LIMIT' });
+  } });
+  raced.node('newName').value = 'Zoé';
+  await raced.submit('addPersonForm');
+  assert.deepEqual(raced.toast(), { text: limit, bad: true, warn: false, hidden: false });
+  assert.equal(raced.node('addPersonSubmit').textContent, 'Demander au bar', 'la page relue montre la limite');
+  assert.equal(raced.node('newName').value, 'Zoé', 'le prénom saisi reste');
+  const english = await open({ state: phoneState({ limit: 2 }), languages: ['en'], respond: url => url === '/api/table/person'
+    ? reply(409, { error: limit.replace('Alice et Bob', 'Alice'), code: 'PHONE_LIMIT' }) : undefined });
+  english.node('newName').value = 'Zoé';
+  await english.submit('addPersonForm');
+  assert.equal(english.toast().text, 'This phone already manages Alice. Everyone signs up on their own phone; for someone without a phone, ask the bar.');
+
+  // Reprise par code refusée faute de place : le code n'est pas perdu, la demande est proposée.
+  const full = 'Ce téléphone gère déjà Alice : pour gérer aussi Bob, demande l’accord du bar.';
+  const claim = await open({ state: { ...otherPhoneState('Bob'), phone: { managed: ['Alice'], limit: 1, request: null } }, respond: (url, body, self) => {
+    if (url === '/api/table/person/claim') return reply(409, { error: full, code: 'PHONE_LIMIT' });
+    if (url === '/api/table/phone/request') {
+      self.state.phone.request = { name: 'Bob', kind: 'claim', status: 'pending' };
+      return { request: self.state.phone.request };
+    }
+    if (url === '/api/table/phone/request/cancel') return cancelled(self);
+    return undefined;
+  } });
+  await claim.click(claim.node('tableAllButton'));
+  await claim.tap('tableSheetList', '[data-sheet-claim="other"]');
+  claim.node('claimCode').value = '1234';
+  await claim.submit('claimForm');
+  assert.equal(claim.find('sheetPanel', 'h3').textContent, 'Demander au bar');
+  assert.equal(claim.find('sheetPanel', 'p.small').textContent, full);
+  await claim.click(claim.node('phoneAskClaim'));
+  assert.deepEqual(claim.posts.at(-1), ['/api/table/phone/request', { table: '1', access: 'secret', personId: 'other' }]);
+  assert.equal(claim.sheetOpen(), false);
+  assert.equal(claim.toast().text, 'Demande envoyée au bar pour Bob.');
+  assert.equal(claim.node('phoneRequestText').textContent, 'Demande envoyée au bar pour Bob. Garde cette page ouverte : la réponse s’affiche ici.');
+  // Le bar accepte : la reprise se refait avec le code.
+  claim.state.phone = { managed: ['Alice'], limit: 2, request: { name: 'Bob', kind: 'claim', status: 'granted', limit: 2 } };
+  await claim.poll();
+  assert.equal(claim.toast().text, 'Le bar accepte : tu peux maintenant reprendre Bob sur ce téléphone.');
+  assert.deepEqual(claim.posts.at(-1), ['/api/table/phone/request/cancel', { table: '1', access: 'secret' }]);
+  assert.equal(claim.node('phoneRequestNotice').hidden, true);
+
+  // Lien de transfert refusé faute de place : même proposition, le lien reste.
+  const link = await transferPage({ personId: 'bob', name: 'Bob' }, { state: { phone: { managed: ['Alice'], limit: 1, request: null } },
+    respond: url => url === '/api/table/person/claim' ? reply(409, { error: full, code: 'PHONE_LIMIT' })
+      : url === '/api/table/phone/request' ? { room: true } : undefined });
+  await link.tap('transferActions', '[data-transfer-claim]');
+  assert.equal(link.find('sheetPanel', 'p.small').textContent, full);
+  assert.equal(link.history.urls.length, 0, 'le lien n’est pas oublié');
+  await link.click(link.node('phoneAskClaim'));
+  assert.deepEqual(link.posts.at(-1), ['/api/table/phone/request', { table: '1', access: 'secret', personId: 'bob' }]);
+  assert.equal(link.toast().text, 'Ce téléphone a de la place : reprends Bob maintenant.');
+  assert.equal(link.node('transferBox').hidden, false, '« Récupérer Bob » reste proposé');
+
+  // « Rejoindre la table » depuis un téléphone qui tient déjà une place « En solo » : même demande, par le prénom.
+  const solo = 'Ce téléphone gère déjà Sam. Chacun s’inscrit avec son propre téléphone ; pour quelqu’un sans téléphone, demande l’accord du bar.';
+  const joinAsk = async room => {
+    const page = await open({ state: phoneState({ managed: ['Sam'] }, { managedIds: [] }), respond: (url, body, self) => {
+      if (url === '/api/join') return reply(409, { error: solo, code: 'PHONE_LIMIT' });
+      if (url !== '/api/table/phone/request') return undefined;
+      if (room) return { room: true };
+      self.state.phone.request = { name: body.name, kind: 'add', status: 'pending' };
+      return { request: self.state.phone.request };
+    } });
+    page.node('firstName').value = 'Zoé';
+    await page.submit('joinForm');
+    assert.equal(page.find('sheetPanel', 'p.small').textContent, solo);
+    await page.click(page.node('phoneAskClaim'));
+    assert.deepEqual(page.posts.at(-1), ['/api/table/phone/request', { table: '1', access: 'secret', name: 'Zoé' }]);
+    assert.equal(page.sheetOpen(), false);
+    return page.toast().text;
+  };
+  assert.equal(await joinAsk(false), 'Demande envoyée au bar pour Zoé.');
+  assert.equal(await joinAsk(true), 'Ce téléphone a de la place : inscris Zoé maintenant.');
 });

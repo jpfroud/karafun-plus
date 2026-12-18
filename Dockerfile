@@ -147,6 +147,34 @@ RUN corrige=2.41-12+deb13u6 \
  && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge "$corrige"; then \
       echo "libc-bin sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
     fi
+# Correctif de shadow publié par Debian (CVE-2026-150246) que l'image
+# node:26-trixie-slim n'embarque pas encore (1:4.17.4-2 au 18 décembre 2026),
+# pour ses deux paquets installés, login.defs et passwd : une étape chacun
+# (passwd dépend de login.defs sans version, l'un monte sans l'autre). Mise à
+# niveau de ce seul paquet, puis version vérifiée : un miroir de Debian en retard
+# laisserait sinon l'ancienne, sans erreur. À retirer dès que l'empreinte de
+# l'image de base contient le correctif : la construction échoue alors en le
+# disant, et le retrait se fait dans la PR d'empreinte de Dependabot (SECURITY.md).
+RUN corrige=1:4.17.5-0+deb13u1 \
+ && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge "$corrige"; then \
+      echo "login.defs de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade login.defs \
+ && rm -rf /var/lib/apt/lists/* \
+ && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge "$corrige"; then \
+      echo "login.defs sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
+    fi
+RUN corrige=1:4.17.5-0+deb13u1 \
+ && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge "$corrige"; then \
+      echo "passwd de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade passwd \
+ && rm -rf /var/lib/apt/lists/* \
+ && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge "$corrige"; then \
+      echo "passwd sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
+    fi
 # L'application n'utilise que node : npm, npx, corepack et yarn de l'image de
 # base (et leurs propres dépendances, souvent signalées vulnérables) sont retirés.
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
