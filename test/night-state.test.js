@@ -699,19 +699,23 @@ try {
   const paul = sched.join({ tableId: '6', name: 'Paul' });
   const hash = 'b'.repeat(64), other = 'c'.repeat(64);
   marie.deviceHash = hash;
-  const granted = { id: '0123456789abcdef', tableId: '6', name: 'Léa', kind: 'add', personId: null, at: 1, status: 'granted', limit: 3 };
-  const claim = { id: 'fedcba9876543210', tableId: '6', name: 'Paul', kind: 'claim', personId: paul.id, at: 2, status: 'pending' };
+  const granted = { id: '0123456789abcdef', tableId: '6', name: 'Léa', kind: 'add', personId: null, soloId: null, at: 1, status: 'granted', limit: 3 };
+  // Place « En solo » du téléphone qui demande (soloId) : gardée si elle existe, oubliée sinon.
+  const claim = { id: 'fedcba9876543210', tableId: '6', name: 'Paul', kind: 'claim', personId: paul.id, soloId: marie.id, at: 2, status: 'pending' };
+  const lost = { ...granted, id: '1111111111111111', soloId: 'inconnue' };
   const phones = { limits: [[hash, 3], ['zz', 2], [other, 1], [other, 21]], requests: [[hash, granted], [other, claim],
-    ['d'.repeat(64), { ...claim, tableId: '9' }], ['e'.repeat(64), { ...granted, status: 'pending' }], ['f'.repeat(64), { ...claim, id: 'x' }]] };
+    ['d'.repeat(64), { ...claim, tableId: '9' }], ['e'.repeat(64), { ...granted, status: 'pending' }], ['f'.repeat(64), { ...claim, id: 'x' }],
+    ['a'.repeat(64), lost]] };
   const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings(), phones })));
   const restore = data => restoreNight(data, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings: settings() });
   const resumed = new Scheduler({ solverEnabled: false });
   const runtime = restoreNight(saved, { scheduler: resumed, access: new TableAccess(), settings: settings() });
-  assert.deepEqual(runtime.phones, { limits: [[hash, 3]], requests: [[hash, granted], [other, claim]] });
+  const kept = ['a'.repeat(64), { ...lost, soloId: null }];
+  assert.deepEqual(runtime.phones, { limits: [[hash, 3]], requests: [[hash, granted], [other, claim], kept] });
   assert.equal(resumed.people.get(marie.id).deviceHash, hash, 'le téléphone de chaque personne est gardé');
   const left = structuredClone(saved);
   left.scheduler.people.find(p => p.id === paul.id).withdrawnAt = Date.now();
-  assert.deepEqual(restore(left).phones.requests, [[hash, granted]], 'reprise d’une personne partie : demande oubliée');
+  assert.deepEqual(restore(left).phones.requests, [[hash, granted], kept], 'reprise d’une personne partie : demande oubliée');
   const older = structuredClone(saved);
   delete older.phones;
   assert.deepEqual(restore(older).phones, { limits: [], requests: [] }, 'sauvegarde d’avant la règle');

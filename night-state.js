@@ -417,6 +417,8 @@ function restorePhones(phones, scheduler) {
     Number.isFinite(r.at) && ['pending', 'granted', 'refused'].includes(r.status) &&
     (r.status === 'granted' ? allowed(r.limit) : r.limit === undefined))
     .map(([hash, r]) => [hash, { id: r.id, tableId: r.tableId, name: r.name, kind: r.kind, personId: r.personId,
+      // Place « En solo » du téléphone qui demande (comptée par le bar) : oubliée si elle n'existe plus.
+      soloId: typeof r.soloId === 'string' && scheduler.people.has(r.soloId) ? r.soloId : null,
       at: r.at, status: r.status, ...(r.status === 'granted' ? { limit: r.limit } : {}) }]);
   return { limits: clone(limits), requests };
 }

@@ -7857,4 +7857,25 @@ test('un prénom par téléphone : refus du bar, annulation, refus du serveur et
   assert.deepEqual(link.posts.at(-1), ['/api/table/phone/request', { table: '1', access: 'secret', personId: 'bob' }]);
   assert.equal(link.toast().text, 'Ce téléphone a de la place : reprends Bob maintenant.');
   assert.equal(link.node('transferBox').hidden, false, '« Récupérer Bob » reste proposé');
+
+  // « Rejoindre la table » depuis un téléphone qui tient déjà une place « En solo » : même demande, par le prénom.
+  const solo = 'Ce téléphone gère déjà Sam. Chacun s’inscrit avec son propre téléphone ; pour quelqu’un sans téléphone, demande l’accord du bar.';
+  const joinAsk = async room => {
+    const page = await open({ state: phoneState({ managed: ['Sam'] }, { managedIds: [] }), respond: (url, body, self) => {
+      if (url === '/api/join') return reply(409, { error: solo, code: 'PHONE_LIMIT' });
+      if (url !== '/api/table/phone/request') return undefined;
+      if (room) return { room: true };
+      self.state.phone.request = { name: body.name, kind: 'add', status: 'pending' };
+      return { request: self.state.phone.request };
+    } });
+    page.node('firstName').value = 'Zoé';
+    await page.submit('joinForm');
+    assert.equal(page.find('sheetPanel', 'p.small').textContent, solo);
+    await page.click(page.node('phoneAskClaim'));
+    assert.deepEqual(page.posts.at(-1), ['/api/table/phone/request', { table: '1', access: 'secret', name: 'Zoé' }]);
+    assert.equal(page.sheetOpen(), false);
+    return page.toast().text;
+  };
+  assert.equal(await joinAsk(false), 'Demande envoyée au bar pour Zoé.');
+  assert.equal(await joinAsk(true), 'Ce téléphone a de la place : inscris Zoé maintenant.');
 });

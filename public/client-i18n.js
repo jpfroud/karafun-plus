@@ -247,6 +247,7 @@ window.CLIENT_TRANSLATIONS = {
       'Le bar accepte : tu peux maintenant reprendre {name} sur ce téléphone.': 'The bar agreed: you can now take over {name} on this phone.',
       'Le bar accepte : {name} est ajouté à la table.': 'The bar agreed: {name} has been added to the table.',
       'Ce téléphone a de la place : reprends {name} maintenant.': 'This phone has room: take over {name} now.',
+      'Ce téléphone a de la place : inscris {name} maintenant.': 'This phone has room: sign {name} up now.',
       'Les personnes de la table': 'People at this table',
       'Mes chansons': 'My songs',
       'Mon profil': 'My profile',

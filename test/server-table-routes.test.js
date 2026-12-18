@@ -1715,3 +1715,30 @@ test('un prénom par téléphone : routes du téléphone, refus sans effet et sa
   assert.deepEqual([r.status, f.staffState().phoneRequests.length, f.night.saves.length], [200, 0, saved + 2]);
   assert.deepEqual(f.night.saves.at(-1).snapshot.phones.requests, []);
 });
+
+// Relecture du 18 décembre 2026 : la place « En solo » d'un téléphone compte
+// parmi ses personnes, mais la page du bar ne voit pas son cookie. Notée avec
+// la demande (soloId), elle est comptée par l'alerte et par l'accord : « 2 au
+// plus » laisse une place à la table, « 1 » est refusé.
+test('un prénom par téléphone : la place « En solo » du téléphone comptée par le bar', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4');
+  const { tb, invite } = openSolo(f);
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
+  let r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: sam.cookie });
+  assert.deepEqual([r.status, r.body.code], [409, 'PHONE_LIMIT'], 'sa place « En solo » compte');
+  r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: sam.cookie });
+  assert.equal(r.status, 200, r.text);
+  const device = soloCookie(r);
+  assert.match(String(device), /^karaoke_device=/, 'empreinte posée avec la demande');
+  const [request] = plain(f.staffState().phoneRequests);
+  assert.deepEqual(request.managed, ['Sam'], 'le bar voit Sam');
+  r = await staffPost(f, '/api/staff/phone/grant', { id: request.id, limit: 1 });
+  assert.equal(r.body.error, 'Choisis entre 2 et 20 personnes pour ce téléphone.');
+  r = await staffPost(f, '/api/staff/phone/grant', { id: request.id, limit: 2 });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(f.night.saves.at(-1).snapshot.phones.requests[0][1].soloId, sam.personId, 'place notée dans la sauvegarde');
+  r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: `${sam.cookie}; ${device}` });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(plain(f.staffState().phoneRequests), [], 'demande satisfaite, effacée');
+});

@@ -3900,7 +3900,7 @@ function staffState() {
     // téléphone) : le bar accepte en choisissant combien au plus, ou refuse.
     phoneRequests: [...phoneRequests].filter(([, request]) => request.status === 'pending' && sched.table(request.tableId, false))
       .map(([hash, request]) => ({ id: request.id, tableId: request.tableId, table: sched.table(request.tableId, false).name,
-        name: request.name, kind: request.kind, at: request.at, managed: phonePeople(hash).map(p => p.name), limit: phoneLimit(hash) })),
+        name: request.name, kind: request.kind, at: request.at, managed: requestPeople(hash, request).map(p => p.name), limit: phoneLimit(hash) })),
     // Panne de la mise à jour avec KaraFun (safeSync) : la file ne pilote plus
     // KaraFun tant qu'elle dure ; la page du bar le dit en haut, pas seulement au journal.
     persistenceError, recoveredPending, syncFailing: !!syncFailure, queueClearPending: !!settings.queueClearPending,
@@ -4359,6 +4359,15 @@ function requirePhoneRoom(req, hash, target = null) {
   throw error;
 }
 
+// Personnes d'un téléphone vues par le bar, sans la requête du téléphone :
+// ses fiches des tables, plus sa place « En solo » notée avec sa demande.
+function requestPeople(hash, request) {
+  const people = phonePeople(hash);
+  const solo = request?.soloId ? sched.people.get(request.soloId) : null;
+  if (solo && !solo.withdrawnAt && !solo.nameRequired && !people.includes(solo)) people.push(solo);
+  return people;
+}
+
 const phoneRequestView = request => request ? { name: request.name, kind: request.kind, status: request.status,
   ...(request.limit ? { limit: request.limit } : {}) } : null;
 
@@ -4391,8 +4400,11 @@ function requestPhoneRoom(req, res, body) {
   const before = { cookie: res.getHeader('Set-Cookie'), version: sched.version };
   const hash = ensureDeviceCookie(req, res);
   const previous = phoneRequests.get(hash);
+  // Sa place « En solo » compte aussi, mais la page du bar ne voit pas ce
+  // cookie : elle est notée avec la demande (requestPeople).
+  const solo = managed.find(p => p.deviceHash !== hash) || null;
   const request = { id: crypto.randomBytes(8).toString('hex'), tableId: t.id, name, kind: person ? 'claim' : 'add',
-    personId: person?.id || null, at: Date.now(), status: 'pending' };
+    personId: person?.id || null, soloId: solo?.id || null, at: Date.now(), status: 'pending' };
   phoneRequests.set(hash, request);
   sched.version++;
   // Jamais de demande annoncée au téléphone que le disque n'a pas gardée.
@@ -4436,7 +4448,7 @@ function answerPhoneRequest(body, granted) {
   const found = [...phoneRequests].find(([, request]) => request.id === String(body.id || '') && request.status === 'pending');
   if (!found) throw new Error('Cette demande n’attend plus de réponse : la page est peut-être à recharger.');
   const [hash, request] = found;
-  const managed = phonePeople(hash);
+  const managed = requestPeople(hash, request);
   if (granted) {
     const limit = Number(body.limit);
     if (!Number.isInteger(limit) || limit <= managed.length || limit > PHONE_LIMIT_MAX) {
@@ -4446,12 +4458,11 @@ function answerPhoneRequest(body, granted) {
     request.limit = limit;
   }
   request.status = granted ? 'granted' : 'refused';
-  const holder = managed.length ? `du téléphone de ${joinNames(managed.map(p => p.name))}` : 'd’un téléphone';
+  const holder = managed.length ? `du téléphone qui gère ${joinNames(managed.map(p => p.name))}` : 'd’un téléphone';
   sched.note(granted ? `Demande ${holder} (${sched.table(request.tableId, false)?.name || request.tableId}) : jusqu’à ${request.limit} personnes, accordé par le bar`
     : `Demande ${holder} pour ${request.name} : refusée par le bar`);
-  journalEvent(granted ? 'phone.granted' : 'phone.refused', { tableId: request.tableId, kind: request.kind,
-    ...(granted ? { limit: request.limit } : {}) });
-  saveNight();
+  if (granted) journalEvent('phone.granted', { tableId: request.tableId, kind: request.kind, limit: request.limit });
+  else journalEvent('phone.refused', { tableId: request.tableId, kind: request.kind });
   return { ok: true };
 }
 

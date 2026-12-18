@@ -3771,7 +3771,10 @@
     const name = $('firstName').value.trim();
     if (!name) return toast(t('Indique un prénom.'), true);
     perform($('joinSubmit'), async () => {
-      const result = await post('/api/join', { name });
+      let result;
+      // Téléphone qui tient déjà une place « En solo » : un autre prénom passe par le bar.
+      try { result = await post('/api/join', { name }); }
+      catch (error) { if (error.code === 'PHONE_LIMIT') return offerPhoneRequest({ name }, error); throw error; }
       if (result.token) savePersonToken(result.id, result.token);
       $('firstName').value = '';
       // Première inscription de ce téléphone : le QR de la table, à faire scanner aux autres.
@@ -3826,18 +3829,20 @@
     await refresh();
   }));
 
-  // Reprise refusée faute de place sur ce téléphone : le refus, et de quoi
-  // demander au bar d'en gérer une de plus.
+  // Reprise (personne avec `id`) ou inscription (prénom seul) refusée faute de
+  // place sur ce téléphone : le refus, et de quoi demander au bar d'en gérer
+  // une de plus.
   function offerPhoneRequest(person, error) {
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Demander au bar'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       <p class="small">${esc(error.message)}</p>
       <div class="sheet-actions"><button type="button" class="btn primary" id="phoneAskClaim">${esc(t('Demander au bar'))}</button></div>`);
     $('phoneAskClaim').addEventListener('click', () => perform($('phoneAskClaim'), async () => {
-      const asked = await post('/api/table/phone/request', { personId: person.id });
+      const asked = await post('/api/table/phone/request', person.id ? { personId: person.id } : { name: person.name });
       closeSheet({ keepPending: true });
       await refresh();
-      toast(asked.room ? t('Ce téléphone a de la place : reprends {name} maintenant.', { name: person.name })
-        : t('Demande envoyée au bar pour {name}.', { name: person.name }));
+      toast(!asked.room ? t('Demande envoyée au bar pour {name}.', { name: person.name })
+        : person.id ? t('Ce téléphone a de la place : reprends {name} maintenant.', { name: person.name })
+        : t('Ce téléphone a de la place : inscris {name} maintenant.', { name: person.name }));
     }));
   }
 
