@@ -1949,16 +1949,20 @@ test('Battle : proposition à plusieurs, créneaux ouverts sur le catalogue, ret
     assert.equal(page.find('sheetPanel', 'h3').textContent, 'Proposer une Battle');
   };
   const slots = () => page.node('battleSelected').querySelectorAll('li').map(li => li.querySelector('b')?.textContent || li.querySelector('[data-battle-slot]')?.textContent);
-  // Un créneau vide ouvre le catalogue, champ vidé et prêt à la frappe ; le
-  // titre touché remplit le créneau et ramène à la proposition (demande du
-  // 18 décembre 2026, suite : deux gestes avant de pouvoir taper).
+  // Un créneau vide ouvre le catalogue, champ de recherche vidé ; le titre
+  // touché remplit le créneau et ramène à la proposition (demande du
+  // 18 décembre 2026, suite : deux gestes avant de pouvoir taper). Le curseur
+  // n'entre pas dans la recherche : au téléphone, le clavier cacherait les
+  // pochettes ; on touche le champ pour taper (retour du gérant, même jour).
   const openSlot = async slot => {
+    const focused = page.node('searchInput').focusCount || 0;
     await page.tap('battleSelected', `[data-battle-slot="${slot}"]`);
     assert.equal(page.sheetOpen(), false, 'la fenêtre laisse la place au catalogue');
     assert.equal(page.tabShown(), 'catalog');
     assert.equal(page.node('battlePickBar').hidden, false, 'choix Battle annoncé');
-    assert.equal(page.document.activeElement, page.node('searchInput'), 'curseur dans la recherche du catalogue');
-    assert.equal(page.node('searchInput').value, '', 'champ vidé pour taper tout de suite');
+    assert.equal(page.node('searchInput').focusCount || 0, focused, 'pas de clavier ouvert d’office : le catalogue reste visible');
+    assert.notEqual(page.document.activeElement, page.node('searchInput'), 'curseur hors de la recherche');
+    assert.equal(page.node('searchInput').value, '', 'champ vidé');
   };
   const pick = async (slot, index) => {
     await openSlot(slot);

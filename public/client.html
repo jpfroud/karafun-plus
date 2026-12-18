@@ -4406,11 +4406,12 @@
     }
   }
 
-  // Créneau vide de la Battle : le catalogue s'ouvre, champ vidé et prêt à la
-  // frappe, comme « ＋ Chanson » ; on y tape un titre ou on parcourt les
-  // sélections. Le titre touché remplit le créneau et ramène à la proposition
-  // (chooseSong), sans passer par « Voir ma proposition » (demande du 18
-  // décembre 2026, suite : deux gestes avant de pouvoir taper).
+  // Créneau vide de la Battle : le catalogue s'ouvre, champ de recherche vidé,
+  // comme « ＋ Chanson » ; on parcourt les sélections, ou on touche le champ
+  // pour taper un titre. Le titre touché remplit le créneau et ramène à la
+  // proposition (chooseSong), sans passer par « Voir ma proposition » (demande
+  // du 18 décembre 2026, suite). Pas de curseur d'office dans la recherche :
+  // au téléphone, le clavier cachait les pochettes (retour du gérant, même jour).
   function browseForBattle() {
     battleProposerId = $('battleProposer')?.value || battleProposerId;
     battlePickMode = true;
@@ -4425,7 +4426,6 @@
     setTab('catalog');
     if (catalogView === shortTermView) reloadCatalog();
     window.scrollTo({ top: 0, behavior: scrollBehavior() });
-    $('searchInput').focus();
   }
 
   $('battlePickDone').addEventListener('click', () => { battlePickMode = false; renderBattlePick(); updateTarget(); openBattleProposal(); });
@@ -4474,7 +4474,7 @@
     $('battleProposer').addEventListener?.('change', () => { battleProposerId = $('battleProposer').value; });
     $('battleMyChoice').addEventListener('change', () => { battleVoteChoice = $('battleMyChoice').value; });
     $('battleSelected').addEventListener('click', event => {
-      // Créneau vide : le catalogue, prêt à la frappe.
+      // Créneau vide : le catalogue, sans clavier ouvert d'office.
       if (event.target.closest('[data-battle-slot]')) { browseForBattle(); return; }
       const button = event.target.closest('[data-battle-remove]');
       if (!button) return;

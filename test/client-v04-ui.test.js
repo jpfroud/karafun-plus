@@ -296,9 +296,10 @@ const click = (node, picks) => node.listeners.click({ target: { closest: selecto
   assert.equal(get('tab-catalog').hidden, false);
 
   // ---------------------------------------------------------- Battle depuis le catalogue
-  // Un créneau vide ouvre le catalogue, champ vidé et prêt à la frappe ; le
-  // titre touché remplit le créneau et ramène à la proposition (18 décembre
-  // 2026, suite). La fenêtre n'a plus sa propre recherche.
+  // Un créneau vide ouvre le catalogue, champ vidé mais sans curseur (le
+  // clavier du téléphone cacherait les vignettes) ; le titre touché remplit le
+  // créneau et ramène à la proposition (18 décembre 2026, suite). La fenêtre
+  // n'a plus sa propre recherche.
   click(get('battleVotes'), { '[data-battle-propose]': { dataset: { battlePropose: 'alice' } } });
   await settle();
   assert.doesNotMatch(get('sheetPanel').innerHTML, /Parcourir le catalogue|battleSearch/, 'la recherche est celle du catalogue');
@@ -310,7 +311,7 @@ const click = (node, picks) => node.listeners.click({ target: { closest: selecto
   assert.equal(get('tab-catalog').hidden, false);
   assert.equal(get('battlePickBar').hidden, false, 'mode choix Battle visible');
   assert.equal(get('searchInput').value, '', 'champ vidé');
-  assert.equal(get('searchInput').focused, true, 'prêt à la frappe');
+  assert.equal(get('searchInput').focused, false, 'pas de clavier ouvert d’office : les vignettes restent visibles');
   assert.match(get('catalogContent').innerHTML, /category-tile[^>]*>\s*<img src="https:\/\/cdn\.test\/80s\.jpg"/, 'vignette de la sélection');
   click(get('catalogContent'), { button: { dataset: { categoryIndex: '0' }, hasAttribute: key => key === 'data-category-index' } });
   await settle();
