@@ -183,6 +183,19 @@ const IMPORTANT_PERMISSIONS = [
   ['battle', p => p?.shownTypes?.battle !== false, 'mode Battle'],
   ['playback', p => !!(p?.managePlayback ?? p?.managePlayer), 'lecture'],
 ];
+// Un administrateur reçoit tous ces droits (relevé du vrai KaraFun, 6 novembre
+// 2026). L'un d'eux refusé : la file n'est pas administrateur et reçoit
+// exactement les droits que KaraFun laisse aux invités de la télécommande.
+const ADMIN_RIGHTS = ['viewQueue', 'addToQueue', 'manageQueue', 'managePlayback', 'manageVolumes'];
+// Droits que le bar retire aux invités : il ne leur laisse que « Voir la file
+// d'attente ».
+const GUEST_RIGHTS = [
+  ['addToQueue', 'ajouter des titres'],
+  ['manageQueue', 'modifier la file'],
+  ['managePlayback', 'commander la lecture'],
+  ['manageVolumes', 'régler les volumes'],
+  ['sendPhotos', 'envoyer des photos'],
+];
 
 // Nom encore tenu par une ancienne connexion : le même nom est redemandé
 // toutes les 4 s, puis la file en prend un autre après environ 2 min. Le
@@ -445,6 +458,9 @@ class KaraFunBridge extends EventEmitter {
     saveIdentity(identityFile, this.loginSuffix);
     this.permissionWarning = null;
     this.bestPermissions = null;
+    // Droits des invités de la télécommande vus quand la file n'était pas
+    // administrateur : { rights: [libellés], seenAt }, ou null.
+    this.guestRights = null;
     this.settingsSupport = freshSupport();
     this.settingsNotices = {}; // un avis par fonction, le plus récent en dernier
     this._settingsProbe = {};  // dernière valeur envoyée en direct, à confirmer par l'état de KaraFun
@@ -741,6 +757,15 @@ class KaraFunBridge extends EventEmitter {
       `KaraFun ne donne plus à ${this.username} : ${lost.map(([, , label]) => label).join(', ')}. Redonne-lui les droits d’administrateur dans les participants de la télécommande KaraFun.` : null;
     this.bestPermissions = Object.fromEntries(IMPORTANT_PERMISSIONS.map(([key]) =>
       [key, !!(now[key] || this.bestPermissions?.[key])]));
+    // Droits des invités, lisibles seulement tant que la file n'est pas
+    // administrateur. Devenue administrateur, elle ne les voit plus : le
+    // dernier relevé reste (avec son heure) jusqu'à un relevé sans droit
+    // ouvert ou un autre code.
+    if (ADMIN_RIGHTS.some(key => permissions?.[key] === false)) {
+      const rights = GUEST_RIGHTS.filter(([key]) => permissions?.[key] === true).map(([, label]) => label);
+      const same = rights.join() === this.guestRights?.rights.join();
+      this.guestRights = !rights.length ? null : same ? this.guestRights : { rights, seenAt: Date.now() };
+    }
   }
 
   // Réponse (ou silence, `message` null) de KaraFun à un réglage de titre.
@@ -889,7 +914,7 @@ class KaraFunBridge extends EventEmitter {
     this.disconnect();
     this._appLeftChecked = false;
     if (!sameCode) {
-      this.bestPermissions = null; this.permissionWarning = null;
+      this.bestPermissions = null; this.permissionWarning = null; this.guestRights = null;
       this.nameConflictSince = null; this.nameConflictTries = 0;
       this._tries = 0; this._failures = 0;
       // Nouveau code : l'URL de l'ancien est oubliée, pas le budget de l'heure ;
@@ -1889,7 +1914,7 @@ class KaraFunBridge extends EventEmitter {
   snapshot() {
     return {
       code: this.code, username: this.username,
-      identityNotice: this.identityNotice, permissionWarning: this.permissionWarning,
+      identityNotice: this.identityNotice, permissionWarning: this.permissionWarning, guestRights: this.guestRights,
       base: this.base, protocol: this.protocol, connected: this.connected, ready: this.ready,
       unreachable: this.unreachable, lastError: this.lastError, lastEventAt: this.lastEventAt,
       queue: this.queue, status: this.status, permissions: this.permissions, preferences: this.preferences,

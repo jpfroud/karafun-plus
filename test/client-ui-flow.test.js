@@ -76,7 +76,8 @@ const fetch = async (url, options = {}) => {
     if (q === 'Abba') await new Promise(resolve => { releaseAbba = resolve; });
     if (q === 'Panne') return { ok: false, status: 503, json: async () => ({ error: 'Catalogue KaraFun indisponible.' }) };
     return response(q === 'Abba' ? [{ songId: 7, title: 'Dancing Queen', artist: 'ABBA' }]
-      : [{ songId: 42, title: 'Bohemian Rhapsody', artist: 'Queen' }]);
+      : [{ songId: 42, title: 'Bohemian Rhapsody', artist: 'Queen' }, { songId: 43, title: 'Don’t Stop Me Now', artist: 'Queen' },
+        { songId: 44, title: 'We Will Rock You', artist: 'Queen' }]);
   }
   if (url.startsWith('/api/duo/partners?')) return response(duetPartners);
   if (url === '/api/table/battle/propose') {
@@ -261,14 +262,20 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   finishTyping();
   await settle(); await settle();
   assert.match(get('battleSearchResults').innerHTML, /Bohemian Rhapsody/, 'nouvel essai après l’échec');
-  get('battleSearchResults').listeners.click({ target: { closest: selector => selector === '[data-battle-result]'
-    ? { dataset: { battleResult: '0' } } : null } });
+  // Trois titres à choisir avant le vote (demande du 18 décembre 2026).
+  const pickResult = index => get('battleSearchResults').listeners.click({ target: { closest: selector => selector === '[data-battle-result]'
+    ? { dataset: { battleResult: String(index) } } : null } });
+  pickResult(0);
   assert.match(get('battleSelected').innerHTML, /Bohemian Rhapsody/);
   assert.equal(get('battleMyChoice').value, '42');
+  assert.equal(get('startBattleVote').disabled, true, 'un seul titre : pas encore de vote');
+  pickResult(1);
+  pickResult(2);
+  assert.equal(get('startBattleVote').disabled, false);
   get('startBattleVote').listeners.click();
   await settle(); await settle();
   assert.equal(proposedBy, 'bob', 'le demandeur est choisi après le clic');
-  assert.equal(proposedSongs[0].songId, 42, 'le titre est transmis au vote');
+  assert.deepEqual(proposedSongs.map(song => song.songId), [42, 43, 44], 'les trois titres sont transmis au vote');
   assert.equal(proposerChoice, 42, 'le vote du proposant est explicite');
   assert.equal(get('sheet').hidden, true);
   console.log('Client : chanson, duo, Battle unique (recherche à la frappe) et alertes OK');

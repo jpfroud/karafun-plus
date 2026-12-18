@@ -2288,6 +2288,35 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
   assert.equal(page.$('kfPill').className, 'pill bad');
 });
 
+test('invités de la télécommande KaraFun avec des droits : alerte rouge en tête, rouverte par un nouveau titre', async () => {
+  const page = await openPage();
+  const at = (h, m) => new Date(2026, 11, 17, h, m).getTime();
+  const keepOnly = 'dans la télécommande KaraFun (« Autorisations »), ne laisse aux invités que « Voir la file d’attente »';
+  await page.update({ persistenceError: 'disque plein', removalPending: 1,
+    kf: { ...page.world.kf, username: 'FileKaraoke-1234', guestRights: { rights: ['ajouter des titres', 'envoyer des photos'], seenAt: at(21, 5) } },
+    foreignSongs: [{ queueId: 'q-1', title: 'Toxic', artist: 'Britney Spears', singer: 'Invité', at: at(21, 34) }] });
+  assert.deepEqual(texts(page.all('staffAlerts', '.staff-alert span')), [
+    'Sauvegarde impossible : disque plein. Envoi automatique suspendu.',
+    `Attention, les invités de la télécommande KaraFun peuvent encore ajouter des titres et envoyer des photos (vu à 21:05) : ${keepOnly}. Dans « Participants », FileKaraoke-1234 doit être administrateur.`,
+    `Attention, titre ajouté dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.`,
+    '1 retrait en attente de confirmation dans KaraFun. Vérifie sa file.']);
+  for (const key of ['guestRights', 'foreign']) {
+    assert.match(page.in('staffAlerts', `[data-alert="${key}"] .staff-alert`).className, /\brights-alert\b/, `${key} : alerte rouge`);
+  }
+  assert.doesNotMatch(page.in('staffAlerts', '[data-alert="removal"] .staff-alert').className, /rights-alert/);
+  // Fermée : elle ne revient pas tant que la liste ne change pas ; un nouveau titre la rouvre.
+  await page.click(page.in('staffAlerts', '[data-dismiss-alert="foreign"]'));
+  assert.equal(page.in('staffAlerts', '[data-alert="foreign"]'), null);
+  await page.poll();
+  assert.equal(page.in('staffAlerts', '[data-alert="foreign"]'), null, 'même titre : reste fermée');
+  await page.update({ foreignSongs: [...page.world.foreignSongs, { queueId: 'q-2', title: 'Wannabe', artist: 'Spice Girls', singer: '', at: at(21, 40) }] });
+  assert.equal(page.in('staffAlerts', '[data-alert="foreign"] .staff-alert span').textContent,
+    `Attention, titres ajoutés dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34) et « Wannabe » (21:40). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.`);
+  // Plus rien d'ouvert : plus d'alerte.
+  await page.update({ foreignSongs: [], kf: { ...page.world.kf, guestRights: null } });
+  assert.doesNotMatch(page.$('staffAlerts').textContent, /Attention/);
+});
+
 test('Spotify : configuration, connexion, appareils et commandes', async () => {
   const world = baseWorld();
   world.spotify = { configured: false, connected: false, redirectUri: 'http://127.0.0.1:3000/spotify/callback', clientId: '' };

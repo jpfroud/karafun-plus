@@ -2126,6 +2126,32 @@ let lastSyncBlind = false;
 // Titre ajouté directement dans KaraFun, chargé pendant l'alerte : sa remise
 // à zéro (checkUntrackedSettings) attend la première vue lisible.
 let untrackedResetDue = null;
+// Titres apparus dans KaraFun sans passer par la file pendant qu'elle le suit
+// (ni ses envois, ni une Battle, ni la copie d'une relance ⏮, ni l'essai du
+// bar) : ajout du bar dans KaraFun, ou d'un invité de la télécommande dont les
+// droits n'ont pas été retirés. Les titres déjà là à la première vue de
+// KaraFun ne comptent pas. Les trois derniers restent pour l'alerte du bar.
+const TEST_SINGER = 'Test file karaoké';
+const FOREIGN_KEPT = 3;
+let seenQueueIds = null;
+let foreignSongs = [];
+function noteForeignSongs({ current, q }, now) {
+  const first = !seenQueueIds;
+  if (first) seenQueueIds = new Set();
+  for (const item of current && !q.includes(current) ? [...q, current] : q) {
+    const queueId = String(item.queueId);
+    if (item.queueId == null || seenQueueIds.has(queueId)) continue;
+    // Envoi pas encore rattaché : la passe suivante le reconnaît.
+    if (pending && Number(item.songId) === pending.sel.song.songId && item.singer === pending.sel.label) continue;
+    seenQueueIds.add(queueId);
+    if (first || isBattleItem(item) || item.singer === TEST_SINGER || tracked.some(tr => String(tr.queueId) === queueId) ||
+        queueId === lastRestartCopy || (restartOp && (queueId === restartOp.copyQueueId || restartCopies(restartOp, [item]).length))) continue;
+    foreignSongs = [...foreignSongs, { queueId, title: item.title || '', artist: item.artist || '',
+      singer: withoutSoloGroup(item.singer || ''), at: now }].slice(-FOREIGN_KEPT);
+    journalEvent('karafun.foreignSong', { queueId, songId: Number(item.songId) || null, title: item.title || '', artist: item.artist || '' });
+    appLog(`Titre ajouté dans KaraFun sans passer par la file : « ${item.title || '?'} »`);
+  }
+}
 function sync() {
   // Une installation ne commande jamais KaraFun, même lors du contrôle de la
   // nouvelle image. L'agent hôte libère ce verrou après validation ou retour arrière.
@@ -2272,6 +2298,7 @@ function sync() {
   }
 
   syncRestart({ current, upcoming, q }, now, alertJustEnded);
+  if (!blind) noteForeignSongs({ current, q }, now);
 
   // Une remise à zéro peut avoir été demandée pendant une déconnexion. Au
   // retour de KaraFun, retirer aussi les titres ajoutés hors de cette page.
@@ -3893,6 +3920,7 @@ function staffState() {
       // venir. Pas celle de la relance en cours, qui reste (notYetPlayed).
       ...(tr.awaitingPlay && notYetPlayed(tr) ? { awaitingPlay: true } : {}) })),
     kf: bridge ? bridge.snapshot() : null,
+    foreignSongs,
     code: CODE,
   };
 }
@@ -6250,6 +6278,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   sched.slotSamples = [];
   sched.songGapSamples = [];
   songGap = null;
+  foreignSongs = [];
   sched.log = [];
   sched.playedSongs = [];
   // Rien de la soirée précédente ne reste : historique de scène (prénoms),
@@ -7628,7 +7657,7 @@ const handlers = {
       bridge.remove(tr.queueId);
       journalEvent('staff.absent', { queueId: tr.queueId, entryId: tr.sel.song.entryId || null, ids: tr.sel.ids });
     } else if (body.action === 'remove') bridge.remove(body.queueId);
-    else if (body.action === 'test-add') bridge.add(body.songId, 'Test file karaoké');
+    else if (body.action === 'test-add') bridge.add(body.songId, TEST_SINGER);
     else if (['pitch', 'tempo', 'track'].includes(body.action)) return liveSongSetting(body);
     else throw new Error('Action inconnue');
     setTimeout(safeSync, 300);

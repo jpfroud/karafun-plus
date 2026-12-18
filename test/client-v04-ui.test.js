@@ -324,11 +324,18 @@ const click = (node, picks) => node.listeners.click({ target: { closest: selecto
   // Regression: relecture de la refonte — les marques restaient après la sortie du choix Battle.
   assert.doesNotMatch(get('catalogContent').innerHTML, /picked|✓ Choisi|aria-pressed/, 'hors du choix Battle : plus de marque');
   assert.match(get('battleSelected').innerHTML, /Tube.*Autre tube/s, 'les titres choisis sont dans la proposition');
+  // Deux titres : le vote attend le troisième (demande du 18 décembre 2026), ajouté ici par la recherche.
+  assert.equal(get('startBattleVote').disabled, true);
+  get('battleSearch').value = 'Queen';
+  get('battleSearchForm').listeners.submit({ preventDefault() {} });
+  await settle();
+  get('battleSearchResults').listeners.click({ target: { closest: selector => selector === '[data-battle-result]'
+    ? { dataset: { battleResult: '0' } } : null } });
   assert.equal(get('startBattleVote').disabled, false);
   get('startBattleVote').listeners.click();
   await settle();
   const proposal = posts.find(([url]) => url === '/api/table/battle/propose')[1];
-  assert.deepEqual(proposal.songs.map(song => song.songId), [9, 10]);
+  assert.deepEqual(proposal.songs.map(song => song.songId), [9, 10, 42]);
 
   // ---------------------------------------------------------- titre déjà prévu : proposer un duo
   click(get('catalogContent'), { button: { dataset: { songIndex: '0' }, hasAttribute: key => key === 'data-song-index' } });

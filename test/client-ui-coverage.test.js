@@ -1665,6 +1665,95 @@ test('renommer et changer l’ordre : fenêtres, contrôles et envois', async ()
   assert.equal(page.toast().text, 'Ordre des chansons mis à jour.');
 });
 
+// Demande du 18 décembre 2026 : l'ordre de sa liste se change au doigt (poignée
+// ⠿), plus par une liste déroulante. Le DOM simulé ne calcule pas la mise en
+// page : le glisser lui-même est essayé dans un vrai navigateur
+// (client-song-drag.test.js) ; ici, la poignée, le clavier, le toucher sans
+// glisser et la liste gardée telle quelle pendant l'enregistrement.
+test('glisser-déposer des titres : poignée sur chaque titre de sa liste, ↑ et ↓ au clavier, rappel du geste au toucher', async () => {
+  const single = await open();
+  assert.equal(single.node('peopleList').querySelectorAll('[data-drag-song]').length, 0, 'un seul titre : rien à réordonner');
+
+  const state = baseState();
+  state.tablePeople[0].songs.push({ entryId: 'e2', songId: 2, title: 'Deuxième', artist: 'Moi' }, { entryId: 'e3', songId: 3, title: 'Troisième', artist: 'Moi' });
+  let hold = null, refuse = false;
+  const page = await open({ state, respond: (url, body, current) => {
+    if (url !== '/api/table/song/reorder') return undefined;
+    if (refuse) return reply(400, { error: 'Le prochain titre est en cours d’envoi à KaraFun. Réordonne les suivants ou réessaie dans un instant.' });
+    const apply = () => {
+      const songs = current.state.tablePeople[0].songs;
+      const [moved] = songs.splice(songs.findIndex(song => song.entryId === body.entryId), 1);
+      songs.splice(body.toIndex, 0, moved);
+      return { ok: true };
+    };
+    return hold ? hold.then(apply) : apply();
+  } });
+  const order = () => page.node('peopleList').querySelectorAll('[data-drag-song]').map(node => node.dataset.dragSong);
+  const handle = id => page.find('peopleList', `[data-drag-song="${id}"]`);
+  assert.deepEqual(order(), ['e1', 'e2', 'e3'], 'une poignée par titre, dans l’ordre de la liste');
+  assert.equal(handle('e1').getAttribute('aria-label'), 'Déplacer « Mon titre » (flèches haut et bas)');
+  assert.equal(handle('e1').getAttribute('title'), 'Fais glisser pour changer l’ordre');
+  assert.equal(handle('e1').closest('[data-song-row]').dataset.songRow, 'r:alice:e1', 'poignée dans la ligne du titre, hors du « ⋯ »');
+  assert.equal(handle('e1').closest('.song-menu'), null);
+  assert.ok(handle('e1').querySelector('svg'), 'poignée dessinée (⠿)');
+
+  // Toucher sans glisser : le geste rappelé, rien d'envoyé.
+  await page.click(handle('e2'));
+  assert.deepEqual(page.toast(), { text: 'Fais glisser la poignée vers le haut ou le bas pour changer l’ordre.', bad: false, warn: false, hidden: false });
+  assert.equal(page.posts.length, 0);
+
+  // ↑ sur le deuxième titre : premier ; le focus reste sur sa poignée redessinée.
+  handle('e2').focus();
+  const up = page.dispatch(handle('e2'), 'keydown', { key: 'ArrowUp' });
+  assert.equal(up.defaultPrevented, true, 'la page ne défile pas');
+  await page.settle();
+  assert.deepEqual(page.posts.at(-1), ['/api/table/song/reorder', { table: '1', access: 'secret', personId: 'alice', entryId: 'e2', toIndex: 0 }]);
+  assert.deepEqual(order(), ['e2', 'e1', 'e3']);
+  assert.equal(page.toast().text, 'Ordre des chansons mis à jour.');
+  assert.ok(page.document.activeElement === handle('e2'), 'focus rendu à la même poignée');
+  // Déjà premier, déjà dernier, autre touche : rien.
+  page.dispatch(handle('e2'), 'keydown', { key: 'ArrowUp' });
+  page.dispatch(handle('e3'), 'keydown', { key: 'ArrowDown' });
+  assert.equal(page.dispatch(handle('e3'), 'keydown', { key: 'a' }).defaultPrevented, false);
+  await page.settle();
+  assert.equal(page.posts.length, 1);
+
+  // Enregistrement en cours : le relevé de 4 s ne redessine pas la liste ; une
+  // seconde flèche attend la fin du premier envoi.
+  let release;
+  hold = new Promise(resolve => { release = resolve; });
+  const held = handle('e1');
+  page.dispatch(held, 'keydown', { key: 'ArrowDown' });
+  await page.settle();
+  page.dispatch(held, 'keydown', { key: 'ArrowDown' });
+  page.state.tablePeople[0].songs[2].title = 'Troisième (renommé)';
+  await page.poll();
+  assert.equal(page.document.contains(held), true, 'liste gardée telle quelle pendant l’envoi');
+  assert.doesNotMatch(page.node('peopleList').textContent, /renommé/);
+  release();
+  hold = null;
+  await page.settle();
+  assert.equal(page.posts.filter(([url]) => url === '/api/table/song/reorder').length, 2, 'une seule flèche envoyée pendant l’envoi');
+  assert.deepEqual(order(), ['e2', 'e3', 'e1']);
+  assert.match(page.node('peopleList').textContent, /renommé/, 'liste redessinée après l’envoi');
+
+  // Refus du serveur : son message, la liste du serveur redessinée, la poignée de nouveau utilisable.
+  refuse = true;
+  page.dispatch(handle('e3'), 'keydown', { key: 'ArrowUp' });
+  await page.settle();
+  assert.deepEqual(page.toast(), { text: 'Le prochain titre est en cours d’envoi à KaraFun. Réordonne les suivants ou réessaie dans un instant.', bad: true, warn: false, hidden: false });
+  assert.deepEqual(order(), ['e2', 'e3', 'e1']);
+  refuse = false;
+  page.dispatch(handle('e3'), 'keydown', { key: 'ArrowUp' });
+  await page.settle();
+  assert.deepEqual(order(), ['e3', 'e2', 'e1'], 'après un refus, la poignée resservait');
+
+  // Personne partie : plus de poignée (titres en lecture seule).
+  page.state.tablePeople[0].active = false;
+  await page.poll();
+  assert.equal(page.node('peopleList').querySelectorAll('[data-drag-song]').length, 0);
+});
+
 test('fenêtre : Tab reste dans la fenêtre, Échap la ferme et rend le focus', async () => {
   const page = await open();
   const opener = page.find('peopleList', '[data-rename-person="alice"]');
@@ -1869,31 +1958,58 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
   assert.equal(page.node('battleSearchResults').textContent, 'Aucun titre trouvé.');
   await search('x');
   assert.equal(page.node('battleSearchResults').textContent, 'Tape au moins 2 lettres.');
+  // Trois créneaux numérotés, vides ; le vote attend trois titres (demande du 18 décembre 2026).
+  const slots = () => page.node('battleSelected').querySelectorAll('li').map(li => li.querySelector('b')?.textContent || li.querySelector('[data-battle-slot]')?.textContent);
+  assert.deepEqual(slots(), ['1＋ Choisir le titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3']);
+  assert.equal(page.node('battleSlotCount').textContent, '0/3');
+  assert.equal(page.node('startBattleVote').disabled, true);
+  assert.equal(page.node('startBattleVote').textContent, 'Encore 3 titres à choisir');
+  // Un créneau vide mène à la recherche.
+  await page.click(page.find('battleSelected', '[data-battle-slot="1"]'));
+  assert.ok(page.document.activeElement === page.node('battleSearch'), 'créneau vide : curseur dans la recherche');
   await search('Titre');
   for (const index of [0, 1]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
+  assert.deepEqual(slots(), ['Titre 1', 'Titre 2', '3＋ Choisir le titre 3']);
+  assert.equal(page.node('battleSlotCount').textContent, '2/3');
+  assert.equal(page.node('startBattleVote').textContent, 'Encore 1 titre à choisir');
+  assert.equal(page.node('startBattleVote').disabled, true, 'deux titres : pas encore de vote');
+  assert.deepEqual(page.node('battleSearchResults').querySelectorAll('[data-battle-result]').map(button => button.getAttribute('aria-pressed')),
+    ['true', 'true', 'false', 'false'], 'titres retenus marqués ✓ dans les résultats');
   assert.equal(page.node('battleMyChoice').value, '41', 'son vote : premier titre');
   await page.change('battleMyChoice', '42');
   await page.tap('battleSearchResults', '[data-battle-result="2"]');
   assert.equal(page.node('battleMyChoice').value, '42', 'le vote choisi est gardé quand on ajoute un titre');
+  assert.equal(page.node('battleSlotCount').textContent, '3/3');
+  assert.equal(page.node('startBattleVote').disabled, false, 'trois titres : le vote peut partir');
+  assert.equal(page.node('startBattleVote').textContent, 'Lancer le vote');
+  assert.ok(page.node('startBattleVote').scrolled, 'le bouton du vote se montre au troisième titre');
   await page.tap('battleSearchResults', '[data-battle-result="2"]');
   assert.deepEqual(page.toast(), { text: 'Titre déjà proposé.', bad: true, warn: false, hidden: false });
   await page.tap('battleSearchResults', '[data-battle-result="3"]');
   assert.deepEqual(page.toast(), { text: 'Trois titres maximum.', bad: true, warn: false, hidden: false });
   await page.tap('battleSelected', '[data-battle-remove="1"]');
-  assert.deepEqual(page.node('battleSelected').querySelectorAll('span').map(span => span.textContent), ['Titre 1 — Groupe', 'Titre 3 — Groupe']);
+  assert.deepEqual(slots(), ['Titre 1', 'Titre 3', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleMyChoice').value, '41', 'titre retiré : le vote revient au premier');
+  assert.equal(page.node('startBattleVote').disabled, true, 'titre retiré : le vote attend de nouveau');
   await page.tap('battleSelected', '[data-battle-remove="0"]');
   await page.tap('battleSelected', '[data-battle-remove="0"]');
-  assert.equal(page.node('battleSelected').textContent, 'Aucun titre choisi.');
+  assert.deepEqual(slots(), ['1＋ Choisir le titre 1', '2＋ Choisir le titre 2', '3＋ Choisir le titre 3']);
   assert.equal(page.node('battleMyChoice').textContent, 'Ajoute d’abord un titre');
   assert.equal(page.node('battleMyChoice').disabled, true);
   assert.equal(page.node('startBattleVote').disabled, true, 'rien à proposer');
-
+  // Bouton forcé (page restée ouverte) : rien ne part sans trois titres.
   await page.tap('battleSearchResults', '[data-battle-result="3"]');
+  const posted = page.posts.length;
+  page.dispatch(page.node('startBattleVote'), 'click');
+  await page.settle();
+  assert.equal(page.posts.length, posted);
+  assert.deepEqual(page.toast(), { text: 'Choisis 3 titres pour la Battle.', bad: true, warn: false, hidden: false });
+
+  for (const index of [0, 1]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
   await page.change('battleProposer', 'bob');
   await page.click(page.node('startBattleVote'));
   assert.deepEqual(page.posts.at(-1), ['/api/table/battle/propose', { table: '1', access: 'secret', personId: 'bob',
-    songs: [{ songId: 44, title: 'Titre 4', artist: 'Groupe' }], proposerChoice: 44 }]);
+    songs: [44, 41, 42].map(songId => ({ songId, title: `Titre ${songId - 40}`, artist: 'Groupe' })), proposerChoice: 44 }]);
   assert.equal(page.toast().text, 'Majorité obtenue : le bar est prévenu.');
   assert.equal(page.sheetOpen(), false);
 
@@ -1901,10 +2017,10 @@ test('Battle : proposition à plusieurs, recherche sans résultat, retrait, limi
     [{ battle: { phase: 'voting', voteMinutes: 1 } }, 'Vote Battle ouvert pendant 1 minute.'], [{ ok: true }, 'Vote Battle ouvert.']]) {
     proposeAnswer = answer;
     await openProposal();
-    assert.equal(page.node('battleSelected').textContent, 'Aucun titre choisi.', 'nouvelle proposition : liste vide');
+    assert.equal(page.node('battleSlotCount').textContent, '0/3', 'nouvelle proposition : créneaux vides');
     assert.equal(page.node('battleProposer').value, 'bob', 'la personne qui propose est retenue');
     await search('Titre');
-    await page.tap('battleSearchResults', '[data-battle-result="0"]');
+    for (const index of [0, 1, 2]) await page.tap('battleSearchResults', `[data-battle-result="${index}"]`);
     await page.click(page.node('startBattleVote'));
     assert.equal(page.toast().text, message);
   }
@@ -7455,7 +7571,7 @@ test('E3, E4 : Battle au repos repliée sous « Comment ça marche ? » ; carte 
   assert.equal(help.hidden, false);
   assert.equal(help.open, undefined, 'replié');
   assert.match(help.querySelector('summary').textContent, /^Comment ça marche\s\?$/);
-  assert.match(page.node('battleHelpText').textContent, /^Le bar lance un titre collectif\..*Propose jusqu’à trois titres/);
+  assert.match(page.node('battleHelpText').textContent, /^Le bar lance un titre collectif\..*Propose trois titres/);
   page.state.battle = { ...page.state.battle, phase: 'voting', mode: 'songs', songOptions: [{ songId: 9, title: 'Tube', artist: 'Groupe', votes: 0 }],
     eligiblePersonIds: ['alice'], closesAt: Date.now() + 60000 };
   await page.poll();
@@ -7564,21 +7680,29 @@ test('E7 : petits écrans : une info puis « +N » sous 600 px de haut, deux au-
 
 // Demande du 30 novembre 2026 : la file visible de tous montre le premier
 // passage de la soirée d'un chanteur, pour qu'on comprenne pourquoi il passe
-// devant (« Ah, c'est la première fois qu'il chante »).
+// devant (« Ah, c'est la première fois qu'il chante »). Demande du 18 décembre
+// 2026 : « pas assez visible » ; pastille dorée « ✦ 1re fois » et ligne
+// marquée (classe first : liseré, numéro et pochette dorés), la même pastille
+// dans l'explication au-dessus de la file.
 test('file : « 1re fois » sur un premier passage, en français et en anglais', async () => {
   const state = baseState({ queue: [
     { pos: 1, source: 'karafun', ours: true, queueId: 'k1', ids: ['zoe'], singer: 'Zoé', name: 'Zoé', title: 'Neuf', isNew: true },
     { pos: 2, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } }] });
   const page = await open({ state });
   const html = page.node('queueList').innerHTML;
-  assert.match(html, /Zoé <span class="badge new">1re fois<\/span>/);
+  assert.match(html, /Zoé <span class="badge new"><svg [^>]*aria-hidden="true"[^>]*>.*?<\/svg>1re fois<\/span>/);
   assert.equal((html.match(/1re fois/g) || []).length, 1, 'pas de repère sur un chanteur qui a déjà chanté');
+  const rows = page.node('queueList').querySelectorAll('li');
+  assert.deepEqual(rows.map(row => row.classList.contains('first')), [true, false], 'seule la ligne d’un premier passage est marquée');
   // Explication en clair sous la file : un téléphone n'affiche pas d'infobulle.
-  assert.equal(page.node('queueLegend').hidden, false);
-  assert.match(page.node('queueLegend').textContent, /^« 1re fois » : premier passage de la soirée\./);
+  const legend = page.node('queueLegend');
+  assert.equal(legend.hidden, false);
+  assert.equal(legend.querySelector('.badge.new').textContent, '1re fois', 'la même pastille que dans la file');
+  assert.equal(legend.querySelector('[data-i18n]').textContent, 'Pas encore chanté ce soir : passe en priorité.');
   const english = await open({ state, languages: ['en'] });
-  assert.match(english.node('queueList').innerHTML, /<span class="badge new">1st time<\/span>/);
-  assert.match(english.node('queueLegend').textContent, /^“1st time”: first time singing tonight\./);
+  assert.match(english.node('queueList').innerHTML, /<span class="badge new"><svg [^>]*>.*?<\/svg>1st time<\/span>/);
+  assert.equal(english.node('queueLegend').querySelector('.badge.new').textContent, '1st time');
+  assert.equal(english.node('queueLegend').querySelector('[data-i18n]').textContent, 'Hasn’t sung yet tonight: goes first.');
   const none = await open({ state: baseState({ queue: [state.queue[1]] }) });
   assert.equal(none.node('queueLegend').hidden, true, 'pas de légende sans « 1re fois »');
 });

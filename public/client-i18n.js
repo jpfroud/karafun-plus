@@ -303,6 +303,9 @@ window.CLIENT_TRANSLATIONS = {
       'Nouvelle position dans sa liste': 'New position in their list',
       'Changer l’ordre': 'Change order',
       'Ordre des chansons mis à jour.': 'Song order updated.',
+      'Déplacer « {title} » (flèches haut et bas)': 'Move “{title}” (up and down arrows)',
+      'Fais glisser pour changer l’ordre': 'Drag to change the order',
+      'Fais glisser la poignée vers le haut ou le bas pour changer l’ordre.': 'Drag the handle up or down to change the order.',
 
       // Reprise d'un chanteur et transfert vers un autre téléphone
       'Récupérer un chanteur': 'Take over a singer',
@@ -383,8 +386,7 @@ window.CLIENT_TRANSLATIONS = {
       'ta table': 'your table',
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
       '1re fois': '1st time',
-      '« 1re fois » : premier passage de la soirée. Les premières chansons passent en priorité.':
-        '“1st time”: first time singing tonight. First songs go first.',
+      'Pas encore chanté ce soir : passe en priorité.': 'Hasn’t sung yet tonight: goes first.',
 
       // Alertes de titres en double
       'Ce titre vient d’être lancé sur scène.': 'This song was just started on stage.',
@@ -415,10 +417,10 @@ window.CLIENT_TRANSLATIONS = {
       'Un autre vote sera possible dans {n} min.': 'Another vote will be possible in {n} min.',
       'Battle en préparation ou en cours. Un nouveau vote sera possible après la pause qui suit la Battle.':
         'Battle being prepared or under way. A new vote will be possible after the break that follows it.',
-      'Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.':
-        'Want to sing all together? Suggest up to three songs. Everyone signed up votes for a song or against the Battle.',
-      'Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.':
-        'Want to sing all together? Suggest up to three songs. Everyone signed up votes for a song or against the Battle; at least {n} voters are needed.',
+      'Envie de chanter tous ensemble ? Propose trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.':
+        'Want to sing all together? Suggest three songs. Everyone signed up votes for a song or against the Battle.',
+      'Envie de chanter tous ensemble ? Propose trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.':
+        'Want to sing all together? Suggest three songs. Everyone signed up votes for a song or against the Battle; at least {n} voters are needed.',
       'Pas de Battle': 'No Battle',
       '{n} voix': ['{n} vote', '{n} votes'],
       '{n} voix · en tête': ['{n} vote · leading', '{n} votes · leading'],
@@ -430,8 +432,8 @@ window.CLIENT_TRANSLATIONS = {
       'Oui': 'Yes',
       'Non': 'No',
       '{n} vote déjà enregistré sur ce téléphone.': ['{n} vote already recorded on this phone.', '{n} votes already recorded on this phone.'],
-      'Toute la salle chante ensemble. Propose de 1 à 3 titres du catalogue ; chaque personne votera pour un titre ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.':
-        'The whole room sings together. Suggest 1 to 3 songs from the catalogue; everyone will vote for a song or “No Battle”. The bar then sets up the Battle in KaraFun.',
+      'Toute la salle chante ensemble. Choisis 3 titres du catalogue : chaque personne votera pour son préféré ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.':
+        'The whole room sings together. Pick 3 songs from the catalogue: everyone will vote for their favourite or “No Battle”. The bar then sets up the Battle in KaraFun.',
       'Qui propose la Battle ?': 'Who is suggesting the Battle?',
       // Rejoindre la Battle (télécommande KaraFun dans un nouvel onglet) et retour
       'Rejoindre la Battle': 'Join the Battle',
@@ -441,8 +443,9 @@ window.CLIENT_TRANSLATIONS = {
       'Te revoilà !': 'Welcome back!',
       'Chercher un titre ou un artiste': 'Search for a song or an artist',
       'Ex. Queen': 'e.g. Queen',
-      'Titres proposés (3 maximum)': 'Suggested songs (3 max)',
-      'Aucun titre choisi.': 'No song chosen.',
+      'Les 3 titres de la Battle': 'The Battle’s 3 songs',
+      'Choisir le titre {n}': 'Pick song {n}',
+      'Encore {n} titre à choisir': ['{n} more song to pick', '{n} more songs to pick'],
       'Ton vote': 'Your vote',
       'Ajoute d’abord un titre': 'Add a song first',
       'Lancer le vote': 'Start the vote',
@@ -450,7 +453,7 @@ window.CLIENT_TRANSLATIONS = {
       'Recherche indisponible.': 'Search unavailable.',
       'Titre déjà proposé.': 'Song already suggested.',
       'Trois titres maximum.': 'Three songs maximum.',
-      'Choisis au moins un titre.': 'Choose at least one song.',
+      'Choisis 3 titres pour la Battle.': 'Pick 3 songs for the Battle.',
       'Majorité obtenue : le bar est prévenu.': 'Majority reached: the bar has been told.',
       'Vote Battle ouvert pendant {n} minute.': ['Battle vote open for {n} minute.', 'Battle vote open for {n} minutes.'],
       'Vote Battle ouvert.': 'Battle vote open.',

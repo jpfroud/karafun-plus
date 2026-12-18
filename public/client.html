@@ -38,6 +38,20 @@
   .client .song-stack .song-actions { display: flex; gap: 5px; flex: none; flex-wrap: wrap; justify-content: flex-end; align-items: center; max-width: 62%; }
   .client .song-stack li .grow { min-width: 0; }
   .client .song-stack .song-order { white-space: nowrap; }
+  /* Ordre de sa liste au doigt (demande du 18 décembre 2026), comme la file de KaraFun : une poignée ⠿ à gauche de
+     chaque titre ; le titre tenu suit le doigt au-dessus des autres, qui s'écartent. Rien ne bouge en dehors de la
+     poignée : la page défile toujours ailleurs. */
+  .client .song-stack { position: relative; }
+  .client .song-stack .drag-handle { appearance: none; flex: none; align-self: center; width: 34px; min-height: 44px; margin: 0 -6px 0 -8px;
+    padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+    cursor: grab; touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+  .client .song-stack .drag-handle:hover, .client .song-stack .drag-handle:focus-visible { color: var(--text); background: rgba(255,255,255,.07); }
+  .client .song-stack .drag-handle svg { display: block; pointer-events: none; }
+  .client .song-stack.sorting, .client .song-stack.sorting * { user-select: none; -webkit-user-select: none; }
+  .client .song-stack li.dragging { position: relative; z-index: 3; border-bottom-color: transparent; border-radius: 12px; background: #2d2852;
+    box-shadow: 0 0 0 6px #2d2852, 0 0 0 7px var(--accent-2), 0 16px 34px rgba(0,0,0,.55); cursor: grabbing; }
+  .client .song-stack li.dragging .drag-handle { color: var(--accent); cursor: grabbing; }
+  .client .song-stack li.dragging .cover { box-shadow: 0 4px 12px rgba(0,0,0,.35); }
   .client .signals { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; }
   .client .signals .btn { flex: 1 1 200px; margin: 0; }
   .client .alert-help { margin: 0; flex: 1 1 100%; }
@@ -152,6 +166,29 @@
   .client .battle-picked li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 7px 0; }
   .client .battle-picked li span { min-width: 0; overflow-wrap: anywhere; }
   .client .battle-search-results { max-height: 180px; overflow: auto; }
+  .client .battle-search-results .picked b::after { content: ' ✓'; color: var(--ok); }
+  /* Proposer une Battle (demande du 18 décembre 2026 : beaucoup de Battles partaient avec un seul titre) : trois
+     créneaux numérotés à remplir avant de lancer le vote ; un créneau vide, en pointillés, mène à la recherche. */
+  .client .battle-slots-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 14px 0 6px; }
+  .client .battle-slots-head b { font-size: 15px; }
+  .client .battle-slots-head span { font-size: 13px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .client .battle-slots-head span.done { color: var(--ok); }
+  .client .battle-slots { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .client .battle-slot { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 6px 6px 10px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--line); }
+  .client .battle-slot .slot-num { flex: none; width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center;
+    font-size: 13px; font-weight: 800; background: var(--accent-2); color: #fff; }
+  .client .battle-slot .grow { min-width: 0; display: grid; }
+  .client .battle-slot b { overflow-wrap: anywhere; }
+  .client .battle-slot small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .client .battle-slot .btn.icon { margin: 0; flex: none; width: 44px; min-height: 44px; padding: 0; font-size: 16px; }
+  .client .battle-slot.empty { padding: 0; background: transparent; border: 0; }
+  .client .battle-slot.empty button { appearance: none; width: 100%; min-height: 56px; display: flex; align-items: center; gap: 10px; padding: 6px 10px;
+    border-radius: 12px; border: 1.5px dashed rgba(169,163,199,.5); background: transparent; color: var(--muted); font: inherit; font-weight: 650;
+    text-align: left; cursor: pointer; }
+  .client .battle-slot.empty button:hover, .client .battle-slot.empty button:focus-visible { color: var(--text); border-color: var(--accent-2); }
+  .client .battle-slot.empty .slot-num { background: transparent; border: 1.5px dashed rgba(169,163,199,.6); color: var(--muted); }
+  .client #battleBrowse { margin-top: 10px; }
   .client #battleSelectedTitle { margin: 12px 0 6px; color: var(--muted); font-size: 14px; }
   .client .sheet .panel { max-height: 88dvh; }
   .client .sheet-actions { display: grid; gap: 8px; margin-top: 14px; }
@@ -190,10 +227,23 @@
   .client .qlist li.after-closing { border-left: 3px dashed var(--warn); padding-left: 6px; }
   .client .qlist .closing-tag { color: var(--warn); font-weight: 600; }
   .client .qlist .invite-tag { color: var(--warn); }
-  /* « 1re fois » lisible sur le fond sombre de la file (contraste AA). */
-  .client .qlist .badge.new { color: #cfc4ff; }
-  /* Explication de « 1re fois », au-dessus de la file, près des premiers passages. */
-  .client #queueLegend { margin: 0 0 8px; }
+  /* Premières fois bien visibles (demande du 18 décembre 2026 : « pas assez visible », les gens croient qu'on leur
+     passe devant) : pastille dorée « ✦ 1re fois », texte sombre (contraste 12:1), et ligne marquée d'un liseré, d'un
+     numéro et d'un contour de pochette dorés, repérable d'un coup d'œil en parcourant la file. Pas d'animation : la
+     file est redessinée toutes les 4 s. */
+  .client .badge.new { display: inline-flex; align-items: center; gap: 4px; color: #2a1d00; font-weight: 800; border-color: transparent;
+    background: linear-gradient(135deg, #ffe39a, #ffc247); box-shadow: 0 0 0 1px rgba(255,209,102,.35), 0 2px 10px rgba(255,194,71,.18); }
+  .client .badge.new svg { flex: none; }
+  /* Liseré dans la marge de la carte : les numéros restent alignés ; dans le fond violet de la ligne de ce téléphone. */
+  .client .qlist li.first { position: relative; }
+  .client .qlist li.first::before { content: ''; position: absolute; left: -10px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: #ffc247; }
+  .client .qlist li.me.first::before { left: 0; }
+  .client .qlist li.first .num { color: #ffd166; }
+  .client .qlist li.first .cover { box-shadow: 0 0 0 2px #ffc247; }
+  /* Explication de « 1re fois », au-dessus de la file : la même pastille, puis la règle en une phrase. */
+  .client #queueLegend { margin: 0 0 10px; padding: 8px 10px; border-radius: 12px; background: rgba(255,209,102,.07);
+    border: 1px solid rgba(255,209,102,.2); color: var(--text); font-size: 13px; line-height: 1.7; }
+  .client #queueLegend .badge { margin-right: 6px; vertical-align: 1px; }
   .client .qlist .queue-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .client .qlist .queue-actions .btn { min-height: 40px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
   /* « Je chante avec {name} » d'un duo ouvert : sous la ligne, à droite, pour ne pas écraser le nom et le titre. */
@@ -460,7 +510,7 @@
 
   <section id="tab-queue" role="tabpanel" aria-labelledby="nav-queue" hidden>
     <div class="card">
-      <p id="queueLegend" class="small muted" hidden data-i18n>« 1re fois » : premier passage de la soirée. Les premières chansons passent en priorité.</p>
+      <p id="queueLegend" hidden><span class="badge new"></span><span data-i18n>Pas encore chanté ce soir : passe en priorité.</span></p>
       <ul class="qlist" id="queueList"></ul>
       <p id="queueEmpty" class="empty-copy" hidden data-i18n>Aucune chanson en attente pour le moment.</p>
     </div>
@@ -2575,8 +2625,9 @@
     // Table complète : personne n'est invité à scanner ; revient si une place se libère.
     renderInvite(!individual && owned.length > 0 && !full);
     $('signalsBox').hidden = owned.length === 0;
-    // Page d'une table : seulement les personnes gérées par ce téléphone.
-    renderPeople(individual ? owned : people.filter(person => manages(person.id)), queue);
+    // Page d'une table : seulement les personnes gérées par ce téléphone. Titre
+    // tenu au doigt ou en cours d'enregistrement : la liste reste celle du geste.
+    if (!songDrag) renderPeople(individual ? owned : people.filter(person => manages(person.id)), queue);
     renderTune();
     renderBattle(individual ? owned : people);
     renderBattleJoin();
@@ -2924,10 +2975,16 @@
   // gardé par sa clé (liste, personne et titre), et le focus rendu au même
   // bouton (focusMark, findMark). Un titre qui quitte sa liste est oublié.
   let songMenuOpen = '';
+  // Glisser-déposer des titres (voir plus bas) : poignée ⠿, titre tenu, clic
+  // que le navigateur ajoute à la fin d'un glisser (ignoré ; le geste suivant
+  // l'oublie s'il n'est pas venu, comme après un glisser au doigt).
+  const GRIP_ICON = '<svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true" focusable="false"><g fill="currentColor"><circle cx="3" cy="3" r="1.7"/><circle cx="9" cy="3" r="1.7"/><circle cx="3" cy="9" r="1.7"/><circle cx="9" cy="9" r="1.7"/><circle cx="3" cy="15" r="1.7"/><circle cx="9" cy="15" r="1.7"/></g></svg>';
+  let songDrag = null;
+  let songDragClick = false;
   // Bouton d'une fiche désactivé pendant son geste (perform) : la liste
   // redessinée entre-temps lui rend le focus, même si le navigateur l'a perdu.
   let heldFocus = null;
-  const FOCUS_ATTRS = ['data-song-more', 'data-lyrics-title', 'data-song-settings', 'data-reorder-song', 'data-duet-open', 'data-duet-close',
+  const FOCUS_ATTRS = ['data-song-more', 'data-lyrics-title', 'data-song-settings', 'data-reorder-song', 'data-drag-song', 'data-duet-open', 'data-duet-close',
     'data-duet-cancel', 'data-remove-song', 'data-duet-leave', 'data-duet-solo', 'data-add-song', 'data-duet-song', 'data-share-person',
     'data-rename-person', 'data-confirm-person', 'data-defer-person', 'data-ready-person', 'data-duet-answer', 'data-join-answer', 'data-join-cancel',
     'data-duet-reopen'];
@@ -3051,7 +3108,9 @@
           { row: `<button type="button" class="btn small ghost danger" data-remove-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Retirer {title}', { title: songName(song) }))}">${esc(t('Retirer'))}</button>` }]
           : lyrics(song);
         const key = `r:${person.id}:${song.entryId ?? `#${index}`}`;
-        return `<li data-song-row="${esc(key)}">${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(index === 0 ? t('prochain titre') : t('à suivre'))}${duetDetail}${tuneBadge(song)}</div>${soloHint}</div>${songActions(key, songName(song), actions)}</li>`;
+        // Poignée ⠿ du glisser-déposer (voir « glisser-déposer des titres »).
+        const handle = editable && ready.length > 1 ? `<button type="button" class="drag-handle" data-drag-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Déplacer « {title} » (flèches haut et bas)', { title: songName(song) }))}" title="${esc(t('Fais glisser pour changer l’ordre'))}">${GRIP_ICON}</button>` : '';
+        return `<li data-song-row="${esc(key)}">${handle}${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(index === 0 ? t('prochain titre') : t('à suivre'))}${duetDetail}${tuneBadge(song)}</div>${soloHint}</div>${songActions(key, songName(song), actions)}</li>`;
       }).join('')}</ul>`
         : canEdit ? `<p class="empty-copy">${esc(t('Aucune chanson préparée.'))}</p>` : '';
       const invites = list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
@@ -3105,6 +3164,132 @@
     // Relevé de 4 s : focus rendu sans ramener la page vers lui.
     if (target && document.activeElement !== target) target.focus({ preventScroll: true });
   }
+
+  // ------------------------------------------------- glisser-déposer des titres
+  // Demande du 18 décembre 2026 : l'ordre de sa liste se change au doigt, comme
+  // dans la file de KaraFun, et plus par une liste déroulante. La poignée ⠿
+  // d'un titre le soulève dès que le doigt bouge de quelques pixels : il suit
+  // le doigt, les autres titres s'écartent, la page défile près des bords, et
+  // le lâcher l'enregistre (même route que « Changer l'ordre » du menu ⋯, gardé
+  // pour les lecteurs d'écran). Au clavier, ↑ et ↓ sur la poignée le déplacent
+  // d'un cran. Tant qu'un titre est tenu ou s'enregistre, le relevé de 4 s ne
+  // redessine pas la liste (render) ; un toucher sans glisser rappelle le geste.
+  const DRAG_START_PX = 6;
+  const songRowsOf = stack => [...stack.children].filter(node => node.hasAttribute?.('data-song-row'));
+
+  function saveSongOrder(personId, entryId, toIndex, handle = null) {
+    return perform(handle, async () => {
+      try { await post('/api/table/song/reorder', { personId, entryId, toIndex }); }
+      catch (error) { songDrag = null; render(); throw error; }
+      songDrag = null;
+      await refresh();
+      toast(t('Ordre des chansons mis à jour.'));
+    });
+  }
+
+  // Le titre tenu reste sous le doigt, borné à sa liste ; il change de place
+  // dès que son milieu passe celui d'un voisin, qui glisse à la sienne.
+  function placeSongDrag() {
+    const { row, stack, grab, lastY } = songDrag;
+    const half = row.offsetHeight / 2;
+    const want = Math.max(-half, Math.min(lastY - stack.getBoundingClientRect().top - stack.clientTop - grab, stack.clientHeight - half));
+    const rows = songRowsOf(stack);
+    const others = rows.filter(node => node !== row);
+    const index = others.filter(node => node.offsetTop + node.offsetHeight / 2 < want + half).length;
+    if (index !== rows.indexOf(row)) {
+      const before = new Map(others.map(node => [node, node.offsetTop]));
+      stack.insertBefore(row, others[index] || null);
+      if (!reducedMotion?.matches) for (const [node, top] of before) {
+        const shift = top - node.offsetTop;
+        if (shift && typeof node.animate === 'function') node.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], { duration: 140, easing: 'ease-out' });
+      }
+    }
+    row.style.transform = `translateY(${want - row.offsetTop}px)`;
+  }
+
+  // Près du haut (en-tête collant) ou du bas (onglets) de l'écran, la page
+  // défile sous le titre tenu, tant que sa liste dépasse de ce côté.
+  function scrollSongDrag() {
+    const frame = window.requestAnimationFrame;
+    if (typeof frame !== 'function') return;
+    const step = () => {
+      const drag = songDrag;
+      if (!drag?.moved || drag.saving) return;
+      const box = drag.stack.getBoundingClientRect();
+      const top = 130, bottom = window.innerHeight - 150;
+      const speed = drag.lastY < top && box.top < top ? -Math.min(14, Math.ceil((top - drag.lastY) / 6))
+        : drag.lastY > bottom && box.bottom > bottom ? Math.min(14, Math.ceil((drag.lastY - bottom) / 6)) : 0;
+      if (speed) {
+        const before = window.scrollY;
+        window.scrollBy(0, speed);
+        if (window.scrollY !== before) placeSongDrag();
+      }
+      frame.call(window, step);
+    };
+    frame.call(window, step);
+  }
+
+  function endSongDrag(event, cancelled) {
+    const drag = songDrag;
+    if (!drag || drag.saving || event.pointerId !== drag.pointerId) return;
+    try { drag.handle.releasePointerCapture?.(event.pointerId); } catch (_) { /* Capture déjà rendue. */ }
+    if (!drag.moved) { songDrag = null; return; }
+    songDragClick = true;
+    const to = songRowsOf(drag.stack).indexOf(drag.row);
+    const offset = drag.row.style.transform;
+    drag.row.classList.remove('dragging');
+    drag.stack.classList.remove('sorting');
+    drag.row.style.transform = '';
+    if (!reducedMotion?.matches && offset && typeof drag.row.animate === 'function') {
+      drag.row.animate([{ transform: offset }, { transform: 'none' }], { duration: 120, easing: 'ease-out' });
+    }
+    if (cancelled || to < 0 || to === drag.from) { songDrag = null; render(); return; }
+    drag.saving = true;
+    saveSongOrder(drag.personId, drag.entryId, to);
+  }
+
+  $('peopleList').addEventListener('pointerdown', event => {
+    songDragClick = false;
+    const handle = event.target.closest?.('[data-drag-song]');
+    if (!handle || songDrag || handle.disabled || event.isPrimary === false || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const row = handle.closest('[data-song-row]');
+    const stack = row?.closest('.song-stack');
+    if (!stack) return;
+    songDrag = { pointerId: event.pointerId, handle, row, stack, personId: handle.dataset.personId, entryId: handle.dataset.dragSong,
+      from: songRowsOf(stack).indexOf(row), startY: event.clientY, lastY: event.clientY,
+      grab: event.clientY - row.getBoundingClientRect().top, moved: false, saving: false };
+    try { handle.setPointerCapture?.(event.pointerId); } catch (_) { /* Sans capture, la fenêtre suit quand même le doigt. */ }
+  });
+  window.addEventListener?.('pointermove', event => {
+    const drag = songDrag;
+    if (!drag || drag.saving || event.pointerId !== drag.pointerId) return;
+    drag.lastY = event.clientY;
+    if (!drag.moved) {
+      if (Math.abs(event.clientY - drag.startY) < DRAG_START_PX) return;
+      drag.moved = true;
+      setSongMenu('');
+      drag.row.classList.add('dragging');
+      drag.stack.classList.add('sorting');
+      scrollSongDrag();
+    }
+    placeSongDrag();
+  });
+  window.addEventListener?.('pointerup', event => endSongDrag(event, false));
+  window.addEventListener?.('pointercancel', event => endSongDrag(event, true));
+  // Anciens Safari : le doigt qui tient un titre ne fait pas défiler la page.
+  document.addEventListener?.('touchmove', event => { if (songDrag?.moved) event.preventDefault(); }, { passive: false });
+  // Clavier : ↑ et ↓ sur la poignée déplacent le titre d'un cran.
+  $('peopleList').addEventListener('keydown', event => {
+    const handle = event.target.closest?.('[data-drag-song]');
+    if (!handle || songDrag || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const songs = list(personById(handle.dataset.personId)?.songs);
+    const from = songs.findIndex(song => String(song.entryId) === handle.dataset.dragSong);
+    const to = from + (event.key === 'ArrowUp' ? -1 : 1);
+    if (from < 0 || to < 0 || to >= songs.length) return;
+    songDrag = { saving: true };
+    saveSongOrder(handle.dataset.personId, handle.dataset.dragSong, to, handle);
+  });
 
   // ---------------------------------------------------------- réglages de titre
   // Tonalité, tempo, voix guide et chœurs d'un titre à venir. Seul le
@@ -3374,6 +3559,11 @@
     editTune(entry, cleanTune(next));
   });
 
+  // Pastille « ✦ 1re fois » d'un premier passage de la soirée (file et légende).
+  const SPARKLE_ICON = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path fill="currentColor" d="M6 0c.5 3.2 2.3 5.4 6 6-3.7.6-5.5 2.8-6 6-.5-3.2-2.3-5.4-6-6 3.7-.6 5.5-2.8 6-6z"/></svg>';
+  const firstBadgeContent = () => `${SPARKLE_ICON}${esc(t('1re fois'))}`;
+  const firstBadge = () => `<span class="badge new">${firstBadgeContent()}</span>`;
+
   function renderQueue(queue, waiting) {
     const ids = ownIds();
     $('qCount').textContent = queue.length ? `(${queue.length})` : '';
@@ -3410,11 +3600,12 @@
         : `<div class="queue-open"><span class="badge">${esc(t('Candidature envoyée'))}</span></div>`;
       const join = !joinable ? '' : requested.has(String(entryId)) ? `<span class="badge">${esc(t('Duo demandé'))}</span>`
         : `<button type="button" class="btn small" data-join-request="${esc(item.id)}" data-join-entry="${esc(entryId)}" data-join-name="${esc(item.name || '')}" data-join-title="${esc(item.title || item.song?.title || '')}" aria-label="${esc(t('Proposer un duo à {name} sur {title}', { name: item.name || t('cette personne'), title: item.title || t('ce titre') }))}">${esc(t('Duo ?'))}</button>${item === nextHelper ? `<span class="tiny muted">${esc(t('réponse avant l’envoi'))}</span>` : ''}`;
-      return `<li class="${mine ? 'me' : ''}${item.afterClosing ? ' after-closing' : ''}${offer ? ' open-offer' : ''}"><span class="num">${esc(item.pos || index + 1)}</span>${cover(item.song || item, 'sm')}<div class="grow"><div class="name">${esc(name)}${mine ? ` <span class="badge">${esc(state?.table?.individual ? t('ta chanson') : t('ta table'))}</span>` : ''}${item.isNew ? ` <span class="badge new">${esc(t('1re fois'))}</span>` : ''}</div><div class="song">${esc(fullSong(item))}${source ? ` · ${esc(source)}` : ''}${inviteTag}${closing}</div></div><div class="queue-actions"><span class="eta">${when ? esc(when) : '—'}</span>${join}</div>${openJoin}</li>`;
+      return `<li class="${mine ? 'me' : ''}${item.isNew ? ' first' : ''}${item.afterClosing ? ' after-closing' : ''}${offer ? ' open-offer' : ''}"><span class="num">${esc(item.pos || index + 1)}</span>${cover(item.song || item, 'sm')}<div class="grow"><div class="name">${esc(name)}${mine ? ` <span class="badge">${esc(state?.table?.individual ? t('ta chanson') : t('ta table'))}</span>` : ''}${item.isNew ? ` ${firstBadge()}` : ''}</div><div class="song">${esc(fullSong(item))}${source ? ` · ${esc(source)}` : ''}${inviteTag}${closing}</div></div><div class="queue-actions"><span class="eta">${when ? esc(when) : '—'}</span>${join}</div>${openJoin}</li>`;
     }).join('');
     // Explication de « 1re fois » en clair : un téléphone n'affiche pas les
-    // infobulles (relecture du 1er décembre 2026).
+    // infobulles (relecture du 1er décembre 2026). La même pastille, puis la règle.
     $('queueLegend').hidden = !queue.some(item => item.isNew);
+    $('queueLegend').querySelector('.badge').innerHTML = firstBadgeContent();
     const localWaiting = waiting.filter(person => ids.has(String(person.id)));
     // Carte « sans chanson » masquée quand elle est vide (E2), toujours en solo.
     $('waitingCard').hidden = !!state?.table?.individual || !localWaiting.length;
@@ -3442,8 +3633,8 @@
     $('battleText').hidden = idle;
     $('battleHelp').hidden = !idle;
     $('battleHelpText').textContent = idle ? [t('Le bar lance un titre collectif. Au départ, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.'),
-      battle.minVoters > 1 ? t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.', { n: battle.minVoters })
-        : t('Envie de chanter tous ensemble ? Propose jusqu’à trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.')].join(' ') : '';
+      battle.minVoters > 1 ? t('Envie de chanter tous ensemble ? Propose trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle ; il faut au moins {n} votants.', { n: battle.minVoters })
+        : t('Envie de chanter tous ensemble ? Propose trois titres. Chaque personne inscrite vote pour un titre ou contre la Battle.')].join(' ') : '';
     $('battleText').textContent = idle ? '' : battle.phase === 'voting'
       ? [songVote ? t('Choisis un titre ou « Pas de Battle ».') : t('Vote ouvert : oui ou non.'),
         t('Fin du vote dans {clock}.', { clock: clock(battle.closesAt) }),
@@ -3861,6 +4052,12 @@
   });
 
   $('peopleList').addEventListener('click', event => {
+    // Poignée ⠿ touchée sans glisser : le geste rappelé ; clic de fin d'un glisser, rien.
+    if (event.target.closest('[data-drag-song]')) {
+      if (!songDragClick) toast(t('Fais glisser la poignée vers le haut ou le bas pour changer l’ordre.'));
+      songDragClick = false;
+      return;
+    }
     // « ⋯ » d'un titre : déplie sa rangée et replie l'autre ; un second toucher la replie.
     const more = event.target.closest('[data-song-more]');
     if (more) { setSongMenu(songMenuOpen === more.dataset.songMore ? '' : more.dataset.songMore); more.focus(); return; }
@@ -4078,11 +4275,13 @@
       !(Number.isFinite(battle.registered) && battle.registered < (battle.minVoters || 1));
   }
 
+  // Titres d'une proposition de Battle : trois, à remplir avant le vote.
+  const BATTLE_SONGS = 3;
   function addToBattleDraft(song) {
     if (!song?.songId) return false;
     if (songTooLong(song)) { toast(tooLongText(song), true); return false; }
     if (battleDraft.some(item => Number(item.songId) === Number(song.songId))) { toast(t('Titre déjà proposé.'), true); return false; }
-    if (battleDraft.length >= 3) { toast(t('Trois titres maximum.'), true); return false; }
+    if (battleDraft.length >= BATTLE_SONGS) { toast(t('Trois titres maximum.'), true); return false; }
     battleDraft.push({ songId: Number(song.songId), title: String(song.title), artist: String(song.artist || '') });
     return true;
   }
@@ -4137,30 +4336,50 @@
     renderBattlePick();
     const selected = battleDraft;
     let found = [];
+    // Trois créneaux numérotés, à remplir avant de lancer le vote (demande du
+    // 18 décembre 2026 : beaucoup de Battles partaient avec un seul titre, faute
+    // de savoir qu'on pouvait en proposer plusieurs). Un créneau vide mène à la
+    // recherche ; « Lancer le vote » dit combien de titres manquent. Le serveur
+    // accepte toujours de 1 à 3 titres (pages restées ouvertes, bar).
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Proposer une Battle'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
-      <p class="small muted">${esc(t('Toute la salle chante ensemble. Propose de 1 à 3 titres du catalogue ; chaque personne votera pour un titre ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.'))}</p>
+      <p class="small muted">${esc(t('Toute la salle chante ensemble. Choisis 3 titres du catalogue : chaque personne votera pour son préféré ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.'))}</p>
       ${owned.length === 1 ? `<input type="hidden" id="battleProposer" value="${esc(owned[0].id)}">` : `<label class="field" for="battleProposer">${esc(t('Qui propose la Battle ?'))}</label><select id="battleProposer">${owned.map(person => `<option value="${esc(person.id)}"${String(person.id) === String(battleProposerId) ? ' selected' : ''}>${esc(person.name)}</option>`).join('')}</select>`}
-      <button type="button" class="btn wide" id="battleBrowse" style="margin-top:12px">${esc(t('Pas d’idée ? Parcourir le catalogue'))}</button>
+      <div class="battle-slots-head"><b id="battleSelectedTitle">${esc(t('Les 3 titres de la Battle'))}</b><span id="battleSlotCount"></span></div>
+      <ul id="battleSelected" class="battle-slots" aria-labelledby="battleSelectedTitle"></ul>
       <form id="battleSearchForm"><label class="field" for="battleSearch">${esc(t('Chercher un titre ou un artiste'))}</label><div class="search-field"><input id="battleSearch" type="search" placeholder="${esc(t('Ex. Queen'))}" autocomplete="off" enterkeyhint="search"><button type="button" class="clear-input" id="battleSearchClear" aria-label="${esc(t('Effacer la recherche'))}" hidden>×</button></div></form>
       <div id="battleSearchResults" class="battle-search-results small muted"></div>
-      <p class="field" id="battleSelectedTitle">${esc(t('Titres proposés (3 maximum)'))}</p><ul id="battleSelected" class="battle-picked" aria-labelledby="battleSelectedTitle"><li>${esc(t('Aucun titre choisi.'))}</li></ul>
+      <button type="button" class="btn wide" id="battleBrowse">${esc(t('Pas d’idée ? Parcourir le catalogue'))}</button>
       <label class="field" for="battleMyChoice">${esc(t('Ton vote'))}</label><select id="battleMyChoice" disabled><option value="">${esc(t('Ajoute d’abord un titre'))}</option></select>
-      <div class="sheet-actions"><button type="button" id="startBattleVote" class="btn primary" disabled>${esc(t('Lancer le vote'))}</button></div>`);
+      <div class="sheet-actions"><button type="button" id="startBattleVote" class="btn primary" disabled></button></div>`);
     const resultsNode = $('battleSearchResults');
     const renderPicked = () => {
       const current = $('battleMyChoice').value;
-      $('battleSelected').innerHTML = selected.length
-        ? selected.map((song, index) => `<li><span>${esc(fullSong(song))}</span><button type="button" class="btn small" data-battle-remove="${index}" aria-label="${esc(t('Retirer {title}', { title: song.title }))}">${esc(t('Retirer'))}</button></li>`).join('')
-        : `<li>${esc(t('Aucun titre choisi.'))}</li>`;
+      const missing = BATTLE_SONGS - selected.length;
+      $('battleSelected').innerHTML = Array.from({ length: BATTLE_SONGS }, (_, index) => {
+        const song = selected[index];
+        const number = `<span class="slot-num" aria-hidden="true">${index + 1}</span>`;
+        return song ? `<li class="battle-slot">${number}${cover(song, 'sm')}<span class="grow"><b>${esc(song.title)}</b><small>${esc(song.artist || '')}</small></span><button type="button" class="btn small ghost icon" data-battle-remove="${index}" aria-label="${esc(t('Retirer {title}', { title: song.title }))}">✕</button></li>`
+          : `<li class="battle-slot empty"><button type="button" data-battle-slot="${index}">${number}<span>＋ ${esc(t('Choisir le titre {n}', { n: index + 1 }))}</span></button></li>`;
+      }).join('');
+      $('battleSlotCount').textContent = `${selected.length}/${BATTLE_SONGS}`;
+      $('battleSlotCount').className = missing ? '' : 'done';
       $('battleMyChoice').innerHTML = selected.length
         ? selected.map(song => `<option value="${song.songId}">${esc(fullSong(song))}</option>`).join('')
         : `<option value="">${esc(t('Ajoute d’abord un titre'))}</option>`;
       $('battleMyChoice').value = selected.some(song => String(song.songId) === current)
         ? current : String(selected[0]?.songId || '');
       $('battleMyChoice').disabled = !selected.length;
-      $('startBattleVote').disabled = !selected.length;
+      $('startBattleVote').disabled = missing > 0;
+      $('startBattleVote').textContent = missing > 0 ? tp(missing, 'Encore {n} titre à choisir', 'Encore {n} titres à choisir') : t('Lancer le vote');
+      // Résultats déjà retenus : marqués ✓.
+      for (const button of resultsNode.querySelectorAll('[data-battle-result]')) {
+        const song = found[Number(button.dataset.battleResult)];
+        const picked = !!song && selected.some(item => Number(item.songId) === Number(song.songId));
+        button.classList.toggle('picked', picked);
+        button.setAttribute('aria-pressed', String(picked));
+      }
     };
-    if (selected.length) renderPicked();
+    renderPicked();
     // Recherche à la frappe, comme dans le catalogue. Chaque frappe prend un
     // nouveau numéro : une réponse arrivée pendant l'attente de fin de frappe
     // est ignorée, seule celle de la dernière saisie s'affiche.
@@ -4175,6 +4394,7 @@
         resultsNode.innerHTML = found.length
           ? `<ul class="catalog-list">${found.map((song, index) => `<li><button type="button" data-battle-result="${index}"${songTooLong(song) ? ' class="too-long"' : ''}><b>${esc(song.title)}</b><br><span class="tiny muted">${esc(songTooLong(song) ? lengthLabel(song.artist || '', song) : song.artist || '')}</span></button></li>`).join('')}</ul>`
           : `<p>${esc(t('Aucun titre trouvé.'))}</p>`;
+        renderPicked();
       }).catch(error => {
         if (number !== searchNumber) return;
         if (error.status === 403 && error.code === 'TABLE_ACCESS') { refresh(); return; }
@@ -4208,17 +4428,22 @@
       const button = event.target.closest('[data-battle-result]');
       if (!button) return;
       const song = found[Number(button.dataset.battleResult)];
-      if (!song) return;
-      if (addToBattleDraft(song)) renderPicked();
+      if (!song || !addToBattleDraft(song)) return;
+      renderPicked();
+      // Troisième titre : le bouton du vote, désormais actif, se montre.
+      if (selected.length === BATTLE_SONGS) $('startBattleVote').scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
     });
     $('battleSelected').addEventListener('click', event => {
+      // Créneau vide : la recherche, prête à la frappe.
+      const slot = event.target.closest('[data-battle-slot]');
+      if (slot) { $('battleSearch').focus(); $('battleSearch').scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() }); return; }
       const button = event.target.closest('[data-battle-remove]');
       if (!button) return;
       selected.splice(Number(button.dataset.battleRemove), 1);
       renderPicked();
     });
     $('startBattleVote').addEventListener('click', () => perform($('startBattleVote'), async () => {
-      if (!selected.length) throw new Error(t('Choisis au moins un titre.'));
+      if (selected.length < BATTLE_SONGS) throw new Error(t('Choisis 3 titres pour la Battle.'));
       const result = await post('/api/table/battle/propose', { personId: $('battleProposer').value,
         songs: selected, proposerChoice: Number($('battleMyChoice').value) });
       battleDraft = [];
@@ -4787,7 +5012,7 @@
     if (battlePickMode) {
       if (addToBattleDraft(song)) {
         toast(t('« {title} » ajouté à la Battle.', { title: song.title }));
-        if (battleDraft.length >= 3) { openBattleProposal(); return; }
+        if (battleDraft.length >= BATTLE_SONGS) { openBattleProposal(); return; }
       }
       renderBattlePick(songs.indexOf(song));
       return;

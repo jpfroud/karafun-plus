@@ -1641,8 +1641,16 @@
     // vidage annonce déjà les retraits à faire : pas de seconde alerte.
     const kfReady = !!S.kf?.ready;
     const many = S.removalPending > 1;
+    // Invités de la télécommande KaraFun qui ont encore des droits : vus par la
+    // file quand elle n'est pas administrateur, ou trahis par un titre arrivé
+    // dans KaraFun sans passer par elle (peut-être ajouté par le bar).
+    const listFr = items => items.length > 1 ? `${items.slice(0, -1).join(', ')} et ${items.at(-1)}` : items[0] || '';
+    const guest = S.kf?.guestRights, foreign = S.foreignSongs || [];
+    const keepOnly = 'dans la télécommande KaraFun (« Autorisations »), ne laisse aux invités que « Voir la file d’attente »';
     const alerts = [
       ['persistence', S.persistenceError ? `Sauvegarde impossible : ${S.persistenceError}. Envoi automatique suspendu.` : ''],
+      ['guestRights', guest?.rights?.length ? `Attention, les invités de la télécommande KaraFun peuvent encore ${listFr(guest.rights)} (vu à ${hhmm(guest.seenAt)}) : ${keepOnly}. Dans « Participants », ${S.kf.username || 'FileKaraoke'} doit être administrateur.` : '', null, 'rights-alert'],
+      ['foreign', foreign.length ? `Attention, ${foreign.length > 1 ? 'titres ajoutés' : 'titre ajouté'} dans KaraFun sans passer par la file : ${listFr(foreign.map(song => `« ${song.title || 'sans titre'} » (${song.singer ? `${song.singer}, ` : ''}${hhmm(song.at)})`))}. Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.` : '', null, 'rights-alert'],
       ['sync', S.syncFailing ? 'La mise à jour avec KaraFun échoue : la file ne pilote plus KaraFun et réessaie seule. Pilote dans KaraFun en attendant.' : ''],
       ['recovered', S.recoveredPending ? 'Envoi interrompu à vérifier dans KaraFun avant de reprendre la file.' : ''],
       ['clear', !S.queueClearPending ? '' : kfReady ? 'Vidage de la file en cours : vérifie KaraFun. Les nouveaux titres attendent la confirmation des retraits.' :
@@ -1684,9 +1692,9 @@
     const gone = (S.maybeGone || []).map(p => [`gone:${p.id}`, `<div class="staff-alert gone-alert" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`]);
     // Une alerte qui porte sa propre sortie (« Arrêter le vidage ») ne se
     // ferme pas : la croix masquerait le seul moyen d'en sortir.
-    const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions]) => [key, actions ?
+    const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions, cls]) => [key, actions ?
       `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
-      `<div class="staff-alert"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
+      `<div class="staff-alert${cls ? ` ${cls}` : ''}"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
     // Ordre fixe : KaraFun, bandeau X1, fin de soirée, puis celles d'aujourd'hui.
     renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...shown].filter(([, html]) => html));
   }
