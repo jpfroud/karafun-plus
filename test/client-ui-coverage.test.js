@@ -7710,3 +7710,151 @@ test('file : « 1re fois » sur un premier passage, en français et en anglais',
   const none = await open({ state: baseState({ queue: [state.queue[1]] }) });
   assert.equal(none.node('queueLegend').hidden, true, 'pas de légende sans « 1re fois »');
 });
+
+// Demande du 18 décembre 2026 : un prénom par téléphone aux tables. Au-delà de
+// ce que le bar permet (un seul prénom d'office), le prénom part en demande au
+// bar ; sa réponse revient sur la page : accordée, la personne est ajoutée
+// toute seule ; refusée, la page le dit. Une reprise (code, lien) refusée faute
+// de place propose la même demande.
+const phoneState = (phone, extra = {}) => baseState({ phone: { managed: ['Alice'], limit: 1, request: null, ...phone }, ...extra });
+test('un prénom par téléphone : demande au bar, réponse affichée, ajout fait tout seul', async () => {
+  const page = await open({ state: phoneState(), respond: (url, body, self) => {
+    if (url === '/api/table/phone/request') {
+      self.state.phone.request = { name: body.name, kind: 'add', status: 'pending' };
+      return { request: self.state.phone.request };
+    }
+    if (url === '/api/table/person') {
+      self.state.tablePeople.push(person('zoe', 'Zoé'));
+      self.state.managedIds.push('zoe');
+      self.state.phone = { managed: ['Alice', 'Zoé'], limit: 2, request: null };
+      return { id: 'zoe', token: 'jeton-zoe' };
+    }
+    return undefined;
+  } });
+  assert.equal(page.node('addPersonForm').hidden, false, 'le prénom se saisit toujours');
+  assert.equal(page.node('addPersonSubmit').textContent, 'Demander au bar');
+  assert.equal(page.node('phoneLimitNotice').hidden, false);
+  assert.equal(page.node('phoneLimitNotice').textContent, 'Ce téléphone gère déjà Alice. Les autres s’inscrivent avec leur propre téléphone, en scannant le QR de la table. Pour quelqu’un sans téléphone, le bar doit d’abord accepter.');
+  assert.equal(page.node('phoneRequestNotice').hidden, true);
+
+  page.node('newName').value = 'Zoé';
+  await page.submit('addPersonForm');
+  assert.deepEqual(page.posts, [['/api/table/phone/request', { table: '1', access: 'secret', name: 'Zoé' }]], 'demande au bar, sans ajout');
+  assert.equal(page.node('newName').value, '', 'champ vidé');
+  assert.equal(page.toast().text, 'Demande envoyée au bar pour Zoé.');
+  assert.equal(page.node('addPersonForm').hidden, true, 'une demande à la fois');
+  assert.equal(page.node('phoneLimitNotice').hidden, true);
+  assert.equal(page.node('phoneRequestNotice').hidden, false);
+  assert.equal(page.node('phoneRequestText').textContent, 'Demande envoyée au bar pour Zoé. Garde cette page ouverte : la réponse s’affiche ici.');
+
+  // Le bar accepte jusqu'à 2 personnes : la page ajoute Zoé, une seule fois.
+  page.state.phone = { managed: ['Alice'], limit: 2, request: { name: 'Zoé', kind: 'add', status: 'granted', limit: 2 } };
+  await page.poll();
+  assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]]);
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
+  assert.equal(page.toast().text, 'Le bar accepte : Zoé est ajouté à la table.');
+  assert.ok(page.find('peopleList', '[data-person-card="zoe"]'), 'Zoé apparaît parmi les chanteurs du téléphone');
+  assert.equal(page.node('phoneRequestNotice').hidden, true);
+  await page.poll();
+  assert.equal(page.posts.length, 2, 'pas de second ajout');
+  assert.equal(page.node('addPersonSubmit').textContent, 'Demander au bar', 'deux sur deux : la suivante se demande aussi');
+
+  // Place rendue entre-temps (le bar a déjà accepté ailleurs) : l'ajout se fait aussitôt.
+  const room = await open({ state: phoneState(), respond: url => url === '/api/table/phone/request' ? { room: true }
+    : url === '/api/table/person' ? { id: 'zoe', token: 'jeton-zoe' } : undefined });
+  room.node('newName').value = 'Zoé';
+  await room.submit('addPersonForm');
+  assert.deepEqual(room.posts.map(([url]) => url), ['/api/table/phone/request', '/api/table/person']);
+  assert.equal(room.toast().text, 'Zoé est ajouté à la table.');
+
+  // Anglais.
+  const english = await open({ state: phoneState(), languages: ['en'] });
+  assert.equal(english.node('addPersonSubmit').textContent, 'Ask the bar');
+  assert.equal(english.node('phoneLimitNotice').textContent, 'This phone already manages Alice. Everyone else signs up on their own phone by scanning the table’s QR code. For someone without a phone, the bar has to agree first.');
+  // Sans limite connue (ancien serveur) ou avec de la place : « Ajouter », sans avertissement.
+  const free = await open({ state: phoneState({ limit: 2 }) });
+  assert.equal(free.node('addPersonSubmit').textContent, 'Ajouter');
+  assert.equal(free.node('phoneLimitNotice').hidden, true);
+  assert.equal((await open({ state: baseState() })).node('addPersonSubmit').textContent, 'Ajouter');
+});
+
+test('un prénom par téléphone : refus du bar, annulation, refus du serveur et reprise sans place', async () => {
+  const pending = { name: 'Zoé', kind: 'add', status: 'pending' };
+  const cancelled = self => { self.state.phone.request = null; return { ok: true }; };
+  // Refus du bar : la page le dit, une fois, et efface la demande.
+  const refused = await open({ state: phoneState({ request: { ...pending, status: 'refused' } }),
+    respond: (url, body, self) => url === '/api/table/phone/request/cancel' ? cancelled(self) : undefined });
+  assert.deepEqual(refused.toast(), { text: 'Le bar n’a pas accepté Zoé sur ce téléphone.', bad: true, warn: false, hidden: false });
+  assert.deepEqual(refused.posts, [['/api/table/phone/request/cancel', { table: '1', access: 'secret' }]]);
+  assert.equal(refused.node('addPersonForm').hidden, false, 'le formulaire revient');
+  await refused.poll();
+  assert.equal(refused.posts.length, 1);
+
+  // « Annuler la demande ».
+  const cancel = await open({ state: phoneState({ request: pending }),
+    respond: (url, body, self) => url === '/api/table/phone/request/cancel' ? cancelled(self) : undefined });
+  assert.equal(cancel.node('phoneRequestNotice').hidden, false);
+  await cancel.click(cancel.node('phoneRequestCancel'));
+  assert.deepEqual(cancel.posts, [['/api/table/phone/request/cancel', { table: '1', access: 'secret' }]]);
+  assert.equal(cancel.node('phoneRequestNotice').hidden, true);
+  assert.equal(cancel.node('addPersonForm').hidden, false);
+
+  // Un autre onglet du même téléphone a pris la place : refus du serveur, page relue.
+  const limit = 'Ce téléphone gère déjà Alice et Bob. Chacun s’inscrit avec son propre téléphone ; pour quelqu’un sans téléphone, demande l’accord du bar.';
+  const raced = await open({ state: phoneState({ limit: 2 }), respond: (url, body, self) => {
+    if (url !== '/api/table/person') return undefined;
+    self.state.phone.managed = ['Alice', 'Bob'];
+    return reply(409, { error: limit, code: 'PHONE_LIMIT' });
+  } });
+  raced.node('newName').value = 'Zoé';
+  await raced.submit('addPersonForm');
+  assert.deepEqual(raced.toast(), { text: limit, bad: true, warn: false, hidden: false });
+  assert.equal(raced.node('addPersonSubmit').textContent, 'Demander au bar', 'la page relue montre la limite');
+  assert.equal(raced.node('newName').value, 'Zoé', 'le prénom saisi reste');
+  const english = await open({ state: phoneState({ limit: 2 }), languages: ['en'], respond: url => url === '/api/table/person'
+    ? reply(409, { error: limit.replace('Alice et Bob', 'Alice'), code: 'PHONE_LIMIT' }) : undefined });
+  english.node('newName').value = 'Zoé';
+  await english.submit('addPersonForm');
+  assert.equal(english.toast().text, 'This phone already manages Alice. Everyone signs up on their own phone; for someone without a phone, ask the bar.');
+
+  // Reprise par code refusée faute de place : le code n'est pas perdu, la demande est proposée.
+  const full = 'Ce téléphone gère déjà Alice : pour gérer aussi Bob, demande l’accord du bar.';
+  const claim = await open({ state: { ...otherPhoneState('Bob'), phone: { managed: ['Alice'], limit: 1, request: null } }, respond: (url, body, self) => {
+    if (url === '/api/table/person/claim') return reply(409, { error: full, code: 'PHONE_LIMIT' });
+    if (url === '/api/table/phone/request') {
+      self.state.phone.request = { name: 'Bob', kind: 'claim', status: 'pending' };
+      return { request: self.state.phone.request };
+    }
+    if (url === '/api/table/phone/request/cancel') return cancelled(self);
+    return undefined;
+  } });
+  await claim.click(claim.node('tableAllButton'));
+  await claim.tap('tableSheetList', '[data-sheet-claim="other"]');
+  claim.node('claimCode').value = '1234';
+  await claim.submit('claimForm');
+  assert.equal(claim.find('sheetPanel', 'h3').textContent, 'Demander au bar');
+  assert.equal(claim.find('sheetPanel', 'p.small').textContent, full);
+  await claim.click(claim.node('phoneAskClaim'));
+  assert.deepEqual(claim.posts.at(-1), ['/api/table/phone/request', { table: '1', access: 'secret', personId: 'other' }]);
+  assert.equal(claim.sheetOpen(), false);
+  assert.equal(claim.toast().text, 'Demande envoyée au bar pour Bob.');
+  assert.equal(claim.node('phoneRequestText').textContent, 'Demande envoyée au bar pour Bob. Garde cette page ouverte : la réponse s’affiche ici.');
+  // Le bar accepte : la reprise se refait avec le code.
+  claim.state.phone = { managed: ['Alice'], limit: 2, request: { name: 'Bob', kind: 'claim', status: 'granted', limit: 2 } };
+  await claim.poll();
+  assert.equal(claim.toast().text, 'Le bar accepte : tu peux maintenant reprendre Bob sur ce téléphone.');
+  assert.deepEqual(claim.posts.at(-1), ['/api/table/phone/request/cancel', { table: '1', access: 'secret' }]);
+  assert.equal(claim.node('phoneRequestNotice').hidden, true);
+
+  // Lien de transfert refusé faute de place : même proposition, le lien reste.
+  const link = await transferPage({ personId: 'bob', name: 'Bob' }, { state: { phone: { managed: ['Alice'], limit: 1, request: null } },
+    respond: url => url === '/api/table/person/claim' ? reply(409, { error: full, code: 'PHONE_LIMIT' })
+      : url === '/api/table/phone/request' ? { room: true } : undefined });
+  await link.tap('transferActions', '[data-transfer-claim]');
+  assert.equal(link.find('sheetPanel', 'p.small').textContent, full);
+  assert.equal(link.history.urls.length, 0, 'le lien n’est pas oublié');
+  await link.click(link.node('phoneAskClaim'));
+  assert.deepEqual(link.posts.at(-1), ['/api/table/phone/request', { table: '1', access: 'secret', personId: 'bob' }]);
+  assert.equal(link.toast().text, 'Ce téléphone a de la place : reprends Bob maintenant.');
+  assert.equal(link.node('transferBox').hidden, false, '« Récupérer Bob » reste proposé');
+});

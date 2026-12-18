@@ -236,7 +236,17 @@ window.CLIENT_TRANSLATIONS = {
       // Personnes de la table et listes de chansons
       'Choisir une chanson': 'Choose a song',
       'Choisir un duo': 'Choose a duet',
-      'Sélectionne la personne qui chantera. Ce téléphone peut gérer plusieurs personnes.': 'Pick who will sing. This phone can manage several people.',
+      'Sélectionne la personne qui chantera.': 'Pick who will sing.',
+      // Un prénom par téléphone : au-delà, le bar accepte d'abord.
+      'Demander au bar': 'Ask the bar',
+      'Ce téléphone gère déjà {names}. Les autres s’inscrivent avec leur propre téléphone, en scannant le QR de la table. Pour quelqu’un sans téléphone, le bar doit d’abord accepter.':
+        'This phone already manages {names}. Everyone else signs up on their own phone by scanning the table’s QR code. For someone without a phone, the bar has to agree first.',
+      'Demande envoyée au bar pour {name}. Garde cette page ouverte : la réponse s’affiche ici.': 'Request sent to the bar for {name}. Keep this page open: the answer will show here.',
+      'Demande envoyée au bar pour {name}.': 'Request sent to the bar for {name}.',
+      'Le bar n’a pas accepté {name} sur ce téléphone.': 'The bar did not accept {name} on this phone.',
+      'Le bar accepte : tu peux maintenant reprendre {name} sur ce téléphone.': 'The bar agreed: you can now take over {name} on this phone.',
+      'Le bar accepte : {name} est ajouté à la table.': 'The bar agreed: {name} has been added to the table.',
+      'Ce téléphone a de la place : reprends {name} maintenant.': 'This phone has room: take over {name} now.',
       'Les personnes de la table': 'People at this table',
       'Mes chansons': 'My songs',
       'Mon profil': 'My profile',
@@ -789,6 +799,7 @@ window.CLIENT_TRANSLATIONS = {
       'Combien êtes-vous à la table ?': 'How many of you are at the table?',
       'Chanteur inconnu à cette table.': 'Unknown singer at this table.',
       'Chanteur indisponible à cette table.': 'Singer unavailable at this table.',
+      'En solo, chacun s’inscrit avec son propre téléphone.': 'In solo, everyone signs up on their own phone.',
       'Cette personne a été marquée partie. Demande au bar de la réactiver.': 'This person was marked as gone. Ask the bar to bring them back.',
       'Ce téléphone ne gère pas ce chanteur. Demande-lui son code de partage, ou vois avec le bar.': 'This phone doesn’t manage this singer. Ask them for their sharing code, or check with the bar.',
       'Ce lien de transfert a expiré ou a déjà servi. Demande un nouveau lien ou un code au bar.': 'This transfer link has expired or was already used. Ask for a new link, or ask the bar for a code.',
@@ -890,6 +901,11 @@ window.CLIENT_TRANSLATIONS = {
       'Sauvegarde impossible : réessaie dans un instant.': 'Couldn’t save: try again in a moment.',
     },
     errorPatterns: [
+      // Un prénom par téléphone (server.js, requirePhoneRoom).
+      [/^Ce téléphone gère déjà (.+)\. Chacun s’inscrit avec son propre téléphone ; pour quelqu’un sans téléphone, demande l’accord du bar\.$/,
+        'This phone already manages {1}. Everyone signs up on their own phone; for someone without a phone, ask the bar.'],
+      [/^Ce téléphone gère déjà (.+) : pour gérer aussi (.+), demande l’accord du bar\.$/,
+        'This phone already manages {1}: to manage {2} as well, ask the bar.'],
       [/^(.+) a déjà (\d+) chanteurs? inscrits? pour (\d+) personnes?\. Si vous êtes plus nombreux, demande au bar d'ajuster\.$/,
         '{1} is full ({2} signed up for {3} places). If there are more of you, ask the bar to adjust.'],
       [/^Une Battle se propose à partir de (\d+) personnes inscrites\.$/,

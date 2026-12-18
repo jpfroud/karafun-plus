@@ -153,6 +153,11 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .staff-alert .alert-close { appearance: none; flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .staff-alert .alert-close:hover { border-color: var(--accent); }
 .staff-alert.gone-alert { border-color: var(--warn); background: rgba(255,176,32,.12); flex-wrap: wrap; }
+/* Un prénom par téléphone : demande d'un téléphone, avec le nombre au plus. */
+.staff-alert.phone-alert { border-color: var(--warn); background: rgba(255,176,32,.12); }
+.staff-alert .phone-limit { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.staff-alert .phone-limit input { width: 4.2em; min-height: 40px; }
+.phone-mates { display: block; color: var(--warn); font-weight: 650; }
 .staff-alert.rights-alert { border-color: var(--bad); background: rgba(255,93,108,.16); box-shadow: 0 0 0 4px rgba(255,93,108,.14); }
 .staff-alert.rights-alert > span:first-child::before { content: '⚠'; margin-right: 8px; color: var(--bad); font-size: 1.15em; }
 /* Bandeau de fin de soirée sans rien à faire : aspect d'information. */

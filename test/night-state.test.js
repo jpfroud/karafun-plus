@@ -6,7 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
-const { NightStateStore, snapshotNight, restoreNight, inspectRecoveredPending } = require('../night-state');
+const { NightStateStore, snapshotNight, restoreNight, inspectRecoveredPending, PHONE_LIMIT_MAX } = require('../night-state');
 const { STAGE_ENDS_LIMIT } = require('../lib/scheduler/passages');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-night-test-'));
@@ -685,4 +685,35 @@ try {
   restoreNight(spaced, { scheduler: kept, access: new TableAccess(), settings: settings() });
   assert.equal(kept.people.get(lea.id).movedFrom?.tableId, '4', 'clé normalisée gardée');
   console.log('ok - C5 : movedFrom d’une table au nom invalide retiré avec avertissement, sans échec de la reprise ; nom à normaliser gardé sous sa clé');
+}
+
+// Un prénom par téléphone (18 décembre 2026) : les personnes permises par le
+// bar et les demandes des téléphones survivent à un redémarrage ; une ligne
+// abîmée, la demande d'une table disparue ou d'une personne partie sont oubliées.
+{
+  assert.equal(PHONE_LIMIT_MAX, 20);
+  const sched = new Scheduler({ solverEnabled: false });
+  const access = new TableAccess();
+  sched.table('6'); sched.setHeadcount('6', 4); access.issue('6');
+  const marie = sched.join({ tableId: '6', name: 'Marie' });
+  const paul = sched.join({ tableId: '6', name: 'Paul' });
+  const hash = 'b'.repeat(64), other = 'c'.repeat(64);
+  marie.deviceHash = hash;
+  const granted = { id: '0123456789abcdef', tableId: '6', name: 'Léa', kind: 'add', personId: null, at: 1, status: 'granted', limit: 3 };
+  const claim = { id: 'fedcba9876543210', tableId: '6', name: 'Paul', kind: 'claim', personId: paul.id, at: 2, status: 'pending' };
+  const phones = { limits: [[hash, 3], ['zz', 2], [other, 1], [other, 21]], requests: [[hash, granted], [other, claim],
+    ['d'.repeat(64), { ...claim, tableId: '9' }], ['e'.repeat(64), { ...granted, status: 'pending' }], ['f'.repeat(64), { ...claim, id: 'x' }]] };
+  const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings(), phones })));
+  const restore = data => restoreNight(data, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings: settings() });
+  const resumed = new Scheduler({ solverEnabled: false });
+  const runtime = restoreNight(saved, { scheduler: resumed, access: new TableAccess(), settings: settings() });
+  assert.deepEqual(runtime.phones, { limits: [[hash, 3]], requests: [[hash, granted], [other, claim]] });
+  assert.equal(resumed.people.get(marie.id).deviceHash, hash, 'le téléphone de chaque personne est gardé');
+  const left = structuredClone(saved);
+  left.scheduler.people.find(p => p.id === paul.id).withdrawnAt = Date.now();
+  assert.deepEqual(restore(left).phones.requests, [[hash, granted]], 'reprise d’une personne partie : demande oubliée');
+  const older = structuredClone(saved);
+  delete older.phones;
+  assert.deepEqual(restore(older).phones, { limits: [], requests: [] }, 'sauvegarde d’avant la règle');
+  console.log('ok - un prénom par téléphone : personnes permises et demandes gardées au redémarrage, lignes abîmées oubliées');
 }

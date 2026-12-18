@@ -1222,6 +1222,9 @@
     if (row && event.target.closest('[data-soloist-share]')) openShare(row.dataset.soloist);
   });
 
+  // Personnes gérées par un même téléphone (accord du bar) : à vérifier sur scène.
+  const phoneMatesHtml = p => p.phoneMates?.length ? `<span class="tiny phone-mates" title="Même téléphone, avec l’accord du bar">📱 avec ${esc(listNames(p.phoneMates))}</span>` : '';
+
   function renderIdentities(force = false) {
     if (!S) return;
     const select = $('identityTable');
@@ -1236,7 +1239,7 @@
     // Sur scène maintenant : en tête de l'écran Repères.
     const onStage = S.stage?.ours ? (S.stage.ids || []).map(personOf).filter(Boolean) : [];
     $('identityStageBox').hidden = !onStage.length;
-    patch($('identityStage'), onStage.map(p => `<div class="identity-stage-row" data-identity-stage="${esc(p.id)}">${photoHtml(p, p.name)}<div class="identity-who"><strong>${esc(p.name)}</strong>${tables.get(p.tableId)?.individual ? '' : `<span class="tiny muted">${esc(tables.get(p.tableId)?.name || '')}</span>`}</div>${markerHtml(p)}</div>`).join(''));
+    patch($('identityStage'), onStage.map(p => `<div class="identity-stage-row" data-identity-stage="${esc(p.id)}">${photoHtml(p, p.name)}<div class="identity-who"><strong>${esc(p.name)}</strong>${tables.get(p.tableId)?.individual ? '' : `<span class="tiny muted">${esc(tables.get(p.tableId)?.name || '')}</span>`}${phoneMatesHtml(p)}</div>${markerHtml(p)}</div>`).join(''));
     const filter = $('identitySearch').value.trim().toLocaleLowerCase('fr');
     const people = S.people.filter(p => {
       const table = tables.get(p.tableId);
@@ -1248,7 +1251,7 @@
     // table s'écrit une fois, sous son nom, pas sous chacun de ses chanteurs.
     const row = p => `<div class="identity-row${p.active ? '' : ' gone'}" data-identity-person="${esc(p.id)}">
       ${photoHtml(p, p.name)}
-      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}<span class="tiny muted">${p.active ? `${plural(songsTotal(p), 'titre')} · ${plural(p.sung, 'passage')}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
+      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}${phoneMatesHtml(p)}<span class="tiny muted">${p.active ? `${plural(songsTotal(p), 'titre')} · ${plural(p.sung, 'passage')}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
       <span class="identity-note"><input data-identity-note data-autosave="note" data-autosave-id="${esc(p.id)}" type="text" maxlength="140" value="${esc(p.privateNote || '')}" placeholder="Repère, ex. t-shirt rouge" aria-label="Repère privé de ${esc(p.name)}"><span class="save-status" data-save-status="note:${esc(p.id)}" aria-live="polite"></span></span>
       <div class="identity-actions"><select data-person-bonus class="identity-bonus" title="Bonus ou malus, réservé au bar. ${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}" aria-label="Bonus ou malus de ${esc(p.name)}">${bonusOptions(p.bonus)}</select><button type="button" class="btn small" data-identity-share ${p.active ? '' : 'disabled'} title="Donner ce chanteur à un autre téléphone">Transférer</button>${p.active ? '<button type="button" class="btn small danger" data-identity-leave title="Marquer parti">Parti</button>' : '<button type="button" class="btn small" data-identity-reactivate>Réactiver</button>'}</div>
     </div>`;
@@ -1633,6 +1636,8 @@
     const text = esc(parts.filter(Boolean).join(' '));
     return button ? `<div class="staff-alert with-actions"><span>${text}</span><span class="alert-actions">${button}</span></div>` : `<div class="staff-alert"><span>${text}</span></div>`;
   }
+  // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
+  const phoneChoices = new Map();
   function renderAlerts() {
     if (S.bootId && S.bootId !== dismissedBoot) { dismissedBoot = S.bootId; dismissedAlerts = {}; saveDismissed(); }
     const grace = S.settings?.presenceGraceSec || 30;
@@ -1690,14 +1695,31 @@
     // Solo : sa dernière activité aide à décider s'il est encore là.
     const goneActivity = p => { const activity = activityHtml(activityOf(personOf(p.id))); return activity ? ` ${activity}` : ''; };
     const gone = (S.maybeGone || []).map(p => [`gone:${p.id}`, `<div class="staff-alert gone-alert" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`]);
+    // Un prénom par téléphone : un téléphone demande à gérer une personne de
+    // plus. Le bar choisit combien au plus ; son choix tient entre deux
+    // rafraîchissements de la page.
+    const phones = (S.phoneRequests || []).map(r => {
+      const least = r.managed.length + 1;
+      const chosen = Math.min(20, Math.max(least, Number(phoneChoices.get(r.id)) || least));
+      const names = listNames(r.managed);
+      const holder = names ? `le téléphone ${ofName(names).slice(0, -names.length)}<b>${esc(names)}</b>` : 'un téléphone';
+      const what = r.kind === 'claim' ? `demande à gérer aussi <b>${esc(r.name)}</b>, inscrit sur un autre téléphone`
+        : `demande à inscrire aussi <b>${esc(r.name)}</b>, sans téléphone`;
+      return [`phone:${r.id}`, `<div class="staff-alert phone-alert with-actions" data-phone-request="${esc(r.id)}"><span>📱 ${esc(r.table)} (${esc(hhmm(r.at))}) : ${holder} ${what}.</span><span class="alert-actions"><label class="phone-limit">Jusqu’à <input type="number" data-phone-limit min="${least}" max="20" step="1" value="${chosen}" aria-label="Personnes au plus sur ce téléphone"> personnes</label><button type="button" class="btn small primary" data-phone-grant>Accepter</button><button type="button" class="btn small" data-phone-refuse>Refuser</button></span></div>`];
+    });
     // Une alerte qui porte sa propre sortie (« Arrêter le vidage ») ne se
     // ferme pas : la croix masquerait le seul moyen d'en sortir.
     const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions, cls]) => [key, actions ?
       `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
       `<div class="staff-alert${cls ? ` ${cls}` : ''}"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
     // Ordre fixe : KaraFun, bandeau X1, fin de soirée, puis celles d'aujourd'hui.
-    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...shown].filter(([, html]) => html));
+    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown].filter(([, html]) => html));
   }
+  $('staffAlerts').addEventListener('input', event => {
+    const input = event.target.closest?.('[data-phone-limit]');
+    const id = input?.closest('[data-phone-request]')?.dataset.phoneRequest;
+    if (id) phoneChoices.set(id, input.value);
+  });
   $('staffAlerts').addEventListener('click', event => {
     const close = event.target.closest?.('[data-dismiss-alert]');
     if (close) {
@@ -1729,6 +1751,16 @@
       return;
     }
     if (event.target.closest?.('[data-banner-ack]')) { bannerAction('/api/staff/auto-close/ack', {}); return; }
+    const phone = event.target.closest?.('[data-phone-request]');
+    if (phone) {
+      const id = phone.dataset.phoneRequest;
+      if (event.target.closest('[data-phone-grant]')) {
+        const limit = Number(phone.querySelector('[data-phone-limit]')?.value);
+        act('/api/staff/phone/grant', { id, limit }, `Accepté : ce téléphone peut gérer jusqu’à ${limit} personnes`);
+      }
+      if (event.target.closest('[data-phone-refuse]')) act('/api/staff/phone/refuse', { id }, 'Demande refusée');
+      return;
+    }
     if (event.target.closest?.('[data-banner-leave]')) { openPrevious(); return; }
     const gone = event.target.closest?.('[data-gone]');
     if (!gone) return;

@@ -5910,3 +5910,49 @@ test('D3 : goTo et les alertes déplient chaque repli qui contient leur cible av
     assert.equal(folded, null, `${id} : cible hors de tout repli, ou dépliée par goTo`);
   }
 });
+
+// Demande du 18 décembre 2026 : un prénom par téléphone aux tables. Un
+// téléphone qui veut gérer une personne de plus le demande au bar, qui choisit
+// combien de personnes ce téléphone peut gérer au plus (pas d'interrupteur
+// général). Repères : « 📱 avec … » rapproche les personnes d'un même téléphone.
+test('un prénom par téléphone : demande au bar, nombre choisi, accepter, refuser, repère du téléphone', async () => {
+  const world = baseWorld();
+  const at = Date.now() - 60000;
+  world.phoneRequests = [
+    { id: 'r1', tableId: '1', table: 'Table 1', name: 'Zoé', kind: 'add', at, managed: ['Alice'], limit: 1 },
+    { id: 'r2', tableId: '2', table: 'Table 2', name: 'Chloé', kind: 'claim', at, managed: ['Bruno', 'Marc'], limit: 2 },
+  ];
+  world.people[0] = { ...world.people[0], phoneMates: ['Bruno'] };
+  world.people[1] = { ...world.people[1], phoneMates: ['Alice'] };
+  const page = await openPage({ world });
+  const alert = id => page.in('staffAlerts', `[data-phone-request="${id}"]`);
+  assert.equal(alert('r1').querySelector('span').textContent, `📱 Table 1 (${hhmm(at)}) : le téléphone d’Alice demande à inscrire aussi Zoé, sans téléphone.`);
+  assert.equal(alert('r2').querySelector('span').textContent, `📱 Table 2 (${hhmm(at)}) : le téléphone de Bruno et Marc demande à gérer aussi Chloé, inscrit sur un autre téléphone.`);
+  const limit = id => alert(id).querySelector('[data-phone-limit]');
+  assert.equal(limit('r1').value, '2', 'une personne de plus par défaut');
+  assert.deepEqual([limit('r1').getAttribute('min'), limit('r1').getAttribute('max')], ['2', '20']);
+  assert.equal(limit('r2').value, '3');
+  assert.equal(alert('r1').querySelector('[data-dismiss-alert]'), null, 'pas de croix : la demande attend une réponse');
+  // Le nombre choisi tient entre deux rafraîchissements de la page.
+  await page.type(limit('r1'), '4');
+  await page.poll();
+  assert.equal(limit('r1').value, '4');
+  await page.click(alert('r1').querySelector('[data-phone-grant]'));
+  assert.deepEqual(page.lastPost('/api/staff/phone/grant').body, { id: 'r1', limit: 4 });
+  assert.equal(page.toast().text, 'Accepté : ce téléphone peut gérer jusqu’à 4 personnes');
+  await page.click(alert('r2').querySelector('[data-phone-refuse]'));
+  assert.deepEqual(page.lastPost('/api/staff/phone/refuse').body, { id: 'r2' });
+  assert.equal(page.toast().text, 'Demande refusée');
+  // Demande déjà traitée ailleurs : le refus du serveur s'affiche.
+  const stale = 'Cette demande n’attend plus de réponse : la page est peut-être à recharger.';
+  page.replies['/api/staff/phone/grant'] = { status: 400, error: stale };
+  await page.click(alert('r2').querySelector('[data-phone-grant]'));
+  assert.deepEqual(page.toast(), { text: stale, bad: true });
+  await page.update({ phoneRequests: [] });
+  assert.equal(page.in('staffAlerts', '[data-phone-request]'), null, 'demande traitée : l’alerte disparaît');
+  // Repères : les personnes d'un même téléphone se voient d'un coup d'œil.
+  const mates = id => page.in('identityBody', `[data-identity-person="${id}"] .phone-mates`);
+  assert.equal(mates('alice').textContent, '📱 avec Bruno');
+  assert.equal(mates('bruno').textContent, '📱 avec Alice');
+  assert.equal(mates('dora'), null, 'seule sur son téléphone : pas de repère');
+});

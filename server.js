@@ -55,7 +55,7 @@ const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent, clientKey } = require('./private-event');
 const { Catalog } = require('./catalog');
 const { BattleVote, VOTE_DURATION_MS, COOLDOWN_MS, REJECTED_COOLDOWN_MS, MIN_VOTERS } = require('./battle-vote');
-const { NightStateStore, snapshotNight, restoreNight, FULL_RESTORE_SINCE } = require('./night-state');
+const { NightStateStore, snapshotNight, restoreNight, FULL_RESTORE_SINCE, PHONE_LIMIT_MAX } = require('./night-state');
 const { DEFAULT_REPEAT_MIN, songNotice, queueRepeats } = require('./song-repeats');
 const { Lyrics } = require('./lyrics');
 const { SpotifyLink, SpotifyAutomation, OPTION_DEFAULTS: SPOTIFY_DEFAULTS } = require('./spotify');
@@ -303,6 +303,16 @@ let shuttingDown = false;
 let activeMutations = 0; // requêtes déjà commencées, y compris leurs attentes réseau
 const personShareCodes = new Map();
 const SOLO_COOKIE = 'karaoke_solo_device';
+// Un prénom par téléphone aux tables ordinaires (demande du gérant du
+// 18 décembre 2026 : à une table, ceux qui restaient se servaient des places
+// des partis). Le navigateur se reconnaît à son cookie, posé à sa première
+// inscription ou reprise ; chaque personne garde l'empreinte du téléphone qui
+// la gère (`deviceHash`). Un téléphone gère une personne, sauf accord du bar,
+// qui choisit combien au plus (phoneLimits) en répondant à la demande du
+// téléphone (phoneRequests, une par téléphone).
+const DEVICE_COOKIE = 'karaoke_device';
+const phoneLimits = new Map();   // empreinte du téléphone → personnes permises (2 et plus)
+const phoneRequests = new Map(); // empreinte du téléphone → sa demande au bar
 // Les titres annoncés à toute la salle (Battle, duo ouvert) doivent avoir été
 // reçus du catalogue KaraFun par ce serveur, et non inventés dans une requête
 // cliente : leur texte est celui du catalogue (catalogSong, catalogChoice). Il en va
@@ -663,7 +673,7 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
   if (!nightStore) return true;
   try {
     const snapshot = snapshotNight({ scheduler: sched, access, settings, pending, tracked,
-      soloInvitations, privateEvent, transfers: transferSnapshot(), stageClock,
+      soloInvitations, privateEvent, transfers: transferSnapshot(), phones: phonesSnapshot(), stageClock,
       photoDir: PHOTO_DIR, evening: journal.snapshot() });
     // Base de l'horloge dans l'enveloppe, hors de la soirée (A2, « Saut d'horloge »).
     const clock = { uptime: uptimeMs(), clockJump: eveningEnd.clockJump === true };
@@ -3775,6 +3785,11 @@ function staffState() {
   const latestManual = sched.manualChanges.at(-1);
   // Lignes placées par le bar (gestes encore valables) : repère dans la file.
   const placed = new Set(sched.manualChanges.map(change => change.personId));
+  // Personnes présentes par téléphone, pour le repère « même téléphone ».
+  const phoneMates = new Map();
+  for (const p of sched.people.values()) {
+    if (p.deviceHash && !p.withdrawnAt) phoneMates.set(p.deviceHash, [...(phoneMates.get(p.deviceHash) || []), p]);
+  }
   const repeats = queueRepeats(pub.queue, sched.playedSongs, Date.now(), repeatWindowMs());
   const { current } = analyze();
   const stageTr = current ? tracked.find(tr => isOnStage(tr, current)) : null;
@@ -3881,6 +3896,11 @@ function staffState() {
       // Un soliste est nommé par son seul prénom (jamais « En solo »).
       id: p.id, name: p.name, table: sched.table(p.tableId, false)?.individual ? '' : sched.table(p.tableId, false)?.name || '',
       title: p.maybeGone.title, skips: p.maybeGone.skips, at: p.maybeGone.at })),
+    // Téléphones qui demandent à gérer une personne de plus (un prénom par
+    // téléphone) : le bar accepte en choisissant combien au plus, ou refuse.
+    phoneRequests: [...phoneRequests].filter(([, request]) => request.status === 'pending' && sched.table(request.tableId, false))
+      .map(([hash, request]) => ({ id: request.id, tableId: request.tableId, table: sched.table(request.tableId, false).name,
+        name: request.name, kind: request.kind, at: request.at, managed: phonePeople(hash).map(p => p.name), limit: phoneLimit(hash) })),
     // Panne de la mise à jour avec KaraFun (safeSync) : la file ne pilote plus
     // KaraFun tant qu'elle dure ; la page du bar le dit en haut, pas seulement au journal.
     persistenceError, recoveredPending, syncFailing: !!syncFailure, queueClearPending: !!settings.queueClearPending,
@@ -3926,6 +3946,8 @@ function staffState() {
       noPhone: !p.withdrawnAt && !!p.movedFrom && !!sched.table(p.tableId, false)?.individual &&
         !(Array.isArray(p.soloDeviceHashes) && p.soloDeviceHashes.length),
       privateNote: p.privateNote || '', bonus: p.bonus || 0,
+      // Autres personnes présentes gérées par le même téléphone (accord du bar).
+      phoneMates: p.deviceHash && !p.withdrawnAt ? (phoneMates.get(p.deviceHash) || []).filter(o => o !== p).map(o => o.name) : [],
       appearances: (p.sung || 0) + (p.duetGuestCount || 0),
       // Solos et duos montés sur scène ce soir, heure du dernier de chaque
       // (infobulle de la file du bar).
@@ -4286,11 +4308,160 @@ function catalogBusy(res, error) {
   return true;
 }
 
-function soloCookieHash(req) {
+function cookieHash(req, name) {
   const raw = String(req.headers.cookie || '').split(';').map(part => part.trim())
-    .find(part => part.startsWith(`${SOLO_COOKIE}=`))?.slice(SOLO_COOKIE.length + 1);
+    .find(part => part.startsWith(`${name}=`))?.slice(name.length + 1);
   if (!raw || !/^[A-Za-z0-9_-]{32}$/.test(raw)) return null;
   return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+function soloCookieHash(req) {
+  return cookieHash(req, SOLO_COOKIE);
+}
+
+// Téléphone d'une table ordinaire : son cookie, posé avec la réponse s'il
+// manque (une seule fois par réponse), à côté des autres cookies.
+function ensureDeviceCookie(req, res) {
+  const known = cookieHash(req, DEVICE_COOKIE);
+  if (known) return known;
+  if (res.deviceHash) return res.deviceHash;
+  const value = crypto.randomBytes(24).toString('base64url');
+  const cookie = `${DEVICE_COOKIE}=${value}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`;
+  const previous = res.getHeader('Set-Cookie');
+  res.setHeader('Set-Cookie', previous === undefined ? cookie : [...[previous].flat(), cookie]);
+  res.deviceHash = crypto.createHash('sha256').update(value).digest('hex');
+  return res.deviceHash;
+}
+
+// Personnes présentes gérées par un téléphone : ses fiches des tables
+// ordinaires et, vu de sa propre page, sa place « En solo » nommée, une fois
+// chacune (une personne déplacée en solo par le bar garde les deux).
+function phonePeople(hash, req = null) {
+  const people = new Set(hash ? [...sched.people.values()].filter(p => !p.withdrawnAt && p.deviceHash === hash) : []);
+  const solo = req ? activeSoloDeviceOwner(req) : null;
+  if (solo && !solo.nameRequired) people.add(solo);
+  return [...people];
+}
+
+const phoneLimit = hash => (hash && phoneLimits.get(hash)) || 1;
+
+// Une personne de plus sur ce téléphone (inscription, ajout, reprise) : au-delà
+// de ce que le bar permet, PHONE_LIMIT (`target` : la personne reprise, qui
+// ne compte pas si ce téléphone la gère déjà).
+function requirePhoneRoom(req, hash, target = null) {
+  const managed = phonePeople(hash, req).filter(p => p !== target);
+  if (managed.length < phoneLimit(hash)) return;
+  const names = joinNames(managed.map(p => p.name));
+  const error = new Error(target
+    ? `Ce téléphone gère déjà ${names} : pour gérer aussi ${target.name}, demande l’accord du bar.`
+    : `Ce téléphone gère déjà ${names}. Chacun s’inscrit avec son propre téléphone ; pour quelqu’un sans téléphone, demande l’accord du bar.`);
+  error.code = 'PHONE_LIMIT'; error.status = 409;
+  throw error;
+}
+
+const phoneRequestView = request => request ? { name: request.name, kind: request.kind, status: request.status,
+  ...(request.limit ? { limit: request.limit } : {}) } : null;
+
+// Ce que la page d'une table ordinaire sait de son téléphone : qui il gère,
+// combien il peut en gérer, et où en est sa demande au bar.
+function phoneView(req) {
+  const hash = cookieHash(req, DEVICE_COOKIE);
+  return { managed: phonePeople(hash, req).map(p => p.name), limit: phoneLimit(hash),
+    request: phoneRequestView(hash ? phoneRequests.get(hash) : null) };
+}
+
+// « Demander au bar » : ajouter une personne sans téléphone (`name`) ou en
+// reprendre une déjà inscrite (`personId`). Une demande par téléphone, la
+// nouvelle remplace l'ancienne ; inutile tant qu'il reste de la place.
+function requestPhoneRoom(req, res, body) {
+  const t = tableByAccess(body.table, body.access);
+  if (t.individual) throw new Error('En solo, chacun s’inscrit avec son propre téléphone.');
+  let name, person = null;
+  if (body.personId !== undefined) {
+    person = sched.people.get(String(body.personId));
+    if (!person || person.tableId !== t.id || person.withdrawnAt) throw new Error('Chanteur indisponible à cette table.');
+    name = person.name;
+  } else name = sched.validName(body.name, t.id);
+  // Rien ne change tant que ce téléphone a de la place (sans empreinte, il ne
+  // gère ici que son soliste éventuel) : ni cookie, ni sauvegarde.
+  res.nightAlreadySaved = true;
+  const known = cookieHash(req, DEVICE_COOKIE);
+  const managed = phonePeople(known, req).filter(p => p !== person);
+  if (managed.length < phoneLimit(known)) return { room: true };
+  const before = { cookie: res.getHeader('Set-Cookie'), version: sched.version };
+  const hash = ensureDeviceCookie(req, res);
+  const previous = phoneRequests.get(hash);
+  const request = { id: crypto.randomBytes(8).toString('hex'), tableId: t.id, name, kind: person ? 'claim' : 'add',
+    personId: person?.id || null, at: Date.now(), status: 'pending' };
+  phoneRequests.set(hash, request);
+  sched.version++;
+  // Jamais de demande annoncée au téléphone que le disque n'a pas gardée.
+  try { saveNight({ required: true }); }
+  catch (_) {
+    if (previous) phoneRequests.set(hash, previous); else phoneRequests.delete(hash);
+    sched.version = before.version;
+    if (before.cookie === undefined) res.removeHeader('Set-Cookie');
+    else res.setHeader('Set-Cookie', before.cookie);
+    throw phoneSaveError();
+  }
+  journalEvent('phone.requested', { tableId: t.id, kind: request.kind, managed: managed.length });
+  return { request: phoneRequestView(request) };
+}
+
+// « Annuler la demande », ou demande déjà répondue que la page efface.
+function cancelPhoneRequest(req, res, body) {
+  tableByAccess(body.table, body.access);
+  res.nightAlreadySaved = true;
+  const hash = cookieHash(req, DEVICE_COOKIE);
+  const request = hash ? phoneRequests.get(hash) : undefined;
+  if (!request) return { ok: true };
+  const version = sched.version;
+  phoneRequests.delete(hash);
+  sched.version++;
+  try { saveNight({ required: true }); }
+  catch (_) { phoneRequests.set(hash, request); sched.version = version; throw phoneSaveError(); }
+  return { ok: true };
+}
+
+// Écriture impossible : le téléphone réessaie (même réponse que le suivi d'une personne déplacée).
+function phoneSaveError() {
+  const error = new Error('Sauvegarde impossible : réessaie dans un instant.');
+  error.status = 503;
+  return error;
+}
+
+// Réponse du bar : `limit`, le nombre de personnes que ce téléphone pourra
+// gérer au plus, au-dessus de celles qu'il gère déjà.
+function answerPhoneRequest(body, granted) {
+  const found = [...phoneRequests].find(([, request]) => request.id === String(body.id || '') && request.status === 'pending');
+  if (!found) throw new Error('Cette demande n’attend plus de réponse : la page est peut-être à recharger.');
+  const [hash, request] = found;
+  const managed = phonePeople(hash);
+  if (granted) {
+    const limit = Number(body.limit);
+    if (!Number.isInteger(limit) || limit <= managed.length || limit > PHONE_LIMIT_MAX) {
+      throw new Error(`Choisis entre ${managed.length + 1} et ${PHONE_LIMIT_MAX} personnes pour ce téléphone.`);
+    }
+    phoneLimits.set(hash, limit);
+    request.limit = limit;
+  }
+  request.status = granted ? 'granted' : 'refused';
+  const holder = managed.length ? `du téléphone de ${joinNames(managed.map(p => p.name))}` : 'd’un téléphone';
+  sched.note(granted ? `Demande ${holder} (${sched.table(request.tableId, false)?.name || request.tableId}) : jusqu’à ${request.limit} personnes, accordé par le bar`
+    : `Demande ${holder} pour ${request.name} : refusée par le bar`);
+  journalEvent(granted ? 'phone.granted' : 'phone.refused', { tableId: request.tableId, kind: request.kind,
+    ...(granted ? { limit: request.limit } : {}) });
+  saveNight();
+  return { ok: true };
+}
+
+// Téléphones dans la sauvegarde de la soirée : empreintes seulement.
+const phonesSnapshot = () => ({ limits: [...phoneLimits], requests: [...phoneRequests] });
+function restorePhones(phones) {
+  phoneLimits.clear();
+  phoneRequests.clear();
+  for (const [hash, limit] of phones?.limits || []) phoneLimits.set(hash, limit);
+  for (const [hash, request] of phones?.requests || []) phoneRequests.set(hash, request);
 }
 
 function soloDeviceOwner(req) {
@@ -4752,10 +4923,16 @@ function joinPersonDurably(req, res, table, body, photo = null) {
     invitations: soloInvitations.serialize(),
     cookie: res.getHeader('Set-Cookie'),
   };
+  // Table ordinaire : une personne par téléphone, sauf accord du bar.
+  const deviceHash = table.individual ? null : ensureDeviceCookie(req, res);
+  if (deviceHash) requirePhoneRoom(req, deviceHash);
+  const request = deviceHash ? phoneRequests.get(deviceHash) : undefined;
   let person;
   try {
     person = sched.join({ tableId: table.id, name: body.name, photo,
       headcount: body.headcount });
+    // Sa demande au bar, satisfaite ou devenue inutile, s'efface.
+    if (deviceHash) { person.deviceHash = deviceHash; phoneRequests.delete(deviceHash); }
     if (table.individual) {
       soloInvitations.consume(body.invitation, table.id);
       person.soloKeyHash = SoloInvitations.digest(body.invitation);
@@ -4771,6 +4948,7 @@ function joinPersonDurably(req, res, table, body, photo = null) {
     }
     table.headcount = before.headcount;
     soloInvitations.restore(before.invitations);
+    if (request) phoneRequests.set(deviceHash, request);
     sched.log = before.log;
     // Inscription refusée avant tout changement (prénom déjà pris…) : la
     // version n'a pas bougé et n'est pas réécrite (prévision gardée).
@@ -5067,6 +5245,10 @@ function claimPerson(body, req, res) {
       throw soloDeviceError('SOLO_DEVICE_USED');
     }
   }
+  // Table ordinaire : la personne reprise compte parmi celles de ce
+  // téléphone. Vérifié avant le code, dont un refus ne brûle pas d'essai.
+  const deviceHash = t.individual ? null : ensureDeviceCookie(req, res);
+  if (deviceHash) requirePhoneRoom(req, deviceHash, p);
   const saved = personShareCodes.get(p.id);
   if (body.key !== undefined) {
     // Même règle que l'ouverture du QR (openSoloInvitation, D2). Personne
@@ -5101,6 +5283,8 @@ function claimPerson(body, req, res) {
   // d'avant un déplacement (C3) : remise en solo par le bar, la personne
   // retrouverait sinon l'ancien téléphone comme téléphone actuel.
   if (!t.individual) delete p.soloDeviceHashes;
+  // Son téléphone est désormais celui-ci ; en solo, le cookie « En solo » le dit.
+  if (deviceHash) { p.deviceHash = deviceHash; phoneRequests.delete(deviceHash); } else delete p.deviceHash;
   if (t.individual) {
     if (goneOwner && goneOwner.id !== p.id && ownEventPlaceholder(req, goneOwner)) {
       // Jamais deux places actives pour un navigateur : la place provisoire
@@ -5146,6 +5330,8 @@ function claimPersonDurably(body, req, res) {
   const attempts = code?.attempts;
   const oldToken = person?.token;
   const oldDeviceHashes = person?.soloDeviceHashes?.slice();
+  const oldPhone = person?.deviceHash;
+  const phoneBefore = new Map(phoneRequests);
   // Place partie que ce navigateur quitte en reprenant ce profil.
   const goneOwner = person && sched.table(person.tableId, false)?.individual ? soloDeviceOwner(req) : null;
   const goneOwnerHashes = goneOwner?.soloDeviceHashes?.slice();
@@ -5170,6 +5356,9 @@ function claimPersonDurably(body, req, res) {
     sched.byToken.set(oldToken, person.id);
     if (oldDeviceHashes) person.soloDeviceHashes = oldDeviceHashes;
     else delete person.soloDeviceHashes;
+    if (oldPhone) person.deviceHash = oldPhone; else delete person.deviceHash;
+    phoneRequests.clear();
+    for (const [hash, request] of phoneBefore) phoneRequests.set(hash, request);
     if (goneOwner && goneOwner !== person) {
       goneOwner.soloDeviceHashes = goneOwnerHashes;
       // Place provisoire retirée par la reprise : elle revient telle quelle,
@@ -6308,6 +6497,8 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   sched.roundUse.clear();
   sched.appearanceSerial = 0;
   personShareCodes.clear();
+  phoneLimits.clear();
+  phoneRequests.clear();
   journaledBallots.clear();
   seenJournal.clear();
   written('data/battle-vote.json', () => battleVote.reset());
@@ -6426,6 +6617,9 @@ const handlers = {
   },
   'POST /api/table/person/share': async (req, res, body) => createPersonShareCode(personAtTable(body)),
   'POST /api/table/person/claim': async (req, res, body) => claimPersonDurably(body, req, res),
+  // Un prénom par téléphone : demander au bar d'en gérer une de plus.
+  'POST /api/table/phone/request': async (req, res, body) => requestPhoneRoom(req, res, body),
+  'POST /api/table/phone/request/cancel': async (req, res, body) => cancelPhoneRequest(req, res, body),
   'POST /api/table/person/follow': async (req, res, body) => followPerson(body, req, res),
   'POST /api/table/person/rename': async (req, res, body) => {
     const p = personAtTable(body);
@@ -7341,6 +7535,9 @@ const handlers = {
     const removed = sched.clearStageHistory([onStageEntryId()]);
     return { ok: true, removed };
   },
+  // Demande d'un téléphone de gérer une personne de plus (requestPhoneRoom).
+  'POST /api/staff/phone/grant': async (req, res, body) => answerPhoneRequest(body, true),
+  'POST /api/staff/phone/refuse': async (req, res, body) => answerPhoneRequest(body, false),
   'POST /api/staff/person/present': async (req, res, body) => {
     const p = sched.people.get(String(body.personId || ''));
     if (!p) throw new Error('Personne introuvable.');
@@ -7781,6 +7978,7 @@ const server = http.createServer(async (req, res) => {
           view.recoveryPeople = (view.recoveryPeople || []).filter(person => person.id === soloOwner.id);
         }
         view.managedIds = [...new Set(owned.map(person => person.id))];
+        if (!t.individual) view.phone = phoneView(req);
         // Activité : sauf une page cachée (« 0 » ; la page continue d'interroger
         // en arrière-plan), pour toutes les personnes gérées par ce téléphone.
         // Sans en-tête : page gardée en cache d'avant la mise à jour, comptée.
@@ -7936,7 +8134,8 @@ const server = http.createServer(async (req, res) => {
       // `follow` (C3) fait son propre contrôle : une source fermée a son QR
       // révoqué, et « En solo » ne retrouve plus un soliste parti à une table.
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
-        '/api/table/solo/open', '/api/table/enter', '/api/table/person/follow'].includes(p)) {
+        '/api/table/solo/open', '/api/table/enter', '/api/table/person/follow',
+        '/api/table/phone/request', '/api/table/phone/request/cancel'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : source
         // fermée ou reprise sous le même numéro, le refus dit où elle est,
         // avec le jeton seul, avant le contrôle d'accès.
@@ -8209,6 +8408,7 @@ function startNight() {
     soloInvitations.restore(recovered.soloInvitations);
     privateEvent.restore(recovered.privateEvent);
     restoreTransfers(recovered.transfers);
+    restorePhones(recovered.phones);
     stageClock = recovered.stageClock;
     recoveredPending = recovered.recoveredPending;
     appLog(`Soirée restaurée : ${sched.tables.size} tables, ${sched.people.size} personnes, ${sched.Q.length} tickets.`);

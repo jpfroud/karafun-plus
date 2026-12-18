@@ -367,6 +367,9 @@
   .client .invite-card.folded .person-link { margin-top: 0; }
   .client .add-person { margin-top: 4px; }
   .client .add-person summary { cursor: pointer; font-weight: 700; }
+  /* Demande au bar (un prénom par téléphone) : le texte, puis son bouton. */
+  .client .phone-request { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .client .phone-request p { margin: 0; flex: 1 1 14rem; }
 </style>
 </head>
 <body class="client">
@@ -461,7 +464,7 @@
       </div>
       <div class="card" id="quickSongBox" hidden>
         <h2 id="quickSongHeading" data-i18n>Choisir une chanson</h2>
-        <p class="small muted" id="quickSongIntro" data-i18n>Sélectionne la personne qui chantera. Ce téléphone peut gérer plusieurs personnes.</p>
+        <p class="small muted" id="quickSongIntro" data-i18n>Sélectionne la personne qui chantera.</p>
         <div id="quickSongActions" class="quick-song-actions"></div>
       </div>
       <div class="card" id="claimBox" hidden>
@@ -481,17 +484,23 @@
           <button type="button" class="btn table-all" id="tableAllButton" hidden></button>
           <span id="peopleCount" class="muted small table-count"></span>
         </div>
+        <!-- Demande de ce téléphone au bar (un prénom par téléphone), même table complète. -->
+        <div id="phoneRequestNotice" class="phone-request" hidden>
+          <p class="small" id="phoneRequestText"></p>
+          <button type="button" class="btn small ghost" id="phoneRequestCancel" data-i18n>Annuler la demande</button>
+        </div>
       </div>
       <!-- Replié sous les fiches (E6), sans cadre : son titre fait une ligne. -->
       <details class="add-person" id="addPersonBox">
         <summary data-i18n>Ajouter une personne sans téléphone</summary>
         <p id="capacityNotice" class="empty-copy" hidden data-i18n>La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.</p>
+        <p id="phoneLimitNotice" class="small muted" hidden></p>
         <form id="addPersonForm" class="form-row">
           <div class="field-wrap">
             <label class="field" for="newName" data-i18n>Son prénom (chanteur ou votant)</label>
             <input id="newName" type="text" maxlength="24" autocomplete="off" required placeholder="Ex. Karim" data-i18n-attr="placeholder">
           </div>
-          <button type="submit" class="btn primary" data-i18n>Ajouter</button>
+          <button type="submit" class="btn primary" id="addPersonSubmit">Ajouter</button>
         </form>
       </details>
     </div>
@@ -2417,6 +2426,7 @@
       try { render(); } finally { transferNotice = ''; }
       setConnection(() => t('À jour'), 'ok');
       openPersonalEntry();
+      settlePhoneRequest();
       if (Object.keys(follows).length) runFollows();
     } catch (error) {
       if (number !== stateRequest) return;
@@ -2603,7 +2613,17 @@
     $('peopleCount').textContent = individual ? t('Mon profil')
       : t('{present} · {signed} à la table', { present: tp(present, '{n} présente', '{n} présentes'), signed: tp(people.length, '{n} inscrite', '{n} inscrites') });
     $('addPersonBox').hidden = individual || full;
-    $('addPersonForm').hidden = individual || full;
+    // Un prénom par téléphone (tables ordinaires) : au-delà de ce que le bar
+    // permet, le prénom part en demande au bar, dont la réponse revient ici.
+    const asking = individual ? null : state.phone?.request?.status === 'pending' ? state.phone.request : null;
+    const atLimit = phoneAtLimit();
+    $('addPersonForm').hidden = individual || full || !!asking;
+    $('addPersonSubmit').textContent = atLimit ? t('Demander au bar') : t('Ajouter');
+    $('phoneLimitNotice').hidden = !atLimit || full || !!asking;
+    $('phoneLimitNotice').textContent = atLimit ? t('Ce téléphone gère déjà {names}. Les autres s’inscrivent avec leur propre téléphone, en scannant le QR de la table. Pour quelqu’un sans téléphone, le bar doit d’abord accepter.',
+      { names: listNames(list(state.phone.managed)) }) : '';
+    $('phoneRequestNotice').hidden = !asking;
+    $('phoneRequestText').textContent = asking ? t('Demande envoyée au bar pour {name}. Garde cette page ouverte : la réponse s’affiche ici.', { name: asking.name }) : '';
     $('capacityNotice').hidden = individual || !full;
     $('inAppHint').hidden = !individual || !inAppBrowser;
     // Le conseil dépend de ce qui ramène vraiment la page. Venu par le QR de
@@ -2754,7 +2774,9 @@
     const offer = state?.transferOffer;
     if (!claim || !offer?.personId) return;
     perform(claim, async () => {
-      const result = await post('/api/table/person/claim', { link: transferLink });
+      let result;
+      try { result = await post('/api/table/person/claim', { link: transferLink }); }
+      catch (error) { if (error.code === 'PHONE_LIMIT') return offerPhoneRequest({ id: offer.personId, name: offer.name }, error); throw error; }
       savePersonToken(result.id, result.token);
       forgetTransferLink();
       await refresh();
@@ -3765,9 +3787,21 @@
     if (state?.table?.individual) return toast(t('Chacun s’inscrit depuis son propre téléphone.'), true);
     const name = $('newName').value.trim();
     if (!name) return toast(t('Indique un prénom.'), true);
-    const button = $('addPersonForm').querySelector('button[type=submit]');
+    const button = $('addPersonSubmit');
     perform(button, async () => {
-      const result = await post('/api/table/person', { name });
+      // Ce téléphone gère déjà ce que le bar permet : il demande d'abord.
+      if (phoneAtLimit()) {
+        const asked = await post('/api/table/phone/request', { name });
+        if (!asked.room) {
+          $('newName').value = '';
+          await refresh();
+          toast(t('Demande envoyée au bar pour {name}.', { name }));
+          return;
+        }
+      }
+      let result;
+      try { result = await post('/api/table/person', { name }); }
+      catch (error) { if (error.code === 'PHONE_LIMIT') await refresh(); throw error; }
       if (result.token) savePersonToken(result.id, result.token);
       $('newName').value = '';
       await refresh();
@@ -3780,6 +3814,58 @@
     const button = event.target.closest('[data-claim-person]');
     if (button) openClaim(button.dataset.claimPerson);
   });
+
+  // Un prénom par téléphone : ce téléphone gère-t-il déjà ce que le bar permet ?
+  function phoneAtLimit() {
+    const phone = state?.table?.individual ? null : state?.phone;
+    return !!phone && list(phone.managed).length >= (Number(phone.limit) || 1);
+  }
+
+  $('phoneRequestCancel').addEventListener('click', () => perform($('phoneRequestCancel'), async () => {
+    await post('/api/table/phone/request/cancel', {});
+    await refresh();
+  }));
+
+  // Reprise refusée faute de place sur ce téléphone : le refus, et de quoi
+  // demander au bar d'en gérer une de plus.
+  function offerPhoneRequest(person, error) {
+    openSheet(`<div class="row"><h3 class="grow">${esc(t('Demander au bar'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      <p class="small">${esc(error.message)}</p>
+      <div class="sheet-actions"><button type="button" class="btn primary" id="phoneAskClaim">${esc(t('Demander au bar'))}</button></div>`);
+    $('phoneAskClaim').addEventListener('click', () => perform($('phoneAskClaim'), async () => {
+      const asked = await post('/api/table/phone/request', { personId: person.id });
+      closeSheet({ keepPending: true });
+      await refresh();
+      toast(asked.room ? t('Ce téléphone a de la place : reprends {name} maintenant.', { name: person.name })
+        : t('Demande envoyée au bar pour {name}.', { name: person.name }));
+    }));
+  }
+
+  // Réponse du bar à la demande de ce téléphone, une fois : accordée, la
+  // personne demandée est ajoutée (ou la reprise peut se refaire) ; refusée,
+  // la page le dit. La demande est ensuite effacée.
+  let phoneAnswered = '';
+  function settlePhoneRequest() {
+    const request = state?.table?.individual ? null : state?.phone?.request;
+    if (!request || request.status === 'pending') { phoneAnswered = ''; return; }
+    const key = `${request.kind}|${request.name}|${request.status}`;
+    if (key === phoneAnswered) return;
+    phoneAnswered = key;
+    const clear = () => post('/api/table/phone/request/cancel', {}).catch(() => {}).then(() => refresh());
+    if (request.status === 'refused') {
+      toast(t('Le bar n’a pas accepté {name} sur ce téléphone.', { name: request.name }), true);
+      clear();
+    } else if (request.kind === 'claim') {
+      toast(t('Le bar accepte : tu peux maintenant reprendre {name} sur ce téléphone.', { name: request.name }));
+      clear();
+    } else {
+      post('/api/table/person', { name: request.name }).then(async result => {
+        if (result.token) savePersonToken(result.id, result.token);
+        await refresh();
+        toast(t('Le bar accepte : {name} est ajouté à la table.', { name: request.name }));
+      }).catch(error => { toast(error.message, true); clear(); });
+    }
+  }
 
   function openClaim(personId) {
     const individual = !!state?.table?.individual;
@@ -3795,7 +3881,8 @@
     $('claimForm').addEventListener('submit', e => {
       e.preventDefault();
       perform($('claimSubmit'), async () => {
-        await claimByCode(person, $('claimCode').value);
+        try { await claimByCode(person, $('claimCode').value); }
+        catch (error) { if (error.code === 'PHONE_LIMIT') return offerPhoneRequest(person, error); throw error; }
         closeSheet({ keepPending: true }); await refresh(); toast(t('{name} est maintenant géré sur ce téléphone.', { name: person.name }));
         continuePendingSong();
       });
