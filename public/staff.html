@@ -114,6 +114,7 @@
   <section class="card identity-panel" data-tab="reperes">
     <div class="section-heading"><div><div class="eyebrow">Reconnaître les chanteurs</div><h2>Repères <span class="count" id="identityCount">0</span></h2></div></div>
     <div id="identityStageBox" class="identity-stage" hidden><h3>Sur scène maintenant</h3><div id="identityStage"></div></div>
+    <div id="identityPhonesBox" class="identity-phones" hidden><h3>📱 Plusieurs personnes sur un même téléphone</h3><p class="tiny muted">Quand l’une d’elles passe, vérifie que c’est bien elle qui chante.</p><div id="identityPhones"></div></div>
     <p id="identityIntro" class="small muted">Note un signe distinctif, par exemple « t-shirt rouge », pour reconnaître le bon chanteur au micro. Le repère s’enregistre tout seul ; seul le bar le voit. Une personne partie garde sa fiche et son ancienneté. Une place « Solo N » de l’événement, sans prénom ni titre, disparaît.</p>
     <div class="identity-filters"><label>Table <select id="identityTable"></select></label><label>Rechercher <span class="search-field"><input id="identitySearch" type="search" placeholder="Prénom ou description"><button type="button" class="clear-input" data-clear-for="identitySearch" aria-label="Effacer la recherche" hidden>×</button></span></label></div>
     <div id="identityBody" class="identity-list"></div>
@@ -213,6 +214,8 @@
     <p class="small muted">Soirée chargée : les clients ne peuvent ajouter que des duos, pour faire monter plus de monde sur scène par heure. Les titres déjà choisis restent. Un duo accepté ne redevient pas un solo par son auteur ni par une invitée de la même table (le titre peut être retiré). Comme d’habitude, une invitation sans réponse, refusée ou quittée par une autre table part en solo, et un duo déjà chargé dans KaraFun peut finir en solo si l’un des deux manque. Un duo ouvert (« Qui veut chanter en duo avec moi ? ») ne part pas sans partenaire : il attend qu’on le rejoigne. Se décoche à la nouvelle soirée (« Supprimer toutes les tables »).</p>
     <div class="row wrap"><label class="switch presence-switch"><input id="requirePresence" type="checkbox"> Exiger « Je suis là » avant l’envoi du titre</label><span class="save-status" data-save-status="requirePresence" aria-live="polite"></span></div>
     <p class="small muted">La confirmation est demandée au prochain passage pendant le titre en cours ; pour un duo, la réponse de l’un des deux suffit. Sans réponse une fois la scène libre, la soirée continue avec le passage suivant et le titre revient juste après lui, avec une nouvelle demande. Au bout du nombre de fois indiqué, le titre est retiré et le bar est prévenu que la personne est peut-être partie.</p>
+    <div class="row wrap"><label class="switch phone-rule-switch"><input id="onePersonPerPhone" type="checkbox"> Un prénom par téléphone aux tables</label><span class="save-status" data-save-status="onePersonPerPhone" aria-live="polite"></span></div>
+    <p class="small muted">Coupé (par défaut) : un téléphone peut inscrire plusieurs personnes de sa table, comme avant. Activé : chacun s’inscrit avec son propre téléphone, et pour gérer une personne de plus (quelqu’un sans téléphone), le téléphone demande l’accord du bar, qui choisit combien ce téléphone peut en gérer. Dans les deux cas, « Repères » liste les téléphones qui gèrent plusieurs personnes et la file les marque d’un 📱 : quand l’une d’elles passe, vérifie qui monte sur scène. Un onglet privé ou un autre navigateur compte comme un autre téléphone.</p>
     <details class="disclosure"><summary>Ordre de passage</summary>
     <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage dans le tour">
       <p class="small">Dans tous les modes, personne ne rechante avant les premiers passages et chacun chante une fois par tour (bonus et malus à part) : le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
@@ -918,6 +921,9 @@
     // Duos uniquement : les clients n'ajoutent plus de solo.
     duoOnly: { check: true, send: value => post('/api/staff/settings', { duoOnly: value }),
       server: () => !!S.settings?.duoOnly },
+    // Un prénom par téléphone aux tables : coupé par défaut.
+    onePersonPerPhone: { check: true, send: value => post('/api/staff/settings', { onePersonPerPhone: value }),
+      server: () => !!S.settings?.onePersonPerPhone },
     // Réglages d'un titre à venir (fiche ouverte depuis la file) : un champ
     // caché porte { pitch?, tempo?, guide?, backing?, guideVoices? } en JSON ; les boutons
     // de la fiche le changent, puis il suit le même enregistrement que les autres.
@@ -1222,8 +1228,8 @@
     if (row && event.target.closest('[data-soloist-share]')) openShare(row.dataset.soloist);
   });
 
-  // Personnes gérées par un même téléphone (accord du bar) : à vérifier sur scène.
-  const phoneMatesHtml = p => p.phoneMates?.length ? `<span class="tiny phone-mates" title="Même téléphone, avec l’accord du bar">📱 avec ${esc(listNames(p.phoneMates))}</span>` : '';
+  // Personnes gérées par un même téléphone, règle active ou non : à vérifier sur scène.
+  const phoneMatesHtml = p => p.phoneMates?.length ? `<span class="tiny phone-mates" title="Même téléphone : vérifie qui monte sur scène">📱 avec ${esc(listNames(p.phoneMates))}</span>` : '';
 
   function renderIdentities(force = false) {
     if (!S) return;
@@ -1240,6 +1246,10 @@
     const onStage = S.stage?.ours ? (S.stage.ids || []).map(personOf).filter(Boolean) : [];
     $('identityStageBox').hidden = !onStage.length;
     patch($('identityStage'), onStage.map(p => `<div class="identity-stage-row" data-identity-stage="${esc(p.id)}">${photoHtml(p, p.name)}<div class="identity-who"><strong>${esc(p.name)}</strong>${tables.get(p.tableId)?.individual ? '' : `<span class="tiny muted">${esc(tables.get(p.tableId)?.name || '')}</span>`}${phoneMatesHtml(p)}</div>${markerHtml(p)}</div>`).join(''));
+    // Téléphones qui gèrent plusieurs personnes (phoneShares du serveur) : un par ligne, avec leurs tables.
+    const shares = (S.phoneShares || []).map(ids => ids.map(personOf).filter(Boolean)).filter(group => group.length > 1);
+    $('identityPhonesBox').hidden = !shares.length;
+    patch($('identityPhones'), shares.map(group => `<div class="identity-phone-row" data-phone-share="${esc(group.map(p => p.id).join(' '))}">📱 <strong>${esc(listNames(group.map(p => p.name)))}</strong> <span class="tiny muted">${esc([...new Set(group.map(p => tables.get(p.tableId)?.name).filter(Boolean))].join(', '))}</span></div>`).join(''));
     const filter = $('identitySearch').value.trim().toLocaleLowerCase('fr');
     const people = S.people.filter(p => {
       const table = tables.get(p.tableId);
@@ -1860,7 +1870,7 @@
     }
     const people = singers.map((s, index) => {
       const p = personOf(s.id ?? item.ids?.[index]);
-      return `<div class="stage-person"${p ? ` data-stage-person="${esc(p.id)}"` : ''}>${photoHtml(p, s.name, 'stage-photo')}<div class="stage-person-main"><span class="live-person"><span class="live-singer">${esc(s.name)}</span>${s.individual || !s.table ? '' : `<span class="live-table">${esc(s.table)}</span>`}</span>${p ? markerHtml(p) : ''}</div></div>`;
+      return `<div class="stage-person"${p ? ` data-stage-person="${esc(p.id)}"` : ''}>${photoHtml(p, s.name, 'stage-photo')}<div class="stage-person-main"><span class="live-person"><span class="live-singer">${esc(s.name)}</span>${s.individual || !s.table ? '' : `<span class="live-table">${esc(s.table)}</span>`}</span>${p ? phoneMatesHtml(p) : ''}${p ? markerHtml(p) : ''}</div></div>`;
     }).join('<span class="live-and">&amp;</span>');
     return `<div class="live-who">${people}</div>${song}`;
   }
@@ -2626,7 +2636,7 @@
     $('helperLogin').textContent = S.kf?.username || 'FileKaraoke';
     for (const id of ['battleCooldownMin', 'battleRejectedCooldownMin', 'battleVoteMin', 'battleMinVoters', 'requirePresence',
       'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'gap', 'cap', 'firstRunMax', 'singerSongSettings',
-      'duoOnly', 'maxSongOn', 'maxSongMin', 'maxSongSecPart']) syncField($(id));
+      'duoOnly', 'onePersonPerPhone', 'maxSongOn', 'maxSongMin', 'maxSongSecPart']) syncField($(id));
     renderMaxSong();
     renderSongSupport();
     renderStaffAlerts();
@@ -2794,6 +2804,9 @@
       const stageBadge = stageShown ?
         `<span class="badge stage-count" role="img" title="${esc(stageDetail)}">${esc(singers.map(p => `S${p.stages?.solo || 0} D${p.stages?.duo || 0}`).join(' / '))}</span>` : '';
       const stageInfo = stageShown ? `<p class="row-info">${stageDetail.split('\n').map(esc).join('<br>')}</p>` : '';
+      // Même téléphone que d'autres personnes (demande du 18 décembre 2026) :
+      // quand ce titre passe, le bar vérifie qui monte sur scène.
+      const phoneTags = singers.filter(p => p.phoneMates?.length).map(p => `<span class="badge wait phone-shared" title="${esc(`Même téléphone que ${listNames(p.phoneMates)} : vérifie qui monte sur scène.`)}">📱 ${singers.length > 1 ? `${esc(p.name)} : ` : ''}avec ${esc(listNames(p.phoneMates))}</span>`).join('');
       const idleTags = lineIds.map(personOf).map(p => [p, activityOf(p)]).filter(([, a]) => a?.level === 'late')
         .map(([p, a]) => {
           // Duo : « Prénom : inactif 52 min » forme un bloc, qui passe à la ligne
@@ -2824,7 +2837,7 @@
       return `<div class="queue-item${moveArmed === q.id ? ' move-selected' : ''}${key && selectedLines.has(key) ? ' picked' : ''}" ${movable ? `data-drag-id="${esc(q.id)}" data-visible-index="${index}"` : ''}>
         <span class="row-pick">${key ? `<input type="checkbox" data-pick="${esc(key)}" ${selectedLines.has(key) ? 'checked' : ''} aria-label="Sélectionner ${esc(q.name || q.singer || 'ce titre')}">` : '<span></span>'}<button class="drag-handle" type="button" ${movable ? `draggable="true" data-handle="${esc(q.id)}" aria-label="Déplacer ${esc(q.name || q.singer || 'ce passage')}"` : 'disabled aria-hidden="true"'}>⠿</button></span>
         <strong>${q.pos}</strong>
-        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère"${stageShown ? ` title="${esc(stageDetail)}"` : ''}>${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(personTitle)}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${previousBadge(lineIds)}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}${stageBadge}</span></div>
+        <div class="person-cell${notes.length ? ' has-note' : ''}${notes.length && openNote === key ? ' show-note' : ''}">${notes.length ? `<button type="button" class="person" data-note-toggle="${esc(key || '')}" aria-expanded="${openNote === key}" aria-label="${esc(q.name || q.singer || '—')} : afficher le repère"${stageShown ? ` title="${esc(stageDetail)}"` : ''}>${esc(q.name || q.singer || '—')} <span class="note-mark" aria-hidden="true">✎</span></button><span class="note-pop" role="tooltip">${esc(notes.join(' · '))}</span>` : `<span class="person" title="${esc(personTitle)}">${esc(q.name || q.singer || '—')}</span>`}<span class="table-tag" title="${esc(q.table || '')}">${esc(q.table || '')}</span>${idleTags}<span class="queue-tags"><span class="badge" title="${q.source === 'karafun' ? 'Déjà dans KaraFun' : q.source === 'envoi' ? 'Envoi en cours' : q.future ? 'Titre supplémentaire du même chanteur, pas encore envoyable' : 'Prévu dans la file'}">${status}</span>${phoneTags}${q.guaranteed ? '<span class="badge lock" title="Prochain chanteur annoncé : sa place reste fixe sauf action du bar ou indisponibilité.">Prochain confirmé</span>' : ''}${q.placed ? '<span class="badge lock" title="Place donnée par le bar : ni un titre ajouté, ni une arrivée, ni le calcul ne passent devant. Elle avance quand les passages au-dessus partent, jusqu’à son envoi à KaraFun, et retrouve le calcul si la personne chante avant elle (en duo) ; « Changements manuels de la file » l’annule.">Placé par le bar</span>' : ''}${q.isNew ? '<span class="badge new">Premier passage</span>' : ''}${q.kind === 'duo' ? '<span class="badge duo">Duo</span>' : ''}${inviteBadge}${previousBadge(lineIds)}${q.presenceSkips ? `<span class="badge wait" title="« Je suis là » sans réponse : ce titre a laissé passer le suivant">Absent ×${esc(q.presenceSkips)}</span>` : ''}${q.deferred ? '<span class="badge wait" title="La personne a indiqué qu’elle n’était pas prête : son passage laisse passer d’autres titres et garde son tour">Pas prêt</span>' : ''}${q.afterPriority ? '<span class="badge wait" title="Retiré de KaraFun pour une priorité donnée par le bar : ce titre passe juste après elle, sans perdre son tour ; si elle ne tient plus, il reprend sa place">Après la priorité</span>' : ''}${tuneFailed(q.song?.entryId) ? '<span class="badge bad" title="Réglages refusés : « ⋯ » → « Réglages » pour voir pourquoi et réessayer">réglages non enregistrés</span>' : ''}${stageBadge}</span></div>
         <div class="song-cell${marks ? ' has-marks' : ''}" title="${esc(title)}${artist ? ` — ${esc(artist)}` : ''}">${marks ? `${marks}<span class="song-main">${songMain}</span>` : songMain}${songArtist}</div>
         <div class="eta">${q.eta ? hhmm(q.eta) : '—'}</div>
         <div class="row-actions${(actions || stageInfo) && openRowMenu === menu ? ' open' : ''}${up ? ' up' : ''}">${actions || stageInfo ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(menu || '')}" aria-expanded="${openRowMenu === menu}" aria-label="${actions ? 'Actions' : 'Solos et duos'} pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>${stageInfo && openRowMenu === menu ? stageInfo : ''}
@@ -3041,6 +3054,7 @@
       : 'L’envoi automatique à KaraFun sera rallumé.') : '',
       S.settings?.autoPlay ? 'La lecture automatique sera coupée.' : '',
       S.settings?.duoOnly ? 'Les solos seront de nouveau permis.' : '',
+      S.settings?.onePersonPerPhone ? 'La règle « un prénom par téléphone » sera coupée.' : '',
       S.closing ? 'L’heure de fermeture sera retirée.' : '',
       // File complète jusqu'à l'heure (ou heure passée) : sans elle, l'envoi
       // (rallumé ou déjà actif) fait partir les titres d'après, retenus une

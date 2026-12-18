@@ -5956,3 +5956,47 @@ test('un prénom par téléphone : demande au bar, nombre choisi, accepter, refu
   assert.equal(mates('bruno').textContent, '📱 avec Alice');
   assert.equal(mates('dora'), null, 'seule sur son téléphone : pas de repère');
 });
+
+// Même jour, suite : la règle devient un interrupteur du bar, coupé par
+// défaut ; dans les deux cas, le bar voit les téléphones qui gèrent plusieurs
+// personnes (liste dans Repères, 📱 dans la file et sur scène).
+test('un prénom par téléphone : interrupteur coupé par défaut, téléphones partagés dans Repères, la file et sur scène', async () => {
+  const world = baseWorld();
+  world.people[0] = { ...world.people[0], phoneMates: ['Bruno'] };
+  world.people[1] = { ...world.people[1], phoneMates: ['Alice'] };
+  world.phoneShares = [['alice', 'bruno'], ['dora']];
+  world.queue = [{ source: 'helper', id: 'alice', pos: 1, name: 'Alice', table: 'Table 1', ids: ['alice'], song: { title: 'Valse', entryId: 'e1' } },
+    { source: 'helper', id: 'duo', pos: 2, name: 'Alice & Dora', table: 'Table 1', ids: ['alice', 'dora'], kind: 'duo', song: { title: 'Duo', entryId: 'e2' } },
+    { source: 'helper', id: 'dora', pos: 3, name: 'Dora', table: 'En solo', ids: ['dora'], song: { title: 'Rock', entryId: 'e3' } }];
+  world.stage = { ours: true, ids: ['bruno'], queueId: 'q1', singers: [{ id: 'bruno', name: 'Bruno', table: 'Table 1' }], title: 'Titre' };
+  const page = await openPage({ world });
+  // Interrupteur dans « Règles de la soirée », coupé par défaut, enregistré seul dans les deux sens.
+  assert.equal(page.$('onePersonPerPhone').checked, false, 'coupé par défaut');
+  assert.equal(page.$('onePersonPerPhone').closest('section').dataset.tab, 'plus');
+  page.replies['/api/staff/settings'] = body => { page.world.settings.onePersonPerPhone = body.onePersonPerPhone; return { ok: true }; };
+  await page.change(page.$('onePersonPerPhone'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: true });
+  await page.poll();
+  assert.equal(page.$('onePersonPerPhone').checked, true);
+  // « Options par défaut » annonce qu'elle coupe la règle.
+  page.confirmAnswer = false;
+  await page.click(page.$('resetSettings'));
+  assert.match(page.confirms.at(-1), /La règle « un prénom par téléphone » sera coupée\./);
+  page.confirmAnswer = true;
+  await page.change(page.$('onePersonPerPhone'), false);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: false });
+  // Repères : un téléphone par ligne, avec sa table ; une personne seule sur le sien n'y figure pas.
+  assert.equal(page.$('identityPhonesBox').hidden, false);
+  assert.deepEqual([...page.all('identityPhones', '[data-phone-share]')].map(row => row.textContent), ['📱 Alice et Bruno Table 1']);
+  // File : « 📱 avec … » sur le titre ; en duo, le prénom concerné en plus.
+  const lines = rows(page);
+  assert.equal(lines[0].querySelector('.phone-shared').textContent, '📱 avec Bruno');
+  assert.equal(lines[0].querySelector('.phone-shared').title, 'Même téléphone que Bruno : vérifie qui monte sur scène.');
+  assert.equal(lines[1].querySelector('.phone-shared').textContent, '📱 Alice : avec Bruno');
+  assert.equal(lines[2].querySelector('.phone-shared'), null, 'seule sur son téléphone : pas de 📱');
+  // Scène : la carte de la personne au micro porte le même repère.
+  assert.equal(page.in('stage', '[data-stage-person="bruno"] .phone-mates').textContent, '📱 avec Alice');
+  // Plus aucun téléphone partagé : la liste se cache.
+  await page.update({ phoneShares: [] });
+  assert.equal(page.$('identityPhonesBox').hidden, true);
+});

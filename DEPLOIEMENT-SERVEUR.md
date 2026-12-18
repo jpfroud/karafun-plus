@@ -622,8 +622,8 @@ candidatures et ne laisserait pas choisir parmi les candidats d'un appel : le pr
 « Je chante avec » l'emporterait ; la personne qui a refusé ou quitté un duo rouvert pourrait y
 postuler de nouveau. Un duo né d'un appel y redeviendrait un solo au départ de l'invité, au lieu
 de rouvrir l'appel. Une v3.8 ignorerait la règle d'un prénom par téléphone : un téléphone y
-inscrirait autant de personnes qu'il veut, et les accords du bar comme les demandes en attente
-seraient perdus. Ce qui est perdu l'est aussi au retour à
+inscrirait autant de personnes qu'il veut même l'interrupteur activé, la page du bar n'y listerait
+pas les téléphones partagés, et les accords du bar comme les demandes en attente seraient perdus. Ce qui est perdu l'est aussi au retour à
 une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un

@@ -108,8 +108,9 @@ async function request(path, body, base = BASE) {
   // Un prénom par téléphone (demande du gérant du 18 décembre 2026) : un
   // navigateur, reconnu à son cookie, gère une personne ; au-delà, il demande
   // au bar, qui choisit combien au plus. Les requêtes sans cookie ci-dessus
-  // (un navigateur neuf à chaque fois) n'y sont pas soumises.
-  await request('/api/staff/table', { id: 'cinq', headcount: 6 });
+  // (un navigateur neuf à chaque fois) n'y sont pas soumises. Règle coupée
+  // par défaut (même jour) : le bar voit alors les téléphones partagés.
+  await request('/api/staff/table', { id: 'cinq', headcount: 10 });
   const cinq = new URL((await request('/api/staff/state')).tables.find(t => t.id === 'cinq').url).pathname.split('/').pop();
   const phone = () => {
     let cookie = '';
@@ -134,6 +135,16 @@ async function request(path, body, base = BASE) {
   };
   const pending = async () => (await request('/api/staff/state')).phoneRequests;
   const limited = error => error.status === 409 && error.code === 'PHONE_LIMIT';
+  const rule = async () => (await request('/api/staff/state')).settings.onePersonPerPhone;
+  assert.equal(await rule(), false, 'règle coupée par défaut');
+  const ana = phone();
+  const anaP = await ana.post('/api/table/person', { name: 'Ana' });
+  const tomP = await ana.post('/api/table/person', { name: 'Tom' });
+  assert.equal((await ana.state()).phone, null, 'règle coupée : rien à montrer au téléphone');
+  assert.deepEqual(await ana.post('/api/table/phone/request', { name: 'Ivy' }), { room: true }, 'règle coupée : rien à demander');
+  assert.deepEqual((await request('/api/staff/state')).phoneShares, [[anaP.id, tomP.id]], 'le bar voit ce téléphone');
+  await request('/api/staff/settings', { onePersonPerPhone: true });
+  assert.equal(await rule(), true);
   const marie = phone();
   const marieP = await marie.post('/api/table/person', { name: 'Marie' });
   assert.match(marie.cookie, /^karaoke_device=[A-Za-z0-9_-]{32}$/);
@@ -183,6 +194,18 @@ async function request(path, body, base = BASE) {
   await request('/api/staff/person/leave', { personId: leaP.id });
   await marie.post('/api/table/person', { name: 'Zoé' });
   assert.deepEqual((await marie.state()).phone.managed, ['Marie', 'Zoé']);
+  // Règle coupée pendant une demande : la demande s'efface, le téléphone
+  // ajoute sans attendre ; réactivée, rien ne revient.
+  await bob.post('/api/table/phone/request', { name: 'Yann' });
+  assert.equal((await pending()).length, 1);
+  await request('/api/staff/settings', { onePersonPerPhone: false });
+  assert.deepEqual(await pending(), []);
+  assert.equal((await bob.state()).phone, null);
+  const yannP = await bob.post('/api/table/person', { name: 'Yann' });
+  await request('/api/staff/settings', { onePersonPerPhone: true });
+  assert.deepEqual((await bob.state()).phone, { managed: ['Bob', 'Yann'], limit: 1, request: null });
+  assert.deepEqual((await request('/api/staff/state')).phoneShares.map(ids => ids.length), [2, 2, 2], 'Ana et Tom, Marie et Zoé, Bob et Yann');
+  assert.ok(yannP.token);
   assert.ok(marieP.token);
   console.log('Téléphones : 2+2 chanteurs, droits exclusifs, transfert, vote Battle et QR bar OK');
 })().catch(error => { console.error(error); process.exitCode = 1; });

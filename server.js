@@ -475,7 +475,8 @@ function journalRules() {
     guestIsTurn: !!sched.opts.guestIsTurn, requirePresence: !!sched.opts.requirePresence,
     roundAppearanceCap: sched.opts.roundAppearanceCap, spacingSongs: sched.opts.spacingSongs,
     auto: !!settings.auto, autoPlay: !!settings.autoPlay, pushDelaySec: settings.pushDelaySec,
-    presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips, duoOnly: !!settings.duoOnly };
+    presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips, duoOnly: !!settings.duoOnly,
+    onePersonPerPhone: phoneRule() };
 }
 const lyrics = new Lyrics();
 // Paroles : au plus LYRICS_PER_MINUTE demandes par table (ou pour le bar).
@@ -613,7 +614,13 @@ const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: false,
   duoOnly: false,
   // « Nouvelle soirée automatique le matin » (A2, « Interrupteur ») : actif
   // par défaut, gardé avec la soirée, remis par « Options par défaut ».
-  autoNewEvening: true });
+  autoNewEvening: true,
+  // Un prénom par téléphone aux tables ordinaires (18 décembre 2026) : coupé
+  // par défaut, un téléphone y inscrit plusieurs personnes comme avant ;
+  // activé, au-delà d'une, l'accord du bar (requirePhoneRoom). Gardé d'une
+  // soirée à l'autre, remis par « Options par défaut ». Le bar voit les
+  // téléphones qui gèrent plusieurs personnes dans les deux cas (phoneShares).
+  onePersonPerPhone: false });
 const settings = { ...DEFAULT_SETTINGS, baseUrl: SERVER ? SERVER.publicUrl : null,
   // Heure de fermeture du bar (horodatage), annoncée aux clients. L'ajout de
   // titres reste toujours possible ; à l'heure, plus d'envoi ni de
@@ -3896,9 +3903,13 @@ function staffState() {
       // Un soliste est nommé par son seul prénom (jamais « En solo »).
       id: p.id, name: p.name, table: sched.table(p.tableId, false)?.individual ? '' : sched.table(p.tableId, false)?.name || '',
       title: p.maybeGone.title, skips: p.maybeGone.skips, at: p.maybeGone.at })),
+    // Téléphones qui gèrent plusieurs personnes présentes, règle active ou
+    // non (demande du 18 décembre 2026) : ceux dont le bar vérifie qui monte
+    // sur scène. Une liste d'identifiants par téléphone, dans l'ordre d'arrivée.
+    phoneShares: [...phoneMates.values()].filter(group => group.length > 1).map(group => group.map(p => p.id)),
     // Téléphones qui demandent à gérer une personne de plus (un prénom par
     // téléphone) : le bar accepte en choisissant combien au plus, ou refuse.
-    phoneRequests: [...phoneRequests].filter(([, request]) => request.status === 'pending' && sched.table(request.tableId, false))
+    phoneRequests: [...phoneRequests].filter(([, request]) => phoneRule() && request.status === 'pending' && sched.table(request.tableId, false))
       .map(([hash, request]) => ({ id: request.id, tableId: request.tableId, table: sched.table(request.tableId, false).name,
         name: request.name, kind: request.kind, at: request.at, managed: requestPeople(hash, request).map(p => p.name), limit: phoneLimit(hash) })),
     // Panne de la mise à jour avec KaraFun (safeSync) : la file ne pilote plus
@@ -4343,7 +4354,10 @@ function phonePeople(hash, req = null) {
   return [...people];
 }
 
-const phoneLimit = hash => (hash && phoneLimits.get(hash)) || 1;
+// Règle « un prénom par téléphone » active (réglage du bar) : sinon, pas de
+// limite, ni refus ni demande ; le téléphone de chacun reste noté (deviceHash).
+const phoneRule = () => settings.onePersonPerPhone === true;
+const phoneLimit = hash => !phoneRule() ? Infinity : (hash && phoneLimits.get(hash)) || 1;
 
 // Une personne de plus sur ce téléphone (inscription, ajout, reprise) : au-delà
 // de ce que le bar permet, PHONE_LIMIT (`target` : la personne reprise, qui
@@ -4374,6 +4388,7 @@ const phoneRequestView = request => request ? { name: request.name, kind: reques
 // Ce que la page d'une table ordinaire sait de son téléphone : qui il gère,
 // combien il peut en gérer, et où en est sa demande au bar.
 function phoneView(req) {
+  if (!phoneRule()) return null;
   const hash = cookieHash(req, DEVICE_COOKIE);
   return { managed: phonePeople(hash, req).map(p => p.name), limit: phoneLimit(hash),
     request: phoneRequestView(hash ? phoneRequests.get(hash) : null) };
@@ -6584,7 +6599,8 @@ function journalSettingsState() {
     battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
     battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters, baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
-    maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly, autoNewEvening: settings.autoNewEvening !== false };
+    maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly, autoNewEvening: settings.autoNewEvening !== false,
+    onePersonPerPhone: phoneRule() };
 }
 function journalSettings(before) {
   const after = journalSettingsState();
@@ -7003,6 +7019,8 @@ const handlers = {
     }
     const nextDuoOnly = 'duoOnly' in body ? body.duoOnly : !!settings.duoOnly;
     if (typeof nextDuoOnly !== 'boolean') throw new Error('« Duos uniquement » est activé ou désactivé (oui ou non).');
+    const nextPhoneRule = 'onePersonPerPhone' in body ? body.onePersonPerPhone : phoneRule();
+    if (typeof nextPhoneRule !== 'boolean') throw new Error('« Un prénom par téléphone » est activé ou désactivé (oui ou non).');
     // Durée maximale des titres : null (ou false) coupe la limite.
     const nextMaxSong = 'maxSongSec' in body ? (body.maxSongSec === null || body.maxSongSec === false ? null : Number(body.maxSongSec))
       : maxSongLimit();
@@ -7067,6 +7085,16 @@ const handlers = {
       settings.duoOnly = nextDuoOnly;
       sched.note(nextDuoOnly ? 'Duos uniquement : les clients n’ajoutent plus que des duos ; les titres déjà choisis restent.' :
         'Duos uniquement coupé : les clients peuvent de nouveau ajouter des solos.', 'staff');
+    }
+    if (nextPhoneRule !== phoneRule()) {
+      settings.onePersonPerPhone = nextPhoneRule;
+      // Règle coupée : plus rien à demander ; les demandes en cours, et les
+      // réponses pas encore lues par leur téléphone, s'effacent. Les accords
+      // déjà donnés restent pour une règle réactivée.
+      const dropped = nextPhoneRule ? 0 : [...phoneRequests.values()].filter(request => request.status === 'pending').length;
+      if (!nextPhoneRule) phoneRequests.clear();
+      sched.note(nextPhoneRule ? 'Un prénom par téléphone aux tables : activé ; pour gérer une personne de plus, un téléphone demande l’accord du bar.' :
+        `Un prénom par téléphone aux tables : coupé ; un téléphone peut de nouveau inscrire plusieurs personnes${dropped ? ` (${dropped} demande${dropped > 1 ? 's' : ''} en attente effacée${dropped > 1 ? 's' : ''})` : ''}.`, 'staff');
     }
     if (nextMaxSong !== maxSongLimit()) {
       settings.maxSongSec = nextMaxSong;

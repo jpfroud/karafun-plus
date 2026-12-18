@@ -158,6 +158,11 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .staff-alert .phone-limit { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .staff-alert .phone-limit input { width: 4.2em; min-height: 40px; }
 .phone-mates { display: block; color: var(--warn); font-weight: 650; }
+/* Téléphones qui gèrent plusieurs personnes : liste de « Repères ». */
+.identity-phones { margin-bottom: 12px; padding: 10px 12px; border: 2px solid var(--warn); border-radius: 12px; background: rgba(255,176,32,.08); }
+.identity-phones h3 { margin: 0 0 2px; font-size: 14px; }
+.identity-phones p { margin: 0 0 6px; }
+.identity-phone-row { padding: 3px 0; overflow-wrap: anywhere; }
 .staff-alert.rights-alert { border-color: var(--bad); background: rgba(255,93,108,.16); box-shadow: 0 0 0 4px rgba(255,93,108,.14); }
 .staff-alert.rights-alert > span:first-child::before { content: '⚠'; margin-right: 8px; color: var(--bad); font-size: 1.15em; }
 /* Bandeau de fin de soirée sans rien à faire : aspect d'information. */

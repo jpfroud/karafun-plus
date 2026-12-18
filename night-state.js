@@ -56,8 +56,10 @@ const DAY_MS = 24 * 3600 * 1000;
 // v3.8.0 (retours d'essai du 7 décembre 2026), est oublié à la reprise.
 // v3.9.0 y ajoute la règle d'un prénom par téléphone (demande du 18 décembre
 // 2026) : l'empreinte du téléphone qui gère chaque personne (`deviceHash`),
-// les accords du bar et les demandes en attente (`phones`) ; une v3.8 les
-// ignore (un téléphone y inscrit autant de personnes qu'il veut).
+// les accords du bar et les demandes en attente (`phones`), et son
+// interrupteur (`settings.onePersonPerPhone`, coupé par défaut) ; une v3.8
+// les ignore (un téléphone y inscrit autant de personnes qu'il veut, et le
+// bar n'y voit pas les téléphones partagés).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
@@ -825,6 +827,11 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // Interrupteur des réglages de titre (v1.4) abîmé : la valeur actuelle reste.
   if ('singerSongSettings' in restoredSettings && typeof restoredSettings.singerSongSettings !== 'boolean') {
     delete restoredSettings.singerSongSettings;
+  }
+  // Interrupteur « un prénom par téléphone » (v3.9.0) abîmé : la valeur
+  // actuelle reste (coupé par défaut).
+  if ('onePersonPerPhone' in restoredSettings && typeof restoredSettings.onePersonPerPhone !== 'boolean') {
+    delete restoredSettings.onePersonPerPhone;
   }
   // Chœurs par défaut relevés sur le KaraFun du bar (empreinte de son code,
   // provisional : pas encore confirmés par KaraFun) : une valeur abîmée est

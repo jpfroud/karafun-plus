@@ -1667,6 +1667,7 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
 // reconnu par son cookie) : leur contrôle est propre, comme l'inscription.
 test('un prénom par téléphone : routes du téléphone, refus sans effet et sauvegarde sûre', async () => {
   const f = harness({ persistent: true });
+  await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
   const t4 = openTable(f, '4');
   const { tb } = openSolo(f);
   const lea = await joinTable(f, t4, 'Léa');
@@ -1722,6 +1723,7 @@ test('un prénom par téléphone : routes du téléphone, refus sans effet et sa
 // plus » laisse une place à la table, « 1 » est refusé.
 test('un prénom par téléphone : la place « En solo » du téléphone comptée par le bar', async () => {
   const f = harness({ persistent: true });
+  await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
   const t4 = openTable(f, '4');
   const { tb, invite } = openSolo(f);
   const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
@@ -1741,4 +1743,38 @@ test('un prénom par téléphone : la place « En solo » du téléphone compté
   r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: `${sam.cookie}; ${device}` });
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(plain(f.staffState().phoneRequests), [], 'demande satisfaite, effacée');
+});
+
+// Demande du 18 décembre 2026 : la règle se coupe et se rallume depuis la page
+// du bar, coupée par défaut. Coupée, un téléphone inscrit plusieurs personnes
+// et le bar le voit (phoneShares, phoneMates) ; la couper efface les demandes.
+test('un prénom par téléphone : interrupteur du bar, coupé par défaut, téléphones partagés visibles', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4');
+  assert.equal(plain(f.staffState()).settings.onePersonPerPhone, false, 'coupée par défaut');
+  const lea = await joinTable(f, t4, 'Léa');
+  let r = await post(f, '/api/table/person', { ...t4, name: 'Max' }, { cookie: lea.cookie });
+  assert.equal(r.status, 200, r.text);
+  const maxId = r.body.id;
+  assert.deepEqual(plain(f.staffState()).phoneShares, [[lea.personId, maxId]], 'le bar voit le téléphone partagé');
+  assert.deepEqual(plain(f.staffState().people.find(p => p.id === lea.personId)).phoneMates, ['Max']);
+  const saved = f.night.saves.length;
+  r = await staffPost(f, '/api/staff/settings', { onePersonPerPhone: 'oui' });
+  assert.deepEqual([r.status, r.body.error, f.night.saves.length], [400, '« Un prénom par téléphone » est activé ou désactivé (oui ou non).', saved]);
+  assert.equal(plain(f.staffState()).settings.onePersonPerPhone, false, 'refus sans effet');
+  r = await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(f.night.saves.at(-1).snapshot.settings.onePersonPerPhone, true, 'réglage sauvegardé avec la soirée');
+  r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.deepEqual([r.status, r.body.code], [409, 'PHONE_LIMIT'], 'activée : deux personnes, plus de place');
+  r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(plain(f.staffState()).phoneRequests.length, 1);
+  r = await staffPost(f, '/api/staff/settings', { onePersonPerPhone: false });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual([plain(f.staffState()).phoneRequests, f.night.saves.at(-1).snapshot.phones.requests], [[], []], 'demande effacée, sauvegarde comprise');
+  assert.ok(plain(f.staffState()).log.some(line => line.msg === 'Un prénom par téléphone aux tables : coupé ; un téléphone peut de nouveau inscrire plusieurs personnes (1 demande en attente effacée).'));
+  r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: lea.cookie });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(plain(f.staffState()).phoneShares, [[lea.personId, maxId, r.body.id]]);
 });
