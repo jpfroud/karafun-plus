@@ -1321,8 +1321,20 @@ function syncBattle({ current, upcoming, q }, now) {
   } else if (state.status === 'queued' || state.status === 'playing') {
     const queueHasBattle = q.some(item => String(item.queueId) === state.queueId);
     const statusId = bridge.status?.current?.queueId || bridge.status?.songPlaying?.queueId;
+    // Battle crue partie que KaraFun garde dans sa file, rien sur scène :
+    // l'état « lecture » vu à la fin du titre d'avant n'était qu'une
+    // transition (KaraFun garde le titre de tête, qui attend « Lecture » ;
+    // soirée du 17 décembre 2026). Confirmé sur BATTLE_SETTLE_MS, elle attend
+    // de nouveau le bar, qui la lance depuis sa page.
+    const heldBack = state.status === 'playing' && !current && queueHasBattle && !bridge.unreadable;
+    if (!heldBack) delete state.heldSince;
+    else state.heldSince ??= now;
     if (current && String(current.queueId) === state.queueId && state.status === 'queued') {
       battleVote.updateAutomation('playing');
+    } else if (heldBack && now - state.heldSince >= BATTLE_SETTLE_MS) {
+      delete state.heldSince;
+      battleVote.automationHeldBack();
+      sched.note('KaraFun garde la Battle dans sa file sans la lancer : « Lancer la Battle » la lance.', 'battle');
     } else if (bridge.unreadable) {
       // Message de KaraFun illisible : l'état vu peut être figé, et KaraFun
       // retire de sa file la Battle qu'il lance avant de l'annoncer. Rien n'est

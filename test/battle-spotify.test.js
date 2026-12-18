@@ -810,3 +810,46 @@ test('Battle en tête de KaraFun, nommée en attendant « Lecture » : le bar la
   }
 });
 
+
+// Soirée du 17 décembre 2026 (signalé le 18) : à la fin du titre d'avant,
+// KaraFun passe un instant par un état « lecture » sans titre, qui fait
+// passer la Battle en tête de sa file pour la scène, puis la garde chargée
+// en attendant « Lecture ». Le suivi la croyait partie : « Lecture » répondait
+// « La Battle est déjà en cours. » et le bar devait la lancer sur le PC.
+// Confirmée sur la durée, cette attente remet la Battle à lancer depuis la
+// page du bar. Une Battle vraiment partie, en pause, le reste.
+test('Battle crue partie sur la transition de fin du titre d’avant, puis gardée en tête de KaraFun : le bar la lance depuis sa page', async () => {
+  const serverTime = serverClock();
+  const f = harness({ clock: serverTime });
+  f.settings.autoPlay = false;
+  const order = [];
+  const alice = aliceLoaded(f);
+  f.battleVote.staffLaunch({ song: BATTLE_SONG });
+  f.setBridge(fakeBridge(order, [plainItem(40), battleItem(), alice], 40));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued');
+  const view = (queue, status) => Object.assign(fakeBridge(order, queue), { status, seenLoading: () => false });
+  f.setBridge(view([battleItem(), alice], { state: 'playing', kcsState: 4 }));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'playing', 'transition prise pour le départ, comme le 17 décembre');
+  f.setBridge(view([battleItem(), alice], { state: 'idle', kcsState: 3, current: battleItem() }));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'playing', 'rien de conclu sur une seule vue');
+  await serverTime.advance(1500);
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued', 'la Battle attend de nouveau « Lecture »');
+  await f.handlers['POST /api/staff/kf'](null, null, { action: 'play' });
+  await settle();
+  assert.deepEqual(order, ['karafun-play'], 'lancée depuis la page du bar');
+  // KaraFun la retire de sa file, l'annonce puis la joue ; en pause, elle reste partie.
+  f.setBridge(view([alice], { state: 'idle', kcsState: 1, current: battleItem() }));
+  f.sync();
+  f.setBridge(view([alice], { state: 'playing', kcsState: 4, current: battleItem() }));
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'playing');
+  f.setBridge(view([alice], { state: 'paused', kcsState: 5, current: battleItem() }));
+  f.sync();
+  await serverTime.advance(3000);
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'playing', 'Battle en pause : toujours partie');
+});

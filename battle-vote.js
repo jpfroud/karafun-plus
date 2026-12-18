@@ -435,6 +435,17 @@ class BattleVote {
     return this.view();
   }
 
+  // Battle crue partie que KaraFun garde dans sa file sans la jouer (état
+  // « lecture » de transition à la fin du titre d'avant, soirée du
+  // 17 décembre 2026) : elle attend de nouveau « Lecture ».
+  automationHeldBack() {
+    if (this.automation?.status !== 'playing') throw new Error('Transition Battle inattendue.');
+    this.automation.status = 'queued';
+    this.automation.missingSince = null;
+    this._changed('automation-queued');
+    return this.view();
+  }
+
   // Le bar lève la pause entre Battles : la salle peut reproposer tout de
   // suite. Jamais avant la fin de la Battle et la reprise de la file.
   endCooldownNow() {
