@@ -29,7 +29,7 @@ function harness() {
     console: { ...console, log: (...args) => logs.push(args.join(' ')) }, Buffer, URL,
     setTimeout: () => ({ unref() {} }), clearTimeout() {}, setImmediate, AbortSignal };
   vm.runInNewContext(source.slice(0, entry) + `
-    globalThis.fixture = { sched, settings, journal, sync, staffState, clearEvening, handlers,
+    globalThis.fixture = { sched, settings, journal, sync, staffState, clearEvening, handlers, battleVote,
       tracked: () => tracked, pending: () => pending, setBridge: b => { bridge = b; } };
   `, context, { filename: 'server.js' });
   const f = context.fixture;
@@ -124,4 +124,31 @@ test('relance ⏮ d’un titre ajouté dans KaraFun : sa copie n’est pas un aj
   bridge.queue = [added, kfItem('n-2', 12300, 'Bar')];
   f.sync();
   assert.deepEqual(foreign(f), []);
+});
+
+test('titre de la Battle arrivé dans KaraFun sans son mode Battle : pas un ajout d’invité', () => {
+  // KaraFun peut ajouter le titre d'une Battle en chanson normale, le temps que
+  // la page le passe en mode Battle (duo, soirée du 10 octobre) ; le bar peut
+  // aussi l'ajouter lui-même pour une Battle à préparer dans KaraFun.
+  const f = harness();
+  const { bridge, sent } = kcsBridge(f);
+  f.sync();
+  f.settings.auto = true;
+  f.battleVote.staffLaunch({ song: { songId: 18179, title: 'Titre 18179', artist: 'Artiste' } });
+  f.sync();
+  assert.equal(sent.at(-1).type, 'remote.AddToQueueRequest', 'Battle envoyée à KaraFun');
+  const copy = normalizeKcsItem({ id: 'copie-battle', song: { id: { type: 1, id: 18179 }, title: 'Titre 18179', artist: 'Artiste' } });
+  bridge.queue = [copy];
+  f.sync();
+  assert.equal(f.battleVote.automation.plainId, 'copie-battle', 'copie normale attribuée à la Battle');
+  assert.deepEqual(foreign(f), [], 'copie sans mode Battle : pas d’alerte');
+  f.battleVote.automation.plainSince -= 1600;
+  f.sync();
+  bridge.queue = [{ ...copy, options: { mod: BATTLE_MOD } }];
+  f.sync();
+  assert.equal(f.battleVote.automation.status, 'queued', 'Battle confirmée');
+  // Pendant la Battle, un autre titre ajouté par un invité reste signalé.
+  bridge.queue = [...bridge.queue, kfItem('q-invite', 301, 'Invité')];
+  f.sync();
+  assert.deepEqual(foreign(f), [{ queueId: 'q-invite', title: 'Titre 301', singer: 'Invité' }]);
 });

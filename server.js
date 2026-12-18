@@ -2129,8 +2129,12 @@ let untrackedResetDue = null;
 // Titres apparus dans KaraFun sans passer par la file pendant qu'elle le suit
 // (ni ses envois, ni une Battle, ni la copie d'une relance ⏮, ni l'essai du
 // bar) : ajout du bar dans KaraFun, ou d'un invité de la télécommande dont les
-// droits n'ont pas été retirés. Les titres déjà là à la première vue de
-// KaraFun ne comptent pas. Les trois derniers restent pour l'alerte du bar.
+// droits n'ont pas été retirés. Le titre de la Battle en préparation ou en
+// cours ne compte pas non plus, même sans le mode Battle : KaraFun peut
+// l'ajouter en chanson normale le temps que la page le passe en mode Battle
+// (syncBattle), et le bar peut l'ajouter lui-même. Les titres déjà là à la
+// première vue de KaraFun ne comptent pas. Les trois derniers restent pour
+// l'alerte du bar.
 const TEST_SINGER = 'Test file karaoké';
 const FOREIGN_KEPT = 3;
 let seenQueueIds = null;
@@ -2138,13 +2142,15 @@ let foreignSongs = [];
 function noteForeignSongs({ current, q }, now) {
   const first = !seenQueueIds;
   if (first) seenQueueIds = new Set();
+  const battle = battleVote.automation;
+  const battleSongId = battle?.songId && !['after', 'resuming', 'released'].includes(battle.status) ? Number(battle.songId) : null;
   for (const item of current && !q.includes(current) ? [...q, current] : q) {
     const queueId = String(item.queueId);
     if (item.queueId == null || seenQueueIds.has(queueId)) continue;
     // Envoi pas encore rattaché : la passe suivante le reconnaît.
     if (pending && Number(item.songId) === pending.sel.song.songId && item.singer === pending.sel.label) continue;
     seenQueueIds.add(queueId);
-    if (first || isBattleItem(item) || item.singer === TEST_SINGER || tracked.some(tr => String(tr.queueId) === queueId) ||
+    if (first || isBattleItem(item) || Number(item.songId) === battleSongId || item.singer === TEST_SINGER || tracked.some(tr => String(tr.queueId) === queueId) ||
         queueId === lastRestartCopy || (restartOp && (queueId === restartOp.copyQueueId || restartCopies(restartOp, [item]).length))) continue;
     foreignSongs = [...foreignSongs, { queueId, title: item.title || '', artist: item.artist || '',
       singer: withoutSoloGroup(item.singer || ''), at: now }].slice(-FOREIGN_KEPT);
