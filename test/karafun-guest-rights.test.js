@@ -30,7 +30,7 @@ function harness() {
     setTimeout: () => ({ unref() {} }), clearTimeout() {}, setImmediate, AbortSignal };
   vm.runInNewContext(source.slice(0, entry) + `
     globalThis.fixture = { sched, settings, journal, sync, staffState, clearEvening, handlers, battleVote,
-      tracked: () => tracked, pending: () => pending, setBridge: b => { bridge = b; } };
+      tracked: () => tracked, pending: () => pending, restartOp: () => restartOp, setBridge: b => { bridge = b; } };
   `, context, { filename: 'server.js' });
   const f = context.fixture;
   f.logs = logs;
@@ -151,4 +151,23 @@ test('titre de la Battle arrivé dans KaraFun sans son mode Battle : pas un ajou
   bridge.queue = [...bridge.queue, kfItem('q-invite', 301, 'Invité')];
   f.sync();
   assert.deepEqual(foreign(f), [{ queueId: 'q-invite', title: 'Titre 301', singer: 'Invité' }]);
+});
+
+test('copie ⏮ arrivée après l’abandon de la relance : retirée par la file, pas un ajout d’invité', async () => {
+  // KaraFun n'a pas montré la copie dans les 15 s : relance abandonnée, et les
+  // copies tardives sont retirées pendant une minute (sweepRestartCopies).
+  const f = harness();
+  const { bridge, sent } = kcsBridge(f);
+  const added = kfItem('n-1', 12300, 'Bar');
+  bridge.queue = [added];
+  bridge.status = { state: 'playing', pitch: 0, tempo: 0, tracks: [], current: added };
+  f.sync();
+  await f.handlers['POST /api/staff/kf']({}, {}, { action: 'restart' });
+  f.restartOp().at -= 16000;
+  f.sync();
+  assert.equal(f.restartOp(), null, 'relance abandonnée');
+  bridge.queue = [added, kfItem('n-2', 12300, 'Bar')];
+  f.sync();
+  assert.deepEqual(sent.at(-1), { type: 'remote.RemoveFromQueueRequest', payload: { queueItemId: 'n-2' } }, 'copie tardive retirée');
+  assert.deepEqual(foreign(f), [], 'copie de la file : pas d’alerte');
 });
