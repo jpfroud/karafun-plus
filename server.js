@@ -47,7 +47,7 @@ const BUILD = readBuildInfo();
 // Identifie ce démarrage : une alerte fermée au bar revient après un redémarrage.
 const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const { Scheduler, DEFER_MAX, SONG_GAP_MIN_SAMPLES, DEFAULTS: SCHED_DEFAULTS } = require('./scheduler');
-const { duetLevel } = require('./lib/scheduler/common');
+const { duetLevel, LINE_HEAD_START_MAX } = require('./lib/scheduler/common');
 const { KaraFunBridge, BATTLE_MOD, isBattleItem, maskCode, unknownSettingsSupport } = require('./karafun');
 const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
@@ -470,7 +470,8 @@ sched.duoOnlyRule = () => !!settings.duoOnly;
 sched.openCallRule = song => catalogText(song);
 // Règles en vigueur, notées au début de chaque soirée.
 function journalRules() {
-  return { tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
+  return { waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+    tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
     interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
     guestIsTurn: !!sched.opts.guestIsTurn, requirePresence: !!sched.opts.requirePresence,
     roundAppearanceCap: sched.opts.roundAppearanceCap, spacingSongs: sched.opts.spacingSongs,
@@ -3624,6 +3625,9 @@ function publicState(person, tableId, managed = null) {
     rules: { gap: sched.opts.gap, cap: sched.opts.cap, protectTop: sched.opts.protectTop,
       requirePresence: sched.opts.requirePresence, tableRotation: sched.opts.tableRotation,
       weightedTables: sched.opts.weightedTables,
+      // File d'attente (mode par défaut) et son avance, pour la phrase qui
+      // explique l'ordre aux clients. Jamais les bonus : ils restent au bar.
+      waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
       // Durée maximale des titres (secondes, null : pas de limite).
       maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly },
     log: sched.log.slice(-30).reverse(),
@@ -3921,6 +3925,8 @@ function staffState() {
       tableRotation: sched.opts.tableRotation, weightedTables: sched.opts.weightedTables,
       interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
       guestIsTurn: !!sched.opts.guestIsTurn,
+      // File d'attente (mode par défaut) et son avance.
+      waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
       battleCooldownMin: battleVote.cooldownMs / 60000,
       battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
       battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters },
@@ -6596,6 +6602,7 @@ function journalSettingsState() {
     gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: !!sched.opts.requirePresence, tableRotation: !!sched.opts.tableRotation,
     weightedTables: !!sched.opts.weightedTables, interleaveArrivals: sched.opts.interleaveArrivals !== false,
     firstRunMax: sched.opts.firstRunMax || 0, guestIsTurn: !!sched.opts.guestIsTurn,
+    waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
     battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
     battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters, baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
@@ -6949,6 +6956,10 @@ const handlers = {
     const nextTableRotation = 'tableRotation' in body ? !!body.tableRotation : sched.opts.tableRotation;
     const nextWeighted = 'weightedTables' in body ? !!body.weightedTables : sched.opts.weightedTables;
     if (nextWeighted && !nextTableRotation) throw new Error('Active d’abord la rotation des tables.');
+    // « File d'attente » (line.js), le mode par défaut ; coupée, le mode par
+    // tours réglé ci-dessus s'applique.
+    const nextWaitLine = 'waitLine' in body ? body.waitLine : sched.opts.waitLine === true;
+    if (typeof nextWaitLine !== 'boolean') throw new Error('La file d’attente est en service ou non (oui ou non).');
     // Valider toute la requête avant de changer un réglage : un HTTP 400 ne
     // doit jamais modifier silencieusement l'ordre de passage.
     const nextBaseUrl = 'baseUrl' in body ? normalizeBaseUrl(body.baseUrl) : settings.baseUrl;
@@ -7003,6 +7014,11 @@ const handlers = {
     if (nextFirstRun !== null && (!Number.isInteger(nextFirstRun) || nextFirstRun < 0 || nextFirstRun > 50)) {
       throw new Error('Le nombre de nouveaux de suite doit être de 0 à 50 (0 : sans limite).');
     }
+    // Avance d'une première chanson ou d'un retour dans la file d'attente.
+    const nextHeadStart = 'lineHeadStartMin' in body ? strictInt(body.lineHeadStartMin) : null;
+    if (nextHeadStart !== null && (!Number.isInteger(nextHeadStart) || nextHeadStart < 0 || nextHeadStart > LINE_HEAD_START_MAX)) {
+      throw new Error(`L’avance dans la file d’attente doit être de 0 à ${LINE_HEAD_START_MAX} minutes.`);
+    }
     // Case « Un duo où l'on est invité ne fait pas perdre son premier titre »,
     // cochée par défaut : `guestIsTurn` vrai quand elle est décochée.
     const nextGuestIsTurn = 'guestIsTurn' in body ? body.guestIsTurn : !!sched.opts.guestIsTurn;
@@ -7032,14 +7048,28 @@ const handlers = {
     if (body.auto && bridge?.permissions?.addToQueue === false) {
       throw new Error('KaraFun refuse l’ajout de titres au compte FileKaraoke. Vérifie ses permissions.');
     }
-    if (nextTableRotation !== sched.opts.tableRotation || nextWeighted !== sched.opts.weightedTables) {
+    if (nextWaitLine !== (sched.opts.waitLine === true) || nextTableRotation !== sched.opts.tableRotation ||
+        nextWeighted !== sched.opts.weightedTables) {
+      const lineKept = nextWaitLine && sched.opts.waitLine === true;
+      sched.opts.waitLine = nextWaitLine;
       sched.opts.tableRotation = nextTableRotation;
       sched.opts.weightedTables = nextWeighted;
       // Le tour des personnes est conservé : changer de mode ne doit jamais
       // permettre à quelqu'un de rechanter avant ceux qui attendent ce tour.
       // Les lignes placées par le bar gardent leur place ; les autres sont
-      // recalculées selon le nouveau mode.
-      sched.note(`Rotation : ${nextWeighted ? 'compromis, grandes tables un peu plus tôt dans le tour' : nextTableRotation ? 'tables à tour de rôle' : 'chacun son tour, la patience d’abord'}`, 'staff');
+      // recalculées selon le nouveau mode. Le mode par tours choisi reste
+      // noté sous la file d'attente, pour le jour où le bar la coupe : une
+      // page du bar restée ouverte depuis une version précédente le règle
+      // encore sans couper la file, et le journal le dit tel quel.
+      const turns = nextWeighted ? 'compromis, grandes tables un peu plus tôt dans le tour' :
+        nextTableRotation ? 'tables à tour de rôle' : 'chacun son tour, la patience d’abord';
+      sched.note(lineKept ? `Mode par tours gardé en réserve : ${turns} (la file d’attente reste en service)` :
+        `Rotation : ${nextWaitLine ? 'file d’attente, la plus ancienne attente d’abord' : turns}`, 'staff');
+    }
+    if (nextHeadStart !== null && nextHeadStart !== sched.opts.lineHeadStartMin) {
+      sched.opts.lineHeadStartMin = nextHeadStart;
+      sched.note(nextHeadStart ? `File d’attente : une première chanson ou un retour passe comme après ${nextHeadStart} min d’attente` :
+        'File d’attente : sans avance, dans l’ordre des demandes', 'staff');
     }
     if ('interleaveArrivals' in body && !!body.interleaveArrivals !== (sched.opts.interleaveArrivals !== false)) {
       sched.opts.interleaveArrivals = !!body.interleaveArrivals;
@@ -7128,6 +7158,7 @@ const handlers = {
       tableRotation: SCHED_DEFAULTS.tableRotation, weightedTables: SCHED_DEFAULTS.weightedTables,
       interleaveArrivals: SCHED_DEFAULTS.interleaveArrivals, firstRunMax: SCHED_DEFAULTS.firstRunMax,
       guestIsTurn: SCHED_DEFAULTS.guestIsTurn,
+      waitLine: SCHED_DEFAULTS.waitLine, lineHeadStartMin: SCHED_DEFAULTS.lineHeadStartMin,
       battleCooldownMin: COOLDOWN_MS / 60000, battleRejectedCooldownMin: REJECTED_COOLDOWN_MS / 60000,
       battleVoteMin: VOTE_DURATION_MS / 60000, battleMinVoters: MIN_VOTERS });
     if (settings.closingAt != null) { clearClosing('settings-reset'); sched.version++; }
@@ -7466,6 +7497,7 @@ const handlers = {
     syncAfterChange();
     return { ok: true, started, message: started ?
       'Calcul complet lancé : 30 secondes au plus, puis la recherche continue tant que la file ne change pas. La file affichée reste utilisable pendant ce temps.' :
+      sched.opts.waitLine === true ? 'File recalculée : chacun reprend sa place dans la file d’attente.' :
       'Optimisation indisponible : la file a été recalculée par la règle locale.' };
   },
   // Réglages d'un titre à venir (même déjà chargé dans KaraFun). Le titre en

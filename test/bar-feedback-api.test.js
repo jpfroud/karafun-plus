@@ -91,9 +91,11 @@ const wait = async (predicate, label) => {
   assert.equal(state.solver.plan, 'manual');
 
   // Recalcul forcé : les déplacements manuels sont abandonnés, sans erreur
-  // même quand Timefold n'est pas utilisé (mode démo).
+  // même quand Timefold n'est pas utilisé (mode démo ; file d'attente, où
+  // l'ordre vient des places et où il n'y a rien à optimiser).
   const forced = await ok('/api/staff/queue-optimize', {});
-  assert.match(forced.message, /Timefold|règle locale/);
+  assert.equal(typeof state.settings.waitLine, 'boolean');
+  assert.match(forced.message, state.settings.waitLine ? /chacun reprend sa place dans la file d’attente/ : /Timefold|règle locale/);
   state = await staff();
   assert.equal(state.manualChanges.length, 0);
   assert.notEqual(state.solver.plan, 'manual');

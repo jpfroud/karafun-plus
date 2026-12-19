@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 const song = n => ({ songId: n, title: `Titre ${n}`, artist: 'Simulation' });
 const play = s => {

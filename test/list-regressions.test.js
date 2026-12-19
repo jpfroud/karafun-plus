@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
+const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 const song = n => ({ songId: n, title: `Titre ${n}`, artist: 'Artiste' });
 
@@ -83,7 +85,7 @@ function send(s) {
 // passaient d'abord) ; aux retours, à patience égale, la plus ancienne
 // attente passe d'abord, avant la règle des tables : JP, qui redemande avant
 // les tables 2 et 3, repasse avant elles, même juste après Marine.
-test('JP, Marine, table 2, table 3 : premiers passages dans l’ordre d’ajout, puis à patience égale la plus ancienne attente avant la règle des tables', () => {
+classicTest('JP, Marine, table 2, table 3 : premiers passages dans l’ordre d’ajout, puis à patience égale la plus ancienne attente avant la règle des tables', () => {
   const s = new Scheduler();
   const jp = s.join({ tableId: '1', name: 'JP', headcount: 2 });
   s.chooseSong(jp, song(101));
@@ -131,7 +133,7 @@ test('JP, table 2, table 3, Marine : ajoutés avant elle, les titres des autres 
   assert.deepEqual(played, ['JP', 'Table 2', 'Table 3', 'Marine']);
 });
 
-test('la prévision et la file provisoire suivent la sélection réelle', () => {
+classicTest('la prévision et la file provisoire suivent la sélection réelle', () => {
   const s = new Scheduler();
   const jp = s.join({ tableId: '1', name: 'JP', headcount: 2 });
   const marine = s.join({ tableId: '1', name: 'Marine' });

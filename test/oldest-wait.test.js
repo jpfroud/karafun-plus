@@ -25,6 +25,8 @@ const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 const settings = () => ({ auto: true, autoPlay: false, baseUrl: 'https://chant.example.test',
   pushDelaySec: 45, playDelaySec: 8 });

@@ -17,6 +17,8 @@
 // l'heure pour comparer deux réponses.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
+const classicTest = require('./rotation-classique').classicTests(test);
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -673,7 +675,7 @@ test('sans optimiseur ni plan : aucune empreinte de file calculée à chaque lec
 // servie par la prévision gardée, recalculait alors l'empreinte de la file
 // pour _maybeRequestSolver : plus cher que la lecture elle-même (0,3 ms à 400
 // invités, contre quelques microsecondes).
-test('optimiseur disponible ou plan du bar : les lectures gardées ne recalculent pas l’empreinte de la file', () => {
+classicTest('optimiseur disponible ou plan du bar : les lectures gardées ne recalculent pas l’empreinte de la file', () => {
   const s = new Scheduler({ solverEnabled: false });
   const optimiser = idleOptimiser();
   s.solverBridge = optimiser;
@@ -705,7 +707,7 @@ test('optimiseur disponible ou plan du bar : les lectures gardées ne recalculen
 // La prévision gardée ne fait pas taire l'optimiseur : revenu après sa pause
 // de sécurité, il reçoit l'état courant à la lecture suivante, sans attendre
 // un changement de la file.
-test('optimiseur revenu après une panne : la lecture suivante du même état lui redemande l’ordre', async () => {
+classicTest('optimiseur revenu après une panne : la lecture suivante du même état lui redemande l’ordre', async () => {
   const s = new Scheduler({ solverEnabled: false });
   let up = true;
   const asked = [];
@@ -729,7 +731,7 @@ test('optimiseur revenu après une panne : la lecture suivante du même état lu
 // L'optimiseur refuse plus de 200 titres : avant, chaque changement de la
 // file calculait toute une prévision (la graine) pour ce seul refus, en plus
 // de celle des lectures.
-test('optimiseur disponible et plus de 200 titres : le refus ne recalcule pas une seconde prévision', () => {
+classicTest('optimiseur disponible et plus de 200 titres : le refus ne recalcule pas une seconde prévision', () => {
   const s = new Scheduler({ solverEnabled: false });
   const requests = [];
   s.solverBridge = { available: true, solve(request) { requests.push(request); return new Promise(() => {}); }, close() {} };

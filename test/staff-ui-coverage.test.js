@@ -542,6 +542,49 @@ test('page du bar : poids des bonus identiques à BONUS_WEIGHTS de l’ordonnanc
   assert.deepEqual({ ...copy }, { ...BONUS_WEIGHTS });
 });
 
+// File d'attente (v3.10.0) : la page du bar écrit un bonus en minutes avec sa
+// copie de LINE_BONUS_MIN et borne le champ de l'avance comme le serveur.
+test('page du bar : minutes d’un bonus et bornes de l’avance identiques à celles de l’ordonnanceur', () => {
+  const { DEFAULTS, LINE_BONUS_MIN, LINE_HEAD_START_MAX } = require('../lib/scheduler/common');
+  assert.equal(Number(html.match(/const LINE_BONUS_MIN = (\d+);/)?.[1]), LINE_BONUS_MIN);
+  assert.ok(html.includes(`bonus et malus (${LINE_BONUS_MIN} minutes d’avance ou de retard par niveau)`));
+  assert.ok(html.includes(`<input id="lineHeadStartMin" type="number" inputmode="numeric" min="0" max="${LINE_HEAD_START_MAX}">`));
+  assert.ok(html.includes(`lineHeadStartMin: settingsField('lineHeadStartMin', 0, ${LINE_HEAD_START_MAX}, 'minutes', ${DEFAULTS.lineHeadStartMin}),`));
+  assert.ok(html.includes(`Avance d’une première chanson (0 à ${LINE_HEAD_START_MAX} min)`));
+});
+
+// Dans la file d'attente, un niveau de bonus vaut des minutes d'avance ou de
+// retard : les phrases « un tour sur deux », « deux fois plus souvent » des
+// modes par tours n'y décrivent plus rien.
+test('file d’attente : menu, étiquette et phrase d’un bonus en minutes d’avance ou de retard', async () => {
+  const world = baseWorld();
+  world.settings = { ...world.settings, waitLine: true, lineHeadStartMin: 45 };
+  world.people[1].bonus = 3;
+  const page = await openPage({ world });
+  const row = id => page.in('identityBody', `[data-identity-person="${id}"]`);
+  const help = id => row(id).querySelector('[data-person-bonus-help]');
+  const tableHelp = () => page.$('identityBody').querySelectorAll('[data-table-bonus-help]').map(node => node.textContent);
+  assert.deepEqual(row('bruno').querySelector('[data-person-bonus]').querySelectorAll('option').map(option => option.textContent),
+    ['−3 : 30 min de retard', '−2 : 20 min de retard', '−1 : 10 min de retard', 'Aucun',
+      '+1 : 10 min d’avance', '+2 : 20 min d’avance', '+3 : 30 min d’avance']);
+  assert.equal(help('bruno').textContent, 'Bonus +3');
+  assert.equal(help('bruno').title, '+3 : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
+  // Les niveaux de la personne et de sa table s'ajoutent, bornés à ±3.
+  page.world.tables[0].bonus = -3;
+  await page.poll();
+  assert.equal(help('bruno').title, '+3, avec le bonus de la table (−3) : passe à sa place dans la file, comme les autres.');
+  assert.deepEqual(tableHelp(), ['Bonus de la table −3 : chaque personne de la table passe comme après 30 minutes d’attente de moins.']);
+  page.world.people[1].bonus = 2;
+  page.world.tables[0].bonus = 2;
+  await page.poll();
+  assert.equal(help('bruno').title, '+2, avec le bonus de la table (+2) : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
+  assert.equal(row('alice').querySelector('[data-person-bonus]').title,
+    'Bonus ou malus, réservé au bar. Aucun, avec le bonus de la table (+2) : passe comme après 20 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
+  // Le bar repasse à un mode par tours : les phrases des tours reviennent.
+  await page.update({ settings: { ...world.settings, waitLine: false } });
+  assert.equal(row('bruno').querySelector('[data-person-bonus]').querySelectorAll('option')[0].textContent, '−3 : un tour sur deux');
+});
+
 test('repères chanteurs : recherche, filtre de table, bonus, départ et retour', async () => {
   const page = await openPage();
   assert.equal(page.$('identityCount').textContent, '4');
@@ -1891,6 +1934,17 @@ test('optimisation de la file : état affiché et recalcul', async () => {
   assert.equal(pill().textContent, 'Ordre calculé localement');
   assert.equal(text(), 'Optimisation approfondie non utilisée dans ce mode.');
   assert.match(diag(), /OrdonnancementSimulation locale/);
+  // File d'attente : l'ordre vient des places, avec ou sans optimiseur installé.
+  for (const configured of [false, true]) {
+    await page.update({ solver: { line: true, configured, available: configured } });
+    assert.equal(pill().textContent, 'File d’attente');
+    assert.equal(pill().className, 'pill ok');
+    assert.equal(text(), 'On chante dans l’ordre d’attente : l’optimisation approfondie ne sert pas dans ce mode.');
+    assert.equal(page.$('solverText').classList.contains('unavailable'), false);
+  }
+  await page.update({ solver: { line: true, plan: 'manual' } });
+  assert.equal(pill().textContent, 'Ordre modifié par le bar');
+  assert.equal(text(), 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.');
   await page.update({ solver: { configured: true, available: false, fallbackLastError: 'Java absent.' } });
   assert.equal(pill().textContent, 'Optimisation indisponible');
   assert.equal(pill().className, 'pill warn');
@@ -2752,6 +2806,8 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.equal(page.$('interleaveArrivals').checked, false);
   assert.equal(page.$('guestKeepsFirst').checked, false, 'duo invité compté comme le premier titre');
   assert.equal(page.$('rotationPeople').checked, true);
+  assert.equal(page.$('rotationLine').checked, false, 'état sans `waitLine` : un mode par tours');
+  assert.deepEqual(['lineRules', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [true, false, false, true]);
   assert.equal(page.doc.getElementById('saveRules'), null, 'plus de bouton « Enregistrer les règles »');
   page.$('requirePresence').checked = true;
   dispatch(page.$('requirePresence'), 'input');
@@ -2798,15 +2854,20 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { auto: true });
   await page.change(page.$('autoPlay'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { autoPlay: true });
+  // Un mode par tours choisi coupe la file d'attente dans le même envoi.
   await page.change(page.$('rotationTables'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { tableRotation: true, weightedTables: false });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: false });
   assert.equal(page.toast().text, 'Mode de rotation enregistré ; la file est recalculée');
   await page.change(page.$('rotationCompromise'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { tableRotation: true, weightedTables: true });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: true });
   await page.change(page.$('rotationPeople'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { tableRotation: false, weightedTables: false });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: false, weightedTables: false });
+  await page.change(page.$('rotationLine'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: true }, 'le mode par tours réglé reste en réserve');
+  assert.equal(page.toast().text, 'Mode de rotation enregistré ; la file est recalculée');
   const count = page.posts.length;
   await page.change(page.$('rotationTables'), false);
+  await page.change(page.$('rotationLine'), false);
   assert.equal(page.posts.length, count, 'un bouton radio décoché n’envoie rien');
   await page.change(page.$('interleaveArrivals'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { interleaveArrivals: true });
@@ -2815,6 +2876,23 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   await page.update({ settings: { ...world.settings, tableRotation: true, weightedTables: true }, app: {} });
   assert.equal(page.$('rotationCompromise').checked, true);
   assert.equal(page.$('rotationTables').checked, false);
+  // File d'attente en service (réglage d'origine) : son choix est coché même
+  // si un mode par tours reste réglé en réserve, l'avance apparaît, et les
+  // réglages propres aux tours sont repliés.
+  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, tableRotation: true, weightedTables: true } });
+  assert.deepEqual(['rotationLine', 'rotationPeople', 'rotationTables', 'rotationCompromise'].map(id => page.$(id).checked), [true, false, false, false]);
+  assert.deepEqual(['lineRules', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [false, true, true, false]);
+  assert.equal(page.$('lineHeadStartMin').value, 45);
+  await page.type(page.$('lineHeadStartMin'), '30');
+  page.runTimers(800);
+  await page.flush();
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineHeadStartMin: 30 });
+  const kept = page.postsTo('/api/staff/settings').length;
+  await page.type(page.$('lineHeadStartMin'), '121');
+  page.runTimers(800);
+  await page.flush();
+  assert.equal(page.postsTo('/api/staff/settings').length, kept, 'au-delà de 120 minutes, rien ne part');
+  assert.equal(page.doc.body.querySelector('[data-save-status="lineHeadStartMin"]').textContent, 'Non enregistré : entre 0 et 120 minutes');
   assert.equal(page.$('appVersion').textContent, '');
   assert.equal(page.$('appVersion').title, 'Version installée sur ce PC');
 });
@@ -5891,7 +5969,8 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
   const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
   assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
-  assert.deepEqual(['rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold), Array(4).fill('Ordre de passage'));
+  assert.deepEqual(['rotationLine', 'lineHeadStartMin', 'rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold), Array(6).fill('Ordre de passage'));
+  assert.equal(inFold('fairnessLineNote'), 'Équité : réglages avancés');
   assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
   assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
   assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');

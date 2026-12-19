@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 // Capture du 28/09 : Johnny est seul au troisième titre, puis réapparaît
 // déjà au cinquième en duo avec Osark. Yannick et Kenny attendent encore leur

@@ -398,6 +398,9 @@ window.CLIENT_TRANSLATIONS = {
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
       '1re fois': '1st time',
       'Pas encore chanté ce soir : passe en priorité.': 'Hasn’t sung yet tonight: goes first.',
+      // File d'attente (réglage d'origine depuis la v3.10) : l'ordre en une phrase.
+      'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.': 'Queue order: whoever has waited the longest sings first. The bar may adjust the order.',
+      'Première chanson de la soirée : passe comme après {min} min d’attente.': 'First song tonight: goes as if after a {min} min wait.',
 
       // Alertes de titres en double
       'Ce titre vient d’être lancé sur scène.': 'This song was just started on stage.',
