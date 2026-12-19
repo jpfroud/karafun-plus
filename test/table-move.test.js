@@ -8,6 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
+// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
+const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 const { REGROUPED_FIELDS, REGROUPED_RECEIPT_KEYS } = require('../lib/scheduler/passages');
 
@@ -193,7 +195,7 @@ test('_regroupState : forget, rename, copy et close, structure par structure, sa
     { lastGroup: null, roundGroups: [], recentGroups: [], departures: 2 });
 });
 
-test('C1 : « Chacun son tour » après une scission (source déjà passée, qui vient de chanter, pas encore passée)', () => {
+classicTest('C1 : « Chacun son tour » après une scission (source déjà passée, qui vient de chanter, pas encore passée)', () => {
   const run = (warmup, split, reference = false) => withClock(tick => {
     const { s } = night();
     const lea = s.join({ tableId: '1', name: 'Léa', headcount: 2 }); tick(1000);
@@ -490,7 +492,7 @@ const UNGROUPED_RECEIPT_KEYS = {
   turnCredit: ['rolledBack', 'roundCharged', 'emptied'],
   state: ['appearanceSerial', 'roundPeople', 'roundUse', 'roundApps', 'roundOwed', 'departures', 'duetCooldowns', 'qIndex', 'people'],
   row: ['id', 'sung', 'duetGuestCount', 'lastAppearanceTurn', 'lastSungAt', 'waitingSince', 'confirmedAt', 'over', 'held',
-    'readySerial', 'readySince', 'firstAskedAt'],
+    'readySerial', 'readySince', 'firstAskedAt', 'placeTurn'],
   staffDuo: ['ownerId', 'partnerId', 'at', 'entryId', 'serialBefore', 'before', 'after', 'serialAfter', 'placed', 'kindBefore'],
 };
 

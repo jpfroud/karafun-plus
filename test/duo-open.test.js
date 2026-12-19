@@ -15,6 +15,9 @@
 // sauf le faux KaraFun (fake-karafun.js) sur un port libre.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
+const { classicRotation, classicTests } = require('./rotation-classique');
+const classicTest = classicTests(test);
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -356,8 +359,10 @@ test('choix automatique à l’envoi seulement : le meilleur niveau, puis le pre
 test('choix d’office : seulement un candidat avec qui la file prendrait le duo ; l’annonce de l’auteur tient, sinon il chante seul', () => {
   // Le meilleur candidat vient de chanter (espacement), est au plafond du
   // tour ou a un « Pas prêt » en cours : une autre candidate est prise et
-  // Léa, annoncée, part juste après Max, en duo.
-  for (const blocker of ['vient de chanter', 'plafond du tour', '« Pas prêt »']) {
+  // Léa, annoncée, part juste après Max, en duo. Le plafond du tour n'existe
+  // que dans les modes par tours : la file d'attente ne compte pas de tours.
+  const turns = !new Scheduler().opts.waitLine;
+  for (const blocker of ['vient de chanter', ...(turns ? ['plafond du tour'] : []), '« Pas prêt »']) {
     const { s, lea, max, zoe } = night();
     const ana = s.join({ tableId: '4', name: 'Ana', headcount: 2 });
     s.commit(s.select()); // Max vient de chanter
@@ -472,7 +477,7 @@ function regulars(cast, { rounds = 1, then = [] } = {}) {
 // Un candidat déjà passé dans le tour était pris d'office et passait devant
 // ceux qui attendaient, alors que le même candidat, choisi par l'auteur
 // pendant la retenue, repassait par les règles de la file (_duetOnAnnounced).
-test('choix d’office : le duo part seulement si la file le prendrait, comme un choix de l’auteur pendant la retenue', () => {
+classicTest('choix d’office : le duo part seulement si la file le prendrait, comme un choix de l’auteur pendant la retenue', () => {
   const cast = ['Gus', 'Xavier', 'Yan', 'Zoé', 'Olivia', 'Hugo', 'Inès', 'Jules'];
   const build = () => {
     const night = regulars(cast, { then: ['Gus', 'Xavier', 'Yan', 'Zoé'] });
@@ -552,7 +557,7 @@ test('choix d’office, petite salle : l’espacement n’écarte pas tout le mo
 
 // Relecture (passe 9) : le duo complété d'office perdait la dette du passage
 // choisi, et son auteur rechantait avant ceux qui attendaient.
-test('choix d’office : le duo garde la dette du passage choisi, annoncé ou non', () => {
+classicTest('choix d’office : le duo garde la dette du passage choisi, annoncé ou non', () => {
   // Olivia, Gaston et Ana ont chanté ; la table d'Ana arrive au complet. Pour
   // ne pas faire chanter cette table deux fois de suite, Olivia repasse avant
   // les nouveaux venus (anti-série), en dette sur le tour suivant.
@@ -2274,7 +2279,7 @@ test('choix d’office, ligne placée par le bar envoyée scène libre sans anno
 // (une arrivée depuis l'annonce, un plan Timefold que le duo d'essai faisait
 // perdre), l'essai refusait tous les candidats : l'auteur chantait seul à la
 // même place et apprenait qu'aucun candidat ne pouvait chanter.
-test('choix d’office : une arrivée depuis l’annonce ou un plan adopté ne font pas refuser un candidat qui peut chanter', () => {
+test('choix d’office : une arrivée depuis l’annonce ou un plan adopté ne font pas refuser un candidat qui peut chanter', t => {
   // Arrivée : Ana, Cléo, Dan et Eva ont chanté leur premier titre ; Ana est
   // annoncée pour son deuxième ; Bea, jamais montée sur scène, postule ; Nils
   // ajoute son premier titre avant l'envoi.
@@ -2292,7 +2297,8 @@ test('choix d’office : une arrivée depuis l’annonce ou un plan adopté ne f
   }
   // Plan adopté (« Tables à tour de rôle ») qui place Ana devant Cléo,
   // arrivée avant elle : Ana est annoncée avec le plan ; Bea, jamais montée
-  // sur scène, postule.
+  // sur scène, postule. Modes par tours : la file d'attente n'a pas de plan.
+  classicRotation(t);
   {
     const { s, P, add, who } = room(['Cléo', 'Dan', 'Ana', 'Bea'], { tableRotation: true });
     for (const name of ['Cléo', 'Dan', 'Ana']) add(P[name]);
@@ -2414,7 +2420,7 @@ test('choix d’office, « Je suis là » obligatoire : une arrivée depuis l’
 
 // Relecture (passe 11, états) : chaque cas du choix d'office sans candidat
 // qui convienne part en solo à sa place, l'appel ouvert jusqu'à l'accusé.
-test('choix d’office sans candidat qui convienne : le passage part seul à sa place, quel que soit son cas', () => {
+test('choix d’office sans candidat qui convienne : le passage part seul à sa place, quel que soit son cas', t => {
   // Scène libre sans annonce : aucune réservation n'est créée.
   {
     const { s, lea, max } = night();
@@ -2465,7 +2471,9 @@ test('choix d’office sans candidat qui convienne : le passage part seul à sa 
     assert.equal(who(s.select({ sending: true })), 'Olivia');
     assert.equal(call.duet.state, 'open');
   }
-  // Annonce faite avec un plan adopté, toujours en place : Eva vient de chanter.
+  // Annonce faite avec un plan adopté, toujours en place : Eva vient de
+  // chanter. Modes par tours : la file d'attente n'a pas de plan.
+  classicRotation(t);
   {
     const { s, P, add, play, who } = room(['Cléo', 'Dan', 'Ana', 'Eva'], { tableRotation: true });
     add(P.Eva);

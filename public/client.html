@@ -237,6 +237,8 @@
   .client .qlist li.me.first::before { left: 0; }
   .client .qlist li.first .num { color: #ffd166; }
   .client .qlist li.first .cover { box-shadow: 0 0 0 2px #ffc247; }
+  /* File d'attente : la règle de l'ordre en une phrase, au-dessus de la file. */
+  .client #queueRule { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   /* Explication de « 1re fois », au-dessus de la file : la même pastille, puis la règle en une phrase. */
   .client #queueLegend { margin: 0 0 10px; padding: 8px 10px; border-radius: 12px; background: rgba(255,209,102,.07);
     border: 1px solid rgba(255,209,102,.2); color: var(--text); font-size: 13px; line-height: 1.7; }
@@ -516,7 +518,8 @@
 
   <section id="tab-queue" role="tabpanel" aria-labelledby="nav-queue" hidden>
     <div class="card">
-      <p id="queueLegend" hidden><span class="badge new"></span><span data-i18n>Pas encore chanté ce soir : passe en priorité.</span></p>
+      <p id="queueRule" hidden></p>
+      <p id="queueLegend" hidden><span class="badge new"></span><span data-i18n>Pas encore chanté ce soir : passe en priorité.</span><span id="queueLegendLine" hidden></span></p>
       <ul class="qlist" id="queueList"></ul>
       <p id="queueEmpty" class="empty-copy" hidden data-i18n>Aucune chanson en attente pour le moment.</p>
     </div>
@@ -3626,8 +3629,18 @@
     }).join('');
     // Explication de « 1re fois » en clair : un téléphone n'affiche pas les
     // infobulles (relecture du 1er décembre 2026). La même pastille, puis la règle.
-    $('queueLegend').hidden = !queue.some(item => item.isNew);
+    // File d'attente (réglage d'origine du bar, `rules.waitLine`) : l'ordre
+    // expliqué en une phrase dès qu'il y a une file, et « 1re fois » n'y est
+    // plus une priorité mais une avance en minutes (aucune phrase à 0).
+    const line = state?.rules?.waitLine === true;
+    const headStart = line ? Number(state.rules.lineHeadStartMin) || 0 : 0;
+    $('queueRule').hidden = !line || !queue.length;
+    $('queueRule').textContent = line ? t('Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.') : '';
+    $('queueLegend').hidden = !queue.some(item => item.isNew) || (line && !headStart);
     $('queueLegend').querySelector('.badge').innerHTML = firstBadgeContent();
+    $('queueLegend').querySelector('[data-i18n]').hidden = line;
+    $('queueLegendLine').hidden = !line;
+    $('queueLegendLine').textContent = line ? t('Première chanson de la soirée : passe comme après {min} min d’attente.', { min: headStart }) : '';
     const localWaiting = waiting.filter(person => ids.has(String(person.id)));
     // Carte « sans chanson » masquée quand elle est vide (E2), toujours en solo.
     $('waitingCard').hidden = !!state?.table?.individual || !localWaiting.length;

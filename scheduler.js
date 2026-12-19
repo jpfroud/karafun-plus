@@ -2,6 +2,16 @@
 /*
  * Règles de la file d'attente (logique pure, sans réseau).
  *
+ * Mode « File d'attente » (`opts.waitLine`, en service par défaut depuis la
+ * v3.10.0) : une seule file, la plus ancienne attente d'abord. Sa règle, ses
+ * exceptions et leurs raisons sont dans lib/scheduler/line.js. Le prochain
+ * annoncé, les gestes du bar, les duos, la présence et les tables ci-dessous
+ * y valent aussi ; les tours, la patience, la rotation des tables, le cycle
+ * des premiers passages et la fréquence des bonus n'y rangent plus personne :
+ * ce sont les règles des trois modes par tours (« Chacun son tour », « Tables
+ * à tour de rôle », « Compromis »), repris dès que le bar coupe la file
+ * d'attente.
+ *
  * - Un ticket par chanteur. On entre dans la file quand on choisit sa 1re chanson.
  * - Nouveau : au milieu de la file, jamais dans les 5 prochains, derrière les nouveaux
  *   des autres tables qui attendent encore leur 1re chanson. Les chanteurs d'une même
@@ -66,7 +76,7 @@
  *   retarde pas la personne qui l'invite.
  */
 const { crypto, TimefoldBridge, DEFAULTS, bonusWeight, HISTORY_LIMIT, DEFER_MAX, INBOX_MAX, INBOX_TTL_MS, EPS, id, token,
-  SONG_GAP_MAX_SEC, SONG_GAP_SAMPLES, SONG_GAP_MIN_SAMPLES, BEHIND_MAX } = require('./lib/scheduler/common');
+  SONG_GAP_MAX_SEC, SONG_GAP_SAMPLES, SONG_GAP_MIN_SAMPLES, BEHIND_MAX, LINE_HEAD_START_MAX } = require('./lib/scheduler/common');
 
 class Scheduler {
   // Prénom : 24 caractères au plus ; deux prénoms sont les mêmes à la casse
@@ -104,6 +114,11 @@ class Scheduler {
       this.opts.firstRunMax = DEFAULTS.firstRunMax;
     }
     if (typeof this.opts.guestIsTurn !== 'boolean') this.opts.guestIsTurn = DEFAULTS.guestIsTurn;
+    if (typeof this.opts.waitLine !== 'boolean') this.opts.waitLine = DEFAULTS.waitLine;
+    if (!(Number.isInteger(this.opts.lineHeadStartMin) && this.opts.lineHeadStartMin >= 0 &&
+        this.opts.lineHeadStartMin <= LINE_HEAD_START_MAX)) {
+      this.opts.lineHeadStartMin = DEFAULTS.lineHeadStartMin;
+    }
     this.people = new Map();  // personId -> personne
     this.byToken = new Map(); // token -> personId
     this.tables = new Map();  // tableId -> table
@@ -889,7 +904,7 @@ class Scheduler {
       recentGroups: this.recentGroups.slice(-HISTORY_LIMIT),
       duetCooldowns: [...this.duetCooldowns],
       rotation: [!!this.opts.tableRotation, !!this.opts.weightedTables, this.opts.interleaveArrivals !== false,
-        this.opts.firstRunMax, this.opts.guestIsTurn === true],
+        this.opts.firstRunMax, this.opts.guestIsTurn === true, this._lineOn(), this.opts.lineHeadStartMin],
       appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
       registered: this.opts.tableRotation && this.opts.weightedTables ?
         [...this._registeredWeights()].filter(([group]) => sized.has(group)) : null,
@@ -1295,7 +1310,7 @@ class Scheduler {
       id: id(), token: token(), name, tableId: t.id, photo: photo || null,
       joinedAt: Date.now(), song: null, backlog: [], sung: 0, over: 0, held: 0,
       confirmedAt: 0, duet: null, duetOf: null, invite: null, lastSeen: Date.now(),
-      privateNote: '', withdrawnAt: null, lastAppearanceTurn: 0,
+      privateNote: '', withdrawnAt: null, lastAppearanceTurn: 0, placeTurn: 0,
     };
     p.group = t.individual ? `${t.id}#${p.id}` : t.id;
     if (nameRequired) p.nameRequired = true;
@@ -1573,6 +1588,8 @@ class Scheduler {
     delete p.givenWait;
     p.readySerial = Number.isSafeInteger(given?.readySerial) ? Math.min(given.readySerial, this._waitSerial()) : this._waitSerial();
     p.readySince = Number.isFinite(given?.readySince) ? given.readySince : this._readyStamp();
+    // File d'attente : le repère de la place cédée vient avec elle (line.js).
+    if (Number.isSafeInteger(given?.placeTurn) && given.placeTurn >= 0) p.placeTurn = Math.min(given.placeTurn, this.appearanceSerial);
   }
 
   // Compteur d'un début d'attente : les passages déjà commencés sur scène.
@@ -1739,7 +1756,7 @@ class Scheduler {
 
 // La classe est répartie par thème dans lib/scheduler/ : chaque fichier
 // déclare une classe de méthodes, recopiées ici sur Scheduler.prototype.
-for (const part of ['duets', 'presence', 'staff', 'solver', 'rotation', 'passages', 'tables']) {
+for (const part of ['duets', 'presence', 'staff', 'solver', 'rotation', 'line', 'passages', 'tables']) {
   const methods = Object.getOwnPropertyDescriptors(require(`./lib/scheduler/${part}`).prototype);
   for (const [name, descriptor] of Object.entries(methods)) {
     if (name === 'constructor') continue;

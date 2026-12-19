@@ -217,20 +217,27 @@
     <div class="row wrap"><label class="switch phone-rule-switch"><input id="onePersonPerPhone" type="checkbox"> Un prénom par téléphone aux tables</label><span class="save-status" data-save-status="onePersonPerPhone" aria-live="polite"></span></div>
     <p class="small muted">Coupé (par défaut) : un téléphone peut inscrire plusieurs personnes de sa table, comme avant. Activé : chacun s’inscrit avec son propre téléphone, et pour gérer une personne de plus (quelqu’un sans téléphone), le téléphone demande l’accord du bar, qui choisit combien ce téléphone peut en gérer. Dans les deux cas, « Repères » liste les téléphones qui gèrent plusieurs personnes et la file les marque d’un 📱 : quand l’une d’elles passe, vérifie qui monte sur scène. Un onglet privé ou un autre navigateur compte comme un autre téléphone.</p>
     <details class="disclosure"><summary>Ordre de passage</summary>
-    <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage dans le tour">
-      <p class="small">Dans tous les modes, personne ne rechante avant les premiers passages et chacun chante une fois par tour (bonus et malus à part) : le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
-      <label class="switch"><input type="radio" name="rotationMode" id="rotationPeople" value="people"> Chacun son tour (recommandé)</label>
+    <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage">
+      <label class="switch"><input type="radio" name="rotationMode" id="rotationLine" value="line"> File d’attente (recommandé)</label>
+      <p class="small muted">Une seule file : la personne qui attend depuis le plus longtemps chante. On attend depuis la fin de son dernier titre, qu’on ait déjà un titre en liste ou qu’on le choisisse plus tard ; pour une première chanson, depuis sa demande. Une première chanson, ou un retour après une longue pause, passe comme après l’avance réglée ci-dessous, pas plus : quelqu’un qui attend depuis plus longtemps que cette avance n’est plus doublé. Personne ne chante deux fois pendant l’attente d’un autre, sauf ces exceptions, toutes limitées : le prochain annoncé et tes gestes (« Priorité », déplacements) ; trois chansons au moins entre deux montées sur scène d’une même personne ; bonus et malus (10 minutes d’avance ou de retard par niveau). Table qui arrive en nombre : ses premières chansons alternent avec les autres tables au lieu de se suivre toutes ; seule l’avance est rendue, personne ne passe ainsi devant quelqu’un qui attend depuis qu’il a quitté la scène.</p>
+      <div class="rule-fields" id="lineRules">
+        <label for="lineHeadStartMin">Avance d’une première chanson (0 à 120 min) <span class="hint">Une personne qui n’a pas encore chanté ce soir, ou qui revient après une longue pause, passe comme si elle attendait déjà depuis ce temps. 45 : elle passe devant ceux qui ont quitté la scène depuis moins de 45 minutes, derrière les autres. 0 : dans l’ordre des demandes, sans avance. 120 : presque toujours la première.</span><span class="field-number"><input id="lineHeadStartMin" type="number" inputmode="numeric" min="0" max="120"> minutes</span><span class="save-status" data-save-status="lineHeadStartMin" aria-live="polite"></span></label>
+      </div>
+      <p class="small">Les trois modes par tours (ceux d’avant la version 3.10) : personne ne rechante avant les premiers passages, qui passent toujours d’abord, et chacun chante une fois par tour (bonus et malus à part) ; le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
+      <label class="switch"><input type="radio" name="rotationMode" id="rotationPeople" value="people"> Chacun son tour</label>
       <p class="small muted">Priorité : la patience, puis la personne qui attend depuis le plus longtemps. Pour les premiers passages, les tables tournent : un premier de chaque table, les tables et leurs chanteurs dans l’ordre d’ajout des titres ; ensuite, chacun repasse dans l’ordre du tour précédent, et la même table peut enchaîner au changement de tour quand les tables n’ont pas autant de titres prêts.</p>
       <label class="switch"><input type="radio" name="rotationMode" id="rotationTables" value="tables"> Tables à tour de rôle</label>
       <p class="small muted">Priorité : la rotation des tables, puis la patience ; à part égale, la personne qui attend depuis le plus longtemps. Les tables passent à tour de rôle quel que soit leur nombre de chanteurs : les petites tables chantent tôt dans le tour, la grande table enchaîne ses chanteurs restants en fin de tour.</p>
       <label class="switch"><input type="radio" name="rotationMode" id="rotationCompromise" value="compromise"> Compromis</label>
       <p class="small muted">Priorité : la rotation des tables, puis la patience, comme « Tables à tour de rôle », mais une grande table passe un peu plus tôt dans le tour : une table de 4 compte comme 2 solistes, une table de 9 comme 3. Taille d’une table : les inscrits que le bar n’a pas marqués « Parti » qui ont un titre, prêt ou non, ou ont déjà chanté un de leurs titres ce soir (pas seulement en invité d’un duo) ; pas les places déclarées.</p>
+      <div id="turnChecks">
       <label class="switch"><input id="interleaveArrivals" type="checkbox"> Intercaler une table qui arrive en nombre</label>
       <p class="small muted">Recommandé. Quand une nouvelle table inscrit plusieurs chanteurs d’un coup, les habitués peuvent chanter une fois entre eux au lieu d’attendre toute la table. Personne ne chante deux fois pendant l’attente d’un nouveau.</p>
       <label class="switch"><input id="guestKeepsFirst" type="checkbox"> Un duo où l’on est invité ne fait pas perdre son premier titre</label>
       <p class="small muted">Cochée par défaut. Tant qu’une personne n’a chanté aucun de ses titres, un duo où elle n’était qu’invitée ne compte pas : son premier titre reste un premier passage et ne suit pas le duo quand d’autres attendent (une ou deux chansons au moins entre les deux). Décochée : le duo compte comme son passage et son titre attend le tour suivant, comme avant ; les autres attendent un peu moins.</p>
+      </div>
     </div>
-    <div class="rule-fields">
+    <div class="rule-fields" id="turnFields">
       <label for="firstRunMax">Nouveaux de suite au plus devant un habitué (0 à 50) <span class="hint">Quand des personnes arrivent, de plusieurs tables ou non : au plus ce nombre de premiers passages d’affilée ; ensuite une personne qui a déjà chanté et attend son tour passe, la plus ancienne attente d’abord. 1 : un nouveau, un habitué, un nouveau… 0 : les nouveaux passent tous d’abord, comme avant ce réglage.</span><span class="field-number"><input id="firstRunMax" type="number" inputmode="numeric" min="0" max="50"> nouveaux</span><span class="save-status" data-save-status="firstRunMax" aria-live="polite"></span></label>
     </div>
     </details>
@@ -255,6 +262,7 @@
     </div>
     </details>
     <details class="disclosure"><summary>Équité : réglages avancés</summary>
+      <p class="small muted" id="fairnessLineNote" hidden>Dans la file d’attente, ces deux réglages ne servent plus qu’à départager deux places exactement égales.</p>
       <div class="rule-fields">
         <label for="gap">Écart à l’inscription entre deux chanteurs d’une même table (1 à 10) <span class="hint">Quand un nouveau chanteur ajoute son premier titre, on essaie de l’éloigner des chanteurs déjà inscrits à sa table. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : cet écart ne change plus leur ordre, sauf pour un duo avec quelqu’un qui a déjà chanté.</span><span class="field-number"><input id="gap" type="number" inputmode="numeric" min="1" max="10"> places</span><span class="save-status" data-save-status="gap" aria-live="polite"></span></label>
         <label for="cap">Recul maximal d’un chanteur pendant une attente (1 à 50) <span class="hint">Place donnée au titre d’un nouveau parmi les inscrits. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : ce recul ne sert plus qu’à départager deux passages à égalité. Pour limiter les nouveaux qui passent d’affilée : « Nouveaux de suite au plus », dans « Ordre de passage ».</span><span class="field-number"><input id="cap" type="number" inputmode="numeric" min="1" max="50"> places</span><span class="save-status" data-save-status="cap" aria-live="polite"></span></label>
@@ -384,10 +392,17 @@
   const selectedLines = new Set();
   const BONUS_LABELS = { '-3': '−3 : un tour sur deux', '-2': '−2 : deux tours sur trois', '-1': '−1 : un peu moins souvent',
     0: 'Aucun', 1: '+1 : un peu plus souvent', 2: '+2 : une fois et demie plus', 3: '+3 : deux fois plus' };
+  // File d'attente (réglage d'origine) : un niveau vaut des minutes d'avance
+  // ou de retard. Copie de LINE_BONUS_MIN (lib/scheduler/common.js) :
+  // staff-ui-coverage.test.js échoue si elles diffèrent.
+  const LINE_BONUS_MIN = 10;
+  const lineMode = () => S?.settings?.waitLine === true;
+  const lineBonusLabel = value => !value ? 'Aucun' :
+    `${bonusSign(value)} : ${Math.abs(value) * LINE_BONUS_MIN} min ${value > 0 ? 'd’avance' : 'de retard'}`;
   // Ce qu'une personne dit connaître d'une chanson de duo (1 à 3), comme sur les téléphones.
   const KNOWS_WORDS = { 1: 'un peu', 2: 'moyen', 3: 'beaucoup' };
   const bonusOptions = level => [-3, -2, -1, 0, 1, 2, 3].map(value =>
-    `<option value="${value}" ${Number(level || 0) === value ? 'selected' : ''}>${BONUS_LABELS[value]}</option>`).join('');
+    `<option value="${value}" ${Number(level || 0) === value ? 'selected' : ''}>${lineMode() ? lineBonusLabel(value) : BONUS_LABELS[value]}</option>`).join('');
   // Ce que fait le niveau choisi (page du bar seulement). Une personne passe
   // selon son bonus multiplié par celui de sa table (BONUS_WEIGHTS de
   // lib/scheduler/common.js), au plus deux fois par tour ; les passages en
@@ -411,6 +426,16 @@
   const bonusSign = v => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'Aucun';
   const bonusHelp = (level, tableLevel = 0, table = false) => {
     const value = Number(level) || 0, atTable = table ? 0 : Number(tableLevel) || 0;
+    if (lineMode()) {
+      // Les niveaux de la personne et de sa table s'ajoutent, bornés à ±3
+      // (Scheduler#_lineShiftMs).
+      const total = Math.max(-3, Math.min(3, value + atTable));
+      const who = table && value ? 'chaque personne de la table ' : '';
+      return `${bonusSign(value)}${atTable ? `, avec le bonus de la table (${bonusSign(atTable)})` : ''} : ${who}${
+        !total ? 'passe à sa place dans la file, comme les autres' :
+        `passe comme après ${Math.abs(total) * LINE_BONUS_MIN} minutes d’attente de ${total > 0 ? 'plus' : 'moins'}`}${
+        total > 0 ? ' ; trois chansons au moins entre deux de ses passages' : ''}.`;
+    }
     const weight = (BONUS_WEIGHT[value] || 1) * (BONUS_WEIGHT[atTable] || 1);
     return `${bonusSign(value)}${atTable ? `, avec le bonus de la table (${bonusSign(atTable)})` : ''} : ${table && value ? 'chaque personne de la table ' : ''}${rhythmOf(weight)}${
       weight > 1.01 ? ' ; passages en plus répartis dans le tour, après les premiers passages des nouveaux' :
@@ -892,6 +917,7 @@
     gap: settingsField('gap', 1, 10, 'places', 4),
     cap: settingsField('cap', 1, 50, 'places', 2),
     firstRunMax: settingsField('firstRunMax', 0, 50, 'nouveaux', 0),
+    lineHeadStartMin: settingsField('lineHeadStartMin', 0, 120, 'minutes', 45),
     battleCooldownMin: settingsField('battleCooldownMin', 1, 120, 'minutes', 30),
     battleRejectedCooldownMin: settingsField('battleRejectedCooldownMin', 1, 120, 'minutes', 5),
     battleVoteMin: settingsField('battleVoteMin', 1, 120, 'minutes', 15),
@@ -1433,7 +1459,14 @@
     const last = solver.lastRun;
     // D4 : sous 650 px, la phrase du solveur seulement quand la pastille dit « Optimisation indisponible ».
     let solverUnavailable = false;
-    if (!solver.configured) {
+    if (solver.line) {
+      // File d'attente : l'ordre vient des places, Timefold n'y est pas demandé.
+      const manual = solver.plan === 'manual';
+      pill.textContent = manual ? 'Ordre modifié par le bar' : 'File d’attente';
+      pill.className = 'pill ok';
+      $('solverText').textContent = manual ? 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.' :
+        'On chante dans l’ordre d’attente : l’optimisation approfondie ne sert pas dans ce mode.';
+    } else if (!solver.configured) {
       pill.textContent = 'Ordre calculé localement'; pill.className = 'pill';
       $('solverText').textContent = 'Optimisation approfondie non utilisée dans ce mode.';
     } else if (!solver.available) {
@@ -2635,7 +2668,7 @@
     $('recoveryBox').hidden = !S.recoveredPending;
     $('helperLogin').textContent = S.kf?.username || 'FileKaraoke';
     for (const id of ['battleCooldownMin', 'battleRejectedCooldownMin', 'battleVoteMin', 'battleMinVoters', 'requirePresence',
-      'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'gap', 'cap', 'firstRunMax', 'singerSongSettings',
+      'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'gap', 'cap', 'firstRunMax', 'lineHeadStartMin', 'singerSongSettings',
       'duoOnly', 'onePersonPerPhone', 'maxSongOn', 'maxSongMin', 'maxSongSecPart']) syncField($(id));
     renderMaxSong();
     renderSongSupport();
@@ -2652,9 +2685,17 @@
     $('duoOnlyChip').hidden = !S.settings.duoOnly;
     $('autoWarn').textContent = !S.settings.auto && !S.settings.autoPlay ? 'Envoi et lecture automatiques coupés' :
       !S.settings.auto ? 'Envoi automatique coupé' : 'Lecture automatique coupée';
-    $('rotationPeople').checked = !S.settings.tableRotation;
-    $('rotationTables').checked = !!S.settings.tableRotation && !S.settings.weightedTables;
-    $('rotationCompromise').checked = !!S.settings.tableRotation && !!S.settings.weightedTables;
+    // File d'attente en service : les réglages propres aux modes par tours
+    // sont repliés (sans effet), l'avance apparaît ; et l'inverse.
+    const line = lineMode();
+    $('rotationLine').checked = line;
+    $('rotationPeople').checked = !line && !S.settings.tableRotation;
+    $('rotationTables').checked = !line && !!S.settings.tableRotation && !S.settings.weightedTables;
+    $('rotationCompromise').checked = !line && !!S.settings.tableRotation && !!S.settings.weightedTables;
+    $('lineRules').hidden = !line;
+    $('turnChecks').hidden = line;
+    $('turnFields').hidden = line;
+    $('fairnessLineNote').hidden = !line;
     $('interleaveArrivals').checked = S.settings.interleaveArrivals !== false;
     $('guestKeepsFirst').checked = S.settings.guestIsTurn !== true;
     renderSolver();
@@ -3465,10 +3506,13 @@
     if (manual && !confirm(question)) return;
     act('/api/staff/queue-optimize', {});
   };
+  $('rotationLine').onchange = () => {
+    if ($('rotationLine').checked) act('/api/staff/settings', { waitLine: true }, 'Mode de rotation enregistré ; la file est recalculée');
+  };
   for (const id of ['rotationPeople', 'rotationTables', 'rotationCompromise']) {
     $(id).onchange = () => {
       if (!$(id).checked) return;
-      act('/api/staff/settings', { tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; la file est recalculée');
+      act('/api/staff/settings', { waitLine: false, tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; la file est recalculée');
     };
   }
   $('interleaveArrivals').onchange = () => act('/api/staff/settings', { interleaveArrivals: $('interleaveArrivals').checked }, 'Réglage enregistré');

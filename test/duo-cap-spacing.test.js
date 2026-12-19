@@ -10,6 +10,8 @@ const { Scheduler } = require('../scheduler');
 const { TimefoldBridge } = require('../solver/bridge');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 let n = 1;
 const song = () => ({ songId: n, title: `Titre ${n++}`, artist: 'Essai' });

@@ -500,6 +500,66 @@ Deux règles demandées le 30 novembre 2026, retirées de la livraison suivante,
 **Priority:** P3
 **Depends on:** Rien.
 
+### File d'attente : dire à chacun où il en est, sans montrer l'attente des autres
+
+**What:** sur le téléphone de chacun : une carte « ton passage » avec une fourchette d'attente ; une liste en deux zones (les prochains, qui ne bougent plus ; « ensuite », dont l'ordre peut encore changer) ; quand son titre recule, une phrase générale (« une première chanson est passée devant », « quelqu'un qui attendait depuis plus longtemps a ajouté un titre ») ; l'attente estimée avant de demander un titre. Sur la page du bar seulement : la place de chacun (l'heure qui sert au tri) et l'effet d'un déplacement avant de le valider.
+
+**Why:** demande du gérant du 19 décembre 2026 : que personne ne se demande pourquoi son titre recule, sans révéler qu'un geste du bar a avancé quelqu'un. L'attente de chacun affichée à tous, ou une pastille « placé par le bar », le montrerait.
+
+**Context:** la v3.10.0 n'affiche que la règle en une phrase et l'avance d'une première chanson (`public/client.html`, `queueRule`, `queueLegendLine`). Les cinq propositions ont été envoyées au gérant le 19 décembre ; il ne les a pas encore validées.
+
+**Effort:** L (humain) / M (Claude Code + gstack)
+**Priority:** P1
+**Depends on:** La validation du gérant.
+
+### File d'attente : tables qui se suivent
+
+**What:** quand les places rangent à la suite plusieurs personnes d'une même table (arrivées ensemble, elles gardent des places voisines toute la soirée), faire alterner les tables sans faire passer quelqu'un devant une personne qui attend depuis plus longtemps que lui.
+
+**Why:** soirées des 15 octobre et 18 décembre 2026 rejouées (bilan avant/après, ligne « même table deux fois de suite ») : 12 et 23 fois dans la file d'attente, 15 et 21 dans les modes par tours. Le nouveau mode n'y change presque rien. Une alternance d'une place a été essayée puis retirée : elle faisait doubler 13 et 6 fois de plus par quelqu'un qui avait déjà chanté. Aujourd'hui, seule une table arrivée d'un coup alterne, et seulement avec le premier passage d'une autre table ; un premier titre d'une autre table, demandé jusqu'à 45 minutes plus tard, peut ainsi passer une place devant un nouveau dont la table vient de chanter.
+
+**Context:** `lib/scheduler/line.js`, `_lineChoose` (« table arrivée d'un coup »), `test/wait-line.test.js`. Bilan avant/après exigé.
+
+**Effort:** M (humain) / M (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### File d'attente : plafond pour l'invité de plusieurs duos, prévision avec bonus
+
+**What:** borner les montées sur scène d'une personne invitée dans plusieurs duos (les modes par tours la bornent à deux par tour, `roundAppearanceCap`) ; rendre la prévision lointaine indépendante de la durée estimée des passages quand quelqu'un a un bonus ou un malus.
+
+**Why:** dans la file d'attente, seul l'espacement de trois chansons retient une invitée très demandée : elle peut chanter une chanson sur quatre. Les fins des passages à venir sont estimées à une durée de passage par tour ; avec un bonus ou un malus, le rang prévu d'une personne peut changer d'une place quand les chansons durent plus ou moins que prévu. L'ordre chanté, lui, suit toujours la règle.
+
+**Context:** `lib/scheduler/line.js`, `_lineChoose` et `_lineEnd`. Mesurer d'abord sur une soirée rejouée combien de fois cela arrive.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Journal de soirée : le motif de chaque passage
+
+**What:** écrire au journal, à chaque passage choisi, la liste ordonnée des candidats avec leur place et la règle qui a tranché ; l'ordre de la file à chaque changement ; l'auteur de chaque geste du bar (appareil, session) ; la réservation du prochain annoncé ; les titres abandonnés après une longue attente. Faire rejouer « Pas prêt » et « Vider toutes les chansons » par `test/rejeu-soiree.js`.
+
+**Why:** analyse de la soirée du 18 décembre 2026 : le journal a suffi, mais seulement en rejouant la soirée, et 4 décisions sur 122 ne se rejouent pas. On ne peut pas répondre directement à « pourquoi j'ai reculé à 00:41 ? ».
+
+**Context:** `evening-journal.js`, `lib/scheduler/rotation.js#_pick`, `test/rejeu-soiree.js`.
+
+**Effort:** M (humain) / M (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### Bilan de rotation : les attentes avant l'équilibre des passages
+
+**What:** `AGENTS.md` et `CLAUDE.md` jugent un changement de rotation sur l'indice de Jain et le nombre de passages de chacun. Réécrire la règle et le tableau de `test/rejeu-soiree.js` autour de l'attente entre la demande d'un titre et son passage : moyenne, neuf titres sur dix, plus longues attentes, doublements par quelqu'un qui a déjà chanté.
+
+**Why:** demande du gérant du 19 décembre 2026 : le nombre de passages de chacun n'est pas le bon critère (quelqu'un présent quatre heures chante plus que quelqu'un arrivé depuis une heure), l'attente l'est. Dans la file d'attente, l'indice de Jain bouge sans rapport avec ce que vivent les clients.
+
+**Context:** `AGENTS.md` (règle du bilan avant/après d'un changement de rotation), `CLAUDE.md`, `test/rejeu-soiree.js`.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** L'accord du gérant sur le nouveau texte de la règle.
+
 ### Détail des solos et duos au toucher sur une grande tablette
 
 **What:** au-delà de 900 px (tablette tenue en largeur, écran tactile), ouvrir le détail des solos et duos d'une ligne de la File d'un toucher, comme le menu ⋯ des petits écrans.

@@ -7702,6 +7702,48 @@ test('file : « 1re fois » sur un premier passage, en français et en anglais',
   assert.equal(english.node('queueLegend').querySelector('[data-i18n]').textContent, 'Hasn’t sung yet tonight: goes first.');
   const none = await open({ state: baseState({ queue: [state.queue[1]] }) });
   assert.equal(none.node('queueLegend').hidden, true, 'pas de légende sans « 1re fois »');
+  // Modes par tours : pas de phrase sur l'ordre de la file, ni d'avance en minutes.
+  for (const turns of [page, await open({ state: { ...state, rules: { waitLine: false, lineHeadStartMin: 45 } } })]) {
+    assert.equal(turns.node('queueRule').hidden, true);
+    assert.equal(turns.node('queueRule').textContent, '');
+    assert.equal(turns.node('queueLegendLine').hidden, true);
+    assert.equal(turns.node('queueLegendLine').textContent, '');
+    assert.equal(turns.node('queueLegend').querySelector('[data-i18n]').hidden, false);
+  }
+});
+
+// Soirée du 18 décembre 2026 : personne ne comprenait l'ordre de la file.
+// File d'attente (réglage d'origine du bar, v3.10.0) : la règle tient en une
+// phrase au-dessus de la file, et « 1re fois » n'y est plus une priorité mais
+// une avance en minutes. Aucune attente d'une autre personne n'est affichée :
+// un geste du bar en faveur de quelqu'un ne doit pas se lire sur les téléphones.
+test('file d’attente : la règle en une phrase et l’avance d’une première chanson, en français et en anglais', async () => {
+  const queue = [
+    { pos: 1, source: 'karafun', ours: true, queueId: 'k1', ids: ['zoe'], singer: 'Zoé', name: 'Zoé', title: 'Neuf', isNew: true },
+    { pos: 2, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } }];
+  const line = (rules, list = queue) => baseState({ queue: list, rules: { waitLine: true, lineHeadStartMin: 45, ...rules } });
+  const page = await open({ state: line() });
+  assert.equal(page.node('queueRule').hidden, false);
+  assert.equal(page.node('queueRule').textContent, 'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.');
+  const legend = page.node('queueLegend');
+  assert.equal(legend.hidden, false);
+  assert.equal(legend.querySelector('.badge.new').textContent, '1re fois');
+  assert.equal(legend.querySelector('[data-i18n]').hidden, true, '« passe en priorité » ne vaut que dans les modes par tours');
+  assert.equal(page.node('queueLegendLine').hidden, false);
+  assert.equal(page.node('queueLegendLine').textContent, 'Première chanson de la soirée : passe comme après 45 min d’attente.');
+  assert.doesNotMatch(page.node('queueList').innerHTML, /\d+ min/, 'aucune attente affichée par personne');
+  const english = await open({ state: line({ lineHeadStartMin: 30 }), languages: ['en'] });
+  assert.equal(english.node('queueRule').textContent, 'Queue order: whoever has waited the longest sings first. The bar may adjust the order.');
+  assert.equal(english.node('queueLegendLine').textContent, 'First song tonight: goes as if after a 30 min wait.');
+  // Avance réglée à 0 par le bar : l'ordre des demandes, rien à dire de « 1re fois ».
+  const zero = await open({ state: line({ lineHeadStartMin: 0 }) });
+  assert.equal(zero.node('queueRule').hidden, false);
+  assert.equal(zero.node('queueLegend').hidden, true);
+  // Personne dans la file : rien à expliquer. Sans « 1re fois » : la règle seule.
+  assert.equal((await open({ state: line({}, []) })).node('queueRule').hidden, true);
+  const regulars = await open({ state: line({}, [queue[1]]) });
+  assert.equal(regulars.node('queueRule').hidden, false);
+  assert.equal(regulars.node('queueLegend').hidden, true);
 });
 
 // Demande du 18 décembre 2026 : un prénom par téléphone aux tables. Au-delà de

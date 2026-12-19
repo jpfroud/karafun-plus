@@ -29,7 +29,9 @@
  *                          démarre après la fin du karaoké.
  *   --solveur [jar]        avec le plan Timefold (solver/bridge.js), attendu à chaque
  *                          décision. Jar par défaut : solver/target/karafun-solver.jar,
- *                          sinon solver/karafun-solver.jar.
+ *                          sinon solver/karafun-solver.jar. En « File d'attente »,
+ *                          Timefold n'est pas demandé, comme sur le serveur : l'en-tête
+ *                          le dit.
  *   --mouvements <n>       effort de Timefold par décision, en mouvements (20000) : même
  *                          résultat sur toute machine, même chargée ; 0 = limite de temps
  *                          seule, comme au bar (résultat qui dépend de la charge). Limite
@@ -156,7 +158,11 @@ class UsageError extends Error {}
 // `firstRunMax` (« Nouveaux de suite au plus ») et `guestIsTurn` (case du duo
 // invité, vraie quand elle est décochée) : réglages du bar notés dans le
 // journal ; --option guestIsTurn=true rejoue l'ancien compte des duos.
-const SCHED_RULES = ['tableRotation', 'weightedTables', 'interleaveArrivals', 'roundAppearanceCap',
+// `waitLine` (« File d'attente », mode par défaut depuis la v3.10.0) et son
+// avance `lineHeadStartMin` : un journal d'avant ce mode ne les note pas, la
+// soirée s'est jouée dans un mode par tours et se rejoue ainsi (makeContext) ;
+// --option waitLine=true la rejoue dans la file d'attente.
+const SCHED_RULES = ['waitLine', 'lineHeadStartMin', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'roundAppearanceCap',
   'spacingSongs', 'requirePresence', 'gap', 'cap', 'firstRunMax', 'guestIsTurn'];
 // Événements du journal que le rejeu sait refaire (les autres sont ignorés).
 const REPLAYED = new Set(['table.opened', 'table.headcount', 'person.joined', 'song.requested',
@@ -910,6 +916,9 @@ function makeContext(ev, opts) {
   const code = loadCode(opts.code);
   const overrides = { ...(opts.options || {}) };
   const rules = { ...ev.rules, ...overrides };
+  // Soirée d'avant la file d'attente : sans cette ligne, le code d'aujourd'hui
+  // la rejouerait dans son mode par défaut, qui n'était pas le sien.
+  if (rules.waitLine === undefined) rules.waitLine = false;
   const schedOpts = {};
   for (const k of SCHED_RULES) if (rules[k] !== undefined) schedOpts[k] = rules[k];
   // « Je suis là » obligatoire : ni les confirmations ni les passages laissés
@@ -948,7 +957,7 @@ function makeContext(ev, opts) {
   const ctx = { ev, s, rules, overrides, duoOnly: !!rules.duoOnly, recordedDuoOnly: !!ev.rules.duoOnly, key2pid: new Map(), pid2key: new Map(), real2rep: new Map(), rep2real: new Map(),
     notes: [], ignored: {}, notReplayed: {}, gestures: opts.gestures ? {} : null, barGestures: [],
     decisions: [], budget: opts.budget || SOLVER_TIME_MS, moves: 0, solver: null, jar: null,
-    solverDir: null, code, warnings, plans: { asked: 0, ok: 0, failed: 0, lastError: null, ceiling: 0, retried: 0 }, unapplied: new Set(), aliases: new Map(), added: new Map(),
+    solverDir: null, code, warnings, plans: { asked: 0, ok: 0, failed: 0, lastError: null, ceiling: 0, retried: 0, line: 0 }, unapplied: new Set(), aliases: new Map(), added: new Map(),
     // Déplacements de table (C5) : lignes déjà refaites avec leur bloc, blocs
     // refusés pour un duo dans KaraFun (refaits dès que possible), tables de
     // chaque instant données par le rejeu, titres envoyés du rejeu (reçus).
@@ -1059,6 +1068,11 @@ async function ensurePlan(ctx) {
   if (s.solverPlan && s.solverPlan.fingerprint === fp) return;
   s.solverPlan = null;
   s.solverRequestedFingerprint = null;
+  // « File d'attente » (lib/scheduler/line.js) : l'ordre vient des places, le
+  // serveur ne demande rien à Timefold (_maybeRequestSolver) et le rejeu non
+  // plus. Décisions comptées (`line`) : l'en-tête ne doit pas laisser croire
+  // que Timefold a décidé. Une version d'avant ce mode n'a pas _lineOn.
+  if (s._lineOn?.()) { ctx.plans.line++; return; }
   const started = s._requestSolver(fp, { budgetMs: ctx.budget, forced: true });
   // Moins de deux titres : rien à ordonner, ce n'est pas une demande à Timefold.
   if (!started && !s.solverLastError) return;
@@ -2375,6 +2389,12 @@ const printable = text => String(text)
 // Effort de Timefold par décision, dans l'en-tête du rejeu et du bilan.
 const effort = t => !t ? '' : `, ${t.moves ? `${count(t.moves)} mouvements` : `${String((t.budgetMs ?? SOLVER_TIME_MS) / 1000).replace('.', ',')} s`} par décision` +
   (t.retried ? ', chaque calcul fait deux fois (solveur qui pouvait couper sa recherche)' : '');
+// Étiquette d'un rejeu lancé avec Timefold. En « File d'attente », Timefold
+// n'est pas demandé (ensurePlan) : dit à la place d'un effort que personne n'a
+// fourni, ou à sa suite si le bar a changé de mode pendant la soirée.
+const timefoldTag = t => !t?.line ? `Timefold${effort(t)}` :
+  !t.asked ? 'file d\'attente : Timefold pas demandé' :
+    `Timefold${effort(t)} ; pas demandé pour ${t.line} décision${t.line > 1 ? 's' : ''} en file d'attente`;
 function compareReport(cmp, { short = false } = {}) {
   const { before, after } = cmp;
   // --reference (C6) : colonnes « référence » et « avec gestes », la colonne
@@ -2389,7 +2409,7 @@ function compareReport(cmp, { short = false } = {}) {
   // Fidélité : titres rejoués au même rang que dans la soirée vécue. La version
   // de ce soir-là, avec Timefold, doit refaire l'ordre réel (sinon le rejeu
   // s'écarte de la soirée et le bilan se lit avec prudence).
-  const tag = r => r.solver ? `[Timefold${effort(r.timefold)}]` : r.timefold ? `[Timefold sans plan, 0/${r.timefold.asked}]` : '[sans Timefold]';
+  const tag = r => r.solver ? `[${timefoldTag(r.timefold)}]` : r.timefold ? `[Timefold sans plan, 0/${r.timefold.asked}]` : '[sans Timefold]';
   const side = r => `${r.code} ${tag(r)} ; ` +
     `ordre vécu refait : ${r.fidelity.samePosition}/${r.fidelity.songsReal} titres au même rang`;
   out.push(reference ? 'BILAN DES DÉPLACEMENTS : l\'export de référence et l\'export avec gestes, rejoués par la version de travail, mesurés par evening-stats.js' :
@@ -2508,7 +2528,7 @@ function report(res, { traces = [], short = false } = {}) {
   const W = ids => ids.map(nm).join(' & ');
   const min = sec => `${Math.round(sec / 60)} min`;
   const out = [];
-  const head = `REJEU ${res.mode.toUpperCase()}${res.solver ? ` [Timefold${effort(res.timefold)}]` : res.timefold ? ' [Timefold sans plan]' : ' [sans Timefold]'}` +
+  const head = `REJEU ${res.mode.toUpperCase()}${res.solver ? ` [${timefoldTag(res.timefold)}]` : res.timefold ? ' [Timefold sans plan]' : ' [sans Timefold]'}` +
     `${Object.keys(res.options).length ? ' options ' + Object.entries(res.options).map(([k, v]) => `${k}=${v}`).join(',') : ''}`;
   out.push(head);
   for (const w of res.warnings || []) out.push(`ATTENTION ${w}`);

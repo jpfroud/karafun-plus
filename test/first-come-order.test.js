@@ -15,6 +15,8 @@ const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 const song = n => ({ songId: n, title: `Titre ${n}`, artist: 'Essai' });
 // Ordre d'ajout du constat : une personne en solo, puis les tables A (4),
