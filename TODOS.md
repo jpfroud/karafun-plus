@@ -506,7 +506,7 @@ Deux règles demandées le 30 novembre 2026, retirées de la livraison suivante,
 
 **Why:** demande du gérant du 19 décembre 2026 : que personne ne se demande pourquoi son titre recule, sans révéler qu'un geste du bar a avancé quelqu'un. L'attente de chacun affichée à tous, ou une pastille « placé par le bar », le montrerait.
 
-**Context:** la v3.10.0 n'affiche que la règle en une phrase et l'avance d'une première chanson (`public/client.html`, `queueRule`, `queueLegendLine`). Les cinq propositions ont été envoyées au gérant le 19 décembre ; il ne les a pas encore validées.
+**Context:** la v3.10.0 n'affiche que la règle en une phrase et, à côté de « 1re fois », « Pas encore chanté ce soir. » (`public/client.html`, `queueRule`, `queueLegendLine`). Une phrase sur l'avance en minutes d'une première chanson a été retirée le 19 décembre 2026 : le gérant ne la comprenait pas et n'en voyait pas l'intérêt. Les cinq propositions ont été envoyées au gérant le 19 décembre ; il ne les a pas encore validées.
 
 **Effort:** L (humain) / M (Claude Code + gstack)
 **Priority:** P1

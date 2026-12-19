@@ -3625,8 +3625,10 @@ function publicState(person, tableId, managed = null) {
     rules: { gap: sched.opts.gap, cap: sched.opts.cap, protectTop: sched.opts.protectTop,
       requirePresence: sched.opts.requirePresence, tableRotation: sched.opts.tableRotation,
       weightedTables: sched.opts.weightedTables,
-      // File d'attente (mode par défaut) et son avance, pour la phrase qui
-      // explique l'ordre aux clients. Jamais les bonus : ils restent au bar.
+      // File d'attente (mode par défaut), pour la phrase qui explique l'ordre
+      // aux clients ; son avance suit, mais leur page ne l'affiche plus
+      // (décision du gérant du 19 décembre 2026). Jamais les bonus : ils
+      // restent au bar.
       waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
       // Durée maximale des titres (secondes, null : pas de limite).
       maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly },
