@@ -210,17 +210,17 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P3
 **Depends on:** Une nouvelle demande du gérant (proposition écartée le 20 décembre 2026).
 
-### Trois textes de la page participant que le gérant n'a pas encore vus
+### Accord au masculin dans d'autres messages de la page participant
 
-**What:** revoir, avec leur traduction : « Bienvenue à {table} ! » (pour une table nommée « Table 1 », l'écran dit « Bienvenue à Table 1 ! ») ; « {name} est inscrit. » (accord au masculin quel que soit le prénom) ; « Nouvelle position dans sa liste », dans la fenêtre « Changer l’ordre », là où la fiche dit « Ma liste » ou « Mes chansons » (téléphone qui ne gère qu'une personne, table « En solo »).
+**What:** revoir, avec leur traduction, les messages où un prénom ou « tu » est suivi d'un masculin, notamment : « {name} est maintenant géré sur ce téléphone. » ; « {name} chantera seul. » et « tu chanteras seul. » (sans réponse, sans partenaire, sans choix avant le tour) ; « Chanter seul sur {title} » ; « Déjà inscrit ? » et ses variantes ; « Pas prêt », « Pas encore prêt ».
 
-**Why:** les deux premiers ont été relevés par l'audit côté participant du 20 décembre 2026, maladroits pour quelqu'un qui arrive ; le troisième le même jour, en appliquant « Ma liste » : il parle de « sa liste » sur un écran qui dit « ma ».
+**Why:** à l'inscription, l'accord a été corrigé le 20 décembre 2026 (« {name} est inscrit. » donnait un masculin après n'importe quel prénom). Le même masculin reste dans ces messages, le plus visible juste après un prénom (« {name} chantera seul. »).
 
-**Context:** l'audit relevait huit textes. Six ont été montrés au gérant dans un tableau, acceptés et appliqués le 20 décembre 2026 : table complète, « Ma liste » sur un téléphone qui ne gère qu'une personne, repère « réponse avant l’envoi » retiré de « Duo ? », aide des notifications, effectif masqué quand il répète « Voir toute la table (N) », fiche vide dite une seule fois. « Remplacer ma prochaine chanson » suit la même règle que « Ajouter à ma liste », dans la même fiche. Ces trois-là n'étaient pas dans le tableau : rien n'a été changé sans son accord (il avait fait retirer une phrase de la file le 19 décembre). Relevé au passage : `#capacityNotice` (« Table complète… » sous « Ajouter une personne sans téléphone ») ne s'affiche jamais, son bloc étant masqué quand la table est complète ; seul `#headcountNotice` le dit, au téléphone qui arrive. `public/client.html`, `public/client-i18n.js`, essais `client-ui-coverage` et `client-i18n`.
+**Context:** le 20 décembre 2026, le gérant a demandé de corriger trois textes relevés par l'audit côté participant, après les six acceptés le même jour. Fait : « Bienvenue à {table} ! » devient « Bienvenue à ta table ! » (le nom de la table reste en en-tête ; l'ancienne phrase se lisait mal, que la table s'appelle « Table 1 » ou porte un autre nom) ; « {name} est inscrit. » devient « Bienvenue, {name} ! », et les deux messages jumeaux « {name} est ajouté à la table. » deviennent « {name} a rejoint la table. » ; « Nouvelle position dans sa liste » devient « Nouvelle position » (le titre de la fenêtre dit déjà de qui). Le reste n'a pas été touché : il n'était pas demandé. Tournures sans accord possibles : « en solo », que la page emploie déjà, pour « seul » ; « Ce téléphone gère maintenant {name}. », sur le modèle de « Ce téléphone ne gère plus {name} ». Relevé au passage le même jour : `#capacityNotice` (« Table complète… » sous « Ajouter une personne sans téléphone ») ne s'affiche jamais, son bloc étant masqué quand la table est complète ; seul `#headcountNotice` le dit, au téléphone qui arrive. `public/client.html`, `public/client-i18n.js`, essais `client-ui-coverage` et `client-i18n`.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** La validation du gérant.
+**Depends on:** Une demande du gérant.
 
 ### Zones tactiles de 44 px et textes de 12 px au moins
 

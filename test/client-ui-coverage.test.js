@@ -1716,6 +1716,8 @@ test('renommer et changer l’ordre : fenêtres, contrôles et envois', async ()
   await page.tap('peopleList', '[data-reorder-song="e2"]');
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Ordre des chansons d’Alice');
   assert.match(page.sheetHtml(), /Déplace « Deuxième » sans changer la place d’Alice dans la file\./);
+  // Le titre de la fenêtre dit déjà de qui : ni « sa liste » ni « ma liste » sous le prénom.
+  assert.match(page.sheetHtml(), /<label class="field" for="newSongPosition">Nouvelle position<\/label>/);
   assert.equal(page.node('newSongPosition').value, '1', 'position actuelle présélectionnée');
   await page.click(page.node('saveSongPosition'));
   assert.equal(page.sheetOpen(), false, 'même position : rien à envoyer');
@@ -1885,7 +1887,8 @@ test('accès : « Inscrire une personne » et « Reprendre » mènent au bon for
   assert.deepEqual(page.posts.at(-1), ['/api/join', { table: '1', access: 'secret', name: 'Zoé' }]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
   assert.equal(page.node('firstName').value, '');
-  assert.equal(page.toast().text, 'Zoé est inscrit.');
+  // Sans participe à accorder avec le prénom.
+  assert.equal(page.toast().text, 'Bienvenue, Zoé\u00a0!');
   assert.equal(page.sheetOpen(), true, 'le titre choisi revient tout de suite');
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Tube');
   assert.match(page.sheetHtml(), /Pour Zoé/);
@@ -1906,7 +1909,7 @@ test('accès : « Inscrire une personne » et « Reprendre » mènent au bon for
   await page.submit('addPersonForm');
   assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Karim' }]);
   assert.equal(page.node('newName').value, '');
-  assert.equal(page.toast().text, 'Karim est ajouté à la table.');
+  assert.equal(page.toast().text, 'Karim a rejoint la table.');
 
   page.node('newName').value = '';
   await page.submit('addPersonForm');
@@ -2534,10 +2537,13 @@ test('soliste : prénom en en-tête, « Bienvenue » avant le prénom, partenair
   const nobody = await open({ state: baseState({ table: soloTable, managedIds: [] }), path: '/t/Comptoir/secret', languages: ['en'] });
   assert.equal(nobody.node('tableName').textContent, 'Welcome');
 
-  // Une table garde son nom en en-tête.
+  // Une table garde son nom en en-tête ; l'accueil ne le répète pas (« Bienvenue à Table 1 ! »).
   const table = await open({ state: baseState() });
   assert.equal(table.node('tableName').textContent, 'Table 1');
-  assert.equal(table.node('joinHeading').textContent, 'Bienvenue à Table 1\u00a0!');
+  assert.equal(table.node('joinHeading').textContent, 'Bienvenue à ta table\u00a0!');
+  const tableEn = await open({ state: baseState(), languages: ['en'] });
+  assert.equal(tableEn.node('tableName').textContent, 'Table 1');
+  assert.equal(tableEn.node('joinHeading').textContent, 'Welcome to your table!');
 });
 
 // ================================================================ fermeture du bar
@@ -3554,7 +3560,7 @@ test('QR individuel : ouverture comptée par un seul POST, fenêtre de prénom b
   assert.equal(page.node('nameGateError').hidden, true);
   assert.equal(page.node('tabsNav').hidden, false);
   assert.equal(page.node('mainContent').hidden, false);
-  assert.equal(page.toast().text, 'Marie L. est inscrit.');
+  assert.equal(page.toast().text, 'Bienvenue, Marie L.\u00a0!');
   assert.equal(page.history.urls.length, 0, 'la clé reste dans l’adresse après le prénom');
 
   // Fenêtre ouverte au moment où la personne doit donner son prénom : elle se referme.
@@ -4206,7 +4212,7 @@ test('table déjà commencée : « Rejoindre la table » en tête, puis la carte
     return undefined;
   } });
   assert.equal(page.node('joinBox').hidden, false, 'la carte d’accueil reste en tête');
-  assert.equal(page.node('joinHeading').textContent, 'Bienvenue à Table 1 !');
+  assert.equal(page.node('joinHeading').textContent, 'Bienvenue à ta table\u00a0!');
   assert.equal(page.node('joinNameLabel').textContent, 'Ton prénom');
   assert.equal(page.node('joinSubmit').textContent, 'Rejoindre la table');
   assert.equal(page.node('joinOthers').hidden, false);
@@ -7878,7 +7884,7 @@ test('un prénom par téléphone : demande au bar, réponse affichée, ajout fai
   await page.poll();
   assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
-  assert.equal(page.toast().text, 'Le bar accepte : Zoé est ajouté à la table.');
+  assert.equal(page.toast().text, 'Le bar accepte : Zoé a rejoint la table.');
   assert.ok(page.find('peopleList', '[data-person-card="zoe"]'), 'Zoé apparaît parmi les chanteurs du téléphone');
   assert.equal(page.node('phoneRequestNotice').hidden, true);
   await page.poll();
@@ -7891,7 +7897,7 @@ test('un prénom par téléphone : demande au bar, réponse affichée, ajout fai
   room.node('newName').value = 'Zoé';
   await room.submit('addPersonForm');
   assert.deepEqual(room.posts.map(([url]) => url), ['/api/table/phone/request', '/api/table/person']);
-  assert.equal(room.toast().text, 'Zoé est ajouté à la table.');
+  assert.equal(room.toast().text, 'Zoé a rejoint la table.');
 
   // Anglais.
   const english = await open({ state: phoneState(), languages: ['en'] });

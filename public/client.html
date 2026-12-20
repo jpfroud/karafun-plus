@@ -2597,7 +2597,9 @@
     const soloName = individual ? owned.find(person => !person.nameRequired)?.name : '';
     const tableName = individual ? soloName || t('Bienvenue') : tableLabel(state.table) || t('Table {id}', { id: tableId });
     $('tableName').textContent = tableName;
-    $('joinHeading').textContent = individual ? t('Bienvenue') : t('Bienvenue à {table} !', { table: tableName });
+    // Le nom de la table est déjà en en-tête : l'accueil ne le répète pas
+    // (« Bienvenue à Table 1 ! » se lisait mal, quel que soit le nom).
+    $('joinHeading').textContent = individual ? t('Bienvenue') : t('Bienvenue à ta table !');
     $('navTableLabel').textContent = individual ? t('Mes titres') : t('Ma table');
     $('quickSongBox').classList.toggle('solo-song-cta', individual);
     $('quickSongHeading').hidden = individual;
@@ -3816,7 +3818,8 @@
       // Première inscription de ce téléphone : le QR de la table, à faire scanner aux autres.
       inviteOpen = true;
       await refresh();
-      toast(t('{name} est inscrit.', { name }));
+      // Pas de participe après le prénom (« … est inscrit. ») : rien à accorder.
+      toast(t('Bienvenue, {name} !', { name }));
       continuePendingSong();
     });
   });
@@ -3844,7 +3847,7 @@
       if (result.token) savePersonToken(result.id, result.token);
       $('newName').value = '';
       await refresh();
-      toast(t('{name} est ajouté à la table.', { name }));
+      toast(t('{name} a rejoint la table.', { name }));
       continuePendingSong();
     });
   });
@@ -3903,7 +3906,7 @@
       post('/api/table/person', { name: request.name }).then(async result => {
         if (result.token) savePersonToken(result.id, result.token);
         await refresh();
-        toast(t('Le bar accepte : {name} est ajouté à la table.', { name: request.name }));
+        toast(t('Le bar accepte : {name} a rejoint la table.', { name: request.name }));
       }).catch(error => { toast(error.message, true); clear(); });
     }
   }
@@ -4101,7 +4104,7 @@
       await post('/api/table/person/rename', { personId: namePersonId, name });
       $('nameGateInput').value = '';
       await refresh();
-      toast(t('{name} est inscrit.', { name }));
+      toast(t('Bienvenue, {name} !', { name }));
     } catch (failure) {
       // Son propre prénom, souvent : la reprise par code d'abord, l'initiale
       // sinon. Une personne que ce téléphone ne peut pas reprendre (partie,
@@ -4752,7 +4755,7 @@
     if (current < 0 || items.length < 2) return toast(t('Cette chanson ne peut plus être déplacée.'), true);
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Ordre des chansons de {name}', { name: person.name }))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       <p class="small muted">${esc(t('Déplace « {title} » sans changer la place de {name} dans la file.', { title: items[current].title || t('cette chanson'), name: person.name }))}</p>
-      <label class="field" for="newSongPosition">${esc(t('Nouvelle position dans sa liste'))}</label>
+      <label class="field" for="newSongPosition">${esc(t('Nouvelle position'))}</label>
       <select id="newSongPosition">${items.map((song, index) => `<option value="${index}" ${index === current ? 'selected' : ''}>${index + 1}. ${esc(song.title || t('Chanson'))}</option>`).join('')}</select>
       <div class="sheet-actions"><button type="button" id="saveSongPosition" class="btn primary">${esc(t('Changer l’ordre'))}</button></div>`);
     $('saveSongPosition').addEventListener('click', () => {

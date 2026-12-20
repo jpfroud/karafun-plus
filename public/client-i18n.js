@@ -153,7 +153,6 @@ window.CLIENT_TRANSLATIONS = {
 
       // Inscription
       'Bienvenue à ta table !': 'Welcome to your table!',
-      'Bienvenue à {table} !': 'Welcome to {table}!',
       'Bienvenue': 'Welcome',
       'Inscris-toi, puis choisis tes chansons.': 'Sign up, then pick your songs.',
       'Le bar doit d’abord indiquer combien de personnes sont à cette table.': 'The bar first needs to set how many people are at this table.',
@@ -163,8 +162,8 @@ window.CLIENT_TRANSLATIONS = {
       'Ex. Karim': 'e.g. Sam',
       'Commencer': 'Start',
       'Indique un prénom.': 'Please enter a first name.',
-      '{name} est inscrit.': '{name} is signed up.',
-      '{name} est ajouté à la table.': '{name} was added to the table.',
+      'Bienvenue, {name} !': 'Welcome, {name}!',
+      '{name} a rejoint la table.': '{name} was added to the table.',
       'Rejoindre la table': 'Join the table',
       'Déjà inscrit par un autre téléphone ?': 'Already signed up from another phone?',
       // Prénom obligatoire (QR individuel ou d’événement ouvert)
@@ -243,7 +242,7 @@ window.CLIENT_TRANSLATIONS = {
       'Demande envoyée au bar pour {name}.': 'Request sent to the bar for {name}.',
       'Le bar n’a pas accepté {name} sur ce téléphone.': 'The bar did not accept {name} on this phone.',
       'Le bar accepte : tu peux maintenant reprendre {name} sur ce téléphone.': 'The bar agreed: you can now take over {name} on this phone.',
-      'Le bar accepte : {name} est ajouté à la table.': 'The bar agreed: {name} has been added to the table.',
+      'Le bar accepte : {name} a rejoint la table.': 'The bar agreed: {name} has been added to the table.',
       'Ce téléphone a de la place : reprends {name} maintenant.': 'This phone has room: take over {name} now.',
       'Ce téléphone a de la place : inscris {name} maintenant.': 'This phone has room: sign {name} up now.',
       'Les personnes de la table': 'People at this table',
@@ -310,7 +309,7 @@ window.CLIENT_TRANSLATIONS = {
       'Cette chanson ne peut plus être déplacée.': 'This song can no longer be moved.',
       'Ordre des chansons de {name}': '{name}’s song order',
       'Déplace « {title} » sans changer la place de {name} dans la file.': 'Move “{title}” without changing {name}’s place in the queue.',
-      'Nouvelle position dans sa liste': 'New position in their list',
+      'Nouvelle position': 'New position',
       'Changer l’ordre': 'Change order',
       'Ordre des chansons mis à jour.': 'Song order updated.',
       'Déplacer « {title} » (flèches haut et bas)': 'Move “{title}” (up and down arrows)',
