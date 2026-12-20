@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Scheduler, DEFER_MAX } = require('./scheduler');
 const { STAGE_ENDS_LIMIT } = require('./lib/scheduler/passages');
-const { BEHIND_MAX, DECLINE_REASONS, duetLevel } = require('./lib/scheduler/common');
+const { BEHIND_MAX, DECLINE_REASONS, duetLevel, shortText } = require('./lib/scheduler/common');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent } = require('./private-event');
@@ -105,6 +105,8 @@ function cleanSongSettings(song) {
 // gardée sans niveau.
 // Personnes écartées d'un appel (rouvert, ou candidat refusé) : des
 // identifiants, chacun une fois.
+// Note de l'appel (20 décembre 2026), sur l'appel ouvert ou dans `call` :
+// nettoyée comme à l'ouverture (shortText), retirée si rien n'en reste.
 function cleanIds(ids) {
   return Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string' && id))] : [];
 }
@@ -112,14 +114,16 @@ function cleanOpenDuet(song) {
   const d = song?.duet;
   if (d && typeof d === 'object' && d.state === 'open') {
     const excludedIds = cleanIds(d.excludedIds);
+    const note = shortText(d.note);
     song.duet = { state: 'open', openedAt: Number.isFinite(d.openedAt) && d.openedAt > 0 ? d.openedAt : Date.now(),
-      ...(excludedIds.length ? { excludedIds } : {}) };
+      ...(excludedIds.length ? { excludedIds } : {}), ...(note ? { note } : {}) };
   } else if (d && typeof d === 'object' && 'call' in d) {
     const call = d.state === 'accepted' && d.call && typeof d.call === 'object' ? d.call : null;
     const excludedIds = cleanIds(call?.excludedIds);
+    const note = shortText(call?.note);
     if (!call) delete d.call;
     else d.call = { ...(duetLevel(call.partnerLevel) ? { partnerLevel: duetLevel(call.partnerLevel) } : {}),
-      ...(excludedIds.length ? { excludedIds } : {}) };
+      ...(excludedIds.length ? { excludedIds } : {}), ...(note ? { note } : {}) };
   }
   for (const row of Array.isArray(song?.duoRequests) ? song.duoRequests : []) {
     if (row && typeof row === 'object' && 'level' in row && !duetLevel(row.level)) delete row.level;

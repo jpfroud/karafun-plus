@@ -3341,8 +3341,10 @@ function staffDuoView(record) {
 // ------------------------------------------------------------------ vues
 const fmtSong = (s) => s ? { entryId: s.entryId || null, songId: s.songId, title: s.title, artist: s.artist, img: coverUrl(s.img), duration: s.duration || null,
   settings: s.settings || null,
-  // Duo ouvert (« Qui veut chanter en duo avec moi ? ») : pas encore de partenaire.
-  duet: s.duet?.state === 'open' ? { state: 'open', kind: 'duo' } :
+  // Duo ouvert (« Qui veut chanter en duo avec moi ? ») : pas encore de
+  // partenaire ; `note`, ce que son auteur dit chercher (texte libre nettoyé
+  // par Scheduler#openDuet, lu par toute la salle : toujours rendu en texte).
+  duet: s.duet?.state === 'open' ? { state: 'open', kind: 'duo', ...(s.duet.note ? { note: s.duet.note } : {}) } :
     s.duet ? { partnerName: sched.people.get(s.duet.partnerId)?.name || 'Un chanteur', state: s.duet.state, kind: s.duet.kind || 'duo',
     // Invitation en attente : vue ou non sur le téléphone de l'invité.
     ...(s.duet.state === 'pending' ? { seen: !!s.duet.seenAt } : {}),
@@ -3662,7 +3664,7 @@ function publicState(person, tableId, managed = null) {
   if (volunteers.length) {
     out.openDuets = sched.openDuets().filter(open => open.entryId !== sending).map(open => ({
       ownerId: open.owner.id, ownerName: open.owner.name, ownerLabel: sched.passageLabel([open.owner.id]),
-      entryId: open.entryId, openedAt: open.openedAt,
+      entryId: open.entryId, openedAt: open.openedAt, ...(open.note ? { note: open.note } : {}),
       ...(sched._joinRequests(open.song).length ? { applicants: sched._joinRequests(open.song).length } : {}),
       song: { songId: open.song.songId, title: open.song.title, artist: open.song.artist, img: coverUrl(open.song.img), duration: open.song.duration || null },
       volunteerIds: volunteers.filter(p => p.id !== open.owner.id && !sched._excludedFrom(open.song, p.id)).map(p => p.id) }))
@@ -3887,13 +3889,14 @@ function staffState() {
     // `waiting` (duo retenu seulement) : titres suivants de son auteur, qui
     // attendent derrière lui (_openHeld) et ne sont donc pas dans la file
     // affichée, duos compris ; la page du bar les montre sur cette ligne pour
-    // les retirer.
+    // les retirer. `artist` : deux titres peuvent porter le même nom ; `note` :
+    // ce que l'auteur dit chercher (demandes du gérant du 20 décembre 2026).
     openDuets: sched.openDuets().filter(open => open.entryId !== sendingEntryId()).map(open => {
       const held = sched._openHeld(open.song);
       const songs = sched.songsOf(open.owner);
       return { ownerId: open.owner.id, ownerName: open.owner.name,
         table: sched.passageTables([open.owner.id]).join(' + '), entryId: open.entryId, title: open.song.title,
-        openedAt: open.openedAt, held,
+        artist: open.song.artist || '', openedAt: open.openedAt, held, ...(open.note ? { note: open.note } : {}),
         ...(held ? { waiting: songs.slice(songs.indexOf(open.song) + 1).map(song => ({ entryId: song.entryId, title: song.title,
           artist: song.artist || '', duo: song.duet?.state || null,
           partnerName: song.duet?.partnerId ? sched.people.get(song.duet.partnerId)?.name || '' : '' })) } : {}) };
@@ -6740,14 +6743,15 @@ const handlers = {
   // « Qui veut chanter en duo avec moi ? » : un titre du catalogue (`song`)
   // ou de sa liste pas encore envoyé (`entryId`) cherche un partenaire dans
   // toute la salle, avec le texte du catalogue (openDuetSong). Sans
-  // volontaire à son tour, il part en solo.
+  // volontaire à son tour, il part en solo. `note` : quelques mots libres et
+  // facultatifs sur ce que l'auteur cherche, nettoyés par Scheduler#openDuet.
   'POST /api/table/duet/open': async (req, res, body) => {
     const p = personAtTable(body);
     requireNamed(p);
     if (body.song) { assertSongLength(p, [body.song], 'duet'); assertNotInKaraFun(p, body.song); }
     else assertNotSending(body.entryId);
     const { request, certify } = openDuetSong(p, body);
-    const song = certify(sched.openDuet(p, request)); syncAfterChange();
+    const song = certify(sched.openDuet(p, { ...request, note: body.note })); syncAfterChange();
     return { ok: true, entryId: song.entryId, ...(body.song ? { notice: routeRead(() => repeatNotice(song, p.tableId, song.entryId)) } : {}) };
   },
   'POST /api/table/duet/open/close': async (req, res, body) => {

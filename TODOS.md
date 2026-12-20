@@ -222,6 +222,18 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P3
 **Depends on:** Une demande du gérant.
 
+### Mot de l'auteur d'un appel de duo : le couper, l'effacer, le corriger
+
+**What:** trois compléments au mot facultatif qu'un chanteur écrit pour la salle en lançant un appel de duo : un réglage du bar pour couper ce champ un soir ; un bouton du bar pour effacer le mot d'un appel sans retirer le titre ; la correction du mot par son auteur sans fermer la demande.
+
+**Why:** c'est le seul texte libre d'un appel, et toute la salle le lit (carte des duos ouverts, « La file », fiche du niveau). Aujourd'hui, un mot déplacé ne s'efface qu'avec le titre (« Retirer » dans la file du bar), et une faute de frappe se corrige en fermant la demande puis en la relançant, ce qui fait de nouveau sonner la salle.
+
+**Context:** le gérant a demandé cette note libre le 20 décembre 2026 (« cherche une voix féminine »). Faite au plus simple : 80 caractères, texte brut (`shortText` de `lib/scheduler/common.js`, la règle du petit mot d'un refus), gardée avec l'appel (`song.duet.note`, puis `duet.call.note` pour la rendre à la réouverture), jamais écrite au journal de la soirée (`duo.openRequested` porte `note: true`). Les prénoms sont déjà un texte libre vu de toute la salle : le risque n'est pas nouveau. Relevé par la relecture du plan (seconde opinion, remarque 5).
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Une demande du gérant, ou un premier abus constaté un soir.
+
 ### Zones tactiles de 44 px et textes de 12 px au moins
 
 **What:** porter à 44 px les zones tactiles plus petites de la page participant (choix FR/EN, 40x34 ; « Son et vibration » et « Activer les notifications », hauts de 36 px ; ✎, 40x40 ; « Duo ? », 62x40 ; effacer la recherche, 38x38 ; pastilles du catalogue, hautes de 36 px ; ✕ des fiches, 38x36) et à 12 px les textes de 11 px (« 1re fois », « ta table », « Sur scène », « Ensuite »).

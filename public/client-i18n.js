@@ -634,6 +634,10 @@ window.CLIENT_TRANSLATIONS = {
       // Duo ouvert : « Qui veut chanter en duo avec moi ? »
       'Qui veut chanter en duo avec moi ?': 'Who wants to sing a duet with me?',
       '{name} cherche un partenaire pour « {title} »': '{name} is looking for a duet partner for “{title}”',
+      '{name} cherche un partenaire pour « {title} » ({artist})': '{name} is looking for a duet partner for “{title}” ({artist})',
+      '« {note} »': '“{note}”',
+      '{name} précise : « {note} »': '{name} says: “{note}”',
+      'Mot pour la salle : « {note} »': 'Note for the room: “{note}”',
       'Postuler': 'Apply',
       'Postuler pour chanter avec {name}': 'Apply to sing with {name}',
       'Ce titre cherche un partenaire de duo : tu peux postuler pour chanter avec {name}, l’ajouter quand même ou choisir un autre titre.':
@@ -705,6 +709,8 @@ window.CLIENT_TRANSLATIONS = {
       'Demande fermée : le titre reste en solo.': 'Request closed: the song stays solo.',
       'Chercher un duo pour « {title} » ?': 'Find a duet partner for “{title}”?',
       'Lancer l’appel': 'Start the call',
+      'Un mot pour la salle (facultatif, 80 caractères au plus)': 'A note for the room (optional, 80 characters max)',
+      'Ex. je cherche une voix féminine': 'e.g. looking for a female voice',
       'Ce soir, le bar ne prend que des duos : ce titre attendra un partenaire pour passer. Ce téléphone ne pourra plus le repasser en solo, seulement le retirer.':
         'Tonight the bar only takes duets: this song will wait for a partner before it goes up. This phone can no longer switch it back to solo, only remove it.',
       'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chantes seul.':

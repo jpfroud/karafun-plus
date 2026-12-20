@@ -2745,7 +2745,10 @@
     $('joinRequestsList').innerHTML = requests.map(r => `<div class="join-request small"><b>${esc(r.requesterName)}</b>${knows(r.level)} ${r.open ? 'postule pour chanter' : 'demande à chanter'} « ${esc(r.title)} » avec <b>${esc(r.ownerName)}</b>${r.at ? ` · ${hhmm(r.at)}` : ''}${seenText(r.seenAt, r.ownerName)}</div>`).join('') +
       invites.map(r => `<div class="join-request small"><b>${esc(r.ownerName)}</b> invite <b>${esc(r.partnerName)}</b> à chanter « ${esc(r.title)} » en duo${seenText(r.seenAt, r.partnerName)}</div>`).join('') +
       opens.map(r => {
-        const text = `<span class="badge wait invite open-duo">Duo ouvert</span> <b>${esc(r.ownerName)}</b>${r.table ? ` (${esc(r.table)})` : ''} cherche un partenaire pour « ${esc(r.title)} »${r.openedAt ? ` · ${hhmm(r.openedAt)}` : ''}${r.held ? ' · Duos uniquement : le titre attend un volontaire hors de la file' : ''}`;
+        // L'artiste (deux titres peuvent porter le même nom) et la note libre
+        // de l'auteur, que toute la salle lit (20 décembre 2026) : le bar ne
+        // la corrige pas, il retire le titre.
+        const text = `<span class="badge wait invite open-duo">Duo ouvert</span> <b>${esc(r.ownerName)}</b>${r.table ? ` (${esc(r.table)})` : ''} cherche un partenaire pour « ${esc(r.title)} »${r.artist ? ` (${esc(r.artist)})` : ''}${r.openedAt ? ` · ${hhmm(r.openedAt)}` : ''}${r.note ? ` · note : « ${esc(r.note)} »` : ''}${r.held ? ' · Duos uniquement : le titre attend un volontaire hors de la file' : ''}`;
         if (!r.held) return `<div class="join-request small">${text}</div>`;
         const waiting = r.waiting || [];
         const partner = w => w.duo === 'accepted' ? ` · duo avec ${esc(w.partnerName)}` : w.duo === 'pending' ? ` · invitation à ${esc(w.partnerName)}` : '';

@@ -1139,6 +1139,108 @@ test('critère 6 : redémarrage, l’appel, ses candidatures et les personnes é
   assert.deepEqual(Object.keys(restore(brokenOpen).people.get(lea.id).song.duet).sort(), ['openedAt', 'state'], 'liste vide : rien');
 });
 
+// Demande du gérant du 20 décembre 2026 : une note libre et facultative sur
+// l'appel (« cherche une voix féminine »), lue par toute la salle. Nettoyée
+// comme le petit mot d'un refus (80 caractères, ni contrôle ni caractère
+// invisible) ; le journal note qu'il y en a une, jamais son texte.
+test('note de l’appel : facultative, nettoyée, coupée à 80 caractères ; au journal un booléen, jamais le texte', () => {
+  const { s, events, lea, max } = night();
+  const open = s.openDuet(lea, { song: song(1, 'Titre'), note: '  cherche\tune voix\nféminine \u200B ' });
+  assert.deepEqual(open.duet, { state: 'open', openedAt: open.duet.openedAt, note: 'cherche une voix féminine' });
+  assert.deepEqual(s.openDuets().map(row => row.note), ['cherche une voix féminine']);
+  assert.deepEqual(of(events, 'duo.openRequested'), [{ personId: lea.id, entryId: open.entryId, fromCatalog: true, note: true }]);
+  assert.ok(!JSON.stringify(events).includes('voix'), 'le texte de la note n’entre pas au journal de la soirée');
+  assert.ok(s.log.some(line => line.msg.endsWith('cherche un partenaire pour chanter « Titre » en duo (note : « cherche une voix féminine »)')),
+    'le bar la lit dans son journal');
+  // Depuis sa liste, note trop longue : coupée, sans refus.
+  const listed = s.openDuet(max, { entryId: max.song.entryId, note: 'é'.repeat(200) });
+  assert.equal(listed.duet.note, 'é'.repeat(80));
+  // Rien de lisible, ou autre chose qu'un texte : pas de note.
+  for (const [index, note] of ['', '   ', '\u200B\u0000', 42, null, undefined, { text: 'x' }, ['x']].entries()) {
+    const none = s.openDuet(lea, { song: song(10 + index, `Sans ${index}`), note });
+    assert.deepEqual(Object.keys(none.duet).sort(), ['openedAt', 'state'], `note ${JSON.stringify(note)}`);
+    assert.equal(s.openDuets().find(row => row.entryId === none.entryId).note, null);
+    assert.equal('note' in of(events, 'duo.openRequested').at(-1), false);
+  }
+});
+
+// La note suit l'appel, pas le titre : gardée par le duo qui en naît, rendue
+// si l'appel se rouvre, partie avec lui ; un appel né d'une invitation, ou
+// relancé sur le même titre, n'en a pas.
+test('note de l’appel : gardée par le duo né de l’appel, rendue à la réouverture, partie avec l’appel ; jamais sur un appel né d’une invitation', () => {
+  const { s, lea, max, zoe } = night();
+  const open = s.openDuet(lea, { song: song(1, 'Titre'), note: 'une voix grave' });
+  // Candidat refusé : l'appel reste ouvert, avec sa note.
+  s.requestDuetJoin(max, lea.id, open.entryId, 1);
+  s.answerDuetJoin(lea, open.entryId, max.id, false);
+  assert.deepEqual(open.duet, { state: 'open', openedAt: open.duet.openedAt, excludedIds: [max.id], note: 'une voix grave' });
+  s.requestDuetJoin(zoe, lea.id, open.entryId, 3);
+  s.answerDuetJoin(lea, open.entryId, zoe.id, true);
+  assert.deepEqual(open.duet, { partnerId: zoe.id, state: 'accepted', call: { partnerLevel: 3, excludedIds: [max.id], note: 'une voix grave' } });
+  assert.deepEqual(s.openDuets(), [], 'duo formé : plus d’appel, plus de note montrée');
+  s.leaveDuet(zoe, lea.id, open.entryId);
+  assert.deepEqual(open.duet, { state: 'open', openedAt: open.duet.openedAt, excludedIds: [max.id, zoe.id], note: 'une voix grave' });
+  assert.deepEqual(s.openDuets().map(row => row.note), ['une voix grave'], 'appel rouvert : la note revient');
+  // Fermé puis relancé sans note : l'ancienne ne revient pas.
+  s.closeOpenDuet(lea, open.entryId);
+  assert.equal(open.duet, undefined);
+  s.openDuet(lea, { entryId: open.entryId });
+  assert.deepEqual(Object.keys(open.duet).sort(), ['openedAt', 'state']);
+  // « Chanter seul » sur le duo né d'un appel à note : la note part avec lui.
+  s.closeOpenDuet(lea, open.entryId);
+  s.openDuet(lea, { entryId: open.entryId, note: 'un ténor' });
+  const bob = s.join({ tableId: '1', name: 'Bob' });
+  s.requestDuetJoin(bob, lea.id, open.entryId, 2);
+  s.answerDuetJoin(lea, open.entryId, bob.id, true);
+  s.cancelDuet(lea, open.entryId);
+  assert.equal(open.duet, undefined);
+  // Parti en solo à l'accusé de KaraFun : la note part avec l'appel.
+  s.openDuet(lea, { entryId: open.entryId, note: 'un ténor' });
+  s._expireOpenDuet(lea, open);
+  assert.equal(open.duet, undefined);
+  // Appel né d'une invitation (« Changer de partenaire ») : pas de note.
+  const invited = s.inviteDuet(lea, max.id, song(9, 'Neuf'));
+  s.reopenCall(lea, invited.entryId);
+  assert.deepEqual(invited.duet, { state: 'open', openedAt: invited.duet.openedAt, excludedIds: [max.id] });
+  assert.equal(s.openDuets().find(row => row.entryId === invited.entryId).note, null);
+});
+
+test('note de l’appel : reprise après un redémarrage, appel ouvert ou duo né de l’appel ; une note abîmée est nettoyée ou retirée', () => {
+  const { s, lea, max, zoe } = night();
+  const access = new TableAccess();
+  for (const t of s.tables.keys()) access.issue(t);
+  const settings = { auto: false, autoPlay: false, pushDelaySec: 0, playDelaySec: 0 };
+  const save = scheduler => plain(snapshotNight({ scheduler, access, settings }));
+  const restore = data => {
+    const target = new Scheduler();
+    restoreNight(plain(data), { scheduler: target, access: new TableAccess(), settings: { ...settings } });
+    return target;
+  };
+  const open = s.openDuet(lea, { song: song(1, 'Titre'), note: 'une voix féminine' });
+  const snapshot = save(s);
+  const back = restore(snapshot);
+  assert.deepEqual(back.people.get(lea.id).song.duet, { state: 'open', openedAt: open.duet.openedAt, note: 'une voix féminine' });
+  assert.deepEqual(back.openDuets().map(row => row.note), ['une voix féminine']);
+  back.requestDuetJoin(back.people.get(zoe.id), lea.id, open.entryId, 2);
+  back.answerDuetJoin(back.people.get(lea.id), open.entryId, zoe.id, true);
+  const again = restore(save(back));
+  assert.deepEqual(again.people.get(lea.id).song.duet, { partnerId: zoe.id, state: 'accepted', call: { partnerLevel: 2, note: 'une voix féminine' } });
+  again.leaveDuet(again.people.get(zoe.id), lea.id, open.entryId);
+  assert.equal(again.people.get(lea.id).song.duet.note, 'une voix féminine', 'rouvert après la reprise : la note revient');
+  // Sauvegarde abîmée : note d'un autre type retirée, texte trop long ou sale nettoyé.
+  const songOf = data => data.scheduler.people.find(p => p.id === lea.id).song;
+  for (const [broken, expected] of [[42, undefined], [{ text: 'x' }, undefined], ['\u0000 \u200B', undefined],
+    [`  deux\nlignes ${'x'.repeat(200)}`, `deux lignes ${'x'.repeat(68)}`]]) {
+    const damaged = plain(snapshot);
+    songOf(damaged).duet.note = broken;
+    assert.equal(restore(damaged).people.get(lea.id).song.duet.note, expected, `appel ouvert, note ${JSON.stringify(broken)?.slice(0, 20)}`);
+    const damagedCall = save(back);
+    songOf(damagedCall).duet.call.note = broken;
+    assert.equal(restore(damagedCall).people.get(lea.id).song.duet.call.note, expected, `duo né de l’appel, note ${JSON.stringify(broken)?.slice(0, 20)}`);
+  }
+  assert.equal(max.song.duet, undefined);
+});
+
 // ---------------------------------------------------------------- statistiques
 test('statistiques : duos ouverts comptés, le volontaire attend le duo dès qu’il le rejoint (comme un duo accepté)', () => {
   const T0 = Date.UTC(2026, 9, 24, 20, 0);
@@ -1415,7 +1517,7 @@ test('critère 1 : Léa propose un titre en duo ouvert ; Max et Zoé voient le b
   const staff = f.staffState();
   assert.equal(staff.queue.find(item => item.song?.entryId === entryId).song.duet.state, 'open');
   assert.deepEqual(plain(staff.openDuets), [{ ownerId: lea.p.id, ownerName: 'Léa', table: 'Table 1', entryId,
-    title: 'Titre', openedAt: banner.openedAt, held: false }]);
+    title: 'Titre', artist: 'Artiste', openedAt: banner.openedAt, held: false }]);
   // Demande 4 du 6 décembre : un deuxième appel de Léa (le niveau qu'envoie
   // une page en cache est ignoré, retours du 7 décembre 2026). Zoé voit les
   // deux et le nombre de candidatures ; Bob retrouve la sienne, Léa la voit
@@ -1435,6 +1537,38 @@ test('critère 1 : Léa propose un titre en duo ouvert ; Max et Zoé voient le b
   await assert.rejects(f.call('POST /api/table/duet/open', { ...placeholder.body, song: song(3, 'Trois') }), { code: 'NAME_REQUIRED' });
   await assert.rejects(f.call('POST /api/table/duet/open/accept', { ...placeholder.body, ownerId: lea.p.id, entryId }), { code: 'NAME_REQUIRED' });
   await assert.rejects(f.call('POST /api/table/duet/join', { ...placeholder.body, ownerId: lea.p.id, entryId, level: 2 }), { code: 'NAME_REQUIRED' });
+});
+
+// Demande du gérant du 20 décembre 2026 : la note de l'appel (texte libre,
+// nettoyé par l'ordonnanceur) part vers tous ceux qui voient l'appel, et le
+// bar reçoit aussi l'artiste (deux titres peuvent porter le même nom).
+test('serveur : la note de l’appel va aux téléphones, à la file, à son auteur, au candidat et au bar ; le bar reçoit l’artiste', async () => {
+  const { f, lea, max, zoe } = serverNight();
+  const note = 'cherche <b>une voix</b> féminine';
+  await f.call('POST /api/table/duet/open', { ...lea.body, song: song(1, 'Titre'), note: `  ${note}\n` });
+  const entryId = lea.p.song.entryId;
+  assert.equal(f.view('3', [max.p.id]).openDuets[0].note, note, 'carte des appels');
+  assert.deepEqual(plain(f.view('Comptoir', [zoe.p.id]).queue.find(line => line.song?.entryId === entryId).song.duet),
+    { state: 'open', kind: 'duo', note }, 'ligne de la file');
+  const own = f.view('1', [lea.p.id]).tablePeople.find(row => row.id === lea.p.id);
+  assert.deepEqual(plain(own.songs[0].duet), { state: 'open', kind: 'duo', note }, 'chez son auteur');
+  assert.deepEqual(plain(f.staffState().openDuets), [{ ownerId: lea.p.id, ownerName: 'Léa', table: 'Table 1', entryId,
+    title: 'Titre', artist: 'Artiste', openedAt: lea.p.song.duet.openedAt, held: false, note }]);
+  assert.ok(f.staffState().log.some(line => line.msg.endsWith(`en duo (note : « ${note} »)`)), 'journal du bar');
+  await f.call('POST /api/table/duet/join', { ...max.body, ownerId: lea.p.id, entryId, level: 2 });
+  const sent = f.view('3', [max.p.id]).tablePeople.find(row => row.id === max.p.id).sentJoinRequests[0];
+  assert.equal(sent.song.duet.note, note, 'sur la candidature de Max');
+  // Duo formé : l'appel et sa note ne sont plus montrés.
+  await f.call('POST /api/table/duet/join/answer', { ...lea.body, entryId, fromId: max.p.id, accept: true });
+  assert.equal(JSON.stringify([f.view('Comptoir', [zoe.p.id]), f.staffState().openDuets]).includes('voix'), false);
+  // Depuis sa liste ; sans note, ou autre chose qu'un texte : pas de champ, pas d'erreur.
+  await f.call('POST /api/table/song', { ...zoe.body, song: song(2, 'Deux') });
+  await f.call('POST /api/table/duet/open', { ...zoe.body, entryId: zoe.p.song.entryId, note: 'un ténor' });
+  assert.equal(zoe.p.song.duet.note, 'un ténor');
+  await f.call('POST /api/table/duet/open', { ...max.body, song: song(3, 'Trois'), note: { $ne: 1 } });
+  const plainCall = f.view('1', [lea.p.id]).openDuets.find(open => open.ownerId === max.p.id);
+  assert.equal('note' in plainCall, false);
+  assert.equal('note' in f.staffState().openDuets.find(open => open.ownerId === max.p.id), false);
 });
 
 // Relecture : le titre d'un duo ouvert, annoncé sur tous les téléphones

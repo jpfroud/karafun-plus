@@ -4231,6 +4231,27 @@ test('file du bar : duo ouvert repéré sur sa ligne et dans les demandes de duo
   assert.equal(page.$('joinRequestsBox').hidden, true);
 });
 
+// Demande du 20 décembre 2026 : deux titres peuvent porter le même nom, et
+// l'auteur d'un appel peut dire ce qu'il cherche. L'encadré donne l'artiste
+// et la note, que toute la salle lit : le bar la voit donc aussi. Une note
+// reste du texte, jamais du balisage.
+test('demandes de duo : un duo ouvert donne l’artiste du titre et la note de son auteur, en texte', async () => {
+  const world = baseWorld();
+  const openedAt = new Date(2026, 11, 20, 21, 5).getTime();
+  const call = { ownerId: 'alice', ownerName: 'Alice', table: 'Table 1', entryId: 'e1', title: 'Valse', artist: 'Strauss', openedAt, held: false };
+  world.openDuets = [{ ...call, note: 'cherche <b>une voix</b> aiguë' }];
+  const page = await openPage({ world });
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request')),
+    ['Duo ouvert Alice (Table 1) cherche un partenaire pour « Valse » (Strauss) · 21:05 · note : « cherche <b>une voix</b> aiguë »']);
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request b')), ['Alice'], 'la note n’ajoute aucune balise');
+  // Sans note : rien de plus que l'artiste ; retenu en « Duos uniquement » : la note avant l'explication.
+  await page.update({ openDuets: [call] });
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request')), ['Duo ouvert Alice (Table 1) cherche un partenaire pour « Valse » (Strauss) · 21:05']);
+  await page.update({ openDuets: [{ ...call, held: true, note: 'voix grave' }] });
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request .grow')),
+    ['Duo ouvert Alice (Table 1) cherche un partenaire pour « Valse » (Strauss) · 21:05 · note : « voix grave » · Duos uniquement : le titre attend un volontaire hors de la file']);
+});
+
 // Regression: relecture (passe 6) — en « Duos uniquement », le duo ouvert
 // retenu hors de la file n'était qu'un texte dans « Demandes de duo en
 // attente », sans bouton, et les titres suivants de son auteur, qui
