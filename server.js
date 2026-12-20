@@ -61,7 +61,7 @@ const { Lyrics } = require('./lyrics');
 const { SpotifyLink, SpotifyAutomation, OPTION_DEFAULTS: SPOTIFY_DEFAULTS } = require('./spotify');
 const { EveningJournal, validEveningId, exportFileName, errorTrace, openingLabel } = require('./evening-journal');
 const { eveningOver, eveningEndAction, firstActivityOf, morningAfter, safeTimeZone, lastSignsOf } = require('./evening-bounds');
-const { computeStats, insights, exportEvening, citedIds } = require('./evening-stats');
+const { computeStats, insights, exportEvening, citedIds, playedTitles, songTotals } = require('./evening-stats');
 const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateField, songTracksOf, guideVoicesOf, liveFromStatus,
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
 const stageProgress = require('./stage-progress');
@@ -3238,11 +3238,66 @@ function statsView(saved) {
     generatedAt: Date.now(), journalError: live ? journal.lastError : null };
 }
 
+// Titres les plus joués, toutes soirées confondues (demande du 20 décembre
+// 2026) : des titres et des comptes, aucun prénom. Une soirée close ne change
+// plus : ses passages sont gardés en mémoire, sous sa fin et l'état de sa
+// réparation (qui peut la réécrire), et son résumé n'est lu qu'une fois par
+// démarrage. Le résumé n'est cru que s'il a le format des statistiques et une
+// liste de passages ; sinon la soirée est relue dans son journal, et si rien
+// ne se lit elle est comptée à part (« illisible »). La soirée en cours est
+// recalculée à chaque demande.
+const songPassages = new Map();
+function eveningPassages(row) {
+  if (row.current) {
+    const saved = journal.read(row.id);
+    return saved ? playedTitles(computeStats({ meta: saved.meta, events: saved.events, now: Date.now(), live: true }).timeline.stages) : null;
+  }
+  const stamp = `${row.endedAt}|${row.repair}|${row.split}`;
+  const kept = songPassages.get(row.id);
+  if (kept?.stamp === stamp) return kept.passages;
+  const summary = journal.summary(row.id);
+  let stages = summary?.format === 'karaoke-evening-stats' && Array.isArray(summary.timeline?.stages) ? summary.timeline.stages : null;
+  if (!stages) {
+    const saved = journal.read(row.id);
+    if (saved) stages = computeStats({ meta: saved.meta, events: saved.events, now: Date.now(), live: false }).timeline.stages;
+  }
+  if (!stages) return null;
+  const passages = playedTitles(stages);
+  songPassages.set(row.id, { stamp, passages });
+  return passages;
+}
+// Une soirée par tour de boucle : la file et les téléphones passent entre
+// deux lectures (des centaines de soirées au fil des mois), et deux demandes
+// en même temps partagent le même calcul. Ne rejette jamais à cause d'une
+// soirée : celle qui lève est comptée illisible.
+let songStatsRun = null;
+function songStats() {
+  songStatsRun ||= (async () => {
+    const rows = journal.list(), evenings = [];
+    for (const row of rows) {
+      let passages = null;
+      try { passages = eveningPassages(row); } catch (_) { passages = null; }
+      // `at` : l'ouverture de la soirée, celle du menu « Soirée » des statistiques.
+      evenings.push({ id: row.id, at: row.openedAt ?? row.startedAt ?? null, passages });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    const listed = new Set(rows.map(row => row.id));
+    for (const id of [...songPassages.keys()]) if (!listed.has(id)) songPassages.delete(id);
+    return { ...songTotals(evenings), generatedAt: Date.now() };
+  })().finally(() => { songStatsRun = null; });
+  return songStatsRun;
+}
+
 function statsRoute(p, u, req, res) {
   if (!isStaff(req, u)) return send(res, 403, p === '/stats' ? 'Réservé au bar' : { error: 'Réservé au bar' },
     p === '/stats' ? 'text/plain; charset=utf-8' : undefined);
   if (p === '/stats') return sendFile(res, 'stats.html', 'text/html; charset=utf-8');
   if (p === '/api/staff/stats/evenings') return send(res, 200, { current: journal.id, evenings: journal.list() });
+  // Réponse différée : ses deux issues répondent ici (un rejet rendu au
+  // gestionnaire des requêtes, hors de son try, arrêterait la file).
+  if (p === '/api/staff/stats/songs') {
+    return songStats().then(data => send(res, 200, data), () => send(res, 500, { error: 'Titres joués illisibles pour le moment.' }));
+  }
   const param = u.searchParams.get('evening');
   const saved = eveningData(param);
   if (!saved) return send(res, 404, { error: 'Soirée introuvable.' });
@@ -8086,7 +8141,7 @@ const server = http.createServer(async (req, res) => {
         if (req.headers['x-page-visible'] !== '0') for (const person of owned) { touchSeen(person); noteSeen(person); }
         return send(res, 200, view);
       }
-      if (['/stats', '/api/staff/stats', '/api/staff/stats/evenings', '/api/staff/stats/export'].includes(p)) {
+      if (['/stats', '/api/staff/stats', '/api/staff/stats/evenings', '/api/staff/stats/songs', '/api/staff/stats/export'].includes(p)) {
         return statsRoute(p, u, req, res);
       }
       if (p === '/api/staff/state') { if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' }); return send(res, 200, staffState()); }

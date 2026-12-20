@@ -1793,3 +1793,101 @@ test('B2 : petit mot d’un refus de bout en bout : seul le téléphone de l’i
   assert.deepEqual(leaks, []);
   assert.ok([...g.memory.contenus('data/soirees')].some(([rel]) => rel.endsWith('/summary.json')), 'soirée close résumée');
 });
+
+// Demande du 20 décembre 2026 : les titres les plus joués, toutes soirées
+// confondues. La route lit le résumé de chaque soirée close (une fois par
+// démarrage), recalcule la soirée en cours, et ne rend que des titres et des
+// comptes : aucun prénom.
+test('titres joués : /api/staff/stats/songs est réservée au bar et compte toutes les soirées, celle en cours comprise ; un résumé abîmé ou d’un autre format se relit dans le journal, une soirée illisible est comptée à part, une soirée close n’est lue qu’une fois', async () => {
+  const f = harness({ persistent: true });
+  f.journal.open({ rules: {} });
+  const P = text => Date.parse(`${text}:00+01:00`);
+  const put = (id, name, data) => f.memory.disk.set(path.join(root, 'data', 'soirees', id, name), typeof data === 'string' ? data : JSON.stringify(data));
+  const metaOf = (id, startedAt, extra = {}) => ({ format: 'karaoke-evening-meta', version: 1, eveningId: id, startedAt, endedAt: startedAt + 6 * 3600000,
+    timezone: 'Europe/Paris', roster: { p1: { name: 'Léa', tableId: '1' } }, tables: { 1: { name: 'Table 1', individual: false } },
+    karaoke: { openedAt: startedAt, closedAt: startedAt + 6 * 3600000 }, closedBy: 'staff-reset', ...extra });
+  // Journal d'une soirée close : un titre chanté 200 s.
+  const journalOf = (t0, title, artist) => [['evening.started', 0, { rules: {} }], ['app.started', 0, { restored: false, offlineMs: 0 }],
+    ['table.opened', 0, { tableId: '1', individual: false }], ['person.joined', 0, { personId: 'p1', tableId: '1' }],
+    ['song.requested', 60, { personId: 'p1', entryId: 'e1', title, artist, mode: 'replace' }],
+    ['stage.started', 120, { queueId: 1, entryId: 'e1', ids: ['p1'], ownerId: 'p1', source: 'queue' }], ['stage.ended', 320, { queueId: 1, playedSec: 200 }],
+    ['evening.closed', 6 * 3600, { by: 'staff-reset', unsungSongs: 0 }]]
+    .map(([ev, sec, fields], index) => JSON.stringify({ v: 1, seq: index + 1, t: t0 + sec * 1000, ev, boot: 'b', ...fields }) + '\n').join('');
+  const stage = (title, artist, start, playedSec, durationSec = 200) => ({ title, artist, start, playedSec, durationSec, ongoing: false, source: 'queue', ids: ['p1'], ownerId: 'p1' });
+  const ids = { summary: '2026-12-10_1900_aaaa', broken: '2026-12-11_1900_bbbb', other: '2026-12-12_1900_cccc', lost: '2026-12-13_1900_dddd' };
+  const t = { summary: P('2026-12-10T19:00'), broken: P('2026-12-11T19:00'), other: P('2026-12-12T19:00'), lost: P('2026-12-13T19:00') };
+  // Résumé au bon format : lui seul est lu (son journal ne dit rien d'autre) ; son faux départ de 5 s ne compte pas.
+  put(ids.summary, 'meta.json', metaOf(ids.summary, t.summary));
+  put(ids.summary, 'journal.jsonl', journalOf(t.summary, 'Jamais lu', 'Journal'));
+  put(ids.summary, 'summary.json', { format: 'karaoke-evening-stats', version: 1, evening: { openedAt: t.summary },
+    timeline: { stages: [stage('Toxic', 'Britney Spears', t.summary + 600000, 200), stage('Valse', 'Strauss', t.summary + 900000, 180),
+      stage('Faux départ', 'Personne', t.summary + 1200000, 5)] } });
+  // Résumé abîmé, puis résumé d'un autre format : la soirée se relit dans son journal.
+  put(ids.broken, 'meta.json', metaOf(ids.broken, t.broken));
+  put(ids.broken, 'journal.jsonl', journalOf(t.broken, 'toxic', 'BRITNEY SPEARS'));
+  put(ids.broken, 'summary.json', '{ "format": "karaoke-evening-stats", "timeline": ');
+  put(ids.other, 'meta.json', metaOf(ids.other, t.other));
+  put(ids.other, 'journal.jsonl', journalOf(t.other, 'Rock', 'Groupe'));
+  put(ids.other, 'summary.json', { format: 'autre-chose', timeline: { stages: [stage('Intrus', 'Personne', t.other, 200)] } });
+  // Ni résumé ni journal lisible : comptée à part.
+  put(ids.lost, 'meta.json', metaOf(ids.lost, t.lost));
+  put(ids.lost, 'journal.jsonl', journalOf(t.lost, 'Perdu', 'Personne'));
+  put('', '.bornage.json', { rule: 'v1', checked: Object.fromEntries(Object.values(ids).map(id => [id, 'ok'])) });
+  f.memory.crochet = (op, chemin) => op === 'read' && chemin === `data/soirees/${ids.lost}/journal.jsonl` ? 'EIO' : null;
+  // Soirée en cours : un titre sur scène, compté dès son départ.
+  const alice = await joinWithSong(f, '1', 'Alice', 901);
+  const entryId = f.sched.people.get(alice.personId).song.entryId;
+  f.journalEvent('stage.started', { queueId: 9, entryId, ids: [alice.personId], ownerId: alice.personId, source: 'queue' });
+
+  assert.equal((await call(f, 'GET', '/api/staff/stats/songs')).status, 403, 'sans la clé du bar');
+  assert.equal((await call(f, 'GET', staff(f, '/api/staff/stats/songs'), { port: f.PUBLIC_PORT })).status, 403, 'jamais par le tunnel public');
+  const reads = name => f.memory.ops.filter(op => op.op === 'read' && op.chemin === `data/soirees/${ids.summary}/${name}`).length;
+  const before = reads('summary.json');
+  // Deux demandes en même temps : un seul calcul, la même réponse.
+  const [first, twin] = await Promise.all([call(f, 'GET', staff(f, '/api/staff/stats/songs')), call(f, 'GET', staff(f, '/api/staff/stats/songs'))]);
+  assert.equal(first.status, 200, first.text);
+  assert.deepEqual(twin.body, first.body);
+  assert.equal(reads('summary.json') - before, 1, 'résumé lu une fois pour les deux demandes');
+  const { songs, generatedAt, ...counts } = first.body;
+  assert.deepEqual(counts, { evenings: 4, unreadable: 1, passages: 5, distinct: 4, once: 3 });
+  assert.ok(Number.isFinite(generatedAt));
+  assert.deepEqual(songs.map(song => [song.title, song.artist, song.passages, song.evenings]),
+    [['toxic', 'BRITNEY SPEARS', 2, 2], ['Titre 901', 'Artiste', 1, 1], ['Rock', 'Groupe', 1, 1], ['Valse', 'Strauss', 1, 1]],
+  'le plus joué d’abord, puis le plus récent ; l’écriture de la soirée la plus récente est gardée');
+  assert.equal(songs[0].lastAt, t.broken + 120000, 'dernier passage du titre');
+  // Dernière soirée : son ouverture, celle du menu « Soirée », pas l'heure du passage.
+  assert.equal(songs[0].lastEveningAt, t.broken);
+  assert.equal(songs.find(song => song.title === 'Rock').lastEveningAt, t.other);
+  const listed = (await call(f, 'GET', staff(f, '/api/staff/stats/evenings'))).body.evenings.find(row => row.current);
+  assert.equal(songs[1].lastEveningAt, listed.openedAt ?? listed.startedAt, 'soirée en cours : son ouverture, à défaut son début');
+  for (const secret of ['Alice', 'Léa', alice.personId, 'p1', 'Jamais lu', 'Intrus', 'Perdu', 'Faux départ']) {
+    assert.ok(!first.text.includes(secret), `réponse sans « ${secret} »`);
+  }
+  // Demande suivante : la soirée close n'est pas relue ; la soirée en cours l'est (un titre de plus).
+  // Le premier titre a duré 200 s (lignes datées ici : arrêté aussitôt, ce serait un faux départ).
+  const second = await joinWithSong(f, '2', 'Bruno', 902);
+  const now = Date.now();
+  f.journal.append('stage.ended', { queueId: 9, playedSec: 200 }, now + 200000);
+  f.journal.append('stage.started', { queueId: 10, entryId: f.sched.people.get(second.personId).song.entryId, ids: [second.personId], ownerId: second.personId,
+    source: 'queue' }, now + 210000);
+  const later = await call(f, 'GET', staff(f, '/api/staff/stats/songs'));
+  assert.equal(reads('summary.json') - before, 1, 'soirée close gardée en mémoire');
+  assert.equal(later.body.passages, 6);
+  assert.ok(later.body.songs.some(song => song.title === 'Titre 902'), 'la soirée en cours est recalculée à chaque demande');
+  // Une réparation réécrit la soirée (autre fin) : elle est relue.
+  put(ids.summary, 'meta.json', metaOf(ids.summary, t.summary, { endedAt: t.summary + 7 * 3600000 }));
+  put(ids.summary, 'summary.json', { format: 'karaoke-evening-stats', version: 1, evening: { openedAt: t.summary },
+    timeline: { stages: [stage('Toxic', 'Britney Spears', t.summary + 600000, 200)] } });
+  const repaired = await call(f, 'GET', staff(f, '/api/staff/stats/songs'));
+  assert.equal(reads('summary.json') - before, 2, 'soirée réécrite : relue');
+  assert.equal(repaired.body.passages, 5);
+  assert.ok(!repaired.body.songs.some(song => song.title === 'Valse'));
+  // La liste des soirées illisible : une réponse d'erreur, jamais un rejet qui arrêterait la file.
+  const list = f.journal.list;
+  f.journal.list = () => { throw new Error('disque en panne'); };
+  const failed = await call(f, 'GET', staff(f, '/api/staff/stats/songs'));
+  assert.equal(failed.status, 500);
+  assert.deepEqual(failed.body, { error: 'Titres joués illisibles pour le moment.' });
+  f.journal.list = list;
+  assert.equal((await call(f, 'GET', staff(f, '/api/staff/stats/songs'))).status, 200, 'la demande suivante repart');
+});

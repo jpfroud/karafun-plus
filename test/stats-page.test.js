@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { computeStats, insights } = require('../evening-stats');
+const { computeStats, insights, songTotals } = require('../evening-stats');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'stats.html'), 'utf8');
 const script = /<script>([\s\S]*?)<\/script>/.exec(html)[1];
@@ -131,6 +131,26 @@ function apiView({ live = true, events = eveningEvents(), id = meta.eveningId, n
     generatedAt: at(72), journalError: live ? 'disque plein' : null };
 }
 
+// Titres joués de toutes les soirées (GET /api/staff/stats/songs) : les vrais
+// totaux de songTotals sur trois soirées lisibles et une illisible, 24 titres
+// (plus que les 20 montrés d'abord). Midi UTC : le même jour dans tous les
+// fuseaux. Chaque soirée a son ouverture (`at`) ; le dernier « Refrain » de
+// la troisième est chanté après minuit, le lendemain. `again` : une
+// quatrième soirée, pour un second relevé.
+const songDay = (n, minutes = 0) => Date.UTC(2026, 8, 10 + n, 12, minutes);
+function songsView({ again = false } = {}) {
+  const rare = Array.from({ length: 20 }, (_, i) => ({ title: `Rare ${String(i + 1).padStart(2, '0')}`, artist: 'Artiste C', at: songDay(1, 3 + i) }));
+  const evenings = [
+    { id: 's1', at: songDay(1), passages: [{ title: 'Refrain', artist: 'Artiste A', at: songDay(1) }, { title: 'Refrain', artist: 'Artiste A', at: songDay(1, 30) },
+      { title: 'Même titre', artist: 'Artiste A', at: songDay(1, 1) }, { title: 'Même titre', artist: 'Artiste B', at: songDay(1, 2) }, ...rare] },
+    { id: 's2', at: songDay(2), passages: [{ title: 'Refrain', artist: 'Artiste A', at: songDay(2) }, { title: 'Même titre', artist: 'Artiste A', at: songDay(2, 1) }] },
+    { id: 's3', at: songDay(3), passages: [{ title: 'Refrain', artist: 'Artiste A', at: songDay(3, 14 * 60) }, { title: 'Sans artiste', at: songDay(3, 1) }] },
+    { id: 's4', at: songDay(5), passages: null },
+    ...(again ? [{ id: 's5', at: songDay(6), passages: [{ title: 'Refrain', artist: 'Artiste A', at: songDay(6) }] }] : []),
+  ];
+  return { ...songTotals(evenings), generatedAt: at(72) };
+}
+
 // ------------------------------------------------------------------ page
 function loadPage({ search = '?key=cle-bar', width = 900, responses = {}, storage = {}, brokenStorage = false } = {}) {
   const doc = makeDocument(width);
@@ -138,6 +158,7 @@ function loadPage({ search = '?key=cle-bar', width = 900, responses = {}, storag
   const routes = { '/api/staff/stats/evenings': () => ({ ok: true, body: { current: meta.eveningId, evenings: [
     { id: meta.eveningId, startedAt: at(0), current: true, people: 5 }, { id: '2026-10-02_2000_beef', startedAt: at(-1440), people: 0 }] } }),
   '/api/staff/stats': url => ({ ok: true, body: url.searchParams.get('evening') === 'current' ? apiView() : apiView({ live: false, id: url.searchParams.get('evening') }) }),
+  '/api/staff/stats/songs': () => ({ ok: true, body: songsView() }),
   ...responses };
   const store = { ...storage };
   const localStorage = brokenStorage ? { getItem() { throw new Error('bloqué'); }, setItem() { throw new Error('bloqué'); }, removeItem() { throw new Error('bloqué'); } } :
@@ -1302,4 +1323,131 @@ test('A5 : #eveningLine prend les marques de la soirée dont les statistiques so
   release();
   await settle();
   assert.ok(line().endsWith(`en cours${count}`), line());
+});
+
+// ------------------------------------------------------------------ titres joués
+// Carte « Titres les plus joués » : toutes les soirées enregistrées, hors du
+// rafraîchissement de 15 s (demande du gérant du 20 décembre 2026).
+const songRows = page => (page.$('songsTable').byTag('tbody')[0]?.children || []).map(tr => tr.children.map(text));
+const songCalls = page => page.fetches.filter(u => u.pathname === '/api/staff/stats/songs').length;
+const songDate = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+
+test('titres joués : la carte donne les totaux de toutes les soirées et les 20 premiers titres, les moins joués sur demande', async () => {
+  const page = loadPage();
+  await settle();
+  const { $ } = page;
+  assert.equal($('songsTotals').hidden, false);
+  assert.equal(text($('songsTotals')),
+    `Sur 3 soirées : 28 passages, 24 titres différents, dont 22 joués une seule fois (relevé à ${localHHMM(at(72))}). 1 soirée illisible n’est pas comptée.`);
+  assert.equal($('songsError').hidden, true);
+  assert.deepEqual($('songsTable').byTag('th').map(text), ['Titre', 'Artiste', 'Passages', 'Soirées', 'Dernière soirée']);
+  const rows = songRows(page);
+  assert.equal(rows.length, 20, 'les 20 premiers titres seulement');
+  // Du plus joué au moins joué ; deux titres du même nom restent deux lignes, un titre sans artiste a un tiret.
+  // « Dernière soirée » : le jour de la soirée, même pour un titre chanté après minuit.
+  assert.notEqual(songDate(songDay(3, 14 * 60)), songDate(songDay(3)));
+  assert.deepEqual(rows.slice(0, 4), [
+    ['Refrain', 'Artiste A', '4', '3', songDate(songDay(3))],
+    ['Même titre', 'Artiste A', '2', '2', songDate(songDay(2))],
+    ['Sans artiste', '—', '1', '1', songDate(songDay(3))],
+    ['Rare 20', 'Artiste C', '1', '1', songDate(songDay(1))]]);
+  assert.deepEqual($('songsTable').find(n => n.tagName === 'TD' && n.className === 'num').slice(0, 3).map(text), ['4', '3', songDate(songDay(3))], 'chiffres alignés à droite');
+  const all = $('songsAll');
+  assert.equal(all.hidden, false);
+  assert.equal(text(all), 'Tout afficher (24 titres)');
+  assert.equal(all.getAttribute('aria-expanded'), 'false');
+  all.dispatch('click');
+  assert.equal(songRows(page).length, 24);
+  assert.deepEqual(songRows(page).at(-1), ['Même titre', 'Artiste B', '1', '1', songDate(songDay(1))], 'les moins joués en fin de liste');
+  assert.equal(text(all), 'Afficher les 20 premiers');
+  assert.equal(all.getAttribute('aria-expanded'), 'true');
+  all.dispatch('click');
+  assert.equal(songRows(page).length, 20);
+  assert.equal(text(all), 'Tout afficher (24 titres)');
+  // La carte ne fait pas partie des graphiques de la soirée, redessinés à chaque rafraîchissement.
+  assert.ok(!$('charts').children.some(c => c.getAttribute('id') === 'songsCard'));
+  // Règle du passage, écrite dans la page.
+  assert.match(html, /<section id="songsCard"[^>]*>[\s\S]*?Titres les plus joués[\s\S]*?sauf un faux départ[\s\S]*?<\/section>/);
+});
+
+test('titres joués : lus une fois à l’ouverture, jamais par le rafraîchissement de 15 s ni par un changement de soirée ; « Actualiser » les redemande, une demande à la fois', async () => {
+  let calls = 0, release = null;
+  const page = loadPage({ responses: { '/api/staff/stats/songs': () => (++calls === 1 ? { ok: true, body: songsView() }
+    : new Promise(resolve => { release = () => resolve({ ok: true, body: songsView({ again: true }) }); })) } });
+  await settle();
+  const { $ } = page;
+  assert.equal(songCalls(page), 1);
+  assert.equal(page.fetches.filter(u => u.pathname === '/api/staff/stats/songs')[0].searchParams.get('key'), 'cle-bar');
+  page.timers.filter(timer => timer.ms === 15000).at(-1).fn();
+  await settle();
+  const select = $('eveningSelect');
+  select.value = '2026-10-02_2000_beef';
+  select.dispatch('change', { target: select });
+  await settle();
+  assert.equal(songCalls(page), 1, 'ni le rafraîchissement de 15 s ni le menu « Soirée » ne relisent toutes les soirées');
+  assert.equal(songRows(page).length, 20, 'la carte reste affichée quand la soirée choisie change');
+  $('songsAll').dispatch('click');
+  const button = $('songsRefresh');
+  assert.equal(text(button), 'Actualiser');
+  button.dispatch('click');
+  await settle();
+  assert.equal(songCalls(page), 2);
+  assert.equal(text(button), 'Chargement…');
+  assert.equal(button.getAttribute('aria-disabled'), 'true');
+  button.dispatch('click');
+  await settle();
+  assert.equal(songCalls(page), 2, 'une demande à la fois');
+  assert.equal(songRows(page).length, 24, 'l’ancien relevé reste lisible pendant la demande');
+  release();
+  await settle();
+  assert.equal(text(button), 'Actualiser');
+  assert.equal(button.getAttribute('aria-disabled'), null);
+  assert.match(text($('songsTotals')), /^Sur 4 soirées : 29 passages, 24 titres différents, dont 22 joués une seule fois /);
+  assert.deepEqual(songRows(page)[0], ['Refrain', 'Artiste A', '5', '4', songDate(songDay(6))]);
+  assert.equal(songRows(page).length, 24, '« Tout afficher » gardé après « Actualiser »');
+});
+
+test('titres joués : route en échec, la carte le dit sans toucher au reste de la page et « Actualiser » réessaie ; aucun titre joué, la carte le dit', async () => {
+  let answer = { ok: false, status: 500, body: { error: 'Titres joués illisibles pour le moment.' } };
+  const page = loadPage({ responses: { '/api/staff/stats/songs': () => answer } });
+  await settle();
+  const { $ } = page;
+  assert.equal($('songsError').hidden, false);
+  assert.equal(text($('songsError')), 'Titres joués indisponibles : Titres joués illisibles pour le moment.');
+  assert.equal($('songsTotals').hidden, true);
+  assert.equal(songRows(page).length, 0);
+  assert.equal($('songsTable').children.length, 0, 'ni tableau ni « aucun titre » sans relevé');
+  assert.equal($('songsAll').hidden, true);
+  assert.equal(text($('songsRefresh')), 'Actualiser');
+  // Le reste de la page : statistiques de la soirée affichées, bandeau d'erreur sans cette erreur.
+  assert.equal($('kpis').children.length, 8);
+  assert.doesNotMatch(text($('errorBox')), /Titres joués/);
+  answer = { ok: true, body: songsView() };
+  $('songsRefresh').dispatch('click');
+  await settle();
+  assert.equal($('songsError').hidden, true);
+  assert.equal(text($('songsError')), '');
+  assert.equal(songRows(page).length, 20);
+  // Nouvel échec, sans message du serveur : l'ancien relevé reste lisible sous l'erreur.
+  answer = { ok: false, status: 503, body: {} };
+  $('songsRefresh').dispatch('click');
+  await settle();
+  assert.equal(text($('songsError')), 'Titres joués indisponibles : HTTP 503');
+  assert.equal(songRows(page).length, 20);
+  assert.equal($('songsTotals').hidden, false);
+  // Une seule soirée, sans titre joué.
+  answer = { ok: true, body: { ...songTotals([{ id: 'vide', passages: [] }]), generatedAt: at(72) } };
+  $('songsRefresh').dispatch('click');
+  await settle();
+  assert.equal($('songsError').hidden, true);
+  assert.equal(text($('songsTotals')), `Sur 1 soirée : 0 passage, 0 titre différent (relevé à ${localHHMM(at(72))}).`);
+  assert.equal(text($('songsTable')), 'Aucun titre joué pour le moment.');
+  assert.equal($('songsAll').hidden, true);
+  // Plusieurs soirées illisibles, un seul titre joué une fois.
+  answer = { ok: true, body: { ...songTotals([{ id: 'a', passages: [{ title: 'Refrain', artist: 'Artiste A', at: songDay(1) }] }, { id: 'b', passages: null }, { id: 'c' }]), generatedAt: at(72) } };
+  $('songsRefresh').dispatch('click');
+  await settle();
+  assert.equal(text($('songsTotals')),
+    `Sur 1 soirée : 1 passage, 1 titre différent, dont 1 joué une seule fois (relevé à ${localHHMM(at(72))}). 2 soirées illisibles ne sont pas comptées.`);
+  assert.deepEqual(songRows(page), [['Refrain', 'Artiste A', '1', '1', songDate(songDay(1))]]);
 });
