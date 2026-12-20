@@ -626,7 +626,7 @@ inscrirait autant de personnes qu'il veut même l'interrupteur activé, la page 
 pas les téléphones partagés, et les accords du bar comme les demandes en attente seraient perdus. Une v3.9 ignorerait
 le mode « File d'attente » et la place de chacun dans cette file : la soirée y reprendrait dans le mode par
 tours réglé avant (« Chacun son tour » sans autre choix), et l'ordre de passage y serait recalculé selon ses
-règles, premiers passages d'abord. Ce qui est perdu l'est aussi au retour à
+règles, premiers passages d'abord ; un appel de duo y perdrait le mot écrit pour la salle. Ce qui est perdu l'est aussi au retour à
 une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un
