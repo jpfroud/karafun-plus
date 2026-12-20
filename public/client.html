@@ -12,6 +12,12 @@
   .client h2 { font-size: 20px; margin: 0 0 8px; }
   .client h3 { font-size: 17px; margin: 0; }
   .client .card + .card { margin-top: 12px; }
+  /* Dans un onglet, deux blocs affichés qui se suivent sont à 12 px, carte ou non, et un bloc
+     masqué ne compte pas : `.card + .card` ne séparait ni le bloc Battle de #tableBox (qui n'est
+     pas une carte), ni la première carte de #tableBox de l'aide des notifications, et il comptait
+     les cartes masquées (carte de bienvenue 12 px plus bas que le premier bloc de « Ma table »). */
+  .client [role="tabpanel"] > .card, .client #tableBox > .card { margin-top: 0; }
+  .client [role="tabpanel"] > :not([hidden]) ~ *, .client #tableBox > :not([hidden]) ~ .card { margin-top: 12px; }
   .client .table-head, .client .person-head { display: flex; align-items: flex-start; gap: 10px; }
   .client .person-list, .client .song-stack { list-style: none; margin: 0; padding: 0; }
   .client .person-card { background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 12px; }
@@ -235,6 +241,10 @@
   .client .qlist li.first { position: relative; }
   .client .qlist li.first::before { content: ''; position: absolute; left: -10px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: #ffc247; }
   .client .qlist li.me.first::before { left: 0; }
+  /* La mise en valeur de sa table déborde de 10 px dans la marge de la carte au lieu de pousser
+     son contenu : rang, pochette, texte et heure restent alignés d'une ligne à l'autre. */
+  .client .qlist li.me { margin-left: -10px; margin-right: -10px; }
+  .client .qlist li.me.after-closing { padding-left: 16px; }
   .client .qlist li.first .num { color: #ffd166; }
   .client .qlist li.first .cover { box-shadow: 0 0 0 2px #ffc247; }
   /* File d'attente : la règle de l'ordre en une phrase, au-dessus de la file. */
