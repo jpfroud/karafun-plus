@@ -553,6 +553,19 @@ test('page du bar : minutes d’un bonus et bornes de l’avance identiques à c
   assert.ok(html.includes(`Avance d’une première chanson (0 à ${LINE_HEAD_START_MAX} min)`));
 });
 
+// Les deux cases de la file d'attente annoncent leur réglage d'origine : la
+// phrase suit DEFAULTS, pour qu'un défaut changé d'un côté ne mente pas de l'autre.
+test('page du bar : les cases de la file d’attente annoncent le réglage d’origine de l’ordonnanceur', () => {
+  const { DEFAULTS } = require('../lib/scheduler/common');
+  const hint = id => html.match(new RegExp(`<label class="switch"><input id="${id}" type="checkbox"> [^<]+</label>\\s*<p class="small muted">([^<]+)</p>`))?.[1] || '';
+  assert.deepEqual([DEFAULTS.lineTableTurn, DEFAULTS.lineFirstFirst], [true, false]);
+  assert.match(hint('lineTableTurn'), /^Cochée par défaut\. /);
+  assert.match(hint('lineTableTurn'), /Décochée : seule l’attente compte/);
+  assert.match(hint('lineFirstFirst'), /^Décochée par défaut\. /);
+  assert.ok(html.includes('<label class="switch"><input id="lineTableTurn" type="checkbox"> Alterner les tables</label>'));
+  assert.ok(html.includes('<label class="switch"><input id="lineFirstFirst" type="checkbox"> Premiers passages d’abord</label>'));
+});
+
 // Dans la file d'attente, un niveau de bonus vaut des minutes d'avance ou de
 // retard : les phrases « un tour sur deux », « deux fois plus souvent » des
 // modes par tours n'y décrivent plus rien.
@@ -2807,7 +2820,7 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.equal(page.$('guestKeepsFirst').checked, false, 'duo invité compté comme le premier titre');
   assert.equal(page.$('rotationPeople').checked, true);
   assert.equal(page.$('rotationLine').checked, false, 'état sans `waitLine` : un mode par tours');
-  assert.deepEqual(['lineRules', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [true, false, false, true]);
+  assert.deepEqual(['lineRules', 'lineChecks', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [true, true, false, false, true]);
   assert.equal(page.doc.getElementById('saveRules'), null, 'plus de bouton « Enregistrer les règles »');
   page.$('requirePresence').checked = true;
   dispatch(page.$('requirePresence'), 'input');
@@ -2881,7 +2894,7 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   // réglages propres aux tours sont repliés.
   await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, tableRotation: true, weightedTables: true } });
   assert.deepEqual(['rotationLine', 'rotationPeople', 'rotationTables', 'rotationCompromise'].map(id => page.$(id).checked), [true, false, false, false]);
-  assert.deepEqual(['lineRules', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [false, true, true, false]);
+  assert.deepEqual(['lineRules', 'lineChecks', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [false, false, true, true, false]);
   assert.equal(page.$('lineHeadStartMin').value, 45);
   await page.type(page.$('lineHeadStartMin'), '30');
   page.runTimers(800);
@@ -2893,6 +2906,19 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   await page.flush();
   assert.equal(page.postsTo('/api/staff/settings').length, kept, 'au-delà de 120 minutes, rien ne part');
   assert.equal(page.doc.body.querySelector('[data-save-status="lineHeadStartMin"]').textContent, 'Non enregistré : entre 0 et 120 minutes');
+  // Les deux cases de la file : état reçu sans elles (serveur d'avant) =
+  // réglage d'origine, tables qui alternent et pas de premiers passages d'abord.
+  assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [true, false]);
+  await page.change(page.$('lineTableTurn'), false);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineTableTurn: false });
+  assert.equal(page.toast().text, 'Réglage enregistré ; la file est recalculée');
+  await page.change(page.$('lineFirstFirst'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineFirstFirst: true });
+  assert.equal(page.toast().text, 'Réglage enregistré ; la file est recalculée');
+  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: true, lineFirstFirst: false } });
+  assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [true, false], 'l’état du serveur l’emporte');
+  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: false, lineFirstFirst: true } });
+  assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [false, true]);
   assert.equal(page.$('appVersion').textContent, '');
   assert.equal(page.$('appVersion').title, 'Version installée sur ce PC');
 });
@@ -5969,7 +5995,8 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
   const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
   assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
-  assert.deepEqual(['rotationLine', 'lineHeadStartMin', 'rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold), Array(6).fill('Ordre de passage'));
+  assert.deepEqual(['rotationLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold),
+    Array(8).fill('Ordre de passage'));
   assert.equal(inFold('fairnessLineNote'), 'Équité : réglages avancés');
   assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
   assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));

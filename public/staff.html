@@ -219,9 +219,15 @@
     <details class="disclosure"><summary>Ordre de passage</summary>
     <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage">
       <label class="switch"><input type="radio" name="rotationMode" id="rotationLine" value="line"> File d’attente (recommandé)</label>
-      <p class="small muted">Une seule file : la personne qui attend depuis le plus longtemps chante. On attend depuis la fin de son dernier titre, qu’on ait déjà un titre en liste ou qu’on le choisisse plus tard ; pour une première chanson, depuis sa demande. Une première chanson, ou un retour après une longue pause, passe comme après l’avance réglée ci-dessous, pas plus : quelqu’un qui attend depuis plus longtemps que cette avance n’est plus doublé. Personne ne chante deux fois pendant l’attente d’un autre, sauf ces exceptions, toutes limitées : le prochain annoncé et tes gestes (« Priorité », déplacements) ; trois chansons au moins entre deux montées sur scène d’une même personne ; bonus et malus (10 minutes d’avance ou de retard par niveau). Table qui arrive en nombre : ses premières chansons alternent avec les autres tables au lieu de se suivre toutes ; seule l’avance est rendue, personne ne passe ainsi devant quelqu’un qui attend depuis qu’il a quitté la scène.</p>
+      <p class="small muted">Une seule file : la personne qui attend depuis le plus longtemps chante. On attend depuis la fin de son dernier titre, qu’on ait déjà un titre en liste ou qu’on le choisisse plus tard ; pour une première chanson, depuis sa demande. Une première chanson, ou un retour après une longue pause, passe comme après l’avance réglée ci-dessous, pas plus : quelqu’un qui attend depuis plus longtemps que cette avance n’est plus doublé. Personne ne chante deux fois pendant l’attente d’un autre, sauf ces exceptions, toutes limitées : le prochain annoncé et tes gestes (« Priorité », déplacements) ; trois chansons au moins entre deux montées sur scène d’une même personne ; bonus et malus (10 minutes d’avance ou de retard par niveau). Table qui arrive en nombre : ses premières chansons alternent avec les autres tables au lieu de se suivre toutes ; seule l’avance est rendue. Deux cases, sous l’avance, règlent l’alternance des tables et les premiers passages.</p>
       <div class="rule-fields" id="lineRules">
         <label for="lineHeadStartMin">Avance d’une première chanson (0 à 120 min) <span class="hint">Une personne qui n’a pas encore chanté ce soir, ou qui revient après une longue pause, passe comme si elle attendait déjà depuis ce temps. 45 : elle passe devant ceux qui ont quitté la scène depuis moins de 45 minutes, derrière les autres. 0 : dans l’ordre des demandes, sans avance. 120 : presque toujours la première.</span><span class="field-number"><input id="lineHeadStartMin" type="number" inputmode="numeric" min="0" max="120"> minutes</span><span class="save-status" data-save-status="lineHeadStartMin" aria-live="polite"></span></label>
+      </div>
+      <div id="lineChecks">
+      <label class="switch"><input id="lineTableTurn" type="checkbox"> Alterner les tables</label>
+      <p class="small muted">Cochée par défaut. Quand deux personnes d’une même table se suivraient, la première personne d’une autre table passe entre les deux, si elle attend depuis presque aussi longtemps (une chanson d’écart au plus). Prix : la personne retardée voit parfois quelqu’un chanter deux fois pendant son attente. Décochée : seule l’attente compte.</p>
+      <label class="switch"><input id="lineFirstFirst" type="checkbox"> Premiers passages d’abord</label>
+      <p class="small muted">Décochée par défaut. Cochée : une personne qui n’a pas encore chanté ce soir passe avant celles qui ont déjà chanté, comme dans les modes par tours ; juste après un passage de sa propre table, quelqu’un d’une autre table qui attendait déjà passe quand même entre les deux. Un soir d’affluence, chaque arrivée retarde alors ceux qui attendent déjà : le 18 décembre 2026, des habitués ont attendu plus de 100 minutes.</p>
       </div>
       <p class="small">Les trois modes par tours (ceux d’avant la version 3.10) : personne ne rechante avant les premiers passages, qui passent toujours d’abord, et chacun chante une fois par tour (bonus et malus à part) ; le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
       <label class="switch"><input type="radio" name="rotationMode" id="rotationPeople" value="people"> Chacun son tour</label>
@@ -2693,6 +2699,9 @@
     $('rotationTables').checked = !line && !!S.settings.tableRotation && !S.settings.weightedTables;
     $('rotationCompromise').checked = !line && !!S.settings.tableRotation && !!S.settings.weightedTables;
     $('lineRules').hidden = !line;
+    $('lineChecks').hidden = !line;
+    $('lineTableTurn').checked = S.settings.lineTableTurn !== false;
+    $('lineFirstFirst').checked = S.settings.lineFirstFirst === true;
     $('turnChecks').hidden = line;
     $('turnFields').hidden = line;
     $('fairnessLineNote').hidden = !line;
@@ -3515,6 +3524,8 @@
       act('/api/staff/settings', { waitLine: false, tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; la file est recalculée');
     };
   }
+  $('lineTableTurn').onchange = () => act('/api/staff/settings', { lineTableTurn: $('lineTableTurn').checked }, 'Réglage enregistré ; la file est recalculée');
+  $('lineFirstFirst').onchange = () => act('/api/staff/settings', { lineFirstFirst: $('lineFirstFirst').checked }, 'Réglage enregistré ; la file est recalculée');
   $('interleaveArrivals').onchange = () => act('/api/staff/settings', { interleaveArrivals: $('interleaveArrivals').checked }, 'Réglage enregistré');
   $('guestKeepsFirst').onchange = () => act('/api/staff/settings', { guestIsTurn: !$('guestKeepsFirst').checked }, 'Réglage enregistré');
   $('battleCloseVote').onclick = () => {

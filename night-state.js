@@ -60,7 +60,8 @@ const DAY_MS = 24 * 3600 * 1000;
 // interrupteur (`settings.onePersonPerPhone`, coupé par défaut) ; une v3.8
 // les ignore (un téléphone y inscrit autant de personnes qu'il veut, et le
 // bar n'y voit pas les téléphones partagés). v3.10.0 y ajoute le mode « File
-// d'attente » (`opts.waitLine`, en service par défaut, et `opts.lineHeadStartMin`)
+// d'attente » (`opts.waitLine`, en service par défaut, `opts.lineHeadStartMin`,
+// et ses deux cases `opts.lineTableTurn` et `opts.lineFirstFirst`)
 // et le repère de la place de chacun (`placeTurn`, aussi dans le reçu d'un
 // envoi et dans une place cédée, `givenWait`) ; une v3.9 les ignore : la
 // soirée y reprend dans le mode par tours réglé avant, sans ces places.

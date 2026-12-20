@@ -400,6 +400,9 @@ window.CLIENT_TRANSLATIONS = {
       'Pas encore chanté ce soir : passe en priorité.': 'Hasn’t sung yet tonight: goes first.',
       // File d'attente (réglage d'origine depuis la v3.10) : l'ordre en une phrase.
       'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.': 'Queue order: whoever has waited the longest sings first. The bar may adjust the order.',
+      'Ordre de la file : qui attend depuis le plus longtemps chante d’abord ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.': 'Queue order: whoever has waited the longest sings first; when waits are almost equal, tables take turns. The bar may adjust the order.',
+      'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps. Le bar peut adapter l’ordre.': 'Queue order: first songs of the night go first, then whoever has waited the longest. The bar may adjust the order.',
+      'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.': 'Queue order: first songs of the night go first, then whoever has waited the longest; when waits are almost equal, tables take turns. The bar may adjust the order.',
       // « 1re fois » dans la file d'attente : ce que la pastille veut dire, sans règle.
       'Pas encore chanté ce soir.': 'Hasn’t sung yet tonight.',
 

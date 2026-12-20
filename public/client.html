@@ -3630,18 +3630,28 @@
     // Explication de « 1re fois » en clair : un téléphone n'affiche pas les
     // infobulles (relecture du 1er décembre 2026). La même pastille, puis la règle.
     // File d'attente (réglage d'origine du bar, `rules.waitLine`) : l'ordre
-    // expliqué en une phrase dès qu'il y a une file. « 1re fois » n'y est plus
-    // une priorité : la légende dit seulement ce que la pastille veut dire
-    // (décision du gérant du 19 décembre 2026 : une phrase sur l'avance en
-    // minutes d'une première chanson n'était comprise de personne).
+    // expliqué en une phrase dès qu'il y a une file, avec ses deux réglages
+    // (`rules.lineTableTurn`, les tables alternent ; `rules.lineFirstFirst`,
+    // les premières chansons d'abord). « 1re fois » n'y est une priorité que
+    // sous ce second réglage : sinon la légende dit seulement ce que la
+    // pastille veut dire (décision du gérant du 19 décembre 2026 : une phrase
+    // sur l'avance en minutes d'une première chanson n'était comprise de
+    // personne).
     const line = state?.rules?.waitLine === true;
+    const firstFirst = line && state.rules.lineFirstFirst === true;
+    const tableTurn = line && state.rules.lineTableTurn !== false;
     $('queueRule').hidden = !line || !queue.length;
-    $('queueRule').textContent = line ? t('Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.') : '';
+    $('queueRule').textContent = !line ? '' :
+      firstFirst && tableTurn ? t('Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.') :
+      firstFirst ? t('Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps. Le bar peut adapter l’ordre.') :
+      tableTurn ? t('Ordre de la file : qui attend depuis le plus longtemps chante d’abord ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.') :
+      t('Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.');
+    const plainLegend = line && !firstFirst;
     $('queueLegend').hidden = !queue.some(item => item.isNew);
     $('queueLegend').querySelector('.badge').innerHTML = firstBadgeContent();
-    $('queueLegend').querySelector('[data-i18n]').hidden = line;
-    $('queueLegendLine').hidden = !line;
-    $('queueLegendLine').textContent = line ? t('Pas encore chanté ce soir.') : '';
+    $('queueLegend').querySelector('[data-i18n]').hidden = plainLegend;
+    $('queueLegendLine').hidden = !plainLegend;
+    $('queueLegendLine').textContent = plainLegend ? t('Pas encore chanté ce soir.') : '';
     const localWaiting = waiting.filter(person => ids.has(String(person.id)));
     // Carte « sans chanson » masquée quand elle est vide (E2), toujours en solo.
     $('waitingCard').hidden = !!state?.table?.individual || !localWaiting.length;

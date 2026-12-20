@@ -119,6 +119,8 @@ class Scheduler {
         this.opts.lineHeadStartMin <= LINE_HEAD_START_MAX)) {
       this.opts.lineHeadStartMin = DEFAULTS.lineHeadStartMin;
     }
+    if (typeof this.opts.lineTableTurn !== 'boolean') this.opts.lineTableTurn = DEFAULTS.lineTableTurn;
+    if (typeof this.opts.lineFirstFirst !== 'boolean') this.opts.lineFirstFirst = DEFAULTS.lineFirstFirst;
     this.people = new Map();  // personId -> personne
     this.byToken = new Map(); // token -> personId
     this.tables = new Map();  // tableId -> table
@@ -904,7 +906,8 @@ class Scheduler {
       recentGroups: this.recentGroups.slice(-HISTORY_LIMIT),
       duetCooldowns: [...this.duetCooldowns],
       rotation: [!!this.opts.tableRotation, !!this.opts.weightedTables, this.opts.interleaveArrivals !== false,
-        this.opts.firstRunMax, this.opts.guestIsTurn === true, this._lineOn(), this.opts.lineHeadStartMin],
+        this.opts.firstRunMax, this.opts.guestIsTurn === true, this._lineOn(), this.opts.lineHeadStartMin,
+        this.opts.lineTableTurn !== false, this.opts.lineFirstFirst === true],
       appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
       registered: this.opts.tableRotation && this.opts.weightedTables ?
         [...this._registeredWeights()].filter(([group]) => sized.has(group)) : null,

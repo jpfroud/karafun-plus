@@ -7719,7 +7719,10 @@ test('file : « 1re fois » sur un premier passage, en français et en anglais',
 // d'avance (décision du gérant du 19 décembre 2026 : « passe comme après
 // 45 min d’attente » n'était compris de personne). Aucune attente d'une autre
 // personne n'est affichée : un geste du bar en faveur de quelqu'un ne doit pas
-// se lire sur les téléphones.
+// se lire sur les téléphones. La phrase suit les deux réglages de la file
+// (demande du gérant du 20 décembre 2026) : les tables alternent, d'origine ;
+// les premières chansons d'abord, au choix du bar, et « 1re fois » redevient
+// alors une priorité.
 test('file d’attente : la règle en une phrase et « 1re fois » sans priorité ni minutes, en français et en anglais', async () => {
   const queue = [
     { pos: 1, source: 'karafun', ours: true, queueId: 'k1', ids: ['zoe'], singer: 'Zoé', name: 'Zoé', title: 'Neuf', isNew: true },
@@ -7727,7 +7730,7 @@ test('file d’attente : la règle en une phrase et « 1re fois » sans priorit�
   const line = (rules, list = queue) => baseState({ queue: list, rules: { waitLine: true, lineHeadStartMin: 45, ...rules } });
   const page = await open({ state: line() });
   assert.equal(page.node('queueRule').hidden, false);
-  assert.equal(page.node('queueRule').textContent, 'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.');
+  assert.equal(page.node('queueRule').textContent, 'Ordre de la file : qui attend depuis le plus longtemps chante d’abord ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.');
   const legend = page.node('queueLegend');
   assert.equal(legend.hidden, false);
   assert.equal(legend.querySelector('.badge.new').textContent, '1re fois');
@@ -7736,8 +7739,30 @@ test('file d’attente : la règle en une phrase et « 1re fois » sans priorit�
   assert.equal(page.node('queueLegendLine').textContent, 'Pas encore chanté ce soir.');
   assert.doesNotMatch(page.node('queueList').innerHTML, /\d+ min/, 'aucune attente affichée par personne');
   const english = await open({ state: line({ lineHeadStartMin: 30 }), languages: ['en'] });
-  assert.equal(english.node('queueRule').textContent, 'Queue order: whoever has waited the longest sings first. The bar may adjust the order.');
+  assert.equal(english.node('queueRule').textContent, 'Queue order: whoever has waited the longest sings first; when waits are almost equal, tables take turns. The bar may adjust the order.');
   assert.equal(english.node('queueLegendLine').textContent, 'Hasn’t sung yet tonight.');
+  // Alternance des tables coupée par le bar : la phrase ne la promet plus.
+  const alone = await open({ state: line({ lineTableTurn: false }) });
+  assert.equal(alone.node('queueRule').textContent, 'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.');
+  assert.equal(alone.node('queueLegendLine').textContent, 'Pas encore chanté ce soir.');
+  assert.equal((await open({ state: line({ lineTableTurn: false }), languages: ['en'] })).node('queueRule').textContent,
+    'Queue order: whoever has waited the longest sings first. The bar may adjust the order.');
+  // Premiers passages d'abord : la phrase le dit, et « 1re fois » est de nouveau une priorité.
+  for (const [rules, french, englishText] of [
+    [{ lineFirstFirst: true }, 'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.',
+      'Queue order: first songs of the night go first, then whoever has waited the longest; when waits are almost equal, tables take turns. The bar may adjust the order.'],
+    [{ lineFirstFirst: true, lineTableTurn: false }, 'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps. Le bar peut adapter l’ordre.',
+      'Queue order: first songs of the night go first, then whoever has waited the longest. The bar may adjust the order.']]) {
+    const first = await open({ state: line(rules) });
+    assert.equal(first.node('queueRule').textContent, french);
+    assert.equal(first.node('queueLegend').querySelector('[data-i18n]').hidden, false);
+    assert.equal(first.node('queueLegend').querySelector('[data-i18n]').textContent, 'Pas encore chanté ce soir : passe en priorité.');
+    assert.equal(first.node('queueLegendLine').hidden, true);
+    assert.equal(first.node('queueLegendLine').textContent, '');
+    const firstEnglish = await open({ state: line(rules), languages: ['en'] });
+    assert.equal(firstEnglish.node('queueRule').textContent, englishText);
+    assert.equal(firstEnglish.node('queueLegend').querySelector('[data-i18n]').textContent, 'Hasn’t sung yet tonight: goes first.');
+  }
   // Avance réglée à 0 par le bar : la pastille reste dans la file, sa légende aussi.
   const zero = await open({ state: line({ lineHeadStartMin: 0 }) });
   assert.equal(zero.node('queueRule').hidden, false);

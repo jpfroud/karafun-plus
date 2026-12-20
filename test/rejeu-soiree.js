@@ -161,8 +161,10 @@ class UsageError extends Error {}
 // `waitLine` (« File d'attente », mode par défaut depuis la v3.10.0) et son
 // avance `lineHeadStartMin` : un journal d'avant ce mode ne les note pas, la
 // soirée s'est jouée dans un mode par tours et se rejoue ainsi (makeContext) ;
-// --option waitLine=true la rejoue dans la file d'attente.
-const SCHED_RULES = ['waitLine', 'lineHeadStartMin', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'roundAppearanceCap',
+// --option waitLine=true la rejoue dans la file d'attente. `lineTableTurn`
+// (alternance des tables) et `lineFirstFirst` (premiers passages d'abord) sont
+// les deux réglages de cette file : absents du journal, ceux d'origine.
+const SCHED_RULES = ['waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'roundAppearanceCap',
   'spacingSongs', 'requirePresence', 'gap', 'cap', 'firstRunMax', 'guestIsTurn'];
 // Événements du journal que le rejeu sait refaire (les autres sont ignorés).
 const REPLAYED = new Set(['table.opened', 'table.headcount', 'person.joined', 'song.requested',

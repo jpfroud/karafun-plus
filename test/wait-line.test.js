@@ -10,10 +10,14 @@
 // personne ne chante deux fois pendant l'attente d'un autre, sauf les
 // exceptions bornées (gestes du bar, espacement, bonus) ; une table arrivée
 // d'un coup alterne avec les autres sans jamais reprendre une attente réelle.
+// Deux réglages du bar (demande du gérant du 20 décembre 2026) : l'alternance
+// des tables (`lineTableTurn`, en service d'origine : une chanson d'écart au
+// plus, et seulement quand elle sépare deux passages d'une même table) et les
+// premiers passages d'abord (`lineFirstFirst`, coupé d'origine).
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
-const { DEFAULTS, LINE_BONUS_MIN, LINE_HEAD_START_MAX } = require('../lib/scheduler/common');
+const { DEFAULTS, LINE_BONUS_MIN, LINE_HEAD_START_MAX, LINE_TABLE_TURN_SONGS } = require('../lib/scheduler/common');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
 
@@ -82,14 +86,23 @@ function fullHouse(options = {}) {
   return { ...e, regulars };
 }
 
-test('réglages d’origine : file d’attente en service, 45 minutes d’avance', () => {
+test('réglages d’origine : file d’attente en service, 45 minutes d’avance, tables qui alternent, premiers passages avec leur avance', () => {
   assert.equal(DEFAULTS.waitLine, true);
   assert.equal(DEFAULTS.lineHeadStartMin, 45);
+  assert.equal(DEFAULTS.lineTableTurn, true);
+  assert.equal(DEFAULTS.lineFirstFirst, false);
+  assert.equal(LINE_TABLE_TURN_SONGS, 1);
   const s = new Scheduler();
   assert.equal(s.opts.waitLine, true);
   assert.equal(s.opts.lineHeadStartMin, 45);
+  assert.equal(s.opts.lineTableTurn, true);
+  assert.equal(s.opts.lineFirstFirst, false);
   assert.equal(s._lineOn(), true);
   assert.equal(s._lineHeadStartMs(), 45 * 60000);
+  assert.equal(s._lineTableTurnSongs(), 1);
+  assert.equal(s._lineFirstFirst(), false);
+  assert.equal(new Scheduler({ lineTableTurn: false })._lineTableTurnSongs(), 0);
+  assert.equal(new Scheduler({ lineFirstFirst: true })._lineFirstFirst(), true);
 });
 
 test('réglages abîmés à la création : valeurs d’origine', () => {
@@ -101,10 +114,19 @@ test('réglages abîmés à la création : valeurs d’origine', () => {
   for (const lineHeadStartMin of [0, 30, LINE_HEAD_START_MAX]) {
     assert.equal(new Scheduler({ lineHeadStartMin }).opts.lineHeadStartMin, lineHeadStartMin);
   }
-  // Valeur abîmée après coup (réglage écrit à la main) : l'avance d'origine.
+  for (const value of ['non', 0, 1, null, undefined]) {
+    assert.equal(new Scheduler({ lineTableTurn: value }).opts.lineTableTurn, true, String(value));
+    assert.equal(new Scheduler({ lineFirstFirst: value }).opts.lineFirstFirst, false, String(value));
+  }
+  // Valeur abîmée après coup (réglage écrit à la main) : l'avance d'origine,
+  // les tables alternent, les premiers passages gardent leur avance.
   const s = new Scheduler();
   s.opts.lineHeadStartMin = 'beaucoup';
   assert.equal(s._lineHeadStartMs(), 45 * 60000);
+  s.opts.lineTableTurn = 'non';
+  assert.equal(s._lineTableTurnSongs(), 1);
+  s.opts.lineFirstFirst = 'oui';
+  assert.equal(s._lineFirstFirst(), false);
 });
 
 test('une arrivée passe comme après 45 minutes d’attente, pas devant ceux qui attendent depuis plus longtemps', () => {
@@ -242,7 +264,7 @@ test('table arrivée d’un coup : ses premières chansons alternent avec ceux q
   } finally { e.done(); }
 });
 
-test('table arrivée d’un coup : seule l’avance est rendue, pas à quelqu’un qui a chanté depuis la demande', () => run({}, ({ s, who, table, add, steps, passages, view }) => {
+test('table arrivée d’un coup, alternance coupée : seule l’avance est rendue, pas à quelqu’un qui a chanté depuis la demande', () => run({ lineTableTurn: false }, ({ s, who, table, add, steps, passages, view }) => {
   const regulars = ['Q1', 'Q2', 'Q3', 'Q4'].map(name => who(name));
   regulars.forEach(p => add(p, 2));
   steps(4); // Q4 est sur scène quand la table arrive
@@ -289,7 +311,8 @@ test('aucune règle de table ne fait passer devant quelqu’un qui attend depuis
 // range avant lui ; un chanteur d'une autre table, monté sur scène après
 // l'habitué, ne passe pas entre eux : il doublerait l'habitué, qui n'a aucune
 // avance à rendre. La table enchaîne, puis chacun reprend l'ordre des places.
-test('table arrivée d’un coup : pas d’intercalage devant un habitué de la table qui attend depuis la scène', () => run({}, ({ s, who, table, add, steps, passages, view }) => {
+// Alternance des tables coupée : en service, « O » passe (essai plus bas).
+test('table arrivée d’un coup, alternance coupée : pas d’intercalage devant un habitué de la table qui attend depuis la scène', () => run({ lineTableTurn: false }, ({ s, who, table, add, steps, passages, view }) => {
   const [habitue, voisin, n1, n2] = table('Tablée', ['P', 'M', 'N1', 'N2']);
   const others = ['O', 'F1', 'F2', 'F3'].map(name => who(name));
   add(habitue, 2);
@@ -307,6 +330,178 @@ test('table arrivée d’un coup : pas d’intercalage devant un habitué de la 
   steps(8);
   assert.deepEqual(passages.slice(6), expected);
 }));
+
+// Alternance des tables (`lineTableTurn`, en service d'origine ; demande du
+// gérant du 20 décembre 2026 : « il faut mettre par défaut aussi l'alternance
+// des tables »). Sans elle, deux personnes d'une même table rangées l'une
+// derrière l'autre se suivent à chaque tour de file (18 décembre : les mêmes
+// paires, tour après tour). Avec elle, la personne d'une autre table rangée
+// juste après passe entre les deux, une fois ; les tours suivants gardent cet
+// ordre. La prévision annonce déjà l'ordre chanté.
+test('alternance des tables : deux personnes d’une même table qui se suivent sont séparées par la suivante', () => {
+  const sung = options => run(options, ({ who, table, add, step, steps, passages, view }) => {
+    const [a, b] = table('Tablée', ['A', 'B']);
+    const others = ['X', 'Y', 'Z'].map(name => who(name));
+    add(a, 4);
+    others.forEach(p => add(p, 4));
+    steps(4);
+    add(b, 4); // arrive pendant le titre de Z : sa première chanson passe, puis A
+    for (let k = 0; k < 12; k++) {
+      const announced = view();
+      step();
+      assert.equal(passages.at(-1), announced[0], `passage ${k + 5} : ${announced.join(' ')}`);
+      assert.deepEqual(view(), announced.slice(1), `après le passage ${k + 5}`);
+    }
+    return passages.join(' ');
+  });
+  assert.equal(sung({}), 'A X Y Z B X A Y Z B X A Y Z B X');
+  assert.equal(sung({ lineTableTurn: false }), 'A X Y Z B A X Y Z B A X Y Z B A');
+});
+
+// Une chanson d'écart au plus (LINE_TABLE_TURN_SONGS) : « O », monté sur scène
+// juste après l'habitué « P », passe devant lui et devant les deux nouveaux
+// de sa table ; « F1 », monté deux chansons après, ne passe pas, et la table
+// enchaîne. Le même scénario, alternance coupée : essai précédent.
+test('alternance des tables : une chanson d’écart au plus', () => run({}, ({ s, who, table, add, steps, passages, view }) => {
+  const [habitue, voisin, n1, n2] = table('Tablée', ['P', 'M', 'N1', 'N2']);
+  const others = ['O', 'F1', 'F2', 'F3'].map(name => who(name));
+  add(habitue, 2);
+  others.forEach(p => add(p, 2));
+  add(voisin, 2);
+  steps(6); // P, O, F1, F2, F3 puis M, de la tablée, encore sur scène
+  add(n1); add(n2);
+  assert.deepEqual([habitue, others[0], others[1]].map(p => s._linePlaceTurn(p)), [1, 2, 3]);
+  const expected = ['O', 'N1', 'N2', 'P', 'F1', 'F2', 'F3', 'M'];
+  assert.deepEqual(view(), expected);
+  steps(8);
+  assert.deepEqual(passages.slice(6), expected);
+}));
+
+// Une arrivée laisse passer celui qui chantait pendant sa demande : « Q4 »
+// était sur scène quand « N5 » a demandé son titre, une chanson d'écart.
+test('alternance des tables : devant une arrivée, celui qui était sur scène pendant sa demande', () => run({}, ({ who, table, add, steps, passages, view }) => {
+  const regulars = ['Q1', 'Q2', 'Q3', 'Q4'].map(name => who(name));
+  regulars.forEach(p => add(p, 2));
+  steps(4); // Q4 est sur scène quand la table arrive
+  const block = table('Arrivée', ['N1', 'N2', 'N3', 'N4', 'N5']);
+  block.forEach(p => add(p));
+  const expected = ['N1', 'Q1', 'N2', 'Q2', 'N3', 'Q3', 'N4', 'Q4', 'N5'];
+  assert.deepEqual(view(), expected);
+  steps(9);
+  assert.deepEqual(passages.slice(4), expected);
+}));
+
+// Une première chanson d'une autre table passe aussi : « N » demande son
+// titre 45 minutes après que « P » a quitté la scène, sa place suit celle de
+// « P » de moins d'une chanson ; la table de « P » vient de chanter (« M »).
+test('alternance des tables : une première chanson d’une autre table, rangée à moins d’une chanson', () => {
+  const sung = options => run(options, ({ s, who, table, add, step, steps, passages, view }) => {
+    const [p, m] = table('Tablée', ['P', 'M']);
+    const others = Array.from({ length: 13 }, (_, k) => who(`O${k + 1}`));
+    add(p, 2);
+    others.forEach(o => add(o, 2));
+    steps(13); // P, puis O1 à O12 ; O13 n'a pas encore chanté
+    add(m);    // place : avant celle de P
+    step();    // O13 sur scène
+    const n = who('N');
+    add(n);
+    const clock = s._lineClock();
+    assert.ok(s._lineBase(m.id, clock) < s._lineBase(p.id, clock), 'M avant P');
+    assert.ok(s._lineBase(p.id, clock) < s._lineBase(n.id, clock) && s._lineBase(n.id, clock) < s._lineBase(others[0].id, clock), 'N entre P et O1');
+    const announced = view().slice(0, 4);
+    steps(4);
+    assert.deepEqual(passages.slice(14), announced);
+    return announced.join(' ');
+  });
+  assert.equal(sung({}), 'M N P O1');
+  assert.equal(sung({ lineTableTurn: false }), 'M P N O1');
+});
+
+// Seulement quand cela sépare vraiment deux passages d'une même table. Sans
+// avance (les places sont les demandes) : dans « A B X C Y Z », faire passer
+// X entre A et B mettrait B et C à la suite, et B aurait été doublé pour rien ;
+// dans « A B X Y C Z », X sépare A et B sans rapprocher personne.
+test('alternance des tables : rien ne bouge quand deux passages d’une même table se suivraient ailleurs', () => {
+  const sung = (names, options) => run({ lineHeadStartMin: 0, ...options }, ({ s, add, steps, passages, view }) => {
+    s.setHeadcount('Tablée', 3);
+    const people = names.map(name => 'ABC'.includes(name) ? s.join({ tableId: 'Tablée', name }) :
+      s.join({ tableId: `T-${name}`, name, headcount: 1 }));
+    people.forEach(p => add(p, 3));
+    const announced = view();
+    steps(18);
+    assert.deepEqual(passages, announced);
+    return passages.slice(0, 6).join(' ') + (passages.slice(6, 12).join(' ') === passages.slice(0, 6).join(' ') ? '' : ' puis un autre ordre');
+  });
+  assert.equal(sung(['A', 'B', 'X', 'C', 'Y', 'Z'], {}), 'A B X C Y Z');
+  assert.equal(sung(['A', 'B', 'X', 'Y', 'C', 'Z'], {}), 'A X B Y C Z');
+  assert.equal(sung(['A', 'B', 'X', 'Y', 'C', 'Z'], { lineTableTurn: false }), 'A B X Y C Z');
+});
+
+// Premiers passages d'abord (`lineFirstFirst`, coupé d'origine ; demande du
+// gérant du 20 décembre 2026 : pouvoir « remettre le système d'avant » si
+// l'avance de 45 minutes ne convient pas). Une première chanson de la soirée
+// passe avant ceux qui ont déjà chanté, quelle que soit leur attente ; son
+// deuxième titre reprend la file.
+test('premiers passages d’abord : une arrivée passe avant ceux qui ont déjà chanté', () => {
+  const e = fullHouse({ lineFirstFirst: true });
+  try {
+    const { who, add, view, steps, passages } = e;
+    add(who('Arrivée'), 2);
+    const order = view();
+    // File d'origine : H5, H6 et H7, qui attendent depuis plus de 45 minutes,
+    // passaient avant elle (essai « une arrivée passe comme après 45 minutes »).
+    assert.deepEqual(order.slice(0, 4), ['Arrivée', 'H5', 'H6', 'H7'], order.join(' '));
+    assert.ok(order.indexOf('Arrivée', 1) > 16, 'son deuxième titre après un tour de file');
+    steps(4);
+    assert.deepEqual(passages.slice(20), order.slice(0, 4));
+  } finally { e.done(); }
+});
+
+// Table arrivée d'un coup, premiers passages d'abord : ceux qui attendaient
+// déjà chantent une fois chacun entre ses premières chansons (« Intercaler
+// une table qui arrive en nombre » des modes par tours).
+test('premiers passages d’abord : une table arrivée d’un coup alterne avec ceux qui attendaient', () => {
+  for (const lineTableTurn of [true, false]) {
+    const e = fullHouse({ lineFirstFirst: true, lineTableTurn });
+    try {
+      const { table, add, step, view, passages } = e;
+      const block = table('Grande', ['N1', 'N2', 'N3']);
+      block.forEach(p => add(p));
+      const expected = ['N1', 'H5', 'N2', 'H6', 'N3', 'H7', 'H8', 'H9'];
+      assert.deepEqual(view().slice(0, expected.length), expected);
+      const before = passages.length;
+      for (let k = 0; k < expected.length; k++) {
+        const announced = view();
+        step();
+        assert.equal(passages.at(-1), announced[0], `passage ${k + 1}`);
+      }
+      assert.deepEqual(passages.slice(before), expected);
+    } finally { e.done(); }
+  }
+});
+
+// « 1re fois » (server.js#firstPassage) : personne du passage n'a chanté un
+// de ses titres. Le duo d'un nouveau avec quelqu'un qui a déjà chanté n'est
+// donc pas un premier passage : il garde la place de son auteur, et une
+// première chanson demandée après lui passe avant.
+test('premiers passages d’abord : un duo avec quelqu’un qui a déjà chanté garde sa place', () => {
+  const sung = options => run(options, ({ s, who, add, song, tick, steps, passages, view }) => {
+    const people = ['A', 'B', 'C', 'D', 'E', 'F'].map(name => who(name));
+    people.forEach(p => add(p, 3));
+    steps(8); // un tour, puis A et B : C, D, E et F sont reposés
+    const newcomer = who('Nouveau');
+    tick();
+    const duo = s.inviteDuet(newcomer, people[3].id, song());
+    s.answerDuet(people[3], true, duo.entryId);
+    add(who('Seule'));
+    const announced = view().slice(0, 4);
+    steps(4);
+    assert.deepEqual(passages.slice(8), announced);
+    return announced.join(', ');
+  });
+  assert.equal(sung({ lineFirstFirst: true }), 'Seule, Nouveau & D, C, E');
+  assert.equal(sung({}), 'Nouveau & D, Seule, C, E');
+});
 
 test('table arrivée d’un coup : un duo qui partage la table qui vient de chanter n’est pas une autre table', () => run({}, ({ s, who, table, add, song, steps, passages, tick }) => {
   const [t1, t2, t3, t4] = table('Tablée', ['T1', 'T2', 'T3', 'T4']);
@@ -736,12 +931,18 @@ test('sauvegarde : mode, avance et repères de place repris tels quels', () => r
   const back = restored(data);
   assert.equal(back.opts.waitLine, true);
   assert.equal(back.opts.lineHeadStartMin, 5);
+  assert.equal(back.opts.lineTableTurn, true);
+  assert.equal(back.opts.lineFirstFirst, false);
   for (const p of s.people.values()) assert.equal(back.people.get(p.id).placeTurn, p.placeTurn, p.name);
   assert.deepEqual(back.people.get(friend.id).givenWait, friend.givenWait);
   assert.deepEqual(back.readyView().map(item => item.name), view());
-  // Le choix du bar (modes par tours) est repris aussi.
+  // Les choix du bar sont repris aussi : modes par tours, alternance des
+  // tables coupée, premiers passages d'abord.
   s.opts.waitLine = false;
-  assert.equal(restored(saved(s)).opts.waitLine, false);
+  s.opts.lineTableTurn = false;
+  s.opts.lineFirstFirst = true;
+  const chosen = restored(saved(s)).opts;
+  assert.deepEqual([chosen.waitLine, chosen.lineTableTurn, chosen.lineFirstFirst], [false, false, true]);
 }));
 
 test('sauvegarde d’une version sans ces réglages : la file d’attente s’active seule, places lues du dernier passage', () => run({}, ({ s, who, add, steps, view }) => {
@@ -752,10 +953,14 @@ test('sauvegarde d’une version sans ces réglages : la file d’attente s’ac
   const data = saved(s);
   delete data.scheduler.opts.waitLine;
   delete data.scheduler.opts.lineHeadStartMin;
+  delete data.scheduler.opts.lineTableTurn;
+  delete data.scheduler.opts.lineFirstFirst;
   for (const row of data.scheduler.people) delete row.placeTurn;
   const back = restored(data);
   assert.equal(back.opts.waitLine, true);
   assert.equal(back.opts.lineHeadStartMin, 45);
+  assert.equal(back.opts.lineTableTurn, true);
+  assert.equal(back.opts.lineFirstFirst, false);
   for (const p of s.people.values()) assert.equal(back._linePlaceTurn(back.people.get(p.id)), s._linePlaceTurn(p), p.name);
   assert.deepEqual(back.readyView().map(item => item.name), expected);
 }));
@@ -770,9 +975,11 @@ test('sauvegarde abîmée : réglages d’origine, repères écartés ou ramené
   steps(4);
   const damage = change => { const data = saved(s); change(data.scheduler); return restored(data); };
   const row = (sched, p) => sched.people.find(r => r.id === p.id);
-  let back = damage(sched => { sched.opts.waitLine = 'oui'; sched.opts.lineHeadStartMin = 500; });
+  let back = damage(sched => { sched.opts.waitLine = 'oui'; sched.opts.lineHeadStartMin = 500; sched.opts.lineTableTurn = 0; sched.opts.lineFirstFirst = 'oui'; });
   assert.equal(back.opts.waitLine, true);
   assert.equal(back.opts.lineHeadStartMin, 45);
+  assert.equal(back.opts.lineTableTurn, true);
+  assert.equal(back.opts.lineFirstFirst, false);
   back = damage(sched => { row(sched, people[0]).placeTurn = 'premier'; row(sched, people[1]).placeTurn = -2; row(sched, friend).givenWait.placeTurn = 1.5; });
   assert.equal('placeTurn' in back.people.get(people[0].id), false);
   assert.equal('placeTurn' in back.people.get(people[1].id), false);
@@ -792,15 +999,21 @@ test('place reçue d’une version sans repère : le premier titre garde l’att
   assert.equal(friend.givenWait, undefined);
 }));
 
-test('changer de mode ou d’avance : la prévision gardée et les empreintes du calcul changent', () => run({}, ({ s, who, add }) => {
+test('changer de mode, d’avance ou de réglage de la file : la prévision gardée et les empreintes du calcul changent', () => run({}, ({ s, who, add }) => {
   ['A', 'B', 'C'].forEach(name => add(who(name), 2));
   const marks = () => [s._viewKey([], null, false), s.solverContextFingerprint(), s.manualContextFingerprint()];
   const before = marks();
   s.opts.lineHeadStartMin = 20;
   const shorter = marks();
   shorter.forEach((mark, k) => assert.notEqual(mark, before[k], `avance, repère ${k}`));
+  s.opts.lineTableTurn = false;
+  const plain = marks();
+  plain.forEach((mark, k) => assert.notEqual(mark, shorter[k], `alternance des tables, repère ${k}`));
+  s.opts.lineFirstFirst = true;
+  const firsts = marks();
+  firsts.forEach((mark, k) => assert.notEqual(mark, plain[k], `premiers passages d’abord, repère ${k}`));
   s.opts.waitLine = false;
-  marks().forEach((mark, k) => assert.notEqual(mark, shorter[k], `mode, repère ${k}`));
+  marks().forEach((mark, k) => assert.notEqual(mark, firsts[k], `mode, repère ${k}`));
 }));
 
 test('Timefold : pas demandé dans la file d’attente, demandé dans les modes par tours', () => run({}, ({ s, who, add }) => {

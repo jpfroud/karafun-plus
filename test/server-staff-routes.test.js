@@ -1078,6 +1078,53 @@ test('réglages : file d’attente par défaut, avance de 0 à 120 minutes, not�
   assert.equal(f.sched.log.length, count);
 });
 
+// Demande du gérant du 20 décembre 2026 : dans la file d'attente, les tables
+// alternent par défaut (réglage qu'il peut couper), et il peut remettre les
+// premiers passages d'abord à la place de l'avance (coupé par défaut). Notés
+// dans le journal (rejeu) et lus par la page du bar et les téléphones.
+test('réglages de la file d’attente : tables qui alternent par défaut, premiers passages d’abord au choix du bar', async () => {
+  const f = harness();
+  const [alice] = singers(f, ['Alice', 'Bruno']);
+  const read = () => {
+    const staff = plain(f.staffState().settings), rules = plain(f.journalRules());
+    const client = plain(f.publicState(alice, '1').rules);
+    return [staff, rules, client].map(x => [x.lineTableTurn, x.lineFirstFirst]);
+  };
+  assert.deepEqual(read(), [[true, false], [true, false], [true, false]]);
+  // Refus : rien ne change, pas même un autre réglage de la même demande.
+  const before = plain(f.staffState().settings);
+  for (const value of ['oui', 1, 0, null]) {
+    await assert.rejects(f.call('POST /api/staff/settings', { autoPlay: true, lineTableTurn: value }),
+      { message: 'L’alternance des tables est en service ou non (oui ou non).' }, String(value));
+    await assert.rejects(f.call('POST /api/staff/settings', { autoPlay: true, lineFirstFirst: value }),
+      { message: 'Les premiers passages passent d’abord ou non (oui ou non).' }, String(value));
+  }
+  assert.deepEqual(plain(f.staffState().settings), before, 'rien n’a changé');
+  const version = f.sched.version;
+  await f.call('POST /api/staff/settings', { lineTableTurn: false });
+  assert.equal(lastNote(f).msg, 'File d’attente : alternance des tables coupée, seule l’attente compte');
+  assert.equal(f.sched._lineTableTurnSongs(), 0);
+  assert.ok(f.sched.version > version, 'les pages relisent la file');
+  await f.call('POST /api/staff/settings', { lineFirstFirst: true });
+  assert.equal(lastNote(f).msg, 'File d’attente : une première chanson de la soirée passe avant ceux qui ont déjà chanté');
+  assert.equal(f.sched._lineFirstFirst(), true);
+  assert.deepEqual(read(), [[false, true], [false, true], [false, true]]);
+  let count = f.sched.log.length;
+  await f.call('POST /api/staff/settings', { lineTableTurn: false, lineFirstFirst: true });
+  assert.equal(f.sched.log.length, count, 'des réglages inchangés n’ajoutent rien au journal');
+  await f.call('POST /api/staff/settings', { lineTableTurn: true });
+  assert.equal(lastNote(f).msg, 'File d’attente : les tables alternent quand les attentes se valent');
+  await f.call('POST /api/staff/settings', { lineFirstFirst: false });
+  assert.equal(lastNote(f).msg,
+    'File d’attente : une première chanson reprend son avance, sans passer devant ceux qui attendent depuis plus longtemps');
+  assert.deepEqual(read(), [[true, false], [true, false], [true, false]]);
+  // Les deux réglages restent ceux du bar quand il coupe puis remet la file.
+  await f.call('POST /api/staff/settings', { lineTableTurn: false, lineFirstFirst: true });
+  await f.call('POST /api/staff/settings', { waitLine: false });
+  await f.call('POST /api/staff/settings', { waitLine: true });
+  assert.deepEqual(read(), [[false, true], [false, true], [false, true]]);
+});
+
 test('repère privé : un simple indice sur la personne, sans aucune vérification', async () => {
   const f = harness();
   const [alice] = singers(f, ['Alice']);
@@ -1293,9 +1340,10 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
   await f.call('POST /api/staff/settings', { autoPlay: true, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0,
     presenceGraceSec: 60, presenceMaxSkips: 5, requirePresence: true, tableRotation: true, weightedTables: true,
     interleaveArrivals: false, firstRunMax: 3, guestIsTurn: true, gap: 2, cap: 5, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
-    waitLine: false, lineHeadStartMin: 20,
+    waitLine: false, lineHeadStartMin: 20, lineTableTurn: false, lineFirstFirst: true,
     battleCooldownMin: 10, battleRejectedCooldownMin: 2, battleVoteMin: 3, battleMinVoters: 2 });
-  assert.deepEqual([f.sched.opts.waitLine, f.sched.opts.lineHeadStartMin], [false, 20]);
+  assert.deepEqual([f.sched.opts.waitLine, f.sched.opts.lineHeadStartMin, f.sched.opts.lineTableTurn, f.sched.opts.lineFirstFirst],
+    [false, 20, false, true]);
   await f.call('POST /api/staff/closing', { time: '23:30' });
   await f.call('POST /api/staff/spotify', { action: 'options', autoResume: false, autoPause: false, resumeDelaySec: 30, pauseLeadSec: 5 });
   await assert.rejects(f.call('POST /api/staff/settings-reset', {}), /Confirmation/);
@@ -1308,7 +1356,8 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
     s.singerSongSettings, s.maxSongSec, s.duoOnly, s.closingAt, s.battleCooldownMin, s.battleRejectedCooldownMin, s.battleVoteMin,
     s.battleMinVoters],
   [true, false, 15, 8, 45, 30, 3, false, false, false, true, 0, false, 4, 2, true, null, false, null, 30, 5, 15, 5]);
-  assert.deepEqual([s.waitLine, s.lineHeadStartMin], [true, 45], 'file d’attente et son avance d’origine');
+  assert.deepEqual([s.waitLine, s.lineHeadStartMin, s.lineTableTurn, s.lineFirstFirst], [true, 45, true, false],
+    'file d’attente, son avance, ses tables qui alternent et ses premiers passages d’origine');
   const spotify = plain(f.spotify.config);
   assert.deepEqual([spotify.autoResume, spotify.autoPause, spotify.resumeDelaySec, spotify.pauseLeadSec], [true, true, 3, 2]);
   assert.deepEqual([spotify.clientId, spotify.refreshToken, spotify.deviceId], ['0123456789abcdef0123456789abcdef', 'jeton', 'pc'],

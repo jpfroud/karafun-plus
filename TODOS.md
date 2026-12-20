@@ -512,16 +512,16 @@ Deux règles demandées le 30 novembre 2026, retirées de la livraison suivante,
 **Priority:** P1
 **Depends on:** La validation du gérant.
 
-### File d'attente : tables qui se suivent
+### File d'attente : tables qui se suivent quand une table domine la soirée
 
-**What:** quand les places rangent à la suite plusieurs personnes d'une même table (arrivées ensemble, elles gardent des places voisines toute la soirée), faire alterner les tables sans faire passer quelqu'un devant une personne qui attend depuis plus longtemps que lui.
+**What:** quand une table fait la moitié des chanteurs, ses membres se suivent encore : chercher une alternance qui ne fasse pas attendre les autres plus longtemps.
 
-**Why:** soirées des 15 octobre et 18 décembre 2026 rejouées (bilan avant/après, ligne « même table deux fois de suite ») : 12 et 23 fois dans la file d'attente, 15 et 21 dans les modes par tours. Le nouveau mode n'y change presque rien. Une alternance d'une place a été essayée puis retirée : elle faisait doubler 13 et 6 fois de plus par quelqu'un qui avait déjà chanté. Aujourd'hui, seule une table arrivée d'un coup alterne, et seulement avec le premier passage d'une autre table ; un premier titre d'une autre table, demandé jusqu'à 45 minutes plus tard, peut ainsi passer une place devant un nouveau dont la table vient de chanter.
+**Why:** depuis le 20 décembre 2026 (demande du gérant), les tables alternent d'office (`opts.lineTableTurn`, case « Alterner les tables ») : une chanson d'écart au plus, et seulement quand l'échange sépare vraiment deux passages d'une même table. Soirées rejouées, ligne « même table deux fois de suite » : 23 → 17 le 18 décembre, 10 → 6 le 19, pour un « vu deux fois » de plus chaque soir. Le 15 octobre (une table de huit sur seize chanteurs, 31 titres sur 56), rien ne change : 12 fois. Une tolérance plus large y séparait un ou deux passages pour 5 ou 6 doublements de plus, et les attentes de 45 minutes ou plus y passaient de 7 à 11.
 
-**Context:** `lib/scheduler/line.js`, `_lineChoose` (« table arrivée d'un coup »), `test/wait-line.test.js`. Bilan avant/après exigé.
+**Context:** `lib/scheduler/line.js`, `_lineChoose` (`near`, `useful`), `LINE_TABLE_TURN_SONGS` dans `lib/scheduler/common.js`, `test/wait-line.test.js`. Bilan avant/après exigé.
 
 **Effort:** M (humain) / M (Claude Code + gstack)
-**Priority:** P2
+**Priority:** P3
 **Depends on:** Rien.
 
 ### File d'attente : plafond pour l'invité de plusieurs duos, prévision avec bonus

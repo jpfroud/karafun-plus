@@ -471,6 +471,7 @@ sched.openCallRule = song => catalogText(song);
 // Règles en vigueur, notées au début de chaque soirée.
 function journalRules() {
   return { waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+    lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
     tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
     interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
     guestIsTurn: !!sched.opts.guestIsTurn, requirePresence: !!sched.opts.requirePresence,
@@ -3627,9 +3628,12 @@ function publicState(person, tableId, managed = null) {
       weightedTables: sched.opts.weightedTables,
       // File d'attente (mode par défaut), pour la phrase qui explique l'ordre
       // aux clients ; son avance suit, mais leur page ne l'affiche plus
-      // (décision du gérant du 19 décembre 2026). Jamais les bonus : ils
-      // restent au bar.
+      // (décision du gérant du 19 décembre 2026). Ses deux réglages aussi :
+      // la phrase dit que les tables alternent, et « 1re fois » que ce
+      // passage est prioritaire quand les premiers passages passent d'abord.
+      // Jamais les bonus : ils restent au bar.
       waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+      lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
       // Durée maximale des titres (secondes, null : pas de limite).
       maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly },
     log: sched.log.slice(-30).reverse(),
@@ -3927,8 +3931,9 @@ function staffState() {
       tableRotation: sched.opts.tableRotation, weightedTables: sched.opts.weightedTables,
       interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
       guestIsTurn: !!sched.opts.guestIsTurn,
-      // File d'attente (mode par défaut) et son avance.
+      // File d'attente (mode par défaut), son avance et ses deux réglages.
       waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+      lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
       battleCooldownMin: battleVote.cooldownMs / 60000,
       battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
       battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters },
@@ -6605,6 +6610,7 @@ function journalSettingsState() {
     weightedTables: !!sched.opts.weightedTables, interleaveArrivals: sched.opts.interleaveArrivals !== false,
     firstRunMax: sched.opts.firstRunMax || 0, guestIsTurn: !!sched.opts.guestIsTurn,
     waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+    lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
     battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
     battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters, baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
@@ -7021,6 +7027,13 @@ const handlers = {
     if (nextHeadStart !== null && (!Number.isInteger(nextHeadStart) || nextHeadStart < 0 || nextHeadStart > LINE_HEAD_START_MAX)) {
       throw new Error(`L’avance dans la file d’attente doit être de 0 à ${LINE_HEAD_START_MAX} minutes.`);
     }
+    // Les deux réglages de la file d'attente (line.js#_lineChoose) :
+    // alternance des tables, en service d'origine, et premiers passages
+    // d'abord, coupés d'origine.
+    const nextTableTurn = 'lineTableTurn' in body ? body.lineTableTurn : sched.opts.lineTableTurn !== false;
+    if (typeof nextTableTurn !== 'boolean') throw new Error('L’alternance des tables est en service ou non (oui ou non).');
+    const nextFirstFirst = 'lineFirstFirst' in body ? body.lineFirstFirst : sched.opts.lineFirstFirst === true;
+    if (typeof nextFirstFirst !== 'boolean') throw new Error('Les premiers passages passent d’abord ou non (oui ou non).');
     // Case « Un duo où l'on est invité ne fait pas perdre son premier titre »,
     // cochée par défaut : `guestIsTurn` vrai quand elle est décochée.
     const nextGuestIsTurn = 'guestIsTurn' in body ? body.guestIsTurn : !!sched.opts.guestIsTurn;
@@ -7072,6 +7085,16 @@ const handlers = {
       sched.opts.lineHeadStartMin = nextHeadStart;
       sched.note(nextHeadStart ? `File d’attente : une première chanson ou un retour passe comme après ${nextHeadStart} min d’attente` :
         'File d’attente : sans avance, dans l’ordre des demandes', 'staff');
+    }
+    if (nextTableTurn !== (sched.opts.lineTableTurn !== false)) {
+      sched.opts.lineTableTurn = nextTableTurn;
+      sched.note(nextTableTurn ? 'File d’attente : les tables alternent quand les attentes se valent' :
+        'File d’attente : alternance des tables coupée, seule l’attente compte', 'staff');
+    }
+    if (nextFirstFirst !== (sched.opts.lineFirstFirst === true)) {
+      sched.opts.lineFirstFirst = nextFirstFirst;
+      sched.note(nextFirstFirst ? 'File d’attente : une première chanson de la soirée passe avant ceux qui ont déjà chanté' :
+        'File d’attente : une première chanson reprend son avance, sans passer devant ceux qui attendent depuis plus longtemps', 'staff');
     }
     if ('interleaveArrivals' in body && !!body.interleaveArrivals !== (sched.opts.interleaveArrivals !== false)) {
       sched.opts.interleaveArrivals = !!body.interleaveArrivals;
@@ -7161,6 +7184,7 @@ const handlers = {
       interleaveArrivals: SCHED_DEFAULTS.interleaveArrivals, firstRunMax: SCHED_DEFAULTS.firstRunMax,
       guestIsTurn: SCHED_DEFAULTS.guestIsTurn,
       waitLine: SCHED_DEFAULTS.waitLine, lineHeadStartMin: SCHED_DEFAULTS.lineHeadStartMin,
+      lineTableTurn: SCHED_DEFAULTS.lineTableTurn, lineFirstFirst: SCHED_DEFAULTS.lineFirstFirst,
       battleCooldownMin: COOLDOWN_MS / 60000, battleRejectedCooldownMin: REJECTED_COOLDOWN_MS / 60000,
       battleVoteMin: VOTE_DURATION_MS / 60000, battleMinVoters: MIN_VOTERS });
     if (settings.closingAt != null) { clearClosing('settings-reset'); sched.version++; }
