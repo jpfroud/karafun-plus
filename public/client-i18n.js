@@ -16,7 +16,7 @@ window.CLIENT_TRANSLATIONS = {
       // Demandes à traiter, infos, son et vibration (v1.4)
       '🔔 Son et vibration : activés': '🔔 Sound and vibration: on',
       '🔕 Son et vibration : coupés': '🔕 Sound and vibration: off',
-      'Garde cette page ouverte : les demandes s’affichent ici.': 'Keep this page open: requests show up here.',
+      'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.': 'Keep this page open: duet requests and your turn announcement show up here.',
       'Son et vibration activés.': 'Sound and vibration turned on.',
       'Son et vibration coupés.': 'Sound and vibration turned off.',
       'Notifications du navigateur désactivées.': 'Browser notifications turned off.',
@@ -110,7 +110,6 @@ window.CLIENT_TRANSLATIONS = {
       'Chanter en solo': 'Sing it solo',
       '{name} chantera en solo.': '{name} will sing solo.',
       'Sans réponse avant l’envoi de son titre, elle expire.': 'Without an answer before their song is sent, it expires.',
-      'réponse avant l’envoi': 'answer before sending',
       // En-tête, scène et onglets
       'Karaoké': 'Karaoke',
       'Karaoké — ma table': 'Karaoke — my table',
@@ -218,8 +217,7 @@ window.CLIENT_TRANSLATIONS = {
       'Copie impossible. Lien de la table : {url}': 'Could not copy. Table link: {url}',
       'Chacun s’inscrit depuis son propre téléphone.': 'Everyone signs up from their own phone.',
       'Ajouter une personne sans téléphone': 'Add someone without a phone',
-      'La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.':
-        'This table is full. Ask the bar to change the number of people if needed.',
+      'Table complète. Demande au bar d’ajouter une place.': 'This table is full. Ask the bar to add a seat.',
       'Son prénom (chanteur ou votant)': 'Their first name (singer or voter)',
       'Ajouter': 'Add',
       'Pour ajouter une chanson': 'To add a song',
@@ -264,6 +262,7 @@ window.CLIENT_TRANSLATIONS = {
       'sur scène': 'on stage',
       'bientôt sur scène': 'on stage soon',
       'MES CHANSONS · {n} CHANSON': ['MY SONGS · {n} SONG', 'MY SONGS · {n} SONGS'],
+      'MA LISTE · {n} CHANSON': ['MY LIST · {n} SONG', 'MY LIST · {n} SONGS'],
       'SA LISTE · {n} CHANSON': ['THEIR LIST · {n} SONG', 'THEIR LIST · {n} SONGS'],
       'prochain titre': 'next song',
       'à suivre': 'later',

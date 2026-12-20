@@ -502,7 +502,7 @@
       <!-- Replié sous les fiches (E6), sans cadre : son titre fait une ligne. -->
       <details class="add-person" id="addPersonBox">
         <summary data-i18n>Ajouter une personne sans téléphone</summary>
-        <p id="capacityNotice" class="empty-copy" hidden data-i18n>La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.</p>
+        <p id="capacityNotice" class="empty-copy" hidden data-i18n>Table complète. Demande au bar d’ajouter une place.</p>
         <p id="phoneLimitNotice" class="small muted" hidden></p>
         <form id="addPersonForm" class="form-row">
           <div class="field-wrap">
@@ -1029,6 +1029,8 @@
   const managedIds = () => new Set(list(state?.managedIds).map(String));
   const manages = id => managedIds().has(String(id));
   const managedPeople = () => list(state?.tablePeople).filter(person => person.active !== false && manages(person.id));
+  // « Ma liste » plutôt que « Sa liste » : ce téléphone ne gère qu'une personne, partie ou non.
+  const managesOne = () => list(state?.tablePeople).filter(person => manages(person.id)).length === 1;
   // Une place « Solo N » encore sans prénom (un QR montré par le bar, ouvert
   // sur ce nouveau téléphone) n'empêche pas la reprise par code : seule une
   // personne avec son prénom la ferme.
@@ -1182,7 +1184,7 @@
     $('alertsToggle').setAttribute('aria-pressed', String(alertsEnabled));
     $('alertsToggle').hidden = !systemAvailable && !alertsEnabled;
     // Une ligne, la même que les notifications soient possibles ou non (E2).
-    $('alertsHelp').textContent = t('Garde cette page ouverte : les demandes s’affichent ici.');
+    $('alertsHelp').textContent = t('Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
   }
 
   function soundAlert() {
@@ -1367,8 +1369,8 @@
     // du candidat le plus récent vu sur ce titre : un candidat de plus la fait
     // revenir, même remise à plus tard ; un candidat refusé ou retiré, non.
     // Elle change aussi quand le titre devient le prochain envoyé à KaraFun
-    // (`:next`, comme le repère « réponse avant l'envoi » de « La file ») :
-    // la fenêtre remise à plus tard revient une fois avant le choix d'office.
+    // (`:next`) : la fenêtre remise à plus tard revient une fois avant le
+    // choix d'office.
     // Ce repère reste acquis jusqu'au candidat suivant : le titre repoussé
     // ensuite (« Pas prêt », un titre placé devant) ne la fait ni revenir ni
     // sonner. Les deux sont gardés avec l'onglet (`memory.picks`) dès qu'ils
@@ -2600,7 +2602,6 @@
     $('quickSongBox').classList.toggle('solo-song-cta', individual);
     $('quickSongHeading').hidden = individual;
     $('quickSongIntro').hidden = individual;
-    $('peopleCount').hidden = individual;
     renderStage(queue);
     // Table déjà commencée : un nouveau téléphone la rejoint avec son prénom.
     $('joinNameLabel').textContent = people.length ? t('Ton prénom') : t('Prénom de la première personne');
@@ -2612,7 +2613,7 @@
     // « En solo » s'inscrit par son QR (fenêtre de prénom) : jamais ce formulaire.
     $('joinBox').hidden = individual || owned.length > 0;
     $('headcountNotice').hidden = individual || (!!state.table?.headcount && !full);
-    $('headcountNotice').textContent = full ? t('La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.')
+    $('headcountNotice').textContent = full ? t('Table complète. Demande au bar d’ajouter une place.')
       : t('Le bar doit d’abord indiquer combien de personnes sont à cette table.');
     $('joinSubmit').disabled = !state.table?.headcount || full;
     $('tableBox').hidden = !individual && owned.length === 0;
@@ -2623,7 +2624,9 @@
     $('claimIntro').textContent = t('Si tu étais déjà inscrit, choisis ton prénom et saisis le code à 4 chiffres donné par le bar ou ton ancien téléphone. Cette reprise transférera tes chansons sur ce téléphone.');
     $('claimPeople').innerHTML = recoveryPeople.map(person => `<button type="button" class="btn small" data-claim-person="${esc(person.id)}">${esc(t('Je suis {name} · reprendre mes chansons', { name: person.name }))}</button>`).join('');
     const present = state.table?.activeCount ?? people.length;
-    $('peopleCount').textContent = individual ? t('Mon profil')
+    // Autant de présentes que d'inscrites : le bouton « Voir toute la table (n) » le dit déjà.
+    $('peopleCount').hidden = individual || present === people.length;
+    $('peopleCount').textContent = individual ? t('Mon profil') : present === people.length ? ''
       : t('{present} · {signed} à la table', { present: tp(present, '{n} présente', '{n} présentes'), signed: tp(people.length, '{n} inscrite', '{n} inscrites') });
     $('addPersonBox').hidden = individual || full;
     // Un prénom par téléphone (tables ordinaires) : au-delà de ce que le bar
@@ -3105,7 +3108,7 @@
         const key = `s:${person.id}:${song.entryId}`;
         return `<li data-song-row="${esc(key)}">${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(song.stage ? t('sur scène') : t('bientôt sur scène'))}${sentDuo(song)}${tuneBadge(song)}</div></div>${songActions(key, songName(song), [...lyrics(song), ...sentTune(song), ...sentLeave(song)])}</li>`;
       }).join('')}</ul>` : '';
-      const readyMarkup = ready.length ? `<div class="song-mark">${esc(individual ? tp(ready.length, 'MES CHANSONS · {n} CHANSON', 'MES CHANSONS · {n} CHANSONS') : tp(ready.length, 'SA LISTE · {n} CHANSON', 'SA LISTE · {n} CHANSONS'))}</div><ul class="song-stack">${ready.map((song, index) => {
+      const readyMarkup = ready.length ? `<div class="song-mark">${esc(individual ? tp(ready.length, 'MES CHANSONS · {n} CHANSON', 'MES CHANSONS · {n} CHANSONS') : managesOne() ? tp(ready.length, 'MA LISTE · {n} CHANSON', 'MA LISTE · {n} CHANSONS') : tp(ready.length, 'SA LISTE · {n} CHANSON', 'SA LISTE · {n} CHANSONS'))}</div><ul class="song-stack">${ready.map((song, index) => {
         const duet = song.duet;
         const duetDetail = duet ? ` · ${esc(duet.state === 'open' ? t('duo ouvert, en attente d’un partenaire') : duet.state === 'pending'
           ? (duet.seen === false ? t('duo avec {name} (invitation pas encore vue)', { name: duet.partnerName || t('un autre chanteur') })
@@ -3147,7 +3150,8 @@
         const handle = editable && ready.length > 1 ? `<button type="button" class="drag-handle" data-drag-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Déplacer « {title} » (flèches haut et bas)', { title: songName(song) }))}" title="${esc(t('Fais glisser pour changer l’ordre'))}">${GRIP_ICON}</button>` : '';
         return `<li data-song-row="${esc(key)}">${handle}${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(index === 0 ? t('prochain titre') : t('à suivre'))}${duetDetail}${tuneBadge(song)}</div>${soloHint}</div>${songActions(key, songName(song), actions)}</li>`;
       }).join('')}</ul>`
-        : canEdit ? `<p class="empty-copy">${esc(t('Aucune chanson préparée.'))}</p>` : '';
+        // Sans rien du tout, l'état « Pas encore de chanson » le dit déjà sous le prénom.
+        : canEdit && (onStage || turn || sent.length) ? `<p class="empty-copy">${esc(t('Aucune chanson préparée.'))}</p>` : '';
       const invites = list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
       // Avis courts (E2) : la fenêtre des demandes dit l'échéance.
       const inviteMarkup = invites.map(invite => `<div class="notice warn"><b>${esc(t('{name} propose un duo sur « {title} ».', { name: invite.fromName || t('Un chanteur'), title: invite.song?.title || t('une chanson') }))}</b>
@@ -3606,8 +3610,6 @@
     // Titres déjà demandés en duo par ce téléphone.
     const requested = new Set(managedPeople().flatMap(person => list(person.sentJoinRequests).map(request => String(request.entryId))));
     const canAsk = managedPeople().length > 0;
-    // Le prochain titre à envoyer : une demande doit avoir sa réponse avant.
-    const nextHelper = queue.find(item => item.source === 'helper' && !item.future);
     $('queueList').innerHTML = queue.map((item, index) => {
       const mine = list(item.ids).some(id => ids.has(String(id)));
       const name = singerLabel(item);
@@ -3634,7 +3636,7 @@
         ? `<div class="queue-open"><button type="button" class="btn small" data-open-join="${esc(entryId)}" aria-label="${esc(t('Postuler pour chanter avec {name}', { name: offer.ownerName || t('cette personne') }))}">${esc(t('Postuler'))}</button></div>`
         : `<div class="queue-open"><span class="badge">${esc(t('Candidature envoyée'))}</span></div>`;
       const join = !joinable ? '' : requested.has(String(entryId)) ? `<span class="badge">${esc(t('Duo demandé'))}</span>`
-        : `<button type="button" class="btn small" data-join-request="${esc(item.id)}" data-join-entry="${esc(entryId)}" data-join-name="${esc(item.name || '')}" data-join-title="${esc(item.title || item.song?.title || '')}" aria-label="${esc(t('Proposer un duo à {name} sur {title}', { name: item.name || t('cette personne'), title: item.title || t('ce titre') }))}">${esc(t('Duo ?'))}</button>${item === nextHelper ? `<span class="tiny muted">${esc(t('réponse avant l’envoi'))}</span>` : ''}`;
+        : `<button type="button" class="btn small" data-join-request="${esc(item.id)}" data-join-entry="${esc(entryId)}" data-join-name="${esc(item.name || '')}" data-join-title="${esc(item.title || item.song?.title || '')}" aria-label="${esc(t('Proposer un duo à {name} sur {title}', { name: item.name || t('cette personne'), title: item.title || t('ce titre') }))}">${esc(t('Duo ?'))}</button>`;
       return `<li class="${mine ? 'me' : ''}${item.isNew ? ' first' : ''}${item.afterClosing ? ' after-closing' : ''}${offer ? ' open-offer' : ''}"><span class="num">${esc(item.pos || index + 1)}</span>${cover(item.song || item, 'sm')}<div class="grow"><div class="name">${esc(name)}${mine ? ` <span class="badge">${esc(state?.table?.individual ? t('ta chanson') : t('ta table'))}</span>` : ''}${item.isNew ? ` ${firstBadge()}` : ''}</div><div class="song">${esc(fullSong(item))}${source ? ` · ${esc(source)}` : ''}${inviteTag}${closing}</div></div><div class="queue-actions"><span class="eta">${when ? esc(when) : '—'}</span>${join}</div>${openJoin}</li>`;
     }).join('');
     // Explication de « 1re fois » en clair : un téléphone n'affiche pas les
@@ -5111,7 +5113,7 @@
       ${people.length === 1 ? `<p class="small muted">${esc(t('Pour {name}', { name: selected.name }))}</p><input type="hidden" id="songPerson" value="${esc(selected.id)}">`
         : `<label class="field" for="songPerson">${esc(t('Chanteur'))}</label><select id="songPerson">${people.map(person => `<option value="${esc(person.id)}" ${String(person.id) === String(selected.id) ? 'selected' : ''}>${esc(person.name)}</option>`).join('')}</select>`}
       ${duoOnly() ? `<p class="notice small" role="status">${esc(t('Ce soir, le bar ne prend que des duos : choisis avec qui tu chantes.'))}</p>` : ''}
-      <div class="sheet-actions"><button type="button" class="btn primary" id="appendSong">${esc(state?.table?.individual ? t('Ajouter à ma liste') : t('Ajouter à sa liste'))}</button></div>
+      <div class="sheet-actions"><button type="button" class="btn primary" id="appendSong">${esc(state?.table?.individual || managesOne() ? t('Ajouter à ma liste') : t('Ajouter à sa liste'))}</button></div>
       <div class="sheet-actions sheet-pair"><button type="button" class="btn${duoOnly() ? ' primary' : ''}" id="duetSongChoice">${esc(t('Chanter en duo'))}</button><button type="button" class="btn ghost" id="songLyrics">${esc(t('Voir les paroles'))}</button></div>
       <details class="disclosure more-choices" id="songMoreChoices"><summary>${esc(t('Plus de choix'))}</summary>
         <div class="sheet-actions"><button type="button" class="btn" id="replaceSong">${esc(t('Remplacer ma prochaine chanson'))}</button><button type="button" class="btn" id="openDuetChoice">${esc(t('Qui veut chanter en duo avec moi ?'))}</button>${canProposeBattle() ? `<button type="button" class="btn ghost" id="songBattle">${esc(t('Proposer en Battle'))}</button>` : ''}</div>
@@ -5124,7 +5126,7 @@
       $('appendSong').hidden = duoOnly();
       $('replaceSong').hidden = duoOnly() || !person || !list(person.songs).length;
       $('replaceSong').textContent = list(person?.songs)[0]?.duet ? t('Remplacer le 1er titre (annule son duo)')
-        : state?.table?.individual ? t('Remplacer ma prochaine chanson') : t('Remplacer sa prochaine chanson');
+        : state?.table?.individual || managesOne() ? t('Remplacer ma prochaine chanson') : t('Remplacer sa prochaine chanson');
       $('duetSongChoice').hidden = !person;
       $('openDuetChoice').hidden = !person;
       // « Plus de choix » (E5) : masqué quand aucun de ses boutons n'est visible.

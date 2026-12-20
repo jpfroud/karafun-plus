@@ -1015,7 +1015,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
   assert.equal(page.node('signalsToggle').getAttribute('aria-pressed'), 'true');
   assert.equal(page.node('alertsToggle').textContent, 'Activer les notifications');
   // E2 : une seule ligne, que les notifications soient possibles ou non.
-  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.');
+  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
 
   page.state.tablePeople[0].needConfirm = true;
   await page.poll();
@@ -1069,7 +1069,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
 test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs silencieux', async () => {
   const plain = await open({ audio: {} });
   assert.equal(plain.node('alertsToggle').hidden, true, 'sans HTTPS : pas de bouton de notification');
-  assert.equal(plain.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.', 'la même ligne sans notifications (E2)');
+  assert.equal(plain.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.', 'la même ligne sans notifications (E2)');
   plain.dispatch(plain.document, 'pointerdown');
   plain.dispatch(plain.document, 'pointerdown');
   assert.equal(plain.audio.contexts, 1, 'le premier toucher prépare le son, sans réglage');
@@ -1388,7 +1388,7 @@ test('infos : chaque message du serveur a son texte, et la fermeture annoncée o
     ['La Battle aura lieu\u00a0! Au départ de la Battle, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.', 'Le bar a écarté la Battle proposée.']);
 });
 
-test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans ligne « ⇅ » (E1) ; repère « réponse avant l’envoi »', async () => {
+test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans ligne « ⇅ » (E1) ; « Duo ? » sans repère dans « La file »', async () => {
   const state = baseState({ queue: [
     { pos: 1, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } },
     { pos: 2, source: 'helper', id: 'chloe', ids: ['chloe'], name: 'Chloé', title: 'Slow', song: { entryId: 'c1', title: 'Slow' } }] });
@@ -1409,8 +1409,10 @@ test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans
   assert.doesNotMatch(card().textContent, /⇅|change l’ordre de ses titres/);
   assert.equal(card().querySelectorAll('.song-menu [data-reorder-song]').length, 2, 'Changer l’ordre dans la rangée de chaque titre');
   assert.match(card().textContent, /Demande de duo envoyée à Chloé pour « Slow »\. Sans réponse avant l’envoi de son titre, elle expire\./);
-  assert.match(page.node('queueList').innerHTML, /data-join-request="bruno"[^]*?réponse avant l’envoi/);
-  assert.equal((page.node('queueList').innerHTML.match(/réponse avant l’envoi/g) || []).length, 1, 'seulement le prochain titre');
+  // Gérant, 20 décembre 2026 : plus de repère « réponse avant l’envoi » sous « Duo ? » ; l'échéance se lit
+  // après la demande (ligne ci-dessus).
+  assert.match(page.node('queueList').innerHTML, /data-join-request="bruno"/);
+  assert.doesNotMatch(page.node('queueList').textContent, /réponse avant l’envoi/);
 
   await page.tap('peopleList', '[data-duet-leave="g1"]');
   assert.equal(page.node('attentionWho').textContent, 'Pour Alice');
@@ -1557,6 +1559,66 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
   assert.match(english.find('peopleList', '[data-person-card="carla"]').querySelector('.person-state').textContent,
     new RegExp(`^2nd in the queue · around ${timeOf(at, 'en')}`));
   assert.match(english.find('peopleList', '[data-person-card="dan"]').textContent, /To answer, ask the bar to bring Dan back\./);
+  assert.match(english.find('peopleList', '[data-person-card="alice"]').textContent, /THEIR LIST · 2 SONGS/);
+});
+
+// Textes revus avec le gérant le 20 décembre 2026, après l'audit côté
+// participant : « Ma liste » sur un téléphone qui ne gère qu'une personne,
+// l'effectif de la table seulement quand il dit autre chose que le bouton, et
+// une seule façon de dire qu'une fiche est vide.
+test('fiches : « Ma liste » pour une seule personne gérée, effectif masqué s’il répète le bouton, fiche vide dite une fois', async () => {
+  const card = (page, id) => page.find('peopleList', `[data-person-card="${id}"]`);
+  // Boutons de la fiche d'un titre : l'ajout, et le remplacement sous « Plus de choix ».
+  const sheetButtons = async (page, id) => {
+    await page.tap('peopleList', `[data-add-song="${id}"]`);
+    await pickCatalogSong(page);
+    return [page.node('appendSong').textContent, page.node('replaceSong').textContent];
+  };
+
+  // Une seule personne gérée, une autre à la table sur son propre téléphone.
+  const state = baseState();
+  state.table.activeCount = 2;
+  state.tablePeople.push(person('bob', 'Bob', { songs: [{ entryId: 'b1', title: 'Rock' }] }));
+  const one = await open({ state });
+  assert.match(card(one, 'alice').textContent, /MA LISTE · 1 CHANSON/);
+  assert.doesNotMatch(card(one, 'alice').textContent, /SA LISTE/);
+  assert.equal(one.node('peopleCount').hidden, true, '2 présentes, 2 inscrites : « Voir toute la table (2) » le dit déjà');
+  assert.equal(one.node('peopleCount').textContent, '');
+  assert.equal(one.node('tableAllButton').textContent, 'Voir toute la table (2)');
+  assert.deepEqual(await sheetButtons(one, 'alice'), ['Ajouter à ma liste', 'Remplacer ma prochaine chanson']);
+  const oneEnglish = await open({ state, languages: ['en'] });
+  assert.match(card(oneEnglish, 'alice').textContent, /MY LIST · 1 SONG/);
+  assert.equal(oneEnglish.node('peopleCount').hidden, true);
+  assert.deepEqual(await sheetButtons(oneEnglish, 'alice'), ['Add to my list', 'Replace my next song']);
+
+  // Quelqu'un est parti : les deux nombres diffèrent, l'effectif revient.
+  state.tablePeople[1].active = false;
+  state.table.activeCount = 1;
+  await one.poll();
+  assert.equal(one.node('peopleCount').hidden, false);
+  assert.equal(one.node('peopleCount').textContent, '1 présente · 2 inscrites à la table');
+
+  // Deux personnes gérées, dont une partie (sa fiche reste affichée) : « Sa liste ».
+  const two = baseState();
+  two.tablePeople.push(person('dan', 'Dan', { active: false, songs: [{ entryId: 'd1', title: 'Rock' }] }));
+  two.managedIds = ['alice', 'dan'];
+  const pair = await open({ state: two });
+  assert.match(card(pair, 'alice').textContent, /SA LISTE · 1 CHANSON/);
+  assert.match(card(pair, 'dan').textContent, /SA LISTE · 1 CHANSON/);
+  assert.deepEqual(await sheetButtons(pair, 'alice'), ['Ajouter à sa liste', 'Remplacer sa prochaine chanson']);
+
+  // Fiche sans rien : l'état « Pas encore de chanson » suffit sous le prénom.
+  const bare = baseState();
+  bare.tablePeople = [person('alice', 'Alice')];
+  const blank = await open({ state: bare });
+  assert.equal(card(blank, 'alice').querySelector('.person-state').textContent, 'Pas encore de chanson');
+  assert.equal(card(blank, 'alice').querySelector('.empty-copy'), null, 'pas de seconde phrase pour dire la même chose');
+  assert.doesNotMatch(card(blank, 'alice').textContent, /Aucune chanson préparée/);
+  // Un titre déjà parti dans la file et plus rien derrière : la phrase reste, l'état dit autre chose.
+  bare.tablePeople = [person('alice', 'Alice', { inKaraFun: [{ title: 'Envoyé', entryId: 'k1' }] })];
+  await blank.poll();
+  assert.equal(card(blank, 'alice').querySelector('.person-state').textContent, 'Chanson prête dans la file');
+  assert.equal(card(blank, 'alice').querySelector('.empty-copy').textContent, 'Aucune chanson préparée.');
 });
 
 // ================================================================ actions depuis les fiches
@@ -4214,7 +4276,7 @@ test('table déjà commencée : « Rejoindre la table » en tête, puis la carte
   assert.equal(full.node('joinBox').hidden, false);
   assert.equal(full.node('joinSubmit').disabled, true);
   assert.equal(full.node('headcountNotice').hidden, false);
-  assert.equal(full.node('headcountNotice').textContent, 'La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.');
+  assert.equal(full.node('headcountNotice').textContent, 'Table complète. Demande au bar d’ajouter une place.');
 });
 
 // ================================================================ constats QA du 8 octobre

@@ -204,22 +204,22 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **Why:** audit côté participant du 20 décembre 2026 (écran d'iPhone 13, 390x664) : après l'inscription, l'écran montre la scène (217 px), les deux réglages de notification, une ligne d'aide et la carte du QR (443 px) ; l'action principale, « ＋ Chanson », est sous le pli.
 
-**Context:** le QR s'ouvre d'office à la première inscription d'un téléphone (`inviteOpen`, `public/client.html`), pour le faire scanner aux autres personnes de la table : à peser avec le gérant, à qui la proposition a été envoyée le 20 décembre 2026.
+**Context:** le QR s'ouvre d'office à la première inscription d'un téléphone (`inviteOpen`, `public/client.html`), pour le faire scanner aux autres personnes de la table. Proposé au gérant le 20 décembre 2026 et écarté le jour même : de l'audit, il n'a retenu que la révision des textes. À ne pas reproposer sans demande de sa part.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P2
-**Depends on:** La validation du gérant.
+**Priority:** P3
+**Depends on:** Une nouvelle demande du gérant (proposition écartée le 20 décembre 2026).
 
-### Textes de la page participant relevés par l'audit du 20 décembre 2026
+### Trois textes de la page participant que le gérant n'a pas encore vus
 
-**What:** revoir, avec leur traduction : « Bienvenue à {table} ! » ; le message d'une table complète (« La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire. ») ; « Sa liste » et « Ajouter à sa liste » quand le téléphone ne gère qu'une personne ; « réponse avant l’envoi » sous « Duo ? » ; « Garde cette page ouverte : les demandes s’affichent ici. » ; « {present} · {signed} à la table » à côté de « Voir toute la table » ; « {name} est inscrit. » ; « Pas encore de chanson » et « Aucune chanson préparée. » dans la même fiche.
+**What:** revoir, avec leur traduction : « Bienvenue à {table} ! » (pour une table nommée « Table 1 », l'écran dit « Bienvenue à Table 1 ! ») ; « {name} est inscrit. » (accord au masculin quel que soit le prénom) ; « Nouvelle position dans sa liste », dans la fenêtre « Changer l’ordre », là où la fiche dit « Ma liste » ou « Mes chansons » (téléphone qui ne gère qu'une personne, table « En solo »).
 
-**Why:** ces textes sont obscurs, redondants ou maladroits pour quelqu'un qui arrive ; « réponse avant l’envoi » élargit en plus la colonne de droite de la ligne et fait passer le nom à la ligne.
+**Why:** les deux premiers ont été relevés par l'audit côté participant du 20 décembre 2026, maladroits pour quelqu'un qui arrive ; le troisième le même jour, en appliquant « Ma liste » : il parle de « sa liste » sur un écran qui dit « ma ».
 
-**Context:** des remplacements ont été proposés au gérant le 20 décembre 2026 ; aucun texte n'a été changé sans son accord (il avait fait retirer une phrase de la file le 19 décembre). `public/client.html`, `public/client-i18n.js`, essais `client-ui-coverage` et `client-i18n`.
+**Context:** l'audit relevait huit textes. Six ont été montrés au gérant dans un tableau, acceptés et appliqués le 20 décembre 2026 : table complète, « Ma liste » sur un téléphone qui ne gère qu'une personne, repère « réponse avant l’envoi » retiré de « Duo ? », aide des notifications, effectif masqué quand il répète « Voir toute la table (N) », fiche vide dite une seule fois. « Remplacer ma prochaine chanson » suit la même règle que « Ajouter à ma liste », dans la même fiche. Ces trois-là n'étaient pas dans le tableau : rien n'a été changé sans son accord (il avait fait retirer une phrase de la file le 19 décembre). Relevé au passage : `#capacityNotice` (« Table complète… » sous « Ajouter une personne sans téléphone ») ne s'affiche jamais, son bloc étant masqué quand la table est complète ; seul `#headcountNotice` le dit, au téléphone qui arrive. `public/client.html`, `public/client-i18n.js`, essais `client-ui-coverage` et `client-i18n`.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P2
+**Priority:** P3
 **Depends on:** La validation du gérant.
 
 ### Zones tactiles de 44 px et textes de 12 px au moins
@@ -228,11 +228,11 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 **Why:** audit du 20 décembre 2026 : sous 44 px, le repère d'Apple pour l'iPhone, un doigt rate plus souvent sa cible ; 11 px se lit mal dans une salle sombre.
 
-**Context:** mesuré dans Chromium au gabarit d'un iPhone 13, pas sur un vrai iPhone. Les replis (`.client summary`) et les boutons principaux font déjà 44 px (`public/app.css`).
+**Context:** mesuré dans Chromium au gabarit d'un iPhone 13, pas sur un vrai iPhone. Les replis (`.client summary`) et les boutons principaux font déjà 44 px (`public/app.css`). Proposé au gérant le 20 décembre 2026 et écarté le jour même : de l'audit, il n'a retenu que la révision des textes. À ne pas reproposer sans demande de sa part.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3
-**Depends on:** La validation du gérant.
+**Depends on:** Une nouvelle demande du gérant (proposition écartée le 20 décembre 2026).
 
 ## Bar
 
@@ -542,7 +542,7 @@ Deux règles demandées le 30 novembre 2026, retirées de la livraison suivante,
 
 **Why:** demande du gérant du 19 décembre 2026 : que personne ne se demande pourquoi son titre recule, sans révéler qu'un geste du bar a avancé quelqu'un. L'attente de chacun affichée à tous, ou une pastille « placé par le bar », le montrerait.
 
-**Context:** la v3.10.0 n'affiche que la règle en une phrase et, à côté de « 1re fois », « Pas encore chanté ce soir. » (`public/client.html`, `queueRule`, `queueLegendLine`). Une phrase sur l'avance en minutes d'une première chanson a été retirée le 19 décembre 2026 : le gérant ne la comprenait pas et n'en voyait pas l'intérêt. Les cinq propositions ont été envoyées au gérant le 19 décembre ; il ne les a pas encore validées. Mesure du 20 décembre 2026, sur trois soirées rejouées : dans la file d'attente, le prochain titre d'une personne recule au moins une fois dans 17 à 26 % des cas (18 à 30 % dans les modes par tours), surtout derrière une première chanson (44 à 52 % des reculs) ou derrière le titre ajouté tard par quelqu'un qui attendait depuis plus longtemps (23 à 31 %) ; avec une avance de 0 minute, 2 à 7 %.
+**Context:** la v3.10.0 n'affiche que la règle en une phrase et, à côté de « 1re fois », « Pas encore chanté ce soir. » (`public/client.html`, `queueRule`, `queueLegendLine`). Une phrase sur l'avance en minutes d'une première chanson a été retirée le 19 décembre 2026 : le gérant ne la comprenait pas et n'en voyait pas l'intérêt. Les cinq propositions ont été envoyées au gérant le 19 décembre ; il ne les a pas encore validées. Mesure du 20 décembre 2026, sur trois soirées rejouées : dans la file d'attente, le prochain titre d'une personne recule au moins une fois dans 17 à 26 % des cas (18 à 30 % dans les modes par tours), surtout derrière une première chanson (44 à 52 % des reculs) ou derrière le titre ajouté tard par quelqu'un qui attendait depuis plus longtemps (23 à 31 %) ; avec une avance de 0 minute, 2 à 7 %. La phrase qui dit pourquoi un titre recule lui a été reproposée le même jour, avec ces mesures : il ne l'a pas retenue (de l'audit, seule la révision des textes a été acceptée).
 
 **Effort:** L (humain) / M (Claude Code + gstack)
 **Priority:** P1
