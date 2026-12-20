@@ -1331,7 +1331,7 @@ test('A2 : remise à zéro du matin : soirée close par « auto » datée de C, 
   const banner = f.settings.autoClose;
   assert.deepEqual([banner.kind, banner.closedAt, banner.eveningId, banner.autoStopped, banner.privateEvent], ['reset', cut, before, false, false]);
   assert.equal(banner.at, cut + DAY);
-  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique \(\d\d:\d\d\) : soirée du \S+ \d+ \S+ archivée\.$/);
+  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique \(\d\d:\d\d\) : soirée du \S+ \d+ \S+ archivée\. Options remises par défaut\.$/);
   assert.equal(f.eveningEnd.hold, false);
   assert.equal(f.eveningEnd.series, null);
   assert.ok(serverLog(f).some(line => /Fin de soirée : remise à zéro à .* archivée/.test(line)));
@@ -1890,4 +1890,153 @@ test('titres joués : /api/staff/stats/songs est réservée au bar et compte tou
   assert.deepEqual(failed.body, { error: 'Titres joués illisibles pour le moment.' });
   f.journal.list = list;
   assert.equal((await call(f, 'GET', staff(f, '/api/staff/stats/songs'))).status, 200, 'la demande suivante repart');
+});
+
+// ------------------------------------------------------------------ nouvelle soirée automatique : options par défaut
+// Demande du gérant du 20 décembre 2026 : la nouvelle soirée automatique
+// remet aussi toutes les options à leur valeur d'origine, par la même liste
+// que « Remettre les options par défaut ». Le bouton « Supprimer toutes les
+// tables » ne change pas : il garde les réglages du bar.
+const CHANGED_OPTIONS = { autoPlay: true, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0, presenceGraceSec: 60, presenceMaxSkips: 5,
+  requirePresence: true, tableRotation: true, weightedTables: true, interleaveArrivals: false, firstRunMax: 3, guestIsTurn: true, gap: 2, cap: 5,
+  singerSongSettings: false, maxSongSec: 300, duoOnly: true, onePersonPerPhone: true, waitLine: false, lineHeadStartMin: 20, lineTableTurn: false,
+  lineFirstFirst: true, battleCooldownMin: 10, battleRejectedCooldownMin: 2, battleVoteMin: 3, battleMinVoters: 2 };
+const SPOTIFY_CHANGED = { autoResume: false, autoPause: false, resumeDelaySec: 30, pauseLeadSec: 5 };
+const spotifyOptions = f => Object.fromEntries(Object.keys(SPOTIFY_CHANGED).map(key => [key, f.spotify.config[key]]));
+// Tous les réglages que reçoit la page du bar, sauf l'envoi automatique (jugé
+// à part) et le bandeau de la fin de soirée, qui n'est pas un réglage.
+const optionsOf = f => { const { auto, autoClose, ...rest } = plain(f.staffState().settings); return { ...rest, spotify: spotifyOptions(f) }; };
+const startedRules = f => plain(f.journal.current.events.find(e => e.ev === 'evening.started').rules);
+async function changedNight() {
+  const night = await firstNight();
+  const changed = await call(night.f, 'POST', staff(night.f, '/api/staff/settings'), { body: CHANGED_OPTIONS });
+  assert.equal(changed.status, 200, changed.text);
+  night.f.spotify.setOptions(SPOTIFY_CHANGED);
+  return night;
+}
+const freshServer = () => { const f = harness({ persistent: true }); f.startNight(); return f; };
+
+test('nouvelle soirée automatique : toutes les options reviennent à leur valeur d’origine (réglages, rotation, Battle, Spotify) ; la soirée neuve note ces règles, sans ligne settings.changed ; la note du bar et le bandeau le disent', async () => {
+  const fresh = freshServer();
+  const { f } = await changedNight();
+  for (const key of [...Object.keys(CHANGED_OPTIONS), 'spotify']) assert.notDeepEqual(optionsOf(f)[key], optionsOf(fresh)[key], `${key} changé avant la remise à zéro`);
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(optionsOf(f), optionsOf(fresh), 'les options d’un serveur neuf');
+  const { auto: sent, ...noted } = startedRules(f);
+  const { auto, ...expected } = startedRules(fresh);
+  assert.deepEqual(noted, expected, 'règles notées au début de la soirée neuve : celles d’origine');
+  assert.equal(f.journal.current.events.filter(e => e.ev === 'settings.changed').length, 0, 'aucune ligne settings.changed dans la soirée neuve');
+  assert.equal(f.settings.autoClose.defaults, true, 'bandeau : options remises par défaut');
+  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique \(\d\d:\d\d\) : soirée du \S+ \d+ \S+ archivée\. Options remises par défaut\.$/);
+  // Les réglages Battle remis sont aussi écrits : un redémarrage ne ramène pas les anciens.
+  const battle = lireJson(f.memory, 'data/battle-vote.json');
+  assert.deepEqual([battle.cooldownMs, battle.rejectedCooldownMs, battle.voteDurationMs, battle.minVoters],
+    [fresh.battleVote.cooldownMs, fresh.battleVote.rejectedCooldownMs, fresh.battleVote.voteDurationMs, fresh.battleVote.minVoters]);
+  // La sauvegarde de la soirée neuve porte les options d'origine.
+  const again = harness({ persistent: true, memory: f.memory, loaded: plain(f.saves.at(-1)) });
+  again.startNight();
+  assert.deepEqual(optionsOf(again), optionsOf(fresh), 'gardées au redémarrage suivant');
+});
+
+test('nouvelle soirée automatique, envoi automatique : rallumé comme à l’origine quand rien de la veille ne reste dans KaraFun, même coupé par le bar ou par une suspension passée ; suspendu, bandeau compris, dès qu’un titre de la veille y reste, même déjà coupé', async () => {
+  const reset = async ({ auto, left = false, stale = false }) => {
+    const { f } = await firstNight();
+    f.settings.auto = auto;
+    if (stale) {
+      f.settings.autoClose = { kind: 'reset', at: Date.now() - 3600000, closedAt: Date.now() - 7200000, eveningId: null, openedAt: null,
+        titles: null, singers: null, autoStopped: true, privateEvent: false };
+    }
+    if (left) {
+      const sel = f.sched.select();
+      f.sched.commit(sel);
+      f.getTracked().push({ queueId: 82, sel, addedAt: Date.now(), startedAt: null });
+    }
+    assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+    const line = serverLog(f).find(text => text.startsWith('Fin de soirée : remise à zéro à '));
+    return [f.settings.auto, f.settings.autoClose.autoStopped, startedRules(f).auto, / ; envoi automatique ([^.]+)\.$/.exec(line)?.[1], f.staffState().autoBlocked];
+  };
+  const SUSPENDED = 'la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau';
+  assert.deepEqual(await reset({ auto: true }), [true, false, true, 'inchangé', null], 'allumé, rien ne reste : il le reste');
+  assert.deepEqual(await reset({ auto: false }), [true, false, true, 'rallumé', null], 'coupé par le bar, rien ne reste : rallumé');
+  assert.deepEqual(await reset({ auto: false, stale: true }), [true, false, true, 'rallumé', null], 'suspension d’un bandeau passé, rien ne reste : rallumé');
+  assert.deepEqual(await reset({ auto: true, left: true }), [false, true, false, 'suspendu', SUSPENDED], 'allumé, un titre de la veille reste : suspendu');
+  assert.deepEqual(await reset({ auto: false, left: true }), [false, true, false, 'suspendu', SUSPENDED], 'déjà coupé, un titre de la veille reste : suspendu avec le bandeau');
+});
+
+test('nouvelle soirée automatique, KaraFun refuse l’ajout de titres : envoi automatique laissé coupé, la note le dit, et il reprend seul au retour des droits', async () => {
+  const bridge = addToQueue => ({ ready: true, queue: [], status: { state: 'idle' }, permissions: { addToQueue }, add() {}, remove() {}, play() {} });
+  const { f } = await firstNight();
+  f.setBridge(bridge(false));
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.equal(f.settings.auto, false);
+  assert.equal(f.settings.autoClose.autoStopped, false, 'pas la suspension de la fin de soirée : rien à vérifier dans KaraFun');
+  assert.equal(startedRules(f).auto, false);
+  assert.match(notesOf(f).at(-1), /archivée\. Options remises par défaut \(envoi automatique laissé coupé : KaraFun refuse l’ajout de titres\)\.$/);
+  assert.ok(serverLog(f).some(line => /^Fin de soirée : remise à zéro à .* ; envoi automatique laissé coupé \(KaraFun refuse l’ajout de titres\)\.$/.test(line)));
+  f.setBridge(bridge(true));
+  f.sync();
+  assert.equal(f.settings.auto, true, 'droits retrouvés : l’envoi reprend seul');
+  assert.equal(notesOf(f).at(-1), 'Droits KaraFun retrouvés : envoi automatique réactivé.');
+  f.setBridge(null);
+});
+
+test('nouvelle soirée automatique, réglages Battle impossibles à écrire et réglages Spotify en échec : la remise à zéro va au bout, les options reviennent en mémoire, une ligne au journal du serveur, la note dit ce qui n’a pas été remis', async () => {
+  const fresh = freshServer();
+  const { f } = await changedNight();
+  const before = f.journal.id;
+  f.memory.crochet = (op, chemin) => (op === 'write' && /^data\/battle-vote\.json/.test(chemin) ? 'ENOSPC' : null);
+  const setOptions = f.spotify.setOptions;
+  f.spotify.setOptions = () => { throw new Error('disque plein'); };
+  const out = f.checkEveningEnd(morningOf(f) + DAY, 'minute');
+  f.memory.crochet = null;
+  f.spotify.setOptions = setOptions;
+  assert.equal(out?.action, 'reset');
+  assert.notEqual(f.journal.id, before, 'soirée neuve');
+  const { spotify, ...rest } = optionsOf(f);
+  const { spotify: original, ...expected } = optionsOf(fresh);
+  assert.deepEqual(rest, expected, 'réglages, rotation et Battle remis en mémoire');
+  assert.deepEqual(spotify, SPOTIFY_CHANGED, 'automatismes Spotify tels quels');
+  assert.match(notesOf(f).at(-1), /archivée\. Options remises par défaut\. Automatismes Spotify non remis : disque plein\.$/);
+  const lines = serverLog(f).filter(line => line.startsWith('Fin de soirée : écriture de data/battle-vote.json impossible'));
+  assert.equal(lines.length, 2, `une ligne pour le vote remis à zéro, une pour ses réglages :\n${lines.join('\n')}`);
+  assert.ok(serverLog(f).some(line => line === 'Fin de soirée : automatismes Spotify non remis par défaut pendant la remise à zéro automatique (disque plein).'));
+  // Réglages déjà d'origine : rien à réécrire, donc aucun échec à signaler de plus que celui du vote.
+  const same = (await firstNight()).f;
+  same.memory.crochet = (op, chemin) => (op === 'write' && /^data\/battle-vote\.json/.test(chemin) ? 'ENOSPC' : null);
+  same.spotify.setOptions = () => { throw new Error('rien à écrire'); };
+  assert.equal(same.checkEveningEnd(morningOf(same) + DAY, 'minute').action, 'reset');
+  same.memory.crochet = null;
+  assert.match(notesOf(same).at(-1), /archivée\. Options remises par défaut\.$/);
+  assert.equal(serverLog(same).filter(line => line.startsWith('Fin de soirée : écriture de data/battle-vote.json impossible')).length, 1);
+  assert.ok(!serverLog(same).some(line => line.includes('Spotify')));
+});
+
+test('options par défaut au démarrage sur une soirée close d’office avant sa sauvegarde : remises comme le matin, envoi rallumé ; soirée close par « Supprimer toutes les tables » : les réglages du bar sont gardés', async () => {
+  const fresh = freshServer();
+  // Close d'office, arrêt avant la sauvegarde de la soirée neuve : la sauvegarde lue porte encore les réglages de la veille.
+  const { f } = await changedNight();
+  const saved = plain(f.saves.at(-1));
+  assert.equal(saved.settings.pushDelaySec, 10);
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  const g = harness({ persistent: true, memory: f.memory, loaded: saved });
+  g.startNight();
+  const { spotify, ...rest } = optionsOf(g);
+  const { spotify: original, ...expected } = optionsOf(fresh);
+  assert.deepEqual(rest, expected, 'options d’origine au démarrage');
+  assert.equal(g.settings.autoClose.defaults, true);
+  assert.equal(g.settings.auto, true, 'envoi automatique rallumé');
+  const { auto, ...noted } = startedRules(g);
+  const { auto: first, ...boot } = startedRules(fresh);
+  assert.deepEqual(noted, boot, 'les règles notées au début de la soirée sont celles qui s’appliquent');
+  // « Supprimer toutes les tables » : seuls la lecture automatique, l'heure de fermeture et « Duos uniquement » repartent.
+  const b = await changedNight();
+  const cleared = await call(b.f, 'POST', staff(b.f, '/api/staff/tables-clear'), { body: { confirmation: 'SUPPRIMER TOUTES LES TABLES' } });
+  assert.equal(cleared.status, 200, cleared.text);
+  const kept = optionsOf(b.f);
+  for (const [key, value] of Object.entries(CHANGED_OPTIONS)) {
+    assert.deepEqual(kept[key], ['autoPlay', 'duoOnly'].includes(key) ? !value : value, `bouton : ${key}`);
+  }
+  assert.deepEqual(kept.spotify, SPOTIFY_CHANGED);
+  assert.equal(b.f.settings.autoClose, undefined);
+  assert.equal(notesOf(b.f).at(-1), 'Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.');
 });

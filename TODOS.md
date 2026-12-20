@@ -248,6 +248,18 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 
 ## Bar
 
+### Règles d'une soirée ouverte au démarrage : notées avant la reprise de la sauvegarde
+
+**What:** Au démarrage, noter les règles d'une soirée neuve (`evening.started.rules`) après la reprise de la sauvegarde, ou écrire les écarts en `settings.changed`.
+
+**Why:** `startNight` appelle `journal.open({ resume, rules: journalRules() })` avant `restoreNight` : une soirée ouverte au démarrage note les réglages d'origine du programme, pas ceux que la sauvegarde restaure ensuite. Après « Supprimer toutes les tables » suivi d'un arrêt avant la sauvegarde de la soirée neuve, les réglages gardés du bar s'appliquent alors que le journal annonce ceux d'origine : le rejeu (`test/rejeu-soiree.js`) et les statistiques liraient les mauvaises règles.
+
+**Context:** Vu le 20 décembre 2026 en remettant les options par défaut à la nouvelle soirée automatique ; antérieur à ce changement. Après une clôture automatique, les règles notées sont désormais justes, sauf l'envoi automatique quand il est suspendu ou laissé coupé (`clearEvening`, `closedSave`). Cas rare : arrêt entre la clôture et la sauvegarde de la soirée neuve.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** rien.
+
 ### Duo défait pendant un envoi que KaraFun n'a pas confirmé
 
 **What:** Quand le bar vérifie un envoi que KaraFun n'a pas confirmé et constate que le titre n'y est pas, rouvrir l'appel à toute la salle pour un duo défait pendant cette vérification (refus, retrait ou départ de l'invité), comme avant l'envoi.

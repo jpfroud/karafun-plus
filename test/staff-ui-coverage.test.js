@@ -5514,6 +5514,17 @@ test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, 
   const day = dayFr(OPENED);
   assert.equal(bannerText(page), `Nouvelle soirée automatique à ${hhmm(AT)}. Soirée du ${day} archivée : 37 titres, 18 chanteurs. ` +
     'Les QR de tables de cette soirée ne servent plus. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  // Options remises par défaut par la nouvelle soirée automatique (20 décembre
+  // 2026) : dit après les QR. Le bandeau ci-dessus, écrit par une version
+  // précédente (sans `defaults`), ne le dit pas ; celui d'un découpage non plus.
+  await page.update({ autoClose: resetBanner({ defaults: true }) });
+  assert.equal(bannerText(page), `Nouvelle soirée automatique à ${hhmm(AT)}. Soirée du ${day} archivée : 37 titres, 18 chanteurs. ` +
+    'Les QR de tables de cette soirée ne servent plus. Options remises par défaut. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  await page.update({ autoClose: resetBanner({ defaults: true, privateEvent: true }) });
+  assert.match(bannerText(page), /pour en avoir un nouveau\. Options remises par défaut\. Lecture automatique coupée/);
+  await page.update({ autoClose: splitBanner({ defaults: true }) });
+  assert.doesNotMatch(bannerText(page), /Options remises/);
+  await page.update({ autoClose: resetBanner() });
   assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions info');
   assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
   const stats = bannerLine(page).querySelector('a');
@@ -5728,7 +5739,8 @@ test('A2 : alertes de fin de soirée : texte exact, consigne, envoi coupé, bout
 });
 
 test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase sous « Supprimer toutes les tables », en mode PC et en mode serveur', async () => {
-  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.';
+  // La clôture automatique remet aussi les options par défaut (20 décembre 2026), ce que le bouton ne fait pas : la phrase le dit.
+  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.';
   const page = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'pc' }, autoNewEvening: true } });
   assert.equal(page.$('autoCloseHint').textContent, pcText);
   assert.equal(page.$('autoNewEvening').checked, true);
@@ -5740,7 +5752,7 @@ test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase so
   await page.update({ autoNewEvening: true });
   assert.equal(page.$('autoCloseHint').textContent, pcText);
   const server = await openPage({ world: serverWorld({ autoNewEvening: true }) });
-  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.');
+  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.');
 });
 
 

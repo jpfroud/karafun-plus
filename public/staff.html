@@ -321,7 +321,7 @@
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
-    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.</p>
+    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.</p>
     <div class="table-reset"><button class="btn small danger" id="resetSettings">Remettre les options par défaut</button><span class="small muted">Remet toutes les options à leur valeur d’origine (délais, cases cochées, règles de rotation, Battle, « Je suis là », duos uniquement, durée des titres, heure de fermeture, Spotify automatique) : l’envoi automatique à KaraFun est rallumé si rien ne l’interdit (sauvegarde impossible, envoi interrompu à vérifier, droits KaraFun), la lecture automatique coupée. Garde le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file.</span></div>
     <label class="switch evening-switch"><input type="checkbox" id="autoNewEvening"> Nouvelle soirée automatique le matin</label>
   </section>
@@ -513,7 +513,7 @@
   // Clôture seule de la soirée (sous « Supprimer toutes les tables ») : le
   // texte du mode PC est celui du balisage.
   const PC_AUTO_CLOSE = $('autoCloseHint').textContent;
-  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.';
+  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.';
   const SERVER_ACCESS_OK = 'Accès Internet actif si cette adresse mène bien à ce serveur. Vérifie-la en données mobiles.';
   const SERVER_VERSION_TITLE = 'Version en service sur le serveur';
   // Ligne du Wi-Fi local cachée sur le serveur (aucune adresse locale à y choisir).
@@ -1646,7 +1646,9 @@
       suspended ? (previous.length ? 'Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.' : SUSPENDED_CHECK) : '']
       : [`Nouvelle soirée automatique à ${hhmm(banner.at)}.`, suspended ? SUSPENDED_CHECK : '',
         `${archivedText(banner, false)} Les QR de tables de cette soirée ne servent plus.`,
-        banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : ''];
+        banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : '',
+        // Nouvelle soirée automatique : toutes les options du bar sont revenues à leur valeur d'origine.
+        banner.defaults === true ? 'Options remises par défaut.' : ''];
     if (!S.settings?.autoPlay) sentences.push('Lecture automatique coupée : rallume-la sur l’écran Scène.');
     const busy = bannerPending === banner.at ? ' disabled' : '';
     const first = previous.length ? `<button type="button" class="btn small danger" data-banner-leave${busy}>Retirer les personnes de la soirée précédente</button>`
