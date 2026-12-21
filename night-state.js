@@ -59,7 +59,7 @@ const DAY_MS = 24 * 3600 * 1000;
 // les accords du bar et les demandes en attente (`phones`), et son
 // interrupteur (`settings.onePersonPerPhone`, coupé par défaut) ; une v3.8
 // les ignore (un téléphone y inscrit autant de personnes qu'il veut, et le
-// bar n'y voit pas les téléphones partagés). v3.10.0 y ajoute le mode « File
+// bar n'y voit pas les téléphones partagés). v4.0.0 y ajoute le mode « File
 // d'attente » (`opts.waitLine`, en service par défaut, `opts.lineHeadStartMin`,
 // et ses deux cases `opts.lineTableTurn` et `opts.lineFirstFirst`)
 // et le repère de la place de chacun (`placeTurn`, aussi dans le reçu d'un
@@ -71,7 +71,7 @@ const DAY_MS = 24 * 3600 * 1000;
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.10.0';
+const FULL_RESTORE_SINCE = 'v4.0.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -491,7 +491,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     // passages) : abîmée, elle est oubliée ; le passage ne compte alors pas
     // comme une arrivée.
     if (person.firstAskedAt !== undefined && !(Number.isFinite(person.firstAskedAt) && person.firstAskedAt >= 0)) delete person.firstAskedAt;
-    // Repère de sa place dans la file d'attente (v3.10.0, line.js) : abîmé,
+    // Repère de sa place dans la file d'attente (v4.0.0, line.js) : abîmé,
     // il est oublié, et son dernier passage sur scène en tient lieu.
     const turnOk = turn => Number.isSafeInteger(turn) && turn >= 0;
     if (person.placeTurn !== undefined && !turnOk(person.placeTurn)) delete person.placeTurn;

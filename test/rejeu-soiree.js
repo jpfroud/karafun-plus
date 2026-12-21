@@ -158,7 +158,7 @@ class UsageError extends Error {}
 // `firstRunMax` (« Nouveaux de suite au plus ») et `guestIsTurn` (case du duo
 // invité, vraie quand elle est décochée) : réglages du bar notés dans le
 // journal ; --option guestIsTurn=true rejoue l'ancien compte des duos.
-// `waitLine` (« File d'attente », mode par défaut depuis la v3.10.0) et son
+// `waitLine` (« File d'attente », mode par défaut depuis la v4.0.0) et son
 // avance `lineHeadStartMin` : un journal d'avant ce mode ne les note pas, la
 // soirée s'est jouée dans un mode par tours et se rejoue ainsi (makeContext) ;
 // --option waitLine=true la rejoue dans la file d'attente. `lineTableTurn`

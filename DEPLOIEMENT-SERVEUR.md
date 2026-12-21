@@ -608,7 +608,7 @@ réussie depuis 3 heures, la liste disparaît de la page.
 
 Les tables, les chansons et l'ordre de passage sont conservés. Une fonction apparue après
 la version choisie n'y existe pas. Tant que la soirée n'est pas remplacée par « Nouvelle
-soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.10.0 sont
+soirée », même quand plus personne n'est inscrit, les versions antérieures à la v4.0.0 sont
 grisées (« après la soirée seulement ») et refusées : elles ne reprendraient pas toute la
 soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités, le prochain
 annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une

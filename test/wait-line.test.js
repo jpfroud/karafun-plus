@@ -1,6 +1,6 @@
 'use strict';
 // « File d'attente » (lib/scheduler/line.js), mode par défaut depuis la
-// v3.10.0 : une seule file, la plus ancienne attente d'abord.
+// v4.0.0 : une seule file, la plus ancienne attente d'abord.
 // Soirée du 18 décembre 2026 (40 inscrits) : dans les modes par tours, un
 // premier passage passait toujours d'abord, sans limite ; des habitués ont
 // attendu 100 minutes pendant que d'autres chantaient deux ou trois fois.
