@@ -6,6 +6,8 @@
 // téléphone ne peut pas déduire de la file.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
+const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 
 const song = (songId, title) => ({ songId, title, artist: 'Artiste' });
@@ -537,7 +539,7 @@ test('duo déjà dans KaraFun : un passage de l’invitée envoyé depuis n’es
 // où ce duo fermait le cycle n'était pas défait : le cycle repartait vide, et
 // une deuxième personne de la table de l'auteur passait avant la table de
 // l'invitée, qui n'avait pas eu son tour.
-test('premiers passages : l’invitée se retire d’un duo chargé, sa table garde son tour dans le cycle', () => {
+classicTest('premiers passages : l’invitée se retire d’un duo chargé, sa table garde son tour dans le cycle', () => {
   for (const closes of [true, false]) {
     let n = 1;
     const tune = () => song(n, `Titre ${n++}`);

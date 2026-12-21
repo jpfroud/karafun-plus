@@ -608,7 +608,7 @@ réussie depuis 3 heures, la liste disparaît de la page.
 
 Les tables, les chansons et l'ordre de passage sont conservés. Une fonction apparue après
 la version choisie n'y existe pas. Tant que la soirée n'est pas remplacée par « Nouvelle
-soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.9.0 sont
+soirée », même quand plus personne n'est inscrit, les versions antérieures à la v3.10.0 sont
 grisées (« après la soirée seulement ») et refusées : elles ne reprendraient pas toute la
 soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités, le prochain
 annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une
@@ -623,7 +623,10 @@ candidatures et ne laisserait pas choisir parmi les candidats d'un appel : le pr
 postuler de nouveau. Un duo né d'un appel y redeviendrait un solo au départ de l'invité, au lieu
 de rouvrir l'appel. Une v3.8 ignorerait la règle d'un prénom par téléphone : un téléphone y
 inscrirait autant de personnes qu'il veut même l'interrupteur activé, la page du bar n'y listerait
-pas les téléphones partagés, et les accords du bar comme les demandes en attente seraient perdus. Ce qui est perdu l'est aussi au retour à
+pas les téléphones partagés, et les accords du bar comme les demandes en attente seraient perdus. Une v3.9 ignorerait
+le mode « File d'attente » et la place de chacun dans cette file : la soirée y reprendrait dans le mode par
+tours réglé avant (« Chacun son tour » sans autre choix), et l'ordre de passage y serait recalculé selon ses
+règles, premiers passages d'abord ; un appel de duo y perdrait le mot écrit pour la salle. Ce qui est perdu l'est aussi au retour à
 une version récente. Après
 « Nouvelle soirée », elles restent possibles. Les réglages de `.env`
 ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un

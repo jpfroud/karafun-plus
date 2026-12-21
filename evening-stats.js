@@ -1699,4 +1699,69 @@ function exportEvening({ meta = {}, events = [], now = Date.now(), live = false,
   };
 }
 
-module.exports = { computeStats, citedIds, movedTables, insights, exportEvening, jain, median, duration, CAUSES, DEFINITIONS, FORMAT };
+// ------------------------------------------------------------------ titres joués
+// Titres les plus joués, toutes soirées confondues (demande du 20 décembre
+// 2026). Aucun prénom : un titre, son artiste, des comptes.
+//
+// Un passage compte dès que le titre a commencé sur scène, d'où qu'il vienne
+// (file, Battle, titre lancé dans KaraFun), sauf un faux départ : coupé
+// avant 30 s et avant la moitié de sa durée (durée inconnue : avant 30 s).
+// Un titre de 30 s joué 26 s compte ; un titre en cours aussi.
+const FALSE_START_SEC = 30;
+const label = value => typeof value === 'string' ? value.normalize('NFC').replace(/\s+/g, ' ').trim() : '';
+
+// Passages d'une soirée, d'après ses `timeline.stages` (résumé d'une soirée
+// close ou computeStats) : [{ title, artist, at }]. Ne lève jamais : une
+// liste abîmée rend ce qui s'y lit.
+function playedTitles(stages) {
+  const out = [];
+  for (const st of Array.isArray(stages) ? stages : []) {
+    if (!st || typeof st !== 'object') continue;
+    const title = label(st.title);
+    if (!title) continue;
+    const played = Number.isFinite(st.playedSec) ? st.playedSec : null;
+    const length = Number.isFinite(st.durationSec) && st.durationSec > 0 ? st.durationSec : null;
+    if (!st.ongoing && played != null && played < FALSE_START_SEC && (length == null || played < length / 2)) continue;
+    out.push({ title, artist: label(st.artist), at: Number.isFinite(st.start) ? st.start : null });
+  }
+  return out;
+}
+
+// Totaux de plusieurs soirées : `evenings` = [{ id, at, passages }], `at`
+// l'ouverture de la soirée (facultative) et `passages` rendu par
+// playedTitles, ou autre chose qu'une liste pour une soirée illisible
+// (comptée à part). Un titre se reconnaît à son titre et à son artiste, sans
+// la casse ni les espaces en trop : deux titres du même nom par deux
+// artistes restent deux titres. Du plus joué au moins joué, puis le plus de
+// soirées, le dernier passage le plus récent, l'ordre alphabétique ; la
+// première écriture lue est celle affichée. `lastEveningAt` : l'ouverture de
+// la soirée la plus récente où le titre a été joué (un titre chanté après
+// minuit garde la date de sa soirée), null si aucune n'est connue.
+function songTotals(evenings) {
+  const songs = new Map();
+  let read = 0, unreadable = 0, passages = 0;
+  for (const evening of Array.isArray(evenings) ? evenings : []) {
+    if (!Array.isArray(evening?.passages)) { unreadable++; continue; }
+    read++;
+    const opened = Number.isFinite(evening.at) ? evening.at : null;
+    for (const passage of evening.passages) {
+      const title = label(passage?.title), artist = label(passage?.artist);
+      if (!title) continue;
+      const key = `${title.toLowerCase()}\u0000${artist.toLowerCase()}`;
+      let row = songs.get(key);
+      if (!row) songs.set(key, row = { title, artist, passages: 0, in: new Set(), lastAt: null, lastEveningAt: null });
+      row.passages++;
+      passages++;
+      row.in.add(evening.id);
+      if (Number.isFinite(passage.at) && (row.lastAt == null || passage.at > row.lastAt)) row.lastAt = passage.at;
+      if (opened != null && (row.lastEveningAt == null || opened > row.lastEveningAt)) row.lastEveningAt = opened;
+    }
+  }
+  const text = (a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' });
+  const rows = [...songs.values()].map(row => ({ title: row.title, artist: row.artist, passages: row.passages, evenings: row.in.size, lastAt: row.lastAt, lastEveningAt: row.lastEveningAt }))
+    .sort((a, b) => b.passages - a.passages || b.evenings - a.evenings || (b.lastAt ?? -Infinity) - (a.lastAt ?? -Infinity) ||
+      text(a.title, b.title) || text(a.artist, b.artist));
+  return { evenings: read, unreadable, passages, distinct: rows.length, once: rows.filter(row => row.passages === 1).length, songs: rows };
+}
+
+module.exports = { computeStats, citedIds, movedTables, insights, exportEvening, playedTitles, songTotals, jain, median, duration, CAUSES, DEFINITIONS, FORMAT };

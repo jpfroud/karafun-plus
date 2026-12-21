@@ -255,13 +255,15 @@ test('ordonnanceur : chaque action notée par identifiants, sans prénom ; un jo
   sched.requestDuetJoin(alice, bob.id, bob.song.entryId); // même table : direct
   sched.setTableBonus('1', 2);
   sched.setPersonBonus(bob.id, -1);
+  // Tant qu'Alice a un titre en attente : dans la file d'attente, on ne cède
+  // que la place d'un titre (son titre est retiré plus bas, faute de « Je suis là »).
+  sched.giveSpot(alice, bob.id);
   sched.confirm(alice);
   sched.dismissMaybeGone(alice);
   alice.maybeGone = { at: 1 };
   sched.dismissMaybeGone(alice);
   sched.skipUnconfirmed(alice.id, 2);
   sched.skipUnconfirmed(alice.id, 2);
-  sched.giveSpot(alice, bob.id);
   sched.leave(bob, 'staff');
   sched.tableLeft('2');
   const types = events.map(([type]) => type);

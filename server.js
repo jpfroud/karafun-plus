@@ -47,7 +47,7 @@ const BUILD = readBuildInfo();
 // Identifie ce démarrage : une alerte fermée au bar revient après un redémarrage.
 const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const { Scheduler, DEFER_MAX, SONG_GAP_MIN_SAMPLES, DEFAULTS: SCHED_DEFAULTS } = require('./scheduler');
-const { duetLevel } = require('./lib/scheduler/common');
+const { duetLevel, LINE_HEAD_START_MAX } = require('./lib/scheduler/common');
 const { KaraFunBridge, BATTLE_MOD, isBattleItem, maskCode, unknownSettingsSupport } = require('./karafun');
 const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
@@ -61,7 +61,7 @@ const { Lyrics } = require('./lyrics');
 const { SpotifyLink, SpotifyAutomation, OPTION_DEFAULTS: SPOTIFY_DEFAULTS } = require('./spotify');
 const { EveningJournal, validEveningId, exportFileName, errorTrace, openingLabel } = require('./evening-journal');
 const { eveningOver, eveningEndAction, firstActivityOf, morningAfter, safeTimeZone, lastSignsOf } = require('./evening-bounds');
-const { computeStats, insights, exportEvening, citedIds } = require('./evening-stats');
+const { computeStats, insights, exportEvening, citedIds, playedTitles, songTotals } = require('./evening-stats');
 const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateField, songTracksOf, guideVoicesOf, liveFromStatus,
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
 const stageProgress = require('./stage-progress');
@@ -295,6 +295,8 @@ fs.mkdirSync(LOG_DIR, { recursive: true });
 const STAFF_KEY = SERVER ? STAFF_KEY_INFO.key : crypto.randomBytes(16).toString('base64url');
 const TABLE_FILE = path.join(__dirname, 'data', 'tables.json');
 const BATTLE_FILE = path.join(__dirname, 'data', 'battle-vote.json');
+// Options par défaut du bar (barDefaults) ; jamais lu ni écrit en démo.
+const DEFAULT_OPTIONS_FILE = path.join(__dirname, 'data', 'default-options.json');
 const PHOTO_DIR = path.join(__dirname, 'data', 'photos');
 const nightStore = DEMO ? null : new NightStateStore(path.join(__dirname, 'data', 'soiree'));
 const RUNTIME_FILE = path.join(__dirname, 'data', `runtime-${PORT}.json`);
@@ -470,7 +472,9 @@ sched.duoOnlyRule = () => !!settings.duoOnly;
 sched.openCallRule = song => catalogText(song);
 // Règles en vigueur, notées au début de chaque soirée.
 function journalRules() {
-  return { tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
+  return { waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+    lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
+    tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
     interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
     guestIsTurn: !!sched.opts.guestIsTurn, requirePresence: !!sched.opts.requirePresence,
     roundAppearanceCap: sched.opts.roundAppearanceCap, spacingSongs: sched.opts.spacingSongs,
@@ -589,10 +593,14 @@ if (DEMO) {
 let bridge = null;
 let fake = null;
 const SONG_SECONDS = parseInt(arg('song-seconds', 45), 10);
-// Réglages du bar à leur valeur d'origine. « Options par défaut » (Plus ›
-// Fin de soirée) y revient, avec les règles de la file, de la Battle et de
-// Spotify, sans toucher au code de la télécommande, à la connexion Spotify,
-// à l'adresse des QR, à l'événement privé, aux tables ni à la file.
+// Réglages du bar à leur valeur d'usine, celle de l'installation.
+// « Remettre les options par défaut » (Plus › Fin de soirée) et la nouvelle
+// soirée automatique reviennent aux options par défaut du bar : celles-ci,
+// avec par-dessus les réglages que le bar a enregistrés (barDefaults) ;
+// « Revenir aux réglages d'usine » revient à celles-ci. Avec les règles de la
+// file, de la Battle et de Spotify, sans toucher au code de la télécommande,
+// à la connexion Spotify, à l'adresse des QR, à l'événement privé, aux tables
+// ni à la file. « Supprimer toutes les tables » garde les réglages du bar.
 const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: false,
   // La chanson suivante est choisie le plus tard possible (pour tenir compte des derniers arrivés),
   // mais assez tôt pour que KaraFun la charge : `pushDelaySec` après le début de la chanson en cours.
@@ -607,7 +615,7 @@ const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: false,
   maxSongSec: null,
   // Réglages de titre (tonalité, tempo, voix) depuis les téléphones des
   // chanteurs : le bar peut les couper, comme « Personnaliser la chanson en
-  // cours » dans KaraFun. Gardé d'une soirée à l'autre.
+  // cours » dans KaraFun. Gardé par « Supprimer toutes les tables ».
   singerSongSettings: true,
   // Duos uniquement : les clients n'ajoutent que des duos (soirée chargée,
   // plus de monde sur scène par heure). Les titres déjà choisis restent.
@@ -617,9 +625,10 @@ const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: false,
   autoNewEvening: true,
   // Un prénom par téléphone aux tables ordinaires (18 décembre 2026) : coupé
   // par défaut, un téléphone y inscrit plusieurs personnes comme avant ;
-  // activé, au-delà d'une, l'accord du bar (requirePhoneRoom). Gardé d'une
-  // soirée à l'autre, remis par « Options par défaut ». Le bar voit les
-  // téléphones qui gèrent plusieurs personnes dans les deux cas (phoneShares).
+  // activé, au-delà d'une, l'accord du bar (requirePhoneRoom). Gardé par
+  // « Supprimer toutes les tables », remis par « Options par défaut » et par
+  // la nouvelle soirée automatique. Le bar voit les téléphones qui gèrent
+  // plusieurs personnes dans les deux cas (phoneShares).
   onePersonPerPhone: false });
 const settings = { ...DEFAULT_SETTINGS, baseUrl: SERVER ? SERVER.publicUrl : null,
   // Heure de fermeture du bar (horodatage), annoncée aux clients. L'ajout de
@@ -630,6 +639,186 @@ const settings = { ...DEFAULT_SETTINGS, baseUrl: SERVER ? SERVER.publicUrl : nul
   // bar lance lui-même le titre suivant (« Lecture »), puis se rétablit.
   autoPlayHeld: false,
   queueClearPending: false };
+// Les options du bar à leur valeur d'usine, rangées par propriétaire : la
+// base des options par défaut du bar (barDefaults), que lisent « Remettre les
+// options par défaut » (settings-reset) et la nouvelle soirée automatique
+// (clearEvening, by 'auto'). L'envoi automatique est à part : il ne se
+// rallume que si rien ne l'interdit (autoResumeBlocked).
+const ROTATION_OPTIONS = Object.freeze(['gap', 'cap', 'requirePresence', 'tableRotation', 'weightedTables', 'interleaveArrivals',
+  'firstRunMax', 'guestIsTurn', 'waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst']);
+function defaultOptions() {
+  const { auto, ...rest } = DEFAULT_SETTINGS;
+  return { auto, settings: rest, rotation: Object.fromEntries(ROTATION_OPTIONS.map(key => [key, SCHED_DEFAULTS[key]])),
+    battle: { battleCooldownMin: COOLDOWN_MS / 60000, battleRejectedCooldownMin: REJECTED_COOLDOWN_MS / 60000,
+      battleVoteMin: VOTE_DURATION_MS / 60000, battleMinVoters: MIN_VOTERS } };
+}
+// Réglages Battle en vigueur, sous les noms que la page du bar lit et règle,
+// et la méthode qui écrit chacun.
+const battleOptions = () => ({ battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
+  battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters });
+const BATTLE_SETTERS = Object.freeze({ battleCooldownMin: 'setCooldownMinutes', battleRejectedCooldownMin: 'setRejectedCooldownMinutes',
+  battleVoteMin: 'setVoteMinutes', battleMinVoters: 'setMinVoters' });
+// Options par défaut à deux niveaux (demande du gérant du 21 décembre 2026).
+// Réglages d'usine : defaultOptions() et SPOTIFY_DEFAULTS, ceux du code.
+// Options par défaut du bar : les réglages d'usine, avec par-dessus ceux que
+// le bar a enregistrés (« Enregistrer comme options par défaut »), rangés
+// dans DEFAULT_OPTIONS_FILE : seulement les écarts à l'usine au moment de
+// l'enregistrement, si bien qu'une valeur d'usine changée par une version
+// suivante s'applique pour le reste. « Remettre les options par défaut » et
+// la nouvelle soirée automatique y reviennent ; « Revenir aux réglages
+// d'usine » efface le fichier. Hors de `settings` et de la sauvegarde de
+// soirée (night-state.js) : une soirée reprise garde ses propres réglages.
+// Exclus, car remis à chaque nouvelle soirée quoi qu'il arrive : les envoi
+// et lecture automatiques, « Duos uniquement » et l'heure de fermeture.
+const DEFAULT_OPTION_GROUPS = Object.freeze({
+  settings: Object.freeze(['pushDelaySec', 'playDelaySec', 'repeatWarnMin', 'presenceGraceSec', 'presenceMaxSkips', 'maxSongSec',
+    'singerSongSettings', 'autoNewEvening', 'onePersonPerPhone']),
+  rotation: ROTATION_OPTIONS, battle: Object.freeze(Object.keys(BATTLE_SETTERS)), spotify: Object.freeze(Object.keys(SPOTIFY_DEFAULTS)) });
+const DEFAULT_OPTION_KEYS = Object.freeze(Object.values(DEFAULT_OPTION_GROUPS).flat());
+// Valeurs permises de chaque option : les bornes de POST /api/staff/settings
+// et de spotify.js#setOptions (un essai compare les deux côtés à chaque
+// borne). Une valeur du fichier hors de ces bornes est écartée.
+const optionInt = (min, max) => value => Number.isInteger(value) && value >= min && value <= max;
+const optionBool = value => typeof value === 'boolean';
+const DEFAULT_OPTION_CHECKS = Object.freeze({
+  pushDelaySec: optionInt(0, 180), playDelaySec: optionInt(0, 30), repeatWarnMin: optionInt(0, 240),
+  presenceGraceSec: optionInt(10, 300), presenceMaxSkips: optionInt(1, 10),
+  maxSongSec: value => value === null || stageProgress.validMaxSong(value),
+  singerSongSettings: optionBool, autoNewEvening: optionBool, onePersonPerPhone: optionBool,
+  gap: optionInt(1, 10), cap: optionInt(1, 50), requirePresence: optionBool, tableRotation: optionBool, weightedTables: optionBool,
+  interleaveArrivals: optionBool, firstRunMax: optionInt(0, 50), guestIsTurn: optionBool, waitLine: optionBool,
+  lineHeadStartMin: optionInt(0, LINE_HEAD_START_MAX), lineTableTurn: optionBool, lineFirstFirst: optionBool,
+  battleCooldownMin: optionInt(1, 120), battleRejectedCooldownMin: optionInt(1, 120), battleVoteMin: optionInt(1, 120),
+  battleMinVoters: optionInt(1, 100),
+  autoResume: optionBool, autoPause: optionBool, resumeDelaySec: optionInt(0, 300), pauseLeadSec: optionInt(0, 10) });
+const DEFAULT_OPTIONS_UNREADABLE = 'Options par défaut illisibles : les réglages d’usine s’appliquent. ' +
+  'Enregistre de nouveau tes options par défaut, ou reviens aux réglages d’usine.';
+// Valeur montrée au journal du serveur, sur 40 caractères au plus.
+const shownOption = value => { const text = String(JSON.stringify(value)); return text.length > 40 ? `${text.slice(0, 40)}…` : text; };
+const factoryOptions = () => {
+  const defaults = { ...defaultOptions(), spotify: SPOTIFY_DEFAULTS };
+  return Object.fromEntries(Object.entries(DEFAULT_OPTION_GROUPS).flatMap(([group, keys]) => keys.map(key => [key, defaults[group][key]])));
+};
+// Lu une fois au démarrage, avant la soirée (startNight). Valeur invalide ou
+// inconnue : écartée, une ligne au journal du serveur. Fichier illisible :
+// réglages d'usine et erreur montrée au bar (defaultOptionsState), jusqu'au
+// prochain enregistrement ou au retour à l'usine.
+function loadBarOptions() {
+  const loaded = { options: {}, savedAt: null, error: null };
+  if (DEMO || !fs.existsSync(DEFAULT_OPTIONS_FILE)) return loaded;
+  let data = null, problem = null;
+  try { data = JSON.parse(fs.readFileSync(DEFAULT_OPTIONS_FILE, 'utf8')); }
+  catch (error) { problem = `lecture impossible : ${error.message}`; }
+  if (!problem && data?.version !== 1) problem = `version ${shownOption(data?.version)} inconnue`;
+  if (!problem && (!data.options || typeof data.options !== 'object' || Array.isArray(data.options))) problem = 'options absentes';
+  if (problem) {
+    appLog(`Options par défaut illisibles (data/default-options.json, ${problem}) : réglages d’usine utilisés.`);
+    return { ...loaded, error: DEFAULT_OPTIONS_UNREADABLE };
+  }
+  const options = {};
+  for (const [key, value] of Object.entries(data.options)) {
+    if (Object.hasOwn(DEFAULT_OPTION_CHECKS, key) && DEFAULT_OPTION_CHECKS[key](value)) options[key] = value;
+    else appLog(`Options par défaut : « ${key.slice(0, 40)} » écarté (${shownOption(value)}), réglage d’usine utilisé.`);
+  }
+  // Le compromis des grandes tables demande la rotation des tables (la règle
+  // de la page du bar), enregistrée ou d'usine.
+  if (options.weightedTables && !(options.tableRotation ?? SCHED_DEFAULTS.tableRotation)) {
+    appLog(`Options par défaut : « weightedTables » écarté (true), réglage d’usine utilisé.`);
+    delete options.weightedTables;
+  }
+  return { options, savedAt: typeof data.savedAt === 'string' ? data.savedAt.slice(0, 40) : null, error: null };
+}
+const barOptions = loadBarOptions();
+// Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
+function barDefaults() {
+  const defaults = { ...defaultOptions(), spotify: { ...SPOTIFY_DEFAULTS } };
+  for (const [group, keys] of Object.entries(DEFAULT_OPTION_GROUPS)) {
+    for (const key of keys) if (Object.hasOwn(barOptions.options, key)) defaults[group][key] = barOptions.options[key];
+  }
+  return defaults;
+}
+// Les mêmes options, ce soir : les valeurs que note le journal.
+function currentOptions() {
+  const state = journalSettingsState();
+  return Object.fromEntries(DEFAULT_OPTION_KEYS.map(key => [key, DEFAULT_OPTION_GROUPS.spotify.includes(key) ? spotify.config[key] : state[key]]));
+}
+// Pour la page du bar : date de l'enregistrement, options du bar qui
+// diffèrent de l'usine, options de ce soir qui diffèrent des options par
+// défaut (elles y reviendront à la nouvelle soirée), erreur de lecture.
+function defaultOptionsState() {
+  const factory = factoryOptions();
+  const defaults = { ...factory, ...barOptions.options };
+  const now = currentOptions();
+  return { savedAt: barOptions.savedAt, changed: DEFAULT_OPTION_KEYS.filter(key => defaults[key] !== factory[key]),
+    differs: DEFAULT_OPTION_KEYS.filter(key => now[key] !== defaults[key]), error: barOptions.error };
+}
+// « Enregistrer comme options par défaut » : les options de ce soir qui
+// diffèrent de l'usine, écrites par fichier temporaire puis renommage ;
+// aucun écart : fichier retiré. La mémoire ne change qu'une fois le disque
+// écrit ; en démo, rien sur le disque. Rend les clés enregistrées.
+function saveBarOptions() {
+  const factory = factoryOptions();
+  const now = currentOptions();
+  const options = {};
+  for (const key of DEFAULT_OPTION_KEYS) {
+    if (now[key] === factory[key]) continue;
+    // Hors des bornes de la page (fichier Battle écrit à la main, par
+    // exemple) : jamais relue, donc jamais enregistrée.
+    if (!DEFAULT_OPTION_CHECKS[key](now[key])) {
+      appLog(`Options par défaut : « ${key} » non enregistré (${shownOption(now[key])}), hors des bornes de la page du bar.`);
+      continue;
+    }
+    options[key] = now[key];
+  }
+  const savedAt = Object.keys(options).length ? new Date().toISOString() : null;
+  if (!DEMO) {
+    try {
+      if (savedAt) {
+        fs.mkdirSync(path.dirname(DEFAULT_OPTIONS_FILE), { recursive: true });
+        const temporary = `${DEFAULT_OPTIONS_FILE}.tmp`;
+        fs.writeFileSync(temporary, JSON.stringify({ version: 1, savedAt, options }, null, 2));
+        fs.renameSync(temporary, DEFAULT_OPTIONS_FILE);
+      } else forgetDefaultOptionsFile();
+    } catch (error) {
+      throw new Error(`Options par défaut non enregistrées : écriture impossible (${error.code || error.message}).`);
+    }
+  }
+  Object.assign(barOptions, { options, savedAt, error: null });
+  return Object.keys(options);
+}
+function forgetDefaultOptionsFile() {
+  try { fs.unlinkSync(DEFAULT_OPTIONS_FILE); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+}
+// « Revenir aux réglages d'usine » : le fichier est effacé d'abord ;
+// impossible : erreur, rien ne change.
+function forgetBarOptions() {
+  if (!DEMO) {
+    try { forgetDefaultOptionsFile(); }
+    catch (error) {
+      throw new Error(`Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (${error.code || error.message}).`);
+    }
+  }
+  Object.assign(barOptions, { options: {}, savedAt: null, error: null });
+}
+// Options par défaut appliquées d'un coup (nouvelle soirée automatique,
+// démarrage sans sauvegarde de soirée) : réglages et rotation en mémoire ;
+// Battle et Spotify réécrits seulement s'ils changent. Chaque réglage Battle
+// revient en mémoire même quand son écriture échoue ; Spotify reste tel quel
+// (spotify.js#setOptions). Rend les erreurs, que l'appelant note.
+function assignDefaultOptions(defaults) {
+  Object.assign(settings, defaults.settings);
+  Object.assign(sched.opts, defaults.rotation);
+  const battleNow = battleOptions();
+  let battleError = null, spotifyError = null;
+  for (const [key, value] of Object.entries(defaults.battle)) {
+    if (battleNow[key] === value) continue;
+    try { battleVote[BATTLE_SETTERS[key]](value); } catch (error) { battleError ||= error; }
+  }
+  if (Object.entries(defaults.spotify).some(([key, value]) => spotify.config[key] !== value)) {
+    try { spotify.setOptions({ ...defaults.spotify }); } catch (error) { spotifyError = error.message; }
+  }
+  return { battleError, spotifyError };
+}
 const queueClearRemovalRequests = new Map();
 let curKey = null, curSince = 0;
 // Barre de lecture : horloge du titre sur scène (stage-progress.js), gardée
@@ -3236,11 +3425,66 @@ function statsView(saved) {
     generatedAt: Date.now(), journalError: live ? journal.lastError : null };
 }
 
+// Titres les plus joués, toutes soirées confondues (demande du 20 décembre
+// 2026) : des titres et des comptes, aucun prénom. Une soirée close ne change
+// plus : ses passages sont gardés en mémoire, sous sa fin et l'état de sa
+// réparation (qui peut la réécrire), et son résumé n'est lu qu'une fois par
+// démarrage. Le résumé n'est cru que s'il a le format des statistiques et une
+// liste de passages ; sinon la soirée est relue dans son journal, et si rien
+// ne se lit elle est comptée à part (« illisible »). La soirée en cours est
+// recalculée à chaque demande.
+const songPassages = new Map();
+function eveningPassages(row) {
+  if (row.current) {
+    const saved = journal.read(row.id);
+    return saved ? playedTitles(computeStats({ meta: saved.meta, events: saved.events, now: Date.now(), live: true }).timeline.stages) : null;
+  }
+  const stamp = `${row.endedAt}|${row.repair}|${row.split}`;
+  const kept = songPassages.get(row.id);
+  if (kept?.stamp === stamp) return kept.passages;
+  const summary = journal.summary(row.id);
+  let stages = summary?.format === 'karaoke-evening-stats' && Array.isArray(summary.timeline?.stages) ? summary.timeline.stages : null;
+  if (!stages) {
+    const saved = journal.read(row.id);
+    if (saved) stages = computeStats({ meta: saved.meta, events: saved.events, now: Date.now(), live: false }).timeline.stages;
+  }
+  if (!stages) return null;
+  const passages = playedTitles(stages);
+  songPassages.set(row.id, { stamp, passages });
+  return passages;
+}
+// Une soirée par tour de boucle : la file et les téléphones passent entre
+// deux lectures (des centaines de soirées au fil des mois), et deux demandes
+// en même temps partagent le même calcul. Ne rejette jamais à cause d'une
+// soirée : celle qui lève est comptée illisible.
+let songStatsRun = null;
+function songStats() {
+  songStatsRun ||= (async () => {
+    const rows = journal.list(), evenings = [];
+    for (const row of rows) {
+      let passages = null;
+      try { passages = eveningPassages(row); } catch (_) { passages = null; }
+      // `at` : l'ouverture de la soirée, celle du menu « Soirée » des statistiques.
+      evenings.push({ id: row.id, at: row.openedAt ?? row.startedAt ?? null, passages });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    const listed = new Set(rows.map(row => row.id));
+    for (const id of [...songPassages.keys()]) if (!listed.has(id)) songPassages.delete(id);
+    return { ...songTotals(evenings), generatedAt: Date.now() };
+  })().finally(() => { songStatsRun = null; });
+  return songStatsRun;
+}
+
 function statsRoute(p, u, req, res) {
   if (!isStaff(req, u)) return send(res, 403, p === '/stats' ? 'Réservé au bar' : { error: 'Réservé au bar' },
     p === '/stats' ? 'text/plain; charset=utf-8' : undefined);
   if (p === '/stats') return sendFile(res, 'stats.html', 'text/html; charset=utf-8');
   if (p === '/api/staff/stats/evenings') return send(res, 200, { current: journal.id, evenings: journal.list() });
+  // Réponse différée : ses deux issues répondent ici (un rejet rendu au
+  // gestionnaire des requêtes, hors de son try, arrêterait la file).
+  if (p === '/api/staff/stats/songs') {
+    return songStats().then(data => send(res, 200, data), () => send(res, 500, { error: 'Titres joués illisibles pour le moment.' }));
+  }
   const param = u.searchParams.get('evening');
   const saved = eveningData(param);
   if (!saved) return send(res, 404, { error: 'Soirée introuvable.' });
@@ -3339,8 +3583,10 @@ function staffDuoView(record) {
 // ------------------------------------------------------------------ vues
 const fmtSong = (s) => s ? { entryId: s.entryId || null, songId: s.songId, title: s.title, artist: s.artist, img: coverUrl(s.img), duration: s.duration || null,
   settings: s.settings || null,
-  // Duo ouvert (« Qui veut chanter en duo avec moi ? ») : pas encore de partenaire.
-  duet: s.duet?.state === 'open' ? { state: 'open', kind: 'duo' } :
+  // Duo ouvert (« Qui veut chanter en duo avec moi ? ») : pas encore de
+  // partenaire ; `note`, ce que son auteur dit chercher (texte libre nettoyé
+  // par Scheduler#openDuet, lu par toute la salle : toujours rendu en texte).
+  duet: s.duet?.state === 'open' ? { state: 'open', kind: 'duo', ...(s.duet.note ? { note: s.duet.note } : {}) } :
     s.duet ? { partnerName: sched.people.get(s.duet.partnerId)?.name || 'Un chanteur', state: s.duet.state, kind: s.duet.kind || 'duo',
     // Invitation en attente : vue ou non sur le téléphone de l'invité.
     ...(s.duet.state === 'pending' ? { seen: !!s.duet.seenAt } : {}),
@@ -3624,6 +3870,14 @@ function publicState(person, tableId, managed = null) {
     rules: { gap: sched.opts.gap, cap: sched.opts.cap, protectTop: sched.opts.protectTop,
       requirePresence: sched.opts.requirePresence, tableRotation: sched.opts.tableRotation,
       weightedTables: sched.opts.weightedTables,
+      // File d'attente (mode par défaut), pour la phrase qui explique l'ordre
+      // aux clients ; son avance suit, mais leur page ne l'affiche plus
+      // (décision du gérant du 19 décembre 2026). Ses deux réglages aussi :
+      // la phrase dit que les tables alternent, et « 1re fois » que ce
+      // passage est prioritaire quand les premiers passages passent d'abord.
+      // Jamais les bonus : ils restent au bar.
+      waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+      lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
       // Durée maximale des titres (secondes, null : pas de limite).
       maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly },
     log: sched.log.slice(-30).reverse(),
@@ -3652,7 +3906,7 @@ function publicState(person, tableId, managed = null) {
   if (volunteers.length) {
     out.openDuets = sched.openDuets().filter(open => open.entryId !== sending).map(open => ({
       ownerId: open.owner.id, ownerName: open.owner.name, ownerLabel: sched.passageLabel([open.owner.id]),
-      entryId: open.entryId, openedAt: open.openedAt,
+      entryId: open.entryId, openedAt: open.openedAt, ...(open.note ? { note: open.note } : {}),
       ...(sched._joinRequests(open.song).length ? { applicants: sched._joinRequests(open.song).length } : {}),
       song: { songId: open.song.songId, title: open.song.title, artist: open.song.artist, img: coverUrl(open.song.img), duration: open.song.duration || null },
       volunteerIds: volunteers.filter(p => p.id !== open.owner.id && !sched._excludedFrom(open.song, p.id)).map(p => p.id) }))
@@ -3810,6 +4064,8 @@ function staffState() {
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
     autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(),
+    // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
+    defaultOptions: defaultOptionsState(),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
     // KaraFun, dernier avis, et titre en cours en direct (pistes comprises).
     songSettings: { ...pub.songSettings,
@@ -3877,13 +4133,14 @@ function staffState() {
     // `waiting` (duo retenu seulement) : titres suivants de son auteur, qui
     // attendent derrière lui (_openHeld) et ne sont donc pas dans la file
     // affichée, duos compris ; la page du bar les montre sur cette ligne pour
-    // les retirer.
+    // les retirer. `artist` : deux titres peuvent porter le même nom ; `note` :
+    // ce que l'auteur dit chercher (demandes du gérant du 20 décembre 2026).
     openDuets: sched.openDuets().filter(open => open.entryId !== sendingEntryId()).map(open => {
       const held = sched._openHeld(open.song);
       const songs = sched.songsOf(open.owner);
       return { ownerId: open.owner.id, ownerName: open.owner.name,
         table: sched.passageTables([open.owner.id]).join(' + '), entryId: open.entryId, title: open.song.title,
-        openedAt: open.openedAt, held,
+        artist: open.song.artist || '', openedAt: open.openedAt, held, ...(open.note ? { note: open.note } : {}),
         ...(held ? { waiting: songs.slice(songs.indexOf(open.song) + 1).map(song => ({ entryId: song.entryId, title: song.title,
           artist: song.artist || '', duo: song.duet?.state || null,
           partnerName: song.duet?.partnerId ? sched.people.get(song.duet.partnerId)?.name || '' : '' })) } : {}) };
@@ -3921,9 +4178,10 @@ function staffState() {
       tableRotation: sched.opts.tableRotation, weightedTables: sched.opts.weightedTables,
       interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
       guestIsTurn: !!sched.opts.guestIsTurn,
-      battleCooldownMin: battleVote.cooldownMs / 60000,
-      battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
-      battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters },
+      // File d'attente (mode par défaut), son avance et ses deux réglages.
+      waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+      lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
+      ...battleOptions() },
     solver: sched.solverStatus(),
     app: { ...BUILD, mode: SERVER ? 'server' : 'pc' }, bootId: BOOT_ID,
     update: updateState(),
@@ -6419,6 +6677,9 @@ function stopQueueClear() {
 
 // « Supprimer toutes les tables », et la remise à zéro automatique du matin
 // (A2) par le même chemin : by 'auto', reason 'morning', datée de C (at).
+// La remise à zéro automatique remet en plus toutes les options du bar à
+// leur valeur d'origine (demande du gérant du 20 décembre 2026) ; le bouton
+// garde les réglages du bar, « Remettre les options par défaut » est à côté.
 // `closedSave` (A3, « Sauvegarde d'une soirée déjà close ») : la mémoire
 // restaurée d'une soirée déjà close est remise à zéro au démarrage, sans
 // clôture ni nouveau journal (journal.open en a commencé un), sans note ni
@@ -6429,13 +6690,11 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // (tables, Battle) : une panne du disque est notée au journal du serveur et
   // la remise à zéro va au bout, soirée neuve ouverte (A2, « Sauvegarde en
   // échec ») ; le bouton, lui, rend l'erreur au bar.
+  const unwritten = (file, error) => appLog(`Fin de soirée : écriture de ${file} impossible pendant la remise à zéro automatique ` +
+    `(${error.code || error.name}) : remise à zéro menée à son terme.`);
   const written = (file, write) => {
     if (!auto) return write();
-    try { return write(); } catch (error) {
-      appLog(`Fin de soirée : écriture de ${file} impossible pendant la remise à zéro automatique (${error.code || error.name}) : ` +
-        'remise à zéro menée à son terme.');
-      return undefined;
-    }
+    try { return write(); } catch (error) { unwritten(file, error); return undefined; }
   };
   const { current, upcoming } = analyze();
   // Vidage resté en attente : ses titres annulés restent protégés s'ils
@@ -6459,9 +6718,11 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // L'envoi automatique attend la vérification du bar seulement si un titre
   // envoyé doit encore quitter KaraFun (ou arriver) : le titre sur scène seul
   // ne le coupe pas. La page l'annonce avant la confirmation. Remise à zéro
-  // automatique : un envoi suspendu par les droits KaraFun compte comme actif
-  // (A2), sinon le retour des droits le réactiverait.
-  const stopAuto = (!!settings.auto || (auto && permissionPause)) && (!!pending || toRemove.length > 0);
+  // automatique : il est suspendu dans ce cas même déjà coupé, par le bar ou
+  // par les droits KaraFun (A2) ; sinon les options remises par défaut, ou le
+  // retour des droits, le rallumeraient sur une file de KaraFun à vérifier.
+  const wasAuto = !!settings.auto;
+  const stopAuto = (auto || wasAuto) && (!!pending || toRemove.length > 0);
   if (stopAuto && auto) permissionPause = false;
   let removalErrors = 0;
   let removalRequests = 0;
@@ -6529,7 +6790,18 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   seenJournal.clear();
   written('data/battle-vote.json', () => battleVote.reset());
   // Réglages de la nouvelle soirée avant son premier événement : les règles
-  // notées dans evening.started sont celles qui s'appliquent.
+  // notées dans evening.started sont celles qui s'appliquent. Nouvelle soirée
+  // automatique : toutes les options par défaut du bar (barDefaults,
+  // assignDefaultOptions). Une écriture impossible (réglages Battle, Spotify)
+  // est notée au journal du serveur et la remise à zéro va au bout (une seule
+  // ligne pour les réglages Battle).
+  let spotifyError = null;
+  if (auto) {
+    const applied = assignDefaultOptions(barDefaults());
+    if (applied.battleError) unwritten('data/battle-vote.json', applied.battleError);
+    spotifyError = applied.spotifyError;
+    if (spotifyError) appLog(`Fin de soirée : automatismes Spotify non remis par défaut pendant la remise à zéro automatique (${spotifyError}).`);
+  }
   settings.autoPlay = false;
   settings.autoPlayHeld = false;
   settings.closingAt = null;
@@ -6550,12 +6822,28 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // effacé par le bouton ; la marque durable d'un découpage ne passe pas à la
   // soirée suivante (A2, « Marque durable »).
   delete settings.splitHandledAt;
+  // Raison qui laisse l'envoi automatique coupé à la nouvelle soirée automatique.
+  let autoKept = null;
   if (auto) {
     const openedAt = openedAtOf(closed?.summary, firstActivityAt);
     settings.autoClose = { kind: 'reset', at: now, closedAt: at, eveningId: closed?.id ?? null, openedAt,
       titles: Number.isInteger(closed?.summary?.global?.songs) ? closed.summary.global.songs : null,
       singers: Number.isInteger(closed?.summary?.global?.sang) ? closed.summary.global.sang : null,
-      autoStopped: stopAuto, privateEvent: hadPrivateEvent };
+      autoStopped: stopAuto, privateEvent: hadPrivateEvent, defaults: true };
+    // Envoi automatique, allumé d'origine : sans titre de la veille à vérifier
+    // dans KaraFun, il se rallume si rien ne l'interdit (la raison que lit
+    // « Options par défaut », lue après le bandeau neuf : la suspension d'un
+    // bandeau passé ne compte plus). Sinon il reste coupé et la note du bar le
+    // dit ; quand KaraFun refuse l'ajout, il reprend seul au retour des droits
+    // (sync). Décidé avant journal.start : la soirée neuve note l'état réel.
+    if (!stopAuto) {
+      const blocked = autoResumeBlocked();
+      if (!blocked) { setAuto(true); permissionPause = false; }
+      else if (!settings.auto) {
+        autoKept = blocked;
+        if (bridge?.permissions?.addToQueue === false) permissionPause = true;
+      }
+    }
   } else delete settings.autoClose;
   if (!closedSave) journal.start({ rules: journalRules() });
   // État vivant de la fin de soirée remis à neuf, bouton compris (A2).
@@ -6565,14 +6853,16 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   journalRoster();
   restartSweep = null;
   restartAwaitingPlay = null;
+  const autoState = stopAuto ? 'suspendu' : autoKept ? `laissé coupé (${autoKept})` : settings.auto && !wasAuto ? 'rallumé' : 'inchangé';
   if (closedSave) {
     appLog(`Fin de soirée : sauvegarde de la soirée ${closed.id}, déjà close${auto ? ' d’office' : ''} : mémoire remise à zéro au démarrage, ` +
-      `soirée ${journal.id} ouverte ; envoi automatique ${stopAuto ? 'suspendu' : 'inchangé'}.`);
+      `soirée ${journal.id} ouverte ; envoi automatique ${autoState}.`);
   } else if (auto) {
     sched.note(`Nouvelle soirée automatique (${eveningHhmm(now, zone)}) : soirée du ${eveningDay(settings.autoClose.openedAt ?? at, zone)} ` +
-      'archivée.', 'staff');
+      `archivée. Options remises par défaut${autoKept ? ` (envoi automatique laissé coupé : ${autoKept})` : ''}` +
+      `${spotifyError ? `. Automatismes Spotify non remis : ${spotifyError}` : ''}.`, 'staff');
     appLog(`Fin de soirée : remise à zéro à ${eveningStamp(now, zone)} : soirée ${closed?.id ?? '?'} archivée (fin ${eveningStamp(at, zone)}), ` +
-      `soirée ${journal.id} ouverte ; envoi automatique ${stopAuto ? 'suspendu' : 'inchangé'}.`);
+      `soirée ${journal.id} ouverte ; envoi automatique ${autoState}.`);
   } else sched.note('Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.', 'staff');
   // Sauvegarde en panne pendant la remise à zéro automatique : elle va au
   // bout (tables écrites), la panne reste affichée et l'envoi coupé ; la
@@ -6596,8 +6886,9 @@ function journalSettingsState() {
     gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: !!sched.opts.requirePresence, tableRotation: !!sched.opts.tableRotation,
     weightedTables: !!sched.opts.weightedTables, interleaveArrivals: sched.opts.interleaveArrivals !== false,
     firstRunMax: sched.opts.firstRunMax || 0, guestIsTurn: !!sched.opts.guestIsTurn,
-    battleCooldownMin: battleVote.cooldownMs / 60000, battleRejectedCooldownMin: battleVote.rejectedCooldownMs / 60000,
-    battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters, baseUrl: !!settings.baseUrl,
+    waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+    lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
+    ...battleOptions(), baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
     maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly, autoNewEvening: settings.autoNewEvening !== false,
     onePersonPerPhone: phoneRule() };
@@ -6725,14 +7016,15 @@ const handlers = {
   // « Qui veut chanter en duo avec moi ? » : un titre du catalogue (`song`)
   // ou de sa liste pas encore envoyé (`entryId`) cherche un partenaire dans
   // toute la salle, avec le texte du catalogue (openDuetSong). Sans
-  // volontaire à son tour, il part en solo.
+  // volontaire à son tour, il part en solo. `note` : quelques mots libres et
+  // facultatifs sur ce que l'auteur cherche, nettoyés par Scheduler#openDuet.
   'POST /api/table/duet/open': async (req, res, body) => {
     const p = personAtTable(body);
     requireNamed(p);
     if (body.song) { assertSongLength(p, [body.song], 'duet'); assertNotInKaraFun(p, body.song); }
     else assertNotSending(body.entryId);
     const { request, certify } = openDuetSong(p, body);
-    const song = certify(sched.openDuet(p, request)); syncAfterChange();
+    const song = certify(sched.openDuet(p, { ...request, note: body.note })); syncAfterChange();
     return { ok: true, entryId: song.entryId, ...(body.song ? { notice: routeRead(() => repeatNotice(song, p.tableId, song.entryId)) } : {}) };
   },
   'POST /api/table/duet/open/close': async (req, res, body) => {
@@ -6949,6 +7241,10 @@ const handlers = {
     const nextTableRotation = 'tableRotation' in body ? !!body.tableRotation : sched.opts.tableRotation;
     const nextWeighted = 'weightedTables' in body ? !!body.weightedTables : sched.opts.weightedTables;
     if (nextWeighted && !nextTableRotation) throw new Error('Active d’abord la rotation des tables.');
+    // « File d'attente » (line.js), le mode par défaut ; coupée, le mode par
+    // tours réglé ci-dessus s'applique.
+    const nextWaitLine = 'waitLine' in body ? body.waitLine : sched.opts.waitLine === true;
+    if (typeof nextWaitLine !== 'boolean') throw new Error('La file d’attente est en service ou non (oui ou non).');
     // Valider toute la requête avant de changer un réglage : un HTTP 400 ne
     // doit jamais modifier silencieusement l'ordre de passage.
     const nextBaseUrl = 'baseUrl' in body ? normalizeBaseUrl(body.baseUrl) : settings.baseUrl;
@@ -7003,6 +7299,18 @@ const handlers = {
     if (nextFirstRun !== null && (!Number.isInteger(nextFirstRun) || nextFirstRun < 0 || nextFirstRun > 50)) {
       throw new Error('Le nombre de nouveaux de suite doit être de 0 à 50 (0 : sans limite).');
     }
+    // Avance d'une première chanson ou d'un retour dans la file d'attente.
+    const nextHeadStart = 'lineHeadStartMin' in body ? strictInt(body.lineHeadStartMin) : null;
+    if (nextHeadStart !== null && (!Number.isInteger(nextHeadStart) || nextHeadStart < 0 || nextHeadStart > LINE_HEAD_START_MAX)) {
+      throw new Error(`L’avance dans la file d’attente doit être de 0 à ${LINE_HEAD_START_MAX} minutes.`);
+    }
+    // Les deux réglages de la file d'attente (line.js#_lineChoose) :
+    // alternance des tables, en service d'origine, et premiers passages
+    // d'abord, coupés d'origine.
+    const nextTableTurn = 'lineTableTurn' in body ? body.lineTableTurn : sched.opts.lineTableTurn !== false;
+    if (typeof nextTableTurn !== 'boolean') throw new Error('L’alternance des tables est en service ou non (oui ou non).');
+    const nextFirstFirst = 'lineFirstFirst' in body ? body.lineFirstFirst : sched.opts.lineFirstFirst === true;
+    if (typeof nextFirstFirst !== 'boolean') throw new Error('Les premiers passages passent d’abord ou non (oui ou non).');
     // Case « Un duo où l'on est invité ne fait pas perdre son premier titre »,
     // cochée par défaut : `guestIsTurn` vrai quand elle est décochée.
     const nextGuestIsTurn = 'guestIsTurn' in body ? body.guestIsTurn : !!sched.opts.guestIsTurn;
@@ -7032,14 +7340,38 @@ const handlers = {
     if (body.auto && bridge?.permissions?.addToQueue === false) {
       throw new Error('KaraFun refuse l’ajout de titres au compte FileKaraoke. Vérifie ses permissions.');
     }
-    if (nextTableRotation !== sched.opts.tableRotation || nextWeighted !== sched.opts.weightedTables) {
+    if (nextWaitLine !== (sched.opts.waitLine === true) || nextTableRotation !== sched.opts.tableRotation ||
+        nextWeighted !== sched.opts.weightedTables) {
+      const lineKept = nextWaitLine && sched.opts.waitLine === true;
+      sched.opts.waitLine = nextWaitLine;
       sched.opts.tableRotation = nextTableRotation;
       sched.opts.weightedTables = nextWeighted;
       // Le tour des personnes est conservé : changer de mode ne doit jamais
       // permettre à quelqu'un de rechanter avant ceux qui attendent ce tour.
       // Les lignes placées par le bar gardent leur place ; les autres sont
-      // recalculées selon le nouveau mode.
-      sched.note(`Rotation : ${nextWeighted ? 'compromis, grandes tables un peu plus tôt dans le tour' : nextTableRotation ? 'tables à tour de rôle' : 'chacun son tour, la patience d’abord'}`, 'staff');
+      // recalculées selon le nouveau mode. Le mode par tours choisi reste
+      // noté sous la file d'attente, pour le jour où le bar la coupe : une
+      // page du bar restée ouverte depuis une version précédente le règle
+      // encore sans couper la file, et le journal le dit tel quel.
+      const turns = nextWeighted ? 'compromis, grandes tables un peu plus tôt dans le tour' :
+        nextTableRotation ? 'tables à tour de rôle' : 'chacun son tour, la patience d’abord';
+      sched.note(lineKept ? `Mode par tours gardé en réserve : ${turns} (la file d’attente reste en service)` :
+        `Rotation : ${nextWaitLine ? 'file d’attente, la plus ancienne attente d’abord' : turns}`, 'staff');
+    }
+    if (nextHeadStart !== null && nextHeadStart !== sched.opts.lineHeadStartMin) {
+      sched.opts.lineHeadStartMin = nextHeadStart;
+      sched.note(nextHeadStart ? `File d’attente : une première chanson ou un retour passe comme après ${nextHeadStart} min d’attente` :
+        'File d’attente : sans avance, dans l’ordre des demandes', 'staff');
+    }
+    if (nextTableTurn !== (sched.opts.lineTableTurn !== false)) {
+      sched.opts.lineTableTurn = nextTableTurn;
+      sched.note(nextTableTurn ? 'File d’attente : les tables alternent quand les attentes se valent' :
+        'File d’attente : alternance des tables coupée, seule l’attente compte', 'staff');
+    }
+    if (nextFirstFirst !== (sched.opts.lineFirstFirst === true)) {
+      sched.opts.lineFirstFirst = nextFirstFirst;
+      sched.note(nextFirstFirst ? 'File d’attente : une première chanson de la soirée passe avant ceux qui ont déjà chanté' :
+        'File d’attente : une première chanson reprend son avance, sans passer devant ceux qui attendent depuis plus longtemps', 'staff');
     }
     if ('interleaveArrivals' in body && !!body.interleaveArrivals !== (sched.opts.interleaveArrivals !== false)) {
       sched.opts.interleaveArrivals = !!body.interleaveArrivals;
@@ -7111,34 +7443,51 @@ const handlers = {
     sched.version++; syncAfterChange();
     return { ok: true };
   },
-  // Toutes les options du bar à leur valeur d'origine, pour une nouvelle
-  // soirée ou après des réglages faits par quelqu'un d'autre. Gardés : code
-  // et connexion KaraFun, connexion et appareil Spotify, adresse des QR,
-  // événement privé, tables, bonus, file et soirée en cours.
+  // Toutes les options du bar à leurs valeurs par défaut, pour une nouvelle
+  // soirée ou après des réglages faits par quelqu'un d'autre : celles du bar
+  // (barDefaults), ou celles de l'installation avec la confirmation des
+  // réglages d'usine, qui efface d'abord les options du bar (impossible :
+  // erreur, rien ne change). Gardés : code et connexion KaraFun, connexion et
+  // appareil Spotify, adresse des QR, événement privé, tables, bonus, file et
+  // soirée en cours.
   'POST /api/staff/settings-reset': async (req, res, body) => {
-    if (body.confirmation !== 'OPTIONS PAR DÉFAUT') throw new Error('Confirmation de la remise aux options par défaut manquante.');
+    const factory = body.confirmation === 'RÉGLAGES D’USINE';
+    if (!factory && body.confirmation !== 'OPTIONS PAR DÉFAUT') throw new Error('Confirmation de la remise aux options par défaut manquante.');
     const kept = [];
     // L'envoi automatique ne se rallume que si rien ne l'interdit encore
     // (A2, « Reprise de l'envoi », la raison que lit aussi la page du bar).
     const autoBlocked = autoResumeBlocked();
     if (autoBlocked && !settings.auto) kept.push('auto');
-    const { auto, ...rest } = DEFAULT_SETTINGS;
-    await handlers['POST /api/staff/settings'](req, res, { ...rest, ...(autoBlocked ? {} : { auto }),
-      gap: SCHED_DEFAULTS.gap, cap: SCHED_DEFAULTS.cap, requirePresence: SCHED_DEFAULTS.requirePresence,
-      tableRotation: SCHED_DEFAULTS.tableRotation, weightedTables: SCHED_DEFAULTS.weightedTables,
-      interleaveArrivals: SCHED_DEFAULTS.interleaveArrivals, firstRunMax: SCHED_DEFAULTS.firstRunMax,
-      guestIsTurn: SCHED_DEFAULTS.guestIsTurn,
-      battleCooldownMin: COOLDOWN_MS / 60000, battleRejectedCooldownMin: REJECTED_COOLDOWN_MS / 60000,
-      battleVoteMin: VOTE_DURATION_MS / 60000, battleMinVoters: MIN_VOTERS });
+    if (factory) {
+      forgetBarOptions();
+      appLog('Réglages d’usine remis : options par défaut du bar effacées.');
+    }
+    const defaults = barDefaults();
+    await handlers['POST /api/staff/settings'](req, res, { ...defaults.settings, ...(autoBlocked ? {} : { auto: defaults.auto }),
+      ...defaults.rotation, ...defaults.battle });
     if (settings.closingAt != null) { clearClosing('settings-reset'); sched.version++; }
     // Réglages de la file déjà remis : un échec d'écriture Spotify est
     // signalé sans annoncer une remise à zéro ratée.
     let spotifyError = null;
-    try { spotify.setOptions({ ...SPOTIFY_DEFAULTS }); }
+    try { spotify.setOptions({ ...defaults.spotify }); }
     catch (error) { spotifyError = error.message; kept.push('spotify'); }
-    sched.note(`Options remises par défaut${kept.includes('auto') ? ` (envoi automatique laissé coupé : ${autoBlocked})` : ''}` +
+    sched.note(`${factory ? 'Réglages d’usine remis : options par défaut du bar effacées' : 'Options remises par défaut'}` +
+      `${kept.includes('auto') ? ` (envoi automatique laissé coupé : ${autoBlocked})` : ''}` +
       `${spotifyError ? `. Automatismes Spotify non remis : ${spotifyError}` : ''}.`, 'staff');
     return { ok: true, kept, ...(kept.includes('auto') ? { autoBlocked } : {}), ...(spotifyError ? { spotifyError } : {}) };
+  },
+  // « Enregistrer comme options par défaut » (Plus › Fin de soirée) : les
+  // options de ce soir deviennent celles de chaque nouvelle soirée et de
+  // « Remettre les options par défaut ». Toujours accepté, même sans écart.
+  'POST /api/staff/settings-defaults': async (req, res, body) => {
+    if (body.confirmation !== 'GARDER CES OPTIONS') throw new Error('Confirmation de l’enregistrement des options par défaut manquante.');
+    const keys = saveBarOptions();
+    appLog(`Options par défaut enregistrées : ${keys.length ? keys.join(', ') : 'les réglages d’usine'}.`);
+    const plural = keys.length > 1 ? 's' : '';
+    sched.note(keys.length ? `Options par défaut enregistrées : ${keys.length} réglage${plural} différent${plural} des réglages d’usine.`
+      : 'Options par défaut enregistrées : les réglages d’usine.', 'staff');
+    sched.version++;
+    return { ok: true };
   },
   'POST /api/staff/table': async (req, res, body) => {
     const id = TableAccess.key(body.id);
@@ -7466,6 +7815,7 @@ const handlers = {
     syncAfterChange();
     return { ok: true, started, message: started ?
       'Calcul complet lancé : 30 secondes au plus, puis la recherche continue tant que la file ne change pas. La file affichée reste utilisable pendant ce temps.' :
+      sched.opts.waitLine === true ? 'File recalculée : chacun reprend sa place dans la file d’attente.' :
       'Optimisation indisponible : la file a été recalculée par la règle locale.' };
   },
   // Réglages d'un titre à venir (même déjà chargé dans KaraFun). Le titre en
@@ -8024,7 +8374,7 @@ const server = http.createServer(async (req, res) => {
         if (req.headers['x-page-visible'] !== '0') for (const person of owned) { touchSeen(person); noteSeen(person); }
         return send(res, 200, view);
       }
-      if (['/stats', '/api/staff/stats', '/api/staff/stats/evenings', '/api/staff/stats/export'].includes(p)) {
+      if (['/stats', '/api/staff/stats', '/api/staff/stats/evenings', '/api/staff/stats/songs', '/api/staff/stats/export'].includes(p)) {
         return statsRoute(p, u, req, res);
       }
       if (p === '/api/staff/state') { if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' }); return send(res, 200, staffState()); }
@@ -8432,6 +8782,14 @@ function startNight() {
   }
   eveningClock = { wall: Date.now(), uptime: uptimeMs() };
   startupRepair = repairCurrentEvening(previousNight?.evening);
+  // Démarrage sans sauvegarde de soirée (installation neuve, sauvegarde
+  // perdue) : une soirée neuve, avec les options par défaut du bar, notées
+  // dans evening.started. Sans options du bar, rien ne change.
+  if (!previousNight && Object.keys(barOptions.options).length) {
+    const { battleError, spotifyError } = assignDefaultOptions(barDefaults());
+    if (battleError) appLog(`Démarrage : réglages Battle par défaut non écrits dans data/battle-vote.json (${battleError.code || battleError.message}).`);
+    if (spotifyError) appLog(`Démarrage : automatismes Spotify non remis aux options par défaut (${spotifyError}).`);
+  }
   // Même soirée après un redémarrage : son journal continue.
   const resumed = journal.open({ resume: previousNight?.evening || null, rules: journalRules() });
   if (startupRepair && REPAIR_FAILED.has(startupRepair.status)) {

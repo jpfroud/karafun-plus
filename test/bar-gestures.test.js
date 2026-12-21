@@ -9,6 +9,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
+// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
+const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
@@ -933,7 +935,7 @@ test('ligne placée par le bar invitée dans un duo plus haut : son geste prend 
 
 // Le plan adopté (Timefold) fixait la ligne placée (pinnedUntil) : le geste
 // terminé, il ne la garde plus à la place du geste.
-test('geste terminé par un duo : le plan qui fixait sa ligne est abandonné', async () => {
+classicTest('geste terminé par un duo : le plan qui fixait sa ligne est abandonné', async () => {
   const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 100, continuousSolver: false });
   const requests = [];
   s.solverBridge = { available: true, lastError: null, close() {},
@@ -1810,7 +1812,7 @@ test('duo noté au bar pendant le titre des gestes : annuler un autre geste ne r
 // Plan Timefold : les rangées jusqu'à la dernière ligne placée sont fixées
 // (pinnedUntil), comme un report « Pas prêt ». Faux solveur qui renverse
 // tout ce qui n'est pas fixé.
-test('un plan adopté ne contredit jamais une ligne placée ni une priorité', async () => {
+classicTest('un plan adopté ne contredit jamais une ligne placée ni une priorité', async () => {
   const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 100, continuousSolver: false });
   const requests = [];
   s.solverBridge = { available: true, lastError: null, close() {},
@@ -1834,7 +1836,7 @@ test('un plan adopté ne contredit jamais une ligne placée ni une priorité', a
   } finally { s.closeSolver(); }
 });
 
-test('vrai Timefold : la ligne placée garde sa place après le calcul',
+classicTest('vrai Timefold : la ligne placée garde sa place après le calcul',
   { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
     const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 1000, continuousSolver: false });
     s.solverBridge = new TimefoldBridge({ settleMs: 0 });
@@ -1879,7 +1881,7 @@ function pulledBack(s, sel, forId) {
 // tête, l'annonce qui le suivait juste derrière lui (`then`) : un plan
 // Timefold adopté ne passe pas entre les deux. Faux solveur qui renverse tout
 // ce qui n'est pas fixé.
-test('passe 17 : plan Timefold, l’annonce gardée derrière le titre revenu de KaraFun reste juste derrière lui', async () => {
+classicTest('passe 17 : plan Timefold, l’annonce gardée derrière le titre revenu de KaraFun reste juste derrière lui', async () => {
   const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 100, continuousSolver: false, requirePresence: true });
   const requests = [];
   s.solverBridge = { available: true, lastError: null, close() {},
@@ -2528,7 +2530,8 @@ test('priorité sur un duo dont l’invitée est retenue par un report : pendant
 
 // Relecture (passe 7, test manquant) : « Retirer » du bar sur la ligne d'une
 // personne sans titre suivant, gestes en vigueur : les autres lignes gardent
-// leur place (staffRemove passe par _carryPlanAcross).
+// leur place (staffRemove passe par _carryPlanAcross). Dans les deux modes :
+// seul l'ordre de départ dépend du mode.
 test('« Retirer » du bar sur une ligne sans titre suivant, gestes en vigueur : les autres lignes ne bougent pas', () => {
   const s = new Scheduler(); s._event = () => {};
   let n = 1; const people = {};
@@ -2543,7 +2546,8 @@ test('« Retirer » du bar sur une ligne sans titre suivant, gestes en vigueur :
   const sing = () => { const sel = s.select(); s.commit(sel); s.songEnded(sel.ids); };
   sing(); gesture(s, people.P11, 4); sing(); sing(); gesture(s, people.P22, 0); sing();
   const before = view();
-  assert.deepEqual(before, ['P21', 'P31', 'P11', 'P12', 'P32', 'P30']);
+  assert.deepEqual(before, s.opts.waitLine ? ['P12', 'P11', 'P30', 'P31', 'P32', 'P21'] : ['P21', 'P31', 'P11', 'P12', 'P32', 'P30']);
+  assert.ok(s.manualOrder.length > 0, 'gestes en vigueur');
   s.staffRemove(people.P31.id);
   assert.deepEqual(view(), before.filter(name => name !== 'P31'));
 });
@@ -3007,7 +3011,11 @@ test('passe 19 : cinq priorités empilées sur une personne sautée annoncée : 
   assert.equal(order[5], 'Maud', `Maud juste après les cinq priorités (${order.join(', ')})`);
 });
 
-test('passe 19 : « Céder ma place » par une priorité gardée derrière une plus récente : le titre retiré pour elle prend sa place', () => {
+// Modes par tours : dans la file d'attente, la première chanson d'une voisine
+// qui arrive passe déjà devant quelqu'un qui vient de chanter, et cette place
+// cédée est refusée (test/wait-line.test.js, « refusé quand l’autre passerait
+// déjà devant sans elle »).
+classicTest('passe 19 : « Céder ma place » par une priorité gardée derrière une plus récente : le titre retiré pour elle prend sa place', () => {
   const { s, people } = secondRound18();
   const stage = s.select(); s.commit(stage);
   const loaded = s.select(); s.commit(loaded);
@@ -3115,6 +3123,38 @@ test('passe 20 : priorité donnée pendant l’envoi d’un duo où chante une p
   assert.deepEqual(during.slice(0, 2), ['Hugo', 'Maud']);
   s.songEnded(sending.ids);
   assert.deepEqual(sends18(s, 5), during);
+});
+
+// Même parcours dans la file d'attente, avec les appels du serveur : le
+// passage en route est écarté par son auteur seul (`consumedIds`), plus
+// personne après l'accusé. Le titre retiré de l'invité du duo n'attend pas la
+// fin du tour : il repart dès son espacement, quatrième. L'essai des modes
+// par tours, ci-dessus, écarte aussi l'invité de la prévision : son titre y
+// passait de toute façon après les cinq passages comparés.
+test('passe 20, file d’attente : priorité donnée pendant l’envoi d’un duo où chante une personne gardée : la file montrée, celle de l’accusé et les envois s’accordent', () => {
+  const { s, people } = secondRound18({ requirePresence: true, waitLine: true });
+  for (const p of Object.values(people)) if (p !== people.Maud) s.confirm(p);
+  const stage = s.select(); s.commit(stage);
+  s.skipUnconfirmed(people.Maud.id, 3);
+  const loaded = s.select(); s.commit(loaded);
+  const T = s.people.get(loaded.ids[0]);
+  const tr = { sel: loaded };
+  pullFor18(s, tr, people.Karim, stage.ids);
+  back18(s, tr);
+  s.requestDuetJoin(T, people.Karim.id, people.Karim.song.entryId);
+  s.answerDuetJoin(people.Karim, people.Karim.song.entryId, T.id, true);
+  newcomer18(s, 'Zoe');
+  s.songEnded(stage.ids);
+  for (const p of s.people.values()) if (!p.withdrawnAt) s.confirm(p);
+  const sending = s.select(); // Karim & T en route vers KaraFun
+  assert.deepEqual(sending.ids, [people.Karim.id, T.id]);
+  gesture(s, people.Hugo, 0, sending.consumedIds, sending);
+  const during = names(s, sending.consumedIds, sending);
+  assert.deepEqual(during.slice(0, 4), ['Hugo', 'Maud', 'Zoe', T.name], during.join(', '));
+  s.commit(sending);
+  assert.deepEqual(names(s), during, 'pendant l’envoi, puis après l’accusé');
+  s.songEnded(sending.ids);
+  assert.deepEqual(sends18(s, during.length), during);
 });
 
 test('passe 20, revu passe 22 : le bar glisse une ligne à la 2e ou la 3e place, parmi les annonces gardées : elle se place juste après elles, la file montrée et les envois d’accord', () => {
@@ -4398,7 +4438,7 @@ test('passe 26 : priorité donnée pendant un envoi puis glissée plus bas (ou �
 });
 
 
-test('passe 26 : titre retiré devenu l’annonce en tête pendant l’envoi du duo de son invité (priorité donnée puis glissée plus bas, ou « Pas prêt ») : simple report à l’accusé, il passe un passage plus tard, comme montré', () => {
+classicTest('passe 26 : titre retiré devenu l’annonce en tête pendant l’envoi du duo de son invité (priorité donnée puis glissée plus bas, ou « Pas prêt ») : simple report à l’accusé, il passe un passage plus tard, comme montré', () => {
   for (const variant of ['drag', 'defer']) {
     const { s, people } = secondRound18();
     const { Paulo, Gil, Hugo, Ines } = people;
@@ -4488,7 +4528,7 @@ test('passe 26 : pendant un envoi, la personne sautée devenue l’annonce en t�
 });
 
 
-test('passe 26 : titre retiré dont le chanteur vient de chanter en invité du duo sur scène, sa priorité prend fin (« Pas prêt », « Annuler », « Recalculer la file ») : il reprend le calcul, sans simple report', () => {
+classicTest('passe 26 : titre retiré dont le chanteur vient de chanter en invité du duo sur scène, sa priorité prend fin (« Pas prêt », « Annuler », « Recalculer la file ») : il reprend le calcul, sans simple report', () => {
   for (const variant of ['pasPret', 'undo', 'recalc']) {
     for (const when of ['after', 'during']) {
       const { s, people } = secondRound18();
@@ -5173,7 +5213,7 @@ test('passe 27 : titre retiré dont la personne chante en invitée d’un duo pr
   }
 });
 
-test('passe 27 : l’invitée quitte le duo déjà chargé qui avait mis le titre retiré en simple report : il reprend sa place, comme si elle l’avait quitté avant l’envoi', () => {
+classicTest('passe 27 : l’invitée quitte le duo déjà chargé qui avait mis le titre retiré en simple report : il reprend sa place, comme si elle l’avait quitté avant l’envoi', () => {
   const run = (variant, when) => {
     const { s, people } = secondRound18();
     const { Paulo, Gil, Hugo, Ines } = people;
@@ -5209,7 +5249,7 @@ test('passe 27 : l’invitée quitte le duo déjà chargé qui avait mis le titr
   }
 });
 
-test('passe 27 : l’invitée quitte le duo déjà chargé qui retenait le report arrivé au bout de son propre duo : il est annoncé, comme si elle l’avait quitté avant l’envoi', () => {
+classicTest('passe 27 : l’invitée quitte le duo déjà chargé qui retenait le report arrivé au bout de son propre duo : il est annoncé, comme si elle l’avait quitté avant l’envoi', () => {
   const run = when => {
     const { s, people } = secondRound18();
     const { Paulo, Gil, Hugo } = people;

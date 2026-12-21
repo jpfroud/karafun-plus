@@ -2811,6 +2811,8 @@ test('rejeu avec un jar Timefold inutilisable : avertissement, pas de faux « [T
   const res = await rejeu.runForced(ev, { solver: jar, budget: 200, until });
   assert.equal(res.timefold.ok, 0);
   assert.ok(res.timefold.asked > 0);
+  // Mode par tours : aucune décision comptée en file d'attente.
+  assert.equal(res.timefold.line, 0);
   assert.ok(res.warnings.some(w => /^Timefold n'a rendu aucun plan sur \d+ demandes/.test(w)), res.warnings.join(' | '));
   // Aucun plan : compté sans Timefold (étiquette et bilan avant/après).
   assert.equal(res.solver, false);
@@ -2849,6 +2851,41 @@ test('rejeu libre avec Timefold : une file de moins de deux titres n’est pas u
     assert.equal(res.timefold.failed, 0, JSON.stringify(res.timefold));
     assert.deepEqual(res.warnings.filter(w => /Timefold/.test(w)), []);
   });
+
+// « File d'attente » : le serveur n'y demande rien à Timefold, le rejeu non
+// plus. Avant le 19 décembre 2026, l'outil demandait un plan à chaque décision
+// et son en-tête annonçait « Timefold, 20 000 mouvements par décision » pour
+// un ordre que la file avait fixé seule.
+test('rejeu en file d’attente : Timefold pas demandé, en-tête qui le dit, même ordre que sans solveur', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-file-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Jar inutilisable : la moindre demande échouerait et serait comptée.
+  const jar = path.join(dir, 'faux.jar');
+  fs.writeFileSync(jar, 'pas un jar');
+  const options = { waitLine: true };
+  const res = await rejeu.runFree(ev, { solver: jar, budget: 200, options });
+  assert.deepEqual([res.timefold.asked, res.timefold.failed], [0, 0]);
+  assert.ok(res.timefold.line > 0);
+  assert.equal(res.solver, true);
+  assert.deepEqual(res.warnings.filter(w => /Timefold/.test(w)), []);
+  assert.ok(res.decisions.every(d => d.state?.plan !== true));
+  assert.match(rejeu.report(res, { short: true }), /^REJEU LIBRE \[file d'attente : Timefold pas demandé\] options waitLine=true\n/);
+  // Sans solveur : les mêmes passages aux mêmes heures.
+  const plain = await rejeu.runFree(ev, { options });
+  assert.equal(res.passages.length, 56);
+  assert.deepEqual(res.passages.map(p => [p.entryId, p.start]), plain.passages.map(p => [p.entryId, p.start]));
+  // Bilan avant/après : l'étiquette du côté en file d'attente, sans alerte
+  // « sans Timefold » ; mode changé en cours de soirée, les deux dits.
+  const cmp = await rejeu.runCompare(ev, { before: { code: path.join(__dirname, '..') } });
+  const withSolver = r => ({ ...r, solver: true, timefold: { asked: 9, ok: 9, failed: 0, line: 0, moves: 20000, budgetMs: 30000 } });
+  const lineText = rejeu.compareReport({ ...cmp, before: withSolver(cmp.before), after: { ...cmp.after, solver: true, timefold: res.timefold } }, { short: true });
+  assert.match(lineText, /\n {2}avant : .* \[Timefold, 20 000 mouvements par décision\] ;/);
+  assert.match(lineText, /\n {2}après : version de travail \[file d'attente : Timefold pas demandé\] ;/);
+  assert.doesNotMatch(lineText, /sans Timefold|sans plan/);
+  const mixed = rejeu.compareReport({ ...cmp, before: withSolver(cmp.before),
+    after: { ...cmp.after, solver: true, timefold: { asked: 4, ok: 4, failed: 0, line: 1, moves: 20000, budgetMs: 30000 } } }, { short: true });
+  assert.match(mixed, /\n {2}après : version de travail \[Timefold, 20 000 mouvements par décision ; pas demandé pour 1 décision en file d'attente\] ;/);
+});
 
 test('jar d’une révision extraite : verrou Maven abandonné repris, jar construit gardé',
   { skip: process.platform === 'win32' && 'faux mvn en script shell' }, async t => {

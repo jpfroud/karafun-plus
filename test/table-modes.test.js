@@ -1,6 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { Scheduler } = require('../scheduler');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 function setup(weightedTables) {
   const s = new Scheduler({ tableRotation: true, weightedTables });

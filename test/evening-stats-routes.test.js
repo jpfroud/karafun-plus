@@ -1331,7 +1331,7 @@ test('A2 : remise à zéro du matin : soirée close par « auto » datée de C, 
   const banner = f.settings.autoClose;
   assert.deepEqual([banner.kind, banner.closedAt, banner.eveningId, banner.autoStopped, banner.privateEvent], ['reset', cut, before, false, false]);
   assert.equal(banner.at, cut + DAY);
-  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique \(\d\d:\d\d\) : soirée du \S+ \d+ \S+ archivée\.$/);
+  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique \(\d\d:\d\d\) : soirée du \S+ \d+ \S+ archivée\. Options remises par défaut\.$/);
   assert.equal(f.eveningEnd.hold, false);
   assert.equal(f.eveningEnd.series, null);
   assert.ok(serverLog(f).some(line => /Fin de soirée : remise à zéro à .* archivée/.test(line)));
@@ -1792,4 +1792,513 @@ test('B2 : petit mot d’un refus de bout en bout : seul le téléphone de l’i
   for (const [rel, text] of [...g.memory.contenus('data'), ...g.memory.contenus('journal')]) scan(`${rel} après la clôture`, text);
   assert.deepEqual(leaks, []);
   assert.ok([...g.memory.contenus('data/soirees')].some(([rel]) => rel.endsWith('/summary.json')), 'soirée close résumée');
+});
+
+// Demande du 20 décembre 2026 : les titres les plus joués, toutes soirées
+// confondues. La route lit le résumé de chaque soirée close (une fois par
+// démarrage), recalcule la soirée en cours, et ne rend que des titres et des
+// comptes : aucun prénom.
+test('titres joués : /api/staff/stats/songs est réservée au bar et compte toutes les soirées, celle en cours comprise ; un résumé abîmé ou d’un autre format se relit dans le journal, une soirée illisible est comptée à part, une soirée close n’est lue qu’une fois', async () => {
+  const f = harness({ persistent: true });
+  f.journal.open({ rules: {} });
+  const P = text => Date.parse(`${text}:00+01:00`);
+  const put = (id, name, data) => f.memory.disk.set(path.join(root, 'data', 'soirees', id, name), typeof data === 'string' ? data : JSON.stringify(data));
+  const metaOf = (id, startedAt, extra = {}) => ({ format: 'karaoke-evening-meta', version: 1, eveningId: id, startedAt, endedAt: startedAt + 6 * 3600000,
+    timezone: 'Europe/Paris', roster: { p1: { name: 'Léa', tableId: '1' } }, tables: { 1: { name: 'Table 1', individual: false } },
+    karaoke: { openedAt: startedAt, closedAt: startedAt + 6 * 3600000 }, closedBy: 'staff-reset', ...extra });
+  // Journal d'une soirée close : un titre chanté 200 s.
+  const journalOf = (t0, title, artist) => [['evening.started', 0, { rules: {} }], ['app.started', 0, { restored: false, offlineMs: 0 }],
+    ['table.opened', 0, { tableId: '1', individual: false }], ['person.joined', 0, { personId: 'p1', tableId: '1' }],
+    ['song.requested', 60, { personId: 'p1', entryId: 'e1', title, artist, mode: 'replace' }],
+    ['stage.started', 120, { queueId: 1, entryId: 'e1', ids: ['p1'], ownerId: 'p1', source: 'queue' }], ['stage.ended', 320, { queueId: 1, playedSec: 200 }],
+    ['evening.closed', 6 * 3600, { by: 'staff-reset', unsungSongs: 0 }]]
+    .map(([ev, sec, fields], index) => JSON.stringify({ v: 1, seq: index + 1, t: t0 + sec * 1000, ev, boot: 'b', ...fields }) + '\n').join('');
+  const stage = (title, artist, start, playedSec, durationSec = 200) => ({ title, artist, start, playedSec, durationSec, ongoing: false, source: 'queue', ids: ['p1'], ownerId: 'p1' });
+  const ids = { summary: '2026-12-10_1900_aaaa', broken: '2026-12-11_1900_bbbb', other: '2026-12-12_1900_cccc', lost: '2026-12-13_1900_dddd' };
+  const t = { summary: P('2026-12-10T19:00'), broken: P('2026-12-11T19:00'), other: P('2026-12-12T19:00'), lost: P('2026-12-13T19:00') };
+  // Résumé au bon format : lui seul est lu (son journal ne dit rien d'autre) ; son faux départ de 5 s ne compte pas.
+  put(ids.summary, 'meta.json', metaOf(ids.summary, t.summary));
+  put(ids.summary, 'journal.jsonl', journalOf(t.summary, 'Jamais lu', 'Journal'));
+  put(ids.summary, 'summary.json', { format: 'karaoke-evening-stats', version: 1, evening: { openedAt: t.summary },
+    timeline: { stages: [stage('Toxic', 'Britney Spears', t.summary + 600000, 200), stage('Valse', 'Strauss', t.summary + 900000, 180),
+      stage('Faux départ', 'Personne', t.summary + 1200000, 5)] } });
+  // Résumé abîmé, puis résumé d'un autre format : la soirée se relit dans son journal.
+  put(ids.broken, 'meta.json', metaOf(ids.broken, t.broken));
+  put(ids.broken, 'journal.jsonl', journalOf(t.broken, 'toxic', 'BRITNEY SPEARS'));
+  put(ids.broken, 'summary.json', '{ "format": "karaoke-evening-stats", "timeline": ');
+  put(ids.other, 'meta.json', metaOf(ids.other, t.other));
+  put(ids.other, 'journal.jsonl', journalOf(t.other, 'Rock', 'Groupe'));
+  put(ids.other, 'summary.json', { format: 'autre-chose', timeline: { stages: [stage('Intrus', 'Personne', t.other, 200)] } });
+  // Ni résumé ni journal lisible : comptée à part.
+  put(ids.lost, 'meta.json', metaOf(ids.lost, t.lost));
+  put(ids.lost, 'journal.jsonl', journalOf(t.lost, 'Perdu', 'Personne'));
+  put('', '.bornage.json', { rule: 'v1', checked: Object.fromEntries(Object.values(ids).map(id => [id, 'ok'])) });
+  f.memory.crochet = (op, chemin) => op === 'read' && chemin === `data/soirees/${ids.lost}/journal.jsonl` ? 'EIO' : null;
+  // Soirée en cours : un titre sur scène, compté dès son départ.
+  const alice = await joinWithSong(f, '1', 'Alice', 901);
+  const entryId = f.sched.people.get(alice.personId).song.entryId;
+  f.journalEvent('stage.started', { queueId: 9, entryId, ids: [alice.personId], ownerId: alice.personId, source: 'queue' });
+
+  assert.equal((await call(f, 'GET', '/api/staff/stats/songs')).status, 403, 'sans la clé du bar');
+  assert.equal((await call(f, 'GET', staff(f, '/api/staff/stats/songs'), { port: f.PUBLIC_PORT })).status, 403, 'jamais par le tunnel public');
+  const reads = name => f.memory.ops.filter(op => op.op === 'read' && op.chemin === `data/soirees/${ids.summary}/${name}`).length;
+  const before = reads('summary.json');
+  // Deux demandes en même temps : un seul calcul, la même réponse.
+  const [first, twin] = await Promise.all([call(f, 'GET', staff(f, '/api/staff/stats/songs')), call(f, 'GET', staff(f, '/api/staff/stats/songs'))]);
+  assert.equal(first.status, 200, first.text);
+  assert.deepEqual(twin.body, first.body);
+  assert.equal(reads('summary.json') - before, 1, 'résumé lu une fois pour les deux demandes');
+  const { songs, generatedAt, ...counts } = first.body;
+  assert.deepEqual(counts, { evenings: 4, unreadable: 1, passages: 5, distinct: 4, once: 3 });
+  assert.ok(Number.isFinite(generatedAt));
+  assert.deepEqual(songs.map(song => [song.title, song.artist, song.passages, song.evenings]),
+    [['toxic', 'BRITNEY SPEARS', 2, 2], ['Titre 901', 'Artiste', 1, 1], ['Rock', 'Groupe', 1, 1], ['Valse', 'Strauss', 1, 1]],
+  'le plus joué d’abord, puis le plus récent ; l’écriture de la soirée la plus récente est gardée');
+  assert.equal(songs[0].lastAt, t.broken + 120000, 'dernier passage du titre');
+  // Dernière soirée : son ouverture, celle du menu « Soirée », pas l'heure du passage.
+  assert.equal(songs[0].lastEveningAt, t.broken);
+  assert.equal(songs.find(song => song.title === 'Rock').lastEveningAt, t.other);
+  const listed = (await call(f, 'GET', staff(f, '/api/staff/stats/evenings'))).body.evenings.find(row => row.current);
+  assert.equal(songs[1].lastEveningAt, listed.openedAt ?? listed.startedAt, 'soirée en cours : son ouverture, à défaut son début');
+  for (const secret of ['Alice', 'Léa', alice.personId, 'p1', 'Jamais lu', 'Intrus', 'Perdu', 'Faux départ']) {
+    assert.ok(!first.text.includes(secret), `réponse sans « ${secret} »`);
+  }
+  // Demande suivante : la soirée close n'est pas relue ; la soirée en cours l'est (un titre de plus).
+  // Le premier titre a duré 200 s (lignes datées ici : arrêté aussitôt, ce serait un faux départ).
+  const second = await joinWithSong(f, '2', 'Bruno', 902);
+  const now = Date.now();
+  f.journal.append('stage.ended', { queueId: 9, playedSec: 200 }, now + 200000);
+  f.journal.append('stage.started', { queueId: 10, entryId: f.sched.people.get(second.personId).song.entryId, ids: [second.personId], ownerId: second.personId,
+    source: 'queue' }, now + 210000);
+  const later = await call(f, 'GET', staff(f, '/api/staff/stats/songs'));
+  assert.equal(reads('summary.json') - before, 1, 'soirée close gardée en mémoire');
+  assert.equal(later.body.passages, 6);
+  assert.ok(later.body.songs.some(song => song.title === 'Titre 902'), 'la soirée en cours est recalculée à chaque demande');
+  // Une réparation réécrit la soirée (autre fin) : elle est relue.
+  put(ids.summary, 'meta.json', metaOf(ids.summary, t.summary, { endedAt: t.summary + 7 * 3600000 }));
+  put(ids.summary, 'summary.json', { format: 'karaoke-evening-stats', version: 1, evening: { openedAt: t.summary },
+    timeline: { stages: [stage('Toxic', 'Britney Spears', t.summary + 600000, 200)] } });
+  const repaired = await call(f, 'GET', staff(f, '/api/staff/stats/songs'));
+  assert.equal(reads('summary.json') - before, 2, 'soirée réécrite : relue');
+  assert.equal(repaired.body.passages, 5);
+  assert.ok(!repaired.body.songs.some(song => song.title === 'Valse'));
+  // La liste des soirées illisible : une réponse d'erreur, jamais un rejet qui arrêterait la file.
+  const list = f.journal.list;
+  f.journal.list = () => { throw new Error('disque en panne'); };
+  const failed = await call(f, 'GET', staff(f, '/api/staff/stats/songs'));
+  assert.equal(failed.status, 500);
+  assert.deepEqual(failed.body, { error: 'Titres joués illisibles pour le moment.' });
+  f.journal.list = list;
+  assert.equal((await call(f, 'GET', staff(f, '/api/staff/stats/songs'))).status, 200, 'la demande suivante repart');
+});
+
+// ------------------------------------------------------------------ nouvelle soirée automatique : options par défaut
+// Demande du gérant du 20 décembre 2026 : la nouvelle soirée automatique
+// remet aussi toutes les options à leur valeur d'origine, par la même liste
+// que « Remettre les options par défaut ». Le bouton « Supprimer toutes les
+// tables » ne change pas : il garde les réglages du bar.
+const CHANGED_OPTIONS = { autoPlay: true, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0, presenceGraceSec: 60, presenceMaxSkips: 5,
+  requirePresence: true, tableRotation: true, weightedTables: true, interleaveArrivals: false, firstRunMax: 3, guestIsTurn: true, gap: 2, cap: 5,
+  singerSongSettings: false, maxSongSec: 300, duoOnly: true, onePersonPerPhone: true, waitLine: false, lineHeadStartMin: 20, lineTableTurn: false,
+  lineFirstFirst: true, battleCooldownMin: 10, battleRejectedCooldownMin: 2, battleVoteMin: 3, battleMinVoters: 2 };
+const SPOTIFY_CHANGED = { autoResume: false, autoPause: false, resumeDelaySec: 30, pauseLeadSec: 5 };
+const spotifyOptions = f => Object.fromEntries(Object.keys(SPOTIFY_CHANGED).map(key => [key, f.spotify.config[key]]));
+// Tous les réglages que reçoit la page du bar, sauf l'envoi automatique (jugé
+// à part) et le bandeau de la fin de soirée, qui n'est pas un réglage.
+const optionsOf = f => { const { auto, autoClose, ...rest } = plain(f.staffState().settings); return { ...rest, spotify: spotifyOptions(f) }; };
+const startedRules = f => plain(f.journal.current.events.find(e => e.ev === 'evening.started').rules);
+async function changedNight() {
+  const night = await firstNight();
+  const changed = await call(night.f, 'POST', staff(night.f, '/api/staff/settings'), { body: CHANGED_OPTIONS });
+  assert.equal(changed.status, 200, changed.text);
+  night.f.spotify.setOptions(SPOTIFY_CHANGED);
+  return night;
+}
+const freshServer = () => { const f = harness({ persistent: true }); f.startNight(); return f; };
+
+test('nouvelle soirée automatique : toutes les options reviennent à leur valeur d’origine (réglages, rotation, Battle, Spotify) ; la soirée neuve note ces règles, sans ligne settings.changed ; la note du bar et le bandeau le disent', async () => {
+  const fresh = freshServer();
+  const { f } = await changedNight();
+  for (const key of [...Object.keys(CHANGED_OPTIONS), 'spotify']) assert.notDeepEqual(optionsOf(f)[key], optionsOf(fresh)[key], `${key} changé avant la remise à zéro`);
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(optionsOf(f), optionsOf(fresh), 'les options d’un serveur neuf');
+  const { auto: sent, ...noted } = startedRules(f);
+  const { auto, ...expected } = startedRules(fresh);
+  assert.deepEqual(noted, expected, 'règles notées au début de la soirée neuve : celles d’origine');
+  assert.equal(f.journal.current.events.filter(e => e.ev === 'settings.changed').length, 0, 'aucune ligne settings.changed dans la soirée neuve');
+  assert.equal(f.settings.autoClose.defaults, true, 'bandeau : options remises par défaut');
+  assert.match(notesOf(f).at(-1), /^Nouvelle soirée automatique \(\d\d:\d\d\) : soirée du \S+ \d+ \S+ archivée\. Options remises par défaut\.$/);
+  // Les réglages Battle remis sont aussi écrits : un redémarrage ne ramène pas les anciens.
+  const battle = lireJson(f.memory, 'data/battle-vote.json');
+  assert.deepEqual([battle.cooldownMs, battle.rejectedCooldownMs, battle.voteDurationMs, battle.minVoters],
+    [fresh.battleVote.cooldownMs, fresh.battleVote.rejectedCooldownMs, fresh.battleVote.voteDurationMs, fresh.battleVote.minVoters]);
+  // La sauvegarde de la soirée neuve porte les options d'origine.
+  const again = harness({ persistent: true, memory: f.memory, loaded: plain(f.saves.at(-1)) });
+  again.startNight();
+  assert.deepEqual(optionsOf(again), optionsOf(fresh), 'gardées au redémarrage suivant');
+});
+
+test('nouvelle soirée automatique, envoi automatique : rallumé comme à l’origine quand rien de la veille ne reste dans KaraFun, même coupé par le bar ou par une suspension passée ; suspendu, bandeau compris, dès qu’un titre de la veille y reste, même déjà coupé', async () => {
+  const reset = async ({ auto, left = false, stale = false }) => {
+    const { f } = await firstNight();
+    f.settings.auto = auto;
+    if (stale) {
+      f.settings.autoClose = { kind: 'reset', at: Date.now() - 3600000, closedAt: Date.now() - 7200000, eveningId: null, openedAt: null,
+        titles: null, singers: null, autoStopped: true, privateEvent: false };
+    }
+    if (left) {
+      const sel = f.sched.select();
+      f.sched.commit(sel);
+      f.getTracked().push({ queueId: 82, sel, addedAt: Date.now(), startedAt: null });
+    }
+    assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+    const line = serverLog(f).find(text => text.startsWith('Fin de soirée : remise à zéro à '));
+    return [f.settings.auto, f.settings.autoClose.autoStopped, startedRules(f).auto, / ; envoi automatique ([^.]+)\.$/.exec(line)?.[1], f.staffState().autoBlocked];
+  };
+  const SUSPENDED = 'la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau';
+  assert.deepEqual(await reset({ auto: true }), [true, false, true, 'inchangé', null], 'allumé, rien ne reste : il le reste');
+  assert.deepEqual(await reset({ auto: false }), [true, false, true, 'rallumé', null], 'coupé par le bar, rien ne reste : rallumé');
+  assert.deepEqual(await reset({ auto: false, stale: true }), [true, false, true, 'rallumé', null], 'suspension d’un bandeau passé, rien ne reste : rallumé');
+  assert.deepEqual(await reset({ auto: true, left: true }), [false, true, false, 'suspendu', SUSPENDED], 'allumé, un titre de la veille reste : suspendu');
+  assert.deepEqual(await reset({ auto: false, left: true }), [false, true, false, 'suspendu', SUSPENDED], 'déjà coupé, un titre de la veille reste : suspendu avec le bandeau');
+});
+
+test('nouvelle soirée automatique, KaraFun refuse l’ajout de titres : envoi automatique laissé coupé, la note le dit, et il reprend seul au retour des droits', async () => {
+  const bridge = addToQueue => ({ ready: true, queue: [], status: { state: 'idle' }, permissions: { addToQueue }, add() {}, remove() {}, play() {} });
+  const { f } = await firstNight();
+  f.setBridge(bridge(false));
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.equal(f.settings.auto, false);
+  assert.equal(f.settings.autoClose.autoStopped, false, 'pas la suspension de la fin de soirée : rien à vérifier dans KaraFun');
+  assert.equal(startedRules(f).auto, false);
+  assert.match(notesOf(f).at(-1), /archivée\. Options remises par défaut \(envoi automatique laissé coupé : KaraFun refuse l’ajout de titres\)\.$/);
+  assert.ok(serverLog(f).some(line => /^Fin de soirée : remise à zéro à .* ; envoi automatique laissé coupé \(KaraFun refuse l’ajout de titres\)\.$/.test(line)));
+  f.setBridge(bridge(true));
+  f.sync();
+  assert.equal(f.settings.auto, true, 'droits retrouvés : l’envoi reprend seul');
+  assert.equal(notesOf(f).at(-1), 'Droits KaraFun retrouvés : envoi automatique réactivé.');
+  f.setBridge(null);
+});
+
+test('nouvelle soirée automatique, réglages Battle impossibles à écrire et réglages Spotify en échec : la remise à zéro va au bout, les options reviennent en mémoire, une ligne au journal du serveur, la note dit ce qui n’a pas été remis', async () => {
+  const fresh = freshServer();
+  const { f } = await changedNight();
+  const before = f.journal.id;
+  f.memory.crochet = (op, chemin) => (op === 'write' && /^data\/battle-vote\.json/.test(chemin) ? 'ENOSPC' : null);
+  const setOptions = f.spotify.setOptions;
+  f.spotify.setOptions = () => { throw new Error('disque plein'); };
+  const out = f.checkEveningEnd(morningOf(f) + DAY, 'minute');
+  f.memory.crochet = null;
+  f.spotify.setOptions = setOptions;
+  assert.equal(out?.action, 'reset');
+  assert.notEqual(f.journal.id, before, 'soirée neuve');
+  const { spotify, ...rest } = optionsOf(f);
+  const { spotify: original, ...expected } = optionsOf(fresh);
+  assert.deepEqual(rest, expected, 'réglages, rotation et Battle remis en mémoire');
+  assert.deepEqual(spotify, SPOTIFY_CHANGED, 'automatismes Spotify tels quels');
+  assert.match(notesOf(f).at(-1), /archivée\. Options remises par défaut\. Automatismes Spotify non remis : disque plein\.$/);
+  const lines = serverLog(f).filter(line => line.startsWith('Fin de soirée : écriture de data/battle-vote.json impossible'));
+  assert.equal(lines.length, 2, `une ligne pour le vote remis à zéro, une pour ses réglages :\n${lines.join('\n')}`);
+  assert.ok(serverLog(f).some(line => line === 'Fin de soirée : automatismes Spotify non remis par défaut pendant la remise à zéro automatique (disque plein).'));
+  // Réglages déjà d'origine : rien à réécrire, donc aucun échec à signaler de plus que celui du vote.
+  const same = (await firstNight()).f;
+  same.memory.crochet = (op, chemin) => (op === 'write' && /^data\/battle-vote\.json/.test(chemin) ? 'ENOSPC' : null);
+  same.spotify.setOptions = () => { throw new Error('rien à écrire'); };
+  assert.equal(same.checkEveningEnd(morningOf(same) + DAY, 'minute').action, 'reset');
+  same.memory.crochet = null;
+  assert.match(notesOf(same).at(-1), /archivée\. Options remises par défaut\.$/);
+  assert.equal(serverLog(same).filter(line => line.startsWith('Fin de soirée : écriture de data/battle-vote.json impossible')).length, 1);
+  assert.ok(!serverLog(same).some(line => line.includes('Spotify')));
+});
+
+test('options par défaut au démarrage sur une soirée close d’office avant sa sauvegarde : remises comme le matin, envoi rallumé ; soirée close par « Supprimer toutes les tables » : les réglages du bar sont gardés', async () => {
+  const fresh = freshServer();
+  // Close d'office, arrêt avant la sauvegarde de la soirée neuve : la sauvegarde lue porte encore les réglages de la veille.
+  const { f } = await changedNight();
+  const saved = plain(f.saves.at(-1));
+  assert.equal(saved.settings.pushDelaySec, 10);
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  const g = harness({ persistent: true, memory: f.memory, loaded: saved });
+  g.startNight();
+  const { spotify, ...rest } = optionsOf(g);
+  const { spotify: original, ...expected } = optionsOf(fresh);
+  assert.deepEqual(rest, expected, 'options d’origine au démarrage');
+  assert.equal(g.settings.autoClose.defaults, true);
+  assert.equal(g.settings.auto, true, 'envoi automatique rallumé');
+  const { auto, ...noted } = startedRules(g);
+  const { auto: first, ...boot } = startedRules(fresh);
+  assert.deepEqual(noted, boot, 'les règles notées au début de la soirée sont celles qui s’appliquent');
+  // « Supprimer toutes les tables » : seuls la lecture automatique, l'heure de fermeture et « Duos uniquement » repartent.
+  const b = await changedNight();
+  const cleared = await call(b.f, 'POST', staff(b.f, '/api/staff/tables-clear'), { body: { confirmation: 'SUPPRIMER TOUTES LES TABLES' } });
+  assert.equal(cleared.status, 200, cleared.text);
+  const kept = optionsOf(b.f);
+  for (const [key, value] of Object.entries(CHANGED_OPTIONS)) {
+    assert.deepEqual(kept[key], ['autoPlay', 'duoOnly'].includes(key) ? !value : value, `bouton : ${key}`);
+  }
+  assert.deepEqual(kept.spotify, SPOTIFY_CHANGED);
+  assert.equal(b.f.settings.autoClose, undefined);
+  assert.equal(notesOf(b.f).at(-1), 'Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.');
+});
+
+// ------------------------------------------------------------------ options par défaut du bar et réglages d'usine
+// Demande du gérant du 21 décembre 2026 : deux niveaux. Les options par
+// défaut du bar (data/default-options.json : seulement les réglages qui
+// diffèrent de l'usine) reviennent à chaque nouvelle soirée et par
+// « Remettre les options par défaut » ; « Revenir aux réglages d'usine »
+// efface ce fichier et remet les valeurs de l'installation.
+const DEFAULTS_FILE = 'data/default-options.json';
+const BAR_DEFAULTS = { gap: 2, presenceGraceSec: 60, battleMinVoters: 2, resumeDelaySec: 30 };
+const SAVE_DEFAULTS = { confirmation: 'GARDER CES OPTIONS' };
+const RESET_DEFAULTS = { confirmation: 'OPTIONS PAR DÉFAUT' };
+const FACTORY_RESET = { confirmation: 'RÉGLAGES D’USINE' };
+const NO_BAR_DEFAULTS = { savedAt: null, changed: [], differs: [], error: null };
+const UNREADABLE = 'Options par défaut illisibles : les réglages d’usine s’appliquent. Enregistre de nouveau tes options par défaut, ou reviens aux réglages d’usine.';
+const defaultsState = f => plain(f.staffState().defaultOptions);
+const sorted = list => [...list].sort();
+// Les options d'un serveur neuf, avec celles du bar par-dessus.
+const withBarDefaults = f => {
+  const options = optionsOf(f);
+  return { ...options, gap: 2, presenceGraceSec: 60, battleMinVoters: 2, spotify: { ...options.spotify, resumeDelaySec: 30 } };
+};
+const post = async (f, route, body) => {
+  const out = await call(f, 'POST', staff(f, route), { body });
+  assert.equal(out.status, 200, `${route} : ${out.text}`);
+  return out;
+};
+// Soirée où le bar a changé quatre réglages (et, pour ce soir seulement, la
+// lecture automatique et « Duos uniquement »), puis les a enregistrés.
+async function barNight() {
+  const night = await firstNight();
+  await post(night.f, '/api/staff/settings', { gap: 2, presenceGraceSec: 60, battleMinVoters: 2, autoPlay: true, duoOnly: true });
+  night.f.spotify.setOptions({ resumeDelaySec: 30 });
+  await post(night.f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  return night;
+}
+
+test('options par défaut du bar : enregistrées (seuls les écarts à l’usine, jamais les réglages d’un soir), elles reviennent par « Remettre les options par défaut », à la nouvelle soirée automatique et après un redémarrage ; une soirée reprise garde ses réglages', async () => {
+  const fresh = freshServer();
+  const expected = withBarDefaults(fresh);
+  const { f } = await barNight();
+  const file = lireJson(f.memory, DEFAULTS_FILE);
+  assert.deepEqual(sorted(Object.keys(file)), ['options', 'savedAt', 'version']);
+  assert.equal(file.version, 1);
+  assert.ok(Number.isFinite(Date.parse(file.savedAt)), 'date de l’enregistrement');
+  assert.deepEqual(file.options, BAR_DEFAULTS, 'seulement les écarts à l’usine, sans la lecture automatique ni « Duos uniquement »');
+  const state = defaultsState(f);
+  assert.deepEqual({ ...state, changed: sorted(state.changed) }, { savedAt: file.savedAt, changed: sorted(Object.keys(BAR_DEFAULTS)), differs: [], error: null });
+  assert.equal(notesOf(f).at(-1), 'Options par défaut enregistrées : 4 réglages différents des réglages d’usine.');
+  assert.ok(serverLog(f).includes('Options par défaut enregistrées : presenceGraceSec, gap, battleMinVoters, resumeDelaySec.'), serverLog(f).join('\n'));
+  // Changés ce soir : ils diffèrent des options par défaut jusqu'à la remise.
+  await post(f, '/api/staff/settings', { gap: 3, playDelaySec: 4 });
+  assert.deepEqual(defaultsState(f).differs, ['playDelaySec', 'gap']);
+  await post(f, '/api/staff/settings-reset', RESET_DEFAULTS);
+  assert.deepEqual(optionsOf(f), expected, 'remise : les options du bar');
+  assert.deepEqual(defaultsState(f).differs, []);
+  assert.equal(notesOf(f).at(-1), 'Options remises par défaut.');
+  // Nouvelle soirée automatique : les options du bar, notées au début de la soirée neuve.
+  await post(f, '/api/staff/settings', { gap: 5, presenceGraceSec: 90 });
+  f.spotify.setOptions({ resumeDelaySec: 0 });
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(optionsOf(f), expected, 'matin : les options du bar');
+  assert.equal(startedRules(f).presenceGraceSec, 60, 'règles notées : celles du bar');
+  // Soirée reprise après un redémarrage : ses réglages restent ; le fichier
+  // est relu, et la remise y revient encore. Spotify garde sa propre
+  // sauvegarde, que le harnais n'écrit pas (file: null) : jugé après la remise.
+  await post(f, '/api/staff/settings', { presenceGraceSec: 120 });
+  const again = harness({ persistent: true, memory: f.memory, loaded: plain(f.saves.at(-1)) });
+  again.startNight();
+  const { spotify: notSaved, ...resumed } = optionsOf(again);
+  const { spotify: barSpotify, ...expectedRest } = expected;
+  assert.deepEqual(resumed, { ...expectedRest, presenceGraceSec: 120 }, 'soirée reprise : ses réglages');
+  assert.deepEqual(sorted(defaultsState(again).changed), sorted(Object.keys(BAR_DEFAULTS)), 'fichier relu');
+  await post(again, '/api/staff/settings-reset', RESET_DEFAULTS);
+  assert.deepEqual(optionsOf(again), expected, 'remise après le redémarrage : les options du bar');
+});
+
+test('« Revenir aux réglages d’usine » : efface d’abord les options par défaut du bar (suppression impossible : erreur, rien ne change), puis remet les valeurs de l’installation, et la nouvelle soirée suivante aussi', async () => {
+  const fresh = freshServer();
+  const { f } = await barNight();
+  const before = f.memory.lire(DEFAULTS_FILE);
+  await post(f, '/api/staff/settings', { cap: 6 });
+  const optionsBefore = optionsOf(f);
+  const stateBefore = defaultsState(f);
+  f.memory.crochet = (op, chemin) => (op === 'unlink' && chemin === DEFAULTS_FILE ? 'EACCES' : null);
+  const refused = await call(f, 'POST', staff(f, '/api/staff/settings-reset'), { body: FACTORY_RESET });
+  f.memory.crochet = null;
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error, 'Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (EACCES).');
+  assert.equal(f.memory.lire(DEFAULTS_FILE), before, 'fichier gardé');
+  assert.deepEqual(optionsOf(f), optionsBefore, 'aucune option changée');
+  assert.deepEqual(defaultsState(f), stateBefore, 'options par défaut du bar gardées');
+  await post(f, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.equal(f.memory.existe(DEFAULTS_FILE), false, 'fichier effacé');
+  assert.deepEqual(optionsOf(f), optionsOf(fresh), 'valeurs de l’installation');
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  assert.equal(notesOf(f).at(-1), 'Réglages d’usine remis : options par défaut du bar effacées.');
+  assert.ok(serverLog(f).includes('Réglages d’usine remis : options par défaut du bar effacées.'));
+  await post(f, '/api/staff/settings', { gap: 6, battleMinVoters: 9 });
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(optionsOf(f), optionsOf(fresh), 'nouvelle soirée : valeurs de l’installation');
+  // Sans options du bar, le retour à l'usine ne trouve rien à effacer.
+  await post(f, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+});
+
+test('enregistrer les options par défaut : confirmation exigée ; rien qui diffère de l’usine : pas de fichier ; écriture ou suppression impossible : erreur, l’ancien fichier et les options par défaut restent ; valeur hors bornes jamais enregistrée', async () => {
+  const { f } = await firstNight();
+  const missing = await call(f, 'POST', staff(f, '/api/staff/settings-defaults'), { body: {} });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.error, 'Confirmation de l’enregistrement des options par défaut manquante.');
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.equal(f.memory.existe(DEFAULTS_FILE), false, 'rien à garder : pas de fichier');
+  assert.equal(notesOf(f).at(-1), 'Options par défaut enregistrées : les réglages d’usine.');
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  // Un premier enregistrement, puis une écriture impossible.
+  await post(f, '/api/staff/settings', { cap: 5 });
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.equal(notesOf(f).at(-1), 'Options par défaut enregistrées : 1 réglage différent des réglages d’usine.');
+  const first = f.memory.lire(DEFAULTS_FILE);
+  const firstState = defaultsState(f);
+  await post(f, '/api/staff/settings', { cap: 7, lineFirstFirst: true });
+  f.memory.crochet = (op, chemin) => (op === 'write' && chemin === `${DEFAULTS_FILE}.tmp` ? 'ENOSPC' : null);
+  const full = await call(f, 'POST', staff(f, '/api/staff/settings-defaults'), { body: SAVE_DEFAULTS });
+  f.memory.crochet = null;
+  assert.equal(full.status, 400);
+  assert.equal(full.body.error, 'Options par défaut non enregistrées : écriture impossible (ENOSPC).');
+  assert.equal(f.memory.lire(DEFAULTS_FILE), first, 'ancien fichier gardé');
+  assert.deepEqual(defaultsState(f), { ...firstState, differs: ['cap', 'lineFirstFirst'] }, 'le recul de 5 reste l’option par défaut');
+  // Revenu aux valeurs d'usine : l'enregistrement retire le fichier (suppression impossible : erreur, fichier gardé).
+  await post(f, '/api/staff/settings', { cap: 2, lineFirstFirst: false });
+  f.memory.crochet = (op, chemin) => (op === 'unlink' && chemin === DEFAULTS_FILE ? 'EPERM' : null);
+  const kept = await call(f, 'POST', staff(f, '/api/staff/settings-defaults'), { body: SAVE_DEFAULTS });
+  f.memory.crochet = null;
+  assert.equal(kept.status, 400);
+  assert.equal(kept.body.error, 'Options par défaut non enregistrées : écriture impossible (EPERM).');
+  assert.equal(f.memory.lire(DEFAULTS_FILE), first);
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.equal(f.memory.existe(DEFAULTS_FILE), false, 'aucun écart : fichier retiré');
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  // Valeur hors des bornes de la page (vote Battle de 90 s, écrit à la main) : jamais enregistrée, une ligne au journal du serveur.
+  f.battleVote.cooldownMs = 90000;
+  await post(f, '/api/staff/settings', { cap: 3 });
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.deepEqual(lireJson(f.memory, DEFAULTS_FILE).options, { cap: 3 });
+  assert.ok(serverLog(f).includes('Options par défaut : « battleCooldownMin » non enregistré (1.5), hors des bornes de la page du bar.'), serverLog(f).join('\n'));
+});
+
+test('options par défaut lues au démarrage : valeur hors bornes, d’un autre type ou inconnue écartée (réglage d’usine, une ligne au journal du serveur), « weightedTables » sans rotation des tables aussi ; démarrage sans sauvegarde de soirée : la soirée neuve les prend ; fichier illisible : réglages d’usine et erreur montrée au bar, jusqu’au prochain enregistrement ou au retour à l’usine', async () => {
+  const memory = memoryDisk();
+  memory.ecrire(DEFAULTS_FILE, '{"version":1,"savedAt":"2026-12-21T01:10:00.000Z","options":{"gap":2,"cap":99,"presenceGraceSec":"x",' +
+    '"singerSongSettings":"non","inconnu":true,"weightedTables":true,"autoResume":false,"__proto__":{"gap":9}}}');
+  const f = harness({ persistent: true, memory });
+  f.startNight();
+  assert.deepEqual(defaultsState(f), { savedAt: '2026-12-21T01:10:00.000Z', changed: ['gap', 'autoResume'], differs: [], error: null });
+  assert.equal(f.sched.opts.gap, 2, 'soirée neuve : les options du bar');
+  assert.equal(f.spotify.config.autoResume, false);
+  assert.equal(f.sched.opts.cap, 2, 'valeur écartée : réglage d’usine');
+  const log = serverLog(f);
+  for (const [key, shown] of [['cap', '99'], ['presenceGraceSec', '"x"'], ['singerSongSettings', '"non"'], ['inconnu', 'true'],
+    ['weightedTables', 'true'], ['__proto__', '{"gap":9}']]) {
+    assert.ok(log.includes(`Options par défaut : « ${key} » écarté (${shown}), réglage d’usine utilisé.`), `${key} :\n${log.join('\n')}`);
+  }
+  // La même chose avec la rotation des tables enregistrée : le compromis reste.
+  const both = memoryDisk();
+  both.ecrire(DEFAULTS_FILE, JSON.stringify({ version: 1, savedAt: null, options: { tableRotation: true, weightedTables: true } }));
+  const w = harness({ persistent: true, memory: both });
+  assert.deepEqual(defaultsState(w).changed, ['tableRotation', 'weightedTables']);
+  // Démarrage sans sauvegarde de soirée, écritures impossibles : les options
+  // reviennent en mémoire (Spotify tel quel) et le journal du serveur le dit.
+  const failing = memoryDisk();
+  failing.ecrire(DEFAULTS_FILE, JSON.stringify({ version: 1, savedAt: null, options: { battleMinVoters: 2, resumeDelaySec: 30 } }));
+  const k = harness({ persistent: true, memory: failing });
+  failing.crochet = (op, chemin) => (op === 'write' && /^data\/battle-vote\.json/.test(chemin) ? 'ENOSPC' : null);
+  k.spotify.setOptions = () => { throw new Error('disque plein'); };
+  k.startNight();
+  failing.crochet = null;
+  assert.equal(k.battleVote.minVoters, 2, 'réglage Battle remis en mémoire');
+  assert.equal(k.spotify.config.resumeDelaySec, 3, 'Spotify tel quel');
+  assert.ok(serverLog(k).includes('Démarrage : réglages Battle par défaut non écrits dans data/battle-vote.json (ENOSPC).'), serverLog(k).join('\n'));
+  assert.ok(serverLog(k).includes('Démarrage : automatismes Spotify non remis aux options par défaut (disque plein).'));
+  // Fichier illisible, version inconnue, options absentes ou en liste.
+  for (const [text, label] of [['pas du JSON', 'illisible'], ['{"version":2,"options":{"gap":2}}', 'version inconnue'],
+    ['{"version":1}', 'options absentes'], ['{"version":1,"options":[2]}', 'options en liste'], ['null', 'null']]) {
+    const disk = memoryDisk();
+    disk.ecrire(DEFAULTS_FILE, text);
+    const g = harness({ persistent: true, memory: disk });
+    g.startNight();
+    assert.deepEqual(defaultsState(g), { ...NO_BAR_DEFAULTS, error: UNREADABLE }, label);
+    assert.equal(g.sched.opts.gap, 4, `${label} : réglages d’usine`);
+    assert.ok(serverLog(g).some(line => line.startsWith('Options par défaut illisibles (data/default-options.json, ')), `${label} :\n${serverLog(g).join('\n')}`);
+  }
+  // Le prochain enregistrement remplace le fichier illisible ; le retour à l'usine l'efface.
+  const saved = memoryDisk();
+  saved.ecrire(DEFAULTS_FILE, 'pas du JSON');
+  const g = harness({ persistent: true, memory: saved });
+  g.startNight();
+  await post(g, '/api/staff/settings', { gap: 3 });
+  await post(g, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.deepEqual(lireJson(saved, DEFAULTS_FILE).options, { gap: 3 });
+  assert.equal(defaultsState(g).error, null);
+  const erased = memoryDisk();
+  erased.ecrire(DEFAULTS_FILE, 'pas du JSON');
+  const h = harness({ persistent: true, memory: erased });
+  h.startNight();
+  await post(h, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.equal(erased.existe(DEFAULTS_FILE), false);
+  assert.deepEqual(defaultsState(h), NO_BAR_DEFAULTS);
+});
+
+test('options par défaut : les bornes lues dans le fichier sont celles de la page du bar et de Spotify (minimum et maximum acceptés, un de moins ou de plus refusé, des deux côtés)', async () => {
+  const BOUNDS = { pushDelaySec: [0, 180], playDelaySec: [0, 30], repeatWarnMin: [0, 240], presenceGraceSec: [10, 300], presenceMaxSkips: [1, 10],
+    maxSongSec: [120, 900], gap: [1, 10], cap: [1, 50], firstRunMax: [0, 50], lineHeadStartMin: [0, 120], battleCooldownMin: [1, 120],
+    battleRejectedCooldownMin: [1, 120], battleVoteMin: [1, 120], battleMinVoters: [1, 100] };
+  const SPOTIFY_BOUNDS = { resumeDelaySec: [0, 300], pauseLeadSec: [0, 10] };
+  const tries = ([min, max]) => [[min, true], [max, true], [min - 1, false], [max + 1, false]];
+  const { f } = await firstNight();
+  for (const [key, bounds] of Object.entries(BOUNDS)) {
+    for (const [value, ok] of tries(bounds)) {
+      const out = await call(f, 'POST', staff(f, '/api/staff/settings'), { body: { [key]: value } });
+      assert.equal(out.status, ok ? 200 : 400, `page du bar, ${key} = ${value}`);
+    }
+  }
+  for (const [key, bounds] of Object.entries(SPOTIFY_BOUNDS)) {
+    for (const [value, ok] of tries(bounds)) {
+      let accepted = true;
+      try { f.spotify.setOptions({ [key]: value }); } catch { accepted = false; }
+      assert.equal(accepted, ok, `Spotify, ${key} = ${value}`);
+    }
+  }
+  const all = { ...BOUNDS, ...SPOTIFY_BOUNDS };
+  for (const [index, label] of ['minimum', 'maximum', 'un de moins', 'un de plus'].entries()) {
+    const options = Object.fromEntries(Object.entries(all).map(([key, bounds]) => [key, tries(bounds)[index][0]]));
+    const memory = memoryDisk();
+    memory.ecrire(DEFAULTS_FILE, JSON.stringify({ version: 1, savedAt: null, options }));
+    const g = harness({ persistent: true, memory });
+    const dropped = serverLog(g).filter(line => line.startsWith('Options par défaut : « '));
+    assert.equal(dropped.length, index < 2 ? 0 : Object.keys(all).length, `${label} :\n${dropped.join('\n')}`);
+  }
+});
+
+test('options par défaut en démo : le fichier n’est ni lu ni écrit ; enregistrer, remettre et revenir à l’usine marchent en mémoire', async () => {
+  const memory = memoryDisk();
+  const text = JSON.stringify({ version: 1, savedAt: null, options: { gap: 3 } });
+  memory.ecrire(DEFAULTS_FILE, text);
+  const f = harness({ memory });
+  f.journal.open({ rules: {} });
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS, 'fichier ignoré');
+  assert.equal(f.sched.opts.gap, 4);
+  await post(f, '/api/staff/settings', { gap: 2, playDelaySec: 5 });
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  const state = defaultsState(f);
+  assert.deepEqual([state.changed, state.differs, state.error], [['playDelaySec', 'gap'], [], null]);
+  assert.ok(Number.isFinite(Date.parse(state.savedAt)));
+  assert.equal(memory.lire(DEFAULTS_FILE), text, 'fichier inchangé');
+  await post(f, '/api/staff/settings', { gap: 6 });
+  await post(f, '/api/staff/settings-reset', RESET_DEFAULTS);
+  assert.equal(f.sched.opts.gap, 2, 'remise : les options gardées en mémoire');
+  await post(f, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.equal(f.sched.opts.gap, 4);
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  assert.equal(memory.lire(DEFAULTS_FILE), text, 'fichier inchangé');
 });

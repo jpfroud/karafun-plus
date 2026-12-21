@@ -42,6 +42,11 @@
 // Le bouton « Postuler », court, tenait à côté du texte de la carte d'un seul
 // appel et l'écrasait à 164 px (360 px de large) : le texte garde 200 px.
 //
+// Demande du 20 décembre 2026 : l'auteur d'un appel peut écrire un mot pour
+// la salle (80 caractères au plus) et l'artiste suit le titre. Le mot le plus
+// long, même sans une espace, reste dans sa carte, sa ligne ou sa fiche, et
+// ne pousse aucun bouton hors de l'écran.
+//
 // Le DOM simulé de client-ui-coverage.test.js ne calcule pas la mise en page :
 // seul un vrai navigateur mesure ces tailles. Aucun serveur ni port : la vraie
 // page (client.html, app.css, client-i18n.js) est servie par Playwright.
@@ -230,6 +235,76 @@ const barBox = page => page.evaluate(() => {
         assert.ok(row.h <= 140, `${at} : ligne compacte (${JSON.stringify(row)})`);
         await assertNoOverflowX(page, width, '#queueList', at);
         await context.close();
+      }
+    }
+
+    // Mot de l'auteur d'un appel : 80 caractères, en phrase ou d'un seul
+    // tenant. Carte d'un appel, liste de plusieurs, ligne de « La file »,
+    // fiche du niveau : le mot reste dans son cadre, « Postuler » garde ses
+    // 44 px (40 dans la file) dans l'écran.
+    const inside = (page, selector, frame) => page.evaluate(([selector, frame]) => [...document.querySelectorAll(selector)].map(node => {
+      const box = node.getBoundingClientRect(), outer = node.closest(frame).getBoundingClientRect();
+      return { w: Math.round(box.width), h: Math.round(box.height), ok: box.width > 0 && box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5 };
+    }), [selector, frame]);
+    const notes = { phrase: 'cherche une voix aiguë pour le refrain, débutant bienvenu, on répète avant !', bloc: 'a'.repeat(80) };
+    for (const [width, height] of [[320, 568], [375, 667]]) {
+      for (const [label, note] of Object.entries(notes)) {
+        const at = `${width}x${height}, mot de l'auteur (${label})`;
+        const noted = openDuet('o1', 'Marie-Christine', 12, 'Je veux te voir', { note });
+        const line = { source: 'helper', id: 'o', ids: ['o'], name: 'Marie-Christine', pos: 1, title: 'Je veux te voir', eta: Date.now() + 600000,
+          song: { entryId: 'o1', songId: 50, title: 'Je veux te voir', artist: 'Artiste', duet: { state: 'open', kind: 'duo', note } } };
+        const { page, context } = await openPage(browser, { width, height, state: stateOf({ queue: [line], openDuets: [noted] }) });
+        const box = await barBox(page);
+        assert.ok(box.items[0].text >= 200, `${at} : texte de la carte lisible (${JSON.stringify(box)})`);
+        assert.deepEqual((await inside(page, '#infoBar .open-note', '.info-item')).map(note => note.ok), [true], `${at} : le mot dans la carte`);
+        assert.ok((await page.locator('#infoBar [data-open-join="o1"]').boundingBox()).height >= 44, `${at} : « Postuler » de 44 px`);
+        await assertNoOverflowX(page, width, '#infoBar', `${at}, carte`);
+        measures.push(`${at} : carte de ${box.items[0].h} px`);
+        // « La file » : le mot à côté de « Postuler », sous le nom et le titre.
+        await page.locator('#nav-queue').click();
+        await page.waitForSelector('#queueList [data-open-join="o1"]');
+        assert.deepEqual((await inside(page, '#queueList .open-note', 'li')).map(note => note.ok), [true], `${at} : le mot dans la ligne de la file`);
+        const join = await page.locator('#queueList [data-open-join="o1"]').boundingBox();
+        assert.ok(join.height >= 40 && join.width >= 60, `${at} : « Postuler » entier dans la file (${JSON.stringify(join)})`);
+        await assertNoOverflowX(page, width, '#queueList', `${at}, file`);
+        // Fiche du niveau : le mot, attribué à son auteur, dans la fiche.
+        await page.locator('#queueList [data-open-join="o1"]').click();
+        await page.waitForSelector('#sheetPanel [data-level="3"]');
+        assert.deepEqual((await inside(page, '#sheetPanel .open-note', '#sheetPanel')).map(note => note.ok), [true], `${at} : le mot dans la fiche du niveau`);
+        await page.locator('#sheetPanel [data-level="3"]').click({ trial: true, timeout: 2000 });
+        await assertNoOverflowX(page, width, '#sheetPanel', `${at}, fiche du niveau`);
+        await context.close();
+        // Plusieurs appels : chaque mot dans sa ligne, la liste reste bornée et défile.
+        const several = await openPage(browser, { width, height, ready: '#infoBar .open-calls li',
+          state: stateOf({ openDuets: [noted, openDuet('o2', 'Maximilien', 4, 'Rock', { note }), openDuet('o3', 'Anne-Sophie', 7, 'Slow')] }) });
+        assert.deepEqual((await inside(several.page, '#infoBar .open-calls .open-note', 'li')).map(note => note.ok), [true, true], `${at} : chaque mot dans sa ligne`);
+        const list = await listBox(several.page);
+        assert.ok(list.h <= 164 && list.scroll, `${at} : liste bornée, qui défile (${JSON.stringify(list)})`);
+        assert.ok(list.buttons.every(h => h >= 44), `${at} : « Postuler » de 44 px (${JSON.stringify(list)})`);
+        await assertNoOverflowX(several.page, width, '#infoBar', `${at}, liste d'appels`);
+        await several.context.close();
+        // Son auteur : le mot sous son titre, dans la carte ; la fiche de
+        // l'appel porte le champ, dans l'écran, sans que le clavier s'ouvre
+        // (le focus reste sur ✕).
+        const own = await openPage(browser, { width, height, ready: '#peopleList .song-stack li', state: stateOf({ tablePeople: [person('alice', 'Alice', { songs: [
+          { entryId: 'e1', songId: 1, title: 'Je veux te voir', artist: 'Artiste', duet: { state: 'open', kind: 'duo', note } },
+          { entryId: 'e2', songId: 2, title: 'Tube', artist: 'Groupe' }] })] }) });
+        assert.deepEqual((await inside(own.page, '#peopleList .open-note', '.person-card')).map(note => note.ok), [true], `${at} : le mot sous le titre de son auteur`);
+        await assertNoOverflowX(own.page, width, '#peopleList', `${at}, Ma table`);
+        await own.page.locator('#peopleList [data-song-more="r:alice:e2"]').click();
+        await own.page.locator('#peopleList [data-duet-open="e2"]').click();
+        await own.page.waitForSelector('#sheetPanel #openNote');
+        const field = (await inside(own.page, '#sheetPanel #openNote, #sheetPanel label[for="openNote"]', '#sheetPanel'));
+        assert.deepEqual(field.map(node => node.ok), [true, true], `${at} : libellé et champ dans la fiche (${JSON.stringify(field)})`);
+        assert.ok(field.some(node => node.h >= 44), `${at} : champ de 44 px de haut au moins (${JSON.stringify(field)})`);
+        assert.equal(await own.page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName), 'BUTTON', `${at} : le focus n'est pas dans le champ`);
+        await own.page.locator('#openNote').fill(note);
+        await own.page.locator('#sheetPanel [data-open-call]').click({ trial: true, timeout: 2000 });
+        await assertNoOverflowX(own.page, width, '#sheetPanel', `${at}, fiche de l'appel`);
+        await Promise.all([own.page.waitForResponse(response => response.url().endsWith('/api/table/duet/open')),
+          own.page.locator('#sheetPanel [data-open-call]').click()]);
+        assert.deepEqual(own.opened, [['e2', undefined]], `${at} : l'appel part`);
+        await own.context.close();
       }
     }
 

@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Scheduler, DEFER_MAX } = require('./scheduler');
 const { STAGE_ENDS_LIMIT } = require('./lib/scheduler/passages');
-const { BEHIND_MAX, DECLINE_REASONS, duetLevel } = require('./lib/scheduler/common');
+const { BEHIND_MAX, DECLINE_REASONS, duetLevel, shortText } = require('./lib/scheduler/common');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent } = require('./private-event');
@@ -59,14 +59,19 @@ const DAY_MS = 24 * 3600 * 1000;
 // les accords du bar et les demandes en attente (`phones`), et son
 // interrupteur (`settings.onePersonPerPhone`, coupé par défaut) ; une v3.8
 // les ignore (un téléphone y inscrit autant de personnes qu'il veut, et le
-// bar n'y voit pas les téléphones partagés).
+// bar n'y voit pas les téléphones partagés). v3.10.0 y ajoute le mode « File
+// d'attente » (`opts.waitLine`, en service par défaut, `opts.lineHeadStartMin`,
+// et ses deux cases `opts.lineTableTurn` et `opts.lineFirstFirst`)
+// et le repère de la place de chacun (`placeTurn`, aussi dans le reçu d'un
+// envoi et dans une place cédée, `givenWait`) ; une v3.9 les ignore : la
+// soirée y reprend dans le mode par tours réglé avant, sans ces places.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
 // le rappelle pour les champs de premier niveau, de l'ordonnanceur et des
 // sélections gardées avec l'envoi en cours et les titres suivis ; les autres
 // champs de ces deux-là, que pose server.js, se vérifient à la main.
-const FULL_RESTORE_SINCE = 'v3.9.0';
+const FULL_RESTORE_SINCE = 'v3.10.0';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -100,6 +105,8 @@ function cleanSongSettings(song) {
 // gardée sans niveau.
 // Personnes écartées d'un appel (rouvert, ou candidat refusé) : des
 // identifiants, chacun une fois.
+// Note de l'appel (20 décembre 2026), sur l'appel ouvert ou dans `call` :
+// nettoyée comme à l'ouverture (shortText), retirée si rien n'en reste.
 function cleanIds(ids) {
   return Array.isArray(ids) ? [...new Set(ids.filter(id => typeof id === 'string' && id))] : [];
 }
@@ -107,14 +114,16 @@ function cleanOpenDuet(song) {
   const d = song?.duet;
   if (d && typeof d === 'object' && d.state === 'open') {
     const excludedIds = cleanIds(d.excludedIds);
+    const note = shortText(d.note);
     song.duet = { state: 'open', openedAt: Number.isFinite(d.openedAt) && d.openedAt > 0 ? d.openedAt : Date.now(),
-      ...(excludedIds.length ? { excludedIds } : {}) };
+      ...(excludedIds.length ? { excludedIds } : {}), ...(note ? { note } : {}) };
   } else if (d && typeof d === 'object' && 'call' in d) {
     const call = d.state === 'accepted' && d.call && typeof d.call === 'object' ? d.call : null;
     const excludedIds = cleanIds(call?.excludedIds);
+    const note = shortText(call?.note);
     if (!call) delete d.call;
     else d.call = { ...(duetLevel(call.partnerLevel) ? { partnerLevel: duetLevel(call.partnerLevel) } : {}),
-      ...(excludedIds.length ? { excludedIds } : {}) };
+      ...(excludedIds.length ? { excludedIds } : {}), ...(note ? { note } : {}) };
   }
   for (const row of Array.isArray(song?.duoRequests) ? song.duoRequests : []) {
     if (row && typeof row === 'object' && 'level' in row && !duetLevel(row.level)) delete row.level;
@@ -482,6 +491,11 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     // passages) : abîmée, elle est oubliée ; le passage ne compte alors pas
     // comme une arrivée.
     if (person.firstAskedAt !== undefined && !(Number.isFinite(person.firstAskedAt) && person.firstAskedAt >= 0)) delete person.firstAskedAt;
+    // Repère de sa place dans la file d'attente (v3.10.0, line.js) : abîmé,
+    // il est oublié, et son dernier passage sur scène en tient lieu.
+    const turnOk = turn => Number.isSafeInteger(turn) && turn >= 0;
+    if (person.placeTurn !== undefined && !turnOk(person.placeTurn)) delete person.placeTurn;
+    if (person.givenWait?.placeTurn !== undefined && !turnOk(person.givenWait.placeTurn)) delete person.givenWait.placeTurn;
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
     // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
     // et un `why` qui n'est pas un code connu est retiré, sans échec.
@@ -635,6 +649,9 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     if (p.readySince == null && Number.isFinite(p.waitingSince) && p.waitingSince >= 0) {
       p.readySince = Math.min(p.waitingSince, restoredAt);
     }
+    // Repère au-delà du compteur (même sauvegarde) : ramené au dernier passage.
+    if ((p.placeTurn || 0) > tmp.appearanceSerial) p.placeTurn = tmp.appearanceSerial;
+    if ((p.givenWait?.placeTurn || 0) > tmp.appearanceSerial) p.givenWait.placeTurn = tmp.appearanceSerial;
     if ((p.lastAppearanceTurn || 0) <= tmp.appearanceSerial) continue;
     warnings.push(`dernier passage ${p.lastAppearanceTurn} de la personne ${p.id} au-delà du compteur des passages ` +
       `${tmp.appearanceSerial} : ramené à ${tmp.appearanceSerial}`);
