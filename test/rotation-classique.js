@@ -1,6 +1,6 @@
 'use strict';
 // Essais des trois modes par tours (« Chacun son tour », « Tables à tour de
-// rôle », « Compromis », rotation.js#_pick). Depuis la v3.10.0, une soirée
+// rôle », « Compromis », rotation.js#_pick). Depuis la v4.0.0, une soirée
 // démarre en « File d'attente » (lib/scheduler/line.js) : un essai écrit pour
 // les modes par tours le demande ici, au lieu de répéter `waitLine: false` à
 // chaque `new Scheduler()` et à chaque reprise d'une sauvegarde.

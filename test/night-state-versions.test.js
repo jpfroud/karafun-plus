@@ -59,7 +59,7 @@ function populatedNight() {
   // Duos ouverts (v3.8.0) : candidature avec niveau, duo né d'un appel
   // (`call`, qui se rouvre si l'invité s'en va) et personnes écartées d'un
   // appel rouvert (`excludedIds`, sur l'appel et dans `call`). Mot de l'appel
-  // pour la salle (v3.10.0) : `note`, sur l'appel et dans `call`.
+  // pour la salle (v4.0.0) : `note`, sur l'appel et dans `call`.
   scheduler.table('3'); scheduler.setHeadcount('3', 1); access.issue('3');
   const caller = scheduler.join({ tableId: '3', name: 'S06' });
   const open = scheduler.openDuet(caller, { song: { songId: 46, title: 'T5', artist: 'A' }, note: 'N1' });
@@ -75,7 +75,7 @@ function populatedNight() {
   const pending = { sel: next, before: new Set([7]), at: now, attempts: 1, retryAt: null };
   const tracked = [{ queueId: 7, sel: turn, addedAt: now, startedAt: now, awaitingPlay: true }];
   // Fin de soirée automatique (v3.5.0) : bandeau complet, marque durable d'un
-  // découpage et interrupteur du matin. `defaults` (v3.10.0) : options remises
+  // découpage et interrupteur du matin. `defaults` (v4.0.0) : options remises
   // par défaut par la nouvelle soirée automatique.
   return JSON.parse(JSON.stringify(snapshotNight({ scheduler, access, pending, tracked, settings: { auto: true, autoPlay: false,
     baseUrl: 'https://test.invalid', pushDelaySec: 45, playDelaySec: 8,

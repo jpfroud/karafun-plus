@@ -3,7 +3,7 @@
  * Règles de la file d'attente (logique pure, sans réseau).
  *
  * Mode « File d'attente » (`opts.waitLine`, en service par défaut depuis la
- * v3.10.0) : une seule file, la plus ancienne attente d'abord. Sa règle, ses
+ * v4.0.0) : une seule file, la plus ancienne attente d'abord. Sa règle, ses
  * exceptions et leurs raisons sont dans lib/scheduler/line.js. Le prochain
  * annoncé, les gestes du bar, les duos, la présence et les tables ci-dessous
  * y valent aussi ; les tours, la patience, la rotation des tables, le cycle

@@ -542,7 +542,7 @@ test('page du bar : poids des bonus identiques à BONUS_WEIGHTS de l’ordonnanc
   assert.deepEqual({ ...copy }, { ...BONUS_WEIGHTS });
 });
 
-// File d'attente (v3.10.0) : la page du bar écrit un bonus en minutes avec sa
+// File d'attente (v4.0.0) : la page du bar écrit un bonus en minutes avec sa
 // copie de LINE_BONUS_MIN et borne le champ de l'avance comme le serveur.
 test('page du bar : minutes d’un bonus et bornes de l’avance identiques à celles de l’ordonnanceur', () => {
   const { DEFAULTS, LINE_BONUS_MIN, LINE_HEAD_START_MAX } = require('../lib/scheduler/common');

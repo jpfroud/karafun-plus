@@ -7875,7 +7875,7 @@ test('file : « 1re fois » sur un premier passage, en français et en anglais',
 });
 
 // Soirée du 18 décembre 2026 : personne ne comprenait l'ordre de la file.
-// File d'attente (réglage d'origine du bar, v3.10.0) : la règle tient en une
+// File d'attente (réglage d'origine du bar, v4.0.0) : la règle tient en une
 // phrase au-dessus de la file. « 1re fois » n'y est plus une priorité : la
 // légende dit seulement que la personne n'a pas encore chanté, sans minutes
 // d'avance (décision du gérant du 19 décembre 2026 : « passe comme après
