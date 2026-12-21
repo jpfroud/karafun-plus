@@ -2040,3 +2040,265 @@ test('options par défaut au démarrage sur une soirée close d’office avant s
   assert.equal(b.f.settings.autoClose, undefined);
   assert.equal(notesOf(b.f).at(-1), 'Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.');
 });
+
+// ------------------------------------------------------------------ options par défaut du bar et réglages d'usine
+// Demande du gérant du 21 décembre 2026 : deux niveaux. Les options par
+// défaut du bar (data/default-options.json : seulement les réglages qui
+// diffèrent de l'usine) reviennent à chaque nouvelle soirée et par
+// « Remettre les options par défaut » ; « Revenir aux réglages d'usine »
+// efface ce fichier et remet les valeurs de l'installation.
+const DEFAULTS_FILE = 'data/default-options.json';
+const BAR_DEFAULTS = { gap: 2, presenceGraceSec: 60, battleMinVoters: 2, resumeDelaySec: 30 };
+const SAVE_DEFAULTS = { confirmation: 'GARDER CES OPTIONS' };
+const RESET_DEFAULTS = { confirmation: 'OPTIONS PAR DÉFAUT' };
+const FACTORY_RESET = { confirmation: 'RÉGLAGES D’USINE' };
+const NO_BAR_DEFAULTS = { savedAt: null, changed: [], differs: [], error: null };
+const UNREADABLE = 'Options par défaut illisibles : les réglages d’usine s’appliquent. Enregistre de nouveau tes options par défaut, ou reviens aux réglages d’usine.';
+const defaultsState = f => plain(f.staffState().defaultOptions);
+const sorted = list => [...list].sort();
+// Les options d'un serveur neuf, avec celles du bar par-dessus.
+const withBarDefaults = f => {
+  const options = optionsOf(f);
+  return { ...options, gap: 2, presenceGraceSec: 60, battleMinVoters: 2, spotify: { ...options.spotify, resumeDelaySec: 30 } };
+};
+const post = async (f, route, body) => {
+  const out = await call(f, 'POST', staff(f, route), { body });
+  assert.equal(out.status, 200, `${route} : ${out.text}`);
+  return out;
+};
+// Soirée où le bar a changé quatre réglages (et, pour ce soir seulement, la
+// lecture automatique et « Duos uniquement »), puis les a enregistrés.
+async function barNight() {
+  const night = await firstNight();
+  await post(night.f, '/api/staff/settings', { gap: 2, presenceGraceSec: 60, battleMinVoters: 2, autoPlay: true, duoOnly: true });
+  night.f.spotify.setOptions({ resumeDelaySec: 30 });
+  await post(night.f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  return night;
+}
+
+test('options par défaut du bar : enregistrées (seuls les écarts à l’usine, jamais les réglages d’un soir), elles reviennent par « Remettre les options par défaut », à la nouvelle soirée automatique et après un redémarrage ; une soirée reprise garde ses réglages', async () => {
+  const fresh = freshServer();
+  const expected = withBarDefaults(fresh);
+  const { f } = await barNight();
+  const file = lireJson(f.memory, DEFAULTS_FILE);
+  assert.deepEqual(sorted(Object.keys(file)), ['options', 'savedAt', 'version']);
+  assert.equal(file.version, 1);
+  assert.ok(Number.isFinite(Date.parse(file.savedAt)), 'date de l’enregistrement');
+  assert.deepEqual(file.options, BAR_DEFAULTS, 'seulement les écarts à l’usine, sans la lecture automatique ni « Duos uniquement »');
+  const state = defaultsState(f);
+  assert.deepEqual({ ...state, changed: sorted(state.changed) }, { savedAt: file.savedAt, changed: sorted(Object.keys(BAR_DEFAULTS)), differs: [], error: null });
+  assert.equal(notesOf(f).at(-1), 'Options par défaut enregistrées : 4 réglages différents des réglages d’usine.');
+  assert.ok(serverLog(f).includes('Options par défaut enregistrées : presenceGraceSec, gap, battleMinVoters, resumeDelaySec.'), serverLog(f).join('\n'));
+  // Changés ce soir : ils diffèrent des options par défaut jusqu'à la remise.
+  await post(f, '/api/staff/settings', { gap: 3, playDelaySec: 4 });
+  assert.deepEqual(defaultsState(f).differs, ['playDelaySec', 'gap']);
+  await post(f, '/api/staff/settings-reset', RESET_DEFAULTS);
+  assert.deepEqual(optionsOf(f), expected, 'remise : les options du bar');
+  assert.deepEqual(defaultsState(f).differs, []);
+  assert.equal(notesOf(f).at(-1), 'Options remises par défaut.');
+  // Nouvelle soirée automatique : les options du bar, notées au début de la soirée neuve.
+  await post(f, '/api/staff/settings', { gap: 5, presenceGraceSec: 90 });
+  f.spotify.setOptions({ resumeDelaySec: 0 });
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(optionsOf(f), expected, 'matin : les options du bar');
+  assert.equal(startedRules(f).presenceGraceSec, 60, 'règles notées : celles du bar');
+  // Soirée reprise après un redémarrage : ses réglages restent ; le fichier
+  // est relu, et la remise y revient encore. Spotify garde sa propre
+  // sauvegarde, que le harnais n'écrit pas (file: null) : jugé après la remise.
+  await post(f, '/api/staff/settings', { presenceGraceSec: 120 });
+  const again = harness({ persistent: true, memory: f.memory, loaded: plain(f.saves.at(-1)) });
+  again.startNight();
+  const { spotify: notSaved, ...resumed } = optionsOf(again);
+  const { spotify: barSpotify, ...expectedRest } = expected;
+  assert.deepEqual(resumed, { ...expectedRest, presenceGraceSec: 120 }, 'soirée reprise : ses réglages');
+  assert.deepEqual(sorted(defaultsState(again).changed), sorted(Object.keys(BAR_DEFAULTS)), 'fichier relu');
+  await post(again, '/api/staff/settings-reset', RESET_DEFAULTS);
+  assert.deepEqual(optionsOf(again), expected, 'remise après le redémarrage : les options du bar');
+});
+
+test('« Revenir aux réglages d’usine » : efface d’abord les options par défaut du bar (suppression impossible : erreur, rien ne change), puis remet les valeurs de l’installation, et la nouvelle soirée suivante aussi', async () => {
+  const fresh = freshServer();
+  const { f } = await barNight();
+  const before = f.memory.lire(DEFAULTS_FILE);
+  await post(f, '/api/staff/settings', { cap: 6 });
+  const optionsBefore = optionsOf(f);
+  const stateBefore = defaultsState(f);
+  f.memory.crochet = (op, chemin) => (op === 'unlink' && chemin === DEFAULTS_FILE ? 'EACCES' : null);
+  const refused = await call(f, 'POST', staff(f, '/api/staff/settings-reset'), { body: FACTORY_RESET });
+  f.memory.crochet = null;
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error, 'Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (EACCES).');
+  assert.equal(f.memory.lire(DEFAULTS_FILE), before, 'fichier gardé');
+  assert.deepEqual(optionsOf(f), optionsBefore, 'aucune option changée');
+  assert.deepEqual(defaultsState(f), stateBefore, 'options par défaut du bar gardées');
+  await post(f, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.equal(f.memory.existe(DEFAULTS_FILE), false, 'fichier effacé');
+  assert.deepEqual(optionsOf(f), optionsOf(fresh), 'valeurs de l’installation');
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  assert.equal(notesOf(f).at(-1), 'Réglages d’usine remis : options par défaut du bar effacées.');
+  assert.ok(serverLog(f).includes('Réglages d’usine remis : options par défaut du bar effacées.'));
+  await post(f, '/api/staff/settings', { gap: 6, battleMinVoters: 9 });
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(optionsOf(f), optionsOf(fresh), 'nouvelle soirée : valeurs de l’installation');
+  // Sans options du bar, le retour à l'usine ne trouve rien à effacer.
+  await post(f, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+});
+
+test('enregistrer les options par défaut : confirmation exigée ; rien qui diffère de l’usine : pas de fichier ; écriture ou suppression impossible : erreur, l’ancien fichier et les options par défaut restent ; valeur hors bornes jamais enregistrée', async () => {
+  const { f } = await firstNight();
+  const missing = await call(f, 'POST', staff(f, '/api/staff/settings-defaults'), { body: {} });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.error, 'Confirmation de l’enregistrement des options par défaut manquante.');
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.equal(f.memory.existe(DEFAULTS_FILE), false, 'rien à garder : pas de fichier');
+  assert.equal(notesOf(f).at(-1), 'Options par défaut enregistrées : les réglages d’usine.');
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  // Un premier enregistrement, puis une écriture impossible.
+  await post(f, '/api/staff/settings', { cap: 5 });
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.equal(notesOf(f).at(-1), 'Options par défaut enregistrées : 1 réglage différent des réglages d’usine.');
+  const first = f.memory.lire(DEFAULTS_FILE);
+  const firstState = defaultsState(f);
+  await post(f, '/api/staff/settings', { cap: 7, lineFirstFirst: true });
+  f.memory.crochet = (op, chemin) => (op === 'write' && chemin === `${DEFAULTS_FILE}.tmp` ? 'ENOSPC' : null);
+  const full = await call(f, 'POST', staff(f, '/api/staff/settings-defaults'), { body: SAVE_DEFAULTS });
+  f.memory.crochet = null;
+  assert.equal(full.status, 400);
+  assert.equal(full.body.error, 'Options par défaut non enregistrées : écriture impossible (ENOSPC).');
+  assert.equal(f.memory.lire(DEFAULTS_FILE), first, 'ancien fichier gardé');
+  assert.deepEqual(defaultsState(f), { ...firstState, differs: ['cap', 'lineFirstFirst'] }, 'le recul de 5 reste l’option par défaut');
+  // Revenu aux valeurs d'usine : l'enregistrement retire le fichier (suppression impossible : erreur, fichier gardé).
+  await post(f, '/api/staff/settings', { cap: 2, lineFirstFirst: false });
+  f.memory.crochet = (op, chemin) => (op === 'unlink' && chemin === DEFAULTS_FILE ? 'EPERM' : null);
+  const kept = await call(f, 'POST', staff(f, '/api/staff/settings-defaults'), { body: SAVE_DEFAULTS });
+  f.memory.crochet = null;
+  assert.equal(kept.status, 400);
+  assert.equal(kept.body.error, 'Options par défaut non enregistrées : écriture impossible (EPERM).');
+  assert.equal(f.memory.lire(DEFAULTS_FILE), first);
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.equal(f.memory.existe(DEFAULTS_FILE), false, 'aucun écart : fichier retiré');
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  // Valeur hors des bornes de la page (vote Battle de 90 s, écrit à la main) : jamais enregistrée, une ligne au journal du serveur.
+  f.battleVote.cooldownMs = 90000;
+  await post(f, '/api/staff/settings', { cap: 3 });
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.deepEqual(lireJson(f.memory, DEFAULTS_FILE).options, { cap: 3 });
+  assert.ok(serverLog(f).includes('Options par défaut : « battleCooldownMin » non enregistré (1.5), hors des bornes de la page du bar.'), serverLog(f).join('\n'));
+});
+
+test('options par défaut lues au démarrage : valeur hors bornes, d’un autre type ou inconnue écartée (réglage d’usine, une ligne au journal du serveur), « weightedTables » sans rotation des tables aussi ; démarrage sans sauvegarde de soirée : la soirée neuve les prend ; fichier illisible : réglages d’usine et erreur montrée au bar, jusqu’au prochain enregistrement ou au retour à l’usine', async () => {
+  const memory = memoryDisk();
+  memory.ecrire(DEFAULTS_FILE, '{"version":1,"savedAt":"2026-12-21T01:10:00.000Z","options":{"gap":2,"cap":99,"presenceGraceSec":"x",' +
+    '"singerSongSettings":"non","inconnu":true,"weightedTables":true,"autoResume":false,"__proto__":{"gap":9}}}');
+  const f = harness({ persistent: true, memory });
+  f.startNight();
+  assert.deepEqual(defaultsState(f), { savedAt: '2026-12-21T01:10:00.000Z', changed: ['gap', 'autoResume'], differs: [], error: null });
+  assert.equal(f.sched.opts.gap, 2, 'soirée neuve : les options du bar');
+  assert.equal(f.spotify.config.autoResume, false);
+  assert.equal(f.sched.opts.cap, 2, 'valeur écartée : réglage d’usine');
+  const log = serverLog(f);
+  for (const [key, shown] of [['cap', '99'], ['presenceGraceSec', '"x"'], ['singerSongSettings', '"non"'], ['inconnu', 'true'],
+    ['weightedTables', 'true'], ['__proto__', '{"gap":9}']]) {
+    assert.ok(log.includes(`Options par défaut : « ${key} » écarté (${shown}), réglage d’usine utilisé.`), `${key} :\n${log.join('\n')}`);
+  }
+  // La même chose avec la rotation des tables enregistrée : le compromis reste.
+  const both = memoryDisk();
+  both.ecrire(DEFAULTS_FILE, JSON.stringify({ version: 1, savedAt: null, options: { tableRotation: true, weightedTables: true } }));
+  const w = harness({ persistent: true, memory: both });
+  assert.deepEqual(defaultsState(w).changed, ['tableRotation', 'weightedTables']);
+  // Démarrage sans sauvegarde de soirée, écritures impossibles : les options
+  // reviennent en mémoire (Spotify tel quel) et le journal du serveur le dit.
+  const failing = memoryDisk();
+  failing.ecrire(DEFAULTS_FILE, JSON.stringify({ version: 1, savedAt: null, options: { battleMinVoters: 2, resumeDelaySec: 30 } }));
+  const k = harness({ persistent: true, memory: failing });
+  failing.crochet = (op, chemin) => (op === 'write' && /^data\/battle-vote\.json/.test(chemin) ? 'ENOSPC' : null);
+  k.spotify.setOptions = () => { throw new Error('disque plein'); };
+  k.startNight();
+  failing.crochet = null;
+  assert.equal(k.battleVote.minVoters, 2, 'réglage Battle remis en mémoire');
+  assert.equal(k.spotify.config.resumeDelaySec, 3, 'Spotify tel quel');
+  assert.ok(serverLog(k).includes('Démarrage : réglages Battle par défaut non écrits dans data/battle-vote.json (ENOSPC).'), serverLog(k).join('\n'));
+  assert.ok(serverLog(k).includes('Démarrage : automatismes Spotify non remis aux options par défaut (disque plein).'));
+  // Fichier illisible, version inconnue, options absentes ou en liste.
+  for (const [text, label] of [['pas du JSON', 'illisible'], ['{"version":2,"options":{"gap":2}}', 'version inconnue'],
+    ['{"version":1}', 'options absentes'], ['{"version":1,"options":[2]}', 'options en liste'], ['null', 'null']]) {
+    const disk = memoryDisk();
+    disk.ecrire(DEFAULTS_FILE, text);
+    const g = harness({ persistent: true, memory: disk });
+    g.startNight();
+    assert.deepEqual(defaultsState(g), { ...NO_BAR_DEFAULTS, error: UNREADABLE }, label);
+    assert.equal(g.sched.opts.gap, 4, `${label} : réglages d’usine`);
+    assert.ok(serverLog(g).some(line => line.startsWith('Options par défaut illisibles (data/default-options.json, ')), `${label} :\n${serverLog(g).join('\n')}`);
+  }
+  // Le prochain enregistrement remplace le fichier illisible ; le retour à l'usine l'efface.
+  const saved = memoryDisk();
+  saved.ecrire(DEFAULTS_FILE, 'pas du JSON');
+  const g = harness({ persistent: true, memory: saved });
+  g.startNight();
+  await post(g, '/api/staff/settings', { gap: 3 });
+  await post(g, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  assert.deepEqual(lireJson(saved, DEFAULTS_FILE).options, { gap: 3 });
+  assert.equal(defaultsState(g).error, null);
+  const erased = memoryDisk();
+  erased.ecrire(DEFAULTS_FILE, 'pas du JSON');
+  const h = harness({ persistent: true, memory: erased });
+  h.startNight();
+  await post(h, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.equal(erased.existe(DEFAULTS_FILE), false);
+  assert.deepEqual(defaultsState(h), NO_BAR_DEFAULTS);
+});
+
+test('options par défaut : les bornes lues dans le fichier sont celles de la page du bar et de Spotify (minimum et maximum acceptés, un de moins ou de plus refusé, des deux côtés)', async () => {
+  const BOUNDS = { pushDelaySec: [0, 180], playDelaySec: [0, 30], repeatWarnMin: [0, 240], presenceGraceSec: [10, 300], presenceMaxSkips: [1, 10],
+    maxSongSec: [120, 900], gap: [1, 10], cap: [1, 50], firstRunMax: [0, 50], lineHeadStartMin: [0, 120], battleCooldownMin: [1, 120],
+    battleRejectedCooldownMin: [1, 120], battleVoteMin: [1, 120], battleMinVoters: [1, 100] };
+  const SPOTIFY_BOUNDS = { resumeDelaySec: [0, 300], pauseLeadSec: [0, 10] };
+  const tries = ([min, max]) => [[min, true], [max, true], [min - 1, false], [max + 1, false]];
+  const { f } = await firstNight();
+  for (const [key, bounds] of Object.entries(BOUNDS)) {
+    for (const [value, ok] of tries(bounds)) {
+      const out = await call(f, 'POST', staff(f, '/api/staff/settings'), { body: { [key]: value } });
+      assert.equal(out.status, ok ? 200 : 400, `page du bar, ${key} = ${value}`);
+    }
+  }
+  for (const [key, bounds] of Object.entries(SPOTIFY_BOUNDS)) {
+    for (const [value, ok] of tries(bounds)) {
+      let accepted = true;
+      try { f.spotify.setOptions({ [key]: value }); } catch { accepted = false; }
+      assert.equal(accepted, ok, `Spotify, ${key} = ${value}`);
+    }
+  }
+  const all = { ...BOUNDS, ...SPOTIFY_BOUNDS };
+  for (const [index, label] of ['minimum', 'maximum', 'un de moins', 'un de plus'].entries()) {
+    const options = Object.fromEntries(Object.entries(all).map(([key, bounds]) => [key, tries(bounds)[index][0]]));
+    const memory = memoryDisk();
+    memory.ecrire(DEFAULTS_FILE, JSON.stringify({ version: 1, savedAt: null, options }));
+    const g = harness({ persistent: true, memory });
+    const dropped = serverLog(g).filter(line => line.startsWith('Options par défaut : « '));
+    assert.equal(dropped.length, index < 2 ? 0 : Object.keys(all).length, `${label} :\n${dropped.join('\n')}`);
+  }
+});
+
+test('options par défaut en démo : le fichier n’est ni lu ni écrit ; enregistrer, remettre et revenir à l’usine marchent en mémoire', async () => {
+  const memory = memoryDisk();
+  const text = JSON.stringify({ version: 1, savedAt: null, options: { gap: 3 } });
+  memory.ecrire(DEFAULTS_FILE, text);
+  const f = harness({ memory });
+  f.journal.open({ rules: {} });
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS, 'fichier ignoré');
+  assert.equal(f.sched.opts.gap, 4);
+  await post(f, '/api/staff/settings', { gap: 2, playDelaySec: 5 });
+  await post(f, '/api/staff/settings-defaults', SAVE_DEFAULTS);
+  const state = defaultsState(f);
+  assert.deepEqual([state.changed, state.differs, state.error], [['playDelaySec', 'gap'], [], null]);
+  assert.ok(Number.isFinite(Date.parse(state.savedAt)));
+  assert.equal(memory.lire(DEFAULTS_FILE), text, 'fichier inchangé');
+  await post(f, '/api/staff/settings', { gap: 6 });
+  await post(f, '/api/staff/settings-reset', RESET_DEFAULTS);
+  assert.equal(f.sched.opts.gap, 2, 'remise : les options gardées en mémoire');
+  await post(f, '/api/staff/settings-reset', FACTORY_RESET);
+  assert.equal(f.sched.opts.gap, 4);
+  assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
+  assert.equal(memory.lire(DEFAULTS_FILE), text, 'fichier inchangé');
+});

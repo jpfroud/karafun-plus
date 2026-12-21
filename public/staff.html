@@ -209,7 +209,7 @@
   </section>
 
   <section class="card rules-panel" data-tab="plus">
-    <div class="section-heading"><div><div class="eyebrow">Comportement</div><h2>Règles de la soirée</h2></div><span class="small muted">Chaque réglage s’enregistre dès qu’il change.</span></div>
+    <div class="section-heading"><div><div class="eyebrow">Comportement</div><h2>Règles de la soirée</h2></div><span class="small muted" id="rulesHint">Chaque réglage s’applique dès qu’il change, jusqu’à la nouvelle soirée automatique. Pour le garder : « Enregistrer comme options par défaut » (Fin de soirée).</span></div>
     <div class="row wrap"><label class="switch duo-only-switch"><input id="duoOnly" type="checkbox"> Duos uniquement</label><span class="save-status" data-save-status="duoOnly" aria-live="polite"></span></div>
     <p class="small muted">Soirée chargée : les clients ne peuvent ajouter que des duos, pour faire monter plus de monde sur scène par heure. Les titres déjà choisis restent. Un duo accepté ne redevient pas un solo par son auteur ni par une invitée de la même table (le titre peut être retiré). Comme d’habitude, une invitation sans réponse, refusée ou quittée par une autre table part en solo, et un duo déjà chargé dans KaraFun peut finir en solo si l’un des deux manque. Un duo ouvert (« Qui veut chanter en duo avec moi ? ») ne part pas sans partenaire : il attend qu’on le rejoigne. Se décoche à la nouvelle soirée (« Supprimer toutes les tables »).</p>
     <div class="row wrap"><label class="switch presence-switch"><input id="requirePresence" type="checkbox"> Exiger « Je suis là » avant l’envoi du titre</label><span class="save-status" data-save-status="requirePresence" aria-live="polite"></span></div>
@@ -322,7 +322,17 @@
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
     <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.</p>
-    <div class="table-reset"><button class="btn small danger" id="resetSettings">Remettre les options par défaut</button><span class="small muted">Remet toutes les options à leur valeur d’origine (délais, cases cochées, règles de rotation, Battle, « Je suis là », duos uniquement, durée des titres, heure de fermeture, Spotify automatique) : l’envoi automatique à KaraFun est rallumé si rien ne l’interdit (sauvegarde impossible, envoi interrompu à vérifier, droits KaraFun), la lecture automatique coupée. Garde le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file.</span></div>
+    <div class="table-reset defaults-box" id="defaultsBox">
+      <div class="defaults-text">
+        <p class="small" id="defaultsState">Options par défaut : les réglages d’usine.</p>
+        <p class="small muted" id="defaultsDiffer">Ce soir, tous les réglages sont ceux des options par défaut.</p>
+        <p class="small defaults-error" id="defaultsError" hidden></p>
+      </div>
+      <button class="btn small danger" id="resetSettings">Remettre les options par défaut</button>
+      <button class="btn small" id="saveDefaults" disabled>Enregistrer comme options par défaut</button>
+      <span class="small muted" id="defaultsHint">Chaque nouvelle soirée automatique repart des options par défaut. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file n’en font pas partie.</span>
+      <button type="button" class="link-btn small" id="factoryReset" hidden>Revenir aux réglages d’usine</button>
+    </div>
     <label class="switch evening-switch"><input type="checkbox" id="autoNewEvening"> Nouvelle soirée automatique le matin</label>
   </section>
 </main>
@@ -2687,6 +2697,7 @@
     const autoClose = S.autoNewEvening === false ? 'Nouvelle soirée automatique coupée : fais « Supprimer toutes les tables » à la fermeture.'
       : S.app?.mode === 'server' ? SERVER_AUTO_CLOSE : PC_AUTO_CLOSE;
     if ($('autoCloseHint').textContent !== autoClose) $('autoCloseHint').textContent = autoClose;
+    renderDefaults();
     $('autoPlayHeldTxt').hidden = !S.settings.autoPlayHeld;
     $('autoWarn').hidden = !!(S.settings.auto && S.settings.autoPlay);
     // Règle qui change ce que chaque client peut ajouter : rappelée sur Scène.
@@ -3101,17 +3112,59 @@
           : 'File vidée ; tables et chanteurs conservés.');
     } catch (error) { toast(error.message, true); }
   };
-  $('resetSettings').onclick = async () => {
-    if (!S) return;
-    // Ce qui change tout de suite pour la soirée en cours est dit d'abord.
-    // L'envoi automatique reste coupé tant que le serveur l'interdit (mêmes
-    // raisons que la route settings-reset, données par le serveur).
+  // Options par défaut du bar (Fin de soirée, 21 décembre 2026) : celles
+  // d'usine tant que le bar n'en a pas enregistré. Le serveur donne les clés
+  // (defaultOptions : changed, écarts à l'usine ; differs, écarts de ce soir) ;
+  // la page les nomme avec les mots de ses propres réglages, et les trois
+  // clés de l'ordre de passage n'en font qu'un.
+  const DEFAULT_OPTION_NAMES = { pushDelaySec: 'Envoi de la suivante', playDelaySec: 'Pause avant lecture automatique',
+    repeatWarnMin: 'Titre déjà chanté', presenceGraceSec: 'Délai pour répondre « Je suis là »', presenceMaxSkips: '« Je suis là » manqués',
+    maxSongSec: 'Durée maximale des chansons', singerSongSettings: 'Réglage des titres par les chanteurs',
+    autoNewEvening: 'Nouvelle soirée automatique le matin', onePersonPerPhone: 'Un prénom par téléphone aux tables',
+    gap: 'Écart à l’inscription', cap: 'Recul maximal', requirePresence: 'Exiger « Je suis là »',
+    waitLine: 'Ordre de passage', tableRotation: 'Ordre de passage', weightedTables: 'Ordre de passage',
+    interleaveArrivals: 'Intercaler une table qui arrive en nombre', firstRunMax: 'Nouveaux de suite au plus',
+    guestIsTurn: 'Duo où l’on est invité', lineHeadStartMin: 'Avance d’une première chanson', lineTableTurn: 'Alterner les tables',
+    lineFirstFirst: 'Premiers passages d’abord', battleCooldownMin: 'Délai après une Battle', battleRejectedCooldownMin: 'Délai après un refus de Battle',
+    battleVoteMin: 'Durée du vote Battle', battleMinVoters: 'Votants minimum', autoResume: 'Relancer Spotify',
+    autoPause: 'Pause de Spotify au début d’un titre', resumeDelaySec: 'Silence avant de relancer Spotify', pauseLeadSec: 'Coupure de Spotify avant un titre' };
+  const defaultsOf = () => ({ savedAt: null, changed: [], differs: [], error: null, ...(S?.defaultOptions || {}) });
+  const optionNames = keys => [...new Set((keys || []).map(key => DEFAULT_OPTION_NAMES[key] || 'Autre réglage'))];
+  const savedOn = savedAt => { const date = new Date(savedAt); return savedAt && !isNaN(date) ? ` le ${dayOf(date)} à ${hhmm(date)}` : ''; };
+  function renderDefaults() {
+    const d = defaultsOf();
+    const changed = optionNames(d.changed), differs = optionNames(d.differs);
+    const own = changed.length > 0;
+    const state = own ? `Options par défaut : les tiennes${savedOn(d.savedAt) ? `, enregistrées${savedOn(d.savedAt)}` : ''} ; ` +
+      `${plural(changed.length, 'réglage')} ${changed.length > 1 ? 'diffèrent' : 'diffère'} de l’usine (${changed.join(', ')}).`
+      : 'Options par défaut : les réglages d’usine.';
+    // Ce qui diffère ce soir y revient à la nouvelle soirée automatique ;
+    // coupée, la phrase s'arrête à la liste.
+    const many = differs.length > 1;
+    const differ = !differs.length ? 'Ce soir, tous les réglages sont ceux des options par défaut.'
+      : `Ce soir, ${plural(differs.length, 'réglage')} ${many ? 'diffèrent' : 'diffère'} des options par défaut (${differs.join(', ')})` +
+        (S.autoNewEvening !== false ? ` : ${many ? 'ils y reviendront' : 'il y reviendra'} à la nouvelle soirée automatique, sauf si tu ${many ? 'les enregistres' : 'l’enregistres'}.` : '.');
+    if ($('defaultsState').textContent !== state) $('defaultsState').textContent = state;
+    if ($('defaultsDiffer').textContent !== differ) $('defaultsDiffer').textContent = differ;
+    $('defaultsError').hidden = !d.error;
+    $('defaultsError').textContent = d.error || '';
+    // Rien à enregistrer quand ce soir suit déjà les options par défaut, sauf
+    // pour remplacer un fichier illisible ; le retour à l'usine n'est montré
+    // que s'il fait autre chose que la remise.
+    $('saveDefaults').disabled = !d.differs.length && !d.error;
+    $('factoryReset').hidden = !own && !d.error;
+  }
+  // Ce que toute remise des options change tout de suite pour la soirée en
+  // cours, hors des options par défaut : l'envoi automatique (resté coupé
+  // tant que le serveur l'interdit, mêmes raisons que la route
+  // settings-reset), la lecture automatique, « Duos uniquement » et l'heure
+  // de fermeture.
+  function eveningResetNotes() {
     const autoBlocked = S.autoBlocked || '';
-    const now = [!S.settings?.auto ? (autoBlocked ? `L’envoi automatique à KaraFun restera coupé : ${autoBlocked}.`
+    return [!S.settings?.auto ? (autoBlocked ? `L’envoi automatique à KaraFun restera coupé : ${autoBlocked}.`
       : 'L’envoi automatique à KaraFun sera rallumé.') : '',
       S.settings?.autoPlay ? 'La lecture automatique sera coupée.' : '',
       S.settings?.duoOnly ? 'Les solos seront de nouveau permis.' : '',
-      S.settings?.onePersonPerPhone ? 'La règle « un prénom par téléphone » sera coupée.' : '',
       S.closing ? 'L’heure de fermeture sera retirée.' : '',
       // File complète jusqu'à l'heure (ou heure passée) : sans elle, l'envoi
       // (rallumé ou déjà actif) fait partir les titres d'après, retenus une
@@ -3121,16 +3174,58 @@
           : 'Le titre retenu par la fermeture repartira vers KaraFun')
           : S.closing.afterCount > 1 ? `Les ${S.closing.afterCount} titres prévus après l’heure de fermeture partiront aussi vers KaraFun`
           : 'Le titre prévu après l’heure de fermeture partira aussi vers KaraFun') + ' : vide la file d’abord si la soirée est finie.' : '',
-      S.autoNewEvening === false ? 'La nouvelle soirée automatique du matin sera rallumée.' : ''].filter(Boolean).join(' ');
-    if (!confirm(`Remettre toutes les options à leur valeur d’origine ?${now ? ` ${now}` : ''} Délais, cases cochées, règles de rotation, Battle, « Je suis là » et durée des titres reviennent aussi par défaut, comme les automatismes Spotify. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.`)) return;
+    ].filter(Boolean).join(' ');
+  }
+  const KEPT_BY_RESET = 'Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.';
+  // Remise (par défaut ou d'usine) : envoi, puis le message, avec ce que le
+  // serveur n'a pas pu remettre.
+  async function resetOptions(confirmation, done) {
     try {
-      const result = await post('/api/staff/settings-reset', { confirmation: 'OPTIONS PAR DÉFAUT' });
+      const result = await post('/api/staff/settings-reset', { confirmation });
       await load();
-      toast(['Options remises par défaut.',
+      toast([done,
         result.kept?.includes('auto') ? `L’envoi automatique reste coupé : ${String(result.autoBlocked || 'vérifie KaraFun').replace(/[.!?\s]+$/, '')}.` : '',
         result.spotifyError ? `Automatismes Spotify non remis : ${result.spotifyError}` : ''].filter(Boolean).join(' '),
       !!result.spotifyError);
     } catch (error) { toast(error.message, true); }
+  }
+  $('resetSettings').onclick = async () => {
+    if (!S) return;
+    // Lesquelles, puis ce qui y revient ce soir, puis le reste de la soirée.
+    const d = defaultsOf();
+    const differs = optionNames(d.differs);
+    const which = optionNames(d.changed).length ? `Ce sont les tiennes${savedOn(d.savedAt) ? `, enregistrées${savedOn(d.savedAt)}` : ''}.`
+      : 'Ce sont les réglages d’usine.';
+    const back = !differs.length ? 'Les réglages de ce soir sont déjà ceux-là.'
+      : `${differs.length > 1 ? `${differs.length} réglages de ce soir y reviennent` : '1 réglage de ce soir y revient'} : ${differs.join(', ')}.`;
+    const now = eveningResetNotes();
+    if (!confirm(`Remettre les options par défaut ? ${which} ${back}${now ? ` ${now}` : ''} ${KEPT_BY_RESET}`)) return;
+    await resetOptions('OPTIONS PAR DÉFAUT', 'Options remises par défaut.');
+  };
+  $('saveDefaults').onclick = async () => {
+    if (!S) return;
+    const d = defaultsOf();
+    const differs = optionNames(d.differs);
+    // Sans écart, seul un fichier illisible permet l'enregistrement : il est effacé.
+    const what = differs.length ? `Changent : ${differs.join(', ')}.${d.error ? ' Le fichier illisible sera remplacé.' : ''}`
+      : `Ce sont les réglages d’usine${d.error ? ' : le fichier illisible sera effacé' : ''}.`;
+    if (!confirm('Enregistrer les réglages de ce soir comme options par défaut ? Chaque nouvelle soirée automatique et « Remettre les options par défaut » ' +
+      `repartiront de ces valeurs. ${what} L’envoi et la lecture automatiques, « Duos uniquement » et l’heure de fermeture n’en font pas partie.`)) return;
+    try {
+      await post('/api/staff/settings-defaults', { confirmation: 'GARDER CES OPTIONS' });
+      await load();
+      toast('Options par défaut enregistrées.');
+    } catch (error) { toast(error.message, true); }
+  };
+  $('factoryReset').onclick = async () => {
+    if (!S) return;
+    const d = defaultsOf();
+    const changed = optionNames(d.changed);
+    const erased = changed.length ? `Tes options par défaut seront effacées (${changed.join(', ')})` : 'Le fichier illisible des options par défaut sera effacé';
+    const now = eveningResetNotes();
+    if (!confirm(`Revenir aux réglages d’usine ? ${erased} : tous les réglages reprennent leur valeur d’installation, ce soir et aux soirées suivantes.` +
+      `${now ? ` ${now}` : ''} ${KEPT_BY_RESET}`)) return;
+    await resetOptions('RÉGLAGES D’USINE', 'Réglages d’usine remis.');
   };
   $('recalculateQueue').onclick = () => {
     const count = S?.manualChanges?.length || 0;

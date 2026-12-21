@@ -295,6 +295,8 @@ fs.mkdirSync(LOG_DIR, { recursive: true });
 const STAFF_KEY = SERVER ? STAFF_KEY_INFO.key : crypto.randomBytes(16).toString('base64url');
 const TABLE_FILE = path.join(__dirname, 'data', 'tables.json');
 const BATTLE_FILE = path.join(__dirname, 'data', 'battle-vote.json');
+// Options par défaut du bar (barDefaults) ; jamais lu ni écrit en démo.
+const DEFAULT_OPTIONS_FILE = path.join(__dirname, 'data', 'default-options.json');
 const PHOTO_DIR = path.join(__dirname, 'data', 'photos');
 const nightStore = DEMO ? null : new NightStateStore(path.join(__dirname, 'data', 'soiree'));
 const RUNTIME_FILE = path.join(__dirname, 'data', `runtime-${PORT}.json`);
@@ -591,12 +593,14 @@ if (DEMO) {
 let bridge = null;
 let fake = null;
 const SONG_SECONDS = parseInt(arg('song-seconds', 45), 10);
-// Réglages du bar à leur valeur d'origine. « Options par défaut » (Plus ›
-// Fin de soirée) y revient, avec les règles de la file, de la Battle et de
-// Spotify, sans toucher au code de la télécommande, à la connexion Spotify,
-// à l'adresse des QR, à l'événement privé, aux tables ni à la file. La
-// nouvelle soirée automatique y revient aussi (defaultOptions, clearEvening) ;
-// « Supprimer toutes les tables » garde les réglages du bar.
+// Réglages du bar à leur valeur d'usine, celle de l'installation.
+// « Remettre les options par défaut » (Plus › Fin de soirée) et la nouvelle
+// soirée automatique reviennent aux options par défaut du bar : celles-ci,
+// avec par-dessus les réglages que le bar a enregistrés (barDefaults) ;
+// « Revenir aux réglages d'usine » revient à celles-ci. Avec les règles de la
+// file, de la Battle et de Spotify, sans toucher au code de la télécommande,
+// à la connexion Spotify, à l'adresse des QR, à l'événement privé, aux tables
+// ni à la file. « Supprimer toutes les tables » garde les réglages du bar.
 const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: false,
   // La chanson suivante est choisie le plus tard possible (pour tenir compte des derniers arrivés),
   // mais assez tôt pour que KaraFun la charge : `pushDelaySec` après le début de la chanson en cours.
@@ -635,10 +639,11 @@ const settings = { ...DEFAULT_SETTINGS, baseUrl: SERVER ? SERVER.publicUrl : nul
   // bar lance lui-même le titre suivant (« Lecture »), puis se rétablit.
   autoPlayHeld: false,
   queueClearPending: false };
-// Les options du bar à leur valeur d'origine, rangées par propriétaire : la
-// seule liste que lisent « Options par défaut » (settings-reset) et la
-// nouvelle soirée automatique (clearEvening, by 'auto'). L'envoi automatique
-// est à part : il ne se rallume que si rien ne l'interdit (autoResumeBlocked).
+// Les options du bar à leur valeur d'usine, rangées par propriétaire : la
+// base des options par défaut du bar (barDefaults), que lisent « Remettre les
+// options par défaut » (settings-reset) et la nouvelle soirée automatique
+// (clearEvening, by 'auto'). L'envoi automatique est à part : il ne se
+// rallume que si rien ne l'interdit (autoResumeBlocked).
 const ROTATION_OPTIONS = Object.freeze(['gap', 'cap', 'requirePresence', 'tableRotation', 'weightedTables', 'interleaveArrivals',
   'firstRunMax', 'guestIsTurn', 'waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst']);
 function defaultOptions() {
@@ -653,6 +658,167 @@ const battleOptions = () => ({ battleCooldownMin: battleVote.cooldownMs / 60000,
   battleVoteMin: battleVote.voteDurationMs / 60000, battleMinVoters: battleVote.minVoters });
 const BATTLE_SETTERS = Object.freeze({ battleCooldownMin: 'setCooldownMinutes', battleRejectedCooldownMin: 'setRejectedCooldownMinutes',
   battleVoteMin: 'setVoteMinutes', battleMinVoters: 'setMinVoters' });
+// Options par défaut à deux niveaux (demande du gérant du 21 décembre 2026).
+// Réglages d'usine : defaultOptions() et SPOTIFY_DEFAULTS, ceux du code.
+// Options par défaut du bar : les réglages d'usine, avec par-dessus ceux que
+// le bar a enregistrés (« Enregistrer comme options par défaut »), rangés
+// dans DEFAULT_OPTIONS_FILE : seulement les écarts à l'usine au moment de
+// l'enregistrement, si bien qu'une valeur d'usine changée par une version
+// suivante s'applique pour le reste. « Remettre les options par défaut » et
+// la nouvelle soirée automatique y reviennent ; « Revenir aux réglages
+// d'usine » efface le fichier. Hors de `settings` et de la sauvegarde de
+// soirée (night-state.js) : une soirée reprise garde ses propres réglages.
+// Exclus, car remis à chaque nouvelle soirée quoi qu'il arrive : les envoi
+// et lecture automatiques, « Duos uniquement » et l'heure de fermeture.
+const DEFAULT_OPTION_GROUPS = Object.freeze({
+  settings: Object.freeze(['pushDelaySec', 'playDelaySec', 'repeatWarnMin', 'presenceGraceSec', 'presenceMaxSkips', 'maxSongSec',
+    'singerSongSettings', 'autoNewEvening', 'onePersonPerPhone']),
+  rotation: ROTATION_OPTIONS, battle: Object.freeze(Object.keys(BATTLE_SETTERS)), spotify: Object.freeze(Object.keys(SPOTIFY_DEFAULTS)) });
+const DEFAULT_OPTION_KEYS = Object.freeze(Object.values(DEFAULT_OPTION_GROUPS).flat());
+// Valeurs permises de chaque option : les bornes de POST /api/staff/settings
+// et de spotify.js#setOptions (un essai compare les deux côtés à chaque
+// borne). Une valeur du fichier hors de ces bornes est écartée.
+const optionInt = (min, max) => value => Number.isInteger(value) && value >= min && value <= max;
+const optionBool = value => typeof value === 'boolean';
+const DEFAULT_OPTION_CHECKS = Object.freeze({
+  pushDelaySec: optionInt(0, 180), playDelaySec: optionInt(0, 30), repeatWarnMin: optionInt(0, 240),
+  presenceGraceSec: optionInt(10, 300), presenceMaxSkips: optionInt(1, 10),
+  maxSongSec: value => value === null || stageProgress.validMaxSong(value),
+  singerSongSettings: optionBool, autoNewEvening: optionBool, onePersonPerPhone: optionBool,
+  gap: optionInt(1, 10), cap: optionInt(1, 50), requirePresence: optionBool, tableRotation: optionBool, weightedTables: optionBool,
+  interleaveArrivals: optionBool, firstRunMax: optionInt(0, 50), guestIsTurn: optionBool, waitLine: optionBool,
+  lineHeadStartMin: optionInt(0, LINE_HEAD_START_MAX), lineTableTurn: optionBool, lineFirstFirst: optionBool,
+  battleCooldownMin: optionInt(1, 120), battleRejectedCooldownMin: optionInt(1, 120), battleVoteMin: optionInt(1, 120),
+  battleMinVoters: optionInt(1, 100),
+  autoResume: optionBool, autoPause: optionBool, resumeDelaySec: optionInt(0, 300), pauseLeadSec: optionInt(0, 10) });
+const DEFAULT_OPTIONS_UNREADABLE = 'Options par défaut illisibles : les réglages d’usine s’appliquent. ' +
+  'Enregistre de nouveau tes options par défaut, ou reviens aux réglages d’usine.';
+// Valeur montrée au journal du serveur, sur 40 caractères au plus.
+const shownOption = value => { const text = String(JSON.stringify(value)); return text.length > 40 ? `${text.slice(0, 40)}…` : text; };
+const factoryOptions = () => {
+  const defaults = { ...defaultOptions(), spotify: SPOTIFY_DEFAULTS };
+  return Object.fromEntries(Object.entries(DEFAULT_OPTION_GROUPS).flatMap(([group, keys]) => keys.map(key => [key, defaults[group][key]])));
+};
+// Lu une fois au démarrage, avant la soirée (startNight). Valeur invalide ou
+// inconnue : écartée, une ligne au journal du serveur. Fichier illisible :
+// réglages d'usine et erreur montrée au bar (defaultOptionsState), jusqu'au
+// prochain enregistrement ou au retour à l'usine.
+function loadBarOptions() {
+  const loaded = { options: {}, savedAt: null, error: null };
+  if (DEMO || !fs.existsSync(DEFAULT_OPTIONS_FILE)) return loaded;
+  let data = null, problem = null;
+  try { data = JSON.parse(fs.readFileSync(DEFAULT_OPTIONS_FILE, 'utf8')); }
+  catch (error) { problem = `lecture impossible : ${error.message}`; }
+  if (!problem && data?.version !== 1) problem = `version ${shownOption(data?.version)} inconnue`;
+  if (!problem && (!data.options || typeof data.options !== 'object' || Array.isArray(data.options))) problem = 'options absentes';
+  if (problem) {
+    appLog(`Options par défaut illisibles (data/default-options.json, ${problem}) : réglages d’usine utilisés.`);
+    return { ...loaded, error: DEFAULT_OPTIONS_UNREADABLE };
+  }
+  const options = {};
+  for (const [key, value] of Object.entries(data.options)) {
+    if (Object.hasOwn(DEFAULT_OPTION_CHECKS, key) && DEFAULT_OPTION_CHECKS[key](value)) options[key] = value;
+    else appLog(`Options par défaut : « ${key.slice(0, 40)} » écarté (${shownOption(value)}), réglage d’usine utilisé.`);
+  }
+  // Le compromis des grandes tables demande la rotation des tables (la règle
+  // de la page du bar), enregistrée ou d'usine.
+  if (options.weightedTables && !(options.tableRotation ?? SCHED_DEFAULTS.tableRotation)) {
+    appLog(`Options par défaut : « weightedTables » écarté (true), réglage d’usine utilisé.`);
+    delete options.weightedTables;
+  }
+  return { options, savedAt: typeof data.savedAt === 'string' ? data.savedAt.slice(0, 40) : null, error: null };
+}
+const barOptions = loadBarOptions();
+// Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
+function barDefaults() {
+  const defaults = { ...defaultOptions(), spotify: { ...SPOTIFY_DEFAULTS } };
+  for (const [group, keys] of Object.entries(DEFAULT_OPTION_GROUPS)) {
+    for (const key of keys) if (Object.hasOwn(barOptions.options, key)) defaults[group][key] = barOptions.options[key];
+  }
+  return defaults;
+}
+// Les mêmes options, ce soir : les valeurs que note le journal.
+function currentOptions() {
+  const state = journalSettingsState();
+  return Object.fromEntries(DEFAULT_OPTION_KEYS.map(key => [key, DEFAULT_OPTION_GROUPS.spotify.includes(key) ? spotify.config[key] : state[key]]));
+}
+// Pour la page du bar : date de l'enregistrement, options du bar qui
+// diffèrent de l'usine, options de ce soir qui diffèrent des options par
+// défaut (elles y reviendront à la nouvelle soirée), erreur de lecture.
+function defaultOptionsState() {
+  const factory = factoryOptions();
+  const defaults = { ...factory, ...barOptions.options };
+  const now = currentOptions();
+  return { savedAt: barOptions.savedAt, changed: DEFAULT_OPTION_KEYS.filter(key => defaults[key] !== factory[key]),
+    differs: DEFAULT_OPTION_KEYS.filter(key => now[key] !== defaults[key]), error: barOptions.error };
+}
+// « Enregistrer comme options par défaut » : les options de ce soir qui
+// diffèrent de l'usine, écrites par fichier temporaire puis renommage ;
+// aucun écart : fichier retiré. La mémoire ne change qu'une fois le disque
+// écrit ; en démo, rien sur le disque. Rend les clés enregistrées.
+function saveBarOptions() {
+  const factory = factoryOptions();
+  const now = currentOptions();
+  const options = {};
+  for (const key of DEFAULT_OPTION_KEYS) {
+    if (now[key] === factory[key]) continue;
+    // Hors des bornes de la page (fichier Battle écrit à la main, par
+    // exemple) : jamais relue, donc jamais enregistrée.
+    if (!DEFAULT_OPTION_CHECKS[key](now[key])) {
+      appLog(`Options par défaut : « ${key} » non enregistré (${shownOption(now[key])}), hors des bornes de la page du bar.`);
+      continue;
+    }
+    options[key] = now[key];
+  }
+  const savedAt = Object.keys(options).length ? new Date().toISOString() : null;
+  if (!DEMO) {
+    try {
+      if (savedAt) {
+        fs.mkdirSync(path.dirname(DEFAULT_OPTIONS_FILE), { recursive: true });
+        const temporary = `${DEFAULT_OPTIONS_FILE}.tmp`;
+        fs.writeFileSync(temporary, JSON.stringify({ version: 1, savedAt, options }, null, 2));
+        fs.renameSync(temporary, DEFAULT_OPTIONS_FILE);
+      } else forgetDefaultOptionsFile();
+    } catch (error) {
+      throw new Error(`Options par défaut non enregistrées : écriture impossible (${error.code || error.message}).`);
+    }
+  }
+  Object.assign(barOptions, { options, savedAt, error: null });
+  return Object.keys(options);
+}
+function forgetDefaultOptionsFile() {
+  try { fs.unlinkSync(DEFAULT_OPTIONS_FILE); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+}
+// « Revenir aux réglages d'usine » : le fichier est effacé d'abord ;
+// impossible : erreur, rien ne change.
+function forgetBarOptions() {
+  if (!DEMO) {
+    try { forgetDefaultOptionsFile(); }
+    catch (error) {
+      throw new Error(`Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (${error.code || error.message}).`);
+    }
+  }
+  Object.assign(barOptions, { options: {}, savedAt: null, error: null });
+}
+// Options par défaut appliquées d'un coup (nouvelle soirée automatique,
+// démarrage sans sauvegarde de soirée) : réglages et rotation en mémoire ;
+// Battle et Spotify réécrits seulement s'ils changent. Chaque réglage Battle
+// revient en mémoire même quand son écriture échoue ; Spotify reste tel quel
+// (spotify.js#setOptions). Rend les erreurs, que l'appelant note.
+function assignDefaultOptions(defaults) {
+  Object.assign(settings, defaults.settings);
+  Object.assign(sched.opts, defaults.rotation);
+  const battleNow = battleOptions();
+  let battleError = null, spotifyError = null;
+  for (const [key, value] of Object.entries(defaults.battle)) {
+    if (battleNow[key] === value) continue;
+    try { battleVote[BATTLE_SETTERS[key]](value); } catch (error) { battleError ||= error; }
+  }
+  if (Object.entries(defaults.spotify).some(([key, value]) => spotify.config[key] !== value)) {
+    try { spotify.setOptions({ ...defaults.spotify }); } catch (error) { spotifyError = error.message; }
+  }
+  return { battleError, spotifyError };
+}
 const queueClearRemovalRequests = new Map();
 let curKey = null, curSince = 0;
 // Barre de lecture : horloge du titre sur scène (stage-progress.js), gardée
@@ -3898,6 +4064,8 @@ function staffState() {
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
     autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(),
+    // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
+    defaultOptions: defaultOptionsState(),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
     // KaraFun, dernier avis, et titre en cours en direct (pistes comprises).
     songSettings: { ...pub.songSettings,
@@ -6623,31 +6791,16 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   written('data/battle-vote.json', () => battleVote.reset());
   // Réglages de la nouvelle soirée avant son premier événement : les règles
   // notées dans evening.started sont celles qui s'appliquent. Nouvelle soirée
-  // automatique : toutes les options, par la liste d'« Options par défaut ».
-  // Une écriture impossible (réglages Battle, Spotify) est notée au journal du
-  // serveur et la remise à zéro va au bout. Battle et Spotify : seuls les
-  // réglages qui ont changé sont réécrits ; chaque réglage Battle revient en
-  // mémoire même quand son écriture échoue (une seule ligne au journal du
-  // serveur), ceux de Spotify restent tels quels (spotify.js#setOptions).
+  // automatique : toutes les options par défaut du bar (barDefaults,
+  // assignDefaultOptions). Une écriture impossible (réglages Battle, Spotify)
+  // est notée au journal du serveur et la remise à zéro va au bout (une seule
+  // ligne pour les réglages Battle).
   let spotifyError = null;
   if (auto) {
-    const defaults = defaultOptions();
-    Object.assign(settings, defaults.settings);
-    Object.assign(sched.opts, defaults.rotation);
-    const battleNow = battleOptions();
-    let battleError = null;
-    for (const [key, value] of Object.entries(defaults.battle)) {
-      if (battleNow[key] === value) continue;
-      try { battleVote[BATTLE_SETTERS[key]](value); } catch (error) { battleError ||= error; }
-    }
-    if (battleError) unwritten('data/battle-vote.json', battleError);
-    if (Object.entries(SPOTIFY_DEFAULTS).some(([key, value]) => spotify.config[key] !== value)) {
-      try { spotify.setOptions({ ...SPOTIFY_DEFAULTS }); }
-      catch (error) {
-        spotifyError = error.message;
-        appLog(`Fin de soirée : automatismes Spotify non remis par défaut pendant la remise à zéro automatique (${spotifyError}).`);
-      }
-    }
+    const applied = assignDefaultOptions(barDefaults());
+    if (applied.battleError) unwritten('data/battle-vote.json', applied.battleError);
+    spotifyError = applied.spotifyError;
+    if (spotifyError) appLog(`Fin de soirée : automatismes Spotify non remis par défaut pendant la remise à zéro automatique (${spotifyError}).`);
   }
   settings.autoPlay = false;
   settings.autoPlayHeld = false;
@@ -7290,29 +7443,51 @@ const handlers = {
     sched.version++; syncAfterChange();
     return { ok: true };
   },
-  // Toutes les options du bar à leur valeur d'origine, pour une nouvelle
-  // soirée ou après des réglages faits par quelqu'un d'autre. Gardés : code
-  // et connexion KaraFun, connexion et appareil Spotify, adresse des QR,
-  // événement privé, tables, bonus, file et soirée en cours.
+  // Toutes les options du bar à leurs valeurs par défaut, pour une nouvelle
+  // soirée ou après des réglages faits par quelqu'un d'autre : celles du bar
+  // (barDefaults), ou celles de l'installation avec la confirmation des
+  // réglages d'usine, qui efface d'abord les options du bar (impossible :
+  // erreur, rien ne change). Gardés : code et connexion KaraFun, connexion et
+  // appareil Spotify, adresse des QR, événement privé, tables, bonus, file et
+  // soirée en cours.
   'POST /api/staff/settings-reset': async (req, res, body) => {
-    if (body.confirmation !== 'OPTIONS PAR DÉFAUT') throw new Error('Confirmation de la remise aux options par défaut manquante.');
+    const factory = body.confirmation === 'RÉGLAGES D’USINE';
+    if (!factory && body.confirmation !== 'OPTIONS PAR DÉFAUT') throw new Error('Confirmation de la remise aux options par défaut manquante.');
     const kept = [];
     // L'envoi automatique ne se rallume que si rien ne l'interdit encore
     // (A2, « Reprise de l'envoi », la raison que lit aussi la page du bar).
     const autoBlocked = autoResumeBlocked();
     if (autoBlocked && !settings.auto) kept.push('auto');
-    const defaults = defaultOptions();
+    if (factory) {
+      forgetBarOptions();
+      appLog('Réglages d’usine remis : options par défaut du bar effacées.');
+    }
+    const defaults = barDefaults();
     await handlers['POST /api/staff/settings'](req, res, { ...defaults.settings, ...(autoBlocked ? {} : { auto: defaults.auto }),
       ...defaults.rotation, ...defaults.battle });
     if (settings.closingAt != null) { clearClosing('settings-reset'); sched.version++; }
     // Réglages de la file déjà remis : un échec d'écriture Spotify est
     // signalé sans annoncer une remise à zéro ratée.
     let spotifyError = null;
-    try { spotify.setOptions({ ...SPOTIFY_DEFAULTS }); }
+    try { spotify.setOptions({ ...defaults.spotify }); }
     catch (error) { spotifyError = error.message; kept.push('spotify'); }
-    sched.note(`Options remises par défaut${kept.includes('auto') ? ` (envoi automatique laissé coupé : ${autoBlocked})` : ''}` +
+    sched.note(`${factory ? 'Réglages d’usine remis : options par défaut du bar effacées' : 'Options remises par défaut'}` +
+      `${kept.includes('auto') ? ` (envoi automatique laissé coupé : ${autoBlocked})` : ''}` +
       `${spotifyError ? `. Automatismes Spotify non remis : ${spotifyError}` : ''}.`, 'staff');
     return { ok: true, kept, ...(kept.includes('auto') ? { autoBlocked } : {}), ...(spotifyError ? { spotifyError } : {}) };
+  },
+  // « Enregistrer comme options par défaut » (Plus › Fin de soirée) : les
+  // options de ce soir deviennent celles de chaque nouvelle soirée et de
+  // « Remettre les options par défaut ». Toujours accepté, même sans écart.
+  'POST /api/staff/settings-defaults': async (req, res, body) => {
+    if (body.confirmation !== 'GARDER CES OPTIONS') throw new Error('Confirmation de l’enregistrement des options par défaut manquante.');
+    const keys = saveBarOptions();
+    appLog(`Options par défaut enregistrées : ${keys.length ? keys.join(', ') : 'les réglages d’usine'}.`);
+    const plural = keys.length > 1 ? 's' : '';
+    sched.note(keys.length ? `Options par défaut enregistrées : ${keys.length} réglage${plural} différent${plural} des réglages d’usine.`
+      : 'Options par défaut enregistrées : les réglages d’usine.', 'staff');
+    sched.version++;
+    return { ok: true };
   },
   'POST /api/staff/table': async (req, res, body) => {
     const id = TableAccess.key(body.id);
@@ -8607,6 +8782,14 @@ function startNight() {
   }
   eveningClock = { wall: Date.now(), uptime: uptimeMs() };
   startupRepair = repairCurrentEvening(previousNight?.evening);
+  // Démarrage sans sauvegarde de soirée (installation neuve, sauvegarde
+  // perdue) : une soirée neuve, avec les options par défaut du bar, notées
+  // dans evening.started. Sans options du bar, rien ne change.
+  if (!previousNight && Object.keys(barOptions.options).length) {
+    const { battleError, spotifyError } = assignDefaultOptions(barDefaults());
+    if (battleError) appLog(`Démarrage : réglages Battle par défaut non écrits dans data/battle-vote.json (${battleError.code || battleError.message}).`);
+    if (spotifyError) appLog(`Démarrage : automatismes Spotify non remis aux options par défaut (${spotifyError}).`);
+  }
   // Même soirée après un redémarrage : son journal continue.
   const resumed = journal.open({ resume: previousNight?.evening || null, rules: journalRules() });
   if (startupRepair && REPAIR_FAILED.has(startupRepair.status)) {

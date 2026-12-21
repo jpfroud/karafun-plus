@@ -5242,7 +5242,7 @@ test('Plus : « Duos uniquement » s’enregistre seul ; « Options par défaut 
   assert.equal(page.$('resetSettings').closest('section'), page.$('clearQueue').closest('section'));
   page.confirmAnswer = false;
   await page.click(page.$('resetSettings'));
-  assert.match(page.confirms.at(-1), /^Remettre toutes les options à leur valeur d’origine \?.*code KaraFun, la connexion Spotify/);
+  assert.match(page.confirms.at(-1), /^Remettre les options par défaut \? Ce sont les réglages d’usine\. .*code KaraFun, la connexion Spotify/);
   assert.match(page.confirms.at(-1), /Les solos seront de nouveau permis\./, 'ce qui change ce soir est annoncé');
   // Envoi automatique coupé : rallumé, sauf si le serveur le garde coupé.
   page.world.settings.auto = false;
@@ -5296,13 +5296,16 @@ test('Plus : « Duos uniquement » s’enregistre seul ; « Options par défaut 
   assert.match(page.confirms.at(-1), /restera coupé : la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau\./);
   delete page.world.persistenceError;
   delete page.world.autoBlocked;
-  // « Nouvelle soirée automatique le matin » coupée : la remise la rallume, la confirmation le dit.
+  // « Nouvelle soirée automatique le matin » coupée alors que les options par
+  // défaut l'allument : la confirmation la nomme parmi ce qui y revient.
   assert.doesNotMatch(page.confirms.at(-1), /nouvelle soirée automatique/i);
   page.world.autoNewEvening = false;
+  page.world.defaultOptions = { savedAt: null, changed: [], differs: ['autoNewEvening'], error: null };
   await page.poll();
   await page.click(page.$('resetSettings'));
-  assert.match(page.confirms.at(-1), /La nouvelle soirée automatique du matin sera rallumée\./);
+  assert.match(page.confirms.at(-1), /1 réglage de ce soir y revient : Nouvelle soirée automatique le matin\./);
   delete page.world.autoNewEvening;
+  delete page.world.defaultOptions;
   delete page.world.closing;
   await page.poll();
   await page.click(page.$('resetSettings'));
@@ -6132,10 +6135,12 @@ test('un prénom par téléphone : interrupteur coupé par défaut, téléphones
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: true });
   await page.poll();
   assert.equal(page.$('onePersonPerPhone').checked, true);
-  // « Options par défaut » annonce qu'elle coupe la règle.
+  // « Remettre les options par défaut » nomme la règle quand elle diffère des options par défaut.
+  page.world.defaultOptions = { savedAt: null, changed: [], differs: ['onePersonPerPhone'], error: null };
+  await page.poll();
   page.confirmAnswer = false;
   await page.click(page.$('resetSettings'));
-  assert.match(page.confirms.at(-1), /La règle « un prénom par téléphone » sera coupée\./);
+  assert.match(page.confirms.at(-1), /1 réglage de ce soir y revient : Un prénom par téléphone aux tables\./);
   page.confirmAnswer = true;
   await page.change(page.$('onePersonPerPhone'), false);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: false });
@@ -6153,4 +6158,145 @@ test('un prénom par téléphone : interrupteur coupé par défaut, téléphones
   // Plus aucun téléphone partagé : la liste se cache.
   await page.update({ phoneShares: [] });
   assert.equal(page.$('identityPhonesBox').hidden, true);
+});
+
+// ================================================================ options par défaut du bar (21 décembre 2026)
+// Deux niveaux : les options par défaut du bar (enregistrées depuis « Fin de
+// soirée »), qui reviennent à chaque nouvelle soirée et par « Remettre les
+// options par défaut », et les réglages d'usine, par un bouton discret
+// montré seulement quand il fait autre chose que la remise.
+const DEFAULT_KEYS = ['pushDelaySec', 'playDelaySec', 'repeatWarnMin', 'presenceGraceSec', 'presenceMaxSkips', 'maxSongSec', 'singerSongSettings',
+  'autoNewEvening', 'onePersonPerPhone', 'gap', 'cap', 'requirePresence', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'firstRunMax',
+  'guestIsTurn', 'waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'battleCooldownMin', 'battleRejectedCooldownMin',
+  'battleVoteMin', 'battleMinVoters', 'autoResume', 'autoPause', 'resumeDelaySec', 'pauseLeadSec'];
+const SAVED_AT = '2026-12-21T01:10:00.000Z';
+// La date telle que la page l'écrit, dans le fuseau de la machine d'essai.
+const SAVED_WHEN = `le ${new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(SAVED_AT))}` +
+  ` à ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(SAVED_AT))}`;
+const UNREADABLE_DEFAULTS = 'Options par défaut illisibles : les réglages d’usine s’appliquent. Enregistre de nouveau tes options par défaut, ou reviens aux réglages d’usine.';
+const KEPT = 'Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.';
+const defaultsWorld = (defaultOptions, extra = {}) => ({ ...baseWorld(), settings: { ...baseWorld().settings, auto: true }, defaultOptions, ...extra });
+
+test('Fin de soirée › options par défaut : d’où elles viennent, ce qui diffère ce soir, erreur de lecture ; « Enregistrer » grisé quand rien ne diffère ; « Revenir aux réglages d’usine » seulement avec des options du bar ou une erreur ; textes de l’en-tête des règles et du bloc', async () => {
+  const page = await openPage();
+  assert.equal(page.$('saveDefaults').closest('section').id, 'endPanel');
+  assert.equal(page.$('saveDefaults').parentNode, page.$('resetSettings').parentNode, 'à côté de « Remettre les options par défaut »');
+  // « automatique » : dans ce panneau, « la nouvelle soirée » seule désigne aussi
+  // « Supprimer toutes les tables », qui garde les réglages.
+  assert.equal(page.$('rulesHint').textContent, 'Chaque réglage s’applique dès qu’il change, jusqu’à la nouvelle soirée automatique. Pour le garder : « Enregistrer comme options par défaut » (Fin de soirée).');
+  assert.equal(page.$('defaultsHint').textContent, 'Chaque nouvelle soirée automatique repart des options par défaut. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file n’en font pas partie.');
+  // Sans options du bar : réglages d'usine, rien à enregistrer, et le retour à l'usine ferait la même chose que la remise.
+  assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les réglages d’usine.');
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, tous les réglages sont ceux des options par défaut.');
+  assert.equal(page.$('saveDefaults').disabled, true);
+  assert.equal(page.$('factoryReset').hidden, true);
+  assert.equal(page.$('defaultsError').hidden, true);
+  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: SAVED_AT, changed: ['maxSongSec', 'lineHeadStartMin', 'battleMinVoters'], differs: ['gap'], error: null } });
+  assert.equal(page.$('defaultsState').textContent, `Options par défaut : les tiennes, enregistrées ${SAVED_WHEN} ; 3 réglages diffèrent de l’usine (Durée maximale des chansons, Avance d’une première chanson, Votants minimum).`);
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 1 réglage diffère des options par défaut (Écart à l’inscription) : il y reviendra à la nouvelle soirée automatique, sauf si tu l’enregistres.');
+  assert.equal(page.$('saveDefaults').disabled, false);
+  assert.equal(page.$('factoryReset').hidden, false);
+  // Date illisible ; trois clés de l'ordre de passage pour un seul nom ; nouvelle soirée automatique coupée : la phrase s'arrête à la liste.
+  await page.update({ autoNewEvening: false, defaultOptions: { savedAt: 'illisible', changed: ['battleMinVoters'],
+    differs: ['autoNewEvening', 'gap', 'tableRotation', 'weightedTables'], error: null } });
+  assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les tiennes ; 1 réglage diffère de l’usine (Votants minimum).');
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 3 réglages diffèrent des options par défaut (Nouvelle soirée automatique le matin, Écart à l’inscription, Ordre de passage).');
+  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: null, changed: [], differs: ['gap', 'cap'], error: null } });
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 2 réglages diffèrent des options par défaut (Écart à l’inscription, Recul maximal) : ils y reviendront à la nouvelle soirée automatique, sauf si tu les enregistres.');
+  // Fichier illisible : l'erreur du serveur ; « Enregistrer » permis (il remplace le fichier) ; retour à l'usine montré.
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: UNREADABLE_DEFAULTS } });
+  assert.equal(page.$('defaultsError').hidden, false);
+  assert.equal(page.$('defaultsError').textContent, UNREADABLE_DEFAULTS);
+  assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les réglages d’usine.');
+  assert.equal(page.$('saveDefaults').disabled, false);
+  assert.equal(page.$('factoryReset').hidden, false);
+  // Chacun des 29 réglages a un nom tiré de la page : jamais de nom technique.
+  await page.update({ defaultOptions: { savedAt: SAVED_AT, changed: DEFAULT_KEYS, differs: DEFAULT_KEYS, error: null } });
+  for (const id of ['defaultsState', 'defaultsDiffer']) {
+    const text = page.$(id).textContent;
+    assert.doesNotMatch(text, /\b(?:[a-z]+[A-Z]\w*|gap|cap)\b|Autre réglage/, `${id} : ${text}`);
+  }
+  assert.match(page.$('defaultsDiffer').textContent, /^Ce soir, 27 réglages diffèrent des options par défaut \(/, 'l’ordre de passage compte pour un');
+});
+
+test('« Enregistrer comme options par défaut » : la confirmation nomme ce qui change et ce qui n’en fait pas partie ; envoi, message, fichier illisible remplacé, refus', async () => {
+  const page = await openPage({ world: defaultsWorld({ savedAt: null, changed: [], differs: ['gap', 'battleMinVoters'], error: null }) });
+  page.confirmAnswer = false;
+  await page.click(page.$('saveDefaults'));
+  const notPart = 'L’envoi et la lecture automatiques, « Duos uniquement » et l’heure de fermeture n’en font pas partie.';
+  assert.equal(page.confirms.at(-1), 'Enregistrer les réglages de ce soir comme options par défaut ? Chaque nouvelle soirée automatique et « Remettre les options par défaut » ' +
+    `repartiront de ces valeurs. Changent : Écart à l’inscription, Votants minimum. ${notPart}`);
+  assert.equal(page.postsTo('/api/staff/settings-defaults').length, 0, 'rien sans confirmation');
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-defaults'] = () => {
+    page.world.defaultOptions = { savedAt: SAVED_AT, changed: ['gap', 'battleMinVoters'], differs: [], error: null };
+    return { ok: true };
+  };
+  await page.click(page.$('saveDefaults'));
+  assert.deepEqual(page.lastPost('/api/staff/settings-defaults').body, { confirmation: 'GARDER CES OPTIONS' });
+  assert.equal(page.toast().text, 'Options par défaut enregistrées.');
+  assert.equal(page.$('saveDefaults').disabled, true, 'plus rien qui diffère');
+  // Fichier illisible : rien qui diffère (il est effacé), ou des écarts (il est remplacé).
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: UNREADABLE_DEFAULTS } });
+  page.confirmAnswer = false;
+  await page.click(page.$('saveDefaults'));
+  assert.match(page.confirms.at(-1), / repartiront de ces valeurs\. Ce sont les réglages d’usine : le fichier illisible sera effacé\. L’envoi/);
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['cap'], error: UNREADABLE_DEFAULTS } });
+  await page.click(page.$('saveDefaults'));
+  assert.match(page.confirms.at(-1), / Changent : Recul maximal\. Le fichier illisible sera remplacé\. L’envoi/);
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-defaults'] = { status: 400, error: 'Options par défaut non enregistrées : écriture impossible (ENOSPC).' };
+  await page.click(page.$('saveDefaults'));
+  assert.deepEqual(page.toast(), { text: 'Options par défaut non enregistrées : écriture impossible (ENOSPC).', bad: true });
+});
+
+test('« Remettre les options par défaut » : la confirmation dit lesquelles (les tiennes, avec leur date, ou celles d’usine) et nomme les réglages de ce soir qui y reviennent', async () => {
+  const page = await openPage({ world: defaultsWorld({ savedAt: SAVED_AT, changed: ['battleMinVoters'], differs: ['autoNewEvening', 'onePersonPerPhone'], error: null }) });
+  page.confirmAnswer = false;
+  await page.click(page.$('resetSettings'));
+  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les tiennes, enregistrées ${SAVED_WHEN}. 2 réglages de ce soir y reviennent : ` +
+    `Nouvelle soirée automatique le matin, Un prénom par téléphone aux tables. ${KEPT}`);
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['gap'], error: null } });
+  await page.click(page.$('resetSettings'));
+  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les réglages d’usine. 1 réglage de ce soir y revient : Écart à l’inscription. ${KEPT}`);
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: null } });
+  await page.click(page.$('resetSettings'));
+  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les réglages d’usine. Les réglages de ce soir sont déjà ceux-là. ${KEPT}`);
+  assert.equal(page.postsTo('/api/staff/settings-reset').length, 0, 'rien sans confirmation');
+});
+
+test('« Revenir aux réglages d’usine » : la confirmation nomme les options du bar effacées et ce qui change ce soir ; envoi, messages, refus', async () => {
+  const page = await openPage({ world: defaultsWorld({ savedAt: SAVED_AT, changed: ['gap', 'battleMinVoters'], differs: [], error: null }) });
+  page.confirmAnswer = false;
+  await page.click(page.$('factoryReset'));
+  const after = 'tous les réglages reprennent leur valeur d’installation, ce soir et aux soirées suivantes.';
+  assert.equal(page.confirms.at(-1), `Revenir aux réglages d’usine ? Tes options par défaut seront effacées (Écart à l’inscription, Votants minimum) : ${after} ${KEPT}`);
+  page.world.settings.autoPlay = true;
+  await page.poll();
+  await page.click(page.$('factoryReset'));
+  assert.match(page.confirms.at(-1), / soirées suivantes\. La lecture automatique sera coupée\. Le code KaraFun/);
+  assert.equal(page.postsTo('/api/staff/settings-reset').length, 0, 'rien sans confirmation');
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-reset'] = () => {
+    page.world.defaultOptions = { savedAt: null, changed: [], differs: [], error: null };
+    return { ok: true, kept: [] };
+  };
+  await page.click(page.$('factoryReset'));
+  assert.deepEqual(page.lastPost('/api/staff/settings-reset').body, { confirmation: 'RÉGLAGES D’USINE' });
+  assert.equal(page.toast().text, 'Réglages d’usine remis.');
+  assert.equal(page.$('factoryReset').hidden, true, 'plus d’options du bar : caché');
+  // Fichier illisible : c'est lui qui est effacé.
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: UNREADABLE_DEFAULTS } });
+  page.world.settings.autoPlay = false;
+  await page.poll();
+  page.confirmAnswer = false;
+  await page.click(page.$('factoryReset'));
+  assert.equal(page.confirms.at(-1), `Revenir aux réglages d’usine ? Le fichier illisible des options par défaut sera effacé : ${after} ${KEPT}`);
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-reset'] = { ok: true, kept: ['auto', 'spotify'], autoBlocked: 'la sauvegarde est impossible', spotifyError: 'disque plein' };
+  await page.click(page.$('factoryReset'));
+  assert.deepEqual(page.toast(), { text: 'Réglages d’usine remis. L’envoi automatique reste coupé : la sauvegarde est impossible. Automatismes Spotify non remis : disque plein', bad: true });
+  page.replies['/api/staff/settings-reset'] = { status: 400, error: 'Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (EACCES).' };
+  await page.click(page.$('factoryReset'));
+  assert.deepEqual(page.toast(), { text: 'Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (EACCES).', bad: true });
 });
