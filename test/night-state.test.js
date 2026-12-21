@@ -8,6 +8,10 @@ const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { NightStateStore, snapshotNight, restoreNight, inspectRecoveredPending, PHONE_LIMIT_MAX } = require('../night-state');
 const { STAGE_ENDS_LIMIT } = require('../lib/scheduler/passages');
+// Sauvegardes d'une soirée dans les modes par tours, dont ce fichier attend
+// les ordres (test/rotation-classique.js) ; celles de la file d'attente :
+// test/wait-line.test.js.
+require('./rotation-classique').classicRotation();
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-night-test-'));
 const song = (songId, title) => ({ songId, title, artist: 'Artiste' });

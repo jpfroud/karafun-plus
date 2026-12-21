@@ -45,6 +45,11 @@ function planned(state) {
     }
     assert.ok(ready, 'Démo non prête');
     await ok('/api/staff/settings', { auto: false, autoPlay: false });
+    // File d'attente (mode par défaut) ; `ROTATION_CLASSIQUE=1` : le bar la
+    // coupe, les mêmes gestes dans les modes par tours (test/run-offline.js).
+    const classic = process.env.ROTATION_CLASSIQUE === '1';
+    if (classic) await ok('/api/staff/settings', { waitLine: false });
+    assert.equal((await ok('/api/staff/state')).settings.waitLine, !classic);
     const people = [];
     for (let i = 1; i <= 3; i++) {
       await ok('/api/staff/table', { id: String(i), headcount: 1 });

@@ -6,6 +6,8 @@ const { EventEmitter } = require('node:events');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
 const { TimefoldBridge } = require('../solver/bridge');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 const JAR = path.join(__dirname, '..', 'solver', 'target', 'karafun-solver.jar');
 

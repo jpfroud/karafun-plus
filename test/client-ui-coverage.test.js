@@ -1015,7 +1015,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
   assert.equal(page.node('signalsToggle').getAttribute('aria-pressed'), 'true');
   assert.equal(page.node('alertsToggle').textContent, 'Activer les notifications');
   // E2 : une seule ligne, que les notifications soient possibles ou non.
-  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.');
+  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
 
   page.state.tablePeople[0].needConfirm = true;
   await page.poll();
@@ -1069,7 +1069,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
 test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs silencieux', async () => {
   const plain = await open({ audio: {} });
   assert.equal(plain.node('alertsToggle').hidden, true, 'sans HTTPS : pas de bouton de notification');
-  assert.equal(plain.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes s’affichent ici.', 'la même ligne sans notifications (E2)');
+  assert.equal(plain.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.', 'la même ligne sans notifications (E2)');
   plain.dispatch(plain.document, 'pointerdown');
   plain.dispatch(plain.document, 'pointerdown');
   assert.equal(plain.audio.contexts, 1, 'le premier toucher prépare le son, sans réglage');
@@ -1388,7 +1388,7 @@ test('infos : chaque message du serveur a son texte, et la fermeture annoncée o
     ['La Battle aura lieu\u00a0! Au départ de la Battle, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.', 'Le bar a écarté la Battle proposée.']);
 });
 
-test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans ligne « ⇅ » (E1) ; repère « réponse avant l’envoi »', async () => {
+test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans ligne « ⇅ » (E1) ; « Duo ? » sans repère dans « La file »', async () => {
   const state = baseState({ queue: [
     { pos: 1, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } },
     { pos: 2, source: 'helper', id: 'chloe', ids: ['chloe'], name: 'Chloé', title: 'Slow', song: { entryId: 'c1', title: 'Slow' } }] });
@@ -1409,8 +1409,10 @@ test('duos : se retirer, chanter seul, avec confirmation dans la fenêtre ; sans
   assert.doesNotMatch(card().textContent, /⇅|change l’ordre de ses titres/);
   assert.equal(card().querySelectorAll('.song-menu [data-reorder-song]').length, 2, 'Changer l’ordre dans la rangée de chaque titre');
   assert.match(card().textContent, /Demande de duo envoyée à Chloé pour « Slow »\. Sans réponse avant l’envoi de son titre, elle expire\./);
-  assert.match(page.node('queueList').innerHTML, /data-join-request="bruno"[^]*?réponse avant l’envoi/);
-  assert.equal((page.node('queueList').innerHTML.match(/réponse avant l’envoi/g) || []).length, 1, 'seulement le prochain titre');
+  // Gérant, 20 décembre 2026 : plus de repère « réponse avant l’envoi » sous « Duo ? » ; l'échéance se lit
+  // après la demande (ligne ci-dessus).
+  assert.match(page.node('queueList').innerHTML, /data-join-request="bruno"/);
+  assert.doesNotMatch(page.node('queueList').textContent, /réponse avant l’envoi/);
 
   await page.tap('peopleList', '[data-duet-leave="g1"]');
   assert.equal(page.node('attentionWho').textContent, 'Pour Alice');
@@ -1557,6 +1559,66 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
   assert.match(english.find('peopleList', '[data-person-card="carla"]').querySelector('.person-state').textContent,
     new RegExp(`^2nd in the queue · around ${timeOf(at, 'en')}`));
   assert.match(english.find('peopleList', '[data-person-card="dan"]').textContent, /To answer, ask the bar to bring Dan back\./);
+  assert.match(english.find('peopleList', '[data-person-card="alice"]').textContent, /THEIR LIST · 2 SONGS/);
+});
+
+// Textes revus avec le gérant le 20 décembre 2026, après l'audit côté
+// participant : « Ma liste » sur un téléphone qui ne gère qu'une personne,
+// l'effectif de la table seulement quand il dit autre chose que le bouton, et
+// une seule façon de dire qu'une fiche est vide.
+test('fiches : « Ma liste » pour une seule personne gérée, effectif masqué s’il répète le bouton, fiche vide dite une fois', async () => {
+  const card = (page, id) => page.find('peopleList', `[data-person-card="${id}"]`);
+  // Boutons de la fiche d'un titre : l'ajout, et le remplacement sous « Plus de choix ».
+  const sheetButtons = async (page, id) => {
+    await page.tap('peopleList', `[data-add-song="${id}"]`);
+    await pickCatalogSong(page);
+    return [page.node('appendSong').textContent, page.node('replaceSong').textContent];
+  };
+
+  // Une seule personne gérée, une autre à la table sur son propre téléphone.
+  const state = baseState();
+  state.table.activeCount = 2;
+  state.tablePeople.push(person('bob', 'Bob', { songs: [{ entryId: 'b1', title: 'Rock' }] }));
+  const one = await open({ state });
+  assert.match(card(one, 'alice').textContent, /MA LISTE · 1 CHANSON/);
+  assert.doesNotMatch(card(one, 'alice').textContent, /SA LISTE/);
+  assert.equal(one.node('peopleCount').hidden, true, '2 présentes, 2 inscrites : « Voir toute la table (2) » le dit déjà');
+  assert.equal(one.node('peopleCount').textContent, '');
+  assert.equal(one.node('tableAllButton').textContent, 'Voir toute la table (2)');
+  assert.deepEqual(await sheetButtons(one, 'alice'), ['Ajouter à ma liste', 'Remplacer ma prochaine chanson']);
+  const oneEnglish = await open({ state, languages: ['en'] });
+  assert.match(card(oneEnglish, 'alice').textContent, /MY LIST · 1 SONG/);
+  assert.equal(oneEnglish.node('peopleCount').hidden, true);
+  assert.deepEqual(await sheetButtons(oneEnglish, 'alice'), ['Add to my list', 'Replace my next song']);
+
+  // Quelqu'un est parti : les deux nombres diffèrent, l'effectif revient.
+  state.tablePeople[1].active = false;
+  state.table.activeCount = 1;
+  await one.poll();
+  assert.equal(one.node('peopleCount').hidden, false);
+  assert.equal(one.node('peopleCount').textContent, '1 présente · 2 inscrites à la table');
+
+  // Deux personnes gérées, dont une partie (sa fiche reste affichée) : « Sa liste ».
+  const two = baseState();
+  two.tablePeople.push(person('dan', 'Dan', { active: false, songs: [{ entryId: 'd1', title: 'Rock' }] }));
+  two.managedIds = ['alice', 'dan'];
+  const pair = await open({ state: two });
+  assert.match(card(pair, 'alice').textContent, /SA LISTE · 1 CHANSON/);
+  assert.match(card(pair, 'dan').textContent, /SA LISTE · 1 CHANSON/);
+  assert.deepEqual(await sheetButtons(pair, 'alice'), ['Ajouter à sa liste', 'Remplacer sa prochaine chanson']);
+
+  // Fiche sans rien : l'état « Pas encore de chanson » suffit sous le prénom.
+  const bare = baseState();
+  bare.tablePeople = [person('alice', 'Alice')];
+  const blank = await open({ state: bare });
+  assert.equal(card(blank, 'alice').querySelector('.person-state').textContent, 'Pas encore de chanson');
+  assert.equal(card(blank, 'alice').querySelector('.empty-copy'), null, 'pas de seconde phrase pour dire la même chose');
+  assert.doesNotMatch(card(blank, 'alice').textContent, /Aucune chanson préparée/);
+  // Un titre déjà parti dans la file et plus rien derrière : la phrase reste, l'état dit autre chose.
+  bare.tablePeople = [person('alice', 'Alice', { inKaraFun: [{ title: 'Envoyé', entryId: 'k1' }] })];
+  await blank.poll();
+  assert.equal(card(blank, 'alice').querySelector('.person-state').textContent, 'Chanson prête dans la file');
+  assert.equal(card(blank, 'alice').querySelector('.empty-copy').textContent, 'Aucune chanson préparée.');
 });
 
 // ================================================================ actions depuis les fiches
@@ -1654,6 +1716,8 @@ test('renommer et changer l’ordre : fenêtres, contrôles et envois', async ()
   await page.tap('peopleList', '[data-reorder-song="e2"]');
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Ordre des chansons d’Alice');
   assert.match(page.sheetHtml(), /Déplace « Deuxième » sans changer la place d’Alice dans la file\./);
+  // Le titre de la fenêtre dit déjà de qui : ni « sa liste » ni « ma liste » sous le prénom.
+  assert.match(page.sheetHtml(), /<label class="field" for="newSongPosition">Nouvelle position<\/label>/);
   assert.equal(page.node('newSongPosition').value, '1', 'position actuelle présélectionnée');
   await page.click(page.node('saveSongPosition'));
   assert.equal(page.sheetOpen(), false, 'même position : rien à envoyer');
@@ -1823,7 +1887,8 @@ test('accès : « Inscrire une personne » et « Reprendre » mènent au bon for
   assert.deepEqual(page.posts.at(-1), ['/api/join', { table: '1', access: 'secret', name: 'Zoé' }]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
   assert.equal(page.node('firstName').value, '');
-  assert.equal(page.toast().text, 'Zoé est inscrit.');
+  // Sans participe à accorder avec le prénom.
+  assert.equal(page.toast().text, 'Bienvenue, Zoé\u00a0!');
   assert.equal(page.sheetOpen(), true, 'le titre choisi revient tout de suite');
   assert.equal(page.find('sheetPanel', 'h3').textContent, 'Tube');
   assert.match(page.sheetHtml(), /Pour Zoé/);
@@ -1844,7 +1909,7 @@ test('accès : « Inscrire une personne » et « Reprendre » mènent au bon for
   await page.submit('addPersonForm');
   assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Karim' }]);
   assert.equal(page.node('newName').value, '');
-  assert.equal(page.toast().text, 'Karim est ajouté à la table.');
+  assert.equal(page.toast().text, 'Karim a rejoint la table.');
 
   page.node('newName').value = '';
   await page.submit('addPersonForm');
@@ -2472,10 +2537,13 @@ test('soliste : prénom en en-tête, « Bienvenue » avant le prénom, partenair
   const nobody = await open({ state: baseState({ table: soloTable, managedIds: [] }), path: '/t/Comptoir/secret', languages: ['en'] });
   assert.equal(nobody.node('tableName').textContent, 'Welcome');
 
-  // Une table garde son nom en en-tête.
+  // Une table garde son nom en en-tête ; l'accueil ne le répète pas (« Bienvenue à Table 1 ! »).
   const table = await open({ state: baseState() });
   assert.equal(table.node('tableName').textContent, 'Table 1');
-  assert.equal(table.node('joinHeading').textContent, 'Bienvenue à Table 1\u00a0!');
+  assert.equal(table.node('joinHeading').textContent, 'Bienvenue à ta table\u00a0!');
+  const tableEn = await open({ state: baseState(), languages: ['en'] });
+  assert.equal(tableEn.node('tableName').textContent, 'Table 1');
+  assert.equal(tableEn.node('joinHeading').textContent, 'Welcome to your table!');
 });
 
 // ================================================================ fermeture du bar
@@ -3492,7 +3560,7 @@ test('QR individuel : ouverture comptée par un seul POST, fenêtre de prénom b
   assert.equal(page.node('nameGateError').hidden, true);
   assert.equal(page.node('tabsNav').hidden, false);
   assert.equal(page.node('mainContent').hidden, false);
-  assert.equal(page.toast().text, 'Marie L. est inscrit.');
+  assert.equal(page.toast().text, 'Bienvenue, Marie L.\u00a0!');
   assert.equal(page.history.urls.length, 0, 'la clé reste dans l’adresse après le prénom');
 
   // Fenêtre ouverte au moment où la personne doit donner son prénom : elle se referme.
@@ -4144,7 +4212,7 @@ test('table déjà commencée : « Rejoindre la table » en tête, puis la carte
     return undefined;
   } });
   assert.equal(page.node('joinBox').hidden, false, 'la carte d’accueil reste en tête');
-  assert.equal(page.node('joinHeading').textContent, 'Bienvenue à Table 1 !');
+  assert.equal(page.node('joinHeading').textContent, 'Bienvenue à ta table\u00a0!');
   assert.equal(page.node('joinNameLabel').textContent, 'Ton prénom');
   assert.equal(page.node('joinSubmit').textContent, 'Rejoindre la table');
   assert.equal(page.node('joinOthers').hidden, false);
@@ -4214,7 +4282,7 @@ test('table déjà commencée : « Rejoindre la table » en tête, puis la carte
   assert.equal(full.node('joinBox').hidden, false);
   assert.equal(full.node('joinSubmit').disabled, true);
   assert.equal(full.node('headcountNotice').hidden, false);
-  assert.equal(full.node('headcountNotice').textContent, 'La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.');
+  assert.equal(full.node('headcountNotice').textContent, 'Table complète. Demande au bar d’ajouter une place.');
 });
 
 // ================================================================ constats QA du 8 octobre
@@ -4788,7 +4856,7 @@ test('duo ouvert : une seule carte pour tous les appels, une vibration et un son
   assert.equal(page.node('infoBar').hidden, false);
   assert.equal(cards().length, 1, 'une seule carte pour les quatre appels');
   assert.equal(cards()[0].querySelector('p').textContent, '4 duos cherchent un partenaire');
-  assert.deepEqual(rows(), ['Léa · Table 2 · « Titre »', 'Max · Table 2 · « Rock »', 'Zoé · Table 2 · « Slow »', 'Ugo · Table 2 · « Trop »'],
+  assert.deepEqual(rows(), ['Léa · Table 2 · « Titre » (Artiste)', 'Max · Table 2 · « Rock » (Artiste)', 'Zoé · Table 2 · « Slow » (Artiste)', 'Ugo · Table 2 · « Trop » (Artiste)'],
     'du plus récent au plus ancien, comme le serveur les envoie');
   assert.deepEqual(page.node('infoBar').querySelectorAll('[data-open-join]').map(button => [button.textContent, button.getAttribute('aria-label')]),
     [['Postuler', 'Postuler pour chanter avec Léa'], ['Postuler', 'Postuler pour chanter avec Max'],
@@ -4797,9 +4865,9 @@ test('duo ouvert : une seule carte pour tous les appels, une vibration et un son
   assert.equal(page.node('attention').hidden, true, 'rien ne bloque la page');
   assert.deepEqual(page.vibrations, [[120]], 'une seule vibration');
   assert.equal(page.audio.oscillators.length, 2, 'un son');
-  assert.deepEqual(page.notifications.map(n => [n.title, n.body]), [['Karaoké : duo ouvert', 'Léa · Table 2 cherche un partenaire pour « Titre »'],
-    ['Karaoké : duo ouvert', 'Max · Table 2 cherche un partenaire pour « Rock »'], ['Karaoké : duo ouvert', 'Zoé · Table 2 cherche un partenaire pour « Slow »'],
-    ['Karaoké : duo ouvert', 'Ugo · Table 2 cherche un partenaire pour « Trop »']], 'chaque appel notifié');
+  assert.deepEqual(page.notifications.map(n => [n.title, n.body]), [['Karaoké : duo ouvert', 'Léa · Table 2 cherche un partenaire pour « Titre » (Artiste)'],
+    ['Karaoké : duo ouvert', 'Max · Table 2 cherche un partenaire pour « Rock » (Artiste)'], ['Karaoké : duo ouvert', 'Zoé · Table 2 cherche un partenaire pour « Slow » (Artiste)'],
+    ['Karaoké : duo ouvert', 'Ugo · Table 2 cherche un partenaire pour « Trop » (Artiste)']], 'chaque appel notifié');
   // Critère 1 : un téléphone relit la file toutes les 4 s, donc voit un appel en moins de 5 s.
   assert.match(script, /setInterval\(\(\) => \{ if \(!invalidAccess\) refresh\(\); \}, 4000\)/);
   await page.poll();
@@ -4843,7 +4911,7 @@ test('duo ouvert : une seule carte pour tous les appels, une vibration et un son
   // du serveur compris.
   const english = await open({ languages: ['en'], state: baseState({ openDuets: [openDuet('o1', 'Léa', 'Titre', { level: 3, applicants: 2 })] }),
     respond: url => url === '/api/table/duet/join' ? reply(409, { error: 'Ta candidature est déjà envoyée.' }) : undefined });
-  assert.ok(english.node('infoBar').querySelector('p').textContent.startsWith('Léa · Table 2 is looking for a duet partner for “Titre”'));
+  assert.ok(english.node('infoBar').querySelector('p').textContent.startsWith('Léa · Table 2 is looking for a duet partner for “Titre” (Artiste)'));
   assert.equal(english.find('infoBar', '.open-what-sub').textContent, '2 applicants');
   assert.equal(english.find('infoBar', '[data-open-join="o1"]').textContent, 'Apply');
   await english.tap('infoBar', '[data-open-join="o1"]');
@@ -4951,13 +5019,13 @@ test('infos : les messages de ce téléphone passent avant le duo ouvert d’une
   'repliés : les deux messages de ce téléphone');
   assert.equal(page.find('infoBar', '[data-info-more]').textContent, '+2 autres messages');
   await page.tap('infoBar', '[data-info-more]');
-  assert.deepEqual(texts().slice(2), ['Max · Table 2 cherche un partenaire pour « Rock »', `Fermeture du bar à ${timeOf(now + 3600000)}`],
+  assert.deepEqual(texts().slice(2), ['Max · Table 2 cherche un partenaire pour « Rock » (Artiste)', `Fermeture du bar à ${timeOf(now + 3600000)}`],
     'dépliés : le duo ouvert, toujours joignable, puis les messages de la salle');
   assert.ok(page.node('infoBar').querySelector('[data-open-join="x1"]'), '« Postuler » atteignable');
   // Un seul message de ce téléphone : le duo ouvert garde la seconde place, devant la fermeture.
   await page.tap('infoBar', '[data-info-less]');
   await page.tap('infoBar', '[data-info-dismiss="notice:n2"]');
-  assert.deepEqual(texts(), ['Léa rejoint Alice en duo sur « Mon titre ».', 'Max · Table 2 cherche un partenaire pour « Rock »']);
+  assert.deepEqual(texts(), ['Léa rejoint Alice en duo sur « Mon titre ».', 'Max · Table 2 cherche un partenaire pour « Rock » (Artiste)']);
   // Ce qui presse (passage imminent) reste devant tout.
   page.state.next = { ours: true, ids: ['alice'], song: { entryId: 'e1' }, title: 'Mon titre' };
   await page.poll();
@@ -5763,6 +5831,100 @@ test('duo ouvert : proposé depuis le catalogue ou la liste sans niveau de son a
   assert.ok(texts.includes('Alice n’a pas choisi à temps : Zoé chante « Tube » avec Alice (connaît la chanson : ★★★ Beaucoup).'), texts.join(' | '));
 });
 
+// Demande du 20 décembre 2026 : l'auteur d'un appel peut dire en quelques
+// mots ce qu'il cherche (« une voix féminine »), sans y être obligé. Le mot
+// part avec l'appel, du catalogue comme de la liste ; vide ou fait d'espaces,
+// rien ne part.
+test('duo ouvert : la fiche propose un mot facultatif pour la salle, envoyé seulement s’il est rempli, du catalogue comme de la liste', async () => {
+  for (const [languages, label, hint] of [[undefined, 'Un mot pour la salle (facultatif, 80 caractères au plus)', 'Ex. je cherche une voix féminine'],
+    [['en'], 'A note for the room (optional, 80 characters max)', 'e.g. looking for a female voice']]) {
+    const page = await open({ ...(languages ? { languages } : {}), respond: url => url === '/api/table/duet/open' ? { ok: true, entryId: 'e9' } : undefined });
+    await page.click(page.node('nav-catalog'));
+    await pickCatalogSong(page);
+    await page.click(page.node('openDuetChoice'));
+    const field = page.node('openNote');
+    assert.equal(field.getAttribute('maxlength'), '80', 'la borne du serveur, dès la saisie');
+    assert.equal(field.getAttribute('placeholder'), hint);
+    assert.equal(field.value, '', 'vide au départ : le mot est facultatif');
+    assert.equal(page.find('sheetPanel', 'label').getAttribute('for'), 'openNote');
+    assert.equal(page.find('sheetPanel', 'label').textContent, label);
+    await page.type('openNote', '  cherche une voix féminine ');
+    await page.tap('sheetPanel', '[data-open-call]');
+    assert.deepEqual(page.posts.at(-1), ['/api/table/duet/open', { table: '1', access: 'secret', personId: 'alice',
+      song: { songId: 9, title: 'Tube', artist: 'Groupe' }, note: 'cherche une voix féminine' }]);
+    // Titre de la liste : une fiche neuve repart d'un champ vide ; des espaces ne sont pas un mot.
+    await page.tap('peopleList', '[data-duet-open="e1"]');
+    assert.equal(page.node('openNote').value, '');
+    await page.type('openNote', '   ');
+    await page.tap('sheetPanel', '[data-open-call]');
+    assert.deepEqual(page.posts.at(-1), ['/api/table/duet/open', { table: '1', access: 'secret', personId: 'alice', entryId: 'e1' }]);
+    await page.tap('peopleList', '[data-duet-open="e1"]');
+    await page.type('openNote', 'voix grave');
+    await page.tap('sheetPanel', '[data-open-call]');
+    assert.deepEqual(page.posts.at(-1), ['/api/table/duet/open', { table: '1', access: 'secret', personId: 'alice', entryId: 'e1', note: 'voix grave' }]);
+  }
+});
+
+// Même demande : ceux qui reçoivent l'appel ne voyaient que le titre, et deux
+// titres peuvent porter le même nom ; l'artiste suit le titre. Le mot de
+// l'auteur se lit partout où l'on peut postuler, entre guillemets, et reste
+// du texte : une balise tapée par l'auteur s'affiche telle quelle.
+test('duo ouvert : ceux qui reçoivent l’appel lisent l’artiste et le mot de son auteur (carte, liste d’appels, file, fiche du niveau), en texte', async () => {
+  const note = 'cherche <b>une voix</b> féminine';
+  const line = open => ({ source: 'helper', id: open.ownerId, ids: [open.ownerId], name: open.ownerName, pos: 1, title: open.song.title, artist: open.song.artist,
+    song: { entryId: open.entryId, songId: 50, title: open.song.title, artist: open.song.artist, duet: { state: 'open', kind: 'duo', ...(open.note ? { note: open.note } : {}) } } });
+  const noted = openDuet('o1', 'Léa', 'Titre', { note });
+  const plain = openDuet('o2', 'Max', 'Rock');
+  const unknown = { ...openDuet('o3', 'Zoé', 'Slow'), song: { songId: 51, title: 'Slow' } };
+  for (const [languages, sentence, quoted, says] of [
+    [undefined, 'Léa · Table 2 cherche un partenaire pour « Titre » (Artiste)', `« ${note} »`, `Léa précise : « ${note} »`],
+    [['en'], 'Léa · Table 2 is looking for a duet partner for “Titre” (Artiste)', `“${note}”`, `Léa says: “${note}”`]]) {
+    const page = await open({ ...(languages ? { languages } : {}), state: baseState({ queue: [line(noted)], openDuets: [noted] }), hidden: true, secure: true,
+      audio: {}, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' }, session: sessionMap() });
+    const notes = id => page.node(id).querySelectorAll('.open-note');
+    // Un seul appel : sa phrase avec l'artiste, puis le mot de l'auteur.
+    assert.ok(page.node('infoBar').querySelector('.info-item p').textContent.startsWith(sentence));
+    assert.deepEqual(notes('infoBar').map(node => node.textContent), [quoted]);
+    assert.equal(page.node('infoBar').querySelectorAll('.info-item b').length, 0, 'carte : le mot reste du texte');
+    assert.deepEqual(page.notifications.map(n => n.body), [sentence], 'notification : le titre et son artiste');
+    // « La file » : le mot à côté de « Postuler ».
+    assert.deepEqual(notes('queueList').map(node => node.textContent), [quoted]);
+    assert.equal(page.node('queueList').querySelectorAll('.queue-open b').length, 0, 'file : le mot reste du texte');
+    // Fiche du niveau, dernière étape avant de postuler : le mot, attribué à son auteur.
+    await page.tap('infoBar', '[data-open-join="o1"]');
+    assert.deepEqual(notes('sheetPanel').map(node => node.textContent), [says]);
+    assert.equal(notes('sheetPanel')[0].querySelectorAll('b').length, 0, 'fiche : le mot reste du texte');
+    await page.tap('sheetPanel', '[data-close-sheet]');
+    // Plusieurs appels : l'artiste après le titre quand il est connu, le mot sous sa ligne.
+    page.state.openDuets = [noted, plain, unknown];
+    page.state.queue = [line(noted), line(plain), line(unknown)];
+    await page.poll();
+    const rows = page.node('infoBar').querySelectorAll('.open-calls li .open-what');
+    assert.ok(rows[0].textContent.startsWith('Léa · Table 2 · « Titre » (Artiste)'), rows[0].textContent);
+    assert.deepEqual(rows.slice(1).map(row => row.textContent), ['Max · Table 2 · « Rock » (Artiste)', 'Zoé · Table 2 · « Slow »']);
+    assert.deepEqual(notes('infoBar').map(node => node.textContent), [quoted], 'un appel sans mot n’en montre pas');
+    assert.equal(rows[0].querySelectorAll('b').length, 1, 'liste : seul le prénom est en gras');
+    assert.deepEqual(notes('queueList').map(node => node.textContent), [quoted]);
+    // Un appel sans mot : rien dans la fiche non plus.
+    await page.tap('infoBar', '[data-open-join="o2"]');
+    assert.equal(notes('sheetPanel').length, 0);
+  }
+});
+
+// L'auteur relit ce qu'il a écrit : il ne peut pas le corriger, seulement
+// fermer la demande et la relancer.
+test('duo ouvert : son auteur relit sous son titre le mot écrit pour la salle', async () => {
+  for (const [languages, own] of [[undefined, 'Mot pour la salle : « voix <i>grave</i> »'], [['en'], 'Note for the room: “voix <i>grave</i>”']]) {
+    const state = baseState();
+    state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi', duet: { state: 'open', kind: 'duo', note: 'voix <i>grave</i>' } },
+      { entryId: 'e2', songId: 2, title: 'Second', artist: 'Moi', duet: { state: 'open', kind: 'duo' } }];
+    const page = await open({ ...(languages ? { languages } : {}), state });
+    const notes = page.node('peopleList').querySelectorAll('.open-note');
+    assert.deepEqual(notes.map(node => node.textContent), [own], 'un appel sans mot n’en montre pas');
+    assert.equal(notes[0].querySelectorAll('i').length, 0, 'du texte, jamais du balisage');
+  }
+});
+
 // Seconde relecture : en « Duos uniquement », un duo ouvert retenu n'est pas
 // dans « La file » ; sa carte est le seul moyen d'y postuler, et × la faisait
 // disparaître pour tout l'onglet, rechargements compris.
@@ -5771,7 +5933,7 @@ test('duo ouvert : × range derrière « +N » la carte d’appels absents de «
   const held = () => baseState({ rules: { duoOnly: true }, queue: [], openDuets: [openDuet('o1', 'Léa', 'Titre')] });
   const page = await open({ state: held(), session });
   const texts = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
-  assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre »', 'Ce soir, le bar ne prend que des duos.']);
+  assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre » (Artiste)', 'Ce soir, le bar ne prend que des duos.']);
   await page.tap('infoBar', '[data-info-dismiss="opens"]');
   assert.deepEqual(texts(), ['Ce soir, le bar ne prend que des duos.'], 'plus en tête');
   assert.equal(page.find('infoBar', '[data-info-more]').textContent, '+1 autre message', 'rangée derrière « +N »');
@@ -5950,7 +6112,7 @@ test('duo ouvert : un seul signal par auteur en cinq minutes, aucun sur le tél�
   page.state.openDuets = [openDuet('o4', 'Léa', 'Slow', { ownerId: 'o-o1' }), ...page.state.openDuets];
   await later(5 * 60000 + 1000, () => page.poll());
   assert.deepEqual(page.vibrations, [[120], [120], [120]]);
-  assert.deepEqual(page.notifications.at(-1).body, 'Léa · Table 2 cherche un partenaire pour « Slow »');
+  assert.deepEqual(page.notifications.at(-1).body, 'Léa · Table 2 cherche un partenaire pour « Slow » (Artiste)');
   // Appel rouvert (même titre, nouvelle heure) : un nouvel appel, signalé
   // passé le délai de son auteur.
   page.state.openDuets = [openDuet('o4', 'Léa', 'Slow', { ownerId: 'o-o1', openedAt: 9000 }), ...page.state.openDuets.slice(1)];
@@ -7651,7 +7813,7 @@ test('E7 : petits écrans : une info puis « +N » sous 600 px de haut, deux au-
   const page = await open({ state: held(), shortScreen: true, secure: true, notification: { permission: 'granted' }, audio: {} });
   const texts = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
   const more = () => page.node('infoBar').querySelector('[data-info-more]');
-  assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre »']);
+  assert.deepEqual(texts(), ['Léa · Table 2 cherche un partenaire pour « Titre » (Artiste)']);
   assert.equal(more()?.textContent, '+1 autre message');
   await page.click(more());
   assert.equal(texts().length, 2, '« +N » déplie toutes les infos');
@@ -7702,6 +7864,77 @@ test('file : « 1re fois » sur un premier passage, en français et en anglais',
   assert.equal(english.node('queueLegend').querySelector('[data-i18n]').textContent, 'Hasn’t sung yet tonight: goes first.');
   const none = await open({ state: baseState({ queue: [state.queue[1]] }) });
   assert.equal(none.node('queueLegend').hidden, true, 'pas de légende sans « 1re fois »');
+  // Modes par tours : pas de phrase sur l'ordre de la file, ni d'avance en minutes.
+  for (const turns of [page, await open({ state: { ...state, rules: { waitLine: false, lineHeadStartMin: 45 } } })]) {
+    assert.equal(turns.node('queueRule').hidden, true);
+    assert.equal(turns.node('queueRule').textContent, '');
+    assert.equal(turns.node('queueLegendLine').hidden, true);
+    assert.equal(turns.node('queueLegendLine').textContent, '');
+    assert.equal(turns.node('queueLegend').querySelector('[data-i18n]').hidden, false);
+  }
+});
+
+// Soirée du 18 décembre 2026 : personne ne comprenait l'ordre de la file.
+// File d'attente (réglage d'origine du bar, v3.10.0) : la règle tient en une
+// phrase au-dessus de la file. « 1re fois » n'y est plus une priorité : la
+// légende dit seulement que la personne n'a pas encore chanté, sans minutes
+// d'avance (décision du gérant du 19 décembre 2026 : « passe comme après
+// 45 min d’attente » n'était compris de personne). Aucune attente d'une autre
+// personne n'est affichée : un geste du bar en faveur de quelqu'un ne doit pas
+// se lire sur les téléphones. La phrase suit les deux réglages de la file
+// (demande du gérant du 20 décembre 2026) : les tables alternent, d'origine ;
+// les premières chansons d'abord, au choix du bar, et « 1re fois » redevient
+// alors une priorité.
+test('file d’attente : la règle en une phrase et « 1re fois » sans priorité ni minutes, en français et en anglais', async () => {
+  const queue = [
+    { pos: 1, source: 'karafun', ours: true, queueId: 'k1', ids: ['zoe'], singer: 'Zoé', name: 'Zoé', title: 'Neuf', isNew: true },
+    { pos: 2, source: 'helper', id: 'bruno', ids: ['bruno'], name: 'Bruno', title: 'Tube', song: { entryId: 'b1', title: 'Tube' } }];
+  const line = (rules, list = queue) => baseState({ queue: list, rules: { waitLine: true, lineHeadStartMin: 45, ...rules } });
+  const page = await open({ state: line() });
+  assert.equal(page.node('queueRule').hidden, false);
+  assert.equal(page.node('queueRule').textContent, 'Ordre de la file : qui attend depuis le plus longtemps chante d’abord ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.');
+  const legend = page.node('queueLegend');
+  assert.equal(legend.hidden, false);
+  assert.equal(legend.querySelector('.badge.new').textContent, '1re fois');
+  assert.equal(legend.querySelector('[data-i18n]').hidden, true, '« passe en priorité » ne vaut que dans les modes par tours');
+  assert.equal(page.node('queueLegendLine').hidden, false);
+  assert.equal(page.node('queueLegendLine').textContent, 'Pas encore chanté ce soir.');
+  assert.doesNotMatch(page.node('queueList').innerHTML, /\d+ min/, 'aucune attente affichée par personne');
+  const english = await open({ state: line({ lineHeadStartMin: 30 }), languages: ['en'] });
+  assert.equal(english.node('queueRule').textContent, 'Queue order: whoever has waited the longest sings first; when waits are almost equal, tables take turns. The bar may adjust the order.');
+  assert.equal(english.node('queueLegendLine').textContent, 'Hasn’t sung yet tonight.');
+  // Alternance des tables coupée par le bar : la phrase ne la promet plus.
+  const alone = await open({ state: line({ lineTableTurn: false }) });
+  assert.equal(alone.node('queueRule').textContent, 'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.');
+  assert.equal(alone.node('queueLegendLine').textContent, 'Pas encore chanté ce soir.');
+  assert.equal((await open({ state: line({ lineTableTurn: false }), languages: ['en'] })).node('queueRule').textContent,
+    'Queue order: whoever has waited the longest sings first. The bar may adjust the order.');
+  // Premiers passages d'abord : la phrase le dit, et « 1re fois » est de nouveau une priorité.
+  for (const [rules, french, englishText] of [
+    [{ lineFirstFirst: true }, 'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.',
+      'Queue order: first songs of the night go first, then whoever has waited the longest; when waits are almost equal, tables take turns. The bar may adjust the order.'],
+    [{ lineFirstFirst: true, lineTableTurn: false }, 'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps. Le bar peut adapter l’ordre.',
+      'Queue order: first songs of the night go first, then whoever has waited the longest. The bar may adjust the order.']]) {
+    const first = await open({ state: line(rules) });
+    assert.equal(first.node('queueRule').textContent, french);
+    assert.equal(first.node('queueLegend').querySelector('[data-i18n]').hidden, false);
+    assert.equal(first.node('queueLegend').querySelector('[data-i18n]').textContent, 'Pas encore chanté ce soir : passe en priorité.');
+    assert.equal(first.node('queueLegendLine').hidden, true);
+    assert.equal(first.node('queueLegendLine').textContent, '');
+    const firstEnglish = await open({ state: line(rules), languages: ['en'] });
+    assert.equal(firstEnglish.node('queueRule').textContent, englishText);
+    assert.equal(firstEnglish.node('queueLegend').querySelector('[data-i18n]').textContent, 'Hasn’t sung yet tonight: goes first.');
+  }
+  // Avance réglée à 0 par le bar : la pastille reste dans la file, sa légende aussi.
+  const zero = await open({ state: line({ lineHeadStartMin: 0 }) });
+  assert.equal(zero.node('queueRule').hidden, false);
+  assert.equal(zero.node('queueLegend').hidden, false);
+  assert.equal(zero.node('queueLegendLine').textContent, 'Pas encore chanté ce soir.');
+  // Personne dans la file : rien à expliquer. Sans « 1re fois » : la règle seule.
+  assert.equal((await open({ state: line({}, []) })).node('queueRule').hidden, true);
+  const regulars = await open({ state: line({}, [queue[1]]) });
+  assert.equal(regulars.node('queueRule').hidden, false);
+  assert.equal(regulars.node('queueLegend').hidden, true);
 });
 
 // Demande du 18 décembre 2026 : un prénom par téléphone aux tables. Au-delà de
@@ -7745,7 +7978,7 @@ test('un prénom par téléphone : demande au bar, réponse affichée, ajout fai
   await page.poll();
   assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
-  assert.equal(page.toast().text, 'Le bar accepte : Zoé est ajouté à la table.');
+  assert.equal(page.toast().text, 'Le bar accepte : Zoé a rejoint la table.');
   assert.ok(page.find('peopleList', '[data-person-card="zoe"]'), 'Zoé apparaît parmi les chanteurs du téléphone');
   assert.equal(page.node('phoneRequestNotice').hidden, true);
   await page.poll();
@@ -7758,7 +7991,7 @@ test('un prénom par téléphone : demande au bar, réponse affichée, ajout fai
   room.node('newName').value = 'Zoé';
   await room.submit('addPersonForm');
   assert.deepEqual(room.posts.map(([url]) => url), ['/api/table/phone/request', '/api/table/person']);
-  assert.equal(room.toast().text, 'Zoé est ajouté à la table.');
+  assert.equal(room.toast().text, 'Zoé a rejoint la table.');
 
   // Anglais.
   const english = await open({ state: phoneState(), languages: ['en'] });

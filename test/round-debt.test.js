@@ -6,6 +6,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
+// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
+require('./rotation-classique').classicRotation();
 
 // `opts` : réglages de la soirée. En « Chacun son tour » (défaut), la règle
 // de patience garde l'ordre du tour précédent (Amie, Solo1, Solo2, Attente) :

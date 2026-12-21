@@ -542,6 +542,62 @@ test('page du bar : poids des bonus identiques à BONUS_WEIGHTS de l’ordonnanc
   assert.deepEqual({ ...copy }, { ...BONUS_WEIGHTS });
 });
 
+// File d'attente (v3.10.0) : la page du bar écrit un bonus en minutes avec sa
+// copie de LINE_BONUS_MIN et borne le champ de l'avance comme le serveur.
+test('page du bar : minutes d’un bonus et bornes de l’avance identiques à celles de l’ordonnanceur', () => {
+  const { DEFAULTS, LINE_BONUS_MIN, LINE_HEAD_START_MAX } = require('../lib/scheduler/common');
+  assert.equal(Number(html.match(/const LINE_BONUS_MIN = (\d+);/)?.[1]), LINE_BONUS_MIN);
+  assert.ok(html.includes(`bonus et malus (${LINE_BONUS_MIN} minutes d’avance ou de retard par niveau)`));
+  assert.ok(html.includes(`<input id="lineHeadStartMin" type="number" inputmode="numeric" min="0" max="${LINE_HEAD_START_MAX}">`));
+  assert.ok(html.includes(`lineHeadStartMin: settingsField('lineHeadStartMin', 0, ${LINE_HEAD_START_MAX}, 'minutes', ${DEFAULTS.lineHeadStartMin}),`));
+  assert.ok(html.includes(`Avance d’une première chanson (0 à ${LINE_HEAD_START_MAX} min)`));
+});
+
+// Les deux cases de la file d'attente annoncent leur réglage d'origine : la
+// phrase suit DEFAULTS, pour qu'un défaut changé d'un côté ne mente pas de l'autre.
+test('page du bar : les cases de la file d’attente annoncent le réglage d’origine de l’ordonnanceur', () => {
+  const { DEFAULTS } = require('../lib/scheduler/common');
+  const hint = id => html.match(new RegExp(`<label class="switch"><input id="${id}" type="checkbox"> [^<]+</label>\\s*<p class="small muted">([^<]+)</p>`))?.[1] || '';
+  assert.deepEqual([DEFAULTS.lineTableTurn, DEFAULTS.lineFirstFirst], [true, false]);
+  assert.match(hint('lineTableTurn'), /^Cochée par défaut\. /);
+  assert.match(hint('lineTableTurn'), /Décochée : seule l’attente compte/);
+  assert.match(hint('lineFirstFirst'), /^Décochée par défaut\. /);
+  assert.ok(html.includes('<label class="switch"><input id="lineTableTurn" type="checkbox"> Alterner les tables</label>'));
+  assert.ok(html.includes('<label class="switch"><input id="lineFirstFirst" type="checkbox"> Premiers passages d’abord</label>'));
+});
+
+// Dans la file d'attente, un niveau de bonus vaut des minutes d'avance ou de
+// retard : les phrases « un tour sur deux », « deux fois plus souvent » des
+// modes par tours n'y décrivent plus rien.
+test('file d’attente : menu, étiquette et phrase d’un bonus en minutes d’avance ou de retard', async () => {
+  const world = baseWorld();
+  world.settings = { ...world.settings, waitLine: true, lineHeadStartMin: 45 };
+  world.people[1].bonus = 3;
+  const page = await openPage({ world });
+  const row = id => page.in('identityBody', `[data-identity-person="${id}"]`);
+  const help = id => row(id).querySelector('[data-person-bonus-help]');
+  const tableHelp = () => page.$('identityBody').querySelectorAll('[data-table-bonus-help]').map(node => node.textContent);
+  assert.deepEqual(row('bruno').querySelector('[data-person-bonus]').querySelectorAll('option').map(option => option.textContent),
+    ['−3 : 30 min de retard', '−2 : 20 min de retard', '−1 : 10 min de retard', 'Aucun',
+      '+1 : 10 min d’avance', '+2 : 20 min d’avance', '+3 : 30 min d’avance']);
+  assert.equal(help('bruno').textContent, 'Bonus +3');
+  assert.equal(help('bruno').title, '+3 : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
+  // Les niveaux de la personne et de sa table s'ajoutent, bornés à ±3.
+  page.world.tables[0].bonus = -3;
+  await page.poll();
+  assert.equal(help('bruno').title, '+3, avec le bonus de la table (−3) : passe à sa place dans la file, comme les autres.');
+  assert.deepEqual(tableHelp(), ['Bonus de la table −3 : chaque personne de la table passe comme après 30 minutes d’attente de moins.']);
+  page.world.people[1].bonus = 2;
+  page.world.tables[0].bonus = 2;
+  await page.poll();
+  assert.equal(help('bruno').title, '+2, avec le bonus de la table (+2) : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
+  assert.equal(row('alice').querySelector('[data-person-bonus]').title,
+    'Bonus ou malus, réservé au bar. Aucun, avec le bonus de la table (+2) : passe comme après 20 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
+  // Le bar repasse à un mode par tours : les phrases des tours reviennent.
+  await page.update({ settings: { ...world.settings, waitLine: false } });
+  assert.equal(row('bruno').querySelector('[data-person-bonus]').querySelectorAll('option')[0].textContent, '−3 : un tour sur deux');
+});
+
 test('repères chanteurs : recherche, filtre de table, bonus, départ et retour', async () => {
   const page = await openPage();
   assert.equal(page.$('identityCount').textContent, '4');
@@ -1891,6 +1947,17 @@ test('optimisation de la file : état affiché et recalcul', async () => {
   assert.equal(pill().textContent, 'Ordre calculé localement');
   assert.equal(text(), 'Optimisation approfondie non utilisée dans ce mode.');
   assert.match(diag(), /OrdonnancementSimulation locale/);
+  // File d'attente : l'ordre vient des places, avec ou sans optimiseur installé.
+  for (const configured of [false, true]) {
+    await page.update({ solver: { line: true, configured, available: configured } });
+    assert.equal(pill().textContent, 'File d’attente');
+    assert.equal(pill().className, 'pill ok');
+    assert.equal(text(), 'On chante dans l’ordre d’attente : l’optimisation approfondie ne sert pas dans ce mode.');
+    assert.equal(page.$('solverText').classList.contains('unavailable'), false);
+  }
+  await page.update({ solver: { line: true, plan: 'manual' } });
+  assert.equal(pill().textContent, 'Ordre modifié par le bar');
+  assert.equal(text(), 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.');
   await page.update({ solver: { configured: true, available: false, fallbackLastError: 'Java absent.' } });
   assert.equal(pill().textContent, 'Optimisation indisponible');
   assert.equal(pill().className, 'pill warn');
@@ -2752,6 +2819,8 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.equal(page.$('interleaveArrivals').checked, false);
   assert.equal(page.$('guestKeepsFirst').checked, false, 'duo invité compté comme le premier titre');
   assert.equal(page.$('rotationPeople').checked, true);
+  assert.equal(page.$('rotationLine').checked, false, 'état sans `waitLine` : un mode par tours');
+  assert.deepEqual(['lineRules', 'lineChecks', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [true, true, false, false, true]);
   assert.equal(page.doc.getElementById('saveRules'), null, 'plus de bouton « Enregistrer les règles »');
   page.$('requirePresence').checked = true;
   dispatch(page.$('requirePresence'), 'input');
@@ -2798,15 +2867,20 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { auto: true });
   await page.change(page.$('autoPlay'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { autoPlay: true });
+  // Un mode par tours choisi coupe la file d'attente dans le même envoi.
   await page.change(page.$('rotationTables'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { tableRotation: true, weightedTables: false });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: false });
   assert.equal(page.toast().text, 'Mode de rotation enregistré ; la file est recalculée');
   await page.change(page.$('rotationCompromise'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { tableRotation: true, weightedTables: true });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: true });
   await page.change(page.$('rotationPeople'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { tableRotation: false, weightedTables: false });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: false, weightedTables: false });
+  await page.change(page.$('rotationLine'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: true }, 'le mode par tours réglé reste en réserve');
+  assert.equal(page.toast().text, 'Mode de rotation enregistré ; la file est recalculée');
   const count = page.posts.length;
   await page.change(page.$('rotationTables'), false);
+  await page.change(page.$('rotationLine'), false);
   assert.equal(page.posts.length, count, 'un bouton radio décoché n’envoie rien');
   await page.change(page.$('interleaveArrivals'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { interleaveArrivals: true });
@@ -2815,6 +2889,36 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   await page.update({ settings: { ...world.settings, tableRotation: true, weightedTables: true }, app: {} });
   assert.equal(page.$('rotationCompromise').checked, true);
   assert.equal(page.$('rotationTables').checked, false);
+  // File d'attente en service (réglage d'origine) : son choix est coché même
+  // si un mode par tours reste réglé en réserve, l'avance apparaît, et les
+  // réglages propres aux tours sont repliés.
+  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, tableRotation: true, weightedTables: true } });
+  assert.deepEqual(['rotationLine', 'rotationPeople', 'rotationTables', 'rotationCompromise'].map(id => page.$(id).checked), [true, false, false, false]);
+  assert.deepEqual(['lineRules', 'lineChecks', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [false, false, true, true, false]);
+  assert.equal(page.$('lineHeadStartMin').value, 45);
+  await page.type(page.$('lineHeadStartMin'), '30');
+  page.runTimers(800);
+  await page.flush();
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineHeadStartMin: 30 });
+  const kept = page.postsTo('/api/staff/settings').length;
+  await page.type(page.$('lineHeadStartMin'), '121');
+  page.runTimers(800);
+  await page.flush();
+  assert.equal(page.postsTo('/api/staff/settings').length, kept, 'au-delà de 120 minutes, rien ne part');
+  assert.equal(page.doc.body.querySelector('[data-save-status="lineHeadStartMin"]').textContent, 'Non enregistré : entre 0 et 120 minutes');
+  // Les deux cases de la file : état reçu sans elles (serveur d'avant) =
+  // réglage d'origine, tables qui alternent et pas de premiers passages d'abord.
+  assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [true, false]);
+  await page.change(page.$('lineTableTurn'), false);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineTableTurn: false });
+  assert.equal(page.toast().text, 'Réglage enregistré ; la file est recalculée');
+  await page.change(page.$('lineFirstFirst'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineFirstFirst: true });
+  assert.equal(page.toast().text, 'Réglage enregistré ; la file est recalculée');
+  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: true, lineFirstFirst: false } });
+  assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [true, false], 'l’état du serveur l’emporte');
+  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: false, lineFirstFirst: true } });
+  assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [false, true]);
   assert.equal(page.$('appVersion').textContent, '');
   assert.equal(page.$('appVersion').title, 'Version installée sur ce PC');
 });
@@ -4127,6 +4231,27 @@ test('file du bar : duo ouvert repéré sur sa ligne et dans les demandes de duo
   assert.equal(page.$('joinRequestsBox').hidden, true);
 });
 
+// Demande du 20 décembre 2026 : deux titres peuvent porter le même nom, et
+// l'auteur d'un appel peut dire ce qu'il cherche. L'encadré donne l'artiste
+// et la note, que toute la salle lit : le bar la voit donc aussi. Une note
+// reste du texte, jamais du balisage.
+test('demandes de duo : un duo ouvert donne l’artiste du titre et la note de son auteur, en texte', async () => {
+  const world = baseWorld();
+  const openedAt = new Date(2026, 11, 20, 21, 5).getTime();
+  const call = { ownerId: 'alice', ownerName: 'Alice', table: 'Table 1', entryId: 'e1', title: 'Valse', artist: 'Strauss', openedAt, held: false };
+  world.openDuets = [{ ...call, note: 'cherche <b>une voix</b> aiguë' }];
+  const page = await openPage({ world });
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request')),
+    ['Duo ouvert Alice (Table 1) cherche un partenaire pour « Valse » (Strauss) · 21:05 · note : « cherche <b>une voix</b> aiguë »']);
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request b')), ['Alice'], 'la note n’ajoute aucune balise');
+  // Sans note : rien de plus que l'artiste ; retenu en « Duos uniquement » : la note avant l'explication.
+  await page.update({ openDuets: [call] });
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request')), ['Duo ouvert Alice (Table 1) cherche un partenaire pour « Valse » (Strauss) · 21:05']);
+  await page.update({ openDuets: [{ ...call, held: true, note: 'voix grave' }] });
+  assert.deepEqual(texts(page.all('joinRequestsList', '.join-request .grow')),
+    ['Duo ouvert Alice (Table 1) cherche un partenaire pour « Valse » (Strauss) · 21:05 · note : « voix grave » · Duos uniquement : le titre attend un volontaire hors de la file']);
+});
+
 // Regression: relecture (passe 6) — en « Duos uniquement », le duo ouvert
 // retenu hors de la file n'était qu'un texte dans « Demandes de duo en
 // attente », sans bouton, et les titres suivants de son auteur, qui
@@ -5117,7 +5242,7 @@ test('Plus : « Duos uniquement » s’enregistre seul ; « Options par défaut 
   assert.equal(page.$('resetSettings').closest('section'), page.$('clearQueue').closest('section'));
   page.confirmAnswer = false;
   await page.click(page.$('resetSettings'));
-  assert.match(page.confirms.at(-1), /^Remettre toutes les options à leur valeur d’origine \?.*code KaraFun, la connexion Spotify/);
+  assert.match(page.confirms.at(-1), /^Remettre les options par défaut \? Ce sont les réglages d’usine\. .*code KaraFun, la connexion Spotify/);
   assert.match(page.confirms.at(-1), /Les solos seront de nouveau permis\./, 'ce qui change ce soir est annoncé');
   // Envoi automatique coupé : rallumé, sauf si le serveur le garde coupé.
   page.world.settings.auto = false;
@@ -5171,13 +5296,16 @@ test('Plus : « Duos uniquement » s’enregistre seul ; « Options par défaut 
   assert.match(page.confirms.at(-1), /restera coupé : la fin de soirée automatique l’a suspendu, à réactiver depuis son bandeau\./);
   delete page.world.persistenceError;
   delete page.world.autoBlocked;
-  // « Nouvelle soirée automatique le matin » coupée : la remise la rallume, la confirmation le dit.
+  // « Nouvelle soirée automatique le matin » coupée alors que les options par
+  // défaut l'allument : la confirmation la nomme parmi ce qui y revient.
   assert.doesNotMatch(page.confirms.at(-1), /nouvelle soirée automatique/i);
   page.world.autoNewEvening = false;
+  page.world.defaultOptions = { savedAt: null, changed: [], differs: ['autoNewEvening'], error: null };
   await page.poll();
   await page.click(page.$('resetSettings'));
-  assert.match(page.confirms.at(-1), /La nouvelle soirée automatique du matin sera rallumée\./);
+  assert.match(page.confirms.at(-1), /1 réglage de ce soir y revient : Nouvelle soirée automatique le matin\./);
   delete page.world.autoNewEvening;
+  delete page.world.defaultOptions;
   delete page.world.closing;
   await page.poll();
   await page.click(page.$('resetSettings'));
@@ -5389,6 +5517,17 @@ test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, 
   const day = dayFr(OPENED);
   assert.equal(bannerText(page), `Nouvelle soirée automatique à ${hhmm(AT)}. Soirée du ${day} archivée : 37 titres, 18 chanteurs. ` +
     'Les QR de tables de cette soirée ne servent plus. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  // Options remises par défaut par la nouvelle soirée automatique (20 décembre
+  // 2026) : dit après les QR. Le bandeau ci-dessus, écrit par une version
+  // précédente (sans `defaults`), ne le dit pas ; celui d'un découpage non plus.
+  await page.update({ autoClose: resetBanner({ defaults: true }) });
+  assert.equal(bannerText(page), `Nouvelle soirée automatique à ${hhmm(AT)}. Soirée du ${day} archivée : 37 titres, 18 chanteurs. ` +
+    'Les QR de tables de cette soirée ne servent plus. Options remises par défaut. Lecture automatique coupée : rallume-la sur l’écran Scène.');
+  await page.update({ autoClose: resetBanner({ defaults: true, privateEvent: true }) });
+  assert.match(bannerText(page), /pour en avoir un nouveau\. Options remises par défaut\. Lecture automatique coupée/);
+  await page.update({ autoClose: splitBanner({ defaults: true }) });
+  assert.doesNotMatch(bannerText(page), /Options remises/);
+  await page.update({ autoClose: resetBanner() });
   assert.equal(bannerLine(page).querySelector('.staff-alert').className, 'staff-alert with-actions info');
   assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
   const stats = bannerLine(page).querySelector('a');
@@ -5603,7 +5742,8 @@ test('A2 : alertes de fin de soirée : texte exact, consigne, envoi coupé, bout
 });
 
 test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase sous « Supprimer toutes les tables », en mode PC et en mode serveur', async () => {
-  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.';
+  // La clôture automatique remet aussi les options par défaut (20 décembre 2026), ce que le bouton ne fait pas : la phrase le dit.
+  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.';
   const page = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'pc' }, autoNewEvening: true } });
   assert.equal(page.$('autoCloseHint').textContent, pcText);
   assert.equal(page.$('autoNewEvening').checked, true);
@@ -5615,7 +5755,7 @@ test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase so
   await page.update({ autoNewEvening: true });
   assert.equal(page.$('autoCloseHint').textContent, pcText);
   const server = await openPage({ world: serverWorld({ autoNewEvening: true }) });
-  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.');
+  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.');
 });
 
 
@@ -5891,7 +6031,9 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   assert.deepEqual(summaries(sections[4]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
   const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
   assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
-  assert.deepEqual(['rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold), Array(4).fill('Ordre de passage'));
+  assert.deepEqual(['rotationLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold),
+    Array(8).fill('Ordre de passage'));
+  assert.equal(inFold('fairnessLineNote'), 'Équité : réglages avancés');
   assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
   assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
   assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');
@@ -5993,10 +6135,12 @@ test('un prénom par téléphone : interrupteur coupé par défaut, téléphones
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: true });
   await page.poll();
   assert.equal(page.$('onePersonPerPhone').checked, true);
-  // « Options par défaut » annonce qu'elle coupe la règle.
+  // « Remettre les options par défaut » nomme la règle quand elle diffère des options par défaut.
+  page.world.defaultOptions = { savedAt: null, changed: [], differs: ['onePersonPerPhone'], error: null };
+  await page.poll();
   page.confirmAnswer = false;
   await page.click(page.$('resetSettings'));
-  assert.match(page.confirms.at(-1), /La règle « un prénom par téléphone » sera coupée\./);
+  assert.match(page.confirms.at(-1), /1 réglage de ce soir y revient : Un prénom par téléphone aux tables\./);
   page.confirmAnswer = true;
   await page.change(page.$('onePersonPerPhone'), false);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { onePersonPerPhone: false });
@@ -6014,4 +6158,145 @@ test('un prénom par téléphone : interrupteur coupé par défaut, téléphones
   // Plus aucun téléphone partagé : la liste se cache.
   await page.update({ phoneShares: [] });
   assert.equal(page.$('identityPhonesBox').hidden, true);
+});
+
+// ================================================================ options par défaut du bar (21 décembre 2026)
+// Deux niveaux : les options par défaut du bar (enregistrées depuis « Fin de
+// soirée »), qui reviennent à chaque nouvelle soirée et par « Remettre les
+// options par défaut », et les réglages d'usine, par un bouton discret
+// montré seulement quand il fait autre chose que la remise.
+const DEFAULT_KEYS = ['pushDelaySec', 'playDelaySec', 'repeatWarnMin', 'presenceGraceSec', 'presenceMaxSkips', 'maxSongSec', 'singerSongSettings',
+  'autoNewEvening', 'onePersonPerPhone', 'gap', 'cap', 'requirePresence', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'firstRunMax',
+  'guestIsTurn', 'waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'battleCooldownMin', 'battleRejectedCooldownMin',
+  'battleVoteMin', 'battleMinVoters', 'autoResume', 'autoPause', 'resumeDelaySec', 'pauseLeadSec'];
+const SAVED_AT = '2026-12-21T01:10:00.000Z';
+// La date telle que la page l'écrit, dans le fuseau de la machine d'essai.
+const SAVED_WHEN = `le ${new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(SAVED_AT))}` +
+  ` à ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(SAVED_AT))}`;
+const UNREADABLE_DEFAULTS = 'Options par défaut illisibles : les réglages d’usine s’appliquent. Enregistre de nouveau tes options par défaut, ou reviens aux réglages d’usine.';
+const KEPT = 'Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.';
+const defaultsWorld = (defaultOptions, extra = {}) => ({ ...baseWorld(), settings: { ...baseWorld().settings, auto: true }, defaultOptions, ...extra });
+
+test('Fin de soirée › options par défaut : d’où elles viennent, ce qui diffère ce soir, erreur de lecture ; « Enregistrer » grisé quand rien ne diffère ; « Revenir aux réglages d’usine » seulement avec des options du bar ou une erreur ; textes de l’en-tête des règles et du bloc', async () => {
+  const page = await openPage();
+  assert.equal(page.$('saveDefaults').closest('section').id, 'endPanel');
+  assert.equal(page.$('saveDefaults').parentNode, page.$('resetSettings').parentNode, 'à côté de « Remettre les options par défaut »');
+  // « automatique » : dans ce panneau, « la nouvelle soirée » seule désigne aussi
+  // « Supprimer toutes les tables », qui garde les réglages.
+  assert.equal(page.$('rulesHint').textContent, 'Chaque réglage s’applique dès qu’il change, jusqu’à la nouvelle soirée automatique. Pour le garder : « Enregistrer comme options par défaut » (Fin de soirée).');
+  assert.equal(page.$('defaultsHint').textContent, 'Chaque nouvelle soirée automatique repart des options par défaut. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file n’en font pas partie.');
+  // Sans options du bar : réglages d'usine, rien à enregistrer, et le retour à l'usine ferait la même chose que la remise.
+  assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les réglages d’usine.');
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, tous les réglages sont ceux des options par défaut.');
+  assert.equal(page.$('saveDefaults').disabled, true);
+  assert.equal(page.$('factoryReset').hidden, true);
+  assert.equal(page.$('defaultsError').hidden, true);
+  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: SAVED_AT, changed: ['maxSongSec', 'lineHeadStartMin', 'battleMinVoters'], differs: ['gap'], error: null } });
+  assert.equal(page.$('defaultsState').textContent, `Options par défaut : les tiennes, enregistrées ${SAVED_WHEN} ; 3 réglages diffèrent de l’usine (Durée maximale des chansons, Avance d’une première chanson, Votants minimum).`);
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 1 réglage diffère des options par défaut (Écart à l’inscription) : il y reviendra à la nouvelle soirée automatique, sauf si tu l’enregistres.');
+  assert.equal(page.$('saveDefaults').disabled, false);
+  assert.equal(page.$('factoryReset').hidden, false);
+  // Date illisible ; trois clés de l'ordre de passage pour un seul nom ; nouvelle soirée automatique coupée : la phrase s'arrête à la liste.
+  await page.update({ autoNewEvening: false, defaultOptions: { savedAt: 'illisible', changed: ['battleMinVoters'],
+    differs: ['autoNewEvening', 'gap', 'tableRotation', 'weightedTables'], error: null } });
+  assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les tiennes ; 1 réglage diffère de l’usine (Votants minimum).');
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 3 réglages diffèrent des options par défaut (Nouvelle soirée automatique le matin, Écart à l’inscription, Ordre de passage).');
+  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: null, changed: [], differs: ['gap', 'cap'], error: null } });
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 2 réglages diffèrent des options par défaut (Écart à l’inscription, Recul maximal) : ils y reviendront à la nouvelle soirée automatique, sauf si tu les enregistres.');
+  // Fichier illisible : l'erreur du serveur ; « Enregistrer » permis (il remplace le fichier) ; retour à l'usine montré.
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: UNREADABLE_DEFAULTS } });
+  assert.equal(page.$('defaultsError').hidden, false);
+  assert.equal(page.$('defaultsError').textContent, UNREADABLE_DEFAULTS);
+  assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les réglages d’usine.');
+  assert.equal(page.$('saveDefaults').disabled, false);
+  assert.equal(page.$('factoryReset').hidden, false);
+  // Chacun des 29 réglages a un nom tiré de la page : jamais de nom technique.
+  await page.update({ defaultOptions: { savedAt: SAVED_AT, changed: DEFAULT_KEYS, differs: DEFAULT_KEYS, error: null } });
+  for (const id of ['defaultsState', 'defaultsDiffer']) {
+    const text = page.$(id).textContent;
+    assert.doesNotMatch(text, /\b(?:[a-z]+[A-Z]\w*|gap|cap)\b|Autre réglage/, `${id} : ${text}`);
+  }
+  assert.match(page.$('defaultsDiffer').textContent, /^Ce soir, 27 réglages diffèrent des options par défaut \(/, 'l’ordre de passage compte pour un');
+});
+
+test('« Enregistrer comme options par défaut » : la confirmation nomme ce qui change et ce qui n’en fait pas partie ; envoi, message, fichier illisible remplacé, refus', async () => {
+  const page = await openPage({ world: defaultsWorld({ savedAt: null, changed: [], differs: ['gap', 'battleMinVoters'], error: null }) });
+  page.confirmAnswer = false;
+  await page.click(page.$('saveDefaults'));
+  const notPart = 'L’envoi et la lecture automatiques, « Duos uniquement » et l’heure de fermeture n’en font pas partie.';
+  assert.equal(page.confirms.at(-1), 'Enregistrer les réglages de ce soir comme options par défaut ? Chaque nouvelle soirée automatique et « Remettre les options par défaut » ' +
+    `repartiront de ces valeurs. Changent : Écart à l’inscription, Votants minimum. ${notPart}`);
+  assert.equal(page.postsTo('/api/staff/settings-defaults').length, 0, 'rien sans confirmation');
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-defaults'] = () => {
+    page.world.defaultOptions = { savedAt: SAVED_AT, changed: ['gap', 'battleMinVoters'], differs: [], error: null };
+    return { ok: true };
+  };
+  await page.click(page.$('saveDefaults'));
+  assert.deepEqual(page.lastPost('/api/staff/settings-defaults').body, { confirmation: 'GARDER CES OPTIONS' });
+  assert.equal(page.toast().text, 'Options par défaut enregistrées.');
+  assert.equal(page.$('saveDefaults').disabled, true, 'plus rien qui diffère');
+  // Fichier illisible : rien qui diffère (il est effacé), ou des écarts (il est remplacé).
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: UNREADABLE_DEFAULTS } });
+  page.confirmAnswer = false;
+  await page.click(page.$('saveDefaults'));
+  assert.match(page.confirms.at(-1), / repartiront de ces valeurs\. Ce sont les réglages d’usine : le fichier illisible sera effacé\. L’envoi/);
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['cap'], error: UNREADABLE_DEFAULTS } });
+  await page.click(page.$('saveDefaults'));
+  assert.match(page.confirms.at(-1), / Changent : Recul maximal\. Le fichier illisible sera remplacé\. L’envoi/);
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-defaults'] = { status: 400, error: 'Options par défaut non enregistrées : écriture impossible (ENOSPC).' };
+  await page.click(page.$('saveDefaults'));
+  assert.deepEqual(page.toast(), { text: 'Options par défaut non enregistrées : écriture impossible (ENOSPC).', bad: true });
+});
+
+test('« Remettre les options par défaut » : la confirmation dit lesquelles (les tiennes, avec leur date, ou celles d’usine) et nomme les réglages de ce soir qui y reviennent', async () => {
+  const page = await openPage({ world: defaultsWorld({ savedAt: SAVED_AT, changed: ['battleMinVoters'], differs: ['autoNewEvening', 'onePersonPerPhone'], error: null }) });
+  page.confirmAnswer = false;
+  await page.click(page.$('resetSettings'));
+  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les tiennes, enregistrées ${SAVED_WHEN}. 2 réglages de ce soir y reviennent : ` +
+    `Nouvelle soirée automatique le matin, Un prénom par téléphone aux tables. ${KEPT}`);
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['gap'], error: null } });
+  await page.click(page.$('resetSettings'));
+  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les réglages d’usine. 1 réglage de ce soir y revient : Écart à l’inscription. ${KEPT}`);
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: null } });
+  await page.click(page.$('resetSettings'));
+  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les réglages d’usine. Les réglages de ce soir sont déjà ceux-là. ${KEPT}`);
+  assert.equal(page.postsTo('/api/staff/settings-reset').length, 0, 'rien sans confirmation');
+});
+
+test('« Revenir aux réglages d’usine » : la confirmation nomme les options du bar effacées et ce qui change ce soir ; envoi, messages, refus', async () => {
+  const page = await openPage({ world: defaultsWorld({ savedAt: SAVED_AT, changed: ['gap', 'battleMinVoters'], differs: [], error: null }) });
+  page.confirmAnswer = false;
+  await page.click(page.$('factoryReset'));
+  const after = 'tous les réglages reprennent leur valeur d’installation, ce soir et aux soirées suivantes.';
+  assert.equal(page.confirms.at(-1), `Revenir aux réglages d’usine ? Tes options par défaut seront effacées (Écart à l’inscription, Votants minimum) : ${after} ${KEPT}`);
+  page.world.settings.autoPlay = true;
+  await page.poll();
+  await page.click(page.$('factoryReset'));
+  assert.match(page.confirms.at(-1), / soirées suivantes\. La lecture automatique sera coupée\. Le code KaraFun/);
+  assert.equal(page.postsTo('/api/staff/settings-reset').length, 0, 'rien sans confirmation');
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-reset'] = () => {
+    page.world.defaultOptions = { savedAt: null, changed: [], differs: [], error: null };
+    return { ok: true, kept: [] };
+  };
+  await page.click(page.$('factoryReset'));
+  assert.deepEqual(page.lastPost('/api/staff/settings-reset').body, { confirmation: 'RÉGLAGES D’USINE' });
+  assert.equal(page.toast().text, 'Réglages d’usine remis.');
+  assert.equal(page.$('factoryReset').hidden, true, 'plus d’options du bar : caché');
+  // Fichier illisible : c'est lui qui est effacé.
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: UNREADABLE_DEFAULTS } });
+  page.world.settings.autoPlay = false;
+  await page.poll();
+  page.confirmAnswer = false;
+  await page.click(page.$('factoryReset'));
+  assert.equal(page.confirms.at(-1), `Revenir aux réglages d’usine ? Le fichier illisible des options par défaut sera effacé : ${after} ${KEPT}`);
+  page.confirmAnswer = true;
+  page.replies['/api/staff/settings-reset'] = { ok: true, kept: ['auto', 'spotify'], autoBlocked: 'la sauvegarde est impossible', spotifyError: 'disque plein' };
+  await page.click(page.$('factoryReset'));
+  assert.deepEqual(page.toast(), { text: 'Réglages d’usine remis. L’envoi automatique reste coupé : la sauvegarde est impossible. Automatismes Spotify non remis : disque plein', bad: true });
+  page.replies['/api/staff/settings-reset'] = { status: 400, error: 'Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (EACCES).' };
+  await page.click(page.$('factoryReset'));
+  assert.deepEqual(page.toast(), { text: 'Réglages d’usine non remis : le fichier des options par défaut ne peut pas être supprimé (EACCES).', bad: true });
 });

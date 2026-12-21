@@ -198,7 +198,67 @@ Travail reporté par les relectures de plan (gstack `autoplan`), avec son contex
 **Priority:** P3
 **Depends on:** Rien.
 
+### Après l'inscription : « ＋ Chanson » au premier écran
+
+**What:** après « Rejoindre la table », montrer « Mes chanteurs » et « ＋ Chanson » avant le QR de la table et les réglages de notification : QR replié, ou placé sous la fiche ; « Son et vibration » et « Activer les notifications » sur une ligne, ou sous la fiche.
+
+**Why:** audit côté participant du 20 décembre 2026 (écran d'iPhone 13, 390x664) : après l'inscription, l'écran montre la scène (217 px), les deux réglages de notification, une ligne d'aide et la carte du QR (443 px) ; l'action principale, « ＋ Chanson », est sous le pli.
+
+**Context:** le QR s'ouvre d'office à la première inscription d'un téléphone (`inviteOpen`, `public/client.html`), pour le faire scanner aux autres personnes de la table. Proposé au gérant le 20 décembre 2026 et écarté le jour même : de l'audit, il n'a retenu que la révision des textes. À ne pas reproposer sans demande de sa part.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Une nouvelle demande du gérant (proposition écartée le 20 décembre 2026).
+
+### Accord au masculin dans d'autres messages de la page participant
+
+**What:** revoir, avec leur traduction, les messages où un prénom ou « tu » est suivi d'un masculin, notamment : « {name} est maintenant géré sur ce téléphone. » ; « {name} chantera seul. » et « tu chanteras seul. » (sans réponse, sans partenaire, sans choix avant le tour) ; « Chanter seul sur {title} » ; « Déjà inscrit ? » et ses variantes ; « Pas prêt », « Pas encore prêt ».
+
+**Why:** à l'inscription, l'accord a été corrigé le 20 décembre 2026 (« {name} est inscrit. » donnait un masculin après n'importe quel prénom). Le même masculin reste dans ces messages, le plus visible juste après un prénom (« {name} chantera seul. »).
+
+**Context:** le 20 décembre 2026, le gérant a demandé de corriger trois textes relevés par l'audit côté participant, après les six acceptés le même jour. Fait : « Bienvenue à {table} ! » devient « Bienvenue à ta table ! » (le nom de la table reste en en-tête ; l'ancienne phrase se lisait mal, que la table s'appelle « Table 1 » ou porte un autre nom) ; « {name} est inscrit. » devient « Bienvenue, {name} ! », et les deux messages jumeaux « {name} est ajouté à la table. » deviennent « {name} a rejoint la table. » ; « Nouvelle position dans sa liste » devient « Nouvelle position » (le titre de la fenêtre dit déjà de qui). Le reste n'a pas été touché : il n'était pas demandé. Tournures sans accord possibles : « en solo », que la page emploie déjà, pour « seul » ; « Ce téléphone gère maintenant {name}. », sur le modèle de « Ce téléphone ne gère plus {name} ». Relevé au passage le même jour : `#capacityNotice` (« Table complète… » sous « Ajouter une personne sans téléphone ») ne s'affiche jamais, son bloc étant masqué quand la table est complète ; seul `#headcountNotice` le dit, au téléphone qui arrive. `public/client.html`, `public/client-i18n.js`, essais `client-ui-coverage` et `client-i18n`.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Une demande du gérant.
+
+### Mot de l'auteur d'un appel de duo : le couper, l'effacer, le corriger
+
+**What:** trois compléments au mot facultatif qu'un chanteur écrit pour la salle en lançant un appel de duo : un réglage du bar pour couper ce champ un soir ; un bouton du bar pour effacer le mot d'un appel sans retirer le titre ; la correction du mot par son auteur sans fermer la demande.
+
+**Why:** c'est le seul texte libre d'un appel, et toute la salle le lit (carte des duos ouverts, « La file », fiche du niveau). Aujourd'hui, un mot déplacé ne s'efface qu'avec le titre (« Retirer » dans la file du bar), et une faute de frappe se corrige en fermant la demande puis en la relançant, ce qui fait de nouveau sonner la salle.
+
+**Context:** le gérant a demandé cette note libre le 20 décembre 2026 (« cherche une voix féminine »). Faite au plus simple : 80 caractères, texte brut (`shortText` de `lib/scheduler/common.js`, la règle du petit mot d'un refus), gardée avec l'appel (`song.duet.note`, puis `duet.call.note` pour la rendre à la réouverture), jamais écrite au journal de la soirée (`duo.openRequested` porte `note: true`). Les prénoms sont déjà un texte libre vu de toute la salle : le risque n'est pas nouveau. Relevé par la relecture du plan (seconde opinion, remarque 5).
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Une demande du gérant, ou un premier abus constaté un soir.
+
+### Zones tactiles de 44 px et textes de 12 px au moins
+
+**What:** porter à 44 px les zones tactiles plus petites de la page participant (choix FR/EN, 40x34 ; « Son et vibration » et « Activer les notifications », hauts de 36 px ; ✎, 40x40 ; « Duo ? », 62x40 ; effacer la recherche, 38x38 ; pastilles du catalogue, hautes de 36 px ; ✕ des fiches, 38x36) et à 12 px les textes de 11 px (« 1re fois », « ta table », « Sur scène », « Ensuite »).
+
+**Why:** audit du 20 décembre 2026 : sous 44 px, le repère d'Apple pour l'iPhone, un doigt rate plus souvent sa cible ; 11 px se lit mal dans une salle sombre.
+
+**Context:** mesuré dans Chromium au gabarit d'un iPhone 13, pas sur un vrai iPhone. Les replis (`.client summary`) et les boutons principaux font déjà 44 px (`public/app.css`). Proposé au gérant le 20 décembre 2026 et écarté le jour même : de l'audit, il n'a retenu que la révision des textes. À ne pas reproposer sans demande de sa part.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Une nouvelle demande du gérant (proposition écartée le 20 décembre 2026).
+
 ## Bar
+
+### Règles d'une soirée ouverte au démarrage : notées avant la reprise de la sauvegarde
+
+**What:** Au démarrage, noter les règles d'une soirée neuve (`evening.started.rules`) après la reprise de la sauvegarde, ou écrire les écarts en `settings.changed`.
+
+**Why:** `startNight` appelle `journal.open({ resume, rules: journalRules() })` avant `restoreNight` : une soirée ouverte au démarrage note les réglages d'origine du programme, pas ceux que la sauvegarde restaure ensuite. Après « Supprimer toutes les tables » suivi d'un arrêt avant la sauvegarde de la soirée neuve, les réglages gardés du bar s'appliquent alors que le journal annonce ceux d'origine : le rejeu (`test/rejeu-soiree.js`) et les statistiques liraient les mauvaises règles.
+
+**Context:** Vu le 20 décembre 2026 en remettant les options par défaut à la nouvelle soirée automatique ; antérieur à ce changement. Après une clôture automatique, les règles notées sont désormais justes, sauf l'envoi automatique quand il est suspendu ou laissé coupé (`clearEvening`, `closedSave`). Cas rare : arrêt entre la clôture et la sauvegarde de la soirée neuve.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** rien.
 
 ### Duo défait pendant un envoi que KaraFun n'a pas confirmé
 
@@ -499,6 +559,66 @@ Deux règles demandées le 30 novembre 2026, retirées de la livraison suivante,
 **Effort:** M (humain) / M (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Rien.
+
+### File d'attente : dire à chacun où il en est, sans montrer l'attente des autres
+
+**What:** sur le téléphone de chacun : une carte « ton passage » avec une fourchette d'attente ; une liste en deux zones (les prochains, qui ne bougent plus ; « ensuite », dont l'ordre peut encore changer) ; quand son titre recule, une phrase générale (« une première chanson est passée devant », « quelqu'un qui attendait depuis plus longtemps a ajouté un titre ») ; l'attente estimée avant de demander un titre. Sur la page du bar seulement : la place de chacun (l'heure qui sert au tri) et l'effet d'un déplacement avant de le valider.
+
+**Why:** demande du gérant du 19 décembre 2026 : que personne ne se demande pourquoi son titre recule, sans révéler qu'un geste du bar a avancé quelqu'un. L'attente de chacun affichée à tous, ou une pastille « placé par le bar », le montrerait.
+
+**Context:** la v3.10.0 n'affiche que la règle en une phrase et, à côté de « 1re fois », « Pas encore chanté ce soir. » (`public/client.html`, `queueRule`, `queueLegendLine`). Une phrase sur l'avance en minutes d'une première chanson a été retirée le 19 décembre 2026 : le gérant ne la comprenait pas et n'en voyait pas l'intérêt. Les cinq propositions ont été envoyées au gérant le 19 décembre ; il ne les a pas encore validées. Mesure du 20 décembre 2026, sur trois soirées rejouées : dans la file d'attente, le prochain titre d'une personne recule au moins une fois dans 17 à 26 % des cas (18 à 30 % dans les modes par tours), surtout derrière une première chanson (44 à 52 % des reculs) ou derrière le titre ajouté tard par quelqu'un qui attendait depuis plus longtemps (23 à 31 %) ; avec une avance de 0 minute, 2 à 7 %. La phrase qui dit pourquoi un titre recule lui a été reproposée le même jour, avec ces mesures : il ne l'a pas retenue (de l'audit, seule la révision des textes a été acceptée).
+
+**Effort:** L (humain) / M (Claude Code + gstack)
+**Priority:** P1
+**Depends on:** La validation du gérant.
+
+### File d'attente : tables qui se suivent quand une table domine la soirée
+
+**What:** quand une table fait la moitié des chanteurs, ses membres se suivent encore : chercher une alternance qui ne fasse pas attendre les autres plus longtemps.
+
+**Why:** depuis le 20 décembre 2026 (demande du gérant), les tables alternent d'office (`opts.lineTableTurn`, case « Alterner les tables ») : une chanson d'écart au plus, et seulement quand l'échange sépare vraiment deux passages d'une même table. Soirées rejouées, ligne « même table deux fois de suite » : 23 → 17 le 18 décembre, 10 → 6 le 19, pour un « vu deux fois » de plus chaque soir. Le 15 octobre (une table de huit sur seize chanteurs, 31 titres sur 56), rien ne change : 12 fois. Une tolérance plus large y séparait un ou deux passages pour 5 ou 6 doublements de plus, et les attentes de 45 minutes ou plus y passaient de 7 à 11.
+
+**Context:** `lib/scheduler/line.js`, `_lineChoose` (`near`, `useful`), `LINE_TABLE_TURN_SONGS` dans `lib/scheduler/common.js`, `test/wait-line.test.js`. Bilan avant/après exigé.
+
+**Effort:** M (humain) / M (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### File d'attente : plafond pour l'invité de plusieurs duos, prévision avec bonus
+
+**What:** borner les montées sur scène d'une personne invitée dans plusieurs duos (les modes par tours la bornent à deux par tour, `roundAppearanceCap`) ; rendre la prévision lointaine indépendante de la durée estimée des passages quand quelqu'un a un bonus ou un malus.
+
+**Why:** dans la file d'attente, seul l'espacement de trois chansons retient une invitée très demandée : elle peut chanter une chanson sur quatre. Les fins des passages à venir sont estimées à une durée de passage par tour ; avec un bonus ou un malus, le rang prévu d'une personne peut changer d'une place quand les chansons durent plus ou moins que prévu. L'ordre chanté, lui, suit toujours la règle.
+
+**Context:** `lib/scheduler/line.js`, `_lineChoose` et `_lineEnd`. Mesurer d'abord sur une soirée rejouée combien de fois cela arrive.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Rien.
+
+### Journal de soirée : le motif de chaque passage
+
+**What:** écrire au journal, à chaque passage choisi, la liste ordonnée des candidats avec leur place et la règle qui a tranché ; l'ordre de la file à chaque changement ; l'auteur de chaque geste du bar (appareil, session) ; la réservation du prochain annoncé ; les titres abandonnés après une longue attente. Faire rejouer « Pas prêt » et « Vider toutes les chansons » par `test/rejeu-soiree.js`.
+
+**Why:** analyse de la soirée du 18 décembre 2026 : le journal a suffi, mais seulement en rejouant la soirée, et 4 décisions sur 122 ne se rejouent pas. On ne peut pas répondre directement à « pourquoi j'ai reculé à 00:41 ? ».
+
+**Context:** `evening-journal.js`, `lib/scheduler/rotation.js#_pick`, `test/rejeu-soiree.js`.
+
+**Effort:** M (humain) / M (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** Rien.
+
+### Bilan de rotation : les attentes avant l'équilibre des passages
+
+**What:** `AGENTS.md` et `CLAUDE.md` jugent un changement de rotation sur l'indice de Jain et le nombre de passages de chacun. Réécrire la règle et le tableau de `test/rejeu-soiree.js` autour de l'attente entre la demande d'un titre et son passage : moyenne, neuf titres sur dix, plus longues attentes, doublements par quelqu'un qui a déjà chanté.
+
+**Why:** demande du gérant du 19 décembre 2026 : le nombre de passages de chacun n'est pas le bon critère (quelqu'un présent quatre heures chante plus que quelqu'un arrivé depuis une heure), l'attente l'est. Dans la file d'attente, l'indice de Jain bouge sans rapport avec ce que vivent les clients.
+
+**Context:** `AGENTS.md` (règle du bilan avant/après d'un changement de rotation), `CLAUDE.md`, `test/rejeu-soiree.js`.
+
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P2
+**Depends on:** L'accord du gérant sur le nouveau texte de la règle.
 
 ### Détail des solos et duos au toucher sur une grande tablette
 

@@ -2903,3 +2903,67 @@ test('C5 : poids de présence : le bonus de la table de chaque instant suit un d
   assert.ok(moved.weight > 1, 'le bonus de Table 4 compte avant le déplacement');
   assert.equal(moved.tableId, '1');
 });
+
+// ---------------------------------------------------------------- titres joués
+// Demande du 20 décembre 2026 : les titres les plus joués, toutes soirées
+// confondues. Un passage compte dès que le titre a commencé sur scène, d'où
+// qu'il vienne (file, Battle, titre lancé dans KaraFun), sauf un faux départ :
+// coupé avant 30 s et avant la moitié de sa durée.
+test('titres joués : chaque titre commencé sur scène compte, sauf un faux départ (moins de 30 s et moins de la moitié du titre)', () => {
+  const { playedTitles } = require('../evening-stats');
+  const stage = (title, artist, playedSec, durationSec, extra = {}) => ({ title, artist, playedSec, durationSec, start: at(10), ongoing: false, source: 'queue', ...extra });
+  const passages = playedTitles([
+    stage('Entier', 'A', 200, 210),
+    stage('Coupé à 40 s', 'A', 40, 200),
+    stage('Faux départ', 'A', 7, 180),
+    stage('Titre de 30 s joué 26 s', 'A', 26, 30),
+    stage('Durée inconnue, 12 s', 'A', 12, null),
+    stage('Durée inconnue, 45 s', 'A', 45, null),
+    stage('En cours', 'A', 3, 200, { ongoing: true }),
+    stage('Sans durée jouée', 'A', null, 200),
+    stage('Battle', 'B', 150, 150, { source: 'battle' }),
+    stage('  Lancé   dans KaraFun ', undefined, 180, null, { source: 'native', start: 'hier' }),
+    stage('', 'Sans titre', 200, 200), stage('   ', '', 200, 200), stage(42, 'Titre qui n’est pas un texte', 200, 200),
+    null, 'texte', { artist: 'ni titre ni durée' },
+  ]);
+  assert.deepEqual(passages.map(p => p.title), ['Entier', 'Coupé à 40 s', 'Titre de 30 s joué 26 s', 'Durée inconnue, 45 s', 'En cours',
+    'Sans durée jouée', 'Battle', 'Lancé dans KaraFun']);
+  assert.deepEqual(passages[0], { title: 'Entier', artist: 'A', at: at(10) });
+  assert.deepEqual(passages.at(-1), { title: 'Lancé dans KaraFun', artist: '', at: null }, 'espaces réduites, artiste et heure absents');
+  for (const broken of [null, undefined, {}, 'texte', 3]) assert.deepEqual(playedTitles(broken), []);
+  // Sur une soirée calculée : les six passages du journal, le titre hors file une seule fois.
+  const { meta, events } = fixture();
+  assert.deepEqual(playedTitles(computeStats({ meta, events }).timeline.stages).map(p => [p.title, p.artist]),
+    [['Un', 'X'], ['Deux', ''], ['Hors file', ''], ['Trois', ''], ['Quatre', ''], ['Cinq', '']]);
+});
+
+test('titres joués : totaux de plusieurs soirées, un titre reconnu malgré la casse et les espaces, deux artistes distincts, soirée illisible comptée à part', () => {
+  const { songTotals } = require('../evening-stats');
+  const p = (title, artist, minutes) => ({ title, artist, at: minutes == null ? null : at(minutes) });
+  const totals = songTotals([
+    { id: 's3', at: at(290), passages: [p('Toxic', 'Britney Spears', 300), p('Valse', 'Strauss', 310), p('toxic ', 'BRITNEY  SPEARS', 320)] },
+    { id: 's2', passages: null },
+    { id: 's1', at: at(0), passages: [p('Toxic', 'Britney Spears', 10), p('Stay', 'Rihanna', 20), p('Stay', 'Justin Bieber', 30), p('Rock', '', 40), p('Sans heure', '', null)] },
+    { id: 's0', passages: [] },
+    null,
+  ]);
+  const { songs, ...counts } = totals;
+  assert.deepEqual(counts, { evenings: 3, unreadable: 2, passages: 8, distinct: 6, once: 5 });
+  assert.deepEqual(songs, [
+    { title: 'Toxic', artist: 'Britney Spears', passages: 3, evenings: 2, lastAt: at(320), lastEveningAt: at(290) },
+    { title: 'Valse', artist: 'Strauss', passages: 1, evenings: 1, lastAt: at(310), lastEveningAt: at(290) },
+    { title: 'Rock', artist: '', passages: 1, evenings: 1, lastAt: at(40), lastEveningAt: at(0) },
+    { title: 'Stay', artist: 'Justin Bieber', passages: 1, evenings: 1, lastAt: at(30), lastEveningAt: at(0) },
+    { title: 'Stay', artist: 'Rihanna', passages: 1, evenings: 1, lastAt: at(20), lastEveningAt: at(0) },
+    { title: 'Sans heure', artist: '', passages: 1, evenings: 1, lastAt: null, lastEveningAt: at(0) },
+  ], 'passages, puis soirées, puis dernier passage, puis titre ; la première écriture lue est gardée ; dernière soirée = ouverture de la plus récente où le titre a été joué');
+  // Soirée sans ouverture connue : pas de date de dernière soirée.
+  assert.deepEqual(songTotals([{ id: 'x', passages: [p('Rock', '', 40)] }, { id: 'y', at: 'hier', passages: [p('Rock', '', 50)] }]).songs,
+    [{ title: 'Rock', artist: '', passages: 2, evenings: 2, lastAt: at(50), lastEveningAt: null }]);
+  // Égalité complète : ordre alphabétique, sans tenir compte de la casse ni des accents.
+  assert.deepEqual(songTotals([{ id: 'a', passages: [p('été', 'B', 5), p('Zoo', 'B', 5), p('Abba', 'B', 5), p('Été', 'A', 5)] }]).songs.map(s => `${s.title} (${s.artist})`),
+    ['Abba (B)', 'Été (A)', 'été (B)', 'Zoo (B)']);
+  for (const empty of [[], null, undefined, 'texte']) {
+    assert.deepEqual(songTotals(empty), { evenings: 0, unreadable: 0, passages: 0, distinct: 0, once: 0, songs: [] });
+  }
+});

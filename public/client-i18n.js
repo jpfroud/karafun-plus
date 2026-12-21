@@ -16,7 +16,7 @@ window.CLIENT_TRANSLATIONS = {
       // Demandes à traiter, infos, son et vibration (v1.4)
       '🔔 Son et vibration : activés': '🔔 Sound and vibration: on',
       '🔕 Son et vibration : coupés': '🔕 Sound and vibration: off',
-      'Garde cette page ouverte : les demandes s’affichent ici.': 'Keep this page open: requests show up here.',
+      'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.': 'Keep this page open: duet requests and your turn announcement show up here.',
       'Son et vibration activés.': 'Sound and vibration turned on.',
       'Son et vibration coupés.': 'Sound and vibration turned off.',
       'Notifications du navigateur désactivées.': 'Browser notifications turned off.',
@@ -110,7 +110,6 @@ window.CLIENT_TRANSLATIONS = {
       'Chanter en solo': 'Sing it solo',
       '{name} chantera en solo.': '{name} will sing solo.',
       'Sans réponse avant l’envoi de son titre, elle expire.': 'Without an answer before their song is sent, it expires.',
-      'réponse avant l’envoi': 'answer before sending',
       // En-tête, scène et onglets
       'Karaoké': 'Karaoke',
       'Karaoké — ma table': 'Karaoke — my table',
@@ -154,7 +153,6 @@ window.CLIENT_TRANSLATIONS = {
 
       // Inscription
       'Bienvenue à ta table !': 'Welcome to your table!',
-      'Bienvenue à {table} !': 'Welcome to {table}!',
       'Bienvenue': 'Welcome',
       'Inscris-toi, puis choisis tes chansons.': 'Sign up, then pick your songs.',
       'Le bar doit d’abord indiquer combien de personnes sont à cette table.': 'The bar first needs to set how many people are at this table.',
@@ -164,8 +162,8 @@ window.CLIENT_TRANSLATIONS = {
       'Ex. Karim': 'e.g. Sam',
       'Commencer': 'Start',
       'Indique un prénom.': 'Please enter a first name.',
-      '{name} est inscrit.': '{name} is signed up.',
-      '{name} est ajouté à la table.': '{name} was added to the table.',
+      'Bienvenue, {name} !': 'Welcome, {name}!',
+      '{name} a rejoint la table.': '{name} was added to the table.',
       'Rejoindre la table': 'Join the table',
       'Déjà inscrit par un autre téléphone ?': 'Already signed up from another phone?',
       // Prénom obligatoire (QR individuel ou d’événement ouvert)
@@ -218,8 +216,7 @@ window.CLIENT_TRANSLATIONS = {
       'Copie impossible. Lien de la table : {url}': 'Could not copy. Table link: {url}',
       'Chacun s’inscrit depuis son propre téléphone.': 'Everyone signs up from their own phone.',
       'Ajouter une personne sans téléphone': 'Add someone without a phone',
-      'La table a atteint son nombre de personnes. Demande au bar d’ajuster l’effectif si nécessaire.':
-        'This table is full. Ask the bar to change the number of people if needed.',
+      'Table complète. Demande au bar d’ajouter une place.': 'This table is full. Ask the bar to add a seat.',
       'Son prénom (chanteur ou votant)': 'Their first name (singer or voter)',
       'Ajouter': 'Add',
       'Pour ajouter une chanson': 'To add a song',
@@ -245,7 +242,7 @@ window.CLIENT_TRANSLATIONS = {
       'Demande envoyée au bar pour {name}.': 'Request sent to the bar for {name}.',
       'Le bar n’a pas accepté {name} sur ce téléphone.': 'The bar did not accept {name} on this phone.',
       'Le bar accepte : tu peux maintenant reprendre {name} sur ce téléphone.': 'The bar agreed: you can now take over {name} on this phone.',
-      'Le bar accepte : {name} est ajouté à la table.': 'The bar agreed: {name} has been added to the table.',
+      'Le bar accepte : {name} a rejoint la table.': 'The bar agreed: {name} has been added to the table.',
       'Ce téléphone a de la place : reprends {name} maintenant.': 'This phone has room: take over {name} now.',
       'Ce téléphone a de la place : inscris {name} maintenant.': 'This phone has room: sign {name} up now.',
       'Les personnes de la table': 'People at this table',
@@ -264,6 +261,7 @@ window.CLIENT_TRANSLATIONS = {
       'sur scène': 'on stage',
       'bientôt sur scène': 'on stage soon',
       'MES CHANSONS · {n} CHANSON': ['MY SONGS · {n} SONG', 'MY SONGS · {n} SONGS'],
+      'MA LISTE · {n} CHANSON': ['MY LIST · {n} SONG', 'MY LIST · {n} SONGS'],
       'SA LISTE · {n} CHANSON': ['THEIR LIST · {n} SONG', 'THEIR LIST · {n} SONGS'],
       'prochain titre': 'next song',
       'à suivre': 'later',
@@ -311,7 +309,7 @@ window.CLIENT_TRANSLATIONS = {
       'Cette chanson ne peut plus être déplacée.': 'This song can no longer be moved.',
       'Ordre des chansons de {name}': '{name}’s song order',
       'Déplace « {title} » sans changer la place de {name} dans la file.': 'Move “{title}” without changing {name}’s place in the queue.',
-      'Nouvelle position dans sa liste': 'New position in their list',
+      'Nouvelle position': 'New position',
       'Changer l’ordre': 'Change order',
       'Ordre des chansons mis à jour.': 'Song order updated.',
       'Déplacer « {title} » (flèches haut et bas)': 'Move “{title}” (up and down arrows)',
@@ -398,6 +396,13 @@ window.CLIENT_TRANSLATIONS = {
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
       '1re fois': '1st time',
       'Pas encore chanté ce soir : passe en priorité.': 'Hasn’t sung yet tonight: goes first.',
+      // File d'attente (réglage d'origine depuis la v3.10) : l'ordre en une phrase.
+      'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.': 'Queue order: whoever has waited the longest sings first. The bar may adjust the order.',
+      'Ordre de la file : qui attend depuis le plus longtemps chante d’abord ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.': 'Queue order: whoever has waited the longest sings first; when waits are almost equal, tables take turns. The bar may adjust the order.',
+      'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps. Le bar peut adapter l’ordre.': 'Queue order: first songs of the night go first, then whoever has waited the longest. The bar may adjust the order.',
+      'Ordre de la file : les premières chansons de la soirée d’abord, puis qui attend depuis le plus longtemps ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre.': 'Queue order: first songs of the night go first, then whoever has waited the longest; when waits are almost equal, tables take turns. The bar may adjust the order.',
+      // « 1re fois » dans la file d'attente : ce que la pastille veut dire, sans règle.
+      'Pas encore chanté ce soir.': 'Hasn’t sung yet tonight.',
 
       // Alertes de titres en double
       'Ce titre vient d’être lancé sur scène.': 'This song was just started on stage.',
@@ -629,6 +634,10 @@ window.CLIENT_TRANSLATIONS = {
       // Duo ouvert : « Qui veut chanter en duo avec moi ? »
       'Qui veut chanter en duo avec moi ?': 'Who wants to sing a duet with me?',
       '{name} cherche un partenaire pour « {title} »': '{name} is looking for a duet partner for “{title}”',
+      '{name} cherche un partenaire pour « {title} » ({artist})': '{name} is looking for a duet partner for “{title}” ({artist})',
+      '« {note} »': '“{note}”',
+      '{name} précise : « {note} »': '{name} says: “{note}”',
+      'Mot pour la salle : « {note} »': 'Note for the room: “{note}”',
       'Postuler': 'Apply',
       'Postuler pour chanter avec {name}': 'Apply to sing with {name}',
       'Ce titre cherche un partenaire de duo : tu peux postuler pour chanter avec {name}, l’ajouter quand même ou choisir un autre titre.':
@@ -700,6 +709,8 @@ window.CLIENT_TRANSLATIONS = {
       'Demande fermée : le titre reste en solo.': 'Request closed: the song stays solo.',
       'Chercher un duo pour « {title} » ?': 'Find a duet partner for “{title}”?',
       'Lancer l’appel': 'Start the call',
+      'Un mot pour la salle (facultatif, 80 caractères au plus)': 'A note for the room (optional, 80 characters max)',
+      'Ex. je cherche une voix féminine': 'e.g. looking for a female voice',
       'Ce soir, le bar ne prend que des duos : ce titre attendra un partenaire pour passer. Ce téléphone ne pourra plus le repasser en solo, seulement le retirer.':
         'Tonight the bar only takes duets: this song will wait for a partner before it goes up. This phone can no longer switch it back to solo, only remove it.',
       'Les téléphones de toute la salle seront prévenus : chacun peut postuler, et tu choisis avec qui tu chantes. Sans choix avant ton tour, la personne qui connaît le mieux la chanson est prise, parmi celles qui peuvent chanter à ce moment-là ; sinon, tu chantes seul.':

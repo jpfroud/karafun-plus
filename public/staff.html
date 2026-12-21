@@ -209,7 +209,7 @@
   </section>
 
   <section class="card rules-panel" data-tab="plus">
-    <div class="section-heading"><div><div class="eyebrow">Comportement</div><h2>Règles de la soirée</h2></div><span class="small muted">Chaque réglage s’enregistre dès qu’il change.</span></div>
+    <div class="section-heading"><div><div class="eyebrow">Comportement</div><h2>Règles de la soirée</h2></div><span class="small muted" id="rulesHint">Chaque réglage s’applique dès qu’il change, jusqu’à la nouvelle soirée automatique. Pour le garder : « Enregistrer comme options par défaut » (Fin de soirée).</span></div>
     <div class="row wrap"><label class="switch duo-only-switch"><input id="duoOnly" type="checkbox"> Duos uniquement</label><span class="save-status" data-save-status="duoOnly" aria-live="polite"></span></div>
     <p class="small muted">Soirée chargée : les clients ne peuvent ajouter que des duos, pour faire monter plus de monde sur scène par heure. Les titres déjà choisis restent. Un duo accepté ne redevient pas un solo par son auteur ni par une invitée de la même table (le titre peut être retiré). Comme d’habitude, une invitation sans réponse, refusée ou quittée par une autre table part en solo, et un duo déjà chargé dans KaraFun peut finir en solo si l’un des deux manque. Un duo ouvert (« Qui veut chanter en duo avec moi ? ») ne part pas sans partenaire : il attend qu’on le rejoigne. Se décoche à la nouvelle soirée (« Supprimer toutes les tables »).</p>
     <div class="row wrap"><label class="switch presence-switch"><input id="requirePresence" type="checkbox"> Exiger « Je suis là » avant l’envoi du titre</label><span class="save-status" data-save-status="requirePresence" aria-live="polite"></span></div>
@@ -217,20 +217,33 @@
     <div class="row wrap"><label class="switch phone-rule-switch"><input id="onePersonPerPhone" type="checkbox"> Un prénom par téléphone aux tables</label><span class="save-status" data-save-status="onePersonPerPhone" aria-live="polite"></span></div>
     <p class="small muted">Coupé (par défaut) : un téléphone peut inscrire plusieurs personnes de sa table, comme avant. Activé : chacun s’inscrit avec son propre téléphone, et pour gérer une personne de plus (quelqu’un sans téléphone), le téléphone demande l’accord du bar, qui choisit combien ce téléphone peut en gérer. Dans les deux cas, « Repères » liste les téléphones qui gèrent plusieurs personnes et la file les marque d’un 📱 : quand l’une d’elles passe, vérifie qui monte sur scène. Un onglet privé ou un autre navigateur compte comme un autre téléphone.</p>
     <details class="disclosure"><summary>Ordre de passage</summary>
-    <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage dans le tour">
-      <p class="small">Dans tous les modes, personne ne rechante avant les premiers passages et chacun chante une fois par tour (bonus et malus à part) : le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
-      <label class="switch"><input type="radio" name="rotationMode" id="rotationPeople" value="people"> Chacun son tour (recommandé)</label>
+    <div class="rotation-options" role="radiogroup" aria-label="Ordre de passage">
+      <label class="switch"><input type="radio" name="rotationMode" id="rotationLine" value="line"> File d’attente (recommandé)</label>
+      <p class="small muted">Une seule file : la personne qui attend depuis le plus longtemps chante. On attend depuis la fin de son dernier titre, qu’on ait déjà un titre en liste ou qu’on le choisisse plus tard ; pour une première chanson, depuis sa demande. Une première chanson, ou un retour après une longue pause, passe comme après l’avance réglée ci-dessous, pas plus : quelqu’un qui attend depuis plus longtemps que cette avance n’est plus doublé. Personne ne chante deux fois pendant l’attente d’un autre, sauf ces exceptions, toutes limitées : le prochain annoncé et tes gestes (« Priorité », déplacements) ; trois chansons au moins entre deux montées sur scène d’une même personne ; bonus et malus (10 minutes d’avance ou de retard par niveau). Table qui arrive en nombre : ses premières chansons alternent avec les autres tables au lieu de se suivre toutes ; seule l’avance est rendue. Deux cases, sous l’avance, règlent l’alternance des tables et les premiers passages.</p>
+      <div class="rule-fields" id="lineRules">
+        <label for="lineHeadStartMin">Avance d’une première chanson (0 à 120 min) <span class="hint">Une personne qui n’a pas encore chanté ce soir, ou qui revient après une longue pause, passe comme si elle attendait déjà depuis ce temps. 45 : elle passe devant ceux qui ont quitté la scène depuis moins de 45 minutes, derrière les autres. 0 : dans l’ordre des demandes, sans avance. 120 : presque toujours la première.</span><span class="field-number"><input id="lineHeadStartMin" type="number" inputmode="numeric" min="0" max="120"> minutes</span><span class="save-status" data-save-status="lineHeadStartMin" aria-live="polite"></span></label>
+      </div>
+      <div id="lineChecks">
+      <label class="switch"><input id="lineTableTurn" type="checkbox"> Alterner les tables</label>
+      <p class="small muted">Cochée par défaut. Quand deux personnes d’une même table se suivraient, la première personne d’une autre table passe entre les deux, si elle attend depuis presque aussi longtemps (une chanson d’écart au plus). Prix : la personne retardée voit parfois quelqu’un chanter deux fois pendant son attente. Décochée : seule l’attente compte.</p>
+      <label class="switch"><input id="lineFirstFirst" type="checkbox"> Premiers passages d’abord</label>
+      <p class="small muted">Décochée par défaut. Cochée : une personne qui n’a pas encore chanté ce soir passe avant celles qui ont déjà chanté, comme dans les modes par tours ; juste après un passage de sa propre table, quelqu’un d’une autre table qui attendait déjà passe quand même entre les deux. Un soir d’affluence, chaque arrivée retarde alors ceux qui attendent déjà : le 18 décembre 2026, des habitués ont attendu plus de 100 minutes.</p>
+      </div>
+      <p class="small">Les trois modes par tours (ceux d’avant la version 3.10) : personne ne rechante avant les premiers passages, qui passent toujours d’abord, et chacun chante une fois par tour (bonus et malus à part) ; le mode ne change que l’ordre dans le tour. Deux règles s’ajoutent quand c’est évitable : la patience (personne ne voit quelqu’un chanter deux fois pendant sa propre attente) et la rotation des tables (la même table ne reprend pas le micro). Le mode choisit laquelle des deux l’emporte, et à quel moment du tour passent les grandes tables.</p>
+      <label class="switch"><input type="radio" name="rotationMode" id="rotationPeople" value="people"> Chacun son tour</label>
       <p class="small muted">Priorité : la patience, puis la personne qui attend depuis le plus longtemps. Pour les premiers passages, les tables tournent : un premier de chaque table, les tables et leurs chanteurs dans l’ordre d’ajout des titres ; ensuite, chacun repasse dans l’ordre du tour précédent, et la même table peut enchaîner au changement de tour quand les tables n’ont pas autant de titres prêts.</p>
       <label class="switch"><input type="radio" name="rotationMode" id="rotationTables" value="tables"> Tables à tour de rôle</label>
       <p class="small muted">Priorité : la rotation des tables, puis la patience ; à part égale, la personne qui attend depuis le plus longtemps. Les tables passent à tour de rôle quel que soit leur nombre de chanteurs : les petites tables chantent tôt dans le tour, la grande table enchaîne ses chanteurs restants en fin de tour.</p>
       <label class="switch"><input type="radio" name="rotationMode" id="rotationCompromise" value="compromise"> Compromis</label>
       <p class="small muted">Priorité : la rotation des tables, puis la patience, comme « Tables à tour de rôle », mais une grande table passe un peu plus tôt dans le tour : une table de 4 compte comme 2 solistes, une table de 9 comme 3. Taille d’une table : les inscrits que le bar n’a pas marqués « Parti » qui ont un titre, prêt ou non, ou ont déjà chanté un de leurs titres ce soir (pas seulement en invité d’un duo) ; pas les places déclarées.</p>
+      <div id="turnChecks">
       <label class="switch"><input id="interleaveArrivals" type="checkbox"> Intercaler une table qui arrive en nombre</label>
       <p class="small muted">Recommandé. Quand une nouvelle table inscrit plusieurs chanteurs d’un coup, les habitués peuvent chanter une fois entre eux au lieu d’attendre toute la table. Personne ne chante deux fois pendant l’attente d’un nouveau.</p>
       <label class="switch"><input id="guestKeepsFirst" type="checkbox"> Un duo où l’on est invité ne fait pas perdre son premier titre</label>
       <p class="small muted">Cochée par défaut. Tant qu’une personne n’a chanté aucun de ses titres, un duo où elle n’était qu’invitée ne compte pas : son premier titre reste un premier passage et ne suit pas le duo quand d’autres attendent (une ou deux chansons au moins entre les deux). Décochée : le duo compte comme son passage et son titre attend le tour suivant, comme avant ; les autres attendent un peu moins.</p>
+      </div>
     </div>
-    <div class="rule-fields">
+    <div class="rule-fields" id="turnFields">
       <label for="firstRunMax">Nouveaux de suite au plus devant un habitué (0 à 50) <span class="hint">Quand des personnes arrivent, de plusieurs tables ou non : au plus ce nombre de premiers passages d’affilée ; ensuite une personne qui a déjà chanté et attend son tour passe, la plus ancienne attente d’abord. 1 : un nouveau, un habitué, un nouveau… 0 : les nouveaux passent tous d’abord, comme avant ce réglage.</span><span class="field-number"><input id="firstRunMax" type="number" inputmode="numeric" min="0" max="50"> nouveaux</span><span class="save-status" data-save-status="firstRunMax" aria-live="polite"></span></label>
     </div>
     </details>
@@ -255,6 +268,7 @@
     </div>
     </details>
     <details class="disclosure"><summary>Équité : réglages avancés</summary>
+      <p class="small muted" id="fairnessLineNote" hidden>Dans la file d’attente, ces deux réglages ne servent plus qu’à départager deux places exactement égales.</p>
       <div class="rule-fields">
         <label for="gap">Écart à l’inscription entre deux chanteurs d’une même table (1 à 10) <span class="hint">Quand un nouveau chanteur ajoute son premier titre, on essaie de l’éloigner des chanteurs déjà inscrits à sa table. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : cet écart ne change plus leur ordre, sauf pour un duo avec quelqu’un qui a déjà chanté.</span><span class="field-number"><input id="gap" type="number" inputmode="numeric" min="1" max="10"> places</span><span class="save-status" data-save-status="gap" aria-live="polite"></span></label>
         <label for="cap">Recul maximal d’un chanteur pendant une attente (1 à 50) <span class="hint">Place donnée au titre d’un nouveau parmi les inscrits. Les premiers passages suivent toutefois le cycle des tables et l’ordre d’ajout des titres : ce recul ne sert plus qu’à départager deux passages à égalité. Pour limiter les nouveaux qui passent d’affilée : « Nouveaux de suite au plus », dans « Ordre de passage ».</span><span class="field-number"><input id="cap" type="number" inputmode="numeric" min="1" max="50"> places</span><span class="save-status" data-save-status="cap" aria-live="polite"></span></label>
@@ -307,8 +321,18 @@
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
-    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre.</p>
-    <div class="table-reset"><button class="btn small danger" id="resetSettings">Remettre les options par défaut</button><span class="small muted">Remet toutes les options à leur valeur d’origine (délais, cases cochées, règles de rotation, Battle, « Je suis là », duos uniquement, durée des titres, heure de fermeture, Spotify automatique) : l’envoi automatique à KaraFun est rallumé si rien ne l’interdit (sauvegarde impossible, envoi interrompu à vérifier, droits KaraFun), la lecture automatique coupée. Garde le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file.</span></div>
+    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.</p>
+    <div class="table-reset defaults-box" id="defaultsBox">
+      <div class="defaults-text">
+        <p class="small" id="defaultsState">Options par défaut : les réglages d’usine.</p>
+        <p class="small muted" id="defaultsDiffer">Ce soir, tous les réglages sont ceux des options par défaut.</p>
+        <p class="small defaults-error" id="defaultsError" hidden></p>
+      </div>
+      <button class="btn small danger" id="resetSettings">Remettre les options par défaut</button>
+      <button class="btn small" id="saveDefaults" disabled>Enregistrer comme options par défaut</button>
+      <span class="small muted" id="defaultsHint">Chaque nouvelle soirée automatique repart des options par défaut. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file n’en font pas partie.</span>
+      <button type="button" class="link-btn small" id="factoryReset" hidden>Revenir aux réglages d’usine</button>
+    </div>
     <label class="switch evening-switch"><input type="checkbox" id="autoNewEvening"> Nouvelle soirée automatique le matin</label>
   </section>
 </main>
@@ -384,10 +408,17 @@
   const selectedLines = new Set();
   const BONUS_LABELS = { '-3': '−3 : un tour sur deux', '-2': '−2 : deux tours sur trois', '-1': '−1 : un peu moins souvent',
     0: 'Aucun', 1: '+1 : un peu plus souvent', 2: '+2 : une fois et demie plus', 3: '+3 : deux fois plus' };
+  // File d'attente (réglage d'origine) : un niveau vaut des minutes d'avance
+  // ou de retard. Copie de LINE_BONUS_MIN (lib/scheduler/common.js) :
+  // staff-ui-coverage.test.js échoue si elles diffèrent.
+  const LINE_BONUS_MIN = 10;
+  const lineMode = () => S?.settings?.waitLine === true;
+  const lineBonusLabel = value => !value ? 'Aucun' :
+    `${bonusSign(value)} : ${Math.abs(value) * LINE_BONUS_MIN} min ${value > 0 ? 'd’avance' : 'de retard'}`;
   // Ce qu'une personne dit connaître d'une chanson de duo (1 à 3), comme sur les téléphones.
   const KNOWS_WORDS = { 1: 'un peu', 2: 'moyen', 3: 'beaucoup' };
   const bonusOptions = level => [-3, -2, -1, 0, 1, 2, 3].map(value =>
-    `<option value="${value}" ${Number(level || 0) === value ? 'selected' : ''}>${BONUS_LABELS[value]}</option>`).join('');
+    `<option value="${value}" ${Number(level || 0) === value ? 'selected' : ''}>${lineMode() ? lineBonusLabel(value) : BONUS_LABELS[value]}</option>`).join('');
   // Ce que fait le niveau choisi (page du bar seulement). Une personne passe
   // selon son bonus multiplié par celui de sa table (BONUS_WEIGHTS de
   // lib/scheduler/common.js), au plus deux fois par tour ; les passages en
@@ -411,6 +442,16 @@
   const bonusSign = v => v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'Aucun';
   const bonusHelp = (level, tableLevel = 0, table = false) => {
     const value = Number(level) || 0, atTable = table ? 0 : Number(tableLevel) || 0;
+    if (lineMode()) {
+      // Les niveaux de la personne et de sa table s'ajoutent, bornés à ±3
+      // (Scheduler#_lineShiftMs).
+      const total = Math.max(-3, Math.min(3, value + atTable));
+      const who = table && value ? 'chaque personne de la table ' : '';
+      return `${bonusSign(value)}${atTable ? `, avec le bonus de la table (${bonusSign(atTable)})` : ''} : ${who}${
+        !total ? 'passe à sa place dans la file, comme les autres' :
+        `passe comme après ${Math.abs(total) * LINE_BONUS_MIN} minutes d’attente de ${total > 0 ? 'plus' : 'moins'}`}${
+        total > 0 ? ' ; trois chansons au moins entre deux de ses passages' : ''}.`;
+    }
     const weight = (BONUS_WEIGHT[value] || 1) * (BONUS_WEIGHT[atTable] || 1);
     return `${bonusSign(value)}${atTable ? `, avec le bonus de la table (${bonusSign(atTable)})` : ''} : ${table && value ? 'chaque personne de la table ' : ''}${rhythmOf(weight)}${
       weight > 1.01 ? ' ; passages en plus répartis dans le tour, après les premiers passages des nouveaux' :
@@ -482,7 +523,7 @@
   // Clôture seule de la soirée (sous « Supprimer toutes les tables ») : le
   // texte du mode PC est celui du balisage.
   const PC_AUTO_CLOSE = $('autoCloseHint').textContent;
-  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre.';
+  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.';
   const SERVER_ACCESS_OK = 'Accès Internet actif si cette adresse mène bien à ce serveur. Vérifie-la en données mobiles.';
   const SERVER_VERSION_TITLE = 'Version en service sur le serveur';
   // Ligne du Wi-Fi local cachée sur le serveur (aucune adresse locale à y choisir).
@@ -892,6 +933,7 @@
     gap: settingsField('gap', 1, 10, 'places', 4),
     cap: settingsField('cap', 1, 50, 'places', 2),
     firstRunMax: settingsField('firstRunMax', 0, 50, 'nouveaux', 0),
+    lineHeadStartMin: settingsField('lineHeadStartMin', 0, 120, 'minutes', 45),
     battleCooldownMin: settingsField('battleCooldownMin', 1, 120, 'minutes', 30),
     battleRejectedCooldownMin: settingsField('battleRejectedCooldownMin', 1, 120, 'minutes', 5),
     battleVoteMin: settingsField('battleVoteMin', 1, 120, 'minutes', 15),
@@ -1433,7 +1475,14 @@
     const last = solver.lastRun;
     // D4 : sous 650 px, la phrase du solveur seulement quand la pastille dit « Optimisation indisponible ».
     let solverUnavailable = false;
-    if (!solver.configured) {
+    if (solver.line) {
+      // File d'attente : l'ordre vient des places, Timefold n'y est pas demandé.
+      const manual = solver.plan === 'manual';
+      pill.textContent = manual ? 'Ordre modifié par le bar' : 'File d’attente';
+      pill.className = 'pill ok';
+      $('solverText').textContent = manual ? 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.' :
+        'On chante dans l’ordre d’attente : l’optimisation approfondie ne sert pas dans ce mode.';
+    } else if (!solver.configured) {
       pill.textContent = 'Ordre calculé localement'; pill.className = 'pill';
       $('solverText').textContent = 'Optimisation approfondie non utilisée dans ce mode.';
     } else if (!solver.available) {
@@ -1607,7 +1656,9 @@
       suspended ? (previous.length ? 'Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.' : SUSPENDED_CHECK) : '']
       : [`Nouvelle soirée automatique à ${hhmm(banner.at)}.`, suspended ? SUSPENDED_CHECK : '',
         `${archivedText(banner, false)} Les QR de tables de cette soirée ne servent plus.`,
-        banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : ''];
+        banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : '',
+        // Nouvelle soirée automatique : toutes les options du bar sont revenues à leur valeur d'origine.
+        banner.defaults === true ? 'Options remises par défaut.' : ''];
     if (!S.settings?.autoPlay) sentences.push('Lecture automatique coupée : rallume-la sur l’écran Scène.');
     const busy = bannerPending === banner.at ? ' disabled' : '';
     const first = previous.length ? `<button type="button" class="btn small danger" data-banner-leave${busy}>Retirer les personnes de la soirée précédente</button>`
@@ -2635,7 +2686,7 @@
     $('recoveryBox').hidden = !S.recoveredPending;
     $('helperLogin').textContent = S.kf?.username || 'FileKaraoke';
     for (const id of ['battleCooldownMin', 'battleRejectedCooldownMin', 'battleVoteMin', 'battleMinVoters', 'requirePresence',
-      'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'gap', 'cap', 'firstRunMax', 'singerSongSettings',
+      'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'gap', 'cap', 'firstRunMax', 'lineHeadStartMin', 'singerSongSettings',
       'duoOnly', 'onePersonPerPhone', 'maxSongOn', 'maxSongMin', 'maxSongSecPart']) syncField($(id));
     renderMaxSong();
     renderSongSupport();
@@ -2646,15 +2697,27 @@
     const autoClose = S.autoNewEvening === false ? 'Nouvelle soirée automatique coupée : fais « Supprimer toutes les tables » à la fermeture.'
       : S.app?.mode === 'server' ? SERVER_AUTO_CLOSE : PC_AUTO_CLOSE;
     if ($('autoCloseHint').textContent !== autoClose) $('autoCloseHint').textContent = autoClose;
+    renderDefaults();
     $('autoPlayHeldTxt').hidden = !S.settings.autoPlayHeld;
     $('autoWarn').hidden = !!(S.settings.auto && S.settings.autoPlay);
     // Règle qui change ce que chaque client peut ajouter : rappelée sur Scène.
     $('duoOnlyChip').hidden = !S.settings.duoOnly;
     $('autoWarn').textContent = !S.settings.auto && !S.settings.autoPlay ? 'Envoi et lecture automatiques coupés' :
       !S.settings.auto ? 'Envoi automatique coupé' : 'Lecture automatique coupée';
-    $('rotationPeople').checked = !S.settings.tableRotation;
-    $('rotationTables').checked = !!S.settings.tableRotation && !S.settings.weightedTables;
-    $('rotationCompromise').checked = !!S.settings.tableRotation && !!S.settings.weightedTables;
+    // File d'attente en service : les réglages propres aux modes par tours
+    // sont repliés (sans effet), l'avance apparaît ; et l'inverse.
+    const line = lineMode();
+    $('rotationLine').checked = line;
+    $('rotationPeople').checked = !line && !S.settings.tableRotation;
+    $('rotationTables').checked = !line && !!S.settings.tableRotation && !S.settings.weightedTables;
+    $('rotationCompromise').checked = !line && !!S.settings.tableRotation && !!S.settings.weightedTables;
+    $('lineRules').hidden = !line;
+    $('lineChecks').hidden = !line;
+    $('lineTableTurn').checked = S.settings.lineTableTurn !== false;
+    $('lineFirstFirst').checked = S.settings.lineFirstFirst === true;
+    $('turnChecks').hidden = line;
+    $('turnFields').hidden = line;
+    $('fairnessLineNote').hidden = !line;
     $('interleaveArrivals').checked = S.settings.interleaveArrivals !== false;
     $('guestKeepsFirst').checked = S.settings.guestIsTurn !== true;
     renderSolver();
@@ -2695,7 +2758,10 @@
     $('joinRequestsList').innerHTML = requests.map(r => `<div class="join-request small"><b>${esc(r.requesterName)}</b>${knows(r.level)} ${r.open ? 'postule pour chanter' : 'demande à chanter'} « ${esc(r.title)} » avec <b>${esc(r.ownerName)}</b>${r.at ? ` · ${hhmm(r.at)}` : ''}${seenText(r.seenAt, r.ownerName)}</div>`).join('') +
       invites.map(r => `<div class="join-request small"><b>${esc(r.ownerName)}</b> invite <b>${esc(r.partnerName)}</b> à chanter « ${esc(r.title)} » en duo${seenText(r.seenAt, r.partnerName)}</div>`).join('') +
       opens.map(r => {
-        const text = `<span class="badge wait invite open-duo">Duo ouvert</span> <b>${esc(r.ownerName)}</b>${r.table ? ` (${esc(r.table)})` : ''} cherche un partenaire pour « ${esc(r.title)} »${r.openedAt ? ` · ${hhmm(r.openedAt)}` : ''}${r.held ? ' · Duos uniquement : le titre attend un volontaire hors de la file' : ''}`;
+        // L'artiste (deux titres peuvent porter le même nom) et la note libre
+        // de l'auteur, que toute la salle lit (20 décembre 2026) : le bar ne
+        // la corrige pas, il retire le titre.
+        const text = `<span class="badge wait invite open-duo">Duo ouvert</span> <b>${esc(r.ownerName)}</b>${r.table ? ` (${esc(r.table)})` : ''} cherche un partenaire pour « ${esc(r.title)} »${r.artist ? ` (${esc(r.artist)})` : ''}${r.openedAt ? ` · ${hhmm(r.openedAt)}` : ''}${r.note ? ` · note : « ${esc(r.note)} »` : ''}${r.held ? ' · Duos uniquement : le titre attend un volontaire hors de la file' : ''}`;
         if (!r.held) return `<div class="join-request small">${text}</div>`;
         const waiting = r.waiting || [];
         const partner = w => w.duo === 'accepted' ? ` · duo avec ${esc(w.partnerName)}` : w.duo === 'pending' ? ` · invitation à ${esc(w.partnerName)}` : '';
@@ -3046,17 +3112,59 @@
           : 'File vidée ; tables et chanteurs conservés.');
     } catch (error) { toast(error.message, true); }
   };
-  $('resetSettings').onclick = async () => {
-    if (!S) return;
-    // Ce qui change tout de suite pour la soirée en cours est dit d'abord.
-    // L'envoi automatique reste coupé tant que le serveur l'interdit (mêmes
-    // raisons que la route settings-reset, données par le serveur).
+  // Options par défaut du bar (Fin de soirée, 21 décembre 2026) : celles
+  // d'usine tant que le bar n'en a pas enregistré. Le serveur donne les clés
+  // (defaultOptions : changed, écarts à l'usine ; differs, écarts de ce soir) ;
+  // la page les nomme avec les mots de ses propres réglages, et les trois
+  // clés de l'ordre de passage n'en font qu'un.
+  const DEFAULT_OPTION_NAMES = { pushDelaySec: 'Envoi de la suivante', playDelaySec: 'Pause avant lecture automatique',
+    repeatWarnMin: 'Titre déjà chanté', presenceGraceSec: 'Délai pour répondre « Je suis là »', presenceMaxSkips: '« Je suis là » manqués',
+    maxSongSec: 'Durée maximale des chansons', singerSongSettings: 'Réglage des titres par les chanteurs',
+    autoNewEvening: 'Nouvelle soirée automatique le matin', onePersonPerPhone: 'Un prénom par téléphone aux tables',
+    gap: 'Écart à l’inscription', cap: 'Recul maximal', requirePresence: 'Exiger « Je suis là »',
+    waitLine: 'Ordre de passage', tableRotation: 'Ordre de passage', weightedTables: 'Ordre de passage',
+    interleaveArrivals: 'Intercaler une table qui arrive en nombre', firstRunMax: 'Nouveaux de suite au plus',
+    guestIsTurn: 'Duo où l’on est invité', lineHeadStartMin: 'Avance d’une première chanson', lineTableTurn: 'Alterner les tables',
+    lineFirstFirst: 'Premiers passages d’abord', battleCooldownMin: 'Délai après une Battle', battleRejectedCooldownMin: 'Délai après un refus de Battle',
+    battleVoteMin: 'Durée du vote Battle', battleMinVoters: 'Votants minimum', autoResume: 'Relancer Spotify',
+    autoPause: 'Pause de Spotify au début d’un titre', resumeDelaySec: 'Silence avant de relancer Spotify', pauseLeadSec: 'Coupure de Spotify avant un titre' };
+  const defaultsOf = () => ({ savedAt: null, changed: [], differs: [], error: null, ...(S?.defaultOptions || {}) });
+  const optionNames = keys => [...new Set((keys || []).map(key => DEFAULT_OPTION_NAMES[key] || 'Autre réglage'))];
+  const savedOn = savedAt => { const date = new Date(savedAt); return savedAt && !isNaN(date) ? ` le ${dayOf(date)} à ${hhmm(date)}` : ''; };
+  function renderDefaults() {
+    const d = defaultsOf();
+    const changed = optionNames(d.changed), differs = optionNames(d.differs);
+    const own = changed.length > 0;
+    const state = own ? `Options par défaut : les tiennes${savedOn(d.savedAt) ? `, enregistrées${savedOn(d.savedAt)}` : ''} ; ` +
+      `${plural(changed.length, 'réglage')} ${changed.length > 1 ? 'diffèrent' : 'diffère'} de l’usine (${changed.join(', ')}).`
+      : 'Options par défaut : les réglages d’usine.';
+    // Ce qui diffère ce soir y revient à la nouvelle soirée automatique ;
+    // coupée, la phrase s'arrête à la liste.
+    const many = differs.length > 1;
+    const differ = !differs.length ? 'Ce soir, tous les réglages sont ceux des options par défaut.'
+      : `Ce soir, ${plural(differs.length, 'réglage')} ${many ? 'diffèrent' : 'diffère'} des options par défaut (${differs.join(', ')})` +
+        (S.autoNewEvening !== false ? ` : ${many ? 'ils y reviendront' : 'il y reviendra'} à la nouvelle soirée automatique, sauf si tu ${many ? 'les enregistres' : 'l’enregistres'}.` : '.');
+    if ($('defaultsState').textContent !== state) $('defaultsState').textContent = state;
+    if ($('defaultsDiffer').textContent !== differ) $('defaultsDiffer').textContent = differ;
+    $('defaultsError').hidden = !d.error;
+    $('defaultsError').textContent = d.error || '';
+    // Rien à enregistrer quand ce soir suit déjà les options par défaut, sauf
+    // pour remplacer un fichier illisible ; le retour à l'usine n'est montré
+    // que s'il fait autre chose que la remise.
+    $('saveDefaults').disabled = !d.differs.length && !d.error;
+    $('factoryReset').hidden = !own && !d.error;
+  }
+  // Ce que toute remise des options change tout de suite pour la soirée en
+  // cours, hors des options par défaut : l'envoi automatique (resté coupé
+  // tant que le serveur l'interdit, mêmes raisons que la route
+  // settings-reset), la lecture automatique, « Duos uniquement » et l'heure
+  // de fermeture.
+  function eveningResetNotes() {
     const autoBlocked = S.autoBlocked || '';
-    const now = [!S.settings?.auto ? (autoBlocked ? `L’envoi automatique à KaraFun restera coupé : ${autoBlocked}.`
+    return [!S.settings?.auto ? (autoBlocked ? `L’envoi automatique à KaraFun restera coupé : ${autoBlocked}.`
       : 'L’envoi automatique à KaraFun sera rallumé.') : '',
       S.settings?.autoPlay ? 'La lecture automatique sera coupée.' : '',
       S.settings?.duoOnly ? 'Les solos seront de nouveau permis.' : '',
-      S.settings?.onePersonPerPhone ? 'La règle « un prénom par téléphone » sera coupée.' : '',
       S.closing ? 'L’heure de fermeture sera retirée.' : '',
       // File complète jusqu'à l'heure (ou heure passée) : sans elle, l'envoi
       // (rallumé ou déjà actif) fait partir les titres d'après, retenus une
@@ -3066,16 +3174,58 @@
           : 'Le titre retenu par la fermeture repartira vers KaraFun')
           : S.closing.afterCount > 1 ? `Les ${S.closing.afterCount} titres prévus après l’heure de fermeture partiront aussi vers KaraFun`
           : 'Le titre prévu après l’heure de fermeture partira aussi vers KaraFun') + ' : vide la file d’abord si la soirée est finie.' : '',
-      S.autoNewEvening === false ? 'La nouvelle soirée automatique du matin sera rallumée.' : ''].filter(Boolean).join(' ');
-    if (!confirm(`Remettre toutes les options à leur valeur d’origine ?${now ? ` ${now}` : ''} Délais, cases cochées, règles de rotation, Battle, « Je suis là » et durée des titres reviennent aussi par défaut, comme les automatismes Spotify. Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.`)) return;
+    ].filter(Boolean).join(' ');
+  }
+  const KEPT_BY_RESET = 'Le code KaraFun, la connexion Spotify, l’adresse des QR, les tables et la file sont gardés.';
+  // Remise (par défaut ou d'usine) : envoi, puis le message, avec ce que le
+  // serveur n'a pas pu remettre.
+  async function resetOptions(confirmation, done) {
     try {
-      const result = await post('/api/staff/settings-reset', { confirmation: 'OPTIONS PAR DÉFAUT' });
+      const result = await post('/api/staff/settings-reset', { confirmation });
       await load();
-      toast(['Options remises par défaut.',
+      toast([done,
         result.kept?.includes('auto') ? `L’envoi automatique reste coupé : ${String(result.autoBlocked || 'vérifie KaraFun').replace(/[.!?\s]+$/, '')}.` : '',
         result.spotifyError ? `Automatismes Spotify non remis : ${result.spotifyError}` : ''].filter(Boolean).join(' '),
       !!result.spotifyError);
     } catch (error) { toast(error.message, true); }
+  }
+  $('resetSettings').onclick = async () => {
+    if (!S) return;
+    // Lesquelles, puis ce qui y revient ce soir, puis le reste de la soirée.
+    const d = defaultsOf();
+    const differs = optionNames(d.differs);
+    const which = optionNames(d.changed).length ? `Ce sont les tiennes${savedOn(d.savedAt) ? `, enregistrées${savedOn(d.savedAt)}` : ''}.`
+      : 'Ce sont les réglages d’usine.';
+    const back = !differs.length ? 'Les réglages de ce soir sont déjà ceux-là.'
+      : `${differs.length > 1 ? `${differs.length} réglages de ce soir y reviennent` : '1 réglage de ce soir y revient'} : ${differs.join(', ')}.`;
+    const now = eveningResetNotes();
+    if (!confirm(`Remettre les options par défaut ? ${which} ${back}${now ? ` ${now}` : ''} ${KEPT_BY_RESET}`)) return;
+    await resetOptions('OPTIONS PAR DÉFAUT', 'Options remises par défaut.');
+  };
+  $('saveDefaults').onclick = async () => {
+    if (!S) return;
+    const d = defaultsOf();
+    const differs = optionNames(d.differs);
+    // Sans écart, seul un fichier illisible permet l'enregistrement : il est effacé.
+    const what = differs.length ? `Changent : ${differs.join(', ')}.${d.error ? ' Le fichier illisible sera remplacé.' : ''}`
+      : `Ce sont les réglages d’usine${d.error ? ' : le fichier illisible sera effacé' : ''}.`;
+    if (!confirm('Enregistrer les réglages de ce soir comme options par défaut ? Chaque nouvelle soirée automatique et « Remettre les options par défaut » ' +
+      `repartiront de ces valeurs. ${what} L’envoi et la lecture automatiques, « Duos uniquement » et l’heure de fermeture n’en font pas partie.`)) return;
+    try {
+      await post('/api/staff/settings-defaults', { confirmation: 'GARDER CES OPTIONS' });
+      await load();
+      toast('Options par défaut enregistrées.');
+    } catch (error) { toast(error.message, true); }
+  };
+  $('factoryReset').onclick = async () => {
+    if (!S) return;
+    const d = defaultsOf();
+    const changed = optionNames(d.changed);
+    const erased = changed.length ? `Tes options par défaut seront effacées (${changed.join(', ')})` : 'Le fichier illisible des options par défaut sera effacé';
+    const now = eveningResetNotes();
+    if (!confirm(`Revenir aux réglages d’usine ? ${erased} : tous les réglages reprennent leur valeur d’installation, ce soir et aux soirées suivantes.` +
+      `${now ? ` ${now}` : ''} ${KEPT_BY_RESET}`)) return;
+    await resetOptions('RÉGLAGES D’USINE', 'Réglages d’usine remis.');
   };
   $('recalculateQueue').onclick = () => {
     const count = S?.manualChanges?.length || 0;
@@ -3465,12 +3615,17 @@
     if (manual && !confirm(question)) return;
     act('/api/staff/queue-optimize', {});
   };
+  $('rotationLine').onchange = () => {
+    if ($('rotationLine').checked) act('/api/staff/settings', { waitLine: true }, 'Mode de rotation enregistré ; la file est recalculée');
+  };
   for (const id of ['rotationPeople', 'rotationTables', 'rotationCompromise']) {
     $(id).onchange = () => {
       if (!$(id).checked) return;
-      act('/api/staff/settings', { tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; la file est recalculée');
+      act('/api/staff/settings', { waitLine: false, tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; la file est recalculée');
     };
   }
+  $('lineTableTurn').onchange = () => act('/api/staff/settings', { lineTableTurn: $('lineTableTurn').checked }, 'Réglage enregistré ; la file est recalculée');
+  $('lineFirstFirst').onchange = () => act('/api/staff/settings', { lineFirstFirst: $('lineFirstFirst').checked }, 'Réglage enregistré ; la file est recalculée');
   $('interleaveArrivals').onchange = () => act('/api/staff/settings', { interleaveArrivals: $('interleaveArrivals').checked }, 'Réglage enregistré');
   $('guestKeepsFirst').onchange = () => act('/api/staff/settings', { guestIsTurn: !$('guestKeepsFirst').checked }, 'Réglage enregistré');
   $('battleCloseVote').onclick = () => {

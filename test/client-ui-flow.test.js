@@ -136,7 +136,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(get('catalogAccessBox').hidden, true);
   assert.match(get('peopleList').innerHTML, /data-add-song="alice"/);
   assert.doesNotMatch(get('peopleList').innerHTML, /data-add-song="bob"/, 'un téléphone ne modifie pas les autres chanteurs');
-  assert.match(get('sheetPanel').innerHTML, /Ajouter à sa liste/, 'le titre choisi est conservé');
+  // Ce téléphone ne gère qu’Alice : « ma liste » (texte revu avec le gérant le 20 décembre 2026).
+  assert.match(get('sheetPanel').innerHTML, /Ajouter à ma liste/, 'le titre choisi est conservé');
   get('songPerson').value = 'alice';
   get('duetSongChoice').listeners.click();
   await settle();
