@@ -11,14 +11,23 @@ name: Dependabot - fusion automatique
 # SECURITY.md) ni une PR dont un commit ne vient pas de Dependabot ; une fusion
 # activée plus tôt est alors retirée.
 #
-# pull_request_target : le workflow exécuté est toujours celui de main, jamais
-# celui de la PR (un commit poussé sur la branche de Dependabot ne peut pas
-# changer ces règles). Aucune extraction ni exécution du code de la PR ici :
-# seulement ses métadonnées et son diff, lus par l'API, et des commandes gh fixes.
+# pull_request, et non pull_request_target : GitHub bloque ce dernier par défaut
+# sur les dépôts publics, et le workflow échouait à son démarrage depuis le
+# 3 décembre 2026. Le workflow exécuté est alors celui de la PR ; ce qui le garde
+# sûr :
+# - Dependabot ne touche à un workflow que pour y monter une action. Une PR qui ne
+#   change que .github/ ne lance rien (paths-ignore) : aucune action nouvelle ne
+#   reçoit les droits d'écriture de ce job avant d'être relue et fusionnée ;
+# - la PR d'un fork n'a qu'un jeton en lecture, et le job ne part que pour une PR
+#   de Dependabot ;
+# - pousser un commit sur la branche de Dependabot demande le droit d'écriture,
+#   qui permet déjà de fusionner (SECURITY.md).
+# Aucune extraction ni exécution du code de la PR : seulement ses métadonnées et
+# son diff, lus par l'API, et des commandes gh fixes.
 on:
-  # Exception déclarée dans .github/zizmor.yml (dangerous-triggers).
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
+    paths-ignore: ['.github/**']
 
 permissions: {}
 
