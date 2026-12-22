@@ -125,12 +125,8 @@ test('W3 déclencheurs, extraction du code et expressions', () => {
   for (const name of WORKFLOWS) {
     const text = workflow(name);
     assert.doesNotMatch(text, /^\s*workflow_run:/m, `${name} : workflow_run`);
-    if (/^\s*pull_request_target:/m.test(text)) {
-      // Seule exception : la fusion des correctifs de Dependabot, sans le code de la PR.
-      assert.equal(name, 'dependabot-auto-merge.yml', `${name} : pull_request_target`);
-      assert.doesNotMatch(text, /actions\/checkout|pull_request\.head\.(?:sha|ref)|github\.head_ref/, `${name} : code de la PR extrait`);
-      assert.match(text, /github\.event\.pull_request\.user\.login == 'dependabot\[bot\]'/, `${name} : PR de Dependabot seulement`);
-    }
+    // GitHub bloque pull_request_target par défaut sur un dépôt public : le workflow ne démarrerait pas.
+    assert.doesNotMatch(text.replace(/^\s*#.*$/gm, ''), /\bpull_request_target\b/, `${name} : pull_request_target`);
     // Aucune expression ${{ }} dans un script : les valeurs passent par env.
     const lines = text.split('\n');
     lines.forEach((line, index) => {
@@ -159,6 +155,15 @@ test('W3b le tag d’une release est envoyé avec un identifiant limité à son 
   assert.match(tag, /\$env:GIT_CONFIG_KEY_0 = 'http\.https:\/\/github\.com\/\.extraheader'/);
   assert.match(tag, /\$env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic \$basic"/);
   assert.doesNotMatch(read('.github/zizmor.yml'), /artipacked/, 'plus aucune exception artipacked');
+});
+
+test('W3c la fusion de Dependabot part de pull_request, sans le code de la PR ni une action pas encore relue', () => {
+  const text = workflow('dependabot-auto-merge.yml');
+  // Le workflow exécuté est celui de la PR : une PR qui monte une action (.github/ seulement) ne doit pas le lancer.
+  assert.match(text, /^on:\n {2}pull_request:\n {4}types: \[opened, synchronize, reopened\]\n {4}paths-ignore: \['\.github\/\*\*'\]\n/m, 'déclencheur');
+  assert.doesNotMatch(read('.github/dependabot.yml'), /multi-ecosystem/, 'une PR qui mêlerait actions et dépendances lancerait une action pas encore relue');
+  assert.doesNotMatch(text, /actions\/checkout|pull_request\.head\.(?:sha|ref)|github\.head_ref/, 'code de la PR extrait');
+  assert.match(text, /^ {4}if: github\.event\.pull_request\.user\.login == 'dependabot\[bot\]' && /m, 'PR de Dependabot seulement');
 });
 
 test('W4 chaque job a un délai maximal', () => {

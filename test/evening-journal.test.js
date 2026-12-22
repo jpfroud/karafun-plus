@@ -2175,7 +2175,7 @@ test('A7 : 20 journaux tirés, sur le vrai disque : splitAt à la coupure de la 
   console.log(`# 20 journaux tirés, vrai disque : ${Math.round(performance.now() - started)} ms`);
 });
 
-test('A4 : durée de la réparation (vrai disque) : soirée en cours de 60 nuits (47 760 lignes) en moins de 15 s, et soirée close de même taille (repère de 2 s) : 60 morceaux chacune, rien de perdu', () => {
+test('A4 : durée de la réparation (vrai disque) : soirée en cours de 60 nuits (47 760 lignes) en moins de 15 s de calcul et au plus 10 écritures synchronisées par morceau, et soirée close de même taille (repère de 2 s) : 60 morceaux chacune, rien de perdu', () => {
   const root = vraiDossier();
   try {
     const { events, meta } = tires.recopierFixture({ fois: 60, eveningId: ORIGIN });
@@ -2185,27 +2185,39 @@ test('A4 : durée de la réparation (vrai disque) : soirée en cours de 60 nuits
     ecrireSoiree(path.join(root, 'soirees'), ORIGIN, { meta, events });
     ecrireSoiree(path.join(root, 'soirees'), closedId, { meta: { ...meta, eveningId: closedId, endedAt: closedEvents.at(-1).t }, events: closedEvents });
     const size = fs.readFileSync(path.join(root, 'soirees', ORIGIN, 'journal.jsonl')).length;
-    const journal = vraiJournal(root);
+    let synchros = 0;
+    const journal = vraiJournal(root, { fs: { ...fs, fsyncSync: fd => { synchros++; fs.fsyncSync(fd); } } });
+    const cpu = process.cpuUsage();
     const t0 = performance.now();
     const current = journal.repair({ id: ORIGIN, current: true, summarize: resumer, citedIds });
     const t1 = performance.now();
+    const { user, system } = process.cpuUsage(cpu);
+    const calcul = Math.round((user + system) / 1000), ecritures = synchros;
     const closed = journal.repair({ id: closedId, summarize: resumer, citedIds });
     const t2 = performance.now();
-    console.log(`# Réparation de 60 nuits (${events.length} lignes, ${(size / 1e6).toFixed(1)} Mo) : soirée en cours ${Math.round(t1 - t0)} ms, soirée close ${Math.round(t2 - t1)} ms (repère 2 000 ms)`);
+    console.log(`# Réparation de 60 nuits (${events.length} lignes, ${(size / 1e6).toFixed(1)} Mo) : soirée en cours ${Math.round(t1 - t0)} ms (calcul ${calcul} ms, ${ecritures} écritures synchronisées, ${current.renames} renommages refaits), soirée close ${Math.round(t2 - t1)} ms (repère 2 000 ms)`);
     for (const [result, id, all] of [[current, ORIGIN, events], [closed, closedId, closedEvents]]) {
       assert.deepEqual([result.status, result.pieces.length], ['split', 60], id);
       const pieces = result.pieces.map(p => parseLines(fs.readFileSync(path.join(root, 'soirees', p.id, 'journal.jsonl'), 'utf8')).events);
       const kept = pieces.flat().filter(e => e.carried !== true && !(e.ev === 'evening.closed' && e.split));
       assert.deepEqual(kept.map(cle).sort(), all.map(cle).sort(), `${id} : rien de perdu`);
     }
-    // gstack-timing-ok: budget du plan (A4, « Durée de la réparation ») : 15 s pour la soirée en cours de 60 nuits, un filet loin des 257 s du contrôle de démarrage de l'agent ; mesurée sous 1 s ici.
-    assert.ok(t1 - t0 < 15000, `soirée en cours réparée en ${Math.round(t1 - t0)} ms, budget 15 s`);
+    // Le budget de 15 s porte sur le calcul : le temps réel attend aussi le disque de la machine, à chaque
+    // écriture synchronisée (18 s le 21 décembre 2026 sur une machine Windows de la CI, 2 s d'habitude, même code).
+    // Le nombre d'écritures borne cette attente.
+    // gstack-timing-ok: budget du plan (A4, « Durée de la réparation »), en temps de processeur, mesuré sous 1 s ici.
+    assert.ok(calcul < 15000, `soirée en cours réparée en ${calcul} ms de calcul, budget 15 s`);
+    assert.ok(ecritures <= 600, `${ecritures} écritures synchronisées pour 60 morceaux, 10 par morceau au plus`);
+    // gstack-timing-ok: filet en temps réel, sous les 257 s du contrôle de démarrage de l'agent.
+    assert.ok(t1 - t0 < 120000, `soirée en cours réparée en ${Math.round(t1 - t0)} ms, filet de 120 s`);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // Second processus qui garde `file` ouvert : sous Windows, Windows PowerShell
 // sans partage de suppression ; ailleurs, node. Attend « ouvert » sur sa
-// sortie, 10 s au plus, sinon échoue avec sa sortie d'erreur.
+// sortie, 60 s au plus (PowerShell a mis plus de 10 s à démarrer sur une
+// machine lente de la CI, le 18 décembre 2026), sinon échoue avec sa sortie
+// d'erreur.
 function garderOuvert(file) {
   const child = process.platform === 'win32'
     ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
@@ -2216,7 +2228,7 @@ function garderOuvert(file) {
   child.stderr.on('data', chunk => { stderr += chunk; });
   const exited = new Promise(resolve => child.on('exit', resolve));
   const ready = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`le second processus n'a pas écrit « ouvert » en 10 s ; sortie d'erreur : ${stderr || '(vide)'}`)), 10000);
+    const timer = setTimeout(() => reject(new Error(`le second processus n'a pas écrit « ouvert » en 60 s ; sortie d'erreur : ${stderr || '(vide)'}`)), 60000);
     child.stdout.on('data', () => { if (/ouvert/.test(stdout)) { clearTimeout(timer); resolve(); } });
     child.on('exit', code => { clearTimeout(timer); reject(new Error(`le second processus est sorti (code ${code}) ; sortie d'erreur : ${stderr || '(vide)'}`)); });
   });
