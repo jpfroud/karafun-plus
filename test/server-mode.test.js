@@ -1195,8 +1195,8 @@ test('T11 avertissement data/tables.json : texte exact, null sans écart', () =>
 });
 
 // ---------------------------------------------------------------- 8. cookies, en-têtes, délais
-test('T12 cookie « En solo » Secure sur les deux ports', async () => {
-  const format = /^karaoke_solo_device=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure$/;
+test('T12 cookies du téléphone Secure sur les deux ports', async () => {
+  const format = /^karaoke_(solo_device|device)=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure$/;
   const f = harness();
   f.ensureSoloGroup();
   const tb = { table: 'Comptoir', access: f.access.get('Comptoir') };
@@ -1204,7 +1204,7 @@ test('T12 cookie « En solo » Secure sur les deux ports', async () => {
     const invitation = f.soloInvitations.issue('Comptoir').token;
     const r = await post(f, '/api/table/person', { ...tb, name, invitation }, { port, remote: '172.18.0.5' });
     assert.equal(r.status, 200, r.text);
-    assert.match(r.headers['set-cookie'], format, port === f.PORT ? 'PORT' : 'PUBLIC_PORT');
+    assert.deepEqual([...r.headers['set-cookie']].map(line => format.exec(line)?.[1]), ['solo_device', 'device'], port === f.PORT ? 'PORT' : 'PUBLIC_PORT');
   }
   // Témoin : en mode PC, le port du Wi-Fi garde un cookie sans Secure.
   const pc = harness({ serverEnv: false });
@@ -1213,7 +1213,7 @@ test('T12 cookie « En solo » Secure sur les deux ports', async () => {
   const lan = await post(pc, '/api/table/person', { ...pcTb, name: 'Testeur', invitation: pc.soloInvitations.issue('Comptoir').token },
     { remote: '192.168.1.30' });
   assert.equal(lan.status, 200, lan.text);
-  assert.match(lan.headers['set-cookie'], /; HttpOnly; SameSite=Lax$/);
+  for (const line of lan.headers['set-cookie']) assert.match(line, /; HttpOnly; SameSite=Lax$/);
 });
 
 // Requête qui accepte gzip (le faux `res` de call() n'a pas de `req`).

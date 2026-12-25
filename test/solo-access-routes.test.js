@@ -1307,6 +1307,80 @@ test('QR personnel d’une personne marquée partie, ouvert ailleurs : PERSON_LE
   assert.equal(unknown.body.code, 'SOLO_INVITATION');
 });
 
+// L'application posée sur l'écran d'accueil ne suit pas les témoins que Safari
+// reçoit ensuite : en solo aussi, le téléphone garde le sien d'un soir à l'autre.
+test('application d’une autre soirée, en solo : même témoin, son lien mort la mène à sa place une fois le prénom donné', async () => {
+  const f = harness();
+  const { tb, invite } = openSolo(f);
+  const sam = await opened(f, tb, invite());
+  f.clearEvening();
+  const tonight = openSolo(f);
+  const r = await post(f, '/api/table/solo/open', { ...tonight.tb, invitation: tonight.invite() }, { cookie: sam.cookie });
+  assert.equal(cookieOf(r), sam.cookie);
+  assert.match(String(r.headers['set-cookie']), /; Max-Age=7776000;/);
+  const place = async cookie => {
+    const dead = await stateOf(f, tb, { token: sam.token, cookie });
+    assert.deepEqual([dead.status, dead.body.code], [403, 'TABLE_ACCESS']);
+    return [dead.body.place, cookieOf(dead)];
+  };
+  assert.deepEqual(await place(sam.cookie), [undefined, null]);
+  await post(f, '/api/table/person/rename', { ...tonight.tb, personId: r.body.id, token: r.body.token, name: 'Sam' }, { cookie: sam.cookie });
+  assert.deepEqual(await place(sam.cookie), [`/t/Comptoir/${tonight.tb.access}`, sam.cookie]);
+  assert.deepEqual(await place(undefined), [undefined, null]);
+
+  // Reprise par un autre téléphone : l'ancien n'y revient plus.
+  const { code } = (await post(f, '/api/table/person/share', { ...tonight.tb, personId: r.body.id, token: r.body.token }, { cookie: sam.cookie })).body;
+  const claimed = await post(f, '/api/table/person/claim', { ...tonight.tb, personId: r.body.id, code });
+  assert.equal(claimed.status, 200, claimed.text);
+  assert.deepEqual(await place(sam.cookie), [undefined, null]);
+  assert.equal((await place(cookieOf(claimed)))[0], `/t/Comptoir/${tonight.tb.access}`);
+});
+
+// Changée de place par le bar, la personne garde son téléphone ; une reprise à
+// la table, elle, l'écarte.
+test('application posée en solo, personne passée à une table : elle y retrouve sa place, plus après une reprise par un autre téléphone', async () => {
+  const f = harness();
+  const { tb, invite } = openSolo(f);
+  const sam = await opened(f, tb, invite());
+  await post(f, '/api/table/person/rename', { ...tb, personId: sam.personId, token: sam.token, name: 'Sam' }, { cookie: sam.cookie });
+  const five = openTable(f, '5');
+  const moved = await post(f, staff(f, '/api/staff/people/move'), { from: tb.table, to: '5', personIds: [sam.personId] });
+  assert.equal(moved.status, 200, moved.text);
+  // Pages sans mémoire : seul le témoin « En solo » du téléphone.
+  const icon = async ({ table, access }) => { const { body } = await get(f, `/api/state?table=${table}&access=${access}`, { cookie: sam.cookie }); return [body.place, body.restored]; };
+  assert.deepEqual([await icon(tb), await icon(five)], [[`/t/5/${five.access}`, undefined], [undefined, [{ id: sam.personId, token: sam.token }]]]);
+
+  const { code } = (await post(f, '/api/table/person/share', { ...five, personId: sam.personId, token: sam.token })).body;
+  const claimed = await post(f, '/api/table/person/claim', { ...five, personId: sam.personId, code });
+  assert.equal(claimed.status, 200, claimed.text);
+  assert.deepEqual([await icon(tb), await icon(five)], [[undefined, undefined], [undefined, undefined]]);
+});
+
+// Un même client vient à table un soir, en solo un autre ; l'icône de son iPhone
+// n'a que les témoins du jour où elle a été posée.
+test('application posée à une table, soirée suivante en solo, et l’inverse : elle a les deux témoins et retrouve sa place', async () => {
+  const f = harness();
+  const cookies = r => [r.headers['set-cookie'] || []].flat().map(line => line.split(';')[0]).join('; ');
+  const atTable = async cookie => {
+    const tb = openTable(f, '1');
+    return { tb, cookie: cookies(await post(f, '/api/table/person', { ...tb, name: 'Sam' }, { cookie })) };
+  };
+  const inSolo = async cookie => {
+    const { tb, invite } = openSolo(f);
+    const r = await post(f, '/api/table/solo/open', { ...tb, invitation: invite() }, { cookie });
+    await post(f, '/api/table/person/rename', { ...tb, personId: r.body.id, token: r.body.token, name: 'Sam' }, { cookie: cookies(r) });
+    return { tb, cookie: cookies(r) };
+  };
+  for (const [first, second] of [[atTable, inSolo], [inSolo, atTable]]) {
+    f.clearEvening();
+    const icon = await first();
+    f.clearEvening();
+    const { tb } = await second(icon.cookie);
+    const dead = await stateOf(f, icon.tb, { token: 'x', cookie: icon.cookie });
+    assert.deepEqual([dead.status, dead.body.place], [403, `/t/${tb.table}/${tb.access}`]);
+  }
+});
+
 // Regression: deuxième relecture finale (P2-2) — chaque reprise ajoutait une
 // empreinte de téléphone, même redemandée par le téléphone actuel : la liste
 // grandissait sans fin.

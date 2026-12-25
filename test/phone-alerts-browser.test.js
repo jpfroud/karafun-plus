@@ -26,7 +26,7 @@ async function until(what, ready) {
   return assert.fail(`${what} : rien après 25 secondes`);
 }
 
-test('téléphone d’Alice, page fermée : l’invitation de Zoé s’affiche quand même ; page rouverte, elle s’en va', async t => {
+test('téléphone d’Alice, page fermée : l’invitation de Zoé s’affiche quand même ; son icône la suit d’une soirée à l’autre', async t => {
   const chromium = loadPlaywright();
   if (!chromium) return skipped('Notifications du téléphone en navigateur');
   const dir = sandboxCopy();
@@ -103,9 +103,29 @@ test('téléphone d’Alice, page fermée : l’invitation de Zoé s’affiche q
   // iPhone : l'icône posée sur l'écran d'accueil ouvre une page neuve, où Safari
   // n'a recopié que les cookies. Alice y est déjà, avec son invitation.
   const icon = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'fr-FR' });
+  await icon.addInitScript(() => { navigator.standalone = true; });
   await icon.addCookies(await phone.cookies());
   const opened = await icon.newPage();
   await opened.goto(`${origin}${alicePath}`);
   await opened.waitForFunction(() => /propose un duo/.test(document.querySelector('#attentionTitle').textContent));
-  assert.deepEqual(await opened.locator('#peopleList .person-name').allTextContents(), ['Alice']);
+  const people = () => opened.locator('#peopleList .person-name').allTextContents();
+  assert.deepEqual(await people(), ['Alice']);
+
+  // Soirée suivante : l'adresse de l'icône est morte. Alice scanne le QR d'une
+  // autre table ; l'icône retrouve sa place, restée ouverte comme rouverte.
+  await staff('/api/staff/tables-clear', { confirmation: 'SUPPRIMER TOUTES LES TABLES' });
+  await opened.waitForSelector('#fatalBox');
+  assert.match(await opened.textContent('#fatalHint'), /reviens ici : l’application retrouvera ta place/);
+  await staff('/api/staff/tables-create', { count: 2, headcount: 6 });
+  const tonight = await tablePath('2');
+  await again.goto(`${origin}${tonight}`);
+  await again.fill('#firstName', 'Alice');
+  await again.click('#joinSubmit');
+  await again.waitForSelector('#peopleList .person-name');
+  for (const back of [() => opened.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }), () => opened.goto(`${origin}${alicePath}`)]) {
+    await back();
+    await opened.waitForURL(`${origin}${tonight}`);
+    await opened.waitForSelector('#peopleList .person-name');
+    assert.deepEqual(await people(), ['Alice']);
+  }
 });

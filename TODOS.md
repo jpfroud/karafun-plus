@@ -10,7 +10,7 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 - [Bilan de rotation : les attentes avant l'équilibre des passages](#bilan-de-rotation--les-attentes-avant-léquilibre-des-passages) (P2)
 - [Contrôle du protocole KaraFun](#contrôle-du-protocole-karafun) (P3)
 - [Accord au masculin dans d'autres messages de la page participant](#accord-au-masculin-dans-dautres-messages-de-la-page-participant) (P3)
-- [Notifications : proposer l'activation, répondre dans la notification, icône du bar](#notifications--proposer-lactivation-répondre-dans-la-notification-icône-du-bar) (P3)
+- [Notifications : répondre dans la notification, application au nom du bar](#notifications--répondre-dans-la-notification-application-au-nom-du-bar) (P3)
 - [Demandes d'une personne passée à une autre table](#demandes-dune-personne-passée-à-une-autre-table) (P3)
 - [Étendre l'exclusion d'un appel : nouvelle place, refus « Duo ? » d'avant l'appel](#étendre-lexclusion-dun-appel--nouvelle-place-refus--duo---davant-lappel) (P3)
 - [Mot de l'auteur d'un appel de duo : le couper, l'effacer, le corriger](#mot-de-lauteur-dun-appel-de-duo--le-couper-leffacer-le-corriger) (P3)
@@ -108,7 +108,7 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 
 **What:** Garder la liste des tables quittées par une personne (numéro et `instance`), pas seulement son dernier déplacement (`movedFrom`), et n'accepter le cookie du téléphone que pour elles (`movedFromTable`, `movedSourceOpen` dans `server.js`).
 
-**Why:** Depuis le 25 décembre 2026, un téléphone resté sur la première table suit la personne après A → B → C : son cookie, en plus du jeton, prouve qu'il la gère. Il reste un cas : la table A est fermée, et une nouvelle table prend son numéro avant le second déplacement. La page dit alors « Lien périmé » et les notifications s'arrêtent ; le QR de sa table la retrouve.
+**Why:** Depuis le 25 décembre 2026, un téléphone resté sur la première table suit la personne après A → B → C : son cookie, en plus du jeton, prouve qu'il la gère. Il reste un cas : la table A est fermée, et une nouvelle table prend son numéro avant le second déplacement. Les notifications s'arrêtent alors jusqu'à ce que le téléphone rouvre sa page, qui le mène d'elle-même à la table C. Si C est « En solo », elle dit « Lien périmé », et il faut un QR de reprise du bar.
 
 **Context:** Sans cette liste, le serveur ne distingue pas non plus une table fermée d'un numéro inventé. Sans conséquence : il faut déjà le jeton et le cookie de la personne, qui n'apprend que l'adresse de sa propre table. La liste, sauvegardée avec la soirée (`night-state.js`), relève `FULL_RESTORE_SINCE`, donc bloque en pleine soirée le retour à la version précédente : à faire avec une version qui le relève déjà.
 
@@ -137,17 +137,16 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 **Priority:** P3
 **Depends on:** Rien.
 
-### Notifications : proposer l'activation, répondre dans la notification, icône du bar
+### Notifications : répondre dans la notification, application au nom du bar
 
-**What:** Trois compléments aux notifications du téléphone, à choisir séparément :
+**What:** Deux compléments aux notifications et à l'application du 25 décembre 2026, à choisir séparément :
 
-- proposer « Activer les notifications » une fois, juste après la première chanson ajoutée, là où la personne commence à attendre ;
 - mettre « Je suis là » et « Oui / Non » dans la notification même (Android ; l'iPhone n'affiche pas ces boutons) ;
-- donner à l'icône de l'écran d'accueil le nom et le logo du bar.
+- donner à l'application installée le nom et le logo du bar, à la place de « Karaoké » et du micro.
 
-**Why:** Depuis le 25 décembre 2026, les notifications arrivent page fermée et téléphone verrouillé, mais seulement chez ceux qui touchent le bouton en haut de « Ma table ». Plus de téléphones prévenus, c'est moins de passages sautés faute de « Je suis là ».
+**Why:** Répondre sans rouvrir la page, c'est moins de passages sautés faute de « Je suis là ». Le bar à la place de « Karaoké », c'est son nom sur le téléphone de ses clients.
 
-**Context:** Proposés avec les notifications du 25 décembre 2026, non construits : ils changent ce que voient les chanteurs. Départs : `renderAlertPreference` et `openHomeScreenSheet` (`public/client.html`) ; `actions` dans `lib/phone-alerts.js` et `public/sw.js`, avec un jeton d'un seul usage, puisque le service worker n'a pas ceux de la page ; un manifeste rendu par `server.js` à la place du fichier.
+**Context:** Non construits : ils changent ce que voient les chanteurs. Départs : `actions` dans `lib/phone-alerts.js` et `public/sw.js`, avec un jeton d'un seul usage, puisque le service worker n'a pas ceux de la page ; un manifeste rendu par `server.js` à la place du fichier.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3

@@ -62,10 +62,11 @@ function harness(t) {
   const staff = (route, body = {}) => f.handlers[`POST /api/staff/${route}`]({}, {}, body);
 
   // Téléphone d'une personne : son inscription, ses relevés, son abonnement.
-  async function phone(table, name) {
+  // `known` : le témoin d'un téléphone déjà venu.
+  async function phone(table, name, known = '') {
     f.sched.table(table).headcount = 6;
     const access = f.access.get(table) || f.access.issue(table);
-    const { status, body, cookie } = await http('POST', '/api/table/person', { body: { table, access, name } });
+    const { status, body, cookie } = await http('POST', '/api/table/person', { headers: { cookie: known }, body: { table, access, name } });
     assert.equal(status, 200, JSON.stringify(body));
     const self = { ...body, name, table, access, cookie, alerts: '', got: 0, later: {}, lang: 'fr' };
     // Une page présente ce qu'elle a : son témoin et ses jetons.
@@ -296,4 +297,50 @@ test('page sans mémoire, même téléphone : ses personnes lui sont rendues ; j
   assert.equal('restored' in await bob.poll({ tokens: [] }), false);
   await staff('person/leave', { personId: alice.id });
   assert.equal('restored' in await alice.poll({ tokens: [] }), false);
+});
+
+// L'application garde l'adresse du premier soir, morte dès le lendemain : elle
+// mène à la table où son téléphone s'est inscrit depuis.
+test('application d’une autre soirée : son lien mort la mène à sa place de ce soir ; un autre téléphone n’apprend rien', async t => {
+  const { f, staff, phone, clock } = harness(t);
+  const first = await phone('1', 'Alice');
+  const opened = async cookie => {
+    const { status, body, cookie: renewed } = await first.read({ tokens: [], cookie });
+    assert.deepEqual([status, body.code], [403, 'TABLE_ACCESS']);
+    return [body.place, renewed];
+  };
+  f.clearEvening();
+  assert.deepEqual(await opened(first.cookie), [undefined, ''], 'pas encore inscrite ce soir');
+
+  const alice = await phone('2', 'Alice', first.cookie);
+  assert.equal(alice.cookie, first.cookie, 'même témoin, reparti pour trois mois');
+  assert.deepEqual(await opened(first.cookie), [`/t/2/${alice.access}`, first.cookie], 'l’application garde le sien aussi longtemps');
+  for (const cookie of ['', `karaoke_device=${'x'.repeat(32)}`]) assert.deepEqual(await opened(cookie), [undefined, '']);
+
+  // Deux personnes sur ce téléphone : la table vue en dernier.
+  clock.at += 61000;
+  const bob = await phone('3', 'Bob', first.cookie);
+  await bob.poll();
+  assert.equal((await opened(first.cookie))[0], `/t/3/${bob.access}`);
+  await staff('person/leave', { personId: bob.id });
+  assert.equal((await opened(first.cookie))[0], `/t/2/${alice.access}`);
+  await staff('person/leave', { personId: alice.id });
+  assert.deepEqual(await opened(first.cookie), [undefined, '']);
+});
+
+// L'icône ouvre toujours la table où elle a été posée, encore ouverte quand le
+// bar en a fait partir la personne : elle n'y trouverait qu'un formulaire.
+test('application posée ce soir, personne déplacée depuis : son ancienne table donne l’adresse de sa place, à son téléphone seulement', async t => {
+  const { f, http, staff, phone } = harness(t);
+  const alice = await phone('1', 'Alice'), bob = await phone('1', 'Bob');
+  f.sched.table('2').headcount = 6;
+  const there = `/t/2/${f.access.issue('2')}`;
+  await staff('people/move', { from: '1', to: '2', personIds: [alice.id] });
+  const place = async (who, options) => (await who.poll({ tokens: [], ...options })).place;
+  assert.equal(await place(alice), there);
+  assert.equal(await place(alice, { cookie: '' }), undefined, 'un autre téléphone');
+  assert.equal(await place(alice, { tokens: [alice.token] }), undefined, 'avec son jeton, la page l’y suit');
+  assert.equal(await place(bob), undefined, 'Bob est resté');
+  const scanned = await http('GET', `/api/state?${new URLSearchParams({ table: '1', access: alice.access, reprise: 'x' })}`, { headers: { cookie: alice.cookie } });
+  assert.deepEqual([scanned.status, scanned.body.place], [200, undefined], 'un QR de reprise suit son chemin');
 });

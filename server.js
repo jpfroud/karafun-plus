@@ -4645,28 +4645,39 @@ function catalogBusy(res, error) {
   return true;
 }
 
-function cookieHash(req, name) {
+function cookieValue(req, name) {
   const raw = String(req.headers.cookie || '').split(';').map(part => part.trim())
     .find(part => part.startsWith(`${name}=`))?.slice(name.length + 1);
-  if (!raw || !/^[A-Za-z0-9_-]{32}$/.test(raw)) return null;
-  return crypto.createHash('sha256').update(raw).digest('hex');
+  return raw && /^[A-Za-z0-9_-]{32}$/.test(raw) ? raw : null;
+}
+const cookieDigest = value => value ? crypto.createHash('sha256').update(value).digest('hex') : null;
+const cookieHash = (req, name) => cookieDigest(cookieValue(req, name));
+const newCookie = () => crypto.randomBytes(24).toString('base64url');
+
+// Les deux témoins d'un téléphone, posés ou renouvelés pour 90 jours avec la
+// réponse : celui de la place prise (`name`), et celui de l'autre sorte de
+// place, à table ou en solo, qui n'y désigne personne. Ils gardent leur valeur
+// d'une soirée à l'autre : l'application posée sur l'écran d'accueil d'un
+// iPhone a reçu une copie de ceux de Safari et ne verra pas les suivants
+// (devicePlace). Rend l'empreinte du premier.
+function setPhoneCookies(req, res, name, value = cookieValue(req, name) || newCookie()) {
+  const other = name === SOLO_COOKIE ? DEVICE_COOKIE : SOLO_COOKIE;
+  const lines = new Map([res.getHeader('Set-Cookie') || []].flat().map(line => [line.split('=', 1)[0], line]));
+  const put = (key, kept) => lines.set(key, `${key}=${kept}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
+  put(name, value);
+  if (!lines.has(other)) put(other, cookieValue(req, other) || newCookie());
+  res.setHeader('Set-Cookie', [...lines.values()]);
+  return cookieDigest(value);
 }
 
 function soloCookieHash(req) {
   return cookieHash(req, SOLO_COOKIE);
 }
 
-// Téléphone d'une table ordinaire : son cookie, posé avec la réponse s'il
-// manque (une seule fois par réponse), à côté des autres cookies.
+// Téléphone d'une table ordinaire : son cookie, neuf s'il n'en a pas (un seul
+// par réponse).
 function ensureDeviceCookie(req, res) {
-  const known = cookieHash(req, DEVICE_COOKIE);
-  if (known) return known;
-  if (res.deviceHash) return res.deviceHash;
-  const value = crypto.randomBytes(24).toString('base64url');
-  const cookie = `${DEVICE_COOKIE}=${value}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`;
-  const previous = res.getHeader('Set-Cookie');
-  res.setHeader('Set-Cookie', previous === undefined ? cookie : [...[previous].flat(), cookie]);
-  res.deviceHash = crypto.createHash('sha256').update(value).digest('hex');
+  res.deviceHash ||= setPhoneCookies(req, res, DEVICE_COOKIE);
   return res.deviceHash;
 }
 
@@ -4723,13 +4734,28 @@ function phoneView(req) {
 // Page sans mémoire sur un téléphone qui gère déjà quelqu'un à cette table :
 // l'iPhone ouvre ainsi l'icône posée sur l'écran d'accueil, où il ne copie que
 // les témoins (25 décembre 2026). Ses personnes lui sont rendues, celles que
-// ce même témoin désigne déjà au bar. Un QR d'invitation, de reprise ou
-// d'événement suit son propre chemin.
+// ce même témoin désigne déjà au bar ; à une table, aussi celle que le bar y a
+// fait passer depuis « En solo » : une reprise à la table efface ce témoin-là
+// (claimPerson). Un QR d'invitation, de reprise ou d'événement suit son propre
+// chemin.
 function devicePeople(req, table) {
   const hash = cookieHash(req, DEVICE_COOKIE);
   const solo = table.individual ? soloDeviceOwner(req) : null;
   return [...sched.people.values()].filter(p => p.tableId === table.id && !p.withdrawnAt && !p.nameRequired &&
-    (table.individual ? p === solo && currentSoloDevice(req, p) : !!hash && p.deviceHash === hash));
+    (table.individual ? p === solo && currentSoloDevice(req, p) : (!!hash && p.deviceHash === hash) || currentSoloDevice(req, p)));
+}
+
+// Page qui ne trouve personne (lien mort, ou table quittée), ouverte par un
+// téléphone inscrit ailleurs ce soir : l'application posée sur l'écran
+// d'accueil garde l'adresse du jour où elle l'a été. Adresse de sa place, la
+// dernière vue s'il en a plusieurs, selon la même règle que devicePeople : ce
+// témoin y gère déjà quelqu'un.
+function devicePlace(req, res) {
+  const [person] = [...sched.tables.values()].flatMap(table => access.get(table.id) ? devicePeople(req, table) : [])
+    .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+  if (!person) return null;
+  setPhoneCookies(req, res, sched.table(person.tableId, false).individual ? SOLO_COOKIE : DEVICE_COOKIE);
+  return `/t/${encodeURIComponent(person.tableId)}/${access.get(person.tableId)}`;
 }
 
 // « Demander au bar » : ajouter une personne sans téléphone (`name`) ou en
@@ -4920,15 +4946,17 @@ function requireSoloControl(req, person) {
 }
 
 // Le téléphone qui gère déjà cette personne garde son cookie (une reprise
-// redemandée n'ajoute rien). Au plus les 8 derniers téléphones sont gardés,
-// l'actuel en dernier.
+// redemandée n'ajoute rien), comme celui qui revient un autre soir. Il en
+// change si quelqu'un le connaît déjà ce soir, ou s'il vient de quitter une
+// place (`left`). Au plus les 8 derniers téléphones sont gardés, l'actuel en
+// dernier.
 const SOLO_DEVICE_HISTORY = 8;
-function bindSoloDevice(req, res, person) {
+function bindSoloDevice(req, res, person, left = null) {
   if (currentSoloDevice(req, person)) return;
-  const value = crypto.randomBytes(24).toString('base64url');
-  const hash = crypto.createHash('sha256').update(value).digest('hex');
+  const known = soloCookieHash(req);
+  const taken = !known || left || [...sched.people.values()].some(other => other.soloDeviceHashes?.includes(known));
+  const hash = setPhoneCookies(req, res, SOLO_COOKIE, taken ? newCookie() : undefined);
   person.soloDeviceHashes = [...new Set([...(person.soloDeviceHashes || []), hash])].slice(-SOLO_DEVICE_HISTORY);
-  res.setHeader('Set-Cookie', `${SOLO_COOKIE}=${value}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
 }
 
 // Téléphone actuel d'un solo : le dernier associé (une reprise en ajoute un).
@@ -5699,7 +5727,7 @@ function claimPerson(body, req, res) {
     // d'autre, autre application) : rien à protéger, ses anciens navigateurs
     // en sont détachés tout de suite et chacun peut ouvrir sa propre place.
     if (p.nameRequired && !currentSoloDevice(req, p)) delete p.soloDeviceHashes;
-    bindSoloDevice(req, res, p);
+    bindSoloDevice(req, res, p, goneOwner);
   }
   p.lastActionAt = Date.now();
   journalEvent('person.transferred', { personId: p.id });
@@ -8491,13 +8519,18 @@ const server = http.createServer(async (req, res) => {
         const closedMoves = movedHere.filter(person => !movedSourceOpen(person, tableParam));
         const relocatedView = list => list.map(person => ({ personId: person.id, name: person.name, table: movedTarget(person) }));
         if (closedMoves.length) return send(res, 200, { relocated: relocatedView(closedMoves), tableClosed: true });
-        const t = tableByAccess(tableParam, u.searchParams.get('access'));
+        let t;
+        try { t = tableByAccess(tableParam, u.searchParams.get('access')); }
+        catch (error) { error.place = devicePlace(req, res); throw error; }
         const soloOwner = t.individual ? soloDeviceOwner(req) : null;
-        const restored = presented.length || ['invitation', 'reprise', 'evenement'].some(name => u.searchParams.has(name)) ? [] : devicePeople(req, t);
+        const bare = !presented.length && !['invitation', 'reprise', 'evenement'].some(name => u.searchParams.has(name));
+        const restored = bare ? devicePeople(req, t) : [];
         const owned = restored.length ? restored : presented.map(token => sched.person(token))
           .filter(person => person && person.tableId === t.id && (!t.individual || person.id === soloOwner?.id));
         const view = publicState(owned[0] || null, t.id, new Set(owned.map(person => person.id)));
         if (restored.length) view.restored = restored.map(person => ({ id: person.id, token: person.token }));
+        const place = bare && !restored.length ? devicePlace(req, res) : null;
+        if (place) view.place = place;
         const relocated = movedHere.filter(person => !t.individual || currentSoloDevice(req, person));
         if (relocated.length) view.relocated = relocatedView(relocated);
         if (t.individual) view.soloInvitationReady = !!soloInvitations.verify(u.searchParams.get('invitation'), t.id);
@@ -8721,7 +8754,7 @@ const server = http.createServer(async (req, res) => {
     }
     send(res, ['TABLE_ACCESS', 'PERSON_ACCESS', 'PERSON_LEFT', 'SOLO_DEVICE_USED', 'SOLO_DEVICE_ACCESS', 'SOLO_INVITATION', 'SOLO_KEY_REVOKED',
       'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED'].includes(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400, { error: e.message, code: e.code || null,
-      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}) });
+      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}) });
   }
 });
 // Point d'entrée réservé au tunnel HTTPS (mode serveur : au relais HTTPS des

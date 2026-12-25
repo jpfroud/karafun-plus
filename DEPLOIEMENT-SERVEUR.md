@@ -724,8 +724,8 @@ que la v3.4.0 a mélangé.
   leurs « titres en file », et « Plus » son nouvel ordre ; aucun geste d'essai sur la
   vraie soirée.
 - La première soirée, aussi : un premier refus de duo avec une réponse, un premier
-  déplacement, et une notification sur un téléphone verrouillé, Android puis iPhone (page
-  posée sur l'écran d'accueil).
+  déplacement, et, sur un Android puis un iPhone, l'application installée et une
+  notification téléphone verrouillé.
 
 ### Procédure manuelle de maintenance
 

@@ -225,6 +225,8 @@
   .client .catalog-access { margin-bottom: 12px; }
   .client .transfer-steps { margin: 4px 0 0; padding-left: 22px; font-size: 14px; }
   .client .transfer-steps li { margin: 5px 0; }
+  .client .transfer-steps svg { vertical-align: -3px; }
+  .client .app-icon { flex: none; border-radius: 10px; }
   .client .transfer-qr { width: min(232px, 68vw); margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
   .client .transfer-qr img { display: block; width: 100%; height: auto; }
   .client .share-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-top: 8px; }
@@ -453,7 +455,7 @@
 
 <main id="mainContent">
   <div id="fatalBox" class="card notice warn" hidden>
-    <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
+    <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span id="fatalHint" data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
   </div>
 
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
@@ -668,9 +670,13 @@
   // soirée à l'autre. Relu à chaque usage : un autre onglet a pu le changer.
   const alertsKey = 'kfAlerts';
   let alertsChoice = null; // stockage désactivé : le choix de cette page
-  function alertsWanted() {
-    try { return (localStorage.getItem(alertsKey) ?? alertsChoice) === '1'; } catch (_) { return alertsChoice === '1'; }
+  function alertsChosen() {
+    try { return localStorage.getItem(alertsKey) ?? alertsChoice; } catch (_) { return alertsChoice; }
   }
+  const alertsWanted = () => alertsChosen() === '1';
+  // Permission relue aussi : Android la remet à zéro quand il confie les
+  // notifications à l'application tout juste installée.
+  const alertsOn = () => alertsWanted() && window.Notification?.permission === 'granted';
   let legacyToken = '';
   let personTokens = {};
   try {
@@ -939,7 +945,10 @@
     const done = entries.filter(([, entry]) => entry.status === 'done' && entry.url);
     if (!done.length || entries.some(([, entry]) => entry.status === 'pending' || (entry.status === 'refused' && !entry.kept))) return;
     if (!closedSource && managedIds().size) return;
-    if (typingNow()) return;
+    // La fiche de l'application s'ouvre d'elle-même, parfois sur un téléphone
+    // posé là : elle ne retient pas la page, sauf pendant l'installation.
+    const offer = $('appSheet')?.dataset.step;
+    if (offer && offer !== 'wait' ? !$('attention').hidden : typingNow()) return;
     // Jeton d'un suivi refusé encore gardé : un seul relevé forcé tranche avant
     // de partir (oublié, ou gardé et page restée si le bar a ramené la personne
     // ici) ; s'il ne suffit pas, le relevé de 4 s prend le relais (accès mort :
@@ -1194,19 +1203,18 @@
   // Son et vibration dans la page : actifs par défaut, coupés d'un geste.
   // Les notifications du navigateur restent un choix (HTTPS et autorisation).
   function renderAlertPreference() {
-    const wanted = alertsWanted();
-    const systemAvailable = !!(window.isSecureContext && window.Notification &&
-      (wanted ? Notification.permission === 'granted' : Notification.permission !== 'denied'));
+    const on = alertsOn();
     $('signalsToggle').textContent = signalsOn ? t('🔔 Son et vibration : activés') : t('🔕 Son et vibration : coupés');
     $('signalsToggle').setAttribute('aria-pressed', String(signalsOn));
-    $('alertsToggle').textContent = wanted ? t('Désactiver les notifications') : t('Activer les notifications');
-    $('alertsToggle').setAttribute('aria-pressed', String(wanted));
-    $('alertsToggle').hidden = !systemAvailable && !wanted && !needsHomeScreen();
+    $('alertsToggle').textContent = on ? t('Désactiver les notifications') : t('Activer les notifications');
+    $('alertsToggle').setAttribute('aria-pressed', String(on));
+    $('alertsToggle').hidden = !alertsPossible() && !needsHomeScreen();
     // Une ligne (E2) : la page peut dormir, ou doit rester ouverte.
-    $('alertsHelp').textContent = wanted && state?.alerts === true ? t('Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.')
+    $('alertsHelp').textContent = on && state?.alerts === true ? t('Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.')
       : t('Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
   }
 
+  const alertsPossible = () => !!(window.isSecureContext && window.Notification && Notification.permission !== 'denied');
   // iPhone et iPad : dans Safari, aucune notification ; il faut d'abord poser la
   // page sur l'écran d'accueil, ce que la fiche explique. Depuis iOS 17.2 et
   // dans Safari seulement : avant, ou posée par un autre navigateur, l'icône ne
@@ -1218,16 +1226,117 @@
     const [, major, minor] = /\bOS (\d+)_(\d+)/.exec(browser) || [];
     return !(Number(major) < 17 || (Number(major) === 17 && Number(minor) < 2));
   }
-  function openHomeScreenSheet() {
-    openSheet(`<div class="row"><h3 class="grow">${esc(t('Notifications sur iPhone'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
-      <p class="small">${esc(t('L’iPhone ne notifie que depuis une icône de l’écran d’accueil :'))}</p>
-      <ol class="transfer-steps">
-        <li>${esc(t('Touche Partager (le carré avec une flèche ; sur un iPhone récent, dans le menu ⋯), puis « Sur l’écran d’accueil » et « Ajouter ».'))}</li>
-        <li>${esc(t('Ouvre l’icône « Karaoké » qui vient d’apparaître : ton prénom et tes chansons t’y attendent.'))}</li>
-        <li>${esc(t('Touches-y « Activer les notifications », puis autorise-les.'))}</li>
-      </ol>
-      <p class="tiny muted">${esc(t('Après la soirée, tu peux supprimer l’icône.'))}</p>
-      <div class="sheet-actions"><button type="button" class="btn primary" data-close-sheet>${esc(t('J’ai compris'))}</button></div>`);
+
+  // ------------------------------------------------ l'application et ses notifications
+  // « On te prévient quand c'est à toi ? » (demande du 25 décembre 2026) : une
+  // fiche, ouverte par « Activer les notifications » et proposée d'office une
+  // fois par soirée à qui va chanter. Sur Android, un bouton installe la page
+  // comme une application. Apple n'offre rien de tel aux pages : sur iPhone, la
+  // fiche montre les trois gestes. Dans l'application, restent les
+  // notifications, qu'aucun navigateur n'accorde sans un geste de la personne.
+  const inApp = navigator.standalone === true ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
+  // Sur Android, l'application partage la mémoire du navigateur : chacun sa fiche.
+  const offerKey = inApp ? 'kfOfferApp' : 'kfOffer';
+  const OFFER_MS = 2500;    // le temps de voir son titre dans la liste
+  const INSTALL_MS = 30000; // fin d'installation jamais annoncée (Chrome ancien)
+  let installEvent = null;  // invite d'Android, confiée à la page ; elle ne sert qu'une fois
+  let installSignal = () => {};
+  let offerTimer = null;
+  let offerShown = false;   // stockage désactivé : une fois par page
+
+  // Sa première page, selon le téléphone.
+  const appStep = () => needsHomeScreen() ? 'guide' : installEvent ? 'install' : 'alerts';
+
+  function openAppSheet(step) {
+    const say = (words, look = 'small') => `<p class="${look}">${esc(words)}</p>`;
+    const button = (what, label, look = '') => `<button type="button" class="btn ${look}" ${what}>${esc(label)}</button>`;
+    const call = t('On te prévient quand c’est à toi ?');
+    const free = say(t('Gratuite, sans compte. Tu la supprimes quand tu veux.'), 'tiny muted');
+    const later = button('data-close-sheet', t('Plus tard'), 'ghost');
+    const alerts = button('data-app="alerts"', t('Activer les notifications'), 'primary') + later;
+    const { title, body, actions } = {
+      install: { title: call,
+        body: say(t('Installe l’application Karaoké : elle ouvre directement ta place, et ton téléphone te prévient quand c’est ton tour, même verrouillé.')) + free,
+        actions: button('data-app="install"', t('Installer l’application'), 'primary') + button('data-app="alerts"', t('Juste les notifications')) + later },
+      wait: { title: t('Installation en cours…'), body: say(t('Encore quelques secondes : l’icône « Karaoké » arrive sur ton téléphone.')) },
+      done: { title: t('Karaoké est installé !'), actions: alerts,
+        body: say(t('C’est maintenant une application de ton téléphone. Touche son icône, sur ton écran d’accueil ou parmi tes applications : elle ouvre directement ta place.')) +
+          say(t('Dernière étape : laisse-la te prévenir quand c’est à toi.')) },
+      guide: { title: call, actions: button('data-close-sheet', t('J’ai compris'), 'primary'),
+        body: `${say(t('Installe l’application Karaoké en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.'))}
+          <ol class="transfer-steps">
+            <li>${esc(t('Touche Partager'))} <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg><br><span class="muted">${esc(t('Tu ne le vois pas ? Il est dans le menu à côté de l’adresse.'))}</span></li>
+            <li>${esc(t('Choisis « Sur l’écran d’accueil », plus bas dans la liste, puis touche « Ajouter »'))}</li>
+            <li>${esc(t('Ouvre l’icône « Karaoké » : tes chansons t’y attendent, et elle te proposera les notifications'))}</li>
+          </ol>${say(t('Déjà installée ? Ouvre-la, elle retrouve ta place.'))}${free}` },
+      alerts: { title: inApp ? t('Dernière étape : les notifications') : call, actions: alerts,
+        body: say(t('Ton téléphone te prévient quand c’est ton tour ou qu’on te propose un duo, même verrouillé.')) },
+    }[step];
+    openSheet(`<div class="row" id="appSheet" data-step="${step}"><img class="app-icon" src="/icon-192.png" alt="" width="40" height="40"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      ${body}${actions ? `<div class="sheet-actions">${actions}</div>` : ''}`);
+    for (const node of $('sheetPanel').querySelectorAll('[data-app]')) {
+      node.addEventListener('click', () => perform(node, node.dataset.app === 'install' ? installApp : enableAlerts));
+    }
+  }
+
+  // Proposée d'office : pas à qui est déjà prévenu, l'a refusé ou ne peut pas
+  // l'être ici ; une fois par lien de table, donc par soirée.
+  function offerable() {
+    if (offerShown || alertsOn() || alertsChosen() === '0' || $('alertsToggle').hidden) return false;
+    try { return localStorage.getItem(offerKey) !== `${tableId}:${access}`; } catch (_) { return true; }
+  }
+  // À chaque relevé : la fiche attend que la personne ait quelque chose à
+  // chanter (son titre, déjà chez KaraFun ou non, ou un duo de la file), puis
+  // qu'elle ait les mains libres, et pas juste avant son tour.
+  function offerApp() {
+    const sings = person => list(person.songs).length || list(person.inKaraFun).length ||
+      list(state.queue).some(item => list(item.ids).map(String).includes(String(person.id)));
+    if (offerTimer || !offerable() || !managedPeople().some(person => inApp || sings(person))) return;
+    offerTimer = setTimeout(() => {
+      offerTimer = null;
+      const toastNode = $('toast');
+      if (!offerable() || document.hidden || invalidAccess || activeTab !== 'table' || songDrag || !$('nameGate').hidden || typingNow() ||
+        (!toastNode.hidden && toastNode.className !== 'toast') || managedPeople().some(person => ALERTS.nextKey(state, person))) return;
+      offerShown = true;
+      try { localStorage.setItem(offerKey, `${tableId}:${access}`); } catch (_) { /* offerShown suffit. */ }
+      toastNode.hidden = true;
+      openAppSheet(appStep());
+    }, OFFER_MS);
+  }
+
+  async function installApp() {
+    const invite = installEvent;
+    installEvent = null;
+    if (!invite) { closeSheet(); return; } // installée entre-temps par le menu du navigateur
+    // Chrome annonce l'installation dès l'accord, puis quand l'icône est posée.
+    // Les notifications attendent la seconde : données avant, Android les perd.
+    let left = 2;
+    const placed = new Promise(resolve => { installSignal = () => { if (!--left) resolve(); }; });
+    await invite.prompt();
+    const { outcome } = await invite.userChoice;
+    if (outcome !== 'accepted') { openAppSheet('alerts'); return; }
+    openAppSheet('wait');
+    await within(placed, INSTALL_MS);
+    if ($('appSheet')?.dataset.step === 'wait') openAppSheet('done');
+  }
+
+  async function enableAlerts() {
+    saveAlertPreference(true);
+    if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
+    }
+    if ($('appSheet')) closeSheet();
+    registerWorker();
+    renderAlertPreference();
+    if (!window.isSecureContext || !alertsOn()) {
+      toast(t('Le navigateur refuse ses notifications : le son et la vibration restent actifs.'), true);
+      return;
+    }
+    // Google met d'ordinaire quelques secondes à répondre, parfois trente.
+    toast(t('Activation en cours…'));
+    const sent = await within(subscribePhone(true), SUBSCRIBE_WAIT_MS);
+    toast(sent ? t('Notifications activées, même téléphone verrouillé.') : t('Notifications activées tant que la page reste ouverte.'));
   }
 
   function soundAlert() {
@@ -1278,7 +1387,7 @@
   const WORKER_WAIT_MS = 3000;
   function registerWorker() {
     if (workerState !== 'none' || !window.isSecureContext || !navigator.serviceWorker?.register) return;
-    if (!alertsWanted() || !window.Notification || Notification.permission !== 'granted') return;
+    if (!alertsOn()) return;
     workerState = 'pending';
     try {
       Promise.resolve(navigator.serviceWorker.register('/sw.js', { scope: '/t/' })).catch(() => { workerState = 'refused'; });
@@ -1310,7 +1419,7 @@
   let subscribedAt = 0;
   let shownAt = 0;          // heure du serveur de la dernière vue affichée
   function alertsHeader() {
-    if (!alertsWanted() || window.Notification?.permission !== 'granted') alertsId = ''; // coupées ailleurs : autre onglet, réglages du navigateur
+    if (!alertsOn()) alertsId = ''; // coupées ailleurs : autre onglet, réglages du navigateur
     if (!alertsId) return {};
     const now = Date.now();
     const later = Object.fromEntries(Object.entries(memory.snoozed).filter(([, until]) => until > now).map(([key, until]) => [key, until + clockSkew]));
@@ -1321,7 +1430,7 @@
   // vrai si une notification de confirmation est partie.
   async function subscribePhone(hello = false) {
     const [person] = managedPeople();
-    if (!person || !alertsWanted() || !window.isSecureContext || !window.PushManager || window.Notification?.permission !== 'granted') return false;
+    if (!person || !alertsOn() || !window.isSecureContext || !window.PushManager) return false;
     if (!hello && Date.now() - subscribedAt < SUBSCRIBE_AGAIN_MS) return false;
     subscribedAt = Date.now();
     registerWorker(); // choix fait dans un autre onglet
@@ -1351,7 +1460,7 @@
 
   // `always` : une question que le serveur ne connaît pas (« Qui le garde ? »).
   async function systemNotice({ title, body }, tag, { always = false } = {}) {
-    if (!document.hidden || !alertsWanted() || !window.Notification || Notification.permission !== 'granted') return;
+    if (!document.hidden || !alertsOn()) return;
     if (state?.alerts === true && !always) return;
     let registration = null;
     if (workerState === 'pending' || workerState === 'active') {
@@ -1797,6 +1906,10 @@
   function collectInfos() {
     const infos = followInfos();
     if (closedSource) return infos;
+    // L'icône ouvre toujours la table où elle a été posée, que sa personne a
+    // quittée ce soir. Sans y aller d'office : sur Android, un QR scanné ouvre
+    // aussi l'application, peut-être pour inscrire quelqu'un ici.
+    if (inApp && !invalidAccess && state?.place) infos.push({ key: 'place', tone: 'hot', noClose: true, place: state.place, text: t('Ta place et tes chansons de ce soir sont ailleurs.') });
     const people = managedPeople();
     // Duos ouverts des autres (« Qui veut chanter en duo avec moi ? ») : une
     // seule carte pour tous (demande du 6 décembre 2026 : un bandeau par appel
@@ -1996,7 +2109,8 @@
     const lines = shown.map(info => ({ info, card: info.opens ? openCard(info) : null })).map(({ info, card }) => ({ key: info.key, html: `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}${card?.note ? `<span class="open-note">${card.note}</span>` : ''}${card?.sub
       ? `<span class="open-what-sub">${card.sub}</span>` : ''}</p><div class="info-actions${info.keep ? ' keep' : ''}">${info.keep
       ? info.keep.map(person => `<button type="button" class="btn small" data-follow-keep="${esc(person.id)}" aria-label="${esc(t('{name} garde ce téléphone', { name: person.name }))}">${esc(person.name)}</button>`).join('') : ''}${info.follow
-      ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${card?.buttons || ''}${info.defer
+      ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${info.place
+      ? `<a class="btn small" href="${esc(info.place)}">${esc(t('Ouvrir ma place'))}</a>` : ''}${card?.buttons || ''}${info.defer
       ? `<button type="button" class="btn small" data-info-defer="${esc(info.defer)}">${esc(t('Pas prêt'))}</button>` : ''}${info.leave
       ? `<button type="button" class="btn small" data-info-leave="${esc(info.key)}">${esc(t('Je ne chante pas ce duo'))}</button>` : ''}${info.stowed || info.noClose ? ''
       : `<button type="button" class="info-close" data-info-dismiss="${esc(info.key)}" aria-label="${esc(t('Masquer ce message'))}">×</button>`}</div>${card?.list || ''}</div>` }));
@@ -2293,6 +2407,8 @@
       if (data.code === 'PERSON_MOVED') setTimeout(() => refresh(), 0);
       // Prénom déjà pris : sa personne se reprend-elle d'ici (code à 4 chiffres) ?
       error.recoverable = data.recoverable === true;
+      // Lien mort : l'adresse de la place de ce téléphone, inscrit ailleurs ce soir.
+      error.place = data.place;
       // Délai annoncé par le serveur avant un nouvel essai (429), en secondes.
       error.retryAfter = Number(response.headers?.get?.('Retry-After')) || null;
       if (catalogRead && response.status === 429) {
@@ -2349,6 +2465,7 @@
         if (!Object.keys(follows).some(followPending)) invalidAccess = true;
         return;
       }
+      if (!state) enterNav();
       state = data;
       // Écart entre l'horloge du serveur et celle du téléphone (barre de lecture).
       clockSkew = Number.isFinite(data.now) ? data.now - Date.now() : 0;
@@ -2400,6 +2517,7 @@
       try { render(); } finally { transferNotice = ''; }
       if (!document.hidden) shownAt = data.now;
       renderAlertPreference();
+      offerApp();
       // Une fois par page : le navigateur a pu changer l'abonnement gardé.
       if (data.alerts === undefined || !subscribedAt) subscribePhone().catch(() => { /* Nouvel essai dans une minute. */ });
       setConnection(() => t('À jour'), 'ok');
@@ -2424,6 +2542,7 @@
         showInvalidLink();
         renderInfos();
         if (Object.keys(follows).length) openFollowed();
+        else if (error.place && !followedAway) location.replace(error.place);
         return;
       }
       setConnection(() => t('Hors ligne'), 'bad');
@@ -2450,6 +2569,7 @@
       syncBackground();
     }
     $('fatalBox').hidden = false;
+    if (inApp) $('fatalHint').textContent = t('Nouvelle soirée ? Scanne le QR de ta table avec l’appareil photo et inscris-toi, puis reviens ici : l’application retrouvera ta place.');
     $('tab-table').hidden = true;
     $('tab-queue').hidden = true;
     $('tab-catalog').hidden = true;
@@ -2460,6 +2580,13 @@
     $('stageWhat').textContent = '';
     $('nextBox').hidden = true;
     setConnection(() => t('Lien périmé'), 'warn');
+  }
+
+  // L'application garde l'adresse du premier soir, et l'iPhone la rouvre telle
+  // qu'elle était : revenue à l'écran sur un lien mort, elle redemande sa place.
+  async function seekPlace() {
+    try { await request(`/api/state?${new URLSearchParams({ table: tableId, access })}`); }
+    catch (error) { if (error.place) location.replace(error.place); }
   }
 
   // QR individuel (invitation du bar) ou QR de l'événement privé : la page
@@ -4407,28 +4534,12 @@
   });
 
   $('alertsToggle').addEventListener('click', () => {
-    if (needsHomeScreen()) { openHomeScreenSheet(); return; }
+    if (!alertsOn() && appStep() !== 'alerts') { openAppSheet(appStep()); return; }
     perform($('alertsToggle'), async () => {
-      if (alertsWanted()) {
-        saveAlertPreference(false);
-        toast(t('Notifications du navigateur désactivées.'));
-        await unsubscribePhone().catch(() => { /* Déjà rendu. */ });
-        return;
-      }
-      saveAlertPreference(true);
-      if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
-        try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
-      }
-      registerWorker();
-      renderAlertPreference();
-      if (!window.isSecureContext || window.Notification?.permission !== 'granted') {
-        toast(t('Le navigateur refuse ses notifications : le son et la vibration restent actifs.'), true);
-        return;
-      }
-      // Google met d'ordinaire quelques secondes à répondre, parfois trente.
-      toast(t('Activation en cours…'));
-      const sent = await within(subscribePhone(true), SUBSCRIBE_WAIT_MS);
-      toast(sent ? t('Notifications activées, même téléphone verrouillé.') : t('Notifications activées tant que la page reste ouverte.'));
+      if (!alertsOn()) return enableAlerts();
+      saveAlertPreference(false);
+      toast(t('Notifications du navigateur désactivées.'));
+      await unsubscribePhone().catch(() => { /* Déjà rendu. */ });
     });
   });
   // Une Battle se propose avec des titres trouvés par la recherche ou en
@@ -4611,6 +4722,9 @@
     if (awaitingBack) { queuedNav = navState(); return; }
     try { browserHistory.pushState(navState(), ''); } catch (_) { /* historique indisponible */ }
   }
+  // Première étape, une fois la page lue. Un lien mort n'en laisse aucune :
+  // Retour y ramènerait, donc à la place de ce soir, sans jamais quitter.
+  function enterNav() { if (browserHistory?.state?.root) pushNav(); }
   // L'étape actuelle reflète l'écran affiché, sans en ajouter une autre.
   function replaceNav() {
     if (!browserHistory || restoringNav || awaitingBack || !browserHistory.state?.kf || browserHistory.state.root || browserHistory.state.sheet) return;
@@ -4639,7 +4753,6 @@
   if (browserHistory) {
     try {
       browserHistory.replaceState({ kf: 1, root: true, tab: 'table', catalog: 'categories', sheet: false, catDepth: 0 }, '');
-      browserHistory.pushState(navState(), '');
     } catch (_) { /* historique indisponible */ }
     window.addEventListener('popstate', event => {
       if (awaitingBack) { finishBack(); return; }
@@ -5359,9 +5472,10 @@
   renderAlertPreference();
   registerWorker();
   closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
-  // Chrome sur Android proposerait d'installer la page à chaque visite : le QR
-  // suffit, et les notifications y marchent sans cela.
-  window.addEventListener?.('beforeinstallprompt', event => event.preventDefault());
+  // Android : l'invite d'installation, que Chrome montrerait à chaque visite,
+  // attend le bouton de la page.
+  window.addEventListener?.('beforeinstallprompt', event => { event.preventDefault(); installEvent = event; });
+  window.addEventListener?.('appinstalled', () => { installEvent = null; installSignal(); });
   // La page cachée continue de se mettre à jour tant que le téléphone la laisse
   // tourner : le titre de l'onglet signale une demande.
   // Un seul relevé à la fois : un réseau muet n'empile pas les demandes.
@@ -5388,7 +5502,7 @@
   document.addEventListener('visibilitychange', () => {
     updateTitle();
     if (document.hidden) { flushTunes(); if (alertsId && !invalidAccess) refresh({ leaving: true }); return; }
-    if (!invalidAccess) refresh();
+    if (!invalidAccess) refresh(); else if (inApp && access) seekPlace();
     closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
   });
 })();

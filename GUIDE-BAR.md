@@ -147,7 +147,7 @@ Pour inscrire quelqu'un sans téléphone : déplie « Ajouter une personne sans 
 
 **Français ou anglais.** La page des chanteurs s'affiche **en français si le téléphone est réglé en français, en anglais dans tous les autres cas**. Le bouton **FR / EN** en haut de la page change la langue à tout moment, sans recharger ; ce choix est gardé sur le téléphone pour les visites suivantes. La page du bar reste en français. Les noms des playlists et des styles du catalogue restent tels que KaraFun les fournit.
 
-**QR qui a trop circulé.** Si le QR d'une seule table a circulé hors du groupe, marque-la « Table partie » puis recrée-la : cela retire aussi les accès personnels déjà remis. Changer seulement le QR bloque les anciens scans, pas les téléphones déjà titulaires d'un jeton de chanteur.
+**QR qui a trop circulé.** Si le QR d'une seule table a circulé hors du groupe, marque-la « Table partie » puis recrée-la : cela retire aussi les accès personnels déjà remis.
 
 ### Personnes seules : le groupe « En solo »
 
@@ -856,14 +856,17 @@ Après la réponse, le client retrouve exactement ce qu'il faisait (catalogue, f
 
 Une pastille sur l'onglet « Ma table » compte les demandes qui attendent, celles remises à plus tard comprises. Le son et la vibration sont **actifs par défaut** ; « 🔔 Son et vibration » en haut de « Ma table » les coupe. Un iPhone ne vibre pas pour une page. Les deux exigent la page à l'écran : le reste du temps, ce sont les notifications qui préviennent.
 
-**Notifications du téléphone.** Elles arrivent comme celles d'une application, page fermée et téléphone verrouillé compris. La personne touche « Activer les notifications », en haut de « Ma table », puis les autorise : une première notification, « Notifications activées », le confirme aussitôt. Le téléphone s'en souvient d'une soirée à l'autre.
+**Notifications du téléphone.** Elles arrivent page fermée et téléphone verrouillé compris. La page les propose d'elle-même, une fois par soirée, à qui a quelque chose à chanter : « On te prévient quand c'est à toi ? ». « Activer les notifications », en haut de « Ma table », fait la même chose à tout moment. Une première notification, « Notifications activées », le confirme aussitôt, et le téléphone s'en souvient d'une soirée à l'autre.
 
-| Téléphone | Ce qu'il faut |
+| Téléphone | Ce que fait la personne |
 |---|---|
-| **Android** (Chrome, Samsung Internet, Firefox…) | le bouton, rien à installer |
-| **iPhone ou iPad**, Safari, iOS 17.2 ou plus récent | poser d'abord la page sur l'écran d'accueil : Apple n'en donne à aucun site ouvert dans un navigateur. Le bouton explique les trois gestes ; l'icône « Karaoké » retrouve le prénom et les chansons, et se supprime après la soirée. |
+| **Android**, avec Chrome | « Installer l'application », puis elle accepte et active les notifications. « Juste les notifications » suffit à qui ne veut rien installer. |
+| **Android**, sans ce bouton (autre navigateur, application déjà là) | « Activer les notifications », rien à installer |
+| **iPhone ou iPad**, Safari, iOS 17.2 ou plus récent | trois gestes, que la page montre : Partager, « Sur l'écran d'accueil », puis ouvrir l'icône, qui propose les notifications. Apple n'accorde aux sites ni bouton d'installation, ni notification dans le navigateur. |
 
-Elles exigent l'**adresse HTTPS** publique (serveur, ou PC avec un tunnel). Sur une page ouverte en `http://` par le Wi-Fi du PC du bar, aucun navigateur n'en accepte : le bouton n'y est pas.
+**L'application « Karaoké ».** C'est la page elle-même, avec son icône sur le téléphone : gratuite, sans compte, et elle se supprime comme les autres. Elle ouvre directement la place de la personne, sans rescanner. Un autre soir, la personne scanne le QR de sa table et s'inscrit comme d'habitude ; l'application retrouve ensuite cette nouvelle place. Si tu la changes de table en cours de soirée, l'application le dit et montre « Ouvrir ma place ».
+
+Notifications et installation exigent l'**adresse HTTPS** publique (serveur, ou PC avec un tunnel). Une page ouverte en `http://` par le Wi-Fi du PC du bar n'y a pas droit, quel que soit le navigateur : elle ne propose ni l'une ni l'autre.
 
 - **Ce qui est notifié** : « Je suis là », le passage juste après la chanson en cours, les demandes de duo et les candidatures, le vote Battle, « Rejoindre la Battle » et la fin de la Battle, les messages de duo (refusé, accepté, annulé, sans réponse…), un titre retiré de la liste.
 - **Une seule fois.** Tant que la page est à l'écran, elle prévient elle-même et rien ne s'y ajoute. Une demande vue puis laissée sans réponse est rappelée une fois, une minute plus tard. « Plus tard » vaut aussi pour la notification.
@@ -1084,7 +1087,7 @@ Coupe-le avant un karaoké qui commence entre minuit et 8 h (événement du mati
 
 « Remettre les options par défaut » le remet comme dans tes options par défaut (allumé d'usine).
 
-**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close, ou qui la rouvre (ancien QR, favori, icône de l'écran d'accueil), lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar.
+**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close, ou qui la rouvre (ancien QR, favori, icône de l'écran d'accueil), lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar. Un téléphone déjà inscrit ailleurs ce soir va droit à sa place ; l'application installée le dit : « Scanne le QR de ta table avec l'appareil photo et inscris-toi, puis reviens ici ».
 
 ### Fin de soirée en retard ou impossible
 
@@ -1291,7 +1294,7 @@ Les déplacements de personnes et les refus de duo motivés restent dans les don
 
 - Les cinq premières minutes, aussi : la fenêtre « Détails » d'une table montre ses personnes et ses compteurs (« 4 titres, dont 1 dans KaraFun »), les tuiles des tables leurs « titres en file », et « Plus » son nouvel ordre ; aucun geste d'essai sur la vraie soirée.
 
-- La première soirée, aussi : un premier refus de duo avec une réponse, un premier déplacement, et une notification sur un téléphone verrouillé, Android puis iPhone (page posée sur l'écran d'accueil).
+- La première soirée, aussi : un premier refus de duo avec une réponse, un premier déplacement, et, sur un Android puis un iPhone, l'application installée et une notification téléphone verrouillé.
 
 ## Sauvegarde et reprise après incident
 

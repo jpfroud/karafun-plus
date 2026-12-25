@@ -231,7 +231,7 @@ function makeAudio(log, { state = 'running', fail = false, refuse = false } = {}
 
 function boot(options = {}) {
   const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [], workerRegistrations: [],
-    subscribed: [], unsubscribed: 0, reloads: 0, opened: [], assigned: [],
+    subscribed: [], unsubscribed: 0, reloads: 0, opened: [], assigned: [], replaced: [],
     shares: [], copies: [], scrolls: [], focusWindow: 0, audio: { contexts: 0, resumes: 0, oscillators: [], toSpeaker: 0 } };
   page.state = options.state || baseState();
   const storage = new Map(Object.entries(options.storage || {}));
@@ -362,10 +362,11 @@ function boot(options = {}) {
     // Page en http sur le Wi-Fi du bar : ni partage ni presse-papiers.
     ...(options.noClipboard ? {} : { clipboard: { writeText: async text => { if (options.clipboardFails) throw new Error('refusé'); page.copies.push(text); } } }),
   };
-  // Requêtes média (E6, E7) : seules les deux de la page sont simulées, toute
+  // Requêtes média (E6, E7) : seules celles de la page sont simulées, toute
   // autre lève. Réponse de l'essai (fausse par défaut), puis page.setMedia en
   // rejoue le changement, comme un téléphone tourné ou une fenêtre réduite.
-  page.media = { '(prefers-reduced-motion: reduce)': !!options.reducedMotion, '(max-height: 599.98px)': !!options.shortScreen };
+  page.media = { '(prefers-reduced-motion: reduce)': !!options.reducedMotion, '(max-height: 599.98px)': !!options.shortScreen,
+    '(display-mode: standalone)': !!options.installed };
   const mediaLists = new Map();
   const matchMedia = query => {
     if (!(query in page.media)) throw new Error(`requête média non simulée : ${query}`);
@@ -400,7 +401,8 @@ function boot(options = {}) {
   const context = {
     document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, AbortController, Date: options.clock || Date,
     location: { pathname: options.path || '/t/1/secret', search: options.search || '',
-      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url), reload: () => { page.reloads++; } },
+      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url),
+      replace: url => page.replaced.push(url), reload: () => { page.reloads++; } },
     // Navigateur sans Intl.Segmenter : la coupe du petit mot se fait par points de code.
     ...(options.noSegmenter ? { Intl: Object.fromEntries(Object.getOwnPropertyNames(Intl).filter(name => name !== 'Segmenter').map(name => [name, Intl[name]])) } : {}),
     setInterval: fn => { poll = fn; return 1; },
@@ -415,6 +417,8 @@ function boot(options = {}) {
   page.node = id => { const node = page.$(id); assert.ok(node, `élément #${id} affiché`); return node; };
   page.settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); };
   page.poll = async () => { poll(); await page.settle(); };
+  // Événement du navigateur reçu par la fenêtre (installation, historique).
+  page.fire = async (type, event = {}) => { windowListeners[type](event); await page.settle(); };
   page.dispatch = (target, type, extra = {}) => {
     const event = { type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
     const results = [];
@@ -513,7 +517,7 @@ test('langue : réglage du téléphone, choix gardé et stockage désactivé', a
   assert.equal(await lang({ languages: ['fr-FR'], storage: { kfLang: 'xx' } }), 'fr', 'valeur gardée inconnue : ignorée');
 
   // Stockage désactivé (navigation privée stricte) : langue du téléphone, page utilisable.
-  const page = await open({ languages: ['en-US'], storageThrows: true, respond: (url, body, self) => {
+  const page = await open({ languages: ['en-US'], storageThrows: true, secure: true, notification: { permission: 'granted' }, respond: (url, body, self) => {
     if (url !== '/api/table/person') return undefined;
     self.state.tablePeople.push(person('zoe', 'Zoé', { songs: [{ entryId: 'z1', songId: 5, title: 'Son titre' }] }));
     self.state.managedIds.push('zoe');
@@ -1414,14 +1418,17 @@ test('iPhone : dans Safari, le bouton explique l’icône de l’écran d’accu
     [{ userAgent: browser('18_5', 'Version/18.0 EdgiOS/138.0.3351.65 Mobile/15E148 Safari/604.1') }, false, 'Edge'],
     [{ standalone: true, notification: { permission: 'denied' } }, false, 'refusées dans l’icône']]) assert.equal(await shown(options), expected, why);
 
+  // D'office après une chanson, puis à la demande.
   const page = await open(safari);
-  await page.click(page.node('alertsToggle'));
-  assert.equal(page.sheetOpen(), true);
-  assert.equal(page.node('sheetPanel').querySelector('h3').textContent, 'Notifications sur iPhone');
-  assert.equal(page.node('sheetPanel').querySelectorAll('li').length, 3);
+  await page.runTimers(2500);
+  for (const open of [() => {}, () => page.click(page.node('alertsToggle'))]) {
+    await open();
+    assert.equal(appStep(page), 'guide');
+    assert.equal(page.node('sheetPanel').querySelectorAll('li').length, 3);
+    await page.tap('sheetPanel', '.btn.primary');
+    assert.equal(page.sheetOpen(), false);
+  }
   assert.equal(page.storage.has('kfAlerts'), false, 'le choix se fait dans l’icône');
-  await page.tap('sheetPanel', '.btn.primary');
-  assert.equal(page.sheetOpen(), false);
 });
 
 test('icône de l’écran d’accueil : page neuve, ses personnes lui sont rendues ; fichier des annonces perdu : la page se recharge', async () => {
@@ -1433,6 +1440,179 @@ test('icône de l’écran d’accueil : page neuve, ses personnes lui sont rend
   const broken = boot({ alertsFile: false });
   await broken.runTimers(3000);
   assert.equal(broken.reloads, 1);
+});
+
+// ================================================================ l'application (demande du 25 décembre 2026)
+// Fiche « On te prévient quand c'est à toi ? » : son étape affichée, ses boutons.
+const appStep = page => page.sheetOpen() ? page.$('appSheet')?.dataset.step : null;
+const appButtons = page => page.node('sheetPanel').querySelectorAll('.sheet-actions button').map(visibleText);
+const UNASKED = { notification: { permission: 'default', grant: 'granted' } };
+// Invite d'installation que Chrome confie à la page, et ce que la personne y répond.
+const installInvite = outcome => ({ prompts: 0, kept: false, preventDefault() { this.kept = true; },
+  async prompt() { this.prompts++; }, userChoice: Promise.resolve({ outcome }) });
+
+test('application, sur Android : proposée à qui va chanter, posée en un geste ; les notifications se demandent une fois l’icône en place', async () => {
+  const { page, subscriptions } = await alertsPage({ ...UNASKED, state: baseState({ tablePeople: [person('alice', 'Alice')] }) });
+  const chrome = installInvite('accepted');
+  await page.fire('beforeinstallprompt', chrome);
+  assert.equal(chrome.kept, true, 'pas de bandeau de Chrome');
+  await page.runTimers(2500);
+  assert.equal(page.sheetOpen(), false, 'rien à chanter encore');
+  page.state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi' }];
+  await page.poll();
+  assert.equal(page.sheetOpen(), false, 'd’abord le temps de voir son titre');
+  await page.runTimers(2500);
+  assert.deepEqual([appStep(page), appButtons(page)], ['install', ['Installer l’application', 'Juste les notifications', 'Plus tard']]);
+
+  await page.tap('sheetPanel', '[data-app="install"]');
+  assert.deepEqual([chrome.prompts, appStep(page), appButtons(page)], [1, 'wait', []]);
+  await page.fire('appinstalled');
+  assert.equal(appStep(page), 'wait', 'Chrome l’annonce dès l’accord, avant que l’icône existe');
+  await page.fire('appinstalled');
+  assert.deepEqual([appStep(page), appButtons(page), page.permissionRequests], ['done', ['Activer les notifications', 'Plus tard'], undefined]);
+  await page.tap('sheetPanel', '[data-app="alerts"]');
+  assert.deepEqual([page.permissionRequests, page.sheetOpen(), subscriptions().length, page.toast().text],
+    [1, false, 1, 'Notifications activées, même téléphone verrouillé.']);
+});
+
+test('application refusée : restent les notifications ; la fiche ne revient que par « Activer les notifications »', async () => {
+  const { page } = await alertsPage(UNASKED);
+  await page.fire('beforeinstallprompt', installInvite('dismissed'));
+  await page.runTimers(2500);
+  await page.tap('sheetPanel', '[data-app="install"]');
+  assert.deepEqual([appStep(page), appButtons(page)], ['alerts', ['Activer les notifications', 'Plus tard']]);
+  await page.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+  // Chrome redonne une invite après un refus.
+  await page.fire('beforeinstallprompt', installInvite('accepted'));
+  await page.poll();
+  await page.runTimers(2500);
+  assert.equal(page.sheetOpen(), false);
+
+  await page.click(page.node('alertsToggle'));
+  await page.tap('sheetPanel', '[data-app="install"]');
+  await page.runTimers(30000);
+  assert.equal(appStep(page), 'done', 'fin d’installation jamais annoncée (Chrome ancien) : 30 s au plus');
+  await page.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+  await page.fire('beforeinstallprompt', installInvite('accepted'));
+  await page.click(page.node('alertsToggle'));
+  await page.tap('sheetPanel', '[data-app="install"]');
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await page.runTimers(30000);
+  assert.equal(page.sheetOpen(), false, 'fermée pendant l’installation : elle ne revient pas');
+
+  // Installée entre-temps par le menu de Chrome : l'invite gardée ne vaut plus.
+  await page.fire('beforeinstallprompt', installInvite('accepted'));
+  await page.click(page.node('alertsToggle'));
+  await page.fire('appinstalled');
+  await page.tap('sheetPanel', '[data-app="install"]');
+  assert.deepEqual([page.sheetOpen(), page.node('toast').hidden], [false, true]);
+  await page.click(page.node('alertsToggle'));
+  assert.deepEqual([page.permissionRequests, page.node('alertsToggle').textContent], [1, 'Désactiver les notifications'], 'plus rien à installer : les notifications tout de suite');
+});
+
+test('permission remise à zéro par Android, qui confie les notifications à l’application installée : la page repropose', async () => {
+  const { page } = await alertsPage({ ...UNASKED, storage: ON });
+  assert.deepEqual([page.node('alertsToggle').textContent, page.node('alertsToggle').getAttribute('aria-pressed')], ['Activer les notifications', 'false']);
+  await page.click(page.node('alertsToggle'));
+  assert.deepEqual([page.permissionRequests, page.node('alertsToggle').textContent], [1, 'Désactiver les notifications']);
+});
+
+test('dans l’application : la dernière étape vient dès que sa personne est là, même si le navigateur a déjà montré la sienne', async () => {
+  const alone = baseState({ tablePeople: [person('alice', 'Alice')] });
+  for (const options of [{ standalone: true }, { installed: true, storage: { kfOffer: '1:secret' } }]) {
+    const { page } = await alertsPage({ ...UNASKED, state: alone, ...options });
+    await page.runTimers(2500);
+    assert.deepEqual([appStep(page), page.node('sheetPanel').querySelector('h3').textContent], ['alerts', 'Dernière étape : les notifications']);
+    await page.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+    await page.poll();
+    await page.runTimers(2500);
+    assert.equal(page.sheetOpen(), false, 'une fois');
+  }
+  const nobody = await alertsPage({ ...UNASKED, installed: true, state: baseState({ managedIds: [] }) });
+  await nobody.page.runTimers(2500);
+  assert.equal(nobody.page.sheetOpen(), false, 'd’abord s’inscrire');
+});
+
+test('fiche proposée au calme, une fois par soirée, et seulement là où elle sert', async () => {
+  const offered = async (options, busy = () => {}) => {
+    const { page } = await alertsPage({ ...UNASKED, ...options });
+    await busy(page);
+    await page.poll();
+    await page.runTimers(2500);
+    return [page, appStep(page)];
+  };
+  assert.equal((await offered({}))[1], 'alerts', 'navigateur sans installation : les notifications seules');
+  assert.equal((await offered({ storage: { kfOffer: '1:hier' } }))[1], 'alerts', 'nouvelle soirée : proposée à nouveau');
+  assert.equal((await offered({ state: baseState({ tablePeople: [person('alice', 'Alice')], queue: [{ pos: 1, ids: ['zoe', 'alice'], singer: 'Zoé & Alice', title: 'Duo' }] }) }))[1],
+    'alerts', 'invitée d’un duo : elle va chanter aussi');
+  assert.equal((await offered({ state: baseState({ tablePeople: [person('alice', 'Alice', { inKaraFun: [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi' }] })] }) }))[1],
+    'alerts', 'premier titre de la soirée : aussitôt chez KaraFun, il n’est plus dans la file');
+  for (const [why, options] of Object.entries({
+    'page en http': { secure: false }, 'refusées au navigateur': { notification: { permission: 'denied' } }, 'déjà actives': { notification: { permission: 'granted' }, storage: ON },
+    'coupées exprès': { storage: { kfAlerts: '0' } }, 'déjà proposée': { storage: { kfOffer: '1:secret' } }, 'personne d’autres': { state: baseState({ managedIds: [] }) },
+    'navigateur sans notifications (celui d’une application)': { notification: null, userAgent: 'Mozilla/5.0 (Linux; Android 15) Instagram 400.0' },
+  })) assert.equal((await offered(options))[1], null, why);
+
+  // Occupée ailleurs : la fiche attend qu'elle ait fini.
+  for (const [why, busy, free] of [
+    ['page cachée', page => { page.document.hidden = true; }, page => { page.document.hidden = false; }],
+    ['dans le catalogue', page => page.click(page.node('nav-catalog')), page => page.click(page.node('nav-table'))],
+    ['un champ en main', page => page.node('newName').focus(), page => page.node('newName').blur()],
+    ['une demande à l’écran', page => { page.state.tablePeople[0].needConfirm = true; }, page => { page.state.tablePeople[0].needConfirm = false; }],
+    ['son tour juste après', page => { page.state.next = { ours: true, ids: ['alice'], title: 'Mon titre' }; }, page => { page.state.next = null; }],
+    ['une fiche ouverte', page => page.tap('peopleList', '[data-share-person="alice"]'), page => page.tap('sheetPanel', '[data-close-sheet]')],
+  ]) {
+    const [page, step] = await offered({}, busy);
+    assert.notEqual(step, 'alerts', why);
+    await free(page);
+    await page.poll();
+    await page.runTimers(2500);
+    assert.equal(appStep(page), 'alerts', `${why}, puis libre`);
+  }
+  // Un avertissement se lit d'abord ; une simple confirmation s'efface.
+  const { page } = await alertsPage(UNASKED);
+  const toast = page.node('toast');
+  Object.assign(toast, { hidden: false, className: 'toast warn' });
+  await page.runTimers(2500);
+  assert.equal(page.sheetOpen(), false);
+  toast.className = 'toast';
+  await page.poll();
+  await page.runTimers(2500);
+  assert.deepEqual([appStep(page), toast.hidden], ['alerts', true]);
+
+  const off = await open({ secure: true, storageThrows: true, ...UNASKED });
+  await off.runTimers(2500);
+  assert.equal(appStep(off), 'alerts');
+  await off.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+  await off.poll();
+  await off.runTimers(2500);
+  assert.equal(off.sheetOpen(), false, 'stockage désactivé : une fois par page');
+});
+
+// L'icône garde l'adresse du premier soir. iOS rouvre l'application telle
+// qu'elle était : c'est à elle de redemander, une fois l'inscription faite.
+test('lien mort : la page va à la place que le serveur lui donne ; l’application redemande quand elle revient à l’écran', async () => {
+  let place = '/t/5/ce-soir';
+  const respond = url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé.', code: 'TABLE_ACCESS', ...(place ? { place } : {}) }) : undefined;
+  const gone = await open({ respond });
+  assert.deepEqual([gone.replaced, gone.history.entries.length], [['/t/5/ce-soir'], 1], 'aucune étape du lien mort : Retour y ramènerait, donc à sa place, sans fin');
+
+  place = null;
+  const back = async page => { page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
+  const texts = { fr: 'Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Nouvelle soirée ? Scanne le QR de ta table avec l’appareil photo et inscris-toi, puis reviens ici : l’application retrouvera ta place.',
+    en: 'This link no longer works: the evening is over or its QR code changed. New night? Scan your table’s QR code with your camera and sign up, then come back here: the app will find your spot.' };
+  const page = await open({ respond, installed: true });
+  assertInvalidLink(page, { text: texts.fr });
+  assertInvalidLink(await open({ respond, standalone: true, languages: ['en'] }), { who: 'Expired link', conn: 'Expired link', text: texts.en });
+  await back(page);
+  assert.deepEqual([page.replaced, page.reloads], [[], 0]);
+  place = '/t/5/ce-soir';
+  page.document.hidden = true;
+  await back(page);
+  assert.deepEqual(page.replaced, [], 'cachée : rien');
+  page.document.hidden = false;
+  await back(page);
+  assert.deepEqual(page.replaced, ['/t/5/ce-soir']);
 });
 
 // Ce que la page dit d'elle-même et ce que le serveur envoie quand elle dort :
@@ -7254,6 +7434,40 @@ test('C3 : personne seule déplacée : un seul follow, jeton recopié sous la no
   assert.equal(page.node('infoBar').attrs['aria-atomic'], 'false');
 });
 
+// Relecture (passe 15) : la fiche de l'application s'ouvre d'elle-même, parfois
+// sur un téléphone posé là. Retenu sur une page qui ne gère plus personne, il
+// ne montrerait pas « Je suis là ».
+test('C3 : fiche de l’application ouverte : la page suit quand même la personne déplacée ; installation en cours : à la fin', async () => {
+  for (const installing of [false, true]) {
+    const { page } = await alertsPage({ ...UNASKED, respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+    if (installing) await page.fire('beforeinstallprompt', installInvite('accepted'));
+    await page.runTimers(2500);
+    if (installing) await page.tap('sheetPanel', '[data-app="install"]');
+    page.state = baseState({ managedIds: [], tablePeople: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] });
+    await page.poll();
+    assert.deepEqual([appStep(page), page.assigned], installing ? ['wait', []] : ['alerts', ['/t/Anniv%20Julie/acces-neuf']]);
+    if (!installing) continue;
+    for (let i = 0; i < 2; i++) await page.fire('appinstalled');
+    await page.poll();
+    assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
+  }
+});
+
+// L'icône ouvre toujours la table où elle a été posée : le bar en a peut-être
+// fait partir la personne depuis.
+test('application ouverte sur la table que sa personne a quittée ce soir : un bouton mène à sa place', async () => {
+  const state = baseState({ managedIds: [], place: '/t/5/ce-soir' });
+  let over = false;
+  const page = await open({ state, installed: true, respond: url => over && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
+  const link = page.find('infoBar', 'a');
+  assert.deepEqual([infoTexts(page), link.textContent, link.attrs.href], [['Ta place et tes chansons de ce soir sont ailleurs.'], 'Ouvrir ma place', '/t/5/ce-soir']);
+  assert.deepEqual([page.node('joinBox').hidden, page.replaced], [false, []], 'sans y aller d’office : on peut vouloir inscrire quelqu’un ici');
+  assert.equal((await open({ state })).node('infoBar').hidden, true, 'dans le navigateur, rien de neuf');
+  over = true;
+  await page.poll();
+  assert.deepEqual([page.node('fatalBox').hidden, page.node('infoBar').hidden], [false, true], 'soirée close : cette adresse est morte aussi');
+});
+
 test('C3 : notifications activées : le suivi dit au serveur quel téléphone le fait', async () => {
   const { page } = await alertsPage({ storage: { ...ON, kfAlertsId: 'abonne-1' }, state: baseState({ managedIds: [], alerts: true, relocated: [RELOCATED('alice', 'Alice', ANNIV)] }),
     respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
@@ -7685,10 +7899,11 @@ test('C3 : relevé d’avant le départ refusé (nouveau QR de la table) : jeton
       : url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
   await page.poll();
   // Le bar imprime un nouveau QR pour la table 1 : l'ancien accès ne répond plus.
-  current = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  current = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS', place: '/t/8/autre' });
   await page.tap('infoBar', '[data-follow-keep="alice"]');
   await page.settle();
-  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  await page.poll();
+  assert.deepEqual([page.assigned, page.replaced], [['/t/Comptoir/acces-neuf'], []], 'la page d’Alice s’ouvre');
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton de Bob oublié');
   assert.equal(page.storage.get('kfRefused:1:secret'), undefined, 'refus effacé avec le jeton');
 });

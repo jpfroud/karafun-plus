@@ -144,6 +144,7 @@ const settleAll = async () => { for (let i = 0; i < 6; i++) await settle(); };
   assert.equal(get('alertsToggle').textContent, 'Activer les notifications');
   await get('alertsToggle').listeners.click();
   assert.equal(permissionRequests, 1, 'le clic demande réellement la permission du navigateur en HTTPS');
+  await settleAll();
   assert.equal(get('alertsToggle').textContent, 'Désactiver les notifications');
   poll(); await settleAll();
   assert.equal(opens, 1, 'jamais une deuxième ouverture');

@@ -700,7 +700,7 @@ test('« En solo » : invitation obligatoire, téléphone attaché par cookie, u
   const invitation = invite();
   r = await post(f, '/api/table/person', { ...tb, name: 'Zoé', invitation });
   assert.equal(r.status, 200);
-  assert.match(r.headers['set-cookie'], SOLO_COOKIE_FORMAT);
+  assert.match(r.headers['set-cookie'][0], SOLO_COOKIE_FORMAT);
   const zoe = { ...tb, personId: r.body.id, token: r.body.token, cookie: soloCookie(r) };
   // L'invitation ne sert qu'une fois.
   r = await post(f, '/api/table/person', { ...tb, name: 'Yann', invitation });
@@ -716,7 +716,7 @@ test('« En solo » : invitation obligatoire, téléphone attaché par cookie, u
   // Par le tunnel HTTPS, le cookie n'est envoyé qu'en HTTPS.
   r = await post(f, '/api/table/person', { ...tb, name: 'Yann', invitation: invite() }, { port: f.PUBLIC_PORT });
   assert.equal(r.status, 200);
-  assert.match(r.headers['set-cookie'], /; HttpOnly; SameSite=Lax; Secure$/);
+  for (const line of r.headers['set-cookie']) assert.match(line, /; HttpOnly; SameSite=Lax; Secure$/);
   assert.deepEqual([...f.sched.people.values()].map(p => p.name), ['Zoé', 'Yann']);
 });
 
@@ -801,7 +801,7 @@ test('« En solo » : reprise sur un nouveau téléphone, jamais sur celui d’u
   const invitation = invite();
   r = await post(f, '/api/table/person/claim', { ...claim, invitation });
   assert.equal(r.status, 200);
-  assert.match(r.headers['set-cookie'], SOLO_COOKIE_FORMAT);
+  assert.match(r.headers['set-cookie'][0], SOLO_COOKIE_FORMAT);
   assert.equal(f.soloInvitations.verify(invitation, tb.table), null, 'l’invitation apportée est consommée');
   const phone = { ...yann, token: r.body.token, cookie: soloCookie(r) };
   r = await post(f, '/api/table/song', { ...phone, song: song(301, 'Nouveau téléphone') }, { cookie: phone.cookie });
