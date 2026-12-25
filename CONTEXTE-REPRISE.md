@@ -887,8 +887,13 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 #### Mode Battle dans KaraFun
 
 - Le mode Battle dépend du titre (journal KaraFun du 10 octobre) : `{ id: 1, caption: 'Battle' }` pour un titre à une voix guide, un numéro par voix pour un duo (« Sarà perché ti amo » : `{ id: 2, caption: 'Angela Brambati' }`, sa première voix).
-- Un numéro inconnu du titre est accepté sans erreur mais KaraFun ajoute la chanson normale, sans option. Relevé aussi le 25 décembre 2026, dans KaraFun et KaraFun Stage, pour un titre à voix nommées jamais passé par la file : le bar doit finir à la main (suite dans [TODOS.md](TODOS.md#battle-du-bar--le-mode-que-donne-le-catalogue)).
-- `isBattleItem` reconnaît tout mode `data.battle.subtype` 1 ; `battleModFor(songTracks)` déduit le mode des voix guides nommées ; le pont garde le mode de chaque titre vu (`battleModForSong`, celui d'une vraie Battle de KaraFun d'abord) et `addBattle` l'envoie.
+- Un numéro inconnu du titre est accepté sans erreur mais KaraFun ajoute la chanson normale, sans option. C'était le cas, jusqu'au 25 décembre 2026, de tout titre à voix nommées jamais passé par la file : elle demandait toujours le numéro 1.
+- KaraFun donne les modes de chaque titre dans `songMods`, joint à ses recherches et à ses listes (relevé le 25 décembre 2026).
+  - Sous-type 1 : une voix ; 2 : toutes, que la file ne demande pas. « Les démons de minuit » : numéro 2, « Images » ; un duo peut commencer au numéro 1 comme au 2.
+  - `catalogBattleMod` (`catalog.js`) garde le premier mode d'une voix ; `rememberBattleSongs` le range pour la Battle, sans l'envoyer aux téléphones.
+  - Essayé sur KaraFun le même jour avec un titre à une voix, un duo et un titre à voix nommées : les trois sont partis en Battle du premier coup.
+- `isBattleItem` reconnaît tout mode `data.battle.subtype` 1 ; `battleModFor(songTracks)` déduit le mode des voix guides nommées ; le pont garde le mode de chaque titre vu.
+- `battleModForSong` choisit, dans l'ordre : le mode d'une vraie Battle vue dans KaraFun, celui du catalogue, celui déduit des voix, « Battle » ; `addBattle` l'envoie. Les modes du catalogue sont en mémoire : après un redémarrage, un titre pas encore recherché reprend les deux derniers choix.
 - Copie normale attribuée (`switchPlainBattleCopy` dans `server.js`) : passée une fois en mode Battle par `KaraFunBridge#setBattleMode`, rien n'est retiré ; sans mode meilleur, refus de KaraFun ou sans réponse dans les 15 s, la demande échoue avec la consigne au bar (passer le titre en mode Battle dans KaraFun, ou le retirer et fermer la demande ; copie déjà lancée : la laisser finir), et la Battle faite dans KaraFun est confirmée.
   - Passée une fois en mode Battle par `KaraFunBridge#setBattleMode` : `remote.SetQueueItemOptionsRequest` avec le seul mode, droit « Gérer la file d'attente ».
   - Sa réponse arrive par `battle-mode-answer`, à part des réglages de titre.

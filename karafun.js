@@ -8,6 +8,7 @@ const path = require('path');
 const io = require('socket.io-client');
 const { KcsTransport } = require('./kcs-transport');
 const { writeSmallFile } = require('./lib/durable-write');
+const { catalogBattleMod } = require('./catalog');
 const { rangesFrom, addOptions, queueItemOptions, clampSettings, songTracksOf, guideVoicesOf, liveFromStatus, TRACK,
   kcsNumber, DEFAULTS: SETTINGS_DEFAULTS } = require('./song-settings');
 // Lectures typées des trames KaraFun : une valeur d'un type imprévu compte
@@ -1856,10 +1857,13 @@ class KaraFunBridge extends EventEmitter {
     while (this.battleMods.size > BATTLE_MODS_MAX) this.battleMods.delete(this.battleMods.keys().next().value);
   }
 
-  // Mode Battle à envoyer pour ce titre : celui que KaraFun lui connaît, s'il
-  // est déjà passé par sa file ce soir ; sinon « Battle » (titre à une voix).
-  battleModForSong(songId) {
-    return this.battleMods.get(Number(songId))?.mod || BATTLE_MOD;
+  // Mode Battle à envoyer pour ce titre : celui d'une vraie Battle vue ce soir
+  // dans KaraFun ; sinon celui du catalogue (`catalogMod`, catalogBattleMod) ;
+  // sinon celui déduit de ses voix, s'il est passé par la file ; sinon
+  // « Battle » (titre à une voix).
+  battleModForSong(songId, catalogMod = null) {
+    const known = this.battleMods.get(Number(songId));
+    return (known?.observed ? known.mod : catalogMod || known?.mod) || BATTLE_MOD;
   }
 
   addBattle(songId, pos = 0, mod = this.battleModForSong(songId)) {
@@ -2203,12 +2207,14 @@ class KaraFunBridge extends EventEmitter {
 function normalizeResults(data) {
   const arr = Array.isArray(data) ? data : (data && (data.songs || data.results || data.items || data.data)) || [];
   const str = v => (typeof v === 'string' ? v : (v && (v.name || v.title)) || '');
+  const battleMod = s => catalogBattleMod(s.songMods || (s.song && s.song.songMods));
   return arr.map(s => ({
     songId: Number(s.songId || s.id || s.song_id || (s.song && s.song.id)),
     title: str(s.title) || str(s.name) || str(s.song && s.song.title),
     artist: str(s.artist) || str(s.artist_name) || str(s.song && s.song.artist) || str(s.artists && s.artists[0]),
     img: typeof (s.img || s.image || s.cover) === 'string' ? (s.img || s.image || s.cover) : null,
     duration: s.duration || null, duo: !!(s.duo || s.duet),
+    ...(battleMod(s) ? { battleMod: battleMod(s) } : {}),
   })).filter(s => s.songId && s.title).slice(0, 40);
 }
 

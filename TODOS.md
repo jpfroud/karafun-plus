@@ -154,18 +154,6 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 
 ## Bar
 
-### Battle du bar : le mode que donne le catalogue
-
-**What:** Garder les modes Battle (`songMods`) que KaraFun joint à chaque résultat de recherche, et envoyer celui du titre choisi, au lieu de « Battle » numéro 1 pour tout titre jamais passé par la file.
-
-**Why:** Un titre dont les voix portent un nom n'a pas ce numéro. KaraFun l'ajoute alors en chanson normale, et la page demande au bar de le passer en mode Battle à la main, en pleine soirée.
-
-**Context:** Relevé le 25 décembre 2026 dans KaraFun et KaraFun Stage. « Les démons de minuit » (8164) : `[{id: 2, type: 'battle', subtype: 1, caption: 'Images'}, {id: 4, type: 'battle', subtype: 2, isDefault: true, caption: 'Images|(Adlib)'}]`. « Mamma Mia », à une voix : `{id: 1, type: 'battle', subtype: 1, isDefault: true, caption: null}`, et sa Battle part bien. Un duo a un mode par voix (sous-type 1), puis un pour toutes (sous-type 2). Points de départ : `normalizeResults`, `battleModForSong` et `isBattleMod` de `karafun.js` (`isBattleMod` ne reconnaît que le sous-type 1), `POST /api/staff/battle/launch` et les titres proposés au vote dans `server.js`.
-
-**Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P2
-**Depends on:** Un essai sur KaraFun avec un titre à une voix, un titre à voix nommées et un duo.
-
 ### Contrôle du protocole KaraFun
 
 **What:** À la connexion, vérifier la version de KaraFun et les messages de sa télécommande. Une version ou un message inconnus font passer la file en mode manuel (envoi et lecture automatiques coupés), avec un bandeau au bar qui dit pourquoi.

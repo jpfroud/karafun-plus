@@ -8,11 +8,28 @@ function positiveId(value) {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+// Mode Battle d'un titre, tiré des modes (`songMods`) que KaraFun joint à
+// chaque titre d'une recherche ou d'une liste (relevé le 25 décembre 2026) :
+// { id, type: 'battle', subtype, isDefault, caption }. Sous-type 1 : une voix ;
+// 2 : toutes, que la file ne demande pas. Le premier mode d'une voix ; un titre
+// à une voix n'y a pas de nom, KaraFun écrit alors « Battle » dans sa file.
+// null : aucun mode lisible.
+function catalogBattleMod(songMods) {
+  const mod = Array.isArray(songMods) ? songMods.find(m => m?.type === 'battle' && m.subtype === 1 &&
+    Number.isSafeInteger(m.id) && m.id > 0) : null;
+  if (!mod) return null;
+  const caption = typeof mod.caption === 'string' ? mod.caption.trim().slice(0, 100) : '';
+  return { id: mod.id, caption: caption || 'Battle', data: { battle: { subtype: 1 } } };
+}
+
+// `battleMod` : seulement si KaraFun donne un mode ; server.js le garde pour
+// la Battle et le retire de ce qui part aux téléphones (rememberBattleSongs).
 function normalizeSong(item) {
   if (!item || typeof item !== 'object') return null;
   const songId = positiveId(item.songId ?? item.id);
   const title = String(item.title || '').trim();
   if (!songId || !title) return null;
+  const battleMod = catalogBattleMod(item.songMods);
   return {
     songId,
     title,
@@ -21,6 +38,7 @@ function normalizeSong(item) {
     img: typeof item.img === 'string' ? item.img : null,
     year: item.year != null && Number.isInteger(Number(item.year)) ? Number(item.year) : null,
     isExplicit: item.isExplicit === true,
+    ...(battleMod ? { battleMod } : {}),
   };
 }
 
@@ -146,4 +164,4 @@ class Catalog {
   }
 }
 
-module.exports = { Catalog, normalizeSong, normalizeCategory };
+module.exports = { Catalog, catalogBattleMod, normalizeSong, normalizeCategory };
