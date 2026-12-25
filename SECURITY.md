@@ -244,7 +244,7 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 
   | Règle | Où | Pourquoi |
   |---|---|---|
-  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. |
+  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. |
   | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
   | `http-to-file-access` | `karafun.js` (`_record`) | Le journal technique garde les messages de KaraFun : du JSON, une ligne par message, dans un fichier nommé par la date et jamais exécuté. |
   | `file-system-race` | `server-update.js` (`readJson`) | Le fichier ouvert est comparé à celui qui a été vérifié (`dev` et `ino`), et un lien symbolique est refusé. |

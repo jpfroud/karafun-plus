@@ -4009,6 +4009,28 @@ test('réglages de titre : l’avis « pas encore envoyé » reste pendant « Re
   assert.equal(page.$('songSheetStatus').textContent, '', 'KaraFun prêt et lisible : le réglage part, plus d’avis');
 });
 
+// Relecture : nom de la file refusé par KaraFun, le réglage attend de même. L'avis en donne la
+// raison (aucun message n'est illisible) et reste tant que dure le refus.
+test('réglages de titre : nom de la file refusé, l’avis dit pourquoi et reste jusqu’à ce que KaraFun l’accepte', async () => {
+  const world = tuneWorld();
+  world.kf = { ...world.kf, ready: true, connection: { phase: 'waiting-name', level: 'wait', label: 'KaraFun garde encore l’ancienne connexion…',
+    since: Date.now(), attempt: 1, canRename: true, canReconnect: false, alert: 'KaraFun garde encore l’ancienne connexion',
+    nameConflict: { holder: 'FileKaraoke-1234', since: Date.now(), tries: 1, switchAt: Date.now() + 80000 } } };
+  const page = await openPage({ world });
+  page.replies['/api/staff/song/settings'] = { ok: true, applied: 'unreadable' };
+  await page.click(page.in('qBody', '[data-song-settings="k1"]'));
+  await page.click(page.in('songSheetBody', '[data-tune="pitch"][data-step="1"]'));
+  page.runTimers(700);
+  await page.flush();
+  const unsent = 'Enregistré ✓ · pas encore envoyé : KaraFun refuse encore les commandes de la file, règle-le dans KaraFun';
+  assert.deepEqual([page.$('songSheetStatus').textContent, page.$('songSheetStatus').className], [unsent, 'save-status warn']);
+  await page.poll();
+  assert.equal(page.$('songSheetStatus').textContent, unsent, 'le refus dure');
+  page.world.kf = { ...page.world.kf, connection: readyKf() };
+  await page.poll();
+  assert.equal(page.$('songSheetStatus').textContent, '', 'nom accepté : le réglage part, plus d’avis');
+});
+
 test('réglages de titre : fiche du bar fermée à la fin de l’alerte : l’ancien avis ne revient pas à l’alerte suivante', async () => {
   const world = tuneWorld();
   world.kf = { ...world.kf, connection: unreadableKf() };

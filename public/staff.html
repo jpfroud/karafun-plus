@@ -996,9 +996,11 @@
         const result = await post('/api/staff/song/settings', { personId: songOwners.get(id) || '', entryId: id,
           settings: { guideVoices: {}, ...JSON.parse(value || '{}') } });
         // Pas encore envoyé : un avertissement, gardé tant que KaraFun n'est pas
-        // prêt et lisible (alerte, « Reconnecter », coupure) ; ensuite, le
-        // réglage part vers KaraFun si le titre n'a pas commencé.
-        if (result?.applied === 'unreadable') return { text: SAVED_TUNE.unreadable, keepWhile: () => !!S?.kf?.connection?.canReconnect || !S?.kf?.ready };
+        // prêt et lisible (alerte, « Reconnecter », coupure) ou refuse le nom de
+        // la file ; ensuite, le réglage part vers KaraFun si le titre n'a pas commencé.
+        const refused = () => !!S?.kf?.connection?.nameConflict;
+        if (result?.applied === 'unreadable') return { text: refused() ? SAVED_TUNE.refused : SAVED_TUNE.unreadable,
+          keepWhile: () => !!S?.kf?.connection?.canReconnect || refused() || !S?.kf?.ready };
         return SAVED_TUNE[result?.applied] || 'Enregistré ✓';
       },
       server: id => tuneKey(songTarget(id)?.q.song?.settings),
@@ -2429,7 +2431,8 @@
   const SAVED_TUNE = { karafun: 'Enregistré ✓ · envoyé à KaraFun', start: 'Enregistré ✓ · appliqué au début du titre',
     sending: 'Enregistré ✓ · appliqué dès que KaraFun reçoit le titre',
     // Envoyé à la fin de l'alerte si le titre n'a pas commencé, sinon jamais (GUIDE-BAR.md).
-    unreadable: 'Enregistré ✓ · pas encore envoyé : message de KaraFun illisible, règle-le dans KaraFun' };
+    unreadable: 'Enregistré ✓ · pas encore envoyé : message de KaraFun illisible, règle-le dans KaraFun',
+    refused: 'Enregistré ✓ · pas encore envoyé : KaraFun refuse encore les commandes de la file, règle-le dans KaraFun' };
   const tuneRanges = () => ({ pitch: { min: -6, max: 6, step: 1, ...S?.songSettings?.ranges?.pitch },
     tempo: { min: -50, max: 50, step: 5, ...S?.songSettings?.ranges?.tempo } });
   const tuneDefaults = () => ({ pitch: 0, tempo: 0, guide: 0, backing: 100, ...S?.songSettings?.defaults });

@@ -4407,6 +4407,64 @@ test('valeurs imprévues : état illisible, réglage fait pendant l’alerte, ti
   assert.deepEqual(f.events('song.settingsCaughtUp'), [], 'rien rattrapé');
 });
 
+// Regression: soirée jouée sur le vrai KaraFun (25 décembre 2026) — connexion rouverte,
+// nom de la file encore tenu par un autre appareil : KaraFun refuse toute commande. Les
+// réglages du prochain titre et les valeurs neutres d'un titre ajouté dans KaraFun
+// partaient dans le vide, et la file les croyait faits. Ils attendent le nom.
+function refusedName(f, bridge, ...messages) {
+  bridge.disconnect();
+  f.sync();
+  bridge._openKcs('wss://kcs.exemple.invalid/remote', () => true);
+  const ws = FakeWS.last;
+  const receive = message => ws.emit('message', { data: JSON.stringify(message) });
+  const frames = (...received) => {
+    received.forEach(receive);
+    f.sync();
+    return ws.out.splice(0).filter(m => !m.type.startsWith('core.') && m.type !== 'remote.UpdateUsernameRequest');
+  };
+  ws.emit('open');
+  receive({ type: 'core.AuthenticatedEvent', payload: {} });
+  receive({ type: 'remote.ConfigurationUpdateEvent', payload: { configuration: BAR_CONFIGURATION } });
+  receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: ADMIN } });
+  const refusal = { type: 'Error', payload: { type: 4, message: 'Username is already used by another client' } };
+  return { frames, first: frames(...messages, refusal), accepted: { type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } } };
+}
+
+test('nom de la file refusé : le réglage du prochain titre attend, et part une fois le nom accepté', async t => {
+  const { f, bridge, A, B, trB } = aThenB(t);
+  const { frames, first, accepted } = refusedName(f, bridge, queueEvent(A, B), isoStatus(4, A));
+  assert.deepEqual(first, [], 'rien pendant le refus');
+  const answer = await f.call('POST /api/staff/song/settings', { personId: trB.sel.ids[0], entryId: trB.sel.song.entryId, settings: { pitch: 2 } });
+  assert.equal(answer.applied, 'unreadable', 'pas encore envoyé : demande au bar');
+  assert.deepEqual(frames(), []);
+  const sent = frames(accepted);
+  assert.deepEqual(sent.map(m => m.type), ['remote.SetQueueItemOptionsRequest'], 'envoyé une fois le nom accepté');
+  assert.equal(sent[0].payload.options.pitch, 2);
+  assert.deepEqual(frames(isoStatus(4, A)), [], 'une seule fois');
+});
+
+// Relecture : le téléphone répondait « appliqué au début du titre ». Le bar lance ce titre
+// dans KaraFun, comme l'alerte le lui demande : le réglage ne part plus, jamais en pleine
+// chanson, et personne ne le savait. « Pas encore envoyé : demande au bar » le dit.
+test('nom de la file refusé : réglage d’un titre que le bar lance dans KaraFun, annoncé non envoyé, jamais envoyé en pleine chanson', async t => {
+  const { f, bridge, A, B, trB } = aThenB(t);
+  const { frames, accepted } = refusedName(f, bridge, queueEvent(A, B), isoStatus(4, A));
+  assert.equal((await p3g3SettingsDuringAlert(f, trB)).applied, 'unreadable');
+  assert.deepEqual(frames(queueEvent(B), isoStatus(4, B, p3g3BarLive())), [], 'lancé dans KaraFun pendant le refus');
+  assert.ok(trB.startedAt, 'compté sur scène');
+  assert.deepEqual(frames(accepted, isoStatus(4, B, p3g3BarLive())), [], 'nom accepté en pleine chanson : rien');
+});
+
+test('nom de la file refusé : un titre ajouté dans KaraFun, chargé pendant le refus, reçoit les valeurs du bar ensuite', async t => {
+  const { f, bridge } = aThenB(t);
+  const own = isoItem('ajout-direct', 555, { singer: 'Bar' }), live = { pitch: 2, tempo: 10, guide: 25 };
+  const { frames, first, accepted } = refusedName(f, bridge, queueEvent(own), isoStatus(3, own, live));
+  assert.deepEqual([...first, ...frames(isoStatus(3, own, live))], [], 'rien pendant le refus');
+  const sent = frames(accepted, isoStatus(3, own, live)).map(m => m.type);
+  assert.ok(sent.includes('remote.PitchRequest') && sent.includes('remote.TempoRequest'), `valeurs neutres envoyées : ${sent}`);
+  assert.deepEqual(frames(isoStatus(3, own)), [], 'une seule fois');
+});
+
 // Relecture du cycle 3 (case sans essai) : même scénario avec une alerte de la file seule
 // (état lisible) : B est vu se charger puis commencer pendant l'alerte. Ni pendant elle, ni
 // à la file lisible suivante, en pleine chanson, le réglage n'est rattrapé.
