@@ -140,7 +140,7 @@ test('C6 : cas 5 rejoué sans Timefold de bout en bout', { skip: !BEFORE_HERE &&
 });
 
 test('C6 : refus d’options (aide, code 2), sorties hors du dépôt', async () => {
-  const refused = async argv => { const out2 = []; const c = await bilan.main(argv, line => out2.push(line), line => out2.push(line)); return [c, out2.join('\n')]; };
+  const refused = async argv => { const out2 = []; const c = await bilan.main(argv, line => assert.fail(`sortie standard : ${line}`), line => out2.push(line)); return [c, out2.join('\n')]; };
   let [c, text] = await refused([FIXTURE, '--sortie', path.join(tmp, 'x')]);
   assert.equal(c, 2); assert.match(text, /un export demande ses cas : --cas-fichier <cas\.json>/); assert.match(text, /node test\/bilan-deplacements\.js --sortie/);
   [c, text] = await refused(['--sortie', path.join(__dirname, 'bilan-sortie')]);
@@ -155,8 +155,9 @@ test('C6 : refus d’options (aide, code 2), sorties hors du dépôt', async () 
   assert.equal(c, 2); assert.match(text, /--ecrire hors du dépôt/);
   [c, text] = await refused(['--inconnue']);
   assert.equal(c, 2);
-  [c] = await refused(['--aide']);
-  assert.equal(c, 0);
+  const aide = [];
+  assert.equal(await bilan.main(['--aide'], line => aide.push(line), line => assert.fail(line)), 0);
+  assert.equal(aide.join('\n'), bilan.USAGE);
 });
 
 test('C6 : un lien symbolique vers le dépôt ne fait pas sortir du dépôt (--ecrire, --sortie)', t => {

@@ -1056,8 +1056,6 @@ function scoreBelow(a, b) {
 }
 
 const keyOf = (ctx, pid) => ctx.pid2key.get(pid) || pid;
-const nameOf = (ctx, key) => ctx.ev.people.get(key)?.name || key;
-const who = (ctx, keys) => keys.map(k => nameOf(ctx, k)).join(' & ');
 // Après la boucle du rejeu, « à la fin » plutôt que l'heure de l'horloge,
 // qui diffère d'une version à l'autre (même note des deux côtés du bilan).
 const note = (ctx, msg) => ctx.notes.push(`${ctx.done ? 'à la fin,' : timeOf(clock.now, ctx.ev.timezone)} ${msg}`);
@@ -2701,8 +2699,12 @@ const soireeLine = s => `Soirée ${s.k} : ouverture ${s.opening ?? 'inconnue'} ;
 
 async function main(argv = process.argv.slice(2), print = console.log, printError = console.error) {
   let o;
-  try { o = parseArgs(argv); } catch (err) { print(printable(err.message) + '\n\n' + USAGE); return 2; }
-  if (o.help || !o.file) { print(USAGE); return o.help ? 0 : 2; }
+  // Erreur d'usage : ce qui manque ou ne va pas, puis l'usage, sur la sortie
+  // d'erreur ; un bilan redirigé vers un fichier ne reçoit que le bilan.
+  const misused = message => { printError(printable(message) + '\n\n' + USAGE); return 2; };
+  try { o = parseArgs(argv); } catch (err) { return misused(err.message); }
+  if (o.help) { print(USAGE); return 0; }
+  if (!o.file) return misused('<export.json> attendu : l’export d’une soirée.');
   try {
     const raw = readExport(o.file);
     // --soiree liste : les soirées de l'export, puis l'arrêt, sans rejeu.

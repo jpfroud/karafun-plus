@@ -171,7 +171,7 @@ const EXTENSIONS = new Set(['md', 'js', 'sh', 'py', 'gz', 'conf', 'exe', 'bat', 
 // Tout autre mot pointé, quel que soit son dernier niveau (.studio), accents
 // compris, sauf un membre de code : après « . », « / », « \ » ou « $ », ou
 // suivi de « ( ».
-const MOT_POINTE = /(?<![\p{L}\p{N}_.\/\\$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}_(-])/gu;
+const MOT_POINTE = /(?<![\p{L}\p{N}_./\\$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}_(-])/gu;
 // Chemins du dépôt repérés dans une commande citée entre accents graves.
 const CHEMIN_DEPOT = /^(?:test|tools|scripts|deploy|solver|public|launcher|\.claude|\.github)\/[\w./-]+$/;
 // Premiers segments qui ne sont pas des chemins du dépôt : données, journaux,

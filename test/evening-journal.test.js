@@ -406,7 +406,7 @@ const { disqueMemoire } = require('./disque-memoire');
 const tires = require('./journaux-tires');
 const { citedIds, computeStats, exportEvening } = require('../evening-stats');
 const { eveningBreaks, isActivity } = require('../evening-bounds');
-const { pieceJournal, splitFingerprint } = require('../evening-split');
+const { splitFingerprint } = require('../evening-split');
 const soirees = require('../evening-journal');
 
 const ORIGIN = '2026-10-15_1900_ab12';

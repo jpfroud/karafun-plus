@@ -2,6 +2,7 @@
 /* Pont vers la télécommande KaraFun : KCS JSON actuel, socket.io v2 historique
  * et démo. Découverte des paramètres officiels sans exécuter de code distant. */
 const EventEmitter = require('events');
+const { randomInt } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const io = require('socket.io-client');
@@ -452,7 +453,7 @@ class KaraFunBridge extends EventEmitter {
       identityFile = null;
     }
     this.identityFile = identityFile;
-    this.loginSuffix = loadIdentity(identityFile) || Math.floor(1000 + Math.random() * 9000);
+    this.loginSuffix = loadIdentity(identityFile) || randomInt(1000, 10000);
     saveIdentity(identityFile, this.loginSuffix);
     this.permissionWarning = null;
     this.bestPermissions = null;
@@ -687,7 +688,7 @@ class KaraFunBridge extends EventEmitter {
   // il revient à un nouveau changement de nom.
   _changeIdentity(byBar = false) {
     const previous = this.username;
-    this.loginSuffix = Math.floor(1000 + Math.random() * 9000);
+    this.loginSuffix = randomInt(1000, 10000);
     saveIdentity(this.identityFile, this.loginSuffix);
     this.identityNotice = byBar ?
       `À ta demande, la file s’appelle maintenant ${this.username} (au lieu de ${previous}). Donne-lui les droits d’administrateur dans les participants de la télécommande KaraFun.` :

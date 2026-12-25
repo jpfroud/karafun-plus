@@ -536,10 +536,9 @@ class EveningJournal {
     if (!this.dir) return;
     try {
       const file = path.join(this._folder(id), 'journal.jsonl');
-      if (!this.fs.existsSync(file)) return;
       const text = this.fs.readFileSync(file, 'utf8');
       if (text && !text.endsWith('\n')) this.fs.appendFileSync(file, '\n');
-    } catch (error) { this._fail(error); }
+    } catch (error) { if (error.code !== 'ENOENT') this._fail(error); } // aucun journal : rien à terminer
   }
 
   _exists(id) {

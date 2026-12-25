@@ -208,7 +208,7 @@ async function tenirIssue({ appel, depot, entetesGithub, alertes }) {
   }
   if (issue.body === corps) return `issue #${issue.number} inchangée`;
   // Le message d'abord : s'il échoue, le corps garde ses clés et le lundi suivant le renvoie.
-  const connues = new Set((/<!-- cles: (.*?) -->/.exec(issue.body) || [, ''])[1].split(' '));
+  const connues = new Set((/<!-- cles: (.*?) -->/.exec(issue.body)?.[1] || '').split(' '));
   const nouvelles = alertes.filter(a => !connues.has(a.cle));
   if (nouvelles.length) await api(`/issues/${issue.number}/comments`, { methode: 'POST', corps: { body: `Nouveau :\n\n${lignesAlertes(nouvelles)}` } });
   await api(`/issues/${issue.number}`, { methode: 'PATCH', corps: { title: titreIssue(alertes), body: corps } });

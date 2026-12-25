@@ -222,6 +222,13 @@ function photoChecksum(buf) {
   return checksum;
 }
 
+// Contenu d'un fichier, ou null au-delà de `limit` octets. Taille et contenu
+// viennent du même descripteur : le fichier jugé est le fichier lu.
+function readBounded(file, limit) {
+  const fd = fs.openSync(file, 'r');
+  try { return fs.fstatSync(fd).size > limit ? null : fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+}
+
 function savePhoto(photo, directory) {
   const filename = `${photoChecksum(photo.buf)}.bin`;
   const target = path.join(directory, filename);
@@ -542,9 +549,8 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
       if (typeof photo.file === 'string') {
         if (!photoDir || !/^[a-f0-9]{64}\.bin$/.test(photo.file)) fail('référence photo mal formée');
         try {
-          const file = path.join(photoDir, photo.file);
-          if (fs.statSync(file).size > 400 * 1024) throw new Error('photo trop grande');
-          const buf = fs.readFileSync(file);
+          const buf = readBounded(path.join(photoDir, photo.file), 400 * 1024);
+          if (!buf) throw new Error('photo trop grande');
           const checksum = photo.file.slice(0, 64);
           if (sha256Hex(buf) !== checksum) throw new Error('empreinte photo incorrecte');
           photoChecksums.set(buf, checksum);
@@ -1020,8 +1026,9 @@ class NightStateStore {
     const valid = [];
     for (const file of found) {
       try {
-        if (fs.statSync(file).size > MAX_FILE_BYTES) continue;
-        const envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const saved = readBounded(file, MAX_FILE_BYTES);
+        if (!saved) continue;
+        const envelope = JSON.parse(saved.toString('utf8'));
         if (envelope.version !== FORMAT || !Number.isSafeInteger(envelope.sequence) ||
           envelope.sequence < 1 || typeof envelope.checksum !== 'string' ||
           digest(envelope.payload) !== envelope.checksum) continue;

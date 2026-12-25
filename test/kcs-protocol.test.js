@@ -288,7 +288,7 @@ test('KcsTransport.close : idempotent, annule les attentes et ignore la suite', 
   const ws = FakeWebSocket.instances[0];
   const events = [];
   for (const name of ['transport-error', 'close', 'message', 'request-timeout', 'stale', 'open']) {
-    transport.on(name, data => events.push(name));
+    transport.on(name, () => events.push(name));
   }
   ws.open();
   transport.send('remote.PlayRequest');

@@ -71,7 +71,7 @@ test('sans autre chanteur, le titre reporté attend « Je suis prêt » ou la fi
 });
 
 test('un envoi en cours compte comme la chanson laissée passer seulement si on le demande', () => {
-  const { s, people, names, sing, defer } = evening();
+  const { s, names, sing } = evening();
   const pendingSel = s.select();
   const pendingName = names([pendingSel])[0];
   const after = s.presenceView(pendingSel.consumedIds, pendingSel).filter(v => !v.future);

@@ -332,17 +332,15 @@ test('K5 planificateur livré, mesuré, chargé', () => {
 });
 
 // Chaque essai est lancé par la suite (règle « Fichiers nouveaux » du plan du
-// 8 novembre) : nommé dans test/run-offline.js, seul ou en démo. Seul
-// gstack-gate.test.js en reste hors : la CI le lance à part (ci.yml, jobs
-// linux et Windows).
-const OUTSIDE_SUITE = new Set(['gstack-gate.test.js']);
-test('K6 chaque essai nommé dans test/run-offline.js', () => {
-  const suite = read('test/run-offline.js');
+// 8 novembre), seul ou en démo. Seul gstack-gate.test.js en reste hors : la CI
+// le lance à part (ci.yml, jobs linux et Windows).
+test('K6 chaque essai lancé par la suite, chaque cas particulier encore là', () => {
+  const { plan, OUTSIDE } = require('./run-offline');
+  const { chains, alone } = plan();
+  const run = new Set([...chains.flat(), ...alone].flatMap(job => job.files));
   const tests = fs.readdirSync(path.join(root, 'test')).filter(name => name.endsWith('.test.js')).sort();
   assert.ok(tests.length >= 100, `essais trouvés dans test/ : ${tests.length}`);
-  for (const name of OUTSIDE_SUITE) assert.ok(tests.includes(name), `exemption périmée : test/${name} n'existe plus`);
-  for (const name of tests.filter(name => !OUTSIDE_SUITE.has(name))) {
-    assert.ok(suite.includes(`'${name}'`) || suite.includes(`'test/${name}'`),
-      `Essai jamais lancé par la suite : test/${name}. Ajoute-le à la liste de test/run-offline.js.`);
-  }
+  assert.deepEqual(OUTSIDE, ['gstack-gate.test.js']);
+  for (const name of [...OUTSIDE, ...run]) assert.ok(fs.existsSync(path.join(root, 'test', name)), `test/${name} n'existe plus`);
+  for (const name of tests.filter(name => !OUTSIDE.includes(name))) assert.ok(run.has(name), `Essai jamais lancé par la suite : test/${name}.`);
 });

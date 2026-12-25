@@ -1,0 +1,11 @@
+{
+  "name": "karafun-plus-lint",
+  "description": "Analyse statique du dépôt, à part : le kit du bar et l'image n'embarquent que les dépendances de la racine",
+  "private": true,
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.15.0"
+  }
+}

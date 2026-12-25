@@ -253,11 +253,11 @@ function moveWorld(count) {
       line(`${at}, Accueil, QR individuel`, await measure(page, '#issueSoloInvitation'), limit);
       if (width === 360) line(`${at}, Accueil, « Nouvelle table »`, await measure(page, '#createTable'), limit);
       else line(`${at}, Accueil, première rangée de tables`, await page.evaluate(() => Math.round(Math.max(...[...document.querySelectorAll('#tBody .table-card')].slice(0, 2).map(card => card.getBoundingClientRect().bottom)))), limit);
-      const folds = async tab => page.evaluate(() => [...document.querySelectorAll('summary')].filter(s => s.offsetParent)
+      const folds = () => page.evaluate(() => [...document.querySelectorAll('summary')].filter(s => s.offsetParent)
         .map(s => ({ text: s.textContent.trim().slice(0, 30), h: Math.round(s.getBoundingClientRect().height), display: getComputedStyle(s).display })));
       for (const tab of ['accueil', 'plus', 'scene', 'file']) {
         await page.locator(`[data-tab-btn="${tab}"]`).tap();
-        for (const fold of await folds(tab)) {
+        for (const fold of await folds()) {
           assert.ok(fold.h >= 44 && fold.display === 'list-item', `${at}, ${tab} : repli « ${fold.text} » de ${fold.h} px en ${fold.display}`);
         }
         if (tab === 'plus') line(`${at}, Plus, bas de #battleStatus`, await measure(page, '#battleStatus'), limit);

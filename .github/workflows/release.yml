@@ -87,11 +87,11 @@ jobs:
           overwrite: true
       - name: Installer Playwright et Chromium
         run: |
-          npm install --global playwright@1.65.0
+          npm install --global playwright@1.66.0
           playwright install --with-deps chromium
-      - name: Verifier que les mesures en navigateur tourneront
-        run: |
-          node -e "if (!require('./test/playwright-browser').loadPlaywright()) { console.error('Playwright ou Chromium introuvable : les mesures en navigateur seraient ignorées.'); process.exit(1); }"
+      # Sans un outil, la suite resterait verte en ignorant des essais.
+      - name: Verifier qu'aucun essai ne sera ignore faute d'outil
+        run: node test/run-offline.js --verifier-poste
       - name: Tests automatiques hors ligne (TZ=UTC)
         env:
           TZ: UTC

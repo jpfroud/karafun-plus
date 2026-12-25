@@ -224,9 +224,9 @@ test('W6 Dependabot suit chaque écosystème avec un délai', () => {
     assert.match(block, /schedule:\n\s+interval: "(daily|weekly)"/, `${ecosystem} : calendrier`);
     return `${ecosystem} ${directory}`;
   }).sort();
-  assert.deepEqual(covered, ['docker /', 'docker-compose /deploy', 'github-actions /', 'maven /solver', 'npm /']);
+  assert.deepEqual(covered, ['docker /', 'docker-compose /deploy', 'github-actions /', 'maven /solver', 'npm /', 'npm /tools/lint']);
   // Chaque manifeste du dépôt est suivi.
-  for (const manifest of ['package-lock.json', 'solver/pom.xml', 'Dockerfile', 'deploy/compose.yaml']) {
+  for (const manifest of ['package-lock.json', 'tools/lint/package-lock.json', 'solver/pom.xml', 'Dockerfile', 'deploy/compose.yaml']) {
     assert.ok(fs.existsSync(path.join(root, manifest)), manifest);
   }
   assert.match(text, /timefold:\n\s+patterns:\n\s+- "ai\.timefold\.solver:\*"/, 'Timefold dans un groupe à part');
@@ -677,8 +677,22 @@ test('W7 analyses de sécurité en place', () => {
     assert.ok(jobs('securite.yml').some(found => found.key === job), `securite.yml : job ${job}`);
   }
   assert.match(securite, /npm audit --omit=dev --audit-level=high/);
-  assert.equal((securite.match(/ignore-unfixed: true/g) || []).length, 3, 'trois contrôles Trivy bloquants');
-  assert.equal((securite.match(/severity: HIGH,CRITICAL/g) || []).length, 3);
+  // Trivy : le dépôt et chaque image ont un contrôle bloquant et un rapport dans
+  // l'onglet Security. Pour les images, ce rapport ne garde que ce qui se corrige :
+  // plus de 400 alertes de Debian sans correctif y cachaient les autres (24 décembre
+  // 2026). La liste entière est alors au journal, sans filtre et sans rien bloquer.
+  for (const [key, image] of [['trivy-depot', false], ['trivy-image', true], ['image-publiee', true]]) {
+    const scans = steps(jobs('securite.yml').find(job => job.key === key)).filter(step => /uses: aquasecurity\/trivy-action@/.test(step));
+    const blocking = scans.filter(step => /exit-code: '1'/.test(step));
+    assert.equal(blocking.length, 1, `${key} : un contrôle bloquant`);
+    assert.match(blocking[0], /severity: HIGH,CRITICAL\n\s+ignore-unfixed: true\n/, `${key} : élevée ou critique, corrigeable`);
+    const sarif = scans.filter(step => /format: sarif/.test(step));
+    assert.equal(sarif.length, 1, `${key} : un rapport pour l’onglet Security`);
+    assert.equal(/ignore-unfixed: true/.test(sarif[0]), image, `${key} : onglet Security`);
+    const complete = scans.filter(step => !/exit-code|ignore-unfixed|severity:|format: sarif/.test(step));
+    assert.equal(complete.length, image ? 1 : 0, `${key} : liste entière au journal`);
+    if (image) assert.match(complete[0], /if: always\(\)/, `${key} : liste entière même après un refus`);
+  }
   assert.match(securite, /config: \.github\/zizmor\.yml/);
   assert.match(securite, /zizmor-action@[0-9a-f]{40} # v[\d.]+\n\s+with:\n(?:\s+#.*\n)*\s+version: \d+\.\d+\.\d+\n/, 'version de zizmor fixée');
   assert.match(securite, /cron: '\d+ \d+ \* \* 1'/, 'veille hebdomadaire');
@@ -773,6 +787,17 @@ test('W9 le contrôle exigé couvre chaque job et les scripts à tube échouent'
   }
 });
 
+test('W9b l’analyse statique tourne avant les essais, sur tout le dépôt', () => {
+  const list = steps(jobs('ci.yml').find(job => job.key === 'linux'));
+  const lint = list.findIndex(step => /npm ci --prefix tools\/lint --ignore-scripts[^\n]*\n\s+npm run lint$/m.test(step));
+  assert.ok(lint >= 0, 'étape absente du job linux');
+  assert.ok(lint < list.findIndex(step => /node test\/coverage\.js/.test(step)), 'un défaut visible sans attendre la suite');
+  assert.equal(JSON.parse(read('package.json')).scripts.lint,
+    'node tools/lint/node_modules/eslint/bin/eslint.js --config tools/lint/eslint.config.js');
+  const { devDependencies } = JSON.parse(read('tools/lint/package.json'));
+  for (const [name, version] of Object.entries(devDependencies)) assert.match(version, /^\d+\.\d+\.\d+$/, `${name} : version exacte`);
+});
+
 test('W10 aucune installation hors fichier de verrouillage, sauf Playwright à version exacte', () => {
   // Exception déclarée à zizmor (adhoc-packages, .github/zizmor.yml) pour
   // ci.yml et release.yml : ce test la restreint à cette seule ligne.
@@ -812,6 +837,7 @@ test('W11 une montée de version change tout le dépôt d’un seul tenant', () 
   assert.equal(/<maven\.compiler\.release>(\d+)</.exec(read('solver/pom.xml'))[1], java, 'solver/pom.xml');
   assert.equal(JSON.parse(read('package.json')).engines.node, `>=${node}`, 'package.json');
   assert.equal(JSON.parse(read('package-lock.json')).packages[''].engines.node, `>=${node}`, 'package-lock.json');
+  assert.equal(read('.node-version').trim(), node, '.node-version (fnm, nodenv, asdf…)');
   // Contrôles de la version réellement embarquée, dans l'image et le kit.
   const image = read('test/verifier-image.sh');
   assert.ok(image.includes(`$VERSION_NODE == v${node}.*`), 'test/verifier-image.sh : Node de cette machine');

@@ -33,7 +33,7 @@ test('soirée type du bar : 6 tables, 16 chanteurs, arrivées et départs', () =
   arrive(groups[3], 2); arrive(groups[4], 3); arrive(groups[5], 1);
   assert.equal(s.people.size, 16);
   assert.deepEqual(groups.map(g => g.people.length), [5, 4, 1, 2, 3, 1]);
-  assert.deepEqual(groups.map((g, i) => s.table(g.tableId).headcount), layout.map(x => x.seats));
+  assert.deepEqual(groups.map(g => s.table(g.tableId).headcount), layout.map(x => x.seats));
   assert.ok([...s.people.values()].every(p => p.over <= 5), 'les arrivées ne dépassent pas le plafond de reculs');
   assert.ok([...beforeArrival].some(([id, over]) => (s.people.get(id)?.over || 0) >= over));
 

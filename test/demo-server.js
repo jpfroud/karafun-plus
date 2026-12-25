@@ -13,8 +13,8 @@ async function freePort(from) {
   throw new Error(`Aucun groupe de ports libre entre ${from} et ${from + 20}.`);
 }
 
-async function startDemo(from) {
-  const port = await freePort(from), dir = sandboxCopy();
+async function startDemo(from, dir = sandboxCopy()) {
+  const port = await freePort(from);
   const child = launch(['--demo', '--no-open', '--port', String(port)], { env: pcEnv(), cwd: dir });
   await waitLine(child, 'Laisse cette fenêtre ouverte');
   const key = /Clé du bar \(autre appareil\)\s*: (\S+)/.exec(child.stdoutText)[1];

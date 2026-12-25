@@ -461,11 +461,6 @@ async function openSongMenu(page, personId, entryId, list = 'r') {
   if (toggle.getAttribute('aria-expanded') !== 'true') await page.click(toggle);
   return toggle;
 }
-// Touche l'action `selector` d'un titre, en dépliant d'abord son « ⋯ ».
-async function tapSongAction(page, personId, entryId, selector, list = 'r') {
-  await openSongMenu(page, personId, entryId, list);
-  await page.tap(page.find('peopleList', `[data-person-card="${personId}"]`), selector);
-}
 // Catalogue : sélections, puis titres de la première, puis un titre.
 async function pickCatalogSong(page, index = 0) {
   await page.tap('catalogContent', '[data-category-index="0"]');
@@ -829,7 +824,7 @@ const partners = [
 ];
 
 test('duo : partenaires de la table et des autres tables, invitation ou ajout direct', async () => {
-  const page = await open({ respond: (url, body, self) => {
+  const page = await open({ respond: (url, body) => {
     if (url.startsWith('/api/duo/partners?')) return partners;
     if (url.startsWith('/api/catalog/songs?')) return { songs: [{ songId: 9, title: 'Tube', artist: 'Groupe', duration: 200 }], total: 1 };
     if (url === '/api/table/duet') return body.partnerId === 'marc' ? { ok: true } : { ok: true, notice: { queued: [{ pos: 3, name: 'Léa' }] } };
@@ -6832,7 +6827,7 @@ test('B3 : pendant l’envoi tout est inactif ; panne réseau, invitation expir�
     assert.equal(page.node('attentionError').hidden, false);
     if (text) assert.equal(page.node('attentionError').textContent, text);
     assert.equal(page.node('declineNote').value, 'mon mot', 'brouillon gardé');
-    assert.ok(declineChoices(page).every(([, , what], i) => page.node('attentionChoices').querySelectorAll('button')[i].disabled === false), 'boutons rendus');
+    assert.ok(declineChoices(page).every((choice, i) => page.node('attentionChoices').querySelectorAll('button')[i].disabled === false), 'boutons rendus');
     await page.type('declineNote', '');
     assert.equal(page.find('attentionChoices', '[data-attn="note"]').disabled, true, '« Envoyer » suit le champ');
     fail = false;
@@ -7074,8 +7069,6 @@ test('C3 : follow refusé (403) : jeton oublié au relevé suivant, QR de repris
   await page.poll();
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { alice: 'jeton-a' });
   assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.']);
-  const broken = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
-    respond: url => url === '/api/table/person/follow' ? answer : undefined, session: new Map() && undefined });
   answer = new Error('réseau');
   const fresh = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
     respond: url => url === '/api/table/person/follow' ? answer : undefined });
@@ -7090,7 +7083,6 @@ test('C3 : follow refusé (403) : jeton oublié au relevé suivant, QR de repris
   answer = { url: followUrl('5'), personId: 'bob' };
   await fresh.poll();
   assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5 : ses demandes (duo, « Je suis là ») s’affichent sur sa page.']);
-  assert.ok(broken);
 });
 
 test('C3 : deux personnes de ce téléphone vers « En solo » : « Qui le garde ? » sans ×, aucun follow avant le choix, un seul après', async () => {

@@ -3,6 +3,7 @@
 // sur une erreur imprévue, ce qu'il n'y écrit jamais, et ses options.
 // Copie temporaire du serveur, en démo : jamais le KaraFun du bar.
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -48,6 +49,32 @@ test('clé du bar, mode PC : entière à l’écran, son empreinte seulement dan
     assert.ok(!serverLog(dir).includes(key), 'la clé n’est nulle part dans le journal');
     assert.match(serverLog(dir), /Z Clé du bar \(autre appareil\)\s*: empreinte [0-9a-f]{8,}/);
   } finally { await child.stop(); }
+});
+
+// Avant : toujours celle de package.json, jamais relevée ; la démo et ses
+// captures disaient « v3.2.0 » quand la v4.0.0 était publiée.
+test('version affichée depuis les sources : la dernière publiée avant ce commit, sinon celle de package.json', async () => {
+  const dir = sandboxCopy();
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=essai', '-c', 'user.email=essai@exemple.fr', '-c', 'core.hooksPath=', ...args],
+    { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  const shown = async () => {
+    const demo = await startDemo(3300, dir);
+    try { return (await demo.staff('/api/staff/state')).body.app; } finally { await demo.stop(); }
+  };
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"version":"1.2.3"}');
+  git('init', '--quiet');
+  git('commit', '--quiet', '--allow-empty', '-m', 'un');
+  const { version, commit } = await shown();
+  assert.deepEqual([version, commit], ['v1.2.3', git('rev-parse', 'HEAD').slice(0, 7)], 'aucune version publiée dans cette copie');
+  git('tag', 'v9.8.7');
+  git('tag', 'essai');
+  git('commit', '--quiet', '--allow-empty', '-m', 'deux');
+  const later = await shown();
+  assert.deepEqual([later.version, later.commit], ['v9.8.7', git('rev-parse', 'HEAD').slice(0, 7)]);
+  // Le kit publié et l'image disent leur propre version.
+  fs.writeFileSync(path.join(dir, 'build-info.json'), '{"version":"v9.9.9","commit":"0123456789"}');
+  const kit = await shown();
+  assert.deepEqual([kit.version, kit.commit], ['v9.9.9', '0123456']);
 });
 
 test('options : --help les liste, une option inconnue refuse le démarrage, sans rien écrire', async () => {

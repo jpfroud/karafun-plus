@@ -2764,7 +2764,7 @@
     // tenu au doigt ou en cours d'enregistrement : la liste reste celle du geste.
     if (!songDrag) renderPeople(individual ? owned : people.filter(person => manages(person.id)), queue);
     renderTune();
-    renderBattle(individual ? owned : people);
+    renderBattle();
     renderBattleJoin();
     renderQueue(queue, waiting);
     renderClosing();
@@ -3789,7 +3789,7 @@
     $('waitingList').innerHTML = localWaiting.map(person => `<li>${esc(person.name || t('Chanteur'))}</li>`).join('');
   }
 
-  function renderBattle(people) {
+  function renderBattle() {
     const battle = state.battle || { phase: 'idle' };
     // Trop peu d'inscrits pour atteindre le minimum de votants : inutile de
     // proposer une Battle (le bar peut toujours en lancer une).

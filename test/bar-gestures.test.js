@@ -4981,7 +4981,6 @@ test('contre-relecture 26 : priorité rendue telle quelle avec son titre retiré
   const G = s.people.get(stage.ids[0]);
   const loaded = s.select(); s.commit(loaded);
   const T = s.people.get(loaded.ids[0]);
-  const byName = n => [...s.people.values()].find(p => p.name === n);
   const K = [people.Karim, people.Jade].find(p => p !== T && p !== G);
   const I = [people.Ines, people.Elsa].find(p => p !== T && p !== G && p !== K);
   const tr = { sel: loaded };

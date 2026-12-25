@@ -24,7 +24,7 @@ const { spawn, execFileSync } = require('child_process');
 const QRCode = require('qrcode');
 
 // Version affichée au bar : celle du kit publié (build-info.json écrit par
-// PREPARER-KIT-BAR.ps1), sinon package.json et le commit git local.
+// PREPARER-KIT-BAR.ps1), sinon ce que git ou package.json disent des sources.
 function readBuildInfo() {
   try {
     const info = JSON.parse(fs.readFileSync(path.join(__dirname, 'build-info.json'), 'utf8').replace(/^\uFEFF/, ''));
@@ -33,14 +33,18 @@ function readBuildInfo() {
         builtAt: Number.isFinite(Date.parse(info.builtAt)) ? info.builtAt : null };
     }
   } catch (_) { /* pas de kit publié : version de développement */ }
-  let commit = null;
+  // Sources : dernière version publiée avant ce commit (tags) ; sans tag, package.json.
+  let version = null, commit = null;
   try {
-    commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: __dirname, timeout: 2000,
-      stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim().slice(0, 7) || null;
+    const found = execFileSync('git', ['describe', '--tags', '--long', '--always', '--abbrev=7', '--match', 'v[0-9]*'],
+      { cwd: __dirname, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    [, version = null, commit = null] = /^(?:(v.+)-\d+-g)?([0-9a-f]{7})/.exec(found) || [];
   } catch (_) { /* pas de dépôt git */ }
-  let version = 'version inconnue';
-  try { version = `v${JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version}`; }
-  catch (_) { /* copie partielle : la version ne doit jamais empêcher le démarrage */ }
+  if (!version) {
+    version = 'version inconnue';
+    try { version = `v${JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version}`; }
+    catch (_) { /* copie partielle : la version ne doit jamais empêcher le démarrage */ }
+  }
   return { version, commit, builtAt: null };
 }
 const BUILD = readBuildInfo();

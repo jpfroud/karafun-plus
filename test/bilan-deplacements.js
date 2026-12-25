@@ -345,7 +345,7 @@ function parseArgs(argv) {
 
 async function main(argv = process.argv.slice(2), print = console.log, printError = console.error, replay = defaultReplay) {
   let o;
-  try { o = parseArgs(argv); } catch (err) { print(`${err.message}\n\n${USAGE}`); return 2; }
+  try { o = parseArgs(argv); } catch (err) { printError(`${err.message}\n\n${USAGE}`); return 2; }
   if (o.help) { print(USAGE); return 0; }
   try {
     const exported = rejeu.readExport(o.file || FIXTURE);

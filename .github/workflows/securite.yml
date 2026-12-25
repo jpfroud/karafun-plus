@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TRIVY_VERSION: v0.76.2
+  TRIVY_VERSION: v0.77.0
 
 jobs:
   dependances:
@@ -122,12 +122,16 @@ jobs:
           provenance: false
           sbom: false
           cache-from: type=gha,scope=image-linux-amd64
-      - name: Rapport complet (onglet Security)
+      # L'onglet Security ne reçoit que ce qui se corrige : plus de 400 alertes
+      # sans correctif de Debian y cachaient les autres. La liste entière est
+      # dans le journal, à la dernière étape.
+      - name: Rapport des failles corrigeables (onglet Security)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: ${{ env.TRIVY_VERSION }}
           image-ref: karafun-plus:securite
           scanners: vuln
+          ignore-unfixed: true
           format: sarif
           output: trivy-image.sarif
       - name: Publier le rapport
@@ -137,7 +141,7 @@ jobs:
           sarif_file: trivy-image.sarif
           category: trivy-image
       # Debian publie parfois une faille sans correctif : seules les failles
-      # corrigeables bloquent ; les autres restent visibles dans le rapport.
+      # corrigeables bloquent ; les autres restent visibles à l'étape suivante.
       - name: Refuser une faille élevée ou critique corrigeable
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -148,6 +152,15 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: '1'
+          format: table
+      - name: Lister toutes les failles, sans correctif comprises
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          image-ref: karafun-plus:securite
+          scanners: vuln
           format: table
 
   image-publiee:
@@ -161,12 +174,13 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - name: Rapport complet (onglet Security)
+      - name: Rapport des failles corrigeables (onglet Security)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: ${{ env.TRIVY_VERSION }}
           image-ref: ghcr.io/jpfroud/karafun-plus:latest
           scanners: vuln
+          ignore-unfixed: true
           format: sarif
           output: image-publiee.sarif
       - name: Publier le rapport
@@ -185,6 +199,15 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           format: table
+      - name: Lister toutes les failles, sans correctif comprises
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: true
+          image-ref: ghcr.io/jpfroud/karafun-plus:latest
+          scanners: vuln
+          format: table
 
   workflows:
     name: zizmor (workflows)
@@ -200,7 +223,7 @@ jobs:
         with:
           # Version fixée, comme TRIVY_VERSION : une nouvelle règle de zizmor ne
           # bloque pas d'un coup toutes les PR ; la relever exprès.
-          version: 1.32.0
+          version: 1.33.1
           advanced-security: false
           annotations: true
           config: .github/zizmor.yml

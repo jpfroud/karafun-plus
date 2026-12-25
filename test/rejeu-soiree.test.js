@@ -149,7 +149,7 @@ test('CLI : rejeu libre, résumé, trace et JSON', async t => {
   assert.match(text, /── à l'envoi/);
   assert.equal(JSON.parse(fs.readFileSync(json, 'utf8')).passages.length, 56);
   const usage = [];
-  assert.equal(await rejeu.main(['--option', 'sans-egal'], l => usage.push(l)), 2);
+  assert.equal(await rejeu.main(['--option', 'sans-egal'], () => {}, l => usage.push(l)), 2);
   assert.match(usage.join('\n'), /--libre/);
 });
 
@@ -3198,11 +3198,11 @@ test('A7 : export fusionné : la fixture recopiée à +24 h refusée sans --soir
   for (const value of ['0', '00', '-1', '1.5', '1e0', '+1', ' 2', '', 'deux', 'LISTE']) {
     const r = await lancer([file, '--soiree', value]);
     assert.equal(r.code, 2, `--soiree « ${value} »`);
-    assert.equal(r.out, `--soiree attend un numéro de soirée à partir de 1, ou liste (reçu « ${value} »)\n\n${aide.out}`, `--soiree « ${value} »`);
+    assert.equal(r.err, `--soiree attend un numéro de soirée à partir de 1, ou liste (reçu « ${value} »)\n\n${aide.out}`, `--soiree « ${value} »`);
   }
   for (const argv of [[file, '--soiree'], [file, '--soiree', '--court']]) {
     const r = await lancer(argv);
-    assert.deepEqual([r.code, r.out], [2, `--soiree attend une valeur\n\n${aide.out}`], argv.slice(1).join(' '));
+    assert.deepEqual([r.code, r.err], [2, `--soiree attend une valeur\n\n${aide.out}`], argv.slice(1).join(' '));
   }
   // --soiree liste : une ligne par soirée, puis l'arrêt, sans rejeu (ni
   // version « avant » cherchée, ni JSON écrit) ; chaque ligne de l'export
@@ -3470,7 +3470,7 @@ test('A7 : prénoms du rejeu : un export avec un prénom (et un nom de table) : 
   for (const argv of [[file, '--prenoms', '--cles'], [file, '--cles', '--prenoms', '--court']]) {
     const both = await lancer(argv);
     assert.equal(both.code, 2, argv.slice(1).join(' '));
-    assert.equal(both.out, `--prenoms et --cles ne vont pas ensemble : --prenoms montre les prénoms, --cles les remplace par les clés S01…\n\n${aide.out}`);
+    assert.equal(both.err, `--prenoms et --cles ne vont pas ensemble : --prenoms montre les prénoms, --cles les remplace par les clés S01…\n\n${aide.out}`);
   }
   // La fixture, dont chaque prénom est sa clé : rien à masquer, aucune ligne en
   // tête, la sortie de --cles octet pour octet.
@@ -3486,8 +3486,9 @@ test('A7 : outils, une même interface (règle « Fichiers nouveaux ») : -h, --
   assert.match(aide.out, /^ *node test\/rejeu-soiree\.js <export\.json> \[options\]\n/);
   for (const needed of ['--soiree <k>', '--soiree liste', '--prenoms', '--cles']) assert.ok(aide.out.includes(needed), needed);
   for (const flag of ['-h', '--help', '--aide']) assert.deepEqual(await lancer([flag]), { code: 0, out: aide.out, err: '' }, flag);
-  assert.deepEqual(await lancer([FIXTURE, '--pas-une-option']), { code: 2, out: `Option inconnue : --pas-une-option\n\n${aide.out}`, err: '' });
-  assert.deepEqual(await lancer([]), { code: 2, out: aide.out, err: '' }, 'sans export');
+  // Sur la sortie d'erreur : redirigé vers un fichier, un bilan ne contient que le bilan.
+  assert.deepEqual(await lancer([FIXTURE, '--pas-une-option']), { code: 2, out: '', err: `Option inconnue : --pas-une-option\n\n${aide.out}` });
+  assert.deepEqual(await lancer([]), { code: 2, out: '', err: `<export.json> attendu : l’export d’une soirée.\n\n${aide.out}` }, 'sans export');
   const missing = await lancer([path.join(dir, 'absente.json')]);
   assert.equal(missing.code, 1);
   assert.match(missing.err, /^Export de soirée introuvable ou illisible : .*absente\.json \(ENOENT\)$/);
