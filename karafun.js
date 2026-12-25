@@ -2107,11 +2107,12 @@ class KaraFunBridge extends EventEmitter {
   // télécommande d'un vrai KaraFun) ou null (pas encore connecté).
   songSettingsAvailable() { return this.protocol ? this._settingsChannel() : null; }
 
-  // Pour les pages : plages, droits de KaraFun (null : non précisés),
-  // fonctions confirmées, refusées ou sans réponse, un avis par fonction (et
-  // le dernier), capacité du canal et état en direct.
+  // Pour les pages : plages, droits de KaraFun (null : non précisés, ou pas
+  // encore ceux de la file, rightsPending), fonctions confirmées, refusées ou
+  // sans réponse, un avis par fonction (et le dernier), capacité du canal et
+  // état en direct.
   songSettingsState() {
-    const flag = key => typeof this.permissions?.[key] === 'boolean' ? this.permissions[key] : null;
+    const flag = key => !this.rightsPending && typeof this.permissions?.[key] === 'boolean' ? this.permissions[key] : null;
     return { ranges: this.songSettingsRanges(), defaults: this.songSettingsDefaults(),
       permissions: { manageVolumes: flag('manageVolumes'), manageQueue: flag('manageQueue') },
       support: { ...this.settingsSupport }, notices: { ...this.settingsNotices },

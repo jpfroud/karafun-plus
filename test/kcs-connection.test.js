@@ -892,6 +892,7 @@ test('réglages de KaraFun : rien de conclu des droits reçus avant que KaraFun 
   assert.equal(bridge.settingsIssues(), null, 'nom refusé : la file n’est pas accusée de ne pas être administrateur');
   assert.equal(bridge.rightsPending, true);
   assert.equal(bridge.queueRefusal(), null, 'ni ses retraits donnés pour refusés faute d’administrateur');
+  assert.deepEqual(bridge.songSettingsState().permissions, { manageVolumes: null, manageQueue: null }, 'ni ses réglages de titre');
   assert.throws(() => bridge.setQueueItemOptions('q1', { singer: 'Léa' }), /n’a pas encore accepté le nom/);
   ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } });
   assert.equal(bridge.settingsIssues(), null, 'nom accepté : ses propres droits vont arriver');
@@ -899,6 +900,7 @@ test('réglages de KaraFun : rien de conclu des droits reçus avant que KaraFun 
   rights(true);
   assert.equal(bridge.rightsPending, false);
   assert.deepEqual(bridge.settingsIssues(), []);
+  assert.deepEqual(bridge.songSettingsState().permissions, { manageVolumes: true, manageQueue: true });
   assert.equal(bridge.guestRights, null, 'et rien n’est retenu sur les invités');
 });
 
@@ -914,6 +916,7 @@ test('réglages de KaraFun : nom accepté sans nouveaux droits, la file n’est 
   alive(3000);
   assert.deepEqual(bridge.settingsIssues().map(issue => issue.key), ['admin']);
   assert.match(bridge.queueRefusal().why, /n’est pas administrateur$/);
+  assert.deepEqual(bridge.songSettingsState().permissions, { manageVolumes: false, manageQueue: false });
 });
 
 test('réponse au nom d’un autre participant : les commandes attendent toujours', async t => {
