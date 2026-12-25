@@ -1495,6 +1495,29 @@ const moveTo = async (f, body) => {
 };
 const FOLLOW_REFUSED = 'Ce téléphone ne peut pas reprendre cette personne : demande au bar son QR de reprise.';
 
+// Avant : seul le dernier déplacement comptait. Après deux déplacements, le QR
+// de la personne lui donnait une seconde place « En solo ».
+test('C3 : déplacée deux fois depuis « En solo », la personne revient par son QR sans seconde place ; un autre téléphone est renvoyé au bar', async () => {
+  const f = harness({ persistent: true });
+  const { tb, invite } = openSolo(f);
+  const invitation = invite();
+  openTable(f, '4'); openTable(f, '5');
+  const opened = await post(f, '/api/table/solo/open', { ...tb, invitation });
+  assert.equal(opened.status, 200, opened.text);
+  const cookie = soloCookie(opened);
+  const named = await post(f, '/api/table/person/rename', { ...tb, personId: opened.body.id, token: opened.body.token, name: 'Sam' }, { cookie });
+  assert.equal(named.status, 200, named.text);
+  await moveTo(f, { personIds: [opened.body.id], from: tb.table, to: '4' });
+  await moveTo(f, { personIds: [opened.body.id], from: '4', to: '5' });
+  const people = f.sched.people.size;
+  const again = await post(f, '/api/table/solo/open', { ...tb, invitation }, { cookie });
+  assert.deepEqual([again.status, again.body.id], [200, opened.body.id], again.text);
+  const other = await post(f, '/api/table/solo/open', { ...tb, invitation });
+  assert.deepEqual([other.status, other.body.code, other.body.error],
+    [409, 'PERSON_MOVED', 'Sam est maintenant à Table 5. Demande au bar un QR de reprise.']);
+  assert.equal(f.sched.people.size, people, 'aucune seconde place');
+});
+
 test('C3 : relocated sur une source ouverte, puis fermée, puis reprise sous le même numéro ; jamais sans accès ni jeton', async () => {
   const f = harness({ persistent: true });
   const t4 = openTable(f, '4'), t5 = openTable(f, '5');

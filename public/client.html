@@ -2790,10 +2790,11 @@
               // renouvelé répond alors « QR plus actif »).
               : eventPlaceLost() ? t('Ta place sans prénom a été retirée. Rescanne le QR de l’événement pour en avoir une nouvelle, ou demande au bar.')
               : t('Pour t’inscrire, demande au bar un QR individuel. Ce lien commun permet de consulter la file ou de reprendre tes chansons.');
-      // Clé personnelle morte (SOLO_KEY_REVOKED) : réessayer ne servirait à
-      // rien, seul un QR de reprise du bar rend l'accès.
+      // Clé personnelle morte (SOLO_KEY_REVOKED) ou personne déplacée à une
+      // table (PERSON_MOVED) : réessayer ne servirait à rien, seul un QR de
+      // reprise du bar rend l'accès.
       const actions = `${recoveryPeople.length ? `<button type="button" class="btn" data-access-go="claim">${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'recover'
-        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && entry.code !== 'SOLO_KEY_REVOKED'
+        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && !['SOLO_KEY_REVOKED', 'PERSON_MOVED'].includes(entry.code)
         ? `<button type="button" class="btn" data-entry-retry>${esc(t('Réessayer'))}</button>` : ''}`;
       $('noSingerTitle').textContent = opening || entry.status === 'retry' ? t('Inscription en cours…') : t('Pour ajouter une chanson');
       $('noSingerBox').hidden = owned.length > 0 || entry.status === 'recover';

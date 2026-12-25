@@ -932,6 +932,8 @@ window.CLIENT_TRANSLATIONS = {
       [/^Le tempo va de (\S+) % à (\S+) %\.$/, 'The tempo goes from {1}% to {2}%.'],
       [/^Le tempo va de (\S+) % à (\S+) %, par pas de (\d+)\.$/, 'The tempo goes from {1}% to {2}%, in steps of {3}.'],
       // Action envoyée à l'ancienne table par le téléphone d'une personne déplacée (C3, PERSON_MOVED)
+      [/^(.+) est maintenant en solo\. Demande au bar un QR de reprise\.$/, '{1} is now solo. Ask the bar for a recovery QR code.'],
+      [/^(.+) est maintenant à (.+)\. Demande au bar un QR de reprise\.$/, '{1} is now at {2}. Ask the bar for a recovery QR code.'],
       [/^(.+) est maintenant en solo\.$/, '{1} is now solo.'],
       [/^(.+) est maintenant à (.+)\.$/, '{1} is now at {2}.'],
     ],

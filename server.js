@@ -4911,14 +4911,16 @@ function keyTarget(key, table) {
 }
 // Personne déplacée par le bar hors de cette place « En solo » (C3), encore
 // présente : son téléphone actuel (sans `key`) ou sa clé personnelle encore
-// vivante la retrouve au rescan du QR, au lieu d'une seconde place.
+// vivante la retrouve au rescan du QR, au lieu d'une seconde place. Sa clé ou
+// son cookie « En solo » la désignent seuls : elle peut avoir été déplacée
+// plusieurs fois depuis.
 function movedSoloPerson(req, table, key = undefined) {
   if (!table.individual) return null;
   const hash = key === undefined ? null : SoloInvitations.digest(key);
   if (key !== undefined && !hash) return null;
   const digest = hash ? Buffer.from(hash, 'hex') : null;
   return [...sched.people.values()].find(person => !person.withdrawnAt &&
-    person.movedFrom?.tableId === table.id && person.tableId !== table.id &&
+    person.movedFrom && person.tableId !== table.id &&
     (digest ? !person.soloKeyRevoked && typeof person.soloKeyHash === 'string' && /^[a-f0-9]{64}$/.test(person.soloKeyHash) &&
       crypto.timingSafeEqual(Buffer.from(person.soloKeyHash, 'hex'), digest) : currentSoloDevice(req, person))) || null;
 }
@@ -5159,7 +5161,7 @@ function openSoloInvitation(req, res, body) {
   // sans seconde place (le bar lui donne un QR de reprise).
   const moved = movedSoloPerson(req, t, body.invitation);
   if (moved) {
-    if (!currentSoloDevice(req, moved)) throw personMovedError(moved);
+    if (!currentSoloDevice(req, moved)) throw personMovedError(moved, ' Demande au bar un QR de reprise.');
     moved.lastActionAt = Date.now();
     return { id: moved.id, token: moved.token, nameRequired: false };
   }
@@ -5365,9 +5367,9 @@ function movedTarget(p) {
   return { id: t?.id || p.tableId, name: t?.name || p.tableId, individual: !!t?.individual };
 }
 
-function personMovedError(p) {
+function personMovedError(p, advice = '') {
   const t = movedTarget(p);
-  const e = new Error(t.individual ? `${p.name} est maintenant en solo.` : `${p.name} est maintenant à ${t.name}.`);
+  const e = new Error((t.individual ? `${p.name} est maintenant en solo.` : `${p.name} est maintenant à ${t.name}.`) + advice);
   e.code = 'PERSON_MOVED'; e.status = 409;
   return e;
 }

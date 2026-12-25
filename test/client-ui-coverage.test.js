@@ -3781,6 +3781,16 @@ test('QR individuel rouvert ailleurs : « C’est bien toi ? », récupération 
   assert.match(bare.node('noSingerText').textContent, /^Pour t’inscrire, demande au bar un QR individuel\./);
 });
 
+test('QR personnel d’une personne déplacée, ouvert sur un autre téléphone : où elle est et quoi faire, sans « Réessayer »', async () => {
+  const moved = 'Marie est maintenant à Table 5. Demande au bar un QR de reprise.';
+  for (const [languages, text] of [[['fr'], moved], [['en'], 'Marie is now at Table 5. Ask the bar for a recovery QR code.']]) {
+    const page = await soloPage('?invitation=CLE-SOLO', soloState({ soloInvitationReady: false }),
+      url => url === '/api/table/solo/open' ? reply(409, { error: moved, code: 'PERSON_MOVED' }) : undefined, { languages });
+    assert.equal(page.node('noSingerText').textContent, text);
+    for (const id of ['noSingerActions', 'catalogAccessActions']) assert.ok(!page.node(id).querySelector('[data-entry-retry]'), `#${id} : réessayer ne servirait à rien`);
+  }
+});
+
 // Regression: troisième passe de la relecture finale (design) — un refus
 // définitif de « Récupérer mes chansons » (clé morte : SOLO_KEY_REVOKED ;
 // personne marquée partie : PERSON_LEFT) ne laissait qu'un toast de 4 s : la
