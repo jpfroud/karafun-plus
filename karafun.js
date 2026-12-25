@@ -1083,6 +1083,10 @@ class KaraFunBridge extends EventEmitter {
   // WebSocket impossible à créer : absent (Node trop ancien) ou URL refusée.
   _socketFailure() { return typeof globalThis.WebSocket === 'function' ? 'bad-page' : 'no-websocket'; }
 
+  // Page de la télécommande sur l'un des deux sites. Le code n'a que des chiffres
+  // (connect) ; encodé en plus, il en reste un seul morceau, quoi qu'il contienne.
+  _remotePage(base) { return `${base}/${encodeURIComponent(this.code)}/`; }
+
   // Lit la page publique de la télécommande, avec le cookie de cet appareil.
   // Rend l'état HTTP, les hôtes et la présence des clés attendues : jamais le
   // HTML ni l'URL KCS, qui contiennent un jeton.
@@ -1091,7 +1095,7 @@ class KaraFunBridge extends EventEmitter {
     const headers = { ...DISCOVERY_HEADERS, ...(this._device ? { Cookie: `${DEVICE_COOKIE}=${this._device}` } : {}) };
     let response, html;
     try {
-      response = await fetch(`${base}/${this.code}/`, { headers, signal: AbortSignal.timeout(10000) });
+      response = await fetch(this._remotePage(base), { headers, signal: AbortSignal.timeout(10000) });
       html = String(await response.text());
     } catch (error) {
       return { ...info, kind: ['TimeoutError', 'AbortError'].includes(error?.name) ? 'timeout' : 'network' };
@@ -1987,7 +1991,7 @@ class KaraFunBridge extends EventEmitter {
     let lastErr;
     for (let k = 0; k < this.bases.length; k++) {
       const base = this.bases[(this.baseIdx + k) % this.bases.length];
-      const u = `${base}/${this.code}/?type=search&q=${encodeURIComponent(q)}&types=karaoke`;
+      const u = `${this._remotePage(base)}?type=search&q=${encodeURIComponent(q)}&types=karaoke`;
       try {
         const res = await fetch(u, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(8000) });
         let data;

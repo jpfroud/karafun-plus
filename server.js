@@ -4413,9 +4413,11 @@ function acceptsGzip(req) {
     return coding === 'gzip' && (q === undefined || Number(q) > 0);
   });
 }
-const responseHeaders = (type, extra = {}) => ({ 'Content-Type': type, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SECURITY_HEADERS });
+// Le type de chaque réponse s'écrit là où elle part : CodeQL y voit qu'un texte
+// d'erreur n'est jamais lu comme une page.
+const responseHeaders = (extra = {}) => ({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SECURITY_HEADERS });
 const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
-  const headers = responseHeaders(type, extra);
+  const headers = { 'Content-Type': type, ...responseHeaders(extra) };
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   if (!type.startsWith('application/json') || data.length < GZIP_MIN_LENGTH || !acceptsGzip(res.req)) {
     res.writeHead(code, headers);
@@ -4441,7 +4443,7 @@ const sendFile = (res, file, type, code = 200) => fs.readFile(path.join(PUB, fil
   const { raw, gzip, policy } = staticFile(file, buf), zipped = acceptsGzip(res.req);
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
-  res.writeHead(code, { ...responseHeaders(type, kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
+  res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
     ...(policy ? { 'Content-Security-Policy': policy } : {}) });
   res.end(zipped ? gzip : raw);
 });

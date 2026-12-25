@@ -699,6 +699,18 @@ test('cookie de l’appareil : le même pour les deux adresses, remplacé par ce
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { suffix: Number(bridge.username.slice(-4)), device: 'appareil-2' });
 });
 
+// CodeQL (js/request-forgery) : ces deux adresses dépendent du code tapé au bar. La file n'en
+// garde que les chiffres ; encodé en plus, il en reste un seul morceau, quoi qu'il contienne.
+test('code de la télécommande : un seul morceau de l’adresse, pour la page comme pour la recherche', async t => {
+  const env = fakes(t, () => ok('[]'));
+  const { bridge } = bridgeFor(t);
+  bridge.code = '12/../x?y#z';
+  await bridge._discover('https://kf.exemple.invalid');
+  await bridge.search('abba');
+  assert.deepEqual(env.calls.map(call => String(call.url).split('?')[0]),
+    ['https://kf.exemple.invalid/12%2F..%2Fx%3Fy%23z/', 'https://kf.exemple.invalid/12%2F..%2Fx%3Fy%23z/']);
+});
+
 // Relecture : KaraFun ouvert après la file, elle le trouve une fois sur deux par sa
 // seconde adresse (karafun.fr), mais redémarre toujours par la première. Un cookie par
 // adresse y faisait d'elle un autre appareil : nom refusé, commandes aussi. Mesuré sur le
