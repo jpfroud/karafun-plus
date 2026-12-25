@@ -8,7 +8,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { sandboxCopy, launch } = require('./server-mode-startup.test');
-const { startDemo, freePort, pcEnv } = require('./demo-server');
+const { startDemo, pcEnv } = require('./demo-server');
+const { choosePorts } = require('./ports');
 
 const START = 'setImmediate(repairClosedEvenings);';
 // Sortie attendue : un serveur resté en marche fait échouer l'essai, sans le bloquer.
@@ -30,7 +31,7 @@ for (const [what, fault] of [
     const dir = sandboxCopy(), file = path.join(dir, 'server.js'), source = fs.readFileSync(file, 'utf8');
     assert.equal(source.split(START).length, 2, 'repère de la retouche');
     fs.writeFileSync(file, source.replace(START, `${START} setTimeout(function pannePrevue() { ${fault} }, 200);`));
-    const port = await freePort(3300);
+    const port = await choosePorts(3300);
     const child = launch(['--demo', '--no-open', '--port', String(port)], { env: pcEnv(), cwd: dir });
     assert.deepEqual(await ended(child), { code: 1, signal: null }, child.stderrText);
     const line = serverLog(dir).trim().split('\n').at(-1);

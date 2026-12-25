@@ -16,7 +16,7 @@ const BAD_LOGO = { message: 'Logo illisible ou trop lourd : choisis une autre im
 
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-bar-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const log = [];
   return { file: path.join(dir, 'data', 'bar.json'), log, open: (extra = {}) => createBarIdentity({
     file: path.join(dir, 'data', 'bar.json'), disk: fs, log: line => log.push(line), ...extra }) };

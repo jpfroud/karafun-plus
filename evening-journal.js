@@ -419,7 +419,6 @@ function indexEntries(data) {
 // 'skipped', avec le code de l'erreur et step 'index'.
 const waitIndex = (result, index) => ({ ...result, code: index.problem, step: 'index' });
 
-// Attente bloquante (renommage refait sous Windows).
 class EveningJournal {
   // `dir` : dossier des soirées (data/soirees), null pour garder en mémoire.
   // `fs` : module de fichiers injecté (disque en mémoire des tests).

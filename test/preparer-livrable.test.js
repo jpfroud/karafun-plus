@@ -23,7 +23,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'livrable.json'), 'u
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'livrable-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   return dir;
 }
 

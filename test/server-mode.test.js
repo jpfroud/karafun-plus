@@ -30,7 +30,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 // Clé du bar fournie par fichier : tirée à chaque exécution, jamais affichée.
 const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-server-mode-'));
-after(() => fs.rmSync(keyDir, { recursive: true, force: true }));
+after(() => fs.rmSync(keyDir, { recursive: true, force: true, maxRetries: 3 }));
 const KEY_FILE = path.join(keyDir, 'staff-key');
 const FILE_KEY = crypto.randomBytes(24).toString('base64url');
 fs.writeFileSync(KEY_FILE, `${FILE_KEY}\n`, { mode: 0o600 });

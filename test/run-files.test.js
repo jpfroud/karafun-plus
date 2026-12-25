@@ -43,5 +43,5 @@ try {
   assert.equal(run().status, 64, 'sans fichier : usage');
   console.log('Lanceur des tests de gstack : interpréteur par extension, échecs et fichiers non lancés signalés OK');
 } finally {
-  fs.rmSync(work, { recursive: true, force: true });
+  fs.rmSync(work, { recursive: true, force: true, maxRetries: 3 });
 }

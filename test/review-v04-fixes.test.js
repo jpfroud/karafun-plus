@@ -859,7 +859,7 @@ test('Spotify : fichier abîmé nettoyé, nouveau Client ID efface le jeton', ()
     link.setClientId('fedcba9876543210');
     assert.equal(link.connected, false);
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).refreshToken, '');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // ---------------------------------------------------------------- paroles

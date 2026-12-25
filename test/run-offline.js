@@ -74,7 +74,16 @@ const seconds = ms => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
 const duration = ms => ms < 60000 ? seconds(ms) : `${Math.floor(ms / 60000)} min ${String(Math.round(ms % 60000 / 1000)).padStart(2, '0')} s`;
 const skippedIn = output => Number(/^(?:ℹ|#) skipped (\d+)/m.exec(output)?.[1] || 0) || (output.match(/ignoré \(Playwright ou Chromium absent\)/g) || []).length;
 
-function runFile(file, { label = file, env = {}, dir = __dirname, limitMs = LIMIT_MS } = {}) {
+// Un dossier temporaire par fichier, effacé avec lui : rien ne reste sur le poste,
+// même après un arrêt forcé, et deux fichiers lancés ensemble ne s'y croisent pas.
+async function runFile(file, { env = {}, ...options } = {}) {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'essai-'));
+  try { return await runProcess(file, { ...options, env: { ...env, TMPDIR: temp, TEMP: temp, TMP: temp } }); } finally {
+    try { fs.rmSync(temp, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* tenu par un processus laissé derrière */ }
+  }
+}
+
+function runProcess(file, { label = file, env, dir = __dirname, limitMs = LIMIT_MS }) {
   return new Promise(resolve => {
     const started = performance.now(), chunks = [];
     let problem = null;

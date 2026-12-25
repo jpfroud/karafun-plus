@@ -217,7 +217,7 @@ test('demande de nom sans réponse avant les données : la file attend toujours 
 test('phases de la connexion jusqu’à « prêt », avec journal du serveur et code masqué', async t => {
   mockTime(t);
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-connexion-'));
-  t.after(() => fs.rmSync(logDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(logDir, { recursive: true, force: true, maxRetries: 3 }));
   const env = fakes(t);
   const { bridge, lines } = bridgeFor(t, { logDir });
   const seen = [];
@@ -647,7 +647,7 @@ test('maskCode : seuls les deux derniers chiffres restent', () => {
 
 test('verrou du dossier data/ : un second programme prend un nom provisoire', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-verrou-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const file = path.join(dir, 'data', 'karafun-login.json');
   const lines = [];
   const first = new KaraFunBridge({ identityFile: file, lockOwner: { port: 3000 }, log: l => lines.push(l) });
@@ -670,7 +670,7 @@ test('verrou du dossier data/ : un second programme prend un nom provisoire', t 
 
 test('verrou abandonné, illisible ou dossier impossible : la file démarre quand même', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-verrou-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const file = path.join(dir, 'karafun-login.json');
   const now = () => new Date().toISOString();
   fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: 999999, port: 3000, at: now() }));
@@ -697,7 +697,7 @@ test('verrou abandonné, illisible ou dossier impossible : la file démarre quan
 test('verrou rafraîchi toutes les 30 s tant que la file tourne', t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-10-03T20:00:00Z') });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-verrou-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const file = path.join(dir, 'karafun-login.json');
   const lock = lockIdentity(file, { pid: 50, port: 3000 });
   t.mock.timers.tick(30000);

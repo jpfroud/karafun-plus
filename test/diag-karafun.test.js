@@ -596,7 +596,7 @@ test('F3 test/probe-kcs.js lit la page comme la file : page refusée ou sans ré
     assert.match(historique.stderr, /protocole historique/);
     assert.doesNotMatch(historique.stderr, /inutilisable|refus/);
     assert.ok(!fs.existsSync(path.join(dossier, 'journal')), 'aucun journal sans WebSocket');
-  } finally { fs.rmSync(dossier, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test('F4 test/probe-kcs.js ouvre le canal de la file (KcsTransport) et le juge comme elle : code 0 au code accepté (core.AuthenticatedEvent), canal tenu les 12 s, sinon 1', async t => {
@@ -693,8 +693,8 @@ test('F4 test/probe-kcs.js ouvre le canal de la file (KcsTransport) et le juge c
     assert.equal(sansWebSocket.stdout, lecture);
     assert.match(sansWebSocket.stderr, /^Essai en échec : WebSocket impossible à créer \(.+\)\.\n$/);
   } finally {
-    fs.rmSync(dossier, { recursive: true, force: true });
-    fs.rmSync(dossierMuet, { recursive: true, force: true });
+    fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 });
+    fs.rmSync(dossierMuet, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 

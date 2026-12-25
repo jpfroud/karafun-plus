@@ -7536,14 +7536,14 @@ const handlers = {
       `${spotifyError ? `. Automatismes Spotify non remis : ${spotifyError}` : ''}.`, 'staff');
     return { ok: true, kept, ...(kept.includes('auto') ? { autoBlocked } : {}), ...(spotifyError ? { spotifyError } : {}) };
   },
-  // « Enregistrer comme options par défaut » (Plus › Fin de soirée) : les
-  // options de ce soir deviennent celles de chaque nouvelle soirée et de
-  // « Remettre les options par défaut ». Toujours accepté, même sans écart.
   // Nom et logo du bar. Champ absent : inchangé ; logo null : retiré.
   'POST /api/staff/bar': async (req, res, body) => {
     barIdentity.save({ ...('name' in body ? { name: body.name } : {}), ...('logo' in body ? { logo: body.logo } : {}) });
     return { ok: true, bar: barIdentity.view() };
   },
+  // « Enregistrer comme options par défaut » (Plus › Fin de soirée) : les
+  // options de ce soir deviennent celles de chaque nouvelle soirée et de
+  // « Remettre les options par défaut ». Toujours accepté, même sans écart.
   'POST /api/staff/settings-defaults': async (req, res, body) => {
     if (body.confirmation !== 'GARDER CES OPTIONS') throw new Error('Confirmation de l’enregistrement des options par défaut manquante.');
     const keys = saveBarOptions();

@@ -13,7 +13,8 @@
 // copie : il se lance donc en arrière-plan.
 const fs = require('node:fs');
 const path = require('node:path');
-const { portFree, launch } = require('./server-mode-startup.test');
+const { portFree } = require('./ports');
+const { launch } = require('./server-mode-startup.test');
 const { copieEssai, envEssai, argsEssai, KARAFUN_CODE, demarree, cleBar, relieeAuFaux, soireeParRoutes, antidater, dernierSeq,
   soireeSauvegardee } = require('./evening-end-process.test');
 const { NightStateStore } = require('../night-state');
@@ -51,7 +52,7 @@ async function main(kind, port) {
   const stopAll = async () => {
     if (child) await child.stop();
     fake.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   };
   try {
     child = launch(argsEssai(port, { code: true }), { env, cwd: dir });

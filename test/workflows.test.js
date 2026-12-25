@@ -299,7 +299,7 @@ function decide(env) {
       UPDATE_TYPE: '', DEPENDENCIES: '', ECOSYSTEM: '', PREVIOUS: '', NEW: '', COMMITS: '', ...env } });
     assert.equal(run.status, 0, run.stderr);
     return outputs(output);
-  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
 }
 
 test('W6b la décision de fusion de Dependabot, exécutée', { skip: bash ? false : 'bash absent' }, () => {
@@ -379,7 +379,7 @@ test('W6c la fusion automatique n’est activée que si main exige « Tests OK �
         GITHUB_REPOSITORY: 'proprietaire/depot', BASE: 'main', FAUX_BRANCHE: branche, FAUX_REGLES: regles } });
       assert.equal(run.status, 0, run.stderr);
       return fs.readFileSync(output, 'utf8').trim();
-    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
   assert.equal(protegee(protection(['Tests OK', 'Sécurité OK']), rules([])), 'protegee=oui');
   assert.equal(protegee(protection([], ['Tests OK', 'Sécurité OK']), '404'), 'protegee=oui', 'contrôles liés à une application');
@@ -415,7 +415,7 @@ test('W6f seule une nouvelle empreinte dans le Dockerfile compte comme preuve, e
         FAUX_FICHIERS: typeof fichiers === 'string' ? fichiers : JSON.stringify(fichiers), ...env } });
       assert.equal(run.status, 0, run.stderr);
       return { ...outputs(output), avertissement: /^::warning::/m.test(run.stdout) };
-    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
   // Diff lu : « oui » ou « non », sans cause ni avertissement.
   const seule = fichiers => {
@@ -501,7 +501,7 @@ test('W6d le commentaire d’une PR de Dependabot non fusionnée, exécuté', { 
         PR_URL: 'https://github.com/proprietaire/depot/pull/1', DECISION, RAISON } });
       assert.equal(run.status, 0, run.stderr);
       return fs.readFileSync(path.join(directory, 'corps'), 'utf8');
-    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
   assert.match(comment('fusion'), /^\*\*Fusion automatique non activée\*\* : `main` n'exige pas les contrôles « Tests OK » et « Sécurité OK »/);
   assert.match(comment('timefold'), /optimiseur \(`solver\/`\).*« Bilan Timefold »/);
@@ -531,7 +531,7 @@ test('W6e seuls les commits que GitHub a signés pour Dependabot laissent la fus
         NUMBER: '7', FAUX_COMMITS: JSON.stringify(commits) } });
       assert.equal(run.status, 0, run.stderr);
       return fs.readFileSync(output, 'utf8').trim();
-    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
   assert.equal(verdict([dependabot]), 'dependabot=oui');
   assert.equal(verdict([dependabot, commit('b2', 'dependabot[bot]', 'web-flow', true)]), 'dependabot=oui', 'rebase par Dependabot');
@@ -575,7 +575,7 @@ test('W5b les notes d’une release donnent l’image, son empreinte et ses vers
         ...env, PATH: `${directory}${path.delimiter}${process.env.PATH}`, RUNNER_TEMP: directory, GITHUB_OUTPUT: output, SORTIE: notes } });
       return { status: run.status, stderr: run.stderr, stdout: run.stdout, sorties: outputs(output), notes: fs.existsSync(notes) ? fs.readFileSync(notes, 'utf8') : '',
         versions: Object.fromEntries(fs.readdirSync(dossier).map(nom => [nom, fs.readFileSync(path.join(dossier, nom), 'utf8')])) };
-    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
   // Versions majeures des étiquettes du Dockerfile (node:<n>-…, eclipse-temurin:<n>-…) : les
   // versions des images simulées suivent la LTS en service.

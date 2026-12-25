@@ -807,7 +807,7 @@ const remplir = (lignes, repere, valeur) => valeur === null ? lignes : lignes.ma
 const refusAttendu = valeur => `Identifiant de soirée invalide : ${valeur ?? ''} (forme 2026-11-06_2040_ab12). Rien ne change.`;
 function dossierVide(t) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-garde-'));
-  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 }));
   return dossier;
 }
 // Bloc bash du guide lancé comme collé dans un terminal : chaque ligne relue
@@ -920,7 +920,7 @@ function instantane(dir) {
 // qu'il charge, au dossier de l'application comme dans l'image et le kit.
 function dossierEssai(t) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-bar-'));
-  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 }));
   fs.mkdirSync(path.join(dossier, 'lib'));
   for (const file of ['evening-journal.js', 'evening-bounds.js', 'evening-split.js', 'lib/durable-write.js']) fs.copyFileSync(path.join(root, file), path.join(dossier, file));
   return { dossier, ids: dossierReparation.preparerDossier(dossier) };
@@ -962,7 +962,7 @@ test('A6 : §18, commandes node lancées sans leur préfixe dans un dossier d’
   assert.deepEqual(lancer('controle', ids.decoupee), ok(`${endedAt}\n`));
   assert.deepEqual(lancer('controle', ids.sansFin), ok('undefined\n'), 'copie sans endedAt');
   assert.deepEqual(lancer('liste', ids.decoupee), ok(`${ids.morceau}\n`), 'le seul morceau, jamais <id> ni « notes »');
-  fs.rmSync(soiree(ids.morceau), { recursive: true });
+  fs.rmSync(soiree(ids.morceau), { recursive: true, maxRetries: 3 });
   assert.deepEqual(lancer('recopie', ids.decoupee), ok(`${ids.decoupee} : original recopié\n`));
   for (const name of ['journal.jsonl', 'meta.json', 'summary.json']) {
     assert.equal(fs.readFileSync(soiree(`${ids.decoupee}/${name}`), 'utf8'), fs.readFileSync(copie(name), 'utf8'), `${name} recopié`);
@@ -1066,7 +1066,7 @@ test('A6 : test/dossier-reparation.js : aide (code 0), option fausse ou dossier 
   assert.deepEqual(run(['--x']), { code: 2, out: '', err: `Option inconnue : --x\n\n${dossierReparation.USAGE}` });
   assert.deepEqual(run(['a', 'b']), { code: 2, out: '', err: `Un seul dossier attendu : b en trop\n\n${dossierReparation.USAGE}` });
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'dossier-reparation-'));
-  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 }));
   const first = run([dossier]);
   assert.equal(first.code, 0, first.err);
   assert.deepEqual(Object.keys(JSON.parse(first.out)).sort(), ['autre', 'decoupee', 'enEchec', 'morceau', 'nonSoiree', 'sansFin']);

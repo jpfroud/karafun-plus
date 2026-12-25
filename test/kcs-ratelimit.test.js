@@ -324,7 +324,7 @@ test('KaraFun fermé, essais automatiques de l’heure presque épuisés : relan
   const start = Date.parse('2026-10-02T15:30:00Z');
   mockTime(t, start);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-arret-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const budgetFile = path.join(dir, 'karafun-pages.json');
   // Programme relancé : 7 essais automatiques déjà faits cette heure.
   fs.writeFileSync(budgetFile, JSON.stringify({ hour: hourOf(start), used: 8, auto: 7 }));
@@ -1052,7 +1052,7 @@ test('session vide après une coupure, une seule page automatique restante dans 
   const start = Date.parse('2026-12-04T20:30:00Z');
   mockTime(t, start);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-reserve-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const budgetFile = path.join(dir, 'karafun-pages.json');
   // 8 pages déjà lues cette heure, dont 8 automatiques ; le démarrage en lit une de plus.
   fs.writeFileSync(budgetFile, JSON.stringify({ hour: hourOf(start), used: 8, auto: 8 }));
@@ -1288,7 +1288,7 @@ test('journal et état : jamais le code ni l’URL KCS, une ligne par panne iden
   const start = Date.parse('2026-10-02T17:30:00Z');
   mockTime(t, start);
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-limite-'));
-  t.after(() => fs.rmSync(logDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(logDir, { recursive: true, force: true, maxRetries: 3 }));
   let answer = () => CLOSED;
   const env = fakes(t, url => answer(url));
   const { bridge, lines } = bridgeFor(t, { logDir });
@@ -1557,7 +1557,7 @@ test('relancer la file dans la même heure ne remet pas le budget à zéro : 12 
   const hour = Date.parse('2026-10-02T17:00:00Z');
   mockTime(t, hour + 40 * MIN);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-budget-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const budgetFile = path.join(dir, 'karafun-pages.json');
   const env = fakes(t, () => CLOSED);
   for (const stopAt of [45, 50, 55]) {
@@ -1582,7 +1582,7 @@ test('redémarrages dans l’heure d’un arrêt des essais : une page chacun, p
   const hour = Date.parse('2026-10-02T17:00:00Z');
   mockTime(t, hour + 10 * MIN);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-arret-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const budgetFile = path.join(dir, 'karafun-pages.json');
   let answer = () => CLOSED;
   const env = fakes(t, url => answer(url));
@@ -1632,7 +1632,7 @@ test('limite de KaraFun : gardée après un redémarrage du programme', async t 
   const start = Date.parse('2026-10-02T17:47:00Z');
   mockTime(t, start);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-limite-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const budgetFile = path.join(dir, 'karafun-pages.json');
   let answer = () => refused();
   const env = fakes(t, url => answer(url));
@@ -1752,7 +1752,7 @@ test('fichier du budget illisible, d’une autre heure ou à la limite démesur�
   const start = Date.parse('2026-10-02T17:30:00Z');
   mockTime(t, start);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-fichier-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const budgetFile = path.join(dir, 'karafun-pages.json');
   const env = fakes(t, () => CLOSED);
   for (const content of ['pas du JSON', JSON.stringify({ hour: hourOf(start) - 1, used: 12, auto: 9, stoppedHour: hourOf(start) - 1 }),

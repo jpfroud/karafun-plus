@@ -388,7 +388,7 @@ requete -D "$TMP/port-clients.h" -o /dev/null "http://$CLI/" || echec "CLI/ en �
 verifier_json '
 const attendus = { "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff",
   "x-frame-options": "DENY", "content-security-policy": "frame-ancestors \u0027none\u0027; base-uri \u0027none\u0027; object-src \u0027none\u0027" };
-// Une page porte en plus sa politique complète, calculée sur ce que l’image a vraiment envoyé.
+// Une page porte en plus sa politique complète, calculée sur le contenu vraiment reçu.
 const { pagePolicy } = require(process.argv[1]), politique = pagePolicy(fs.readFileSync(process.argv[2], "utf8"));
 if (!politique.includes("\u0027sha256-")) faute("page-du-bar : aucun script reconnu par son empreinte");
 for (const fichier of process.argv.slice(3)) {

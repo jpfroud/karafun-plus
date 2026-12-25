@@ -10,7 +10,9 @@ const path = require('node:path');
 const { EveningJournal, newEveningId, validEveningId, parseLines, cleanFields } = require('../evening-journal');
 const { Scheduler } = require('../scheduler');
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'soirees-'));
+const folders = [];
+const tmp = () => { folders.push(fs.mkdtempSync(path.join(os.tmpdir(), 'soirees-'))); return folders.at(-1); };
+test.after(() => { for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); });
 const lines = (dir, id) => fs.readFileSync(path.join(dir, id, 'journal.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 const clock = (start = Date.UTC(2026, 9, 3, 19, 0)) => { let t = start; const now = () => t; now.add = ms => { t += ms; }; return now; };
 
@@ -2169,7 +2171,7 @@ test('A7 : 20 journaux tirés, sur le vrai disque : splitAt à la coupure de la 
       assert.deepEqual([...after.keys()].sort(), [...treeA.keys()].sort());
       for (const [rel, data] of treeA) assert.ok(after.get(rel).equals(data), `journal ${d.numero} : ${rel} inchangé`);
     } finally {
-      for (const root of [rootA, rootB]) fs.rmSync(root, { recursive: true, force: true });
+      for (const root of [rootA, rootB]) fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
     }
   }
   console.log(`# 20 journaux tirés, vrai disque : ${Math.round(performance.now() - started)} ms`);
@@ -2210,7 +2212,7 @@ test('A4 : durée de la réparation (vrai disque) : soirée en cours de 60 nuits
     assert.ok(ecritures <= 600, `${ecritures} écritures synchronisées pour 60 morceaux, 10 par morceau au plus`);
     // gstack-timing-ok: filet en temps réel, sous les 257 s du contrôle de démarrage de l'agent.
     assert.ok(t1 - t0 < 120000, `soirée en cours réparée en ${Math.round(t1 - t0)} ms, filet de 120 s`);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // Second processus qui garde `file` ouvert : sous Windows, Windows PowerShell
@@ -2245,7 +2247,7 @@ test('A7 : vrai disque (Linux et job Windows) : la fixture recopiée à +24 h r�
     assert.deepEqual([r.status, r.pieces.length], ['split', 2]);
     pieceId = r.pieces[0].id;
     assert.deepEqual(vraiJournal(first).list().map(row => row.id).sort(), [pieceId, ORIGIN].sort());
-  } finally { fs.rmSync(first, { recursive: true, force: true }); }
+  } finally { fs.rmSync(first, { recursive: true, force: true, maxRetries: 3 }); }
   const root = vraiDossier();
   try {
     ecrireSoiree(path.join(root, 'soirees'), ORIGIN, { meta, events });
@@ -2274,7 +2276,7 @@ test('A7 : vrai disque (Linux et job Windows) : la fixture recopiée à +24 h r�
         assert.equal(r.pieces[0].id, pieceId);
       }
     } finally { if (!stopped) await holder.stop(); }
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test('A4 : coupure (option repairEnabled: false, KARAOKE_REPAIR=off lue par server.js) : ni réparation ni splitAt, aucun fichier écrit, pas même .bornage.json ; repairQueue vide ; demo (sans dossier) : rien à réparer', () => {

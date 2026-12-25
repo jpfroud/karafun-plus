@@ -6,27 +6,13 @@
 // tous. Retours de la soirée du 23 octobre.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const net = require('node:net');
 const path = require('node:path');
 const { staffRoute } = require('./staff-auth');
+const { choosePorts } = require('./ports');
 
 const root = path.join(__dirname, '..');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let base = null;
-
-async function portFree(port) {
-  return new Promise(resolve => {
-    const probe = net.createServer();
-    probe.once('error', () => resolve(false));
-    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
-  });
-}
-async function freePort() {
-  for (let port = 3270; port <= 3280; port += 2) {
-    if (await portFree(port) && await portFree(port + 1)) return port;
-  }
-  throw new Error('Aucune paire de ports libres entre 3270 et 3281.');
-}
 
 async function call(route, body, admin = route.startsWith('/api/staff/')) {
   const target = admin ? await staffRoute(base, route) : route;
@@ -46,7 +32,7 @@ async function ok(route, body, admin) {
 const planned = state => state.queue.filter(row => row.source === 'helper' && !row.future).map(row => row.id);
 
 (async () => {
-  const port = await freePort();
+  const port = await choosePorts(3270);
   base = `http://127.0.0.1:${port}`;
   const demo = spawn(process.execPath, ['server.js', '--demo', '--port', String(port),
     '--public-port', String(port + 1), '--song-seconds', '60', '--no-open'],

@@ -78,7 +78,7 @@ function checkout(revision, out) {
   const git = args => execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'] });
   git(['worktree', 'prune']);
   if (fs.existsSync(dir)) {
-    try { git(['worktree', 'remove', '--force', dir]); } catch (_) { fs.rmSync(dir, { recursive: true, force: true }); }
+    try { git(['worktree', 'remove', '--force', dir]); } catch (_) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
   }
   git(['worktree', 'add', '--detach', dir, revision]);
   const copy = { dir, remove() { try { git(['worktree', 'remove', '--force', dir]); } catch (_) { /* déjà retirée */ } } };

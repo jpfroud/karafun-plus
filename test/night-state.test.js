@@ -509,7 +509,7 @@ try {
 } finally {
   // Ce dossier est créé exclusivement sous le répertoire temporaire du test.
   if (path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep)) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
@@ -538,7 +538,7 @@ try {
     assert.equal(legacy.lastClock, null, 'enveloppe sans uptime : aucune base');
     console.log('ok - A2 : enveloppe de la sauvegarde : uptime et clockJump à côté de savedAt, rendus par load(), hors de l’empreinte');
   } finally {
-    if (path.resolve(clockDir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(clockDir, { recursive: true, force: true });
+    if (path.resolve(clockDir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(clockDir, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 
@@ -615,14 +615,16 @@ try {
   const text = JSON.stringify(saved);
   assert.ok(!text.includes('repère-petit-mot'), 'aucun petit mot dans l’instantané');
   assert.equal(max.inbox[0].params.message, 'repère-petit-mot-1', 'l’avis en mémoire garde le petit mot');
-  const file = path.join(dir, 'petit-mot');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-petit-mot-'));
+  process.on('exit', () => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 }));
+  const file = path.join(folder, 'petit-mot');
   const store = new NightStateStore(file);
   store.save(saved);
   sched.note('deuxième sauvegarde'); // contenu changé : la seconde écriture a lieu
   store.save(snapshotNight({ scheduler: sched, access, settings: settings() }));
-  const written = fs.readdirSync(dir).filter(name => name.startsWith('petit-mot'));
+  const written = fs.readdirSync(folder);
   assert.deepEqual(written.sort(), ['petit-mot-a.json', 'petit-mot-b.json'], 'deux sauvegardes écrites');
-  for (const name of written) assert.ok(!fs.readFileSync(path.join(dir, name), 'utf8').includes('repère-petit-mot'), name);
+  for (const name of written) assert.ok(!fs.readFileSync(path.join(folder, name), 'utf8').includes('repère-petit-mot'), name);
   const copy = JSON.parse(text);
   const maxCopy = copy.scheduler.people.find(p => p.id === max.id);
   maxCopy.inbox.push({ id: 'abcdef012345', kind: 'duoRefused', at: maxCopy.inbox[0].at, params: { name: 'Léa', title: 'Autre', why: 'constructor' } });

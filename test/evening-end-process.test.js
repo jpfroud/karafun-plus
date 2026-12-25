@@ -12,10 +12,7 @@
 // second commit y ajoute la fin de soirée (remise à zéro et découpage du
 // démarrage, bandeau, soirées antidatées, scénarios du qa).
 //
-// Ports : P de 3290 à 3298, avec P+1 (clients) et P+1001 (faux KaraFun),
-// qu'aucun essai de la suite n'emploie ; P est pris par une boucle sur les
-// ports libres (choosePort de server-mode-startup.test.js ne cherche qu'entre
-// 3230 et 3238).
+// Ports (ports.js) : P de 3290 à 3298.
 //
 // Les aides exportées (ports, copie retouchée, environnement, journal du
 // serveur, soirées posées dans data/) servent aux scénarios du qa du second
@@ -24,7 +21,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { portFree, serverEnv, sandboxCopy, launch, waitLine, apresHuitHeures } = require('./server-mode-startup.test');
+const { choosePorts, portFree } = require('./ports');
+const { serverEnv, sandboxCopy, launch, waitLine, apresHuitHeures } = require('./server-mode-startup.test');
 const { recopierFixture, DAY, MIN } = require('./journaux-tires');
 const { NightStateStore } = require('../night-state');
 const { parseLines } = require('../evening-journal');
@@ -33,13 +31,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const KARAFUN_CODE = '271828';
 const RETOUCHE = 'bases: DEMO ? [fake.base] : undefined';
 
-// Premier P de 3290 à 3298 dont P, P+1 et P+1001 sont libres.
-async function portsEssai() {
-  for (let port = 3290; port <= 3298; port++) {
-    if (await portFree(port) && await portFree(port + 1) && await portFree(port + 1001)) return port;
-  }
-  throw new Error('Aucun groupe de ports libre entre 3290 et 3298 (P, P+1 et P+1001).');
-}
+const portsEssai = () => choosePorts(3290);
 
 // Copie du dépôt dont le pont vise le faux KaraFun du port `fakePort`. La
 // retouche doit prendre une fois et une seule, et le texte d'origine

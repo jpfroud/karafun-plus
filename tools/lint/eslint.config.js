@@ -32,6 +32,9 @@ module.exports = [
       'no-self-compare': 'error',
       'no-template-curly-in-string': 'error',
       'no-unreachable-loop': 'error',
+      // Sous Windows, un antivirus tient un instant les fichiers tout juste écrits.
+      'no-restricted-syntax': ['error', { message: 'Effacer un dossier : ajouter maxRetries: 3, Windows peut le refuser un instant.',
+        selector: "CallExpression[callee.property.name='rmSync'] > ObjectExpression:has(Property[key.name='recursive']):not(:has(Property[key.name='maxRetries']))" }],
     },
   },
   { files: ['**/*.js'], languageOptions: { sourceType: 'commonjs', globals: globals.node } },

@@ -52,7 +52,7 @@ test('Windows : un renommage refusé par un antivirus est refait après 10, 50 p
 // l'envoi automatique en pleine soirée.
 test('sauvegarde de soirée : un verrou de quelques millisecondes ne se voit pas', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-durable-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const store = new NightStateStore(path.join(dir, 'soiree'), { platform: 'win32', sleep: () => {} });
   const rename = fs.renameSync;
   let locks = 2;

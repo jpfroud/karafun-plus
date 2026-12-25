@@ -142,6 +142,7 @@ const { execFileSync, spawn } = require('child_process');
 const { Scheduler } = require('../scheduler');
 const { BUNDLED_JAVA } = require('../solver/bridge');
 const eveningStats = require('../evening-stats');
+const { renameRetry } = require('../lib/durable-write');
 // Découpage d'un export qui mêle plusieurs soirées (--soiree) : le calcul de la
 // réparation du bar, modules purs.
 const { splitPlan, karaokeOf, openingLabel } = require('../evening-journal');
@@ -769,7 +770,7 @@ function extract(root, sha, label) {
   const dir = path.join(root, sha);
   if (extracted(root, sha)) { fs.utimesSync(dir, new Date(), new Date()); return dir; }
   // Dossier sans marqueur laissé il y a plus d'une heure : abandonné.
-  if (fs.existsSync(dir) && ageMs(dir) > HOUR) fs.rmSync(dir, { recursive: true, force: true });
+  if (fs.existsSync(dir) && ageMs(dir) > HOUR) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   const tmp = fs.mkdtempSync(path.join(root, `${sha}.tmp-`));
   try {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, '.rejeu-index') };
@@ -778,12 +779,13 @@ function extract(root, sha, label) {
     run(['checkout-index', '-a', '-f', `--prefix=${tmp.split(path.sep).join('/')}/`]);
     fs.rmSync(env.GIT_INDEX_FILE, { force: true });
     fs.writeFileSync(path.join(tmp, EXTRACTED_OK), `${sha}\n`);
-    try { fs.renameSync(tmp, dir); } catch (err) {
+    // Windows peut refuser un instant le renommage d'un dossier tout juste écrit (antivirus).
+    try { renameRetry(tmp, dir); } catch (err) {
       if (!extracted(root, sha)) throw err;
-      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
     }
   } catch (err) {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
     throw new UsageError(`--avant : extraction de ${label} impossible (${String(err.message).split('\n')[0]})`);
   }
   // Ménage : seulement ce que l'outil a extrait. Les 5 révisions les plus
@@ -792,12 +794,12 @@ function extract(root, sha, label) {
   const entries = fs.readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory());
   for (const d of entries) {
     if (/^[0-9a-f]{40}([0-9a-f]{24})?\.tmp-/.test(d.name) && ageMs(path.join(root, d.name)) > HOUR) {
-      fs.rmSync(path.join(root, d.name), { recursive: true, force: true });
+      fs.rmSync(path.join(root, d.name), { recursive: true, force: true, maxRetries: 3 });
     }
   }
   const kept = entries.filter(d => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(d.name) && extracted(root, d.name))
     .map(d => ({ name: d.name, t: fs.statSync(path.join(root, d.name)).mtimeMs })).sort((a, b) => b.t - a.t);
-  for (const old of kept.slice(5)) if (old.name !== sha) fs.rmSync(path.join(root, old.name), { recursive: true, force: true });
+  for (const old of kept.slice(5)) if (old.name !== sha) fs.rmSync(path.join(root, old.name), { recursive: true, force: true, maxRetries: 3 });
   return dir;
 }
 // `where` : révision git ou dossier de sources ; rien : la version de travail.
@@ -1027,7 +1029,7 @@ function movesLimited(code, jar, moves) {
     try {
       const old = path.join(os.tmpdir(), f), st = fs.lstatSync(old);
       if (st.isDirectory() && st.uid === (process.getuid?.() ?? st.uid) && realNow() - st.mtimeMs > 24 * HOUR) {
-        fs.rmSync(old, { recursive: true, force: true });
+        fs.rmSync(old, { recursive: true, force: true, maxRetries: 3 });
       }
     } catch (_) { /* effacé entre-temps */ }
   }
@@ -1043,7 +1045,7 @@ function movesLimited(code, jar, moves) {
 function closeSolver(ctx) {
   if (ctx.solver) ctx.solver.close();
   // Java encore en train de s'arrêter (Windows) : le ménage suivant l'effacera.
-  try { if (ctx.solverDir) fs.rmSync(ctx.solverDir, { recursive: true, force: true }); } catch (_) { /* gardé */ }
+  try { if (ctx.solverDir) fs.rmSync(ctx.solverDir, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* gardé */ }
 }
 const count = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 // Score Timefold « 0hard/-32medium/-40soft » : a strictement moins bon que b.

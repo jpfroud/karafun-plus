@@ -2024,7 +2024,7 @@ test('A7 : figer-resume.js : TZ=Europe/Paris réglée par le script puis rendue,
     assert.equal(outside.err.length, 1, outside.err.join('\n'));
     assert.match(outside.err[0], /^git show 1c15d72:evening-stats\.js a échoué : fatal: not a git repository\b[^\n]*$/i);
     assert.equal(fs.existsSync(other), false);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // Copie sans dépôt git (téléchargée en zip, par exemple), dans dir/hors-depot :
@@ -2096,7 +2096,7 @@ test('A7 : figer-resume.js : 1c15d72 absent, lancé par un crochet git d’un au
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 

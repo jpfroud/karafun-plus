@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { test, mock } = require('node:test');
+const { test, mock, after } = require('node:test');
 
 const transports = [];
 class FakeTransport extends EventEmitter {
@@ -20,6 +20,7 @@ delete require.cache[require.resolve('../karafun')];
 const { KaraFunBridge } = require('../karafun');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-identite-'));
+after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }));
 const file = path.join(tmp, 'karafun-login.json');
 
 test('le nom de la file reste le même après reconnexion et redémarrage', () => {

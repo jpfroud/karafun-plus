@@ -377,5 +377,5 @@ assert.match(fs.readFileSync(path.join(HOOKS, 'pre-push'), 'utf8'), /Porte gstac
   }
 }
 
-fs.rmSync(work, { recursive: true, force: true });
+fs.rmSync(work, { recursive: true, force: true, maxRetries: 3 });
 console.log('Porte gstack : modification sans compétence gstack, envoi sans relecture /review du contenu exact et écriture GitHub directe refusés OK');

@@ -27,7 +27,7 @@ const LINK = 'https://www.karafun.fr/123456';
 
 // Clé du bar du mode serveur, tirée pour ce test (comme server-mode.test.js).
 const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-battle-join-'));
-after(() => fs.rmSync(keyDir, { recursive: true, force: true }));
+after(() => fs.rmSync(keyDir, { recursive: true, force: true, maxRetries: 3 }));
 const KEY_FILE = path.join(keyDir, 'staff-key');
 fs.writeFileSync(KEY_FILE, `${crypto.randomBytes(24).toString('base64url')}\n`, { mode: 0o600 });
 const SERVER_ENV = { KARAOKE_MODE: 'server', KARAOKE_PUBLIC_URL: 'https://clients.exemple.fr',

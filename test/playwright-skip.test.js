@@ -34,6 +34,6 @@ try {
     assert.match(ci.stdout, /^::warning::.+ : ignoré \(Playwright ou Chromium absent\)$/m, `${file} : annotation visible dans la CI (${ci.stdout})`);
   }
 } finally {
-  fs.rmSync(nowhere, { recursive: true, force: true });
+  fs.rmSync(nowhere, { recursive: true, force: true, maxRetries: 3 });
 }
 console.log('Mesures en navigateur sans Playwright : ignorées, annotation « ::warning:: » dans la CI OK');

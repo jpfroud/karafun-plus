@@ -55,6 +55,14 @@ Une nouvelle fonction ou un changement visible par le bar ou les chanteurs se di
 
 La suite est verte quand elle finit avec le code 0 et la ligne « T1 et recette approfondie hors ligne OK ». Un échec n'arrête pas les autres fichiers : ils sont tous nommés à la fin, chacun se relance seul avec `node test/<fichier>`. Un essai qui échoue ne se relance pas tel quel pour voir : on cherche pourquoi.
 
+Un essai n'ouvre aucun programme du poste : ni navigateur (`--no-open`), ni KaraFun. Celui qui passe par `start-evening.js` remplace d'abord `execFile` et `spawn`, comme `test/cli-persistence.test.js` : sur le PC du bar, KaraFun est installé et s'ouvrirait pour de bon.
+
+Les fichiers tournent ensemble : aucun ne doit compter sur ce qu'un autre peut changer.
+
+- **Ports :** un essai qui lance un vrai serveur les prend par `test/ports.js`, qui les réserve jusqu'à sa fin.
+- **`data/` et `journal/` du dépôt :** les démos y écrivent. Un essai qui les regarde prend une copie du serveur (`sandboxCopy`, dans `test/server-mode-startup.test.js`).
+- **Dossier temporaire :** chaque fichier lancé par la suite a le sien, effacé avec lui. L'essai efface quand même ce qu'il crée, avec `maxRetries: 3`, car Windows peut le refuser un instant.
+
 La mise en forme suit `.editorconfig`, que la plupart des éditeurs appliquent d'eux-mêmes ; `test/mise-en-forme.test.js` la vérifie.
 
 `RAPPORT-TEST.md` garde le résultat sur le poste (il n'est pas publié) : durée, versions des outils, essais ignorés et limites.

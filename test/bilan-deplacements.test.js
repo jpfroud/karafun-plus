@@ -16,7 +16,7 @@ const rejeu = require('./rejeu-soiree');
 const FIXTURE = path.join(__dirname, 'fixtures', 'soiree-2026-10-15-anonyme.json');
 const raw = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bilan-deplacements-'));
-after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }));
 const paris = hhmmss => Date.parse(`2026-10-15T${hhmmss}+02:00`);
 
 test('C6 : exports des sept cas : mêmes personnes et titres, gestes à l’heure dite, départs en person.left, seq neufs', () => {
