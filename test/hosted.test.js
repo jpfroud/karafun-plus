@@ -172,7 +172,7 @@ test('vrai serveur hébergé : le bar reçoit tout, le client seulement le nom d
   const dir = folder(t), maintenance = folder(t);
   put(dir, { ...FULL, serviceEndsAt: new Date(Date.now() + 30 * MIN).toISOString() });
   const { state, staff, phones } = await start(t, { KARAOKE_HOST_DIR: dir, KARAOKE_UPDATE_DIR: maintenance });
-  await staff('/api/staff/tables-create', { count: 1 });
+  await staff('/api/staff/table', { id: '1', headcount: 2 });
   const seen = await state();
   assert.deepEqual([seen.hosted.appName, seen.hosted.backLink, seen.hosted.message], [FULL.appName, FULL.backLink, FULL.message]);
   assert.ok(seen.hosted.serviceEndsAt > seen.now);
