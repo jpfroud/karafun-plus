@@ -1070,8 +1070,8 @@ function analyze() {
   return analyzeState(bridge.queue, bridge.status);
 }
 
-// Titre « Hors rotation » que KaraFun ne montre plus (KaraFunBridge#_noteHidden).
-const hiddenInKaraFun = tr => !!bridge.hiddenQueueIds?.has(String(tr.queueId));
+// Titre ou Battle « Hors rotation », que KaraFun ne montre plus (KaraFunBridge#_noteHidden).
+const hiddenInKaraFun = ({ queueId }) => !!bridge.hiddenQueueIds?.has(String(queueId));
 
 function isOnStage(tr, current) {
   if (!current) return false;
@@ -1579,7 +1579,8 @@ function syncBattle({ current, upcoming, q }, now) {
       } else battleVote.updateAutomation('failed', 'KaraFun n’a pas confirmé l’ajout Battle. Vérifie sa file avant d’agir.');
     }
   } else if (state.status === 'queued' || state.status === 'playing') {
-    const queueHasBattle = q.some(item => String(item.queueId) === state.queueId);
+    // « Hors rotation », elle attend encore dans KaraFun, comme un titre.
+    const queueHasBattle = q.some(item => String(item.queueId) === state.queueId) || hiddenInKaraFun(state);
     const statusId = bridge.status?.current?.queueId || bridge.status?.songPlaying?.queueId;
     // Battle crue partie que KaraFun garde dans sa file, rien sur scène :
     // l'état « lecture » vu à la fin du titre d'avant n'était qu'une

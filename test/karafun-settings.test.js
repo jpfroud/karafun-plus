@@ -42,7 +42,7 @@ function harness() {
     setTimeout: () => ({ unref() {} }), clearTimeout() {}, setImmediate, AbortSignal };
   vm.runInNewContext(source.slice(0, entry) + `
     globalThis.fixture = { sched, settings, journal, sync, staffState, handlers, deferTurn,
-      tracked: () => tracked, setBridge: b => { bridge = b; } };
+      tracked: () => tracked, battle: () => battleVote.automation, setBridge: b => { bridge = b; } };
   `, context, { filename: 'server.js' });
   const f = context.fixture;
   f.settings.auto = false;
@@ -319,6 +319,29 @@ test('rotation activée pendant une chanson : le titre suivant, « Hors rotation
   f.sync();
   assert.equal(f.tracked().includes(next), false);
   assert.deepEqual(f.events('turn.unsent').map(e => [e.queueId, e.reason]), [[tr.queueId, 'cancelled'], [next.queueId, 'skipped-in-karafun']]);
+});
+
+test('rotation activée alors qu’une Battle attend derrière une chanson : elle n’est pas donnée pour terminée', async t => {
+  const f = harness();
+  const { bridge, rotation } = await linked(t, f);
+  singers(f, ['Léa']);
+  await loadNext(f, bridge);
+  bridge.play();
+  await until(() => bridge.status.state === 'playing', 'chanson lancée');
+  bridge.addBattle(70001, 1);
+  await until(() => bridge.queue.length === 2, 'Battle dans la file');
+  f.sync();
+  assert.equal(f.battle().status, 'queued');
+  await rotation(true);
+  for (const time of ['tout de suite', 'une minute après']) {
+    f.sync();
+    assert.equal(f.battle().status, 'queued', time);
+    f.battle().missingSince &&= 1;
+  }
+  assert.ok(!f.notes().some(note => note.startsWith('Battle terminée')), f.notes().join(' | '));
+  await rotation(false);
+  f.sync();
+  assert.deepEqual([f.battle().status, bridge.queue.length], ['queued', 2], 'rotation coupée : toujours à lancer');
 });
 
 test('rotation activée entre deux chansons : le titre déjà chargé reste le prochain, et se lance', async t => {
