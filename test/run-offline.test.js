@@ -57,13 +57,13 @@ test('fichiers lancés ensemble : sorties entières, échec et fichier bloqué s
 
   const bad = conclusion(results, { ms: 61000, whole: true });
   assert.equal(bad.ok, false);
-  assert.match(bad.text, /En échec : echec\.js \(code 3\), bloque\.js \(arrêté après 1,5 s sans finir\)\./);
+  assert.match(bad.text, /En échec : bloque\.js \(arrêté après 1,5 s sans finir\), echec\.js \(code 3\)\./);
   assert.ok(!bad.text.includes(LAST_LINE));
   const good = conclusion(results.filter(result => !result.problem), { ms: 61000, whole: true });
   assert.equal(good.ok, true);
   assert.equal(good.text.split('\n').at(-1), LAST_LINE);
   assert.match(good.text, /en 1 min 01 s/);
-  assert.match(good.text, /Ignorés sur ce poste : sans-navigateur\.js, deux-ignores\.js \(2\)\./);
+  assert.match(good.text, /Ignorés sur ce poste : deux-ignores\.js \(2\), sans-navigateur\.js\./);
   assert.notEqual(conclusion([of('a')], { ms: 10, whole: false }).text.split('\n').at(-1), LAST_LINE, 'une partie n’est pas la suite');
 });
 

@@ -40,6 +40,6 @@ module.exports = [
   { files: ['public/*.js'], languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.serviceworker, module: 'readonly' } } },
   { files: ['public/staff.html'], languageOptions: { globals: { prepareLogo: 'readonly' } } }, // public/bar-logo.js
   // Essais et captures : une partie de leur code s'exécute dans la page, par Playwright.
-  { files: ['test/**/*.js', 'tools/*.js'], languageOptions: { globals: globals.browser }, 
+  { files: ['test/**/*.js', 'tools/*.js'], languageOptions: { globals: globals.browser },
     rules: { 'no-irregular-whitespace': 'off', 'no-regex-spaces': 'off', 'no-template-curly-in-string': 'off' } }, // textes et scripts cités
 ];

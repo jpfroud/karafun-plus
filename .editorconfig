@@ -1,0 +1,17 @@
+# Mise en forme commune, que la plupart des éditeurs suivent d'eux-mêmes.
+# test/mise-en-forme.test.js la vérifie ; les fins de ligne sont dans .gitattributes.
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 2
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,java,ps1,py}]
+indent_size = 4
+
+# Mise en forme de Caddy (caddy fmt).
+[Caddyfile]
+indent_style = tab

@@ -163,7 +163,9 @@ function display({ label, problem, output, ms }) {
 }
 
 function conclusion(results, { ms, whole }) {
-  const failed = results.filter(result => result.problem), skipped = results.filter(result => result.skipped);
+  // Par nom : les fichiers finissent dans un ordre qui change d'une fois à l'autre.
+  const byName = [...results].sort((a, b) => a.label.localeCompare(b.label));
+  const failed = byName.filter(result => result.problem), skipped = byName.filter(result => result.skipped);
   const slowest = [...results].sort((a, b) => b.ms - a.ms).slice(0, 5).map(({ label, ms: one }) => `${label} ${seconds(one)}`);
   const lines = [`${results.length} fichiers en ${duration(ms)} (l’un après l’autre : ${duration(results.reduce((sum, result) => sum + result.ms, 0))}). Les plus longs : ${slowest.join(', ')}.`];
   if (skipped.length) lines.push(`Ignorés sur ce poste : ${skipped.map(({ label, skipped: count }) => count > 1 ? `${label} (${count})` : label).join(', ')}.`);

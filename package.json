@@ -1,7 +1,14 @@
 {
-  "name": "karaoke-file",
+  "name": "karafun-plus",
   "version": "4.0.0",
   "description": "File d'attente équitable pour bar karaoké, pilote la file de KaraFun via la télécommande",
+  "license": "Unlicense",
+  "homepage": "https://github.com/jpfroud/karafun-plus#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jpfroud/karafun-plus.git"
+  },
+  "bugs": "https://github.com/jpfroud/karafun-plus/issues",
   "main": "server.js",
   "private": true,
   "scripts": {

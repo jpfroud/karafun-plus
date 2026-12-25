@@ -1,3 +1,9 @@
+# Fins de ligne : LF dans Git pour tout le monde, quel que soit le réglage du poste.
+* text=auto
+# Lancés par Windows : CRLF partout, même dans un ZIP du dépôt. Avec des LF seuls, cmd.exe
+# peut manquer une étiquette de goto.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
 # Scripts des hooks lancés par bash, y compris sous Windows (Git Bash).
 *.sh text eol=lf
 # Hooks de .claude/hooks, dont le hook git pre-push, sans extension et lancé par sh.

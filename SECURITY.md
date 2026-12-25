@@ -215,6 +215,16 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   d'exception : corriger par `overrides` dans `package.json` ou, sans version
   corrigée dans la branche gardée, rendre l'étape `npm-audit` non bloquante
   dans une PR relue, avec sa raison ici.
+- **Alertes de CodeQL qui ne sont pas des défauts** : elles décrivent ce que le
+  programme doit faire. Les fermer dans l'onglet Security avec la raison ci-dessous.
+
+  | Règle | Où | Pourquoi |
+  |---|---|---|
+  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. |
+  | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
+  | `http-to-file-access` | `karafun.js` (`_record`) | Le journal technique garde les messages de KaraFun : du JSON, une ligne par message, dans un fichier nommé par la date et jamais exécuté. |
+  | `file-system-race` | `server-update.js` (`readJson`) | Le fichier ouvert est comparé à celui qui a été vérifié (`dev` et `ino`), et un lien symbolique est refusé. |
+
 - **Paquets Debian sans correctif publié** : rien à faire tant que Debian n'a
   pas corrigé. Ils ne sont donc pas dans l'onglet Security, qui ne montre que ce
   qui se corrige ; la liste entière est dans le journal du job « Trivy (image

@@ -55,6 +55,8 @@ Une nouvelle fonction ou un changement visible par le bar ou les chanteurs se di
 
 La suite est verte quand elle finit avec le code 0 et la ligne « T1 et recette approfondie hors ligne OK ». Un échec n'arrête pas les autres fichiers : ils sont tous nommés à la fin, chacun se relance seul avec `node test/<fichier>`. Un essai qui échoue ne se relance pas tel quel pour voir : on cherche pourquoi.
 
+La mise en forme suit `.editorconfig`, que la plupart des éditeurs appliquent d'eux-mêmes ; `test/mise-en-forme.test.js` la vérifie.
+
 `RAPPORT-TEST.md` garde le résultat sur le poste (il n'est pas publié) : durée, versions des outils, essais ignorés et limites.
 
 ## Essayer une branche au bar

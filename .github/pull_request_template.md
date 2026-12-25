@@ -1,3 +1,5 @@
+<!-- Le titre de la PR devient une ligne des notes de version : l'écrire pour le gérant du bar. -->
+
 ## Changement
 
 <!-- Ce que fait la PR et pourquoi, en quelques lignes. -->

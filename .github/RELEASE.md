@@ -98,6 +98,7 @@ Un échec ne publie rien, sauf une attestation, faite en dernier : la release re
 
 - **Kit Windows** : `KIT-BAR-KARAFUN.zip`, son empreinte et son attestation (`KIT-BAR-KARAFUN.zip.sigstore.json`). Le JAR Timefold, Node.js et Java 25 sont inclus ; les notices sont sous `LICENCES-JAVA/`, `node/LICENSE` et `solver-runtime/legal/`.
 - **Image Docker** : `ghcr.io/jpfroud/karafun-plus:vX.Y.Z`. `latest` suit la plus haute version sans suffixe.
+- **Notes de version** : une ligne par PR fusionnée, avec son titre. Celles de Dependabot (étiquette `dependencies`) sont à part, sous « Composants mis à jour » (`.github/release.yml`).
 - **SBOM** au format CycloneDX : `karafun-plus-vX.Y.Z-npm.cdx.json` (dépendances npm de production) et `karafun-plus-vX.Y.Z-solveur.cdx.json` (optimiseur Java).
 
 Vérifier que le kit et l'image sortent bien de ce workflow, avec GitHub CLI :
