@@ -862,7 +862,8 @@ Une pastille sur l'onglet « Ma table » compte les demandes qui attendent, cell
 |---|---|
 | **Android**, avec Chrome | « Installer l'application », puis elle accepte et active les notifications. « Juste les notifications » suffit à qui ne veut rien installer. |
 | **Android**, sans ce bouton (autre navigateur, application déjà là) | « Activer les notifications », rien à installer |
-| **iPhone ou iPad**, Safari, iOS 17.2 ou plus récent | trois gestes, que la page montre : Partager, « Sur l'écran d'accueil », puis ouvrir l'icône, qui propose les notifications. Apple n'accorde aux sites ni bouton d'installation, ni notification dans le navigateur. |
+| **iPhone ou iPad** (iOS 17.2 ou plus récent), avec Safari, Chrome, Firefox ou Edge | trois gestes, que la page montre : Partager, « Sur l'écran d'accueil », puis ouvrir l'icône, qui propose les notifications. Apple n'accorde aux sites ni bouton d'installation, ni notification dans le navigateur. |
+| **iPhone ou iPad**, avec Brave, Opera, ou une page ouverte dans Instagram, Snapchat… | « Continuer dans Safari » : ces applications ne savent pas poser l'icône. Sa place et ses chansons l'y suivent, sans nouvelle inscription, puis viennent les trois gestes. Brave demande d'abord la permission d'ouvrir Safari. |
 
 **L'application « Karaoké ».** C'est la page elle-même, avec son icône sur le téléphone : gratuite, sans compte, et elle se supprime comme les autres. Elle ouvre directement la place de la personne, sans rescanner. Un autre soir, la personne scanne le QR de sa table et s'inscrit comme d'habitude ; l'application retrouve ensuite cette nouvelle place. Si tu la changes de table en cours de soirée, l'application le dit et montre « Ouvrir ma place ».
 

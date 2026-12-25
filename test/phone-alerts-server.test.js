@@ -40,7 +40,7 @@ function harness(t) {
   const fixtureProcess = Object.create(process);
   fixtureProcess.argv = [...process.argv, '--demo'];
   const context = { require: name => name === 'fs' ? quietFs : fromServer(name), __dirname: root, process: fixtureProcess,
-    console: { ...console, log() {} }, Buffer, URL, setTimeout, clearTimeout, setImmediate, AbortSignal };
+    console: { ...console, log() {} }, Buffer, URL, Date, setTimeout, clearTimeout, setImmediate, AbortSignal };
   vm.runInNewContext(source.slice(0, source.lastIndexOf('main().catch(')) + `
     ensureSoloGroup();
     globalThis.fixture = { sched, settings, handlers, access, phoneAlerts, clearEvening, handle: server.listeners('request')[0] };
@@ -297,6 +297,106 @@ test('page sans mémoire, même téléphone : ses personnes lui sont rendues ; j
   assert.equal('restored' in await bob.poll({ tokens: [] }), false);
   await staff('person/leave', { personId: alice.id });
   assert.equal('restored' in await alice.poll({ tokens: [] }), false);
+});
+
+// Sur iPhone, Brave ne pose pas l'icône : sa page continue dans Safari, qui
+// gère à son tour la personne au lieu de l'inscrire une seconde fois.
+test('même téléphone, autre navigateur : le lien y amène ses personnes, une fois, pendant une demi-heure ; chacun garde ses témoins', async t => {
+  const { f, http, staff, phone, clock } = harness(t);
+  const alice = await phone('1', 'Alice'), bob = await phone('1', 'Bob');
+  const ask = (tokens = [alice.token], access = alice.access) => http('POST', '/api/table/phone/link', { headers: { cookie: alice.cookie }, body: { table: '1', access, tokens } });
+  const link = async () => (await ask()).body.code;
+  // Ce que reçoit un navigateur neuf, ou celui qui a déjà ces témoins ou ces jetons.
+  const open = async (suite, { cookie = '', tokens = [] } = {}) => {
+    const { status, body, cookie: given } = await http('GET', `/api/state?${new URLSearchParams({ table: '1', access: alice.access, suite })}`,
+      { headers: { cookie, 'x-person-tokens': JSON.stringify(tokens) } });
+    assert.equal(status, 200, JSON.stringify(body));
+    return { link: body.phoneLink, given: body.restored?.map(({ id, token }) => [id, token]), managed: body.managedIds, cookie: given, place: body.place };
+  };
+  const hers = [[alice.id, alice.token]], dead = { link: { lost: true }, given: undefined, managed: [], cookie: '', place: undefined };
+
+  const code = await link();
+  assert.match(code, /^[A-Za-z0-9_-]{22}$/);
+  const safari = await open(code);
+  assert.deepEqual([safari.link, safari.given, safari.managed], [{ names: ['Alice'] }, hers, [alice.id]]);
+  assert.match(safari.cookie, /^karaoke_device=[^;]{32}; karaoke_solo_device=[^;]{32}$/);
+  assert.ok(alice.cookie.split('; ').every(one => !safari.cookie.includes(one)), 'des témoins à lui');
+  const icon = () => alice.poll({ tokens: [], cookie: safari.cookie });
+  assert.deepEqual((await icon()).managedIds, [alice.id], 'l’icône posée depuis Safari la retrouve');
+  assert.deepEqual([(await alice.poll()).managedIds, (await ask()).status], [[alice.id], 200], 'le premier navigateur garde la main, et peut redonner un lien');
+
+  // Réponse perdue en route : la page redemande. Une minute plus tard, plus rien.
+  const again = await link();
+  await open(again);
+  clock.at += 59000;
+  assert.deepEqual((await open(again)).given, hers);
+  clock.at += 1000;
+  assert.deepEqual(await open(again), dead);
+
+  // Navigateur qui a déjà quelqu'un ce soir : il gère les deux, avec ses témoins.
+  const both = await open(await link(), { cookie: bob.cookie, tokens: [bob.token] });
+  assert.deepEqual([both.link, both.given.map(([id]) => id).sort(), [...both.managed].sort(), both.cookie],
+    [{ names: ['Alice'] }, [alice.id, bob.id].sort(), [alice.id, bob.id].sort(), bob.cookie]);
+  // « Un prénom par téléphone » : refusé, comme une reprise. Le lien attend.
+  f.sched.people.get(alice.id).deviceHash = 'autre';
+  await staff('settings', { onePersonPerPhone: true });
+  const waiting = await link();
+  const refused = await open(waiting, { cookie: bob.cookie, tokens: [bob.token] });
+  assert.deepEqual([refused.link, refused.managed, refused.cookie], [{ kept: ['Bob'] }, [bob.id], '']);
+  await staff('person/leave', { personId: bob.id });
+  const { given, managed } = await open(waiting, { cookie: bob.cookie, tokens: [bob.token] });
+  assert.deepEqual([given, [...managed].sort()], [hers, [alice.id, bob.id].sort()], 'Bob, parti, garde son jeton : le bar peut le réactiver');
+
+  // Un seul lien par personne, une demi-heure au plus, à qui la gère vraiment.
+  const [first, second] = [await link(), await link()];
+  assert.deepEqual(await open(first), dead);
+  clock.at += 30 * 60000;
+  assert.deepEqual(await open(second), dead);
+  for (const wrong of ['', 'x', 'x'.repeat(22)]) assert.deepEqual(await open(wrong), dead);
+  for (const tokens of [null, [], ['faux', 7], [bob.token]]) {
+    const { status, body } = await ask(tokens);
+    assert.deepEqual([status, body.code], [400, 'NO_PERSON']);
+  }
+  assert.equal((await ask([alice.token], 'faux')).body.code, 'TABLE_ACCESS');
+
+  // Déplacée par le bar entre-temps : la page neuve apprend où elle est.
+  // Reprise par un autre téléphone : le lien ne l'y suit pas.
+  const moving = await link();
+  f.sched.table('2').headcount = 6;
+  const there = `/t/2/${f.access.issue('2')}`;
+  await staff('people/move', { from: '1', to: '2', personIds: [alice.id] });
+  const moved = await open(moving);
+  assert.deepEqual([moved.given, moved.place], [undefined, there]);
+  await staff('people/move', { from: '2', to: '1', personIds: [alice.id] });
+  const stolen = await link();
+  const { code: share } = await f.handlers['POST /api/table/person/share']({}, {}, { table: '1', access: alice.access, personId: alice.id, token: alice.token });
+  assert.equal((await http('POST', '/api/table/person/claim', { body: { table: '1', access: alice.access, personId: alice.id, code: share } })).status, 200);
+  assert.deepEqual(await open(stolen), dead);
+});
+
+// Relecture du 25 décembre 2026 : avec les mêmes témoins des deux côtés, le
+// lien liait les deux navigateurs pour trois mois, et l'icône d'un autre soir,
+// qui garde les anciens, ne retrouvait plus rien.
+test('lien vers un autre navigateur : l’icône d’un autre soir retrouve la place ; la soirée finie, les deux ne se connaissent plus', async t => {
+  const { f, http, phone } = harness(t);
+  const before = await phone('1', 'Alice'); // dans Safari, dont l'icône garde les témoins
+  f.clearEvening();
+  const place = async cookie => (await before.read({ tokens: [], cookie })).body.place;
+  const alice = await phone('1', 'Alice'); // dans Brave
+  assert.equal(await place(before.cookie), undefined);
+  const follow = async () => {
+    const { body: { code } } = await http('POST', '/api/table/phone/link', { headers: { cookie: alice.cookie }, body: { table: '1', access: alice.access, tokens: [alice.token] } });
+    return `/api/state?${new URLSearchParams({ table: '1', access: alice.access, suite: code })}`;
+  };
+  const { cookie } = await http('GET', await follow(), { headers: { cookie: before.cookie } });
+  assert.deepEqual([cookie, await place(before.cookie)], [before.cookie, `/t/1/${alice.access}`]);
+
+  const late = await follow();
+  f.clearEvening();
+  const tonight = await phone('1', 'Alice', alice.cookie);
+  assert.deepEqual([await place(alice.cookie), await place(before.cookie)], [`/t/1/${tonight.access}`, undefined]);
+  const { body } = await http('GET', late.replace(alice.access, tonight.access), {});
+  assert.deepEqual([body.phoneLink, body.managedIds], [{ lost: true }, []]);
 });
 
 // L'application garde l'adresse du premier soir, morte dès le lendemain : elle

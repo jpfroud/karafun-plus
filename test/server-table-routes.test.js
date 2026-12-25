@@ -1720,9 +1720,10 @@ test('C3 : reprise à une table ordinaire puis retour « En solo » : l’ancien
 test('C3 : contrôle général des routes de table : PERSON_MOVED pour une personne déplacée, rien ne change', async () => {
   const routes = [...source.matchAll(/^ {2}'POST (\/api\/table\/[^']+)'/gm)].map(m => m[1]);
   // Un prénom par téléphone (18 décembre 2026) : ses deux routes ont leurs
-  // propres cas (« un prénom par téléphone : routes du téléphone… »).
+  // propres cas (« un prénom par téléphone : routes du téléphone… »). Le lien
+  // vers un autre navigateur aussi (phone-alerts-server.test.js).
   const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/solo/open', '/api/table/enter',
-    '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel'];
+    '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link'];
   const listed = source.match(/p\.startsWith\('\/api\/table\/'\) && !\[([^\]]+)\]\.includes\(p\)/);
   assert.ok(listed, 'liste des routes à contrôle propre introuvable');
   assert.deepEqual(listed[1].replace(/\s+/g, ' ').split(',').map(x => x.trim().replace(/'/g, '')), ownControl,
@@ -1870,6 +1871,47 @@ test('un prénom par téléphone : une personne passée d’« En solo » à une
   r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: sam.cookie });
   assert.equal(r.body.request?.status, 'pending', r.text);
   assert.deepEqual(plain(f.staffState().phoneRequests).map(request => request.managed), [['Sam']], 'le bar voit Sam');
+});
+
+// Relecture du 25 décembre 2026 : une personne continuée dans Safari ne
+// comptait plus dans le premier navigateur, qui en inscrivait une autre sans
+// demander ; un second lien menait alors les deux à Safari.
+test('un prénom par téléphone : continuée dans un autre navigateur, une personne compte dans les deux ; l’accord du bar vaut aussi pour le lien', async () => {
+  const f = harness({ persistent: true });
+  await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
+  const t4 = openTable(f, '4', 6);
+  const [lea, max, tom] = [await joinTable(f, t4, 'Léa'), await joinTable(f, t4, 'Max'), await joinTable(f, t4, 'Tom')];
+  const follow = async (who, cookie) => {
+    const { body } = await post(f, '/api/table/phone/link', { ...t4, tokens: [who.token] }, { cookie: who.cookie });
+    return get(f, `/api/state?table=4&access=${t4.access}&suite=${body.code}`, { cookie });
+  };
+  const add = async (name, cookie) => { const { status, body } = await post(f, '/api/table/person', { ...t4, name }, { cookie }); return [status, body.code]; };
+  // Un second lien de ce même navigateur, ouvert dans un troisième : les trois la gèrent.
+  const [safari, chrome] = [soloCookie(await follow(lea)), soloCookie(await follow(lea))];
+  for (const cookie of [lea.cookie, safari, chrome]) assert.deepEqual(await add('Zoé', cookie), [409, 'PHONE_LIMIT']);
+  // Le bar voit qui ce premier navigateur gère toujours, sa place « En solo » comprise.
+  const { tb, invite } = openSolo(f);
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() }, cookie: lea.cookie });
+  await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: `${lea.cookie}; ${sam.cookie}` });
+  assert.deepEqual(plain(f.staffState().phoneRequests).map(request => request.managed), [['Léa', 'Sam']]);
+
+  // Deux personnes permises à l'un ou à l'autre : le lien l'apporte.
+  const allow = async ({ cookie }) => {
+    await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie });
+    const { id } = f.staffState().phoneRequests.find(request => request.managed.length === 1);
+    assert.equal((await staffPost(f, '/api/staff/phone/grant', { id, limit: 2 })).status, 200);
+  };
+  const [ines, noe] = [await joinTable(f, t4, 'Inès'), await joinTable(f, t4, 'Noé')];
+  assert.deepEqual((await follow(max, tom.cookie)).body.phoneLink, { kept: ['Tom'] });
+  await allow(tom);
+  assert.deepEqual((await follow(max, tom.cookie)).body.phoneLink, { names: ['Max'] });
+  await allow(ines);
+  assert.deepEqual((await follow(ines, noe.cookie)).body.phoneLink, { names: ['Inès'] });
+
+  // Reprise par un autre téléphone : elle ne compte plus dans aucun des deux.
+  const { body: { code } } = await post(f, '/api/table/person/share', { ...t4, personId: max.personId, token: max.token }, { cookie: max.cookie });
+  assert.equal((await post(f, '/api/table/person/claim', { ...t4, personId: max.personId, code })).status, 200);
+  assert.deepEqual(await add('Zoé', max.cookie), [200, undefined]);
 });
 
 // Demande du 18 décembre 2026 : la règle se coupe et se rallume depuis la page

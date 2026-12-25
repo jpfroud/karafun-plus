@@ -129,3 +129,59 @@ test('téléphone d’Alice, page fermée : l’invitation de Zoé s’affiche q
     assert.deepEqual(await people(), ['Alice']);
   }
 });
+
+// Demande du gérant du 25 décembre 2026 : inscrit dans Brave, il a dû rouvrir
+// la page dans Safari pour poser l'icône, et s'y inscrire une seconde fois.
+test('iPhone, page ouverte dans Brave : Safari, puis l’icône, retrouvent Alice et sa chanson sans deuxième inscription', async t => {
+  const chromium = loadPlaywright();
+  if (!chromium) return skipped('Passage de Brave à Safari en navigateur');
+  const { port, staff, tablePath, stop } = await startDemo(3370);
+  t.after(stop);
+  await staff('/api/staff/tables-create', { count: 1, headcount: 6 });
+  await staff('/api/staff/settings', { auto: false }); // sa chanson reste dans la liste
+  const browser = await chromium.launch({ channel: 'chromium' });
+  t.after(() => browser.close());
+  const origin = `http://localhost:${port}`, path = await tablePath('1');
+  // Navigateur neuf d'un iPhone, qui n'a pas de notifications hors de l'icône.
+  const iPhone = async (options, cookies = []) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'fr-FR', hasTouch: true,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' });
+    await context.addInitScript(({ brave, icon }) => {
+      navigator.standalone = !!icon;
+      if (brave) navigator.brave = { isBrave: async () => true };
+      if (!icon) delete window.Notification;
+    }, options);
+    await context.addCookies(cookies);
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    return page;
+  };
+  const place = page => page.evaluate(() => ({ people: [...document.querySelectorAll('#peopleList .person-name')].map(node => node.textContent),
+    songs: document.querySelectorAll('#peopleList [data-song-more]').length, form: document.querySelector('#joinBox').hidden === false }));
+  const hers = { people: ['Alice'], songs: 1, form: false };
+
+  const brave = await iPhone({ brave: true });
+  await brave.goto(`${origin}${path}`);
+  await brave.fill('#firstName', 'Alice');
+  await brave.click('#joinSubmit');
+  await brave.waitForSelector('#peopleList .person-name');
+  await brave.evaluate(async () => {
+    const [, , table, access] = location.pathname.split('/');
+    const [[personId, token]] = Object.entries(JSON.parse(localStorage.getItem(`kfPeople:${table}:${access}`)));
+    await fetch('/api/table/song', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table, access, personId, token, song: { songId: 1, title: 'Shallow', artist: 'Lady Gaga' } }) });
+  });
+  await brave.waitForSelector('#peopleList [data-song-more]');
+  await brave.click('#alertsToggle');
+  await brave.waitForSelector('#appSheet[data-step="safari"]');
+  const href = await brave.getAttribute('#sheetPanel a.btn.primary', 'href');
+  assert.ok(href.startsWith(`x-safari-${origin}${path}?suite=`), href);
+
+  const safari = await iPhone({});
+  await safari.goto(href.replace('x-safari-', ''));
+  await safari.waitForSelector('#appSheet[data-step="guide"]');
+  assert.deepEqual([await place(safari), new URL(safari.url()).search], [hers, '']);
+  const icon = await iPhone({ icon: true }, await safari.context().cookies());
+  await icon.goto(href.replace('x-safari-', '')); // Safari a pu garder cette adresse-là pour l'icône
+  await icon.waitForSelector('#peopleList [data-song-more]');
+  assert.deepEqual([await place(icon), await place(brave), (await staff('/api/staff/state')).body.people.length], [hers, hers, 1]);
+});

@@ -647,6 +647,11 @@
   let transferLink = new URLSearchParams(location.search || '').get('reprise') || '';
   // QR de l'événement privé (bar privatisé) : un seul QR pour tout le monde.
   let eventToken = new URLSearchParams(location.search || '').get('evenement') || '';
+  // « Continuer dans Safari » : la place prise dans un autre navigateur de ce
+  // téléphone. Restée là-bas, la page dit pourquoi (renderTransfer).
+  let phoneLink = new URLSearchParams(location.search || '').get('suite') || '';
+  let phoneLinkOpening = false;
+  let phoneLinkMissed = null; // { lost } : lien mort ; { kept } : qui ce navigateur gère déjà
   function forgetQueryParam(name) {
     const params = new URLSearchParams(location.search || '');
     params.delete(name);
@@ -685,6 +690,9 @@
     const saved = JSON.parse(localStorage.getItem(tokensKey) || '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) personTokens = saved;
   } catch (_) { /* Stockage désactivé. */ }
+  // Jetons des personnes gérées ici, présentés à chaque lecture.
+  const tokensHeader = () => ({ 'x-person-tokens': JSON.stringify([...new Set([...Object.values(personTokens), legacyToken])]
+    .filter(token => token && typeof token === 'string')) });
   const signalsKey = `kfSignals:${tableId}:${access}`;
   const attentionKey = `kfAttention:${tableId}:${access}`;
   let signalsOn = true;
@@ -1209,23 +1217,25 @@
     $('signalsToggle').setAttribute('aria-pressed', String(signalsOn));
     $('alertsToggle').textContent = on ? t('Désactiver les notifications') : t('Activer les notifications');
     $('alertsToggle').setAttribute('aria-pressed', String(on));
-    $('alertsToggle').hidden = !alertsPossible() && !needsHomeScreen();
+    $('alertsToggle').hidden = !alertsPossible() && !homeScreenStep();
     // Une ligne (E2) : la page peut dormir, ou doit rester ouverte.
     $('alertsHelp').textContent = on && state?.alerts === true ? t('Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.')
       : t('Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
   }
 
   const alertsPossible = () => !!(window.isSecureContext && window.Notification && Notification.permission !== 'denied');
-  // iPhone et iPad : dans Safari, aucune notification ; il faut d'abord poser la
-  // page sur l'écran d'accueil, ce que la fiche explique. Depuis iOS 17.2 et
-  // dans Safari seulement : avant, ou posée par un autre navigateur, l'icône ne
-  // retrouverait pas la personne (devicePeople).
-  function needsHomeScreen() {
+  // iPhone et iPad : aucune notification dans un navigateur, il faut d'abord
+  // poser la page sur l'écran d'accueil. 'guide' : Safari, Chrome, Firefox et
+  // Edge le font, et iOS y recopie leurs témoins, qui retrouvent la personne
+  // (devicePeople). 'safari' : Brave, qui se donne pour Safari, d'autres, et
+  // toute page ouverte dans une application ne le font pas ; elle continue dans
+  // Safari. '' : inutile, ou avant iOS 17.2, qui ne recopiait rien.
+  function homeScreenStep() {
     const browser = String(navigator.userAgent || '');
-    if (!window.isSecureContext || window.Notification || navigator.standalone !== false || inAppBrowser ||
-      /\b(?:CriOS|FxiOS|EdgiOS|OPiOS|OPT|GSA|DuckDuckGo|Ddg)\//.test(browser)) return false;
+    if (!window.isSecureContext || window.Notification || navigator.standalone !== false) return '';
     const [, major, minor] = /\bOS (\d+)_(\d+)/.exec(browser) || [];
-    return !(Number(major) < 17 || (Number(major) === 17 && Number(minor) < 2));
+    if (Number(major) < 17 || (Number(major) === 17 && Number(minor) < 2)) return '';
+    return navigator.brave || inAppBrowser || !/\bSafari\//.test(browser) || /\b(?:OPiOS|OPT|GSA|DuckDuckGo|Ddg)\//.test(browser) ? 'safari' : 'guide';
   }
 
   // ------------------------------------------------ l'application et ses notifications
@@ -1233,23 +1243,32 @@
   // fiche, ouverte par « Activer les notifications » et proposée d'office une
   // fois par soirée à qui va chanter. Sur Android, un bouton installe la page
   // comme une application. Apple n'offre rien de tel aux pages : sur iPhone, la
-  // fiche montre les trois gestes. Dans l'application, restent les
-  // notifications, qu'aucun navigateur n'accorde sans un geste de la personne.
+  // fiche montre les trois gestes, ou mène d'abord à Safari. Dans
+  // l'application, restent les notifications, qu'aucun navigateur n'accorde
+  // sans un geste de la personne.
   const inApp = navigator.standalone === true ||
     (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
   // Sur Android, l'application partage la mémoire du navigateur : chacun sa fiche.
   const offerKey = inApp ? 'kfOfferApp' : 'kfOffer';
   const OFFER_MS = 2500;    // le temps de voir son titre dans la liste
   const INSTALL_MS = 30000; // fin d'installation jamais annoncée (Chrome ancien)
+  const SAFARI_MS = 3000;   // au-delà, Safari ne s'est pas ouvert
   let installEvent = null;  // invite d'Android, confiée à la page ; elle ne sert qu'une fois
   let installSignal = () => {};
   let offerTimer = null;
   let offerShown = false;   // stockage désactivé : une fois par page
 
   // Sa première page, selon le téléphone.
-  const appStep = () => needsHomeScreen() ? 'guide' : installEvent ? 'install' : 'alerts';
+  const appStep = () => homeScreenStep() || (installEvent ? 'install' : 'alerts');
 
-  function openAppSheet(step) {
+  // L'adresse de cette page, avec les personnes gérées ici. Demandée avant
+  // d'ouvrir la fiche 'safari' : Brave n'ouvre Safari que d'un lien touché.
+  async function safariLink() {
+    const { code } = await post('/api/table/phone/link', { tokens: Object.values(personTokens) });
+    return `${location.href.split(/[?#]/)[0]}?suite=${code}`;
+  }
+
+  function openAppSheet(step, link = '') {
     const say = (words, look = 'small') => `<p class="${look}">${esc(words)}</p>`;
     const button = (what, label, look = '') => `<button type="button" class="btn ${look}" ${what}>${esc(label)}</button>`;
     const call = t('On te prévient quand c’est à toi ?');
@@ -1267,17 +1286,34 @@
       guide: { title: call, actions: button('data-close-sheet', t('J’ai compris'), 'primary'),
         body: `${say(t('Installe l’application Karaoké en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.'))}
           <ol class="transfer-steps">
-            <li>${esc(t('Touche Partager'))} <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg><br><span class="muted">${esc(t('Tu ne le vois pas ? Il est dans le menu à côté de l’adresse.'))}</span></li>
+            <li>${esc(t('Touche Partager'))} <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg><br><span class="muted">${esc(/\b(?:CriOS|FxiOS|EdgiOS)\//.test(navigator.userAgent) ? t('Tu ne le vois pas ? Il est dans le menu du navigateur.') : t('Tu ne le vois pas ? Il est dans le menu à côté de l’adresse.'))}</span></li>
             <li>${esc(t('Choisis « Sur l’écran d’accueil », plus bas dans la liste, puis touche « Ajouter »'))}</li>
             <li>${esc(t('Ouvre l’icône « Karaoké » : tes chansons t’y attendent, et elle te proposera les notifications'))}</li>
           </ol>${say(t('Déjà installée ? Ouvre-la, elle retrouve ta place.'))}${free}` },
+      // `x-safari-` devant l'adresse : iOS (17 et suivants) l'ouvre dans Safari.
+      safari: { title: call, body: say(t('Ce navigateur ne peut pas te prévenir. Safari, oui : ta place et tes chansons t’y suivent.')),
+        actions: `<a class="btn primary" id="toSafari" href="x-safari-${esc(link)}">${esc(t('Continuer dans Safari'))}</a>
+          <div id="safariStuck" hidden>${say(t('Safari ne s’ouvre pas ? Copie le lien, puis colle-le dans Safari.'))}${button('data-app="copy"', t('Copier le lien'))}</div>${later}` },
       alerts: { title: inApp ? t('Dernière étape : les notifications') : call, actions: alerts,
         body: say(t('Ton téléphone te prévient quand c’est ton tour ou qu’on te propose un duo, même verrouillé.')) },
     }[step];
     openSheet(`<div class="row" id="appSheet" data-step="${step}"><img class="app-icon" src="/icon-192.png" alt="" width="40" height="40"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       ${body}${actions ? `<div class="sheet-actions">${actions}</div>` : ''}`);
+    // Lien pris : au retour sur cette page, il a servi (visibilitychange).
+    const took = () => { if ($('appSheet')) $('appSheet').dataset.took = 'yes'; };
+    const copy = async () => {
+      const copied = await copyLink(link);
+      if (copied) took();
+      toast(copied ? t('Lien copié : colle-le dans Safari.') : t('Ce navigateur refuse la copie.'), !copied);
+    };
+    // Copie proposée seulement si Safari ne vient pas : qui ouvre ce lien gère
+    // la personne pour la soirée, il n'est pas fait pour être envoyé.
+    $('toSafari')?.addEventListener('click', () => {
+      took();
+      setTimeout(() => { if ($('safariStuck')) $('safariStuck').hidden = false; }, SAFARI_MS);
+    });
     for (const node of $('sheetPanel').querySelectorAll('[data-app]')) {
-      node.addEventListener('click', () => perform(node, node.dataset.app === 'install' ? installApp : enableAlerts));
+      node.addEventListener('click', () => perform(node, { install: installApp, alerts: enableAlerts, copy }[node.dataset.app]));
     }
   }
 
@@ -1294,16 +1330,42 @@
     const sings = person => list(person.songs).length || list(person.inKaraFun).length ||
       list(state.queue).some(item => list(item.ids).map(String).includes(String(person.id)));
     if (offerTimer || !offerable() || !managedPeople().some(person => inApp || sings(person))) return;
-    offerTimer = setTimeout(() => {
+    const toastNode = $('toast');
+    const free = () => offerable() && !document.hidden && !invalidAccess && activeTab === 'table' && !songDrag && $('nameGate').hidden && !typingNow() &&
+      (toastNode.hidden || toastNode.className === 'toast') && !managedPeople().some(person => ALERTS.nextKey(state, person));
+    offerTimer = setTimeout(async () => {
+      const step = appStep();
+      let link = '';
+      if (step === 'safari' && free()) {
+        // Refusé par le serveur, le lien le sera toujours ; réseau coupé, le relevé suivant réessaie.
+        try { link = await safariLink(); } catch (error) { offerShown = !!error.status; }
+      }
       offerTimer = null;
-      const toastNode = $('toast');
-      if (!offerable() || document.hidden || invalidAccess || activeTab !== 'table' || songDrag || !$('nameGate').hidden || typingNow() ||
-        (!toastNode.hidden && toastNode.className !== 'toast') || managedPeople().some(person => ALERTS.nextKey(state, person))) return;
-      offerShown = true;
-      try { localStorage.setItem(offerKey, `${tableId}:${access}`); } catch (_) { /* offerShown suffit. */ }
+      if (!free() || (step === 'safari' && !link)) return;
+      noteOffer();
       toastNode.hidden = true;
-      openAppSheet(appStep());
+      openAppSheet(step, link);
     }, OFFER_MS);
+  }
+  function noteOffer() {
+    offerShown = true;
+    try { localStorage.setItem(offerKey, `${tableId}:${access}`); } catch (_) { /* offerShown suffit. */ }
+  }
+  // Page ouverte par « Continuer dans Safari » : la fiche suit aussitôt, à la
+  // place de l'autre navigateur. Pas dans l'icône, dont l'adresse garde
+  // parfois ce lien : la règle ci-dessus y suffit.
+  function continueHere() {
+    const names = list(state.phoneLink?.names);
+    phoneLink = '';
+    forgetQueryParam('suite');
+    if (phoneLinkMissed?.kept) return; // restée dans l'autre navigateur : renderTransfer le dit
+    if (state.place) { location.replace(state.place); return; } // déplacée par le bar entre-temps
+    if (!names.length) return; // lien mort : renderTransfer le dit aussi
+    toast(t('Ta place et tes chansons sont bien ici, {name}.', { name: listNames(names) }));
+    const step = appStep();
+    if (inApp || step === 'safari' || alertsOn() || $('alertsToggle').hidden) return;
+    noteOffer();
+    openAppSheet(step);
   }
 
   async function installApp() {
@@ -1906,11 +1968,11 @@
 
   function collectInfos() {
     const infos = followInfos();
-    if (closedSource) return infos;
+    if (closedSource || invalidAccess) return infos;
     // L'icône ouvre toujours la table où elle a été posée, que sa personne a
     // quittée ce soir. Sans y aller d'office : sur Android, un QR scanné ouvre
     // aussi l'application, peut-être pour inscrire quelqu'un ici.
-    if (inApp && !invalidAccess && state?.place) infos.push({ key: 'place', tone: 'hot', noClose: true, place: state.place, text: t('Ta place et tes chansons de ce soir sont ailleurs.') });
+    if (inApp && state?.place) infos.push({ key: 'place', tone: 'hot', noClose: true, place: state.place, text: t('Ta place et tes chansons de ce soir sont ailleurs.') });
     const people = managedPeople();
     // Duos ouverts des autres (« Qui veut chanter en duo avec moi ? ») : une
     // seule carte pour tous (demande du 6 décembre 2026 : un bandeau par appel
@@ -2380,7 +2442,7 @@
       error.retryAfter = Math.ceil((catalogReadRetryUntil - Date.now()) / 1000);
       throw error;
     }
-    const headers = catalogRead ? { 'x-table-id': tableId, 'x-table-access': access,
+    const headers = catalogRead ? { 'x-table-id': tableId, 'x-table-access': access, ...tokensHeader(),
       ...(soloInvitation ? { 'x-solo-invitation': soloInvitation } : {}), ...options.headers } : options.headers;
     const read = !options.method;
     const limit = read && typeof AbortController === 'function' ? new AbortController() : null;
@@ -2434,20 +2496,22 @@
   // téléphone l'endort aussitôt.
   async function refresh({ leaving = false } = {}) {
     if (invalidAccess) return showInvalidLink();
+    // Lien vers Safari : une seule lecture à la fois. De deux réponses croisées,
+    // ce navigateur garderait les témoins de l'une, et le serveur ceux de l'autre.
+    if (phoneLink) { if (phoneLinkOpening) return; phoneLinkOpening = true; }
     const number = ++stateRequest;
     const startedAt = Date.now();
     const params = new URLSearchParams({ table: tableId, access });
     if (soloInvitation) params.set('invitation', soloInvitation);
     if (transferLink) params.set('reprise', transferLink);
     if (eventToken) params.set('evenement', eventToken);
-    const credentials = Object.values(personTokens).filter(value => typeof value === 'string');
-    if (legacyToken && !credentials.includes(legacyToken)) credentials.push(legacyToken);
+    if (phoneLink) params.set('suite', phoneLink);
     try {
       // Dernière activité vue par le bar : seulement une page visible. La page
       // cachée continue d'interroger (notifications), sans compter comme activité
       // (« 0 » ; sans en-tête, le serveur compte une page d'avant la mise à jour).
       const data = await request(`/api/state?${params}`, {
-        headers: { 'x-person-tokens': JSON.stringify(credentials), 'x-page-visible': document.hidden ? '0' : '1', ...alertsHeader() },
+        headers: { ...tokensHeader(), 'x-page-visible': document.hidden ? '0' : '1', ...alertsHeader() },
         ...(leaving ? { keepalive: true } : {}),
       });
       if (number !== stateRequest) return;
@@ -2470,9 +2534,10 @@
       state = data;
       // Écart entre l'horloge du serveur et celle du téléphone (barre de lecture).
       clockSkew = Number.isFinite(data.now) ? data.now - Date.now() : 0;
-      // Page neuve sur ce même téléphone (icône de l'écran d'accueil) : ses
-      // personnes lui sont rendues.
+      // Page neuve sur ce même téléphone (icône de l'écran d'accueil, autre
+      // navigateur) : ses personnes lui sont rendues.
       for (const { id, token } of list(data.restored)) savePersonToken(id, token);
+      if (phoneLink) phoneLinkMissed = data.phoneLink?.lost || data.phoneLink?.kept ? data.phoneLink : null;
       // Réponses données avant cette lecture : l'état les montre déjà.
       for (const [key, at] of answered) if (at <= startedAt) answered.delete(key);
       // Réglages de titre enregistrés avant cette lecture : le serveur les montre.
@@ -2518,6 +2583,7 @@
       try { render(); } finally { transferNotice = ''; }
       if (!document.hidden) shownAt = data.now;
       renderAlertPreference();
+      if (phoneLink) continueHere();
       offerApp();
       // Une fois par page : le navigateur a pu changer l'abonnement gardé.
       if (data.alerts === undefined || !subscribedAt) subscribePhone().catch(() => { /* Nouvel essai dans une minute. */ });
@@ -2547,7 +2613,7 @@
         return;
       }
       setConnection(() => t('Hors ligne'), 'bad');
-    }
+    } finally { phoneLinkOpening = false; }
   }
 
   // L'état de connexion est gardé sous forme de fonction pour suivre la langue.
@@ -2576,10 +2642,18 @@
     $('tab-catalog').hidden = true;
     document.querySelector('.tabs').hidden = true;
     // Téléphone resté sur une soirée close, ou lien faux : le serveur ne les
-    // distingue pas, le texte couvre les deux (A2).
+    // distingue pas, le texte couvre les deux (A2). De la dernière lecture, il ne
+    // reste rien : ni chanson en cours, ni Battle à rejoindre, ni heure de
+    // fermeture, ni demande annoncée dans le titre de l'onglet.
+    state = { ...state, stage: null, next: null, battle: null, closing: null };
+    renderStage([]);
+    renderClosing();
+    attentionItems = [];
+    updateTitle();
+    $('battleJoin').hidden = true;
+    showStageBox();
     $('stageWho').textContent = t('Lien périmé');
     $('stageWhat').textContent = '';
-    $('nextBox').hidden = true;
     setConnection(() => t('Lien périmé'), 'warn');
   }
 
@@ -2886,10 +2960,17 @@
       return;
     }
     const offer = transferLink ? state?.transferOffer : null;
-    $('transferBox').hidden = !offer;
-    if (!offer) return;
+    const stranded = phoneLinkMissed && (phoneLinkMissed.kept || !managedPeople().length);
+    $('transferBox').hidden = !offer && !stranded;
+    if (!offer && !stranded) return;
     const close = `<button type="button" class="btn" data-transfer-dismiss>${esc(t('Fermer'))}</button>`;
-    if (offer.invalid || offer.moved) {
+    if (stranded) {
+      $('transferHeading').textContent = t('Ta place est restée dans l’autre navigateur');
+      $('transferText').textContent = phoneLinkMissed.kept
+        ? t('Ce navigateur gère déjà {name} ce soir. Continue dans l’autre, ou vois avec le bar.', { name: listNames(phoneLinkMissed.kept) })
+        : t('Ce lien ne sert qu’une fois. Dans l’autre navigateur, touche « Activer les notifications » pour en avoir un nouveau.');
+      $('transferActions').innerHTML = close;
+    } else if (offer.invalid || offer.moved) {
       $('transferHeading').textContent = t('Lien de transfert expiré');
       $('transferText').textContent = !offer.moved
         ? t('Ce lien a déjà servi ou n’est plus valable. Demande un nouveau lien à l’autre téléphone, ou au bar.')
@@ -2912,7 +2993,7 @@
   }
 
   $('transferBox').addEventListener('click', event => {
-    if (event.target.closest('[data-transfer-dismiss]')) { forgetTransferLink(); renderTransfer(); renderNameGate(); return; }
+    if (event.target.closest('[data-transfer-dismiss]')) { phoneLinkMissed = null; forgetTransferLink(); renderTransfer(); renderNameGate(); return; }
     const claim = event.target.closest('[data-transfer-claim]');
     const offer = state?.transferOffer;
     if (!claim || !offer?.personId) return;
@@ -4535,9 +4616,11 @@
   });
 
   $('alertsToggle').addEventListener('click', () => {
-    if (!alertsOn() && appStep() !== 'alerts') { openAppSheet(appStep()); return; }
+    const step = alertsOn() ? '' : appStep();
+    if (step === 'guide' || step === 'install') { openAppSheet(step); return; }
     perform($('alertsToggle'), async () => {
-      if (!alertsOn()) return enableAlerts();
+      if (step === 'safari') return openAppSheet(step, await safariLink());
+      if (step) return enableAlerts();
       saveAlertPreference(false);
       toast(t('Notifications du navigateur désactivées.'));
       await unsubscribePhone().catch(() => { /* Déjà rendu. */ });
@@ -4758,6 +4841,8 @@
     window.addEventListener('popstate', event => {
       if (awaitingBack) { finishBack(); return; }
       if (Date.now() < lateBackUntil) { lateBackUntil = 0; return; }
+      // Lien mort : aucun écran à retrouver, Retour quitte la page.
+      if (invalidAccess || closedSource) { try { browserHistory.back(); } catch (_) { /* */ } return; }
       // Retour ne ferme pas une demande en attente : l'étape est remise.
       if (!$('attention').hidden) { try { browserHistory.pushState(navState(), ''); } catch (_) { /* */ } return; }
       const target = event.state?.kf ? event.state : { root: true, tab: 'table', catalog: 'categories', sheet: false };
@@ -5503,6 +5588,7 @@
   document.addEventListener('visibilitychange', () => {
     updateTitle();
     if (document.hidden) { flushTunes(); if (alertsId && !invalidAccess) refresh({ leaving: true }); return; }
+    if ($('appSheet')?.dataset.took) closeSheet(); // revenue de Safari : son lien a servi
     if (!invalidAccess) refresh(); else if (inApp && access) seekPlace();
     closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
   });

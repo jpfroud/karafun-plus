@@ -356,6 +356,7 @@ function boot(options = {}) {
     ...(options.language !== undefined ? { language: options.language } : {}),
     ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}),
     ...(options.standalone !== undefined ? { standalone: options.standalone } : {}),
+    ...(options.brave ? { brave: { isBrave: async () => true } } : {}),
     vibrate: pattern => { page.vibrations.push([...pattern]); return true; },
     // options.share en fonction : sa réponse (refus, annulation) suit le partage.
     ...(options.share ? { share: async data => { page.shares.push({ ...data }); if (typeof options.share === 'function') await options.share(data); } } : {}),
@@ -549,10 +550,37 @@ function assertInvalidLink(page, { who = 'Lien périmé', conn = 'Lien périmé'
   assert.equal(page.document.querySelector('.tabs').hidden, true, 'barre d’onglets masquée');
   assert.equal(page.node('stageWho').textContent, who);
   assert.equal(page.node('stageWhat').textContent, '');
-  assert.equal(page.node('nextBox').hidden, true);
+  // Rien de la dernière lecture : ni pochette, ni barre de lecture, ni suite, ni Battle, ni message.
+  assert.equal(page.node('stageCover').textContent, '🎤');
+  for (const id of ['stageProgress', 'nextBox', 'closingBox', 'battleJoin', 'infoBar']) assert.equal(page.node(id).hidden, true, id);
+  assert.doesNotMatch(page.document.title, /^\(|🔴/, 'aucune demande annoncée dans le titre de l’onglet');
   assert.equal(page.node('conn').textContent, conn);
   assert.equal(page.node('conn').className, 'pill warn');
 }
+
+// Vu sur l'écran d'un téléphone à la fin d'une soirée jouée sur KaraFun, le 25
+// décembre 2026 : sous « Lien périmé », la dernière chanson et « reste 3 min » ;
+// au-dessus, un duo accepté dix minutes plus tôt. Relecture : l'heure de
+// fermeture du bar restait aussi, et « (1) » dans le titre de l'onglet.
+test('soirée close pendant une chanson : rien d’elle ne reste sous « Lien périmé »', async () => {
+  let over = false;
+  const alice = person('alice', 'Alice', { inbox: [{ id: 'n1', kind: 'songRemoved', at: Date.now(), params: { title: 'Hit' } }],
+    invites: [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Slow' } }] });
+  const progress = { elapsedSec: 60, durationSec: 240, paused: false, rate: 1 };
+  const page = await open({ respond: url => over && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined,
+    state: baseState({ now: Date.now(), tablePeople: [alice], next: { singer: 'Bob', title: 'Autre' }, closing: { at: Date.now() + 3600000 },
+      stage: { kind: 'battle', singer: 'Alice', title: 'Hit', artist: 'X', img: 'https://exemple.fr/hit.jpg', progress },
+      battle: { phase: 'cooldown', id: 'b1', joinUrl: 'https://exemple.fr/battle' } }) });
+  assert.deepEqual([page.node('battleJoin').hidden, page.node('infoBar').hidden, page.node('stageCover').textContent === '🎤'], [false, false, false]);
+  assert.deepEqual([page.node('closingBox').hidden, page.document.title], [false, '(1) Karaoké — ma table']);
+  page.state.stage.kind = 'song';
+  await page.poll();
+  assert.equal(page.node('stageProgress').hidden, false);
+  over = true;
+  await page.poll();
+  await page.runTimers(1100);
+  assertInvalidLink(page);
+});
 
 test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur', async () => {
   for (const pathname of ['/t/1', '/t/%E0%A4%A/secret']) {
@@ -655,6 +683,15 @@ test('lien mort : la fiche ouverte et la fenêtre de prénom laissent voir le me
   await page.poll();
   assert.equal(page.sheetOpen(), false);
   assertInvalidLink(page);
+  // Relecture : Retour (Android) ramenait la page de la soirée sous le message. Il la quitte.
+  const steps = [];
+  for (let press = 0; press < 3; press++) {
+    page.history.back();
+    await page.settle();
+    assertInvalidLink(page);
+    steps.push(page.history.index);
+  }
+  assert.deepEqual(steps, [0, 0, 0], 'un seul appui');
   dead = false;
   const solo = await open({ path: '/t/Comptoir/secret', state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true },
     tablePeople: [person('alice', 'Personne 1', { nameRequired: true })] }), respond: url => dead && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
@@ -1404,31 +1441,179 @@ test('notifications : service lent, la personne n’attend pas devant un bouton 
   assert.equal(late.subscriptions().length, 1);
 });
 
-test('iPhone : dans Safari, le bouton explique l’icône de l’écran d’accueil ; seulement là où elle retrouve la personne', async () => {
-  const browser = (version, name) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${name}`;
-  const iPhone = version => browser(version, 'Version/18.5 Mobile/15E148 Safari/604.1');
+// Sur iPhone, seule l'icône de l'écran d'accueil notifie. Page ouverte dans
+// `name` : la fin du nom qu'un navigateur se donne.
+const IN_SAFARI = 'Version/18.5 Mobile/15E148 Safari/604.1';
+const IN_CHROME = 'CriOS/138.0.7204.119 Mobile/15E148 Safari/604.1';
+const iPhone = (name = IN_SAFARI, version = '18_5') => ({ secure: true, standalone: false,
+  userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${name}` });
+const SUITE = 'CODE-DE-SUITE';
+const toSafari = page => page.posts.filter(([url]) => url === '/api/table/phone/link').map(([, body]) => body);
+
+test('iPhone : la fiche montre les gestes où le navigateur pose l’icône, mène à Safari où il ne la pose pas ; rien où elle ne retrouverait pas la personne', async () => {
+  const brave = { brave: true }; // il se fait passer pour Safari
   const iPad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
-  const safari = { secure: true, standalone: false, userAgent: iPhone('18_5') };
-  const shown = async options => !(await open({ ...safari, ...options })).node('alertsToggle').hidden;
-  for (const [options, expected, why] of [[{}, true, 'iPhone récent'], [{ userAgent: iPhone('17_2_1') }, true, 'iOS 17.2'], [{ userAgent: iPad }, true, 'iPad'],
-    [{ userAgent: iPhone('17_1') }, false, 'iOS 17.1'], [{ userAgent: iPhone('16_7') }, false, 'iOS 16'], [{ secure: false }, false, 'page en http'],
-    [{ standalone: undefined }, false, 'autre téléphone'], [{ userAgent: `${iPhone('18_5')} Instagram 400.0` }, false, 'navigateur d’une application'],
-    [{ userAgent: browser('18_5', 'CriOS/138.0.7204.119 Mobile/15E148 Safari/604.1') }, false, 'Chrome'],
-    [{ userAgent: browser('18_5', 'FxiOS/140.0 Mobile/15E148 Safari/605.1.15') }, false, 'Firefox'],
-    [{ userAgent: browser('18_5', 'Version/18.0 EdgiOS/138.0.3351.65 Mobile/15E148 Safari/604.1') }, false, 'Edge'],
-    [{ standalone: true, notification: { permission: 'denied' } }, false, 'refusées dans l’icône']]) assert.equal(await shown(options), expected, why);
+  for (const [options, expected, why] of [[iPhone(), 'guide', 'Safari'], [iPhone(IN_SAFARI, '17_2_1'), 'guide', 'iOS 17.2'], [{ ...iPhone(), userAgent: iPad }, 'guide', 'iPad'],
+    [iPhone(IN_CHROME), 'guide', 'Chrome'], [iPhone('FxiOS/140.0 Mobile/15E148 Safari/605.1.15'), 'guide', 'Firefox'],
+    [iPhone('Version/18.0 EdgiOS/138.0.3351.65 Mobile/15E148 Safari/604.1'), 'guide', 'Edge'],
+    [{ ...iPhone(), ...brave }, 'safari', 'Brave'], [iPhone(`${IN_SAFARI} OPT/5.4.1`), 'safari', 'Opera'], [iPhone('GSA/375.0 Mobile/15E148 Safari/604.1'), 'safari', 'application Google'],
+    [iPhone('Version/18.5 Mobile/15E148 DuckDuckGo/7 Safari/605.1.15'), 'safari', 'DuckDuckGo'],
+    [iPhone('Mobile/15E148 Snapchat/13.40.0.40 (like Safari/8621.2.5, panda)'), 'safari', 'Snapchat'], [iPhone('Mobile/15E148'), 'safari', 'page d’une application'],
+    [iPhone(IN_SAFARI, '17_1'), null, 'iOS 17.1'], [{ ...iPhone(IN_SAFARI, '16_7'), ...brave }, null, 'Brave, iOS 16'], [{ ...iPhone(), secure: false }, null, 'page en http'],
+    [{ ...iPhone(), standalone: undefined }, null, 'autre téléphone'], [{ ...iPhone(), standalone: true, notification: { permission: 'denied' } }, null, 'refusées dans l’icône']]) {
+    const page = await open({ respond: url => url === '/api/table/phone/link' ? { code: SUITE } : undefined, ...options });
+    if (!page.node('alertsToggle').hidden) await page.click(page.node('alertsToggle'));
+    assert.equal(appStep(page), expected, why);
+  }
 
   // D'office après une chanson, puis à la demande.
-  const page = await open(safari);
-  await page.runTimers(2500);
-  for (const open of [() => {}, () => page.click(page.node('alertsToggle'))]) {
-    await open();
-    assert.equal(appStep(page), 'guide');
-    assert.equal(page.node('sheetPanel').querySelectorAll('li').length, 3);
-    await page.tap('sheetPanel', '.btn.primary');
-    assert.equal(page.sheetOpen(), false);
+  for (const [name, menu] of [[IN_SAFARI, 'dans le menu à côté de l’adresse.'], [IN_CHROME, 'dans le menu du navigateur.']]) {
+    const page = await open(iPhone(name));
+    await page.runTimers(2500);
+    for (const open of [() => {}, () => page.click(page.node('alertsToggle'))]) {
+      await open();
+      assert.equal(appStep(page), 'guide');
+      const [share, ...others] = page.node('sheetPanel').querySelectorAll('li');
+      assert.ok(share.textContent.endsWith(menu), share.textContent);
+      assert.equal(others.length, 2);
+      await page.tap('sheetPanel', '.btn.primary');
+      assert.equal(page.sheetOpen(), false);
+    }
+    assert.deepEqual([page.storage.has('kfAlerts'), toSafari(page)], [false, []], 'le choix se fait dans l’icône');
   }
-  assert.equal(page.storage.has('kfAlerts'), false, 'le choix se fait dans l’icône');
+});
+
+// Essai du gérant du 25 décembre 2026 : inscrit dans Brave, qui ne pose pas
+// l'icône, il a rouvert le lien dans Safari ; son prénom y était déjà pris.
+test('iPhone, Brave : la fiche ouvre Safari avec la place de la personne ; il ne vient pas, le lien se copie ; au retour, elle est refermée', async () => {
+  let answer = { code: SUITE };
+  const brave = { ...iPhone(), brave: true, storage: { 'kfPeople:1:secret': '{"alice":"jeton-a"}' }, respond: url => url === '/api/table/phone/link' ? answer : undefined };
+  const page = await open(brave);
+  await page.runTimers(2500);
+  const link = `https://chant.example.test/t/1/secret?suite=${SUITE}`;
+  assert.deepEqual([appStep(page), page.node('toSafari').getAttribute('href'), page.node('safariStuck').hidden], ['safari', `x-safari-${link}`, true]);
+  // Téléphone verrouillé avant qu'elle l'ait lue : proposée une fois, elle reste.
+  page.dispatch(page.document, 'visibilitychange');
+  await page.settle();
+  assert.equal(appStep(page), 'safari');
+  await page.click(page.node('toSafari'));
+  await page.runTimers(3000);
+  assert.equal(page.node('safariStuck').hidden, false, 'toujours là : Safari ne s’est pas ouvert');
+  await page.tap('sheetPanel', '[data-app="copy"]');
+  assert.deepEqual([page.copies, page.toast().text, appStep(page)], [[link], 'Lien copié : colle-le dans Safari.', 'safari']);
+  // Revenue de Safari : le lien a servi, le prochain sera neuf.
+  await page.click(page.node('toSafari'));
+  page.dispatch(page.document, 'visibilitychange');
+  await page.runTimers(3000);
+  assert.equal(page.sheetOpen(), false);
+  await page.poll();
+  await page.runTimers(2500);
+  assert.deepEqual([page.sheetOpen(), toSafari(page)], [false, [{ table: '1', access: 'secret', tokens: ['jeton-a'] }]], 'proposée une fois');
+  await page.click(page.node('alertsToggle'));
+  assert.deepEqual([appStep(page), toSafari(page).length], ['safari', 2]);
+  await page.tap('sheetPanel', '[data-app="copy"]');
+  page.dispatch(page.document, 'visibilitychange');
+  await page.settle();
+  assert.equal(page.sheetOpen(), false, 'lien copié : pris aussi');
+
+  const stuck = await open({ ...brave, clipboardFails: true });
+  await stuck.click(stuck.node('alertsToggle'));
+  await stuck.tap('sheetPanel', '[data-app="copy"]');
+  assert.deepEqual([stuck.toast().text, stuck.toast().bad], ['Ce navigateur refuse la copie.', true]);
+
+  // Sans lien, rien ne s'ouvre d'office : le réseau revenu, elle réessaie ; le
+  // serveur ne peut pas en donner (témoins refusés, en solo), elle n'insiste pas.
+  for (const [failure, asked] of [[new Error('coupé'), 2], [reply(400, { error: 'Ce navigateur ne garde pas ta place.' }), 1]]) {
+    answer = failure;
+    const alone = await open(brave);
+    for (let i = 0; i < 2; i++) { await alone.runTimers(2500); await alone.poll(); }
+    assert.deepEqual([alone.sheetOpen(), alone.node('toast').hidden, toSafari(alone).length], [false, true, asked]);
+    await alone.click(alone.node('alertsToggle'));
+    assert.deepEqual([alone.sheetOpen(), alone.toast().bad], [false, true], 'à la demande : la raison');
+  }
+  // Partie ailleurs pendant que le lien se prépare : la fiche attend.
+  let send;
+  answer = new Promise(resolve => { send = () => resolve({ code: SUITE }); });
+  const away = await open(brave);
+  await away.runTimers(2500);
+  await away.click(away.node('nav-catalog'));
+  send();
+  await away.settle();
+  assert.equal(away.sheetOpen(), false);
+});
+
+test('« Continuer dans Safari » : la place suit et les gestes s’affichent aussitôt ; restée là-bas, la page dit pourquoi', async () => {
+  const search = `?suite=${SUITE}`;
+  const restored = baseState({ restored: [{ id: 'alice', token: 'jeton-a' }], phoneLink: { names: ['Alice'] } });
+  const page = await open({ ...iPhone(), search, state: restored });
+  const asked = () => new URLSearchParams(page.stateRequests().at(-1).url.split('?')[1]).get('suite');
+  assert.deepEqual([asked(), page.history.urls.at(-1), appStep(page)], [SUITE, '/t/1/secret', 'guide']);
+  assert.deepEqual([page.storage.get('kfPeople:1:secret'), page.toast().text], ['{"alice":"jeton-a"}', 'Ta place et tes chansons sont bien ici, Alice.']);
+  await page.tap('sheetPanel', '.btn.primary');
+  delete page.state.restored;
+  await page.poll();
+  await page.runTimers(2500);
+  assert.deepEqual([asked(), page.sheetOpen()], [null, false], 'une fois');
+
+  // Android ou ordinateur, lien collé là : les notifications, sans détour ; déjà
+  // actives, rien. Dans l'icône, dont l'adresse garde le lien, seule la règle
+  // « une fois par soirée » joue : pas à chaque ouverture.
+  const elsewhere = async options => appStep((await alertsPage({ ...UNASKED, search, state: restored, ...options })).page);
+  assert.deepEqual([await elsewhere(), await elsewhere({ notification: { permission: 'granted' }, storage: ON }), await elsewhere({ standalone: true })], ['alerts', null, null]);
+  const moved = await open({ ...iPhone(), search, state: baseState({ managedIds: [], phoneLink: { names: ['Alice'] }, place: '/t/2/autre' }) });
+  assert.deepEqual([moved.replaced, moved.sheetOpen()], [['/t/2/autre'], false], 'changée de table entre-temps');
+  // Une demande attend déjà Alice : elle passe devant, les gestes viennent après.
+  const alice = person('alice', 'Alice', { invites: [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }] });
+  const busy = await open({ ...iPhone(), search, state: { ...restored, tablePeople: [alice] },
+    respond: url => url === '/api/table/duet/answer' ? (alice.invites = [], { ok: true }) : undefined });
+  assert.deepEqual([busy.node('attention').hidden, busy.node('sheet').inert], [false, true]);
+  await busy.tap('attentionChoices', 'button');
+  assert.deepEqual([busy.node('attention').hidden, busy.node('sheet').inert, appStep(busy)], [true, false, 'guide']);
+
+  // Une lecture à la fois : de deux réponses croisées, ce navigateur garderait
+  // les témoins de l'une, et le serveur ceux de l'autre. Coupée, elle repart.
+  let answer = null;
+  const slow = await open({ ...iPhone(), search, respond: url => url.startsWith('/api/state?') && !answer
+    ? new Promise((_, reject) => { answer = () => reject(new Error('coupé')); }) : undefined, state: restored });
+  slow.dispatch(slow.document, 'visibilitychange');
+  await slow.settle();
+  assert.equal(slow.stateRequests().length, 1);
+  answer();
+  await slow.settle();
+  await slow.poll();
+  assert.deepEqual([slow.stateRequests().map(({ url }) => url.includes(SUITE)), appStep(slow)], [[true, true], 'guide']);
+
+  const lost = await open({ ...iPhone(), search, state: baseState({ managedIds: [], phoneLink: { lost: true } }) });
+  const card = () => [lost.node('transferBox').hidden, lost.node('transferHeading').textContent];
+  assert.deepEqual([...card(), appStep(lost)], [false, 'Ta place est restée dans l’autre navigateur', null]);
+  assert.match(lost.node('transferText').textContent, /ne sert qu’une fois.*« Activer les notifications »/);
+  delete lost.state.phoneLink;
+  await lost.poll();
+  assert.equal(card()[0], false, 'elle reste, le temps de la lire');
+  lost.state.managedIds = ['alice'];
+  await lost.poll();
+  assert.equal(card()[0], true, 'inscrite ici : plus rien à dire');
+  lost.state.managedIds = [];
+  await lost.poll();
+  await lost.tap('transferActions', '[data-transfer-dismiss]');
+  await lost.poll();
+  assert.equal(card()[0], true);
+
+  // Safari est déjà pris par quelqu'un d'autre : rien n'est annoncé, rien ne s'installe.
+  const taken = await open({ ...iPhone(), search, state: baseState({ phoneLink: { kept: ['Alice', 'Bob'] } }) });
+  assert.deepEqual([taken.node('toast').hidden, taken.sheetOpen(), taken.node('transferHeading').textContent, taken.node('transferText').textContent],
+    [true, false, 'Ta place est restée dans l’autre navigateur', 'Ce navigateur gère déjà Alice et Bob ce soir. Continue dans l’autre, ou vois avec le bar.']);
+  delete taken.state.phoneLink;
+  await taken.poll();
+  assert.equal(taken.node('transferBox').hidden, false);
+  await taken.tap('transferActions', '[data-transfer-dismiss]');
+  assert.equal(taken.node('transferBox').hidden, true);
+  // Et inscrit à une autre table : la page le dit au lieu d'y aller.
+  const elsewhereTaken = await open({ ...iPhone(), search, state: baseState({ managedIds: [], phoneLink: { kept: ['Bob'] }, place: '/t/2/autre' }) });
+  assert.deepEqual([elsewhereTaken.replaced, elsewhereTaken.node('transferBox').hidden], [[], false]);
+  // Icône dont l'adresse garde ce lien, mort depuis : elle s'ouvre comme d'habitude.
+  const icon = await open({ ...iPhone(), standalone: true, search, state: baseState({ phoneLink: { lost: true } }) });
+  assert.deepEqual([icon.node('transferBox').hidden, icon.node('toast').hidden], [true, true]);
 });
 
 test('icône de l’écran d’accueil : page neuve, ses personnes lui sont rendues ; fichier des annonces perdu : la page se recharge', async () => {
@@ -2797,12 +2982,13 @@ test('catalogue : chaque lecture apporte le QR de table sans changer les URL', a
   assert.ok(read, 'le catalogue est demandé');
   assert.equal(read.headers['x-table-id'], '1');
   assert.equal(read.headers['x-table-access'], 'secret');
-  const solo = await open({ path: '/t/Comptoir/secret', search: '?invitation=qr-personnel',
+  const solo = await open({ path: '/t/Comptoir/secret', search: '?invitation=qr-personnel', storage: { 'kfPeople:Comptoir:secret': '{"alice":"jeton-a"}' },
     state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 1 } }) });
   await solo.click(solo.node('nav-catalog'));
   const soloRead = solo.requests.find(request => request.url.startsWith('/api/catalog/'));
   assert.equal(soloRead.headers['x-table-id'], 'Comptoir');
   assert.equal(soloRead.headers['x-solo-invitation'], 'qr-personnel');
+  assert.equal(soloRead.headers['x-person-tokens'], '["jeton-a"]', 'place continuée dans Safari : son jeton la prouve encore ici');
 });
 
 test('catalogue saturé : Réessayer attend Retry-After, même après un changement d’onglet', async () => {

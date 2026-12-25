@@ -190,6 +190,14 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   l'empreinte de ces jetons, jamais les jetons.
 - **Abus** : cinq téléphones par personne, 2 000 en tout, 60 confirmations par
   minute, et des essais espacés quand un service refuse.
+- **« Continuer dans Safari »** (iPhone, `createPhoneLink` dans `server.js`). Qui
+  ouvre ce lien gère les mêmes personnes que le navigateur qui l'a demandé, pour
+  la soirée ; aucun cookie ne passe de l'un à l'autre, et rien ne les lie
+  ensuite. C'est un code de 128 bits, donné au seul navigateur qui gère déjà ces
+  personnes, un à la fois. Il sert une fois, une demi-heure au plus, et le
+  serveur n'en garde que l'empreinte, en mémoire. La page l'ouvre directement
+  dans Safari, et ne propose de le copier que si Safari ne vient pas. Un QR de
+  reprise du bar retire la personne à tous les deux.
 
 ## Risques connus et acceptés
 
