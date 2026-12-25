@@ -247,9 +247,16 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. |
   | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
   | `xss-through-exception` | `public/client.html` | L'adresse de la place de ce soir accompagne le refus du serveur, qui l'écrit lui-même (`devicePlace`) : aucun texte d'erreur n'y entre. |
-  | `http-to-file-access` | `karafun.js` (`_record`) | Le journal technique garde les messages de KaraFun : du JSON, une ligne par message, dans un fichier nommé par la date et jamais exécuté. |
+  | `http-to-file-access` | `karafun.js` (`_record`), `server.js` (`appLog`) | Journaux : une ligne par message (JSON, ou texte nettoyé par `logText`), dans un fichier nommé par la date et jamais exécuté. |
+  | `http-to-file-access` | `lib/durable-write.js` | Soirée et photos, dans `data/` : noms fixes, identifiant de soirée vérifié (`validId`) ou empreinte de la photo, jamais un chemin reçu. |
   | `file-system-race` | `server-update.js` (`readJson`) | Le fichier ouvert est comparé à celui qui a été vérifié (`dev` et `ino`), et un lien symbolique est refusé. |
 
+- **Playwright installé par sa version, sans empreinte** (Scorecard,
+  `PinnedDependenciesID`, dans `ci.yml` et `release.yml`) : il ne sert qu'aux
+  essais, dans des jobs en lecture seule, et n'entre ni dans le kit ni dans
+  l'image. La version est exacte, et le registre npm n'accepte pas deux contenus
+  pour une même version. `test/workflows.test.js` (W10) refuse toute autre
+  installation de ce genre. Fermer ces alertes avec cette raison.
 - **Paquets Debian sans correctif publié** : rien à faire tant que Debian n'a
   pas corrigé. Ils ne sont donc pas dans l'onglet Security, qui ne montre que ce
   qui se corrige ; la liste entière est dans le journal du job « Trivy (image

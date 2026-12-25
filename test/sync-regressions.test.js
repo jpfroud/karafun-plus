@@ -8,7 +8,8 @@ const { createRequire } = require('node:module');
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
-const { KaraFunBridge, BATTLE_MOD, isBattleItem, normalizeKcsItem } = require('../karafun');
+const { KaraFunBridge, BATTLE_MOD, isBattleItem, normalizeKcsItem, normalizeResults } = require('../karafun');
+const { normalizeSong } = require('../catalog');
 
 const root = path.join(__dirname, '..');
 const fromServer = createRequire(path.join(root, 'server.js'));
@@ -29,7 +30,7 @@ function harness() {
   };
   vm.runInNewContext(source.slice(0, entry) + `
     globalThis.fixture = { sched, access, sync, publicState, presenceCandidate, battleModeAnswer, journal, wireBridge,
-      settings, clearEvening, clearQueue, battleVote,
+      settings, clearEvening, clearQueue, battleVote, rememberBattleSongs,
       staffPlay() { return handlers['POST /api/staff/kf'](null, null, { action: 'play' }); },
       finishBattle() { return handlers['POST /api/staff/battle/resolve'](null, null, { outcome: 'finished' }); },
       handle(route, body) { return handlers[route](null, null, body); },
@@ -285,6 +286,66 @@ test('duo déjà vu dans KaraFun ce soir : la Battle part directement avec le mo
   f.bridge.queue = [saraCopy('battle-uuid', { mod: SARA_MOD })];
   f.sync();
   assert.equal(f.battleVote.view().automation.status, 'queued');
+});
+
+// Réponses réelles de la recherche et des listes de KaraFun (25 décembre 2026) :
+// chaque titre y porte ses modes, `songMods`. Une Battle du bar sur « Les
+// démons de minuit », jamais passé par la file, arrivait en chanson normale.
+const battleOf = (id, subtype, caption, isDefault = false) => ({ id, type: 'battle', subtype, isDefault, caption });
+const FOUND = [
+  { kind: 'une voix', raw: { songId: 114877, title: 'N\'envoie jamais', artist: 'Valérie Lemercier',
+    songMods: [battleOf(1, 1, null, true)] }, mod: BATTLE_MOD },
+  { kind: 'duo', raw: { songId: 18179, title: 'Sarà perché ti amo', artist: 'Ricchi e Poveri',
+    songMods: [battleOf(2, 1, 'Angela Brambati'), battleOf(3, 1, 'Angelo Sotgiu'), battleOf(4, 2, 'Angela Brambati|Angelo Sotgiu', true)] },
+  mod: SARA_MOD },
+  { kind: 'voix nommées', raw: { songId: 8164, title: 'Les démons de minuit', artist: 'Images',
+    songMods: [battleOf(2, 1, 'Images'), battleOf(4, 2, 'Images|(Adlib)', true)] },
+  mod: { id: 2, caption: 'Images', data: { battle: { subtype: 1 } } } },
+  { kind: 'duo numéroté depuis 1', raw: { songId: 47362, title: 'Les démons de minuit', artist: 'Collectif Métissé & Joniece Jamison',
+    songMods: [battleOf(1, 1, 'Joniece Jamison'), battleOf(2, 1, 'Collectif Métissé'), battleOf(3, 2, 'Joniece Jamison|Collectif Métissé', true)] },
+  mod: { id: 1, caption: 'Joniece Jamison', data: { battle: { subtype: 1 } } } },
+];
+
+test('titre jamais passé par la file : sa Battle part avec le mode que donne le catalogue, au bar comme après un vote', () => {
+  const sources = { recherche: raw => normalizeResults([raw]), liste: raw => [normalizeSong(raw)] };
+  for (const [source, read] of Object.entries(sources)) for (const { kind, raw, mod } of FOUND) {
+    for (const voted of [false, true]) {
+      const f = harness(), name = `${kind}, ${source}, ${voted ? 'vote' : 'bar'}`;
+      const learned = new KaraFunBridge();
+      f.bridge.battleModForSong = (...args) => learned.battleModForSong(...args);
+      const shown = f.rememberBattleSongs(read(raw));
+      assert.equal(Object.hasOwn(shown[0], 'battleMod'), false, `${name} : rien de plus pour les téléphones`);
+      // Même titre relu dans une réponse sans modes : le mode connu reste.
+      f.rememberBattleSongs([{ songId: raw.songId, title: raw.title, artist: raw.artist }]);
+      if (voted) {
+        f.battleVote.propose({ personId: 'client', personName: 'Client', eligiblePersonIds: ['client'],
+          songs: [song(raw.songId, raw.title)], proposerChoice: raw.songId });
+        if (f.battleVote.view().phase === 'voting') f.battleVote.closeNow();
+        f.sync();
+      } else f.handle('POST /api/staff/battle/launch', { song: { songId: raw.songId } });
+      f.sync();
+      assert.deepEqual(JSON.parse(JSON.stringify(f.battleModes)), [{ add: raw.songId, mod }], name);
+    }
+  }
+});
+
+test('mode du catalogue : une vraie Battle vue dans KaraFun l’emporte, les voix de la file non ; modes illisibles ignorés', () => {
+  const duo = FOUND[3], link = new KaraFunBridge();
+  const queued = options => normalizeKcsItem({ id: 'q', song: { id: { type: 1, id: duo.raw.songId }, title: duo.raw.title,
+    songTracks: [{ caption: 'Joniece Jamison', type: 5 }, { caption: 'Collectif Métissé', type: 6 }], ...(options ? { options } : {}) } });
+  link._learnBattleMods([queued()]);
+  assert.equal(link.battleModForSong(duo.raw.songId).id, 2, 'sans catalogue : numéro déduit des voix');
+  assert.deepEqual(link.battleModForSong(duo.raw.songId, duo.mod), duo.mod);
+  const second = { id: 2, caption: 'Collectif Métissé', data: { battle: { subtype: 1 } } };
+  link._learnBattleMods([queued({ mod: second })]);
+  assert.deepEqual(link.battleModForSong(duo.raw.songId, duo.mod), second);
+  for (const songMods of [undefined, null, 'x', {}, [], [null], [battleOf(4, 2, 'A|B')], [{ ...battleOf(1, 1, 'A'), type: 'solo' }],
+    [battleOf('2', 1, 'A')], [battleOf(0, 1, 'A')]]) {
+    const raw = { songId: 9, title: 'T', songMods };
+    assert.equal(Object.hasOwn(normalizeResults([raw])[0], 'battleMod'), false, JSON.stringify(songMods));
+    assert.equal(Object.hasOwn(normalizeSong(raw), 'battleMod'), false, JSON.stringify(songMods));
+  }
+  assert.equal(normalizeSong({ songId: 9, title: 'T', songMods: [battleOf(2, 1, 'x'.repeat(5000))] }).battleMod.caption.length, 100);
 });
 
 test('titre à une voix ajouté sans mode Battle : rien n’est retiré ni modifié, la demande attend le bar', () => {
@@ -625,6 +686,41 @@ test('une Battle créée directement dans KaraFun suspend aussi la lecture du ti
   f.sync();
   assert.equal(f.plays.length, 1, 'la lecture ne reprend qu’après confirmation de la commande');
   f.bridge.status = { state: 'playing', current: next };
+  f.sync();
+  assert.equal(f.battleVote.view().automation.status, 'released');
+});
+
+// Vrai KaraFun, 25 décembre 2026 : « Lecture » partie 1 ms après l'arrivée du
+// titre, pendant son chargement, a été ignorée ; il est resté chargé, en pause.
+test('la reprise après Battle redemande une fois « Lecture » à un titre chargé qui ne part pas', () => {
+  const f = harness();
+  f.battleVote.observeExternalBattle(battleItem('battle-reprise', song(5091, 'Battle')));
+  f.battleVote.updateAutomation('after');
+  f.battleVote.updateAutomation('resuming');
+  const next = item('titre-suivant', song(99, 'Titre suivant'), 'Le bar');
+  f.bridge.queue = [next];
+  f.bridge.seenLoading = () => true;
+  f.bridge.status = { state: 'idle', kcsState: 1, current: next };
+  f.sync();
+  assert.equal(f.plays.length, 1);
+  const later = () => { f.battleVote.automation.resumePlaySentAt -= 2_000; f.sync(); };
+  f.bridge.status = { state: 'idle', kcsState: 3, current: next };
+  f.sync();
+  assert.equal(f.plays.length, 1, 'KaraFun a le temps de lancer le titre');
+  f.bridge.status = { state: 'loading', kcsState: 2, current: next };
+  later();
+  assert.equal(f.plays.length, 1, 'rien pendant le chargement');
+  f.bridge.status = { state: 'idle', kcsState: 3, current: next };
+  const sentAt = f.battleVote.automation.resumePlaySentAt;
+  f.battleVote.automation.resumePlaySentAt = sentAt - 3_600_000;
+  f.sync();
+  assert.equal(f.plays.length, 1, 'geste du bar trop ancien : rien ne part');
+  f.battleVote.automation.resumePlaySentAt = sentAt;
+  f.sync();
+  assert.equal(f.plays.length, 2, 'titre chargé et arrêté : « Lecture » repart');
+  later();
+  assert.equal(f.plays.length, 2, 'une seule fois');
+  f.bridge.status = { state: 'playing', kcsState: 4, current: next };
   f.sync();
   assert.equal(f.battleVote.view().automation.status, 'released');
 });

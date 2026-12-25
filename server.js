@@ -372,6 +372,8 @@ const battleCatalogSongs = new Map();
 const catalogCovers = new Map(); // songId → adresse https de la vignette
 // Durées données par le catalogue ou la recherche de KaraFun (barre de lecture).
 const catalogDurations = new Map(); // songId → secondes
+// Mode Battle de chaque titre (catalogBattleMod, catalog.js), pour syncBattle.
+const catalogBattleMods = new Map(); // songId → mode
 function coverUrl(value) {
   if (typeof value !== 'string' || !value || value.length > 500) return null;
   let url;
@@ -384,6 +386,8 @@ function rememberBattleSongs(songs) {
     const title = String(song?.title || '').trim();
     const artist = String(song?.artist || '').trim();
     if (song && typeof song === 'object') song.img = coverUrl(song.img);
+    const battleMod = song?.battleMod;
+    if (battleMod) delete song.battleMod; // rien de plus pour les téléphones
     if (!Number.isSafeInteger(songId) || songId <= 0 || !title || title.length > 100 || artist.length > 80) continue;
     battleCatalogSongs.delete(songId);
     battleCatalogSongs.set(songId, { songId, title, artist });
@@ -395,6 +399,8 @@ function rememberBattleSongs(songs) {
     const duration = stageProgress.trustedDuration(song.duration);
     if (duration) { catalogDurations.delete(songId); catalogDurations.set(songId, duration); }
     if (catalogDurations.size > 10000) catalogDurations.delete(catalogDurations.keys().next().value);
+    if (battleMod) { catalogBattleMods.delete(songId); catalogBattleMods.set(songId, battleMod); }
+    if (catalogBattleMods.size > 10000) catalogBattleMods.delete(catalogBattleMods.keys().next().value);
   }
   return songs;
 }
@@ -1541,9 +1547,9 @@ function syncBattle({ current, upcoming, q }, now) {
         !eveningEndHolds()) {
       // Le passage suivant déjà garanti garde sa place. Une Battle approuvée
       // attend qu'il ait chanté avant d'occuper la prochaine case libre.
-      // Mode Battle que KaraFun connaît pour ce titre s'il est déjà passé par
-      // sa file (voix d'un duo), sinon « Battle ».
-      const mod = bridge.battleModForSong(state.songId);
+      // Mode Battle que KaraFun donne à ce titre : dans sa file, sinon dans
+      // son catalogue (voix d'un duo, voix nommées) ; à défaut « Battle ».
+      const mod = bridge.battleModForSong(state.songId, catalogBattleMods.get(state.songId));
       battleVote.beginAutomation(q.map(item => String(item.queueId)), { sentMod: mod });
       try {
         bridge.addBattle(state.songId, current ? 1 : 0, mod);
@@ -1652,6 +1658,18 @@ function syncBattle({ current, upcoming, q }, now) {
           battleVote._changed('automation-resume-play');
         } catch (error) { sched.note(`Reprise Battle à relancer : ${error.message}`, 'battle'); }
       }
+    } else if (state.resumePlaySentAt && !state.resumePlayRetryAt && now - state.resumePlaySentAt >= BATTLE_SETTLE_MS &&
+        now - state.resumePlaySentAt <= RESTART_START_TIMEOUT_MS && bridge.status?.kcsState === 3 && upcoming.length &&
+        !current && !commandsHeld() && !isBattleItem(upcoming[0])) {
+      // « Lecture » arrivée pendant le chargement du titre : KaraFun l'ignore
+      // et garde le titre chargé, en pause (état 3, vu le 25 décembre 2026).
+      // Le bar a déjà donné son accord : elle repart, une seule fois, et jamais
+      // longtemps après son geste (titre resté là, application relancée).
+      try {
+        bridge.play();
+        state.resumePlayRetryAt = now;
+        battleVote._changed('automation-resume-play');
+      } catch (error) { sched.note(`Reprise Battle à relancer : ${error.message}`, 'battle'); }
     }
   }
 }
