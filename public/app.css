@@ -622,6 +622,12 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
   body[data-tab="plus"] .staff-layout > [data-tab="plus"] { display: block; }
   .staff-topbar { position: sticky; top: 0; z-index: 12; margin: -10px -10px 0; padding: 8px 10px; background: rgba(15,13,26,.96); backdrop-filter: blur(8px); }
   .staff h1 { font-size: 19px; }
+  /* Mode hébergé : nom et lien de retour sur une ligne, coupés s'ils sont longs, pour
+     que la barre collante garde sa hauteur ; la version leur laisse la place. */
+  .staff-brand:has(> #hostLink:not([hidden])) { flex-wrap: nowrap; align-items: center; max-width: 100%; }
+  .staff-brand:has(> #hostLink:not([hidden])) > .version-tag { display: none; }
+  .staff-brand:has(> #hostLink:not([hidden])) > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .staff-brand > #hostLink { display: block; line-height: 22px; }
   .staff-tabs { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 2px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
     padding: 6px max(4px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
     background: rgba(15,13,26,.97); border-top: 1px solid var(--line); backdrop-filter: blur(8px); }

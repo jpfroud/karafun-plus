@@ -230,6 +230,11 @@ test('en navigateur : nom, lien, message et fin de service, sans HTML exécuté,
   assert.deepEqual([await page.textContent('#hostLink'), await page.getAttribute('#hostLink', 'href')], ['Mon espace', FULL.backLink.url]);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'rien ne dépasse à 375 px');
   assert.equal(await page.locator('#serverUpdatePanel').getAttribute('hidden'), '');
+  const topbar = () => page.evaluate(() => [document.querySelector('.staff-topbar').offsetHeight, document.documentElement.scrollWidth]);
+  put(dir, { ...FULL, appName: 'Karaoké '.repeat(5), backLink: { ...FULL.backLink, text: 'Mon espace '.repeat(4) } });
+  await page.waitForFunction(() => document.getElementById('appName').textContent.length === 39);
+  const [height, width] = await topbar();
+  assert.ok(height <= 104 && width === 375, `barre collante du téléphone : ${height} px, page de ${width} px`);
   assert.equal(await page.inputValue('#barName'), 'Le Petit Bar');
 
   const at = left => new Date(Date.now() + left).toISOString();
