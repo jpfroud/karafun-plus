@@ -803,6 +803,7 @@ class KaraFunBridge extends EventEmitter {
 
   _nameAccepted() {
     this._link.awaitingName = false;
+    this._link.namedAt ??= Date.now();
     this.lastError = null;
     if (!this._link.nameAccepted) {
       this._link.nameAccepted = true;
@@ -853,6 +854,14 @@ class KaraFunBridge extends EventEmitter {
     if (link.rights) link.rights.rotated = link.rotation === true || (link.rights.rotated && now - link.rights.at >= SETTINGS_SETTLE_MS);
   }
 
+  // Droits reçus avant que KaraFun ait accepté le nom de la file : ceux d'un
+  // participant sans nom, ni les siens, ni un relevé des invités. Les siens
+  // suivent le nom de peu ; sans nouvel envoi, ce sont les mêmes.
+  _namelessRights(now) {
+    const { rights, namedAt } = this._link;
+    return this.awaitingName || (namedAt != null && rights?.at <= namedAt && now - namedAt < SETTINGS_SETTLE_MS);
+  }
+
   // La file est-elle administrateur dans KaraFun ? null : ses droits ne le disent pas.
   _isAdmin(now) {
     const { rights, rotation } = this._link;
@@ -867,7 +876,7 @@ class KaraFunBridge extends EventEmitter {
   // et la rotation n'y change rien.
   _seesGuestRights(now) {
     const { rights, rotation } = this._link;
-    return this._isAdmin(now) === false && !rights.rotated && rotation !== true && now - rights.at >= SETTINGS_SETTLE_MS;
+    return this._isAdmin(now) === false && !this._namelessRights(now) && !rights.rotated && rotation !== true && now - rights.at >= SETTINGS_SETTLE_MS;
   }
 
   // Droits que les invités ont encore. Devenue administrateur, la file ne les
@@ -885,7 +894,7 @@ class KaraFunBridge extends EventEmitter {
   // d'abord, d'après les seules valeurs reçues. null : pas encore connus.
   settingsIssues(now = Date.now()) {
     const { rights, rotation, askOptions, preferences } = this._link;
-    if (!this.ready || !rights) return null;
+    if (!this.ready || !rights || this._namelessRights(now)) return null;
     const admin = this._isAdmin(now);
     if (((admin == null && rotation !== true) || !preferences) && now - rights.at < SETTINGS_SETTLE_MS) return null;
     const guests = this._guestRightsAt(now);
