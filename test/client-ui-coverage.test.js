@@ -5899,6 +5899,25 @@ test('notifications : invitation, « Duo ? » et vote Battle remis à plus tard,
     '« Je suis là » : ce tour-ci, puis le suivant');
 });
 
+// Avant : la nouvelle demande qui suit un manque n'était annoncée que si le
+// téléphone avait vu la précédente s'effacer, quelques secondes entre deux
+// lectures (une par minute dans Chrome en arrière-plan). Au troisième manque
+// silencieux, le titre est retiré.
+test('« Je suis là » redemandé après un manque : chaque demande sonne et se notifie, même sans l’avoir vue s’effacer', async () => {
+  const page = await open({ hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } });
+  const alice = page.state.tablePeople[0];
+  Object.assign(alice, { needConfirm: true, presenceAsk: 'e1:0' });
+  await page.poll();
+  await page.poll();
+  assert.equal(page.notifications.length, 1, 'une même demande n’est annoncée qu’une fois');
+  alice.presenceAsk = 'e1:1';
+  await page.poll();
+  alice.presenceAsk = 'e1:2';
+  await page.poll();
+  assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify]), Array(3).fill(['presence:alice-1', true]),
+    'même étiquette : la nouvelle remplace l’ancienne en sonnant');
+});
+
 test('duo ouvert : proposé depuis le catalogue ou la liste sans niveau de son auteur, plusieurs à la fois, fermé par son auteur, repéré dans la file, avis à l’auteur', async () => {
   const page = await open({ respond: url => url === '/api/table/duet/open' ? { ok: true, entryId: 'e9' } : undefined });
   await page.click(page.node('nav-catalog'));

@@ -34,6 +34,7 @@ const { localParts, safeTimeZone, eveningBreaks, firstActivityOf, cutAllowed } =
 // morceaux, que la réparation et le découpage en direct (repair, splitAt)
 // écrivent.
 const { planSplit, pieceJournal, pieceMeta, splitFingerprint, SPLIT_RULE } = require('./evening-split');
+const { renameRetry, syncDirectory, writeDurable } = require('./lib/durable-write');
 
 const FORMAT = 1;
 const ID_PATTERN = /^\d{4}-\d{2}-\d{2}_\d{4}_[0-9a-f]{4}$/;
@@ -55,9 +56,6 @@ const MAX_ATTEMPTS = 3;
 // d'un appel de fs (code sans ERR_) suit la règle des erreurs passagères :
 // retry, puis failed au troisième essai.
 const DATA_CODES = new Set(['BAD_JSON', 'BAD_META', 'BAD_PATH', 'EISDIR']);
-// Renommage refusé un instant sous Windows (antivirus, dossier synchronisé).
-const RENAME_RETRY = new Set(['EPERM', 'EBUSY', 'EACCES']);
-const RENAME_DELAYS = [10, 50, 200];
 const MAX_ID_TRIES = 1000;
 const CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,39}$/;
 const NAME_PATTERN = /^[A-Za-z_$][\w$]{0,63}$/;
@@ -422,8 +420,6 @@ function indexEntries(data) {
 const waitIndex = (result, index) => ({ ...result, code: index.problem, step: 'index' });
 
 // Attente bloquante (renommage refait sous Windows).
-const defaultSleep = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-
 class EveningJournal {
   // `dir` : dossier des soirées (data/soirees), null pour garder en mémoire.
   // `fs` : module de fichiers injecté (disque en mémoire des tests).
@@ -433,7 +429,7 @@ class EveningJournal {
   // splitAt ne réécrivent rien. `citedIds` (evening-stats.js) : par défaut
   // pour repair et splitAt.
   constructor({ dir = null, fs = require('fs'), now = Date.now, app = null, boot = null, onError = null,
-    platform = process.platform, sleep = defaultSleep, originals = null, repairEnabled = true, citedIds = null } = {}) {
+    platform = process.platform, sleep, originals = null, repairEnabled = true, citedIds = null } = {}) {
     this.dir = dir;
     this.fs = fs;
     this.now = now;
@@ -475,7 +471,7 @@ class EveningJournal {
       this.fs.mkdirSync(this._folder(cur.id), { recursive: true });
       const target = path.join(this._folder(cur.id), 'meta.json');
       this.fs.writeFileSync(`${target}.tmp`, JSON.stringify(this._diskMeta(cur), null, 1));
-      this.fs.renameSync(`${target}.tmp`, target);
+      renameRetry(`${target}.tmp`, target, this._disk());
     } catch (error) { this._fail(error); }
   }
 
@@ -627,7 +623,7 @@ class EveningJournal {
         try {
           const target = path.join(this._folder(cur.id), 'summary.json');
           this.fs.writeFileSync(`${target}.tmp`, JSON.stringify(summary));
-          this.fs.renameSync(`${target}.tmp`, target);
+          renameRetry(`${target}.tmp`, target, this._disk());
         } catch (error) { this._fail(error); }
       }
       if (cur.diskMeta) this.memory.set(cur.id, { meta: cur.meta, events: cur.events, summary });
@@ -812,11 +808,13 @@ class EveningJournal {
   // ------------------------------------------------------ écritures (A4)
   _version() { return typeof this.app?.version === 'string' ? this.app.version : null; }
 
-  _syncDir(dir) {
-    if (this.platform === 'win32') return;
-    const fd = this.fs.openSync(dir, 'r');
-    try { this.fs.fsyncSync(fd); } finally { this.fs.closeSync(fd); }
+  // Disque, système et attente de ce journal, pour lib/durable-write.js ;
+  // `stats` compte les renommages refaits.
+  _disk(stats = null) {
+    return { disk: this.fs, platform: this.platform, sleep: this.sleep, onRetry: stats ? () => { stats.renames++; } : null };
   }
+
+  _syncDir(dir) { syncDirectory(dir, this._disk()); }
 
   // Dossier créé au besoin ; chaque dossier créé est synchronisé dans son
   // parent (hors Windows).
@@ -831,37 +829,9 @@ class EveningJournal {
     for (const d of fresh) this._syncDir(path.dirname(d));
   }
 
-  // Renommage refait sous Windows, après 10, 50 puis 200 ms.
-  _rename(from, to, stats) {
-    const delays = this.platform === 'win32' ? RENAME_DELAYS : [];
-    for (let attempt = 0; ; attempt++) {
-      try { this.fs.renameSync(from, to); return; } catch (error) {
-        if (attempt >= delays.length || !RENAME_RETRY.has(error?.code)) throw error;
-        this.sleep(delays[attempt]);
-        if (stats) stats.renames++;
-      }
-    }
-  }
-
-  // Fichier écrit comme NightStateStore.save : .tmp propre au processus créé
-  // en 'wx', écrit par son descripteur, synchronisé, renommé, puis dossier
-  // synchronisé (hors Windows).
+  // Fichier écrit comme la sauvegarde de soirée (lib/durable-write.js).
   _writeFile(file, data, stats) {
-    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    let fd = null;
-    try {
-      fd = this.fs.openSync(tmp, 'wx');
-      this.fs.writeFileSync(fd, data);
-      this.fs.fsyncSync(fd);
-      this.fs.closeSync(fd);
-      fd = null;
-      this._rename(tmp, file, stats);
-    } catch (error) {
-      if (fd !== null) { try { this.fs.closeSync(fd); } catch (_) { /* déjà fermé */ } }
-      try { this.fs.unlinkSync(tmp); } catch (_) { /* jamais créé, ou déjà renommé */ }
-      throw named(error, path.basename(file));
-    }
-    this._syncDir(path.dirname(file));
+    try { writeDurable(file, data, this._disk(stats)); } catch (error) { throw named(error, path.basename(file)); }
   }
 
   _unlink(file) {

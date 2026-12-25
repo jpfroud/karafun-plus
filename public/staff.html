@@ -2238,12 +2238,18 @@
     const shown = present.filter(p => !query || p.name.toLocaleLowerCase('fr').includes(query));
     const rows = shown.map(p => `<label class="pick-row"><input type="checkbox" data-move-pick="${esc(p.id)}" ${moveState.picked.has(p.id) ? 'checked' : ''}><span><strong>${esc(p.name)}</strong>${previousBadge([p.id])}${titlesLine(p) ? ` <span class="tiny muted">${esc(titlesLine(p))}</span>` : ''}</span></label>`).join('');
     const empty = !present.length ? '<p class="small muted">Personne à déplacer.</p>' : !shown.length ? '<p class="small muted">Personne à ce nom.</p>' : '';
-    patch($('tableSheetPeople'), rows + empty + gone.map(p => `<p class="small muted gone-row">${esc(p.name)} · partie</p>`).join(''));
+    // Une case qui garde le focus n'est pas une saisie : la liste suit l'état,
+    // puis le focus revient à la case de la même personne.
+    const list = $('tableSheetPeople'), html = rows + empty + gone.map(p => `<p class="small muted gone-row">${esc(p.name)} · partie</p>`).join('');
+    const picked = list.contains(document.activeElement) ? document.activeElement.dataset?.movePick : null;
+    if (patch(list, html, picked != null && rendered.get(list) !== html) && picked != null) {
+      [...list.querySelectorAll('[data-move-pick]')].find(box => box.dataset.movePick === picked)?.focus({ preventScroll: true });
+    }
     const options = moveTargets(t);
     if (!options.some(([value]) => value === moveState.target)) moveState.target = '';
     const select = $('tableMoveTarget');
-    const html = options.map(([value, label]) => `<option value="${esc(value)}" ${value === moveState.target ? 'selected' : ''}>${esc(label)}</option>`).join('');
-    if (document.activeElement !== select && rendered.get(select) !== html) { select.innerHTML = html; rendered.set(select, html); }
+    const choices = options.map(([value, label]) => `<option value="${esc(value)}" ${value === moveState.target ? 'selected' : ''}>${esc(label)}</option>`).join('');
+    if (document.activeElement !== select && rendered.get(select) !== choices) { select.innerHTML = choices; rendered.set(select, choices); }
     // « Fermer {table} une fois vide » : toutes les personnes présentes
     // cochées, jamais pour « En solo » ; sa ligne garde sa place cachée.
     const closable = !t.individual && present.length > 0 && present.every(p => moveState.picked.has(p.id));

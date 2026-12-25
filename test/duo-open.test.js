@@ -121,6 +121,30 @@ test('sans volontaire, il passe comme un solo : place, présence de l’auteur s
   assert.equal(max.duetGuestCount || 0, 0);
 });
 
+// Chaque envoi fait sonner le téléphone de l'auteur : retirée puis renvoyée en
+// boucle, une candidature (ou une demande « Duo ? ») le faisait sonner sans fin.
+test('candidature ou « Duo ? » renvoyée en boucle : trois envois par titre, puis dix minutes d’attente', () => {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const { s, lea, max, zoe } = night();
+    const again = { message: 'Tu as déjà envoyé plusieurs fois cette demande. Laisse un peu de temps avant de la renvoyer.' };
+    const plain = s.chooseSong(lea, song(1, 'Titre'));
+    const call = s.openDuet(lea, { song: song(2, 'Appel') });
+    for (const entryId of [call.entryId, plain?.entryId || lea.song.entryId]) {
+      // Le geste ordinaire (retirer pour changer d'étoiles) reste immédiat.
+      for (let k = 1; k <= 3; k++) { s.requestDuetJoin(max, lea.id, entryId, k); s.cancelDuetJoin(max, lea.id, entryId); now += 10000; }
+      assert.throws(() => s.requestDuetJoin(max, lea.id, entryId, 1), again);
+      s.requestDuetJoin(zoe, lea.id, entryId, 1); // chacun son compte
+    }
+    now += 10 * 60000;
+    s.requestDuetJoin(max, lea.id, call.entryId, 2);
+    assert.ok(s.duetJoinRequestsFor(lea).some(row => row.fromId === max.id), 'dix minutes plus tard, la demande repart');
+    assert.ok(!JSON.stringify([...s.people.values()]).includes('joinSends'), 'rien de plus dans la sauvegarde');
+  } finally { Date.now = realNow; }
+});
+
 // Demandes 1 et 4 du 6 décembre 2026 : une candidature est une demande de duo
 // (song.duoRequests) avec un niveau, de n'importe quelle table, celle de
 // l'auteur comprise ; l'auteur choisit, même quelqu'un qui connaît moins la

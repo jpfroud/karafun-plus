@@ -65,10 +65,42 @@ const { computeStats, insights, exportEvening, citedIds, playedTitles, songTotal
 const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateField, songTracksOf, guideVoicesOf, liveFromStatus,
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
 const stageProgress = require('./stage-progress');
+const { writeSmallFile } = require('./lib/durable-write');
 
 // ------------------------------------------------------------------ paramètres
 const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true) : def; };
+// Options reconnues, avec l'aide de --help. Une faute de frappe (« --dmeo »)
+// refuse le démarrage : ignorée, elle lançait la vraie file du bar.
+const OPTIONS = {
+  code: ['<chiffres>', 'code de la télécommande KaraFun (gardé d’un démarrage à l’autre)'],
+  demo: ['', 'faux KaraFun intégré, pour essayer ; rien n’est écrit dans data/'],
+  'song-seconds': ['<secondes>', 'durée des chansons de la démo (45)'],
+  solver: ['', 'optimiseur Timefold aussi en démo'],
+  port: ['<port>', 'page du bar (3000, ou la variable PORT)'],
+  'public-port': ['<port>', 'pages des clients (le port du bar + 1)'],
+  'no-open': ['', 'n’ouvre pas la page du bar dans le navigateur'],
+  server: ['', 'mode serveur : Linux derrière un relais HTTPS (ou KARAOKE_MODE=server)'],
+  'print-staff-url': ['', 'mode serveur : écrit le lien de la page du bar, puis s’arrête'],
+  'rotate-staff-key': ['', 'mode serveur : nouvelle clé du bar, appliquée au redémarrage'],
+  help: ['', 'cette aide'],
+};
+function optionsHelp() {
+  const rows = Object.entries(OPTIONS).map(([name, [value, text]]) => [`--${name}${value ? ` ${value}` : ''}`, text]);
+  const width = Math.max(...rows.map(([name]) => name.length));
+  return `Usage : node server.js [options]\n\n${rows.map(([name, text]) => `  ${name.padEnd(width)}  ${text}`).join('\n')}\n\n` +
+    'Les variables KARAOKE_* du mode serveur sont décrites dans DEPLOIEMENT-SERVEUR.md.\n';
+}
+// Message de refus de la première option inconnue, ou null. La plus proche est
+// proposée : mêmes lettres dans un autre ordre, ou début commun d'au moins trois lettres.
+function unknownOption(args) {
+  const wrong = args.find(text => text.startsWith('--') && !Object.hasOwn(OPTIONS, text.slice(2)));
+  if (!wrong) return null;
+  const typed = wrong.slice(2).toLowerCase(), letters = text => [...text].sort().join('');
+  const near = Object.keys(OPTIONS).find(name => letters(name) === letters(typed)) ||
+    Object.keys(OPTIONS).find(name => typed.length >= 3 && name.startsWith(typed.slice(0, 3)));
+  return `Option inconnue : ${wrong.slice(0, 80)}.${near ? ` Voulais-tu dire --${near} ?` : ''} Toutes les options : node server.js --help\n`;
+}
 const PORT = parseInt(arg('port', process.env.PORT || 3000), 10);
 // Le tunnel ou le relais HTTPS des clients pointe ici, jamais vers le port du
 // bar ; en mode serveur, seul le relais de KARAOKE_STAFF_URL vise PORT.
@@ -257,6 +289,10 @@ function pcSetup(env) {
   if (!stray) return { config: null, keyInfo: null };
   return { error: new Error(`${stray} est fixée sans le mode serveur : ajoute KARAOKE_MODE=server (ou --server), ou retire les variables KARAOKE_* pour le mode PC.`) };
 }
+if (argv.includes('--help') || argv.includes('-h')) {
+  fs.writeSync(1, optionsHelp());
+  process.exit(0);
+}
 // Commande ponctuelle : réponse puis sortie, avant journal/ et sans port ouvert
 // (écritures synchrones, aussi vers un tube sous Windows).
 const command = staffKeyCommand(argv, process.env, path.join(__dirname, 'data'));
@@ -271,6 +307,11 @@ const SETUP = (String(process.env.KARAOKE_MODE || '').trim() || SERVER_MODE) ?
 if (SETUP.error) {
   fs.writeSync(2, `Impossible de démarrer : ${SETUP.error.message}\n`);
   process.exit(1);
+}
+const UNKNOWN_OPTION = unknownOption(argv);
+if (UNKNOWN_OPTION) {
+  fs.writeSync(2, UNKNOWN_OPTION);
+  process.exit(2);
 }
 const SERVER = SETUP.config;
 const serverUpdate = createServerUpdate({ directory: SERVER ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
@@ -505,12 +546,7 @@ const battleVote = new BattleVote({
   saved: !DEMO && fs.existsSync(BATTLE_FILE) ? JSON.parse(fs.readFileSync(BATTLE_FILE, 'utf8')) : null,
   onChange(event) {
     journalBattle(event);
-    if (!DEMO) {
-      fs.mkdirSync(path.dirname(BATTLE_FILE), { recursive: true });
-      const temporary = `${BATTLE_FILE}.tmp`;
-      fs.writeFileSync(temporary, JSON.stringify(battleVote.serialize()));
-      fs.renameSync(temporary, BATTLE_FILE);
-    }
+    if (!DEMO) writeSmallFile(BATTLE_FILE, JSON.stringify(battleVote.serialize()), { disk: fs });
     if (event === 'requested') {
       const title = battleVote.ballot?.selectedSong?.title;
       sched.note(`La salle demande une Battle collective${title ? ` sur « ${title} »` : ''} : elle sera ajoutée après le prochain passage annoncé.`, 'battle');
@@ -773,12 +809,8 @@ function saveBarOptions() {
   const savedAt = Object.keys(options).length ? new Date().toISOString() : null;
   if (!DEMO) {
     try {
-      if (savedAt) {
-        fs.mkdirSync(path.dirname(DEFAULT_OPTIONS_FILE), { recursive: true });
-        const temporary = `${DEFAULT_OPTIONS_FILE}.tmp`;
-        fs.writeFileSync(temporary, JSON.stringify({ version: 1, savedAt, options }, null, 2));
-        fs.renameSync(temporary, DEFAULT_OPTIONS_FILE);
-      } else forgetDefaultOptionsFile();
+      if (savedAt) writeSmallFile(DEFAULT_OPTIONS_FILE, JSON.stringify({ version: 1, savedAt, options }, null, 2), { disk: fs });
+      else forgetDefaultOptionsFile();
     } catch (error) {
       throw new Error(`Options par défaut non enregistrées : écriture impossible (${error.code || error.message}).`);
     }
@@ -888,10 +920,7 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
 
 function rememberCode() {
   if (DEMO || !CODE) return;
-  fs.mkdirSync(path.dirname(CODE_FILE), { recursive: true });
-  const temporary = `${CODE_FILE}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify({ code: CODE }));
-  fs.renameSync(temporary, CODE_FILE);
+  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE }), { disk: fs });
 }
 
 // Le texte reçu (prénom, titre de KaraFun, message d'erreur) est écrit sur une
@@ -900,10 +929,13 @@ function rememberCode() {
 // curseur, NEL…) sont retirés. Sinon il pourrait forger une ligne du journal,
 // datée comme les vraies, ou déplacer le curseur de la console qui le montre.
 // Le \n reste une alternative à part : CodeQL y reconnaît le nettoyage.
-function appLog(msg) {
-  const text = String(msg).replace(/\r|\n|\u2028|\u2029|[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
-  const line = `${new Date().toISOString()} ${text}`;
-  console.log(text);
+function logText(msg) {
+  return String(msg).replace(/\r|\n|\u2028|\u2029|[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+}
+// `kept` : ce que garde le fichier quand la ligne affichée porte un secret.
+function appLog(msg, kept = msg) {
+  const line = `${new Date().toISOString()} ${logText(kept)}`;
+  console.log(logText(msg));
   try { fs.appendFileSync(path.join(LOG_DIR, `serveur-${line.slice(0, 10)}.log`), line + '\n'); } catch (e) { /* */ }
 }
 
@@ -977,10 +1009,8 @@ function saveTables() {
   const data = { version: 1, baseUrl: settings.baseUrl, tables: [...sched.tables.values()].map(t => ({
     id: t.id, name: t.name, headcount: t.headcount, individual: t.individual, secret: access.get(t.id),
   })) };
-  fs.mkdirSync(path.dirname(TABLE_FILE), { recursive: true });
-  const temporary = `${TABLE_FILE}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(data, null, 2));
-  fs.renameSync(temporary, TABLE_FILE);
+  // Ce fichier abîmé, la file refuse de démarrer : forcé sur le disque.
+  writeSmallFile(TABLE_FILE, JSON.stringify(data, null, 2), { disk: fs });
 }
 
 function loadTables() {
@@ -3855,6 +3885,9 @@ function publicState(person, tableId, managed = null) {
     tracked.some(tr => tr.sel.ids.includes(p.id) && tr.sel.presenceConfirmed);
   const needsPresence = p => presenceMissingIds.has(p.id) &&
     !(stage?.ours && stage.ids.includes(p.id));
+  // Ce qui distingue cette demande de la précédente : le titre et ses manques.
+  // Le téléphone annonce chacune, même sans avoir vu la précédente s'effacer.
+  const presenceAsk = presence ? `${presence.song?.entryId || ''}:${sched.presenceSkipsOf(sched.people.get(presence.ids[0]))}` : null;
   const waiting = sched.Q.map(pid => sched.people.get(pid)).filter(p => p && !p.song && !tracked.some(tr => tr.sel.ids.includes(p.id)))
     .map(p => ({ id: p.id, name: p.name, table: sched.table(p.tableId, false)?.name || '' }));
 
@@ -3967,7 +4000,7 @@ function publicState(person, tableId, managed = null) {
       // Personnes écartées d'un appel : pour le seul téléphone qui gère l'auteur.
       songs: sched.songsOf(p).map(managed?.has(p.id) ? fmtTableSong : fmtSong),
       confirmed: confirmedForPage(p),
-      needConfirm: needsPresence(p),
+      needConfirm: needsPresence(p), ...(needsPresence(p) ? { presenceAsk } : {}),
       ...(invites => ({ invite: invites[0] ? { fromName: invites[0].fromName, song: invites[0].song } : null, invites }))(invitesFor(p)),
       guestDuos: guestDuosOf(p),
       // Demandes de duo reçues sur ses titres, et envoyées à d'autres.
@@ -8791,7 +8824,8 @@ function startNight() {
     if (spotifyError) appLog(`Démarrage : automatismes Spotify non remis aux options par défaut (${spotifyError}).`);
   }
   // Même soirée après un redémarrage : son journal continue.
-  const resumed = journal.open({ resume: previousNight?.evening || null, rules: journalRules() });
+  const openingRules = journalRules();
+  const resumed = journal.open({ resume: previousNight?.evening || null, rules: openingRules });
   if (startupRepair && REPAIR_FAILED.has(startupRepair.status)) {
     startupRepair = { ...startupRepair, current: failedEveningOpen(startupRepair, resumed) };
   }
@@ -8845,6 +8879,11 @@ function startNight() {
     }
   }
   journalRoster();
+  // Soirée neuve : ses règles ont été notées avant la reprise de la
+  // sauvegarde. Les écarts suivent, `restored` : aucun geste du bar.
+  if (!resumed) for (const [setting, to] of Object.entries(journalRules())) {
+    if (openingRules[setting] !== to) journalEvent('settings.changed', { setting, from: openingRules[setting], to, restored: true });
+  }
   if (!DEMO && !sched.solverStatus().available) {
     appLog(`Optimiseur de file indisponible au démarrage : ${sched.solverStatus().fallbackLastError || 'cause inconnue'}. Rotation locale de secours.`);
   }
@@ -8875,8 +8914,8 @@ function closedEveningOf(id) {
 // demandé (shuttingDown) : les restantes sont reprises au prochain démarrage.
 // Gardée en entier : une exception hors d'une soirée (liste de data/soirees,
 // enchaînement, attente) l'arrête avec une ligne et sa pile, sans le message,
-// et ne sort jamais d'un rappel, car server.js n'a pas de garde
-// uncaughtException. Rend une promesse jamais rejetée : les nombres de sa
+// et ne sort jamais d'un rappel, où elle arrêterait la file (crash). Rend une
+// promesse jamais rejetée : les nombres de sa
 // ligne de fin, ou null (réparation coupée, démo, arrêt, interruption).
 const REPAIR_BUSY_WAIT_MS = 500;
 function repairClosedEvenings() {
@@ -8974,6 +9013,18 @@ function failStart(error) {
   process.exit(1);
 }
 
+// Exception sortie d'un rappel (minuterie, KaraFun, requête) ou promesse
+// rejetée sans suite : l'état de la file est inconnu, elle ne continue jamais.
+// Lancée sans fenêtre par KaraFun Plus.exe, elle s'arrêtait sans laisser de
+// trace. La pile va au journal sans le message, qui peut citer un prénom ; la
+// soirée est déjà enregistrée après chaque action.
+function crash(error) {
+  const trace = errorTrace(error);
+  appLog(`Arrêt imprévu : ${trace.name}${trace.code ? `, code ${trace.code}` : ''}. Pile : ${trace.stack || '(pile vide)'}`);
+  removeOwnRuntime();
+  process.exit(1);
+}
+
 // Ordre du démarrage (A3) : contrôles de main() et faux KaraFun de la démo,
 // puis le port du bar, avant toute lecture de la sauvegarde. Un second
 // lancement s'arrête donc sur le port occupé avant d'avoir lu ou écrit la
@@ -9025,9 +9076,10 @@ function barListening() {
 function clientsListening() {
   try {
     // Mode PC seulement : ouverte dans le navigateur de ce PC, jamais écrite
-    // au journal ; la clé n'y figure que sur la ligne « Clé du bar »
-    // (GUIDE-BAR.md) et, depuis ce PC, l'adresse sans clé mène à la page du
-    // bar (GET /). Mode serveur : aucune des deux ne sert (GET / répond 403).
+    // au journal, qui sert aux dépannages : la clé ne s'affiche que dans la
+    // fenêtre de DEMARRER.bat, et le journal garde son empreinte. Depuis ce
+    // PC, l'adresse sans clé mène à la page du bar (GET /). Mode serveur :
+    // aucune des deux ne sert (GET / répond 403).
     const staffUrl = `http://localhost:${PORT}/staff?key=${STAFF_KEY}`;
     const localUrl = `http://localhost:${PORT}/`;
     // Mode serveur : ni la clé ni un lien qui la porte (empreinte seulement).
@@ -9041,7 +9093,8 @@ function clientsListening() {
       appLog(`Adresse pour les téléphones    : QR secret à imprimer depuis ${localUrl}`);
       appLog(`QR codes à imprimer            : http://localhost:${PORT}/print`);
       appLog(`Tunnel HTTPS (clients seulement) : http://127.0.0.1:${PUBLIC_PORT}`);
-      appLog(`Clé du bar (autre appareil)    : ${STAFF_KEY}  (ex. ${phoneBase()}/staff?key=${STAFF_KEY})`);
+      appLog(`Clé du bar (autre appareil)    : ${STAFF_KEY}  (ex. ${phoneBase()}/staff?key=${STAFF_KEY})`,
+        `Clé du bar (autre appareil)    : empreinte ${staffKeyFingerprint(STAFF_KEY)} (la clé s’affiche seulement à l’écran)`);
     }
     writeRuntime();
     if (!SERVER) {
@@ -9064,6 +9117,7 @@ function clientsListening() {
   } catch (error) { failStart(error); }
 }
 
+process.on('uncaughtException', crash);
 main().catch(e => { logBaseUrlWarning(); appLog(`Impossible de démarrer : ${e.message}`); process.exitCode = 1; });
 // Arrêt par le système (deux modes) : docker compose stop, Ctrl+C, fenêtre
 // fermée. Même routine qu'ARRETER.bat, sortie en 0 ; un second signal est

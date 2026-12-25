@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const io = require('socket.io-client');
 const { KcsTransport } = require('./kcs-transport');
+const { writeSmallFile } = require('./lib/durable-write');
 const { rangesFrom, addOptions, queueItemOptions, clampSettings, songTracksOf, guideVoicesOf, liveFromStatus, TRACK,
   kcsNumber, DEFAULTS: SETTINGS_DEFAULTS } = require('./song-settings');
 // Lectures typées des trames KaraFun : une valeur d'un type imprévu compte
@@ -118,10 +119,7 @@ function loadIdentity(file) {
 // disque refuse : l'information reste alors en mémoire pour cette exécution.
 function writeJson(file, value) {
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const temporary = `${file}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(value));
-    fs.renameSync(temporary, file);
+    writeSmallFile(file, JSON.stringify(value));
     return true;
   } catch { return false; }
 }

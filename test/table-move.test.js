@@ -470,7 +470,7 @@ const UNGROUPED_FIELDS = [
   'solverBridge', 'solverPlan', 'solverRequestedFingerprint', 'solverPendingFingerprint', 'solverPendingRequestId',
   'solverPendingSince', 'solverPendingBudgetMs', 'solverPromise', 'solverLastError', 'solverLastRun', 'solverForced',
   'solverRefine', 'solverRefineTimer', 'solverRefineAt', 'solverRefineStats', 'onEvent', 'duoOnlyRule', 'openCallRule',
-  'sendingRule',
+  'sendingRule', '_duetSends',
 ];
 // `people` et `tables` : le déplacement change lui-même la table et le
 // groupe de chaque personne, jamais par _regroupState ; `stageHistory` : ses

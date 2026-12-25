@@ -888,6 +888,7 @@ window.CLIENT_TRANSLATIONS = {
       // Candidatures (6 décembre 2026)
       'Tu chantes déjà ce titre avec cette personne.': 'You’re already singing this song with this person.',
       'Ta candidature est déjà envoyée.': 'Your application has already been sent.',
+      'Tu as déjà envoyé plusieurs fois cette demande. Laisse un peu de temps avant de la renvoyer.': 'You have already sent this request several times. Give it a little time before sending it again.',
       'Plusieurs personnes se proposent déjà pour ce duo. Attends le choix.': 'Several people have already applied for this duet. Wait for the choice.',
       'Ce titre n’a pas de partenaire à remplacer.': 'This song has no partner to replace.',
       'Ce duo cherche un autre partenaire.': 'This duet is looking for another partner.',

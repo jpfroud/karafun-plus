@@ -14,6 +14,7 @@ const { PrivateEvent } = require('./private-event');
 const { PLAYED_LIMIT } = require('./song-repeats');
 const { sanitizeSettings } = require('./song-settings');
 const { sanitizeClock, clientDuration, validMaxSong } = require('./stage-progress');
+const { writeDurable } = require('./lib/durable-write');
 
 const FORMAT = 1;
 const EVENING_ID = /^\d{4}-\d{2}-\d{2}_\d{4}_[0-9a-f]{4}$/;
@@ -226,19 +227,7 @@ function savePhoto(photo, directory) {
   const target = path.join(directory, filename);
   if (!fs.existsSync(target)) {
     fs.mkdirSync(directory, { recursive: true });
-    const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    let fd;
-    try {
-      fd = fs.openSync(temporary, 'wx');
-      fs.writeFileSync(fd, photo.buf);
-      fs.fsyncSync(fd);
-      fs.closeSync(fd); fd = null;
-      fs.renameSync(temporary, target);
-    } catch (error) {
-      if (fd !== undefined && fd !== null) fs.closeSync(fd);
-      try { fs.unlinkSync(temporary); } catch (_) { /* écriture déjà interrompue */ }
-      throw error;
-    }
+    writeDurable(target, photo.buf);
   }
   return { type: photo.type, file: filename };
 }
@@ -1011,9 +1000,11 @@ function inspectRecoveredPending(pending, queue) {
 }
 
 class NightStateStore {
-  constructor(prefix) {
+  // `disk` : système et attente des renommages refaits (essais).
+  constructor(prefix, disk = {}) {
     if (typeof prefix !== 'string' || !prefix) throw new Error('Chemin de sauvegarde manquant.');
     this.prefix = prefix;
+    this.disk = disk;
     this.sequence = 0;
     this.lastDigest = null;
     this.lastClock = null; // base de l'horloge de la sauvegarde lue (load)
@@ -1061,24 +1052,12 @@ class NightStateStore {
     if (!force && checksum === this.lastDigest && jump === this.lastJump) return false;
     const sequence = this.sequence + 1;
     const target = this.slot(sequence);
-    const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     const timing = clock && Number.isFinite(clock.uptime) ? { uptime: clock.uptime, clockJump: clock.clockJump === true } : {};
     const bytes = Buffer.from(JSON.stringify({ version: FORMAT, sequence,
       savedAt: Date.now(), ...timing, checksum, payload }), 'utf8');
     if (bytes.length > MAX_FILE_BYTES) throw new Error('Sauvegarde de soirée trop volumineuse.');
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    let fd;
-    try {
-      fd = fs.openSync(temporary, 'wx');
-      fs.writeFileSync(fd, bytes);
-      fs.fsyncSync(fd);
-      fs.closeSync(fd); fd = null;
-      fs.renameSync(temporary, target);
-    } catch (e) {
-      if (fd !== undefined && fd !== null) fs.closeSync(fd);
-      try { fs.unlinkSync(temporary); } catch (_) { /* écriture interrompue */ }
-      throw e;
-    }
+    writeDurable(target, bytes, this.disk);
     this.sequence = sequence;
     this.lastDigest = checksum;
     this.lastJump = jump;

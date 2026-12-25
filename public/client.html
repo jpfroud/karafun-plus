@@ -76,6 +76,9 @@
   .client .info-item.hot .info-actions .btn, .client .info-item.hot .info-close { background: rgba(244,241,255,.3); }
   .client .info-item p { margin: 0; flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
   .client .info-actions { display: flex; gap: 6px; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
+  /* « Qui le garde ? » : un bouton par prénom, sur autant de lignes qu'il en faut. */
+  .client .info-actions.keep { flex-wrap: wrap; }
+  .client .info-actions.keep .btn { overflow-wrap: anywhere; }
   /* Carte des duos ouverts : « Postuler » et « × » sont courts et tiendraient à côté du texte en l'écrasant
      (164 px à 360 px de large) ; le texte garde 200 px au moins, sinon les boutons passent dessous. */
   .client .info-item.open > p { flex-basis: 13.5em; }
@@ -1278,8 +1281,7 @@
     // avec un nouveau candidat ou `:next` (`ring`) : une notification de plus,
     // la précédente reste dans le volet. Limites (TODOS.md) : cet empilement ;
     // deux onglets de la même table qui montrent chacun chaque notification ;
-    // une demande redonnée sans que le téléphone l'ait vue s'effacer n'est pas
-    // annoncée (announcedActions) ; Firefox et Safari ignorent `renotify`.
+    // Firefox et Safari ignorent `renotify`.
     const options = { body, tag: `${tag}-${tableId}`, renotify: true };
     if (registration?.showNotification) {
       try { await registration.showNotification(title, { ...options, data: { url: location.pathname } }); return; }
@@ -1423,7 +1425,11 @@
     const urgent = (person, item) => person.needConfirm && String(item.request.entryId) === String(list(person.songs)[0]?.entryId ?? '');
     for (const person of people) if (person.needConfirm) {
       for (const item of requestsOf(person)) if (urgent(person, item)) out.push(item);
-      out.push({ key: `presence:${person.id}`, kind: 'presence', person });
+      // Chaque demande s'annonce (`ring` : le titre et ses manques), même quand
+      // le téléphone n'a pas vu la précédente s'effacer ; sa notification garde
+      // la même étiquette (`tag`) et remplace la précédente en sonnant.
+      const key = `presence:${person.id}`;
+      out.push({ key, ring: person.presenceAsk ? `${key}:${person.presenceAsk}` : key, tag: key, kind: 'presence', person });
     }
     for (const person of people) for (const invite of invitesOf(person)) {
       const key = `invite:${person.id}:${invite.entryId || ''}`;
@@ -1626,7 +1632,7 @@
       if (typing) $('attentionTitle').focus();
       else ((head.cancelFirst && $('attentionChoices').querySelector('[data-attn="cancel"]')) || $('attentionChoices').querySelector('button'))?.focus();
     }
-    for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.ring || item.key);
+    for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.tag || item.ring || item.key);
     markSeen(head);
     updateTitle();
     return fresh.length > 0;
@@ -2081,7 +2087,7 @@
     const shown = infoExpanded ? ordered : head.slice(0, limit);
     const more = ordered.length - shown.length;
     const lines = shown.map(info => ({ info, card: info.opens ? openCard(info) : null })).map(({ info, card }) => ({ key: info.key, html: `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}${card?.note ? `<span class="open-note">${card.note}</span>` : ''}${card?.sub
-      ? `<span class="open-what-sub">${card.sub}</span>` : ''}</p><div class="info-actions">${info.keep
+      ? `<span class="open-what-sub">${card.sub}</span>` : ''}</p><div class="info-actions${info.keep ? ' keep' : ''}">${info.keep
       ? info.keep.map(person => `<button type="button" class="btn small" data-follow-keep="${esc(person.id)}" aria-label="${esc(t('{name} garde ce téléphone', { name: person.name }))}">${esc(person.name)}</button>`).join('') : ''}${info.follow
       ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${card?.buttons || ''}${info.defer
       ? `<button type="button" class="btn small" data-info-defer="${esc(info.defer)}">${esc(t('Pas prêt'))}</button>` : ''}${info.leave

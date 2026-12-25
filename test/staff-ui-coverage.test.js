@@ -5819,10 +5819,14 @@ test('C4 : sélection gardée par identifiant, « Fermer » seulement quand tout
   assert.equal(page.$('tableMoveCloseRow').style.visibility, 'visible');
   assert.equal(page.$('tableMoveCloseLabel').textContent, 'Fermer Table 1 une fois vide');
   // Rafraîchissements : un compteur change, puis une autre personne arrive ; les cases restent.
+  // Une case touchée garde le focus : la liste suit quand même, et le lui rend.
+  box('bruno').focus();
   page.world.people[0].songCount = 4;
   page.world.people.push({ id: 'fred', name: 'Fred', tableId: '1', active: true, songCount: 0, sentCount: 0, sung: 0 });
   await page.poll();
-  assert.deepEqual(['alice', 'bruno', 'fred'].map(id => box(id).checked), [true, true, false]);
+  assert.deepEqual(['alice', 'bruno', 'fred'].map(id => box(id)?.checked), [true, true, false]);
+  assert.match(page.$('tableSheetPeople').querySelector('.pick-row').textContent, /Alice.*5 titres/s);
+  assert.ok(page.doc.activeElement === box('bruno'), 'focus rendu à la case de la même personne');
   assert.equal(page.$('tableMoveCloseRow').style.visibility, 'hidden', 'une arrivée : la table ne serait plus vide');
   page.world.people.pop();
   await page.poll();
