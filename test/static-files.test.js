@@ -24,6 +24,7 @@ test('politique d’une page : ses scripts par empreinte, la même quelles que s
   assert.ok(policy.includes(`script-src 'self' ${sha('\nlancer();\n')} ${sha('suite()')};`), policy);
   assert.equal(pagePolicy(page.replace(/\n/g, '\r\n')), policy, 'fichier enregistré sous Windows');
   assert.notEqual(pagePolicy(page.replace('lancer', 'autre')), policy);
+  assert.equal(pagePolicy(page.replace('<script>suite()</script>', '<SCRIPT defer>suite()</SCRIPT >')), policy, 'balise écrite autrement');
   assert.doesNotMatch(policy.match(/script-src[^;]*/)[0], /unsafe/, 'aucun autre script, ni eval');
 });
 
