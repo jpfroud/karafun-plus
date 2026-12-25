@@ -627,6 +627,8 @@ Dans la file du bar, la ligne porte le repère « Pas prêt ».
 
 **Demandes de duo.** Dans « La file », un client qui aime un titre prévu par quelqu'un d'autre touche « Duo ? » pour lui proposer de le chanter ensemble ; la même proposition apparaît quand il choisit un titre déjà prévu dans la file. L'auteur du titre accepte ou refuse depuis son téléphone (à la même table, le duo est direct). Il garde son passage ; le demandeur garde ses propres titres, comme pour une invitation de duo, et un « Pas prêt » en cours sur ce titre l'attend lui aussi.
 
+**Une demande refusée peut être renvoyée une fois**, comme une demande annulée. Au troisième envoi, le téléphone répond « Tu as déjà envoyé plusieurs fois cette demande. Laisse un peu de temps avant de la renvoyer. » : personne ne fait sonner sans fin le téléphone de quelqu'un. La limite vaut dix minutes, pour cette personne et ce titre seulement : les autres peuvent toujours demander ce duo, et elle peut en proposer un sur un autre titre.
+
 **Une demande ne retient jamais le titre** : s'il part dans KaraFun avant la réponse, il part en solo, la demande expire, le demandeur est prévenu (« La demande de duo … a expiré : … est parti dans KaraFun ») et le journal du bar le note. Il en va de même si l'auteur retire ou remplace ce titre.
 
 Accepté, ce titre déjà annoncé repasse par les règles de la file, comme une invitation acceptée (une « Priorité » du bar ou une place que tu as donnée tient) : la personne qui vient de chanter ne remonte pas aussitôt sur scène. Si l'invité a lui-même un « Pas prêt » en cours sur son propre titre, le duo attend la fin de ce report et la file annonce le passage suivant.
@@ -683,7 +685,7 @@ Dans « La file », la ligne porte « duo ouvert », le mot de l'auteur et un bo
 
 **Postuler, puis l'auteur choisit.** « Postuler » demande à quel point on connaît la chanson, en étoiles : ★☆☆ « Un peu », ★★☆ « Moyen », ★★★ « Beaucoup ». Un téléphone qui gère plusieurs personnes fait d'abord toucher le prénom de celle qui chante ; une personne déjà invitée d'un autre duo lit avant de postuler que ce duo pourra attendre le tour suivant (deux passages au plus par tour).
 
-Tout le monde peut postuler, de n'importe quelle table, celle de l'auteur comprise, cinq candidatures au plus par titre ; la carte affiche alors « Candidature envoyée » avec ses étoiles, et « Me retirer » la retire (« Retirer Bob » sur un téléphone qui gère plusieurs personnes).
+Tout le monde peut postuler, de n'importe quelle table, celle de l'auteur comprise, cinq candidatures au plus par titre ; la carte affiche alors « Candidature envoyée » avec ses étoiles, et « Me retirer » la retire (« Retirer Bob » sur un téléphone qui gère plusieurs personnes). Qui s'est retiré peut postuler de nouveau une fois, puis dix minutes plus tard, comme pour une demande « Duo ? » ; un appel rouvert ou relancé repart de zéro pour tout le monde.
 
 **L'auteur choisit** : son téléphone ouvre une fenêtre avec les candidats (prénom, table, étoiles), du niveau le plus haut au plus bas puis par ordre d'arrivée, avec « Choisir » pour chacun et « Plus tard ».
 

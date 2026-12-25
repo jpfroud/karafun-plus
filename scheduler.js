@@ -148,7 +148,7 @@ class Scheduler {
     this.slotSamples = [];    // durées réelles mesurées (s)
     this.songGapSamples = []; // écarts mesurés entre la fin d'un titre et le début du suivant (s)
     this._views = new Map();  // prévisions déjà calculées pour l'état courant (readyView)
-    this._duetSends = new Map(); // envois récents d'une demande de duo, par titre et par personne (jamais sauvegardés)
+    this._duetSends = new Map(); // envois récents d'une demande de duo, par titre (ou appel) et par personne (jamais sauvegardés)
     this.version = 0;
     this.appearanceSerial = 0; // passages physiques, invités de duo compris
     // Départs de tables (dernière personne partie), numérotés : un reçu de

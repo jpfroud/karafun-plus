@@ -855,7 +855,7 @@ Demande du 18 décembre 2026 : sur PC, même à 1920 px, « Premier passage » �
   - Un titre déjà dans KaraFun en est retiré (`pullFromKaraFun`, restauré par `restorePulled` avec `rollbackUnplayed(requeue)` ; même chemin pour une priorité du bar avant un titre chargé, voir plus haut).
 - Un duo improvisé noté par le bar retire de KaraFun le titre suivant déjà chargé du partenaire et libère toute annonce le concernant.
 - « Relancer depuis le début » : copie du titre en position 1 puis `NextRequest`, suivi transféré à la copie, refus si KaraFun la place ailleurs (**position 1 non vérifiée sur la vraie installation**).
-- Demandes de duo sur le titre d'un autre (`song.duoRequests`, acceptation par l'auteur, direct à la même table).
+- Demandes de duo sur le titre d'un autre (`song.duoRequests`, acceptation par l'auteur, direct à la même table ; deux envois par personne et par titre en dix minutes, `DUET_SENDS_MAX`, compte jamais sauvegardé, neuf à chaque ouverture d'un appel).
 - Heure de fermeture (`settings.closingAt`, décalage par le bar ; depuis le 11 octobre, les ajouts ne sont plus jamais refusés : la fermeture arrête seulement les envois et les lancements, `CLOSING` ne reste que pour les propositions de Battle).
 - Paroles et Spotify (« Battle, paroles et Spotify », plus haut).
 - Pause Battle courte après refus (`rejectedCooldownMs`, 5 min).

@@ -1084,18 +1084,24 @@ test('demande de duo sur un titre de la file : retrait, refus, et accord impossi
   assert.equal(target().duet, undefined);
   assert.equal(target().duoRequests, undefined);
   assert.ok(f.sched.log.some(l => l.msg === 'Alice préfère chanter « Un » sans Bruno'));
+  // Troisième envoi de Bruno : refusé, sans rien fermer aux autres.
+  r = await ask();
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'Tu as déjà envoyé plusieurs fois cette demande. Laisse un peu de temps avant de la renvoyer.');
+  const chloe = await joinTable(f, openTable(f, '3'), 'Chloé');
+  r = await post(f, '/api/table/duet/join', { ...chloe, ownerId: alice.personId, entryId });
+  assert.deepEqual(r.body, { ok: true, direct: false }, 'Chloé peut demander le même duo');
   // Accord pendant l'envoi de ce titre à KaraFun : refusé, le refus reste possible.
-  await ask();
   sending(f);
-  r = await post(f, '/api/table/duet/join/answer', { ...alice, entryId, fromId: bruno.personId, accept: true });
+  r = await post(f, '/api/table/duet/join/answer', { ...alice, entryId, fromId: chloe.personId, accept: true });
   assert.equal(r.status, 400);
   assert.equal(r.body.error, 'Ce titre est en cours d’envoi à KaraFun : le duo n’est plus possible.');
   assert.equal(target().duet, undefined);
   f.setPending(null);
-  r = await post(f, '/api/table/duet/join/answer', { ...alice, entryId, fromId: bruno.personId, accept: true });
+  r = await post(f, '/api/table/duet/join/answer', { ...alice, entryId, fromId: chloe.personId, accept: true });
   assert.equal(r.status, 200);
-  assert.deepEqual(plain(target().duet), { partnerId: bruno.personId, state: 'accepted' });
-  r = await post(f, '/api/table/duet/join/answer', { ...alice, entryId, fromId: bruno.personId, accept: true });
+  assert.deepEqual(plain(target().duet), { partnerId: chloe.personId, state: 'accepted' });
+  r = await post(f, '/api/table/duet/join/answer', { ...alice, entryId, fromId: chloe.personId, accept: true });
   assert.equal(r.body.error, 'Cette demande de duo n’est plus valable.');
 });
 
