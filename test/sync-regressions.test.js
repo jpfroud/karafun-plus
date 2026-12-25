@@ -1697,6 +1697,142 @@ test('duo de la même table en cours d’envoi, autrice partie, accusé hors ale
   assert.equal(bob.duetGuestCount, before.duetGuestCount + 1, 'toujours compté');
 });
 
+// Soirée jouée sur le vrai KaraFun (25 décembre 2026) : file redémarrée en
+// pleine soirée, son nom encore tenu par l'ancienne connexion. KaraFun refuse
+// alors toute commande ; le titre envoyé devenait « Envoi à vérifier » et la
+// file attendait un clic du bar, « Lecture » et « Suivant » répondaient « ok »
+// sans effet, Spotify coupé.
+function awaitName(f, conflict = true) {
+  const refusal = () => { throw new Error('KaraFun n’a pas encore accepté le nom'); };
+  const { add, addBattle, setBattleMode, play, next, remove } = f.bridge;
+  Object.assign(f.bridge, { awaitingName: true, nameConflictSince: conflict ? Date.now() : null, add: refusal, addBattle: refusal,
+    setBattleMode: refusal, play: refusal, next: refusal, remove: refusal });
+  return () => Object.assign(f.bridge, { awaitingName: false, nameConflictSince: null, add, addBattle, setBattleMode, play, next, remove });
+}
+
+for (const conflict of [false, true]) {
+  const when = conflict ? 'refusé' : 'demandé, sans réponse encore';
+  test(`nom de la file ${when} : le titre choisi attend, part une fois, sans « Envoi à vérifier »`, () => {
+    const f = harness();
+    const accept = awaitName(f, conflict);
+    const alice = f.sched.join({ tableId: '1', name: 'Alice', headcount: 1 });
+    f.sched.chooseSong(alice, song(101));
+    f.sync();
+    f.sync();
+    assert.equal(f.pending(), null, 'aucun envoi en attente d’accusé');
+    assert.equal(f.settings.auto, true, 'l’envoi automatique n’est pas coupé');
+    accept();
+    f.sync();
+    assert.deepEqual(f.adds.map(add => add.songId), [101]);
+    f.bridge.queue = [item('q1', song(101), f.adds[0].singer)];
+    f.sync();
+    assert.equal(f.tracked().length, 1);
+    assert.equal(f.adds.length, 1, 'une seule commande');
+  });
+}
+
+test('nom de la file refusé : la scène reste suivie, retraits et lecture automatique partent une fois le nom accepté', () => {
+  const f = harness();
+  const [alice, bob] = ['Alice', 'Bob'].map((name, i) => f.sched.join({ tableId: String(i + 1), name, headcount: 1 }));
+  f.sched.chooseSong(alice, song(101));
+  f.settings.pushDelaySec = 0;
+  f.sync();
+  const first = item('q1', song(101), f.adds[0].singer);
+  f.bridge.queue = [first];
+  f.sync();
+  f.bridge.status = { state: 'playing', current: first };
+  f.sync();
+  f.sched.chooseSong(bob, song(102));
+  f.sync();
+  const second = item('q2', song(102), f.adds[1].singer);
+  f.bridge.queue = [first, second];
+  f.sync();
+  assert.equal(f.tracked().length, 2);
+  const accept = awaitName(f);
+  // Vidage demandé pendant le conflit : le titre de Bob doit quitter KaraFun.
+  f.clearQueue();
+  f.sync();
+  assert.deepEqual(f.removes, []);
+  assert.equal(f.tracked().find(tr => tr.queueId === 'q2').removeRequestedAt, 0, 'retrait noté, pas compté comme envoyé');
+  // Le titre d'Alice finit pendant ce temps : son passage se clôt à l'heure.
+  f.bridge.queue = [second];
+  f.bridge.status = { state: 'idle', current: null };
+  f.sync();
+  assert.deepEqual([...f.tracked()].map(tr => tr.queueId), ['q2']);
+  accept();
+  f.sync();
+  assert.deepEqual(f.removes, ['q2'], 'dès que le nom est accepté, sans attendre 20 s');
+});
+
+test('nom de la file refusé : la lecture automatique attend, sans ligne d’erreur à chaque passage', () => {
+  const f = harness();
+  Object.assign(f.settings, { autoPlay: true, playDelaySec: 0 });
+  const alice = f.sched.join({ tableId: '1', name: 'Alice', headcount: 1 });
+  f.sched.chooseSong(alice, song(101));
+  f.sync();
+  f.bridge.queue = [item('q1', song(101), f.adds[0].singer)];
+  const accept = awaitName(f);
+  let tries = 0;
+  f.bridge.play = () => { tries++; throw new Error('refusé'); };
+  f.sync();
+  f.sync();
+  assert.equal(tries, 0);
+  accept();
+  f.setIdleSince(1);
+  f.sync();
+  return new Promise(resolve => setTimeout(resolve, 20)).then(() => assert.equal(f.plays.length, 1));
+});
+
+test('nom de la file refusé : le titre d’une personne partie, ou d’un envoi annulé, est retiré dès que le nom est accepté', async () => {
+  for (const acked of [true, false]) {
+    const how = acked ? 'titre déjà dans KaraFun' : 'accusé reçu pendant le refus';
+    const f = harness();
+    f.settings.pushDelaySec = 0;
+    const alice = f.sched.join({ tableId: '1', name: 'Alice', headcount: 1 });
+    f.sched.chooseSong(alice, song(101));
+    f.sync();
+    const sent = item('q1', song(101), f.adds[0].singer);
+    if (acked) { f.bridge.queue = [sent]; f.sync(); }
+    const accept = awaitName(f);
+    await f.handle('POST /api/staff/person/leave', { personId: alice.id });
+    if (!acked) { f.bridge.queue = [sent]; f.sync(); }
+    f.sync();
+    assert.deepEqual(f.removes, [], `${how} : rien ne part`);
+    assert.equal(f.tracked()[0].cancelled, true, how);
+    accept();
+    f.sync();
+    assert.deepEqual(f.removes, ['q1'], `${how} : retiré aussitôt, sans attendre 20 s`);
+  }
+});
+
+test('nom de la file refusé : la Battle attend au lieu d’échouer', () => {
+  const f = harness();
+  const accept = awaitName(f);
+  f.battleVote.staffLaunch({ song: song(5091, 'Battle collective') });
+  f.sync();
+  assert.equal(f.battleVote.view().automation.status, 'waiting');
+  accept();
+  f.sync();
+  assert.deepEqual(f.battleAdds.map(add => add.songId), [5091]);
+});
+
+test('nom de la file refusé : gestes du bar refusés avec la raison, « Absent » non noté', async () => {
+  const f = harness();
+  const alice = f.sched.join({ tableId: '1', name: 'Alice', headcount: 1 });
+  f.sched.chooseSong(alice, song(101));
+  f.sync();
+  f.bridge.queue = [item('q1', song(101), f.adds[0].singer)];
+  f.sync();
+  const accept = awaitName(f);
+  for (const body of [{ action: 'play' }, { action: 'next' }, { action: 'absent', queueId: 'q1' }]) {
+    await assert.rejects(async () => f.handle('POST /api/staff/kf', body), /n’a pas encore accepté le nom/, body.action);
+  }
+  assert.ok(!f.tracked()[0].absent, 'le titre n’est pas marqué absent');
+  accept();
+  await f.handle('POST /api/staff/kf', { action: 'play' });
+  assert.equal(f.plays.length, 1);
+});
+
 (async () => {
   let failed = 0;
   for (const t of tests) {

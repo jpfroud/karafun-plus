@@ -52,7 +52,7 @@ const BUILD = readBuildInfo();
 const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const { Scheduler, DEFER_MAX, SONG_GAP_MIN_SAMPLES, DEFAULTS: SCHED_DEFAULTS } = require('./scheduler');
 const { duetLevel, LINE_HEAD_START_MAX } = require('./lib/scheduler/common');
-const { KaraFunBridge, BATTLE_MOD, isBattleItem, maskCode, unknownSettingsSupport } = require('./karafun');
+const { KaraFunBridge, BATTLE_MOD, isBattleItem, maskCode, nameRefusal, unknownSettingsSupport } = require('./karafun');
 const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
@@ -1234,6 +1234,12 @@ function restorePulled(tr) {
     `« ${tr.sel.song.title} » (${shownLabel(tr.sel)}) retiré de KaraFun : ${passageNames(tr.sel)} laisse passer la chanson suivante`, 'skip');
 }
 
+// La file ne commande rien d'elle-même à KaraFun : message illisible (la vue
+// peut être figée), ou nom de la file pas encore accepté (KaraFun refuse alors
+// toute commande, alors que sa file et la scène se lisent). Un retrait demandé
+// entre-temps est noté, et sync() l'envoie ensuite.
+function commandsHeld() { return !!(bridge?.unreadable || bridge?.awaitingName); }
+
 // Retire de KaraFun un titre pas encore chanté pour le rechanter plus tard.
 // `extra` : `forId`, personne de la priorité du bar qui passe avant lui ; la
 // route note ensuite `forAt`, l'heure d'annonce de cette priorité, et
@@ -1243,8 +1249,9 @@ function pullFromKaraFun(tr, reason, extra = {}) {
   if (!bridge?.ready) throw pullDisconnected();
   // Message de KaraFun illisible : la scène vue peut être figée, et KaraFun a pu
   // lancer ce titre. Le retrait est noté sans être envoyé : il part à la
-  // première vue lisible (sync), et un titre alors sur scène continue.
-  if (bridge.unreadable) {
+  // première vue lisible (sync), et un titre alors sur scène continue. Nom de
+  // la file pas encore accepté : de même, dès qu'il l'est.
+  if (commandsHeld()) {
     tr.pulled = { reason, at: Date.now(), ...extra };
     tr.removeRequestedAt = 0;
     return;
@@ -1306,7 +1313,8 @@ function songBeforeBattle({ current, upcoming }) {
 
 // Ce qui retient l'envoi du prochain titre de la file vers KaraFun (sync()),
 // en dehors de la file de KaraFun elle-même et des délais, ou null :
-// KaraFun déconnecté, message de KaraFun illisible (la file ne voit plus ce
+// KaraFun déconnecté, nom de la file pas encore accepté (le titre serait
+// refusé), message de KaraFun illisible (la file ne voit plus ce
 // qu'elle enverrait), relance, vidage, envoi interrompu à vérifier, Battle
 // qui garde la file, droit d'ajout retiré par KaraFun, envoi automatique
 // coupé (par le bar, après une sauvegarde impossible ou un envoi en échec).
@@ -1317,6 +1325,7 @@ function sendStop(reserved = !!sched.reservedNext) {
   // Fin de soirée due (A2) : juste après KaraFun absent, pour qu'aucune autre
   // raison ne la masque, envoi automatique coupé compris.
   if (eveningEndHolds()) return 'evening-end';
+  if (bridge.awaitingName) return 'name';
   if (bridge.unreadable) return 'unreadable';
   if (restartOp) return 'restart';
   if (settings.queueClearPending) return 'clear';
@@ -1424,8 +1433,9 @@ function shielded(label, run) {
 // réessaie. Son retour est annoncé au bar, qui pilotait KaraFun à la main, et
 // noté dans le journal, après une mise à jour complète seulement : pas quand
 // sync() s'arrête tôt (KaraFun pas prêt, mise à jour du serveur en cours), ni
-// pendant une alerte « message de KaraFun illisible », où la file ne pilote
-// toujours pas KaraFun d'elle-même : il l'est à la fin de l'alerte.
+// pendant une alerte « message de KaraFun illisible » ou tant que KaraFun n'a
+// pas accepté le nom de la file, où elle ne pilote toujours pas KaraFun
+// d'elle-même : il l'est ensuite.
 const SYNC_FAILURE_LOG_EVERY_MS = 60000;
 let syncFailure = null; // { count, loggedAt } pendant une panne
 function safeSync() {
@@ -1435,7 +1445,7 @@ function safeSync() {
     noteSyncFailure(error);
     return;
   }
-  if (syncFailure && bridge?.ready && !bridge.unreadable && !serverUpdate.isBusy()) {
+  if (syncFailure && bridge?.ready && !commandsHeld() && !serverUpdate.isBusy()) {
     appLog(`Synchronisation avec KaraFun rétablie après ${syncFailure.count} échec${syncFailure.count > 1 ? 's' : ''}.`);
     sched.note('Mise à jour avec KaraFun rétablie : la file pilote de nouveau KaraFun.', 'info');
     syncFailure = null;
@@ -1524,7 +1534,7 @@ function syncBattle({ current, upcoming, q }, now) {
       battleVote.updateAutomation('failed', 'Plusieurs Battles identiques sont dans KaraFun. Vérifie la file.');
     } else if (!state.songId) {
       battleVote.updateAutomation('failed', 'Le vote ne contient pas de titre KaraFun compatible.');
-    } else if (settings.auto && !bridge.unreadable &&
+    } else if (settings.auto && !commandsHeld() &&
         (bridge.protocol !== 'kcs' || bridge.raw?.configuration) &&
         !upcoming.length && !pending && !recoveredPending && !settings.queueClearPending &&
         !sched.reservedNext && bridge.permissions?.addToQueue !== false && !closingBlocksStart(current, 0, now) &&
@@ -1569,7 +1579,7 @@ function syncBattle({ current, upcoming, q }, now) {
       // KaraFun illisible : pas de passage en mode Battle d'après une vue
       // peut-être figée (la trame illisible portait peut-être ce mode).
       if (state.plainId !== String(plain[0].queueId)) battleVote.notePlainCopy(plain[0].queueId);
-      else if (now - state.plainSince >= BATTLE_SETTLE_MS && !bridge.unreadable) switchPlainBattleCopy(plain[0], current);
+      else if (now - state.plainSince >= BATTLE_SETTLE_MS && !commandsHeld()) switchPlainBattleCopy(plain[0], current);
     } else if (state.status === 'sending' && now - (state.modeSentAt ?? state.sentAt) > BATTLE_ACK_MS && !bridge.queueUnreadable) {
       // Pas de seconde commande : un accusé tardif pourrait créer un doublon.
       // File de KaraFun illisible : la Battle y est peut-être, l'échec attend
@@ -1630,10 +1640,10 @@ function syncBattle({ current, upcoming, q }, now) {
   } else if (state.status === 'resuming') {
     // Message de KaraFun illisible : pas de « Lecture » d'après une vue
     // peut-être figée ; le bar lance le titre dans KaraFun, ou la reprise
-    // attend un message lisible.
+    // attend un message lisible (ou le nom de la file accepté).
     if (current && !isBattleItem(current)) {
       battleVote.updateAutomation('released');
-    } else if (!state.resumePlaySentAt && upcoming.length && !current && !bridge.unreadable) {
+    } else if (!state.resumePlaySentAt && upcoming.length && !current && !commandsHeld()) {
       const first = upcoming[0];
       if (!isBattleItem(first)) {
         try {
@@ -2107,21 +2117,21 @@ function songSettingsInput(input, { song, ids }) {
 // Enregistre les réglages sur le titre, puis les applique selon où il en est.
 // Rend 'list' (au prochain envoi), 'sending' (dès l'accusé de KaraFun),
 // 'karafun' (envoyés), 'start' (au début du titre, ou au retour de KaraFun)
-// ou 'unreadable' : message de KaraFun illisible, titre déjà dans KaraFun ou
-// en cours d'envoi. Ils ne partent alors qu'à la fin de l'alerte, si le titre
-// n'a pas commencé ; lancé pendant l'alerte, il n'est pas rattrapé
-// (catchUpSongSettings) : le téléphone renvoie au bar, qui le règle dans
-// KaraFun.
+// ou 'unreadable' : message de KaraFun illisible ou nom de la file refusé
+// (commandsHeld), titre déjà dans KaraFun ou en cours d'envoi. Ils ne partent
+// alors qu'à la fin de l'alerte, si le titre n'a pas commencé ; lancé pendant
+// l'alerte, il n'est pas rattrapé (catchUpSongSettings) : le téléphone renvoie
+// au bar, qui le règle dans KaraFun.
 function applySongSettings(target, values, fields) {
   sched.setSongSettings(target.song, values);
   for (const copy of target.copies || []) sched.setSongSettings(copy, values);
-  const unreadable = !!(bridge?.ready && bridge.unreadable); // comme pushQueueItemSettings
+  const held = !!bridge?.ready && commandsHeld(); // comme pushQueueItemSettings
   let applied = 'list';
-  if (target.where === 'sending') { pending.settingsChanged = true; applied = unreadable ? 'unreadable' : 'sending'; }
+  if (target.where === 'sending') { pending.settingsChanged = true; applied = held ? 'unreadable' : 'sending'; }
   else if (target.where === 'karafun') {
     target.tr.settingsDirty = true;
     delete target.tr.liveChecked; // déjà chargé par KaraFun : rattrapage refait si besoin
-    applied = pushQueueItemSettings(target.tr) ? 'karafun' : unreadable ? 'unreadable' : 'start';
+    applied = pushQueueItemSettings(target.tr) ? 'karafun' : held ? 'unreadable' : 'start';
   }
   journalEvent('song.settings', { ...fields, personId: target.ids[0], entryId: target.song.entryId, where: target.where, settings: values });
   return applied;
@@ -2136,8 +2146,9 @@ function applySongSettings(target, values, fields) {
 // Message de KaraFun illisible : en attente aussi (`settingsDirty` gardé),
 // jusqu'à la première vue lisible, si le titre n'a pas commencé ; tirées
 // d'une file figée, ses options écraseraient ce que le bar règle dans KaraFun.
+// Nom de la file pas encore accepté : en attente de même.
 function pushQueueItemSettings(tr) {
-  const item = bridge?.ready && !bridge.unreadable ? kfItemOf(tr) : null;
+  const item = bridge?.ready && !commandsHeld() ? kfItemOf(tr) : null;
   if (!item) return false;
   tr.settingsDirty = false;
   if (bridge.permissions?.manageQueue === false) return false;
@@ -2166,11 +2177,11 @@ function pushQueueItemSettings(tr) {
 // pendant l'alerte répond « pas encore envoyé », applySongSettings).
 // Seulement chargé, il l'est à la fin de l'alerte, avant la musique, comme une
 // copie de relance ⏮ pas encore lancée (restartCopyPending), qui garde le début
-// du titre relancé.
+// du titre relancé. De même pendant un conflit de nom (commandsHeld).
 function catchUpSongSettings(tr) {
   const mark = String(tr.queueId);
   if (tr.liveChecked === mark) return;
-  if (bridge.unreadable) {
+  if (commandsHeld()) {
     if (tr.startedAt && !restartCopyPending(tr)) tr.liveChecked = mark;
     return;
   }
@@ -2289,7 +2300,7 @@ function applyStartCommands(commands, live, { title, entryId, queueId }) {
 // chargé pendant elle, le titre l'est à sa fin s'il n'est encore que chargé
 // (sync, `untrackedResetDue`), jamais en pleine chanson.
 function checkUntrackedSettings(loadedId) {
-  if (bridge.unreadable || tracked.some(tr => String(tr.queueId) === loadedId)) return;
+  if (commandsHeld() || tracked.some(tr => String(tr.queueId) === loadedId)) return;
   const live = liveFromStatus(bridge.status);
   const item = bridge.status?.current || bridge.status?.songPlaying;
   if (isBattleItem(item)) return;
@@ -2453,6 +2464,12 @@ function sync() {
     if (songGap) songGap.clean = false;
     return;
   }
+  // KaraFun envoie sa file et la lecture avant de répondre au nom de la file :
+  // la première passe attend cette réponse (une fraction de seconde, 8 s au
+  // plus). Rien ne partirait avant, et cette passe jugerait trop tôt ce qu'elle
+  // peut rattraper. Nom refusé : elle suit la scène, sans rien commander
+  // (commandsHeld), jusqu'à ce que KaraFun l'accepte.
+  if (bridge.awaitingName && bridge.nameConflictSince == null) return;
   // Première vue complète de KaraFun après « Reconnecter » depuis l'alerte.
   alertReconnect = false;
   rememberKaraFunDefaults();
@@ -2502,7 +2519,10 @@ function sync() {
   // sont notés et partent à la première vue lisible (boucle plus bas) ; un
   // titre alors sur scène continue et compte comme chanté, sans réglage
   // rattrapé en pleine chanson (`alertJustEnded`).
-  const blind = !!bridge.unreadable;
+  // Nom de la file refusé par KaraFun (conflit de nom) : la vue est bonne, les
+  // passages se suivent et se concluent normalement ; seules les commandes
+  // attendent (`held`), KaraFun les refusant toutes.
+  const blind = !!bridge.unreadable, held = commandsHeld();
   const alertJustEnded = lastSyncBlind && !blind;
   if (blind) lastSyncBlind = true;
   if (pending) {
@@ -2541,14 +2561,14 @@ function sync() {
           // illisible : la scène vue peut être figée, KaraFun a pu le lancer ;
           // le retrait part à la première vue lisible (boucle plus bas).
           tracked.push({ queueId: hit.queueId, sel: done.sel,
-            addedAt: now, startedAt: null, cancelled: true, removeRequestedAt: blind ? 0 : now,
+            addedAt: now, startedAt: null, cancelled: true, removeRequestedAt: held ? 0 : now,
             ...(done.previousEvening ? {} : { uncommitted: true }),
             ...(done.cancelledByClear ? { cancelledByClear: true } : {}) });
-          if (!blind) {
+          if (!held) {
             try { bridge.remove(hit.queueId); }
             catch (error) { appLog(`Retrait KaraFun en attente : ${error.message}`); }
           }
-          sched.note(blind ? `« ${done.sel.song.title} » sera retirée de KaraFun après le départ du chanteur, à la fin de l’alerte KaraFun` :
+          sched.note(held ? `« ${done.sel.song.title} » sera retirée de KaraFun après le départ du chanteur, à la fin de l’alerte KaraFun` :
             `« ${done.sel.song.title} » : retrait demandé à KaraFun après le départ du chanteur`, 'staff');
         }
       } else {
@@ -2588,7 +2608,7 @@ function sync() {
   // Une remise à zéro peut avoir été demandée pendant une déconnexion. Au
   // retour de KaraFun, retirer aussi les titres ajoutés hors de cette page.
   // Leur queueId n'est connu qu'après un QueueEvent frais.
-  if (settings.queueClearPending && !blind) {
+  if (settings.queueClearPending && !held) {
     const known = new Set(tracked.map(tr => String(tr.queueId)));
     for (const item of upcoming) {
       const queueId = String(item.queueId);
@@ -2624,8 +2644,8 @@ function sync() {
   // Titre ajouté directement dans KaraFun, chargé pendant l'alerte d'un message
   // illisible : sa remise à zéro attend la première vue lisible, s'il n'est
   // alors que chargé (checkUntrackedSettings, plus bas).
-  if (freshLoad && blind) untrackedResetDue = loadedId;
-  const untrackedDue = !blind && untrackedResetDue != null && untrackedResetDue === loadedId &&
+  if (freshLoad && held) untrackedResetDue = loadedId;
+  const untrackedDue = !held && untrackedResetDue != null && untrackedResetDue === loadedId &&
     String(current?.queueId) !== loadedId;
   // Titre sur le lecteur de KaraFun (annoncé, chargé ou lancé), d'après son état.
   const statusId = bridge.status && (bridge.status.current || bridge.status.songPlaying || {}).queueId;
@@ -2656,7 +2676,7 @@ function sync() {
         if (clearProtected) dropClearedTickets(tr.sel);
       }
     }
-    if ((tr.cancelled || tr.pulled) && qids.has(tr.queueId) && !onStage && !blind &&
+    if ((tr.cancelled || tr.pulled) && qids.has(tr.queueId) && !onStage && !held &&
         now - (tr.removeRequestedAt || 0) >= 20000) {
       // Premier envoi d'un retrait noté pendant l'alerte (plus haut) : son délai
       // d'avertissement (« retrait ignoré », PULL_ALERT_MS) part d'ici.
@@ -2784,7 +2804,7 @@ function sync() {
     }
   }
   if (freshLoad || untrackedDue) checkUntrackedSettings(loadedId);
-  if (!blind) untrackedResetDue = null;
+  if (!held) untrackedResetDue = null;
 
   // Le même événement QueueEvent peut confirmer un solo promis puis libérer
   // immédiatement la place pour la Battle, ou confirmer le premier titre
@@ -2839,7 +2859,7 @@ function sync() {
   // l'heure), et rien d'autre n'est envoyé. Le titre en cours finit normalement.
   upcoming.forEach((item, ahead) => {
     const tr = tracked.find(x => String(x.queueId) === String(item.queueId));
-    if (blind || !tr || tr.cancelled || tr.pulled || tr.absent || tr.startedAt || !closingBlocksStart(current, ahead, now)) return;
+    if (held || !tr || tr.cancelled || tr.pulled || tr.absent || tr.startedAt || !closingBlocksStart(current, ahead, now)) return;
     try {
       pullFromKaraFun(tr, 'closing'); noteClosingStop();
     }
@@ -2883,7 +2903,7 @@ function sync() {
     const owner = firstQueueId === null ? null : tracked.find(tr => String(tr.queueId) === firstQueueId);
     const present = owner && !owner.cancelled && !owner.pulled && !owner.absent && (owner.sel.ids.every(pid => sched.people.has(pid)) &&
       (!sched.opts.requirePresence || owner.sel.presenceConfirmed || sched.confirmedForTurn(owner.sel.ids)));
-    if (settings.autoPlay && !settings.queueClearPending && !blind && !eveningEndHolds() &&
+    if (settings.autoPlay && !settings.queueClearPending && !held && !eveningEndHolds() &&
         (!battleVote.automation || battleVote.automation.status === 'released' ||
           songBeforeBattle({ current, upcoming })) &&
         present && Date.now() - idleSince >= settings.playDelaySec * 1000) {
@@ -2896,7 +2916,7 @@ function sync() {
     }
   } else { idleSince = null; idleQueueId = null; }
   const blocker = journalOutlook({ current, upcoming, awaitingPresence }, now);
-  if (songGap && !SONG_GAP_KEEPERS.has(blocker)) songGap.clean = false;
+  if (songGap && (bridge.awaitingName || !SONG_GAP_KEEPERS.has(blocker))) songGap.clean = false;
   // Synchronisation complète : la fin de l'alerte a été traitée (alertJustEnded).
   lastSyncBlind = blind;
   saveNight();
@@ -4420,9 +4440,11 @@ function acceptsGzip(req) {
     return coding === 'gzip' && (q === undefined || Number(q) > 0);
   });
 }
-const responseHeaders = (type, extra = {}) => ({ 'Content-Type': type, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SECURITY_HEADERS });
+// Le type de chaque réponse s'écrit là où elle part : CodeQL y voit qu'un texte
+// d'erreur n'est jamais lu comme une page.
+const responseHeaders = (extra = {}) => ({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SECURITY_HEADERS });
 const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
-  const headers = responseHeaders(type, extra);
+  const headers = { 'Content-Type': type, ...responseHeaders(extra) };
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   if (!type.startsWith('application/json') || data.length < GZIP_MIN_LENGTH || !acceptsGzip(res.req)) {
     res.writeHead(code, headers);
@@ -4448,7 +4470,7 @@ const sendFile = (res, file, type, code = 200) => fs.readFile(path.join(PUB, fil
   const { raw, gzip, policy } = staticFile(file, buf), zipped = acceptsGzip(res.req);
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
-  res.writeHead(code, { ...responseHeaders(type, kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
+  res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
     ...(policy ? { 'Content-Security-Policy': policy } : {}) });
   res.end(zipped ? gzip : raw);
 });
@@ -4551,6 +4573,15 @@ function tableByAccess(id, secret) {
   return t;
 }
 
+// Jetons des personnes que la page dit gérer (« x-person-tokens »). Une liste
+// mal formée ne donne aucun accès.
+function pageTokens(req) {
+  try {
+    const parsed = JSON.parse(String(req.headers['x-person-tokens'] || '[]'));
+    return Array.isArray(parsed) ? parsed.filter(token => typeof token === 'string').slice(0, 40) : [];
+  } catch (_) { return []; }
+}
+
 // Le code KaraFun reste sur le serveur, sauf pendant une Battle : le lien
 // « Rejoindre la Battle » le donne aux téléphones qui gèrent une personne
 // présente et nommée (battleForPhone), et les droits des invités de la
@@ -4568,8 +4599,11 @@ function catalogReader(req, u) {
   }
   const table = tableByAccess(id, secret);
   if (!table.individual) return { kind: 'table', id: table.id };
+  // Le téléphone actuel de sa place, ou le navigateur d'où elle a été continuée
+  // ailleurs (openPhoneLink) : il la gère toujours, jeton à l'appui.
   const owner = soloDeviceOwner(req);
-  if (owner?.tableId === table.id && !owner.withdrawnAt && currentSoloDevice(req, owner)) {
+  if (owner?.tableId === table.id && !owner.withdrawnAt &&
+      (currentSoloDevice(req, owner) || pageTokens(req).some(token => sched.person(token) === owner))) {
     return { kind: 'solo', id: owner.soloKeyHash || owner.id };
   }
   const invitation = req.headers['x-solo-invitation'];
@@ -4709,12 +4743,12 @@ function ensureDeviceCookie(req, res) {
 }
 
 // Personnes présentes gérées par un téléphone : ses fiches des tables
-// ordinaires et, vu de sa propre page, sa place « En solo » nommée, même passée
-// à une table par le bar ; une fois chacune (une personne déplacée en solo par
-// le bar garde les deux).
+// ordinaires, celles qu'il a menées dans un autre navigateur et, vu de sa
+// propre page, sa place « En solo » nommée, même passée à une table par le bar ;
+// une fois chacune (une personne déplacée en solo par le bar garde les deux).
 function phonePeople(hash, req = null) {
   const present = [...sched.people.values()].filter(p => !p.withdrawnAt);
-  const people = new Set(hash ? present.filter(p => p.deviceHash === hash) : []);
+  const people = new Set(hash ? present.filter(p => p.deviceHash === hash || phoneSharers.get(p.token)?.includes(hash)) : []);
   const solo = req ? activeSoloDeviceOwner(req) || present.find(p => currentSoloDevice(req, p)) : null;
   if (solo && !solo.nameRequired) people.add(solo);
   return [...people];
@@ -4787,6 +4821,68 @@ function devicePlace(req, res) {
   return `/t/${encodeURIComponent(person.tableId)}/${access.get(person.tableId)}`;
 }
 
+// Même téléphone, autre navigateur (demande du gérant du 25 décembre 2026) :
+// sur iPhone, Brave et quelques autres ne posent pas l'icône de l'écran
+// d'accueil. Leur page donne un lien `?suite=`, que Safari ouvre : il gère
+// alors les mêmes personnes au lieu de les inscrire une seconde fois, et
+// l'autre navigateur les garde. Chacun garde aussi ses témoins : une icône
+// posée un autre soir y retrouve sa place, et un lien envoyé à quelqu'un ne
+// mêle pas leurs téléphones au-delà de la soirée. Un seul lien à la fois, une
+// demi-heure, en mémoire seulement ; ouvert, il sert encore une minute, pour
+// une réponse perdue en route.
+const phoneLinks = new Map(); // empreinte du code → { tokens, from, expiresAt }
+const PHONE_LINK_AGAIN_MS = 60 * 1000;
+// Jeton d'une personne → navigateurs qui l'ont menée ailleurs et la gèrent
+// toujours : elle y compte encore (« un prénom par téléphone »). Une reprise
+// change le jeton : ils l'oublient.
+const phoneSharers = new Map();
+function createPhoneLink(req, table, given) {
+  const solo = table.individual ? soloDeviceOwner(req) : null;
+  const tokens = (Array.isArray(given) ? given.slice(0, 40) : []).filter(token => {
+    const p = typeof token === 'string' ? sched.person(token) : null;
+    return p?.tableId === table.id && !p.withdrawnAt && !p.nameRequired && (!table.individual || p === solo);
+  });
+  if (!tokens.length) {
+    throw Object.assign(new Error('Ce navigateur ne peut pas transmettre ta place. Demande un QR de reprise au bar.'), { code: 'NO_PERSON' });
+  }
+  for (const [key, link] of phoneLinks) if (link.expiresAt <= Date.now() || link.tokens.some(token => tokens.includes(token))) phoneLinks.delete(key);
+  const code = crypto.randomBytes(16).toString('base64url');
+  phoneLinks.set(cookieDigest(code), { tokens, from: cookieHash(req, DEVICE_COOKIE), expiresAt: Date.now() + TRANSFER_LINK_MS });
+  return { code };
+}
+
+// Lien ouvert : { names }, ses personnes encore là, gérées d'ici aussi ;
+// { lost }, lien mort ; { kept }, qui ce navigateur gère déjà quand les deux ne
+// tiennent pas ensemble : une seule place « En solo », ou plus de personnes que
+// le bar n'en permet à l'un de ces navigateurs (« un prénom par téléphone »). Le
+// lien n'a alors pas servi.
+function openPhoneLink(req, res, code) {
+  const link = phoneLinks.get(cookieDigest(code)), now = Date.now();
+  const people = link?.expiresAt > now ? link.tokens.map(token => sched.person(token)).filter(p => p && !p.withdrawnAt) : [];
+  if (!people.length) return { lost: true };
+  const isSolo = p => !!sched.table(p.tableId, false)?.individual;
+  const hash = cookieHash(req, DEVICE_COOKIE);
+  const others = phonePeople(hash, req).filter(p => !people.includes(p));
+  const tooMany = others.length + people.length > Math.max(phoneLimit(hash), phoneLimit(link.from));
+  if (others.length && (tooMany || (people.some(isSolo) && others.some(p => p.soloDeviceHashes?.includes(soloCookieHash(req)))))) {
+    return { kept: others.map(p => p.name) };
+  }
+  link.expiresAt = Math.min(link.expiresAt, now + PHONE_LINK_AGAIN_MS);
+  for (const p of people) {
+    // Le navigateur du dernier lien ouvert la gère toujours, comme celui qui donne celui-ci.
+    const sharers = [p.deviceHash, link.from].filter(Boolean);
+    if (isSolo(p)) takeSoloPlace(req, res, p, soloDeviceOwner(req));
+    else p.deviceHash = ensureDeviceCookie(req, res);
+    if (sharers.length) phoneSharers.set(p.token, [...new Set([...(phoneSharers.get(p.token) || []), ...sharers])].slice(-SOLO_DEVICE_HISTORY));
+  }
+  // La réponse se compose avec les témoins de ce navigateur, neufs compris.
+  const cookies = res.getHeader('Set-Cookie');
+  if (cookies) req.headers.cookie = [cookies].flat().map(line => line.split(';', 1)[0]).join('; ');
+  sched.version++;
+  try { saveNight({ required: true }); } catch (_) { throw phoneSaveError(); }
+  return { names: people.map(p => p.name) };
+}
+
 // « Demander au bar » : ajouter une personne sans téléphone (`name`) ou en
 // reprendre une déjà inscrite (`personId`). Une demande par téléphone, la
 // nouvelle remplace l'ancienne ; inutile tant qu'il reste de la place.
@@ -4810,7 +4906,8 @@ function requestPhoneRoom(req, res, body) {
   const previous = phoneRequests.get(hash);
   // Sa place « En solo » compte aussi, mais la page du bar ne voit pas ce
   // cookie : elle est notée avec la demande (requestPeople).
-  const solo = managed.find(p => p.deviceHash !== hash) || null;
+  const seen = phonePeople(hash);
+  const solo = managed.find(p => !seen.includes(p)) || null;
   const request = { id: crypto.randomBytes(8).toString('hex'), tableId: t.id, name, kind: person ? 'claim' : 'add',
     personId: person?.id || null, soloId: solo?.id || null, at: Date.now(), status: 'pending' };
   phoneRequests.set(hash, request);
@@ -4986,6 +5083,25 @@ function bindSoloDevice(req, res, person, left = null) {
   const taken = !known || left || [...sched.people.values()].some(other => other.soloDeviceHashes?.includes(known));
   const hash = setPhoneCookies(req, res, SOLO_COOKIE, taken ? newCookie() : undefined);
   person.soloDeviceHashes = [...new Set([...(person.soloDeviceHashes || []), hash])].slice(-SOLO_DEVICE_HISTORY);
+}
+
+// Ce navigateur devient le téléphone actuel d'une place « En solo ». Jamais
+// deux places actives pour un navigateur : il quitte la sienne (`left`).
+function takeSoloPlace(req, res, p, left) {
+  if (left && left.id !== p.id && ownEventPlaceholder(req, left)) {
+    // La place provisoire du QR de l'événement part, avec son code de reprise.
+    dropPlaceholder(left);
+  } else if (left && left.id !== p.id) {
+    // Place partie, ou place sans prénom d'un QR personnel (peut-être celui
+    // de quelqu'un d'autre, ouvert par erreur) : elle reste à son papier, que
+    // son propriétaire rescanne.
+    releaseSoloDevice(req, left);
+  }
+  // Place encore sans prénom reprise ailleurs (papier donné à quelqu'un
+  // d'autre, autre application) : rien à protéger, ses anciens navigateurs
+  // en sont détachés tout de suite et chacun peut ouvrir sa propre place.
+  if (p.nameRequired && !currentSoloDevice(req, p)) delete p.soloDeviceHashes;
+  bindSoloDevice(req, res, p, left);
 }
 
 // Téléphone actuel d'un solo : le dernier associé (une reprise en ajoute un).
@@ -5741,23 +5857,7 @@ function claimPerson(body, req, res) {
   if (!t.individual) delete p.soloDeviceHashes;
   // Son téléphone est désormais celui-ci ; en solo, le cookie « En solo » le dit.
   if (deviceHash) { p.deviceHash = deviceHash; phoneRequests.delete(deviceHash); } else delete p.deviceHash;
-  if (t.individual) {
-    if (goneOwner && goneOwner.id !== p.id && ownEventPlaceholder(req, goneOwner)) {
-      // Jamais deux places actives pour un navigateur : la place provisoire
-      // du QR de l'événement part, avec son code de reprise.
-      dropPlaceholder(goneOwner);
-    } else if (goneOwner && goneOwner.id !== p.id) {
-      // Place partie, ou place sans prénom d'un QR personnel (peut-être celui
-      // de quelqu'un d'autre, ouvert par erreur) : ce navigateur la quitte,
-      // elle reste à son papier, que son propriétaire rescanne.
-      releaseSoloDevice(req, goneOwner);
-    }
-    // Place encore sans prénom reprise ailleurs (papier donné à quelqu'un
-    // d'autre, autre application) : rien à protéger, ses anciens navigateurs
-    // en sont détachés tout de suite et chacun peut ouvrir sa propre place.
-    if (p.nameRequired && !currentSoloDevice(req, p)) delete p.soloDeviceHashes;
-    bindSoloDevice(req, res, p, goneOwner);
-  }
+  if (t.individual) takeSoloPlace(req, res, p, goneOwner);
   p.lastActionAt = Date.now();
   journalEvent('person.transferred', { personId: p.id });
   sched.note(`${p.name} est désormais géré depuis un autre téléphone`, 'info');
@@ -5943,6 +6043,7 @@ const PULL_KEEPS = ' : rien n’a été retiré ni avancé. « Priorité » sans
 const PULL_STOPS = {
   offline: 'KaraFun est déconnecté : rien n’a été retiré ni avancé. Réessaie une fois KaraFun reconnecté.',
   'evening-end': 'La fin de soirée automatique est en cours : rien n’a été retiré ni avancé. Attends son bandeau, puis vérifie la file.',
+  name: `KaraFun n’a pas encore accepté le nom de la file et refuse ses commandes${PULL_KEEPS}`,
   unreadable: `Un message de KaraFun est illisible${PULL_KEEPS}`,
   restart: 'Le titre en cours est en train d’être relancé : rien n’a été retiré ni avancé. Réessaie dans un instant.',
   clear: 'La file est en train d’être vidée : rien n’a été retiré ni avancé.',
@@ -6431,8 +6532,9 @@ function removeLeaversTracks(upcomingTracks, ids) {
     const already = tr.cancelled;
     tr.cancelled = true;
     // Message de KaraFun illisible : la scène vue peut être figée, et KaraFun a
-    // pu lancer ce titre. Le retrait part à la première vue lisible (sync).
-    if (bridge?.unreadable) tr.removeRequestedAt = 0;
+    // pu lancer ce titre. Le retrait part à la première vue lisible (sync), ou
+    // dès que KaraFun accepte le nom de la file.
+    if (commandsHeld()) tr.removeRequestedAt = 0;
     else {
       tr.removeRequestedAt = Date.now();
       try { bridge?.remove(tr.queueId); }
@@ -6633,7 +6735,7 @@ async function playKaraFun({ queueId = null } = {}) {
       const tr = head && tracked.find(item => String(item.queueId) === String(head.queueId));
       // Fin de soirée due ou lecture automatique coupée pendant la pause de
       // Spotify (A2) : le lancement automatique renonce.
-      if (bridge.unreadable || eveningEndHolds() || !settings.autoPlay || current || !head ||
+      if (commandsHeld() || eveningEndHolds() || !settings.autoPlay || current || !head ||
           String(head.queueId) !== String(queueId) || !tr || tr.cancelled || tr.pulled || tr.absent || closingBlocksStart(null)) return false;
     }
     bridge.play();
@@ -6906,8 +7008,9 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
     tr.cancelled = true;
     tr.removeRequestedAt = 0;
     // Message de KaraFun illisible : la scène vue peut être figée ; le retrait
-    // part à la première vue lisible (sync), comme après une reconnexion.
-    if (bridge?.ready && !bridge.unreadable) {
+    // part à la première vue lisible (sync), comme après une reconnexion, ou
+    // dès que KaraFun accepte le nom de la file.
+    if (bridge?.ready && !commandsHeld()) {
       try { bridge.remove(tr.queueId); removalRequests++; tr.removeRequestedAt = Date.now(); }
       catch (error) { removalErrors++; appLog(`Retrait KaraFun non confirmé au reset : ${error.message}`); }
     }
@@ -6962,6 +7065,8 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   personShareCodes.clear();
   phoneLimits.clear();
   phoneRequests.clear();
+  phoneLinks.clear();
+  phoneSharers.clear();
   phoneAlerts.clear();
   journaledBallots.clear();
   seenJournal.clear();
@@ -7116,6 +7221,10 @@ const handlers = {
   'POST /api/table/phone/request': async (req, res, body) => requestPhoneRoom(req, res, body),
   'POST /api/table/phone/request/cancel': async (req, res, body) => cancelPhoneRequest(req, res, body),
   'POST /api/table/person/follow': async (req, res, body) => followPerson(body, req, res),
+  'POST /api/table/phone/link': async (req, res, body) => {
+    res.nightAlreadySaved = true; // rien de la soirée n'a changé
+    return createPhoneLink(req, tableByAccess(body.table, body.access), body.tokens);
+  },
   // Notifications du téléphone (lib/phone-alerts.js) : la clé que son navigateur
   // demande, puis son abonnement. `hello` : il en reçoit une aussitôt.
   'GET /api/table/alerts/key': async () => ({ key: phoneAlerts.key() }),
@@ -8322,10 +8431,10 @@ const handlers = {
       sched._event?.('duo.improvisedReplaced', { ownerId, partnerId: partner.id, previousPartnerId: previous.id, entryId: mark.entryId });
     }
     syncAfterChange();
-    // Pendant l'alerte d'un message illisible, le retrait attend la première
-    // vue lisible (pullFromKaraFun) : le bar le sait.
+    // Pendant l'alerte d'un message illisible ou d'un conflit de nom, le
+    // retrait attend sa fin (pullFromKaraFun) : le bar le sait.
     const movedText = kept ? ` Le titre suivant de ${partner.name} reste dans KaraFun, qui refuse de le retirer : ${barred.why}. ${barred.fix}` :
-      !moved ? '' : bridge?.unreadable ?
+      !moved ? '' : commandsHeld() ?
       ` Le titre suivant de ${partner.name} quittera KaraFun à la fin de l’alerte : ${partner.name} chantera plus tard.` :
       ` Le titre suivant de ${partner.name} sort de KaraFun : ${partner.name} chantera plus tard.`;
     return { ok: true, moved, message: previous ?
@@ -8399,6 +8508,9 @@ const handlers = {
   'POST /api/staff/kf': async (req, res, body) => {
     if (!bridge) throw new Error('KaraFun non connecté');
     if (body.action === 'play') {
+      // Avant toute pause de Spotify : « Lecture » serait refusée, la salle
+      // resterait sans musique.
+      if (bridge.awaitingName) throw new Error(nameRefusal(bridge.username));
       const status = battleVote.automation?.status;
       if (status === 'after') {
         if (afterBattleStarting) {
@@ -8568,12 +8680,7 @@ const server = http.createServer(async (req, res) => {
           view.managedIds = [me.id];
           return send(res, 200, view);
         }
-        let headerTokens = [];
-        try {
-          const parsed = JSON.parse(String(req.headers['x-person-tokens'] || '[]'));
-          if (Array.isArray(parsed)) headerTokens = parsed.filter(token => typeof token === 'string');
-        } catch (_) { /* Une liste mal formée ne donne aucun accès. */ }
-        const presented = [...u.searchParams.getAll('token'), ...headerTokens].slice(0, 40);
+        const presented = [...u.searchParams.getAll('token'), ...pageTokens(req)].slice(0, 40);
         // Personnes déplacées par le bar depuis cette table (C3), calculées
         // avant le contrôle d'accès : une source fermée, ou reprise sous le
         // même numéro, répond seulement { relocated, tableClosed: true }.
@@ -8587,15 +8694,19 @@ const server = http.createServer(async (req, res) => {
         let t;
         try { t = tableByAccess(tableParam, u.searchParams.get('access')); }
         catch (error) { error.place = devicePlace(req, res); throw error; }
+        // Lien venu d'un autre navigateur de ce téléphone : avant de lire qui
+        // est géré d'ici, en plus de ceux que cette page présente déjà.
+        const linked = u.searchParams.has('suite') ? openPhoneLink(req, res, u.searchParams.get('suite')) : null;
         const soloOwner = t.individual ? soloDeviceOwner(req) : null;
-        const bare = !presented.length && !['invitation', 'reprise', 'evenement'].some(name => u.searchParams.has(name));
+        const bare = linked?.names || (!presented.length && !['invitation', 'reprise', 'evenement'].some(name => u.searchParams.has(name)));
         const restored = bare ? devicePeople(req, t) : [];
-        const owned = restored.length ? restored : presented.map(token => sched.person(token))
-          .filter(person => person && person.tableId === t.id && (!t.individual || person.id === soloOwner?.id));
+        const owned = [...new Set([...restored, ...presented.map(token => sched.person(token))
+          .filter(person => person && person.tableId === t.id && (!t.individual || person.id === soloOwner?.id))])];
         const view = publicState(owned[0] || null, t.id, new Set(owned.map(person => person.id)));
         if (restored.length) view.restored = restored.map(person => ({ id: person.id, token: person.token }));
         const place = bare && !restored.length ? devicePlace(req, res) : null;
         if (place) view.place = place;
+        if (linked) view.phoneLink = linked;
         const relocated = movedHere.filter(person => !t.individual || currentSoloDevice(req, person));
         if (relocated.length) view.relocated = relocatedView(relocated);
         if (t.individual) view.soloInvitationReady = !!soloInvitations.verify(u.searchParams.get('invitation'), t.id);
@@ -8773,7 +8884,7 @@ const server = http.createServer(async (req, res) => {
       // révoqué, et « En solo » ne retrouve plus un soliste parti à une table.
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
         '/api/table/solo/open', '/api/table/enter', '/api/table/person/follow',
-        '/api/table/phone/request', '/api/table/phone/request/cancel'].includes(p)) {
+        '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
         // dit où elle est. Source fermée ou reprise sous le même numéro : avec
         // le jeton seul, avant le contrôle d'accès.

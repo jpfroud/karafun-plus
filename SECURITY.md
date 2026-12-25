@@ -190,6 +190,14 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   l'empreinte de ces jetons, jamais les jetons.
 - **Abus** : cinq téléphones par personne, 2 000 en tout, 60 confirmations par
   minute, et des essais espacés quand un service refuse.
+- **« Continuer dans Safari »** (iPhone, `createPhoneLink` dans `server.js`). Qui
+  ouvre ce lien gère les mêmes personnes que le navigateur qui l'a demandé, pour
+  la soirée ; aucun cookie ne passe de l'un à l'autre, et rien ne les lie
+  ensuite. C'est un code de 128 bits, donné au seul navigateur qui gère déjà ces
+  personnes, un à la fois. Il sert une fois, une demi-heure au plus, et le
+  serveur n'en garde que l'empreinte, en mémoire. La page l'ouvre directement
+  dans Safari, et ne propose de le copier que si Safari ne vient pas. Un QR de
+  reprise du bar retire la personne à tous les deux.
 
 ## Risques connus et acceptés
 
@@ -236,8 +244,9 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 
   | Règle | Où | Pourquoi |
   |---|---|---|
-  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. |
+  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. |
   | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
+  | `xss-through-exception` | `public/client.html` | L'adresse de la place de ce soir accompagne le refus du serveur, qui l'écrit lui-même (`devicePlace`) : aucun texte d'erreur n'y entre. |
   | `http-to-file-access` | `karafun.js` (`_record`) | Le journal technique garde les messages de KaraFun : du JSON, une ligne par message, dans un fichier nommé par la date et jamais exécuté. |
   | `file-system-race` | `server-update.js` (`readJson`) | Le fichier ouvert est comparé à celui qui a été vérifié (`dev` et `ino`), et un lien symbolique est refusé. |
 
