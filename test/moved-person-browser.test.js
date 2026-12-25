@@ -39,6 +39,20 @@ else {
     }
     return page;
   }
+  // Un téléphone scanne un QR « En solo » neuf et donne son prénom.
+  async function soloPhone(name) {
+    const invitation = new URL((await demo.staff('/api/staff/solo-invite', { tableId: 'Comptoir' })).body.url);
+    const personal = `${demo.base}${invitation.pathname}${invitation.search}`;
+    const context = await browser.newContext({ viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, locale: 'fr-FR', reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(personal);
+    await page.fill('#nameGateInput', name);
+    await page.tap('#nameGateForm button[type=submit]');
+    const card = page.locator('#peopleList .person-name', { hasText: name });
+    await card.waitFor();
+    return { page, card, personal };
+  }
   const move = async (from, to, names) => {
     const { people } = (await demo.staff('/api/staff/state')).body;
     const personIds = names.map(name => people.find(person => person.name === name).id);
@@ -81,6 +95,55 @@ else {
     assert.equal(other.url(), demo.base + await demo.tablePath('3'));
     await page.context().close();
   });
+
+  // Avant : le téléphone resté dans une poche pendant les deux déplacements
+  // oubliait la personne, même après avoir rescanné son QR.
+  test('soliste déplacé deux fois, téléphone en veille ou page fermée : sa page s’ouvre, sans seconde place', async () => {
+    const { page, card, personal } = await soloPhone('Sam');
+    await page.context().setOffline(true);
+    await move('Comptoir', '1', ['Sam']);
+    await move('1', '2', ['Sam']);
+    await page.context().setOffline(false);
+    await page.waitForURL(demo.base + await demo.tablePath('2'));
+    await card.waitFor();
+
+    // De retour en solo, puis page fermée : cette fois, le QR est rescanné.
+    await move('2', 'Comptoir', ['Sam']);
+    await page.waitForURL(demo.base + await demo.tablePath('Comptoir'));
+    await card.waitFor();
+    await page.goto('about:blank');
+    await move('Comptoir', '1', ['Sam']);
+    await move('1', '3', ['Sam']);
+    await page.goto(personal);
+    await page.waitForURL(demo.base + await demo.tablePath('3'));
+    await card.waitFor();
+    const { people } = (await demo.staff('/api/staff/state')).body;
+    assert.deepEqual(people.filter(person => person.name.startsWith('Sam')).map(person => person.tableId), ['3'], 'une seule place');
+    await page.context().close();
+  });
+
+  // Avant : la page rangeait le jeton sous la table lue dans l'état, avec l'accès
+  // rendu par le suivi. Quand le bar corrigeait la table entre les deux, la page
+  // ouverte ne connaissait plus la personne.
+  for (const [moment, name, second] of [
+    ['avant la réponse', 'Zoé', async (route, again) => { await again(); await route.continue(); }],
+    ['pendant que la réponse revient', 'Noé', async (route, again, page) => {
+      const response = await route.fetch();
+      await again();
+      await page.waitForResponse(answer => answer.url().includes('/api/state?'));
+      await route.fulfill({ response });
+    }],
+  ]) {
+    test(`soliste déplacé une seconde fois pendant que son téléphone suit, ${moment} : sa page s’ouvre et le reconnaît`, async () => {
+      const { page, card } = await soloPhone(name);
+      await page.route('**/api/table/person/follow', route => second(route, () => move('1', '2', [name]), page), { times: 1 });
+      await move('Comptoir', '1', [name]);
+      await page.waitForURL(demo.base + await demo.tablePath('2'));
+      await card.waitFor();
+      assert.equal((await tokens(page))['2'], 1);
+      await page.context().close();
+    });
+  }
 
   test('deux personnes passent « En solo » : « Qui le garde ? » ne laisse qu’un soliste au téléphone', async () => {
     const page = await phoneAt('1', ['Ana', 'Bob']);

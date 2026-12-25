@@ -1497,21 +1497,38 @@ const FOLLOW_REFUSED = 'Ce téléphone ne peut pas reprendre cette personne : de
 
 // Avant : seul le dernier déplacement comptait. Après deux déplacements, le QR
 // de la personne lui donnait une seconde place « En solo ».
-test('C3 : déplacée deux fois depuis « En solo », la personne revient par son QR sans seconde place ; un autre téléphone est renvoyé au bar', async () => {
+test('C3 : déplacée deux fois depuis « En solo », la personne est suivie par son téléphone, sans seconde place ; un autre téléphone est renvoyé au bar', async () => {
   const f = harness({ persistent: true });
   const { tb, invite } = openSolo(f);
   const invitation = invite();
   openTable(f, '4'); openTable(f, '5');
   const opened = await post(f, '/api/table/solo/open', { ...tb, invitation });
   assert.equal(opened.status, 200, opened.text);
-  const cookie = soloCookie(opened);
-  const named = await post(f, '/api/table/person/rename', { ...tb, personId: opened.body.id, token: opened.body.token, name: 'Sam' }, { cookie });
+  const cookie = soloCookie(opened), { id, token } = opened.body;
+  const named = await post(f, '/api/table/person/rename', { ...tb, personId: id, token, name: 'Sam' }, { cookie });
   assert.equal(named.status, 200, named.text);
-  await moveTo(f, { personIds: [opened.body.id], from: tb.table, to: '4' });
-  await moveTo(f, { personIds: [opened.body.id], from: '4', to: '5' });
+  await moveTo(f, { personIds: [id], from: tb.table, to: '4' });
+  // La table du milieu se ferme : la page d'« En solo » n'est pas périmée pour autant.
+  await moveTo(f, { personIds: [id], from: '4', to: '5', closeSource: true });
   const people = f.sched.people.size;
-  const again = await post(f, '/api/table/solo/open', { ...tb, invitation }, { cookie });
-  assert.deepEqual([again.status, again.body.id], [200, opened.body.id], again.text);
+  // Son QR, ou celui de l'événement, rescanné par son téléphone : la même personne…
+  for (const again of [await post(f, '/api/table/solo/open', { ...tb, invitation }, { cookie }), await post(f, '/api/table/enter', { ...tb }, { cookie })]) {
+    assert.deepEqual([again.status, again.body.id, again.body.token], [200, id, token], again.text);
+  }
+  // … puis la page lit l'état : sans la personne déplacée, elle oublierait ce jeton.
+  const r = await stateOf(f, tb, [token], { cookie });
+  assert.deepEqual([r.status, r.body.managedIds, r.body.relocated, 'tableClosed' in r.body],
+    [200, [], [{ personId: id, name: 'Sam', table: { id: '5', name: 'Table 5', individual: false } }], false]);
+  const follow = (body, options) => post(f, '/api/table/person/follow', { ...tb, token, ...body }, options);
+  assert.deepEqual((await follow({}, { cookie })).body, { url: `/t/5/${f.access.get('5')}`, personId: id });
+  const late = await post(f, '/api/table/song', { ...tb, personId: id, token, song: song(1, 'Un') }, { cookie });
+  assert.deepEqual([late.status, late.body.code, late.body.error], [409, 'PERSON_MOVED', 'Sam est maintenant à Table 5.']);
+  // Sans le cookie de son téléphone, ou sans l'accès d'« En solo » : rien n'est dit.
+  assert.equal('relocated' in (await stateOf(f, tb, [token])).body, false);
+  assert.equal((await stateOf(f, { ...tb, access: 'faux' }, [token], { cookie })).body.code, 'TABLE_ACCESS');
+  for (const refused of [await follow({}), await follow({ access: 'faux' }, { cookie })]) {
+    assert.deepEqual([refused.status, refused.body.code], [403, 'FOLLOW_REFUSED']);
+  }
   const other = await post(f, '/api/table/solo/open', { ...tb, invitation });
   assert.deepEqual([other.status, other.body.code, other.body.error],
     [409, 'PERSON_MOVED', 'Sam est maintenant à Table 5. Demande au bar un QR de reprise.']);

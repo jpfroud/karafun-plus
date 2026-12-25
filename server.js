@@ -5368,18 +5368,23 @@ function songCounts(people, current = routeRead(() => analyze().current, null)) 
 }
 
 // Téléphone d'une personne déplacée (C3) : son jeton est valable, elle est
-// présente, et son dernier déplacement part de la table présentée.
-function movedFromTable(token, tableId) {
+// présente, et son dernier déplacement part de la table présentée. Pour « En
+// solo », son téléphone actuel (`req`) prouve qu'elle en vient, même si le bar
+// l'a déplacée plusieurs fois pendant qu'il était en veille.
+function movedFromTable(token, tableId, req = null) {
   const p = typeof token === 'string' && token ? sched.person(token) : null;
   const key = TableAccess.key(tableId ?? '');
-  return p && !p.withdrawnAt && p.movedFrom?.tableId === key && p.tableId !== key ? p : null;
+  if (!p || p.withdrawnAt || !p.movedFrom || p.tableId === key) return null;
+  if (p.movedFrom.tableId === key) return p;
+  return req && sched.table(key, false)?.individual && currentSoloDevice(req, p) ? p : null;
 }
 
-// Source encore ouverte : la même instance qu'au déplacement. Une table du
-// même numéro ouverte depuis compte comme une source fermée.
-function movedSourceOpen(p) {
-  const t = sched.table(p.movedFrom.tableId, false);
-  return !!t && t.instance === p.movedFrom.instance;
+// Source présentée encore ouverte : la même instance qu'au déplacement. Une
+// table du même numéro ouverte depuis compte comme une source fermée.
+function movedSourceOpen(p, tableId) {
+  const key = TableAccess.key(tableId);
+  const t = sched.table(key, false);
+  return !!t && (p.movedFrom.tableId !== key || t.instance === p.movedFrom.instance);
 }
 
 function movedTarget(p) {
@@ -5405,10 +5410,10 @@ function followRefused() {
 // de la personne ; une source fermée, rien de plus. Vers « En solo », un seul
 // soliste par téléphone, et le cookie posé est sauvegardé avant la réponse.
 function followPerson(body, req, res) {
-  const p = movedFromTable(body.token, body.table);
+  const p = movedFromTable(body.token, body.table, req);
   if (!p || (body.personId !== undefined && String(body.personId) !== p.id)) throw followRefused();
-  if (movedSourceOpen(p)) {
-    const source = sched.table(p.movedFrom.tableId, false);
+  if (movedSourceOpen(p, body.table)) {
+    const source = sched.table(TableAccess.key(body.table), false);
     if (!access.verify(source.id, body.access)) throw followRefused();
     if (source.individual && !currentSoloDevice(req, p)) throw followRefused();
   }
@@ -8425,8 +8430,8 @@ const server = http.createServer(async (req, res) => {
         // Une source ouverte demande son accès, et « En solo » le téléphone
         // actuel de la personne. Aucun secret dans la réponse.
         const tableParam = u.searchParams.get('table');
-        const movedHere = [...new Set(presented.map(token => movedFromTable(token, tableParam)).filter(Boolean))];
-        const closedMoves = movedHere.filter(person => !movedSourceOpen(person));
+        const movedHere = [...new Set(presented.map(token => movedFromTable(token, tableParam, req)).filter(Boolean))];
+        const closedMoves = movedHere.filter(person => !movedSourceOpen(person, tableParam));
         const relocatedView = list => list.map(person => ({ personId: person.id, name: person.name, table: movedTarget(person) }));
         if (closedMoves.length) return send(res, 200, { relocated: relocatedView(closedMoves), tableClosed: true });
         const t = tableByAccess(tableParam, u.searchParams.get('access'));
@@ -8610,8 +8615,8 @@ const server = http.createServer(async (req, res) => {
         // Téléphone d'une personne déplacée depuis cette table (C3) : source
         // fermée ou reprise sous le même numéro, le refus dit où elle est,
         // avec le jeton seul, avant le contrôle d'accès.
-        const moved = movedFromTable(body.token, body.table);
-        if (moved && !movedSourceOpen(moved)) throw personMovedError(moved);
+        const moved = movedFromTable(body.token, body.table, req);
+        if (moved && !movedSourceOpen(moved, body.table)) throw personMovedError(moved);
         const table = tableByAccess(body.table, body.access);
         if (table.individual) {
           const owner = soloDeviceOwner(req);

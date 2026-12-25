@@ -135,7 +135,9 @@ test('candidature ou « Duo ? » renvoyée en boucle : trois envois par titre, p
     for (const entryId of [call.entryId, plain?.entryId || lea.song.entryId]) {
       // Le geste ordinaire (retirer pour changer d'étoiles) reste immédiat.
       for (let k = 1; k <= 3; k++) { s.requestDuetJoin(max, lea.id, entryId, k); s.cancelDuetJoin(max, lea.id, entryId); now += 10000; }
+      const version = s.version;
       assert.throws(() => s.requestDuetJoin(max, lea.id, entryId, 1), again);
+      assert.equal(s.version, version, 'un refus ne fait pas recalculer la file');
       s.requestDuetJoin(zoe, lea.id, entryId, 1); // chacun son compte
     }
     now += 10 * 60000;

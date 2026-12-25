@@ -771,17 +771,18 @@
   }
   const refusedAfter = (id, number) => (refusedRequest[id] ?? 0) >= number;
   const refusedTokens = () => Object.keys(personTokens).filter(id => refusedFollows[id] || follows[id]?.status === 'refused');
-  // Table et accès de la page rendue par `follow` : décodés comme cette page
-  // lit les siens (le serveur encode l'identifiant de la table).
-  function followTarget(url, table) {
-    const match = /^\/t\/[^/]+\/([^/?#]+)/.exec(String(url || ''));
-    return match ? { id: String(table?.id ?? ''), access: decodeURIComponent(match[1]) } : null;
+  // Table et accès de la page rendue par `follow` : lus dans son adresse, comme
+  // cette page lit les siens. Jamais la table du relevé : le bar a pu déplacer
+  // la personne une fois de plus entre les deux.
+  function followTarget(url) {
+    const match = /^\/t\/([^/]+)\/([^/?#]+)/.exec(String(url || ''));
+    return match ? { id: decodeURIComponent(match[1]), access: decodeURIComponent(match[2]) } : null;
   }
   // Jeton copié sous la clé de la nouvelle table, puis oublié ici ; choix des
   // notifications et du son recopiés si la nouvelle page n'en a pas ; « Plus
   // tard » encore valables et infos fermées recopiés dans la mémoire de l'onglet.
-  function copyToTable(id, url, table) {
-    const target = followTarget(url, table);
+  function copyToTable(id, url) {
+    const target = followTarget(url);
     if (!target) return;
     const key = suffix => `${suffix}:${target.id}:${target.access}`;
     try {
@@ -884,7 +885,7 @@
     try {
       const data = await request('/api/table/person/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ table: tableId, access, token: personTokens[id] }) });
-      copyToTable(id, data.url, entry.table);
+      copyToTable(id, data.url);
       Object.assign(entry, { status: 'done', url: data.url });
       follows[id] = entry;
       forgetToken(id);
@@ -931,7 +932,7 @@
     // ces jetons sont déjà oubliés, refuseFollow).
     if (refusedTokens().length) { if (!departureRefresh) { departureRefresh = true; refresh(); } return; }
     const [, first] = done[0];
-    const target = followTarget(first.url, first.table);
+    const target = followTarget(first.url);
     if (target) {
       const carried = Object.fromEntries(entries.filter(([, entry]) => entry.url !== first.url).map(([id, entry]) => [id, { ...entry }]));
       if (Object.keys(carried).length) saveFollows(`kfFollow:${target.id}:${target.access}`, { follows: carried, keepQuestion: null });

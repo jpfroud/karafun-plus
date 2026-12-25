@@ -35,6 +35,24 @@ test('écrit, synchronisé, renommé, puis le dossier synchronisé (hors Windows
   assert.deepEqual(small.calls, [['write', 'tables.json.tmp', '{}', { flush: true }], ['rename']], 'jamais un fichier vide après une coupure');
 });
 
+// Le fichier est alors déjà à sa place : lever aurait suspendu l'envoi
+// automatique à chaque action du bar (saveNight, server.js).
+test('dossier que son système de fichiers ne sait pas synchroniser (partage de VirtualBox) : la sauvegarde réussit ; une vraie erreur remonte', () => {
+  const attempt = (code, at) => {
+    const { disk, calls } = recorder();
+    let syncs = 0, error = null;
+    disk.fsyncSync = () => { if (++syncs === at) throw Object.assign(new Error(`${code}: fsync`), { code }); };
+    try { writeDurable('/data/soiree-a.json', 'x', { disk, platform: 'linux' }); } catch (e) { error = e.code; }
+    const count = what => calls.filter(([name]) => name === what).length;
+    return { error, renamed: count('rename'), leftOpen: count('open') - count('close') };
+  };
+  for (const code of ['EINVAL', 'ENOTSUP', 'ENOSYS']) {
+    assert.deepEqual(attempt(code, 2), { error: null, renamed: 1, leftOpen: 0 }, `dossier, ${code}`);
+    assert.deepEqual(attempt(code, 1), { error: code, renamed: 0, leftOpen: 0 }, `fichier, ${code} : jamais annoncé écrit`);
+  }
+  assert.deepEqual(attempt('EIO', 2), { error: 'EIO', renamed: 1, leftOpen: 0 });
+});
+
 test('Windows : un renommage refusé par un antivirus est refait après 10, 50 puis 200 ms, et pas davantage', () => {
   const attempt = (locks, platform = 'win32') => {
     const waits = [], { disk, calls } = recorder([...locks]);
