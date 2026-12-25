@@ -3818,12 +3818,14 @@ test('filet de la synchronisation : déplacement du bar pendant la panne, soiré
 });
 
 // ---------------------------------------------------------------- relecture contradictoire du tour 5 (tour 2)
-// Ligne de GUIDE-BAR.md qui commence par `start` (un paragraphe, ou un point
-// de liste).
-function guideLine(start) {
-  const line = fs.readFileSync(path.join(root, 'GUIDE-BAR.md'), 'utf8').split(/\r?\n/).find(text => text.startsWith(start));
-  assert.ok(line, `GUIDE-BAR.md : ligne « ${start}… » introuvable`);
-  return line;
+// Passage de GUIDE-BAR.md, de la ligne qui commence par `start` (un
+// paragraphe, ou un point de liste) au titre suivant, sur une seule ligne.
+function guidePassage(start) {
+  const lines = fs.readFileSync(path.join(root, 'GUIDE-BAR.md'), 'utf8').split(/\r?\n/);
+  const from = lines.findIndex(text => text.startsWith(start));
+  assert.ok(from >= 0, `GUIDE-BAR.md : ligne « ${start}… » introuvable`);
+  const next = lines.findIndex((text, i) => i > from && text.startsWith('#'));
+  return lines.slice(from, next < 0 ? undefined : next).join(' ').replace(/\s+/g, ' ');
 }
 const OUTAGE_PARAGRAPH = 'Si la mise à jour de la file avec KaraFun échoue quand même';
 const OUTAGE_ERROR = 'Cannot convert object to primitive value';
@@ -3946,7 +3948,7 @@ const OUTAGE_ACCEPTED = [
 // relisent plus la soirée non plus. Chaque geste passe par la vraie
 // enveloppe ; le guide nomme exactement ceux qui sont refusés.
 test('filet de la synchronisation : panne qui empêche de lire KaraFun, le guide du bar nomme chaque geste refusé', async () => {
-  const paragraph = guideLine(OUTAGE_PARAGRAPH);
+  const paragraph = guidePassage(OUTAGE_PARAGRAPH);
   const start = paragraph.search(/(Un geste qui doit|Les gestes qui doivent) d'abord lire KaraFun pour décider/);
   const refused = start < 0 ? '' : paragraph.slice(start, start + paragraph.slice(start).search(/[Rr]éessaie/));
   const parts = { téléphones: refused.slice(0, refused.indexOf(' ; au bar,')), bar: refused.slice(refused.indexOf(' ; au bar,')) };
@@ -4039,7 +4041,7 @@ test('filet de la synchronisation : panne qui empêche de lire KaraFun, « Je su
     const confirmed = await post(f, '/api/table/confirm', { ...lea.body });
     assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   }
-  const paragraph = guideLine(OUTAGE_PARAGRAPH);
+  const paragraph = guidePassage(OUTAGE_PARAGRAPH);
   for (const said of ['« Je suis là » ne peut pas attendre si la scène était déjà libre : son délai de réponse court pendant la panne',
     'la personne est traitée dès la reprise comme sans réponse', '« Priorité » sur son titre lui redonne la demande']) {
     assert.ok(paragraph.includes(said), `GUIDE-BAR.md : ${said}`);
@@ -4088,7 +4090,7 @@ test('valeurs imprévues : file de KaraFun illisible, retrait annulé que KaraFu
       }
     }
   }
-  const line = guideLine('- un titre illisible, dans la file ou sur scène');
+  const line = guidePassage('- un titre illisible, dans la file ou sur scène');
   for (const said of ["Limite : quand la file de KaraFun est illisible, la file garde la dernière qu'elle a pu lire, et n'y voit un titre sortir qu'à la fin de l'alerte.",
     `compte alors comme un titre passé dans KaraFun si l'alerte finit plus de ${late / 1000} secondes après l'annulation : le titre n'est pas rendu à son chanteur`]) {
     assert.ok(line.includes(said), `GUIDE-BAR.md : ${said}`);
@@ -4403,6 +4405,64 @@ test('valeurs imprévues : état illisible, réglage fait pendant l’alerte, ti
   assert.ok(trB.startedAt, 'B compté sur scène');
   assert.deepEqual(bare(frames(isoStatus(4, B, p3g3BarLive()))), [], 'ni ensuite');
   assert.deepEqual(f.events('song.settingsCaughtUp'), [], 'rien rattrapé');
+});
+
+// Regression: soirée jouée sur le vrai KaraFun (25 décembre 2026) — connexion rouverte,
+// nom de la file encore tenu par un autre appareil : KaraFun refuse toute commande. Les
+// réglages du prochain titre et les valeurs neutres d'un titre ajouté dans KaraFun
+// partaient dans le vide, et la file les croyait faits. Ils attendent le nom.
+function refusedName(f, bridge, ...messages) {
+  bridge.disconnect();
+  f.sync();
+  bridge._openKcs('wss://kcs.exemple.invalid/remote', () => true);
+  const ws = FakeWS.last;
+  const receive = message => ws.emit('message', { data: JSON.stringify(message) });
+  const frames = (...received) => {
+    received.forEach(receive);
+    f.sync();
+    return ws.out.splice(0).filter(m => !m.type.startsWith('core.') && m.type !== 'remote.UpdateUsernameRequest');
+  };
+  ws.emit('open');
+  receive({ type: 'core.AuthenticatedEvent', payload: {} });
+  receive({ type: 'remote.ConfigurationUpdateEvent', payload: { configuration: BAR_CONFIGURATION } });
+  receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: ADMIN } });
+  const refusal = { type: 'Error', payload: { type: 4, message: 'Username is already used by another client' } };
+  return { frames, first: frames(...messages, refusal), accepted: { type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } } };
+}
+
+test('nom de la file refusé : le réglage du prochain titre attend, et part une fois le nom accepté', async t => {
+  const { f, bridge, A, B, trB } = aThenB(t);
+  const { frames, first, accepted } = refusedName(f, bridge, queueEvent(A, B), isoStatus(4, A));
+  assert.deepEqual(first, [], 'rien pendant le refus');
+  const answer = await f.call('POST /api/staff/song/settings', { personId: trB.sel.ids[0], entryId: trB.sel.song.entryId, settings: { pitch: 2 } });
+  assert.equal(answer.applied, 'unreadable', 'pas encore envoyé : demande au bar');
+  assert.deepEqual(frames(), []);
+  const sent = frames(accepted);
+  assert.deepEqual(sent.map(m => m.type), ['remote.SetQueueItemOptionsRequest'], 'envoyé une fois le nom accepté');
+  assert.equal(sent[0].payload.options.pitch, 2);
+  assert.deepEqual(frames(isoStatus(4, A)), [], 'une seule fois');
+});
+
+// Relecture : le téléphone répondait « appliqué au début du titre ». Le bar lance ce titre
+// dans KaraFun, comme l'alerte le lui demande : le réglage ne part plus, jamais en pleine
+// chanson, et personne ne le savait. « Pas encore envoyé : demande au bar » le dit.
+test('nom de la file refusé : réglage d’un titre que le bar lance dans KaraFun, annoncé non envoyé, jamais envoyé en pleine chanson', async t => {
+  const { f, bridge, A, B, trB } = aThenB(t);
+  const { frames, accepted } = refusedName(f, bridge, queueEvent(A, B), isoStatus(4, A));
+  assert.equal((await p3g3SettingsDuringAlert(f, trB)).applied, 'unreadable');
+  assert.deepEqual(frames(queueEvent(B), isoStatus(4, B, p3g3BarLive())), [], 'lancé dans KaraFun pendant le refus');
+  assert.ok(trB.startedAt, 'compté sur scène');
+  assert.deepEqual(frames(accepted, isoStatus(4, B, p3g3BarLive())), [], 'nom accepté en pleine chanson : rien');
+});
+
+test('nom de la file refusé : un titre ajouté dans KaraFun, chargé pendant le refus, reçoit les valeurs du bar ensuite', async t => {
+  const { f, bridge } = aThenB(t);
+  const own = isoItem('ajout-direct', 555, { singer: 'Bar' }), live = { pitch: 2, tempo: 10, guide: 25 };
+  const { frames, first, accepted } = refusedName(f, bridge, queueEvent(own), isoStatus(3, own, live));
+  assert.deepEqual([...first, ...frames(isoStatus(3, own, live))], [], 'rien pendant le refus');
+  const sent = frames(accepted, isoStatus(3, own, live)).map(m => m.type);
+  assert.ok(sent.includes('remote.PitchRequest') && sent.includes('remote.TempoRequest'), `valeurs neutres envoyées : ${sent}`);
+  assert.deepEqual(frames(isoStatus(3, own)), [], 'une seule fois');
 });
 
 // Relecture du cycle 3 (case sans essai) : même scénario avec une alerte de la file seule

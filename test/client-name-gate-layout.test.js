@@ -20,7 +20,7 @@ const { loadPlaywright, skipped } = require('./playwright-browser');
 const root = path.join(__dirname, '..');
 const ORIGIN = 'http://karaoke.test';
 const FILES = { '/t/Comptoir/secret': ['client.html', 'text/html'], '/app.css': ['app.css', 'text/css'],
-  '/client-i18n.js': ['client-i18n.js', 'text/javascript'] };
+  '/client-i18n.js': ['client-i18n.js', 'text/javascript'], '/alerts.js': ['alerts.js', 'text/javascript'] };
 const NAMES = ['Marie', 'Léa', 'Maximilien-Alexandre', 'Noé', 'Zoé', 'Bob', 'Inès', 'Gaston', 'Anne-Sophie', 'Hugo'];
 
 const stateOf = candidates => ({

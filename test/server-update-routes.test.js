@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
-const { choosePort, serverEnv, sandboxCopy, launch, apresHuitHeures, dureeApresHuitHeures } = require('./server-mode-startup.test');
+const { choosePorts } = require('./ports');
+const { serverEnv, sandboxCopy, launch, apresHuitHeures, dureeApresHuitHeures } = require('./server-mode-startup.test');
 
 // Premier geste du fichier (règles transversales) : aucune fin de soirée
 // pendant ses copies, lancées hors démo à l'heure réelle avec des tables.
@@ -22,7 +23,7 @@ async function fixture(t, { enabled = true, pc = false, version = null } = {}) {
   }
   const directory = path.join(cwd, 'maintenance');
   fs.mkdirSync(directory);
-  const port = await choosePort();
+  const port = await choosePorts(3330);
   const publicPort = port + 1;
   const env = serverEnv(enabled ? { KARAOKE_UPDATE_DIR: directory } : {});
   if (pc) for (const name of Object.keys(env)) if (name.startsWith('KARAOKE_')) delete env[name];

@@ -1,0 +1,173 @@
+# Architecture
+
+Ce document donne la carte du programme en dix minutes : qui fait quoi, dans quel ordre, et les règles à ne pas casser. Les raisons de chaque décision sont dans [CONTEXTE-REPRISE.md](../CONTEXTE-REPRISE.md), et chaque module commence par un commentaire qui explique le sien.
+
+- [Vue d'ensemble](#vue-densemble)
+- [Le trajet d'une chanson](#le-trajet-dune-chanson)
+- [Les modules](#les-modules)
+- [Les règles qui tiennent le tout](#les-règles-qui-tiennent-le-tout)
+- [Deux modes, un seul programme](#deux-modes-un-seul-programme)
+- [Ce qui est écrit sur le disque](#ce-qui-est-écrit-sur-le-disque)
+- [Les pages](#les-pages)
+- [Les essais](#les-essais)
+- [Je veux changer…](#je-veux-changer)
+
+## Vue d'ensemble
+
+Un seul processus Node.js, sans framework ni base de données. Il tient la soirée en mémoire, l'enregistre à chaque changement et pilote KaraFun comme le ferait une télécommande.
+
+```mermaid
+flowchart TB
+    subgraph navigateurs["Navigateurs"]
+        client["public/client.html<br>clients"]
+        staff["public/staff.html<br>bar"]
+    end
+    subgraph processus["Processus Node.js"]
+        serveur["server.js<br>routes, droits, synchronisation"]
+        file["scheduler.js + lib/scheduler/<br>qui chante ensuite"]
+        pont["karafun.js + kcs-transport.js<br>télécommande"]
+        nuit["night-state.js<br>evening-journal.js"]
+    end
+    client -->|"port 3001"| serveur
+    staff -->|"port 3000, clé du bar"| serveur
+    serveur <--> file
+    serveur <--> pont
+    serveur --> nuit
+    serveur -->|"notifications chiffrées"| push["service du navigateur<br>Apple, Google…"]
+    push --> client
+    file <-->|"modes par tours"| java["solver/<br>optimiseur Java"]
+    pont <-->|"WebSocket"| karafun["KaraFun<br>PC du bar"]
+    nuit --> disque[("data/")]
+```
+
+| Partie | Ce qu'elle sait | Ce qu'elle ignore |
+|---|---|---|
+| L'ordonnanceur (`scheduler.js`, `lib/scheduler/`) | les personnes, les tables, les titres, l'ordre | le réseau, le disque, KaraFun |
+| Le pont (`karafun.js`) | la télécommande et la file réelle de KaraFun | qui doit chanter |
+| Le serveur (`server.js`) | les droits, les routes, l'accord entre les deux | comment un ordre est calculé |
+| Les pages (`public/`) | l'affichage | toute règle : elles montrent ce que le serveur décide |
+
+## Le trajet d'une chanson
+
+1. **Demande.** Le téléphone envoie le titre avec le secret de sa table et le jeton de sa personne. Le serveur vérifie les deux, puis le confie à l'ordonnanceur.
+2. **Ordre.** L'ordonnanceur recalcule tout de suite la file prévue. En « File d'attente », le mode par défaut, la plus ancienne attente passe d'abord (`lib/scheduler/line.js`). Dans les modes par tours, `lib/scheduler/rotation.js` choisit, puis l'optimiseur Java cherche mieux en arrière-plan ; son ordre n'est pris que s'il est strictement meilleur.
+3. **Annonce.** Le prochain passage est réservé : les arrivées ne le déplacent plus. La personne est prévenue sur son téléphone, page fermée comprise, et peut répondre « Je suis là » ou « Pas prêt ».
+4. **Envoi.** Au moment voulu, `sync()` envoie à KaraFun ce seul titre, avec ses réglages (tonalité, tempo, voix), puis attend de le voir dans la file réelle avant de le considérer comme parti.
+5. **Scène.** KaraFun annonce la lecture. Le passage est compté, l'attente de la personne repart, le suivant est réservé.
+6. **Trace.** Chaque étape est une ligne du journal de la soirée, d'où viennent les statistiques et le rejeu d'une soirée réelle.
+
+La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé directement dans KaraFun est vu et suivi.
+
+## Les modules
+
+**Le serveur**
+
+| Fichier | Rôle |
+|---|---|
+| `server.js` | options, droits, routes HTTP, vues envoyées aux pages, synchronisation avec KaraFun, fin de soirée, démarrage |
+| `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
+| `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
+| `lib/bar-identity.js` | nom et logo du bar |
+| `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
+| `public/alerts.js` | ce qui s'annonce à un chanteur, et ses mots : lu par la page des clients et par le serveur |
+| `server-update.js`, `deploy/update-agent.py` | mise à jour depuis la page du bar, en mode serveur |
+
+**La file**
+
+| Fichier | Rôle |
+|---|---|
+| `scheduler.js` | la classe `Scheduler` : personnes, tables, titres et vue ; ses méthodes sont rangées par thème dans `lib/scheduler/` |
+| `lib/scheduler/line.js` | mode « File d'attente » |
+| `lib/scheduler/rotation.js` | modes par tours, réservation, prévision |
+| `lib/scheduler/duets.js`, `lib/scheduler/presence.js` | duos ; « Je suis là » et « Pas prêt » |
+| `lib/scheduler/staff.js`, `lib/scheduler/tables.js` | gestes du bar ; déplacer, regrouper et scinder des tables |
+| `lib/scheduler/passages.js` | envoi, scène, crédit rendu quand un titre n'est pas chanté |
+| `lib/scheduler/solver.js`, `solver/bridge.js`, `solver/` | dialogue avec l'optimiseur Java (Timefold) |
+| `song-repeats.js`, `song-settings.js` | titre déjà chanté ; tonalité, tempo et voix |
+
+**KaraFun et le son**
+
+| Fichier | Rôle |
+|---|---|
+| `karafun.js` | connexion, commandes, lecture de la file et de l'état |
+| `kcs-transport.js`, `karafun-state.js` | canal WebSocket ; rapprochement de la file et de la lecture |
+| `fake-karafun.js` | faux KaraFun de la démo et des essais, qui parle le même protocole |
+| `catalog.js`, `lyrics.js` | catalogue et paroles |
+| `battle-vote.js`, `stage-progress.js` | vote et suivi d'une Battle ; barre de lecture |
+| `spotify.js` | musique entre les chansons |
+
+**Les accès et la soirée**
+
+| Fichier | Rôle |
+|---|---|
+| `table-access.js`, `solo-invitations.js`, `private-event.js` | secrets des QR : table, personne seule, événement privé |
+| `night-state.js` | sauvegarde et reprise de la soirée |
+| `evening-journal.js`, `evening-stats.js` | journal en ajout seul ; statistiques |
+| `evening-bounds.js`, `evening-split.js` | où finit une soirée ; journal qui mêle plusieurs nuits |
+
+`start-evening.js`, `stop.js` et `launcher/` ne servent qu'au kit Windows.
+
+## Les règles qui tiennent le tout
+
+Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
+
+1. **Tout changement de la file écrit `version`.** La vue est calculée une fois par état, puis resservie à toutes les pages. Un changement sans `version` ne s'affiche pas ; un refus qui l'écrit fait tout recalculer pour rien.
+2. **L'ordonnanceur reste pur.** Ni réseau, ni disque : c'est ce qui permet de rejouer une vraie soirée en quelques secondes.
+3. **Une seule politique, écrite deux fois.** `QueueScore.java` note les ordres comme `_pick` de `lib/scheduler/rotation.js`. Changer l'une, c'est changer l'autre.
+4. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée.
+5. **Dans le doute, on n'envoie pas.** Message illisible, envoi interrompu, disque plein : l'envoi automatique s'arrête et le bar est prévenu, pour qu'un titre ne parte pas deux fois.
+6. **Ce qui est sauvegardé doit pouvoir être relu.** Un champ ajouté à `night-state.js` a sa valeur par défaut pour les anciennes sauvegardes, et relève `FULL_RESTORE_SINCE`.
+7. **Rien de privé ne sort.** Une page de client ne reçoit ni bonus, ni repère du bar, ni jeton d'une autre personne. Le journal ne porte pas de prénom.
+
+## Deux modes, un seul programme
+
+| | Kit Windows | Serveur Linux |
+|---|---|---|
+| Lancement | `KaraFun Plus.exe` ou `DEMARRER.bat` | image Docker, `KARAOKE_MODE=server` |
+| Page du bar, port 3000 | sur le PC et le réseau local ; nouvelle clé à chaque démarrage | derrière Caddy, HTTPS et mot de passe ; clé durable |
+| Page des clients, port 3001 | sur `127.0.0.1`, à exposer par un tunnel HTTPS | derrière Caddy, HTTPS |
+| Arrêt | `ARRETER.bat` | `docker compose stop app` |
+| Mise à jour | nouveau kit | carte « Mise à jour » de la page du bar |
+
+`livrable.json` liste ce qui part dans le kit et dans l'image : un nouveau module s'y ajoute. Un texte qui parle du PC ou du Wi-Fi a sa variante pour le serveur, avec un essai dans chaque mode. Le détail du serveur est dans [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md).
+
+## Ce qui est écrit sur le disque
+
+Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forcé sur le disque, puis renommé.
+
+| Fichier | Contenu |
+|---|---|
+| `data/soiree-a.json`, `data/soiree-b.json` | la soirée, en deux générations qui alternent : une écriture coupée laisse la précédente |
+| `data/tables.json` | tables, effectifs et secrets des QR |
+| `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
+| `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
+| `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
+| `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |
+
+`journal/` garde les échanges avec KaraFun et le journal du serveur, pour le dépannage.
+
+## Les pages
+
+Des pages HTML sans étape de construction : un fichier modifié se voit au rechargement. Elles relisent l'état toutes les 4 secondes (clients) ou 2 secondes (bar) et redessinent ce qui a changé, sans déplacer le focus ni le défilement.
+
+- Chaque phrase de la page des clients passe par `t()` et a sa traduction dans `public/client-i18n.js` ; un essai échoue s'il en manque une.
+- Tout texte venu d'une personne ou de KaraFun passe par `esc()`. La politique de sécurité de chaque page n'autorise que ses propres scripts, reconnus par leur empreinte.
+- La page des clients s'installe comme une application (`public/manifest.webmanifest`) : un bouton sur Android, trois gestes sur iPhone, où c'est la condition des notifications. Ses icônes PNG viennent de `docs/images/icone.svg`. `public/sw.js` affiche les notifications et ne touche à aucune requête.
+- La page du bar tient sur un téléphone, une tablette et un PC : cinq écrans en bas sur un téléphone, toutes les cartes à la fois sur un grand écran.
+
+## Les essais
+
+`npm test` lance toute la suite, hors ligne : règles de la file, routes sur un vrai serveur avec le faux KaraFun, pages dans un DOM simulé puis dans de vrais navigateurs, documents, workflows, kit et image. `test/rejeu-soiree.js` rejoue une vraie soirée avec l'ancien et le nouveau code et compare les attentes : tout changement de la rotation passe par lui. Mode d'emploi : [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Je veux changer…
+
+| … | Commencer par | Ne pas oublier |
+|---|---|---|
+| l'ordre de passage | `lib/scheduler/line.js` ou `lib/scheduler/rotation.js` | bilan avant/après d'une vraie soirée ; `QueueScore.java` pour les modes par tours |
+| un texte de la page des clients | `public/client.html` | sa traduction dans `public/client-i18n.js` |
+| ce qui est annoncé à un chanteur | `public/alerts.js` | sa traduction ; l'essai qui compare la page et le serveur |
+| une option du bar | `defaultOptions()` dans `server.js`, puis `public/staff.html` | sa valeur par défaut, la sauvegarde, le guide du bar |
+| une route | les tables de routes de `server.js` | le droit exigé (table, personne, bar), un essai par refus |
+| une donnée de la soirée | `night-state.js` | l'ancienne sauvegarde sans ce champ, `FULL_RESTORE_SINCE` |
+| le dialogue avec KaraFun | `karafun.js`, `fake-karafun.js` | un essai réel de la télécommande, hors service |
+| le déploiement | `deploy/`, `Dockerfile` | [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md), `test/verifier-image.sh` |

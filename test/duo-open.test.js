@@ -121,6 +121,74 @@ test('sans volontaire, il passe comme un solo : place, présence de l’auteur s
   assert.equal(max.duetGuestCount || 0, 0);
 });
 
+// Chaque envoi fait sonner le téléphone de l'auteur : retirée ou refusée puis
+// renvoyée en boucle, une candidature (ou une demande « Duo ? ») le faisait
+// sonner sans fin. Deux envois, choix du gérant le 25 décembre 2026 : refusée
+// deux fois, une demande a peu de chances de passer la troisième.
+test('candidature ou « Duo ? » renvoyée en boucle : deux envois par personne et par titre, puis dix minutes d’attente', () => {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const { s, lea, max, zoe } = night();
+    const again = { message: 'Tu as déjà envoyé plusieurs fois cette demande. Laisse un peu de temps avant de la renvoyer.' };
+    const plain = s.chooseSong(lea, song(1, 'Titre'));
+    const call = s.openDuet(lea, { song: song(2, 'Appel') });
+    const title = plain?.entryId || lea.song.entryId;
+    // Sur l'appel, Max se retire (le geste ordinaire pour changer d'étoiles) ;
+    // sur « Duo ? », Léa refuse. Le second titre a son propre compte.
+    for (const [entryId, end] of [
+      [call.entryId, () => s.cancelDuetJoin(max, lea.id, call.entryId)],
+      [title, () => s.answerDuetJoin(lea, title, max.id, false)],
+    ]) {
+      for (let k = 1; k <= 2; k++) { s.requestDuetJoin(max, lea.id, entryId, k); end(); now += 10000; }
+      const version = s.version;
+      assert.throws(() => s.requestDuetJoin(max, lea.id, entryId, 1), again);
+      assert.equal(s.version, version, 'un envoi refusé ne fait pas recalculer la file');
+      s.requestDuetJoin(zoe, lea.id, entryId, 1);
+      assert.ok(s.duetJoinRequestsFor(lea).some(row => row.fromId === zoe.id && row.entryId === entryId), 'une autre personne peut toujours demander');
+    }
+    now += 10 * 60000;
+    s.requestDuetJoin(max, lea.id, call.entryId, 2);
+    assert.ok(s.duetJoinRequestsFor(lea).some(row => row.fromId === max.id), 'dix minutes plus tard, la demande repart');
+    assert.ok(!JSON.stringify([...s.people.values()]).includes('joinSends'), 'rien de plus dans la sauvegarde');
+  } finally { Date.now = realNow; }
+});
+
+// Le guide du bar le promet : un appel rouvert s'adresse de nouveau à toute la
+// salle, et une demande « Duo ? » refusée n'écarte pas de l'appel ouvert
+// ensuite. Avec un seul compte par titre, un candidat jamais refusé, qui avait
+// corrigé ses étoiles, ne pouvait plus revenir après le départ du choisi.
+test('duo ouvert de nouveau : chacun peut y postuler, même après deux envois', () => {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => ++now;
+  try {
+    const { s, lea, max, zoe } = night();
+    const ask = (entryId, level = 1) => s.requestDuetJoin(max, lea.id, entryId, level);
+    const twice = entryId => { ask(entryId); s.cancelDuetJoin(max, lea.id, entryId); ask(entryId, 3); };
+    const refused = (entryId, why) => assert.throws(() => ask(entryId), /déjà envoyé plusieurs fois/, why);
+    const { entryId } = s.openDuet(lea, { song: song(1, 'Titre') });
+    twice(entryId); // Max corrige ses étoiles
+    s.requestDuetJoin(zoe, lea.id, entryId, 2);
+    s.answerDuetJoin(lea, entryId, zoe.id, true); // Zoé choisie : la candidature de Max s'efface
+    assert.equal(s.leaveDuet(zoe, lea.id, entryId).reopened, true);
+    twice(entryId);
+    s.cancelDuetJoin(max, lea.id, entryId);
+    refused(entryId, 'la même limite vaut pour l’appel rouvert');
+    s.closeOpenDuet(lea, entryId);
+    s.openDuet(lea, { entryId, note: 'une voix grave' }); // refermé, puis relancé avec une note
+    twice(entryId);
+    s.chooseSong(lea, song(2, 'Autre'), 'append');
+    const other = s.songsOf(lea).at(-1).entryId;
+    for (let k = 0; k < 2; k++) { ask(other); s.answerDuetJoin(lea, other, max.id, false); }
+    refused(other, '« Duo ? » refusée deux fois');
+    s.openDuet(lea, { entryId: other });
+    ask(other);
+    assert.deepEqual(s.duetJoinRequestsFor(lea).filter(row => row.fromId === max.id).map(row => row.entryId), [entryId, other]);
+  } finally { Date.now = realNow; }
+});
+
 // Demandes 1 et 4 du 6 décembre 2026 : une candidature est une demande de duo
 // (song.duoRequests) avec un niveau, de n'importe quelle table, celle de
 // l'auteur comprise ; l'auteur choisit, même quelqu'un qui connaît moins la

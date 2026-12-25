@@ -39,7 +39,7 @@ const document = {
   title: '', activeElement: null, hidden: true, listeners: {},
   getElementById: get,
   createElement: () => new Element(),
-  body: { children: [] }, // fenêtres modales : fond rendu inerte
+  body: { children: [], classList: { toggle() {} } }, // fenêtres modales : fond inerte et tenu en place
   querySelectorAll(selector) { return selector === '.tabs button' ? tabs : []; },
   addEventListener(name, listener) { this.listeners[name] = listener; },
   contains() { return true; },
@@ -119,7 +119,7 @@ class FakeNotification {
 }
 let poll;
 const context = { document, fetch, localStorage, location: { pathname: '/t/Comptoir/secret', search: '?invitation=personal-one-use-token' },
-  window: { isSecureContext: true, Notification: FakeNotification, scrollTo() {} }, Notification: FakeNotification,
+  window: { isSecureContext: true, Notification: FakeNotification, scrollTo() {}, CLIENT_ALERTS: require('../public/alerts') }, Notification: FakeNotification,
   navigator: {}, URLSearchParams,
   setInterval: fn => { poll = fn; }, setTimeout: () => 1, clearTimeout() {},
   console, Date, Number, String, Set, Array, JSON, Math };
@@ -144,6 +144,7 @@ const settleAll = async () => { for (let i = 0; i < 6; i++) await settle(); };
   assert.equal(get('alertsToggle').textContent, 'Activer les notifications');
   await get('alertsToggle').listeners.click();
   assert.equal(permissionRequests, 1, 'le clic demande réellement la permission du navigateur en HTTPS');
+  await settleAll();
   assert.equal(get('alertsToggle').textContent, 'Désactiver les notifications');
   poll(); await settleAll();
   assert.equal(opens, 1, 'jamais une deuxième ouverture');
@@ -219,8 +220,8 @@ const settleAll = async () => { for (let i = 0; i < 6; i++) await settle(); };
   poll(); await settleAll();
   // Page en arrière-plan : une notification par demande, présence puis duo.
   assert.deepEqual(notices.map(notice => [notice.title, notice.body]), [
-    ['Karaoké : réponse attendue', 'C’est bientôt au tour d’Alice !'],
-    ['Karaoké : réponse attendue', 'Bob propose un duo à Alice']]);
+    ['C’est bientôt au tour d’Alice !', 'Touche ici, puis « Je suis là ».'],
+    ['Bob propose un duo à Alice', 'Sur « En duo ». Réponds avant le tour de Bob.']]);
   assert.match(document.title, /^🔴 Réponse attendue$|^\(2\) /, 'le titre de l’onglet signale les demandes');
   alice.needConfirm = false;
   alice.invites = [];

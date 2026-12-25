@@ -468,7 +468,7 @@ test('fermeture : Spotify reprend dans le silence d’après l’heure, même sa
   let now = Date.now();
   f.spotifyAutomation.now = () => now;
   const plays = [];
-  f.spotify.fetchImpl = async (url, options = {}) => {
+  f.spotify.fetchImpl = async url => {
     if (url.endsWith('/api/token')) return json({ access_token: 't', expires_in: 3600 });
     if (url.endsWith('/me/player')) return json({ is_playing: false, device: { id: 'pc', name: 'PC' } });
     if (url.endsWith('/me/player/devices')) return json({ devices: [{ id: 'pc', name: 'PC', is_active: true }] });
@@ -723,7 +723,7 @@ test('Spotify : pause faite au bar pendant un silence, pas de relance automatiqu
   f.spotifyAutomation.now = () => now;
   let playing = true;
   const plays = [];
-  f.spotify.fetchImpl = async (url, options = {}) => {
+  f.spotify.fetchImpl = async url => {
     if (url.endsWith('/api/token')) return json({ access_token: 't', expires_in: 3600 });
     if (url.endsWith('/me/player')) return json({ is_playing: playing, device: { id: 'pc', name: 'PC' } });
     if (url.endsWith('/me/player/devices')) return json({ devices: [{ id: 'pc', name: 'PC', is_active: true }] });
@@ -819,7 +819,7 @@ test('Spotify : reconnexion pendant un renouvellement, le nouveau compte garde s
 test('Spotify : après des erreurs, la pause d’un titre qui démarre passe quand même', async () => {
   const f = harness();
   let paused = 0, down = true;
-  f.spotify.fetchImpl = async (url, options = {}) => {
+  f.spotify.fetchImpl = async url => {
     if (down) throw new Error('réseau coupé');
     if (url.endsWith('/api/token')) return json({ access_token: 't', expires_in: 3600 });
     if (url.endsWith('/me/player')) return json({ is_playing: true, device: { id: 'pc', name: 'PC' } });
@@ -859,7 +859,7 @@ test('Spotify : fichier abîmé nettoyé, nouveau Client ID efface le jeton', ()
     link.setClientId('fedcba9876543210');
     assert.equal(link.connected, false);
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).refreshToken, '');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // ---------------------------------------------------------------- paroles

@@ -49,6 +49,12 @@ async function denied(method, route, body, status = 403, code = 'TABLE_ACCESS') 
   if (code) assert.equal(r.data.code, code, `${method} ${route} : code d'erreur`);
 }
 
+// Lien de table refusé : la page s'ouvre pour le dire, sans rien savoir de la table.
+async function deadLink(table, secret) {
+  await denied('GET', `/t/${table}/${secret}`, undefined, 403, null);
+  await denied('GET', `/api/state?table=${table}&access=${secret}`);
+}
+
 async function until(label, read, accept, timeout = 6500) {
   const end = Math.min(deadline, Date.now() + timeout);
   let value;
@@ -118,7 +124,7 @@ async function main() {
   assert.notEqual(aSecret, bSecret);
   const aPath = `/t/${a}/${aSecret}`;
   await denied('GET', `/t/${a}`, undefined, 403, null);
-  await denied('GET', `/t/${a}/${bSecret}`);
+  await deadLink(a, bSecret);
   assert.equal((await request('GET', aPath)).status, 200, 'QR valide inaccessible');
   await denied('GET', `/api/state?table=${a}`);
   await denied('POST', '/api/join', { table: a, name: 'Intrus' });
@@ -202,13 +208,13 @@ async function main() {
   console.log('ok - ticket interne conservé sans rang ni heure après retrait du dernier titre');
 
   await post('/api/staff/table-left', { id: a }); madeTables.delete(a);
-  await denied('GET', aPath);
+  await deadLink(a, aSecret);
   await denied('POST', '/api/join', { table: a, access: aSecret, name: 'Ancien QR' });
   await denied('POST', '/api/song', { token: alice.token, song: songs[0] }, 401, 'NO_SESSION');
   await post('/api/staff/table', { id: a, headcount: 1 }); madeTables.add(a);
   const fresh = secretFrom((await staff()).tables.find(t => t.id === a));
   assert.notEqual(fresh, aSecret);
-  await denied('GET', aPath);
+  await deadLink(a, aSecret);
   assert.equal((await request('GET', `/t/${a}/${fresh}`)).status, 200);
   await post('/api/join', { table: a, access: fresh, name: 'Nouvelle cliente' });
   console.log('ok - reset de table, ancien QR révoqué et nouveau QR utilisable');

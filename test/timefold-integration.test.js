@@ -1328,7 +1328,7 @@ test('Timefold : une demande plus récente arrête la recherche même après son
     const { spawnSync } = require('node:child_process');
     const os = require('node:os');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-watch-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
     fs.writeFileSync(path.join(dir, 'WatchProbe.java'), WATCH_PROBE);
     const performances = [];
     for (let i = 0; i < 60; i++) {

@@ -28,7 +28,7 @@ const FIRST_COME_MISSES = ['21:02:29', '21:09:20', '21:17:43', '21:21:38'];
 // de tests : un rejeu lancé à côté n'y écrit pas.
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-tests-'));
 for (const k of ['TMPDIR', 'TMP', 'TEMP']) process.env[k] = TMP;
-after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+after(() => fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }));
 const solverDirs = () => fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('rejeu-timefold-')).sort();
 const dirsBefore = solverDirs();
 // Événement ajouté à son heure dans une copie de l'export : numéro d'ordre
@@ -138,7 +138,7 @@ test('rejeu libre sans Timefold : une attente pour chacun des 56 titres chantés
 test('CLI : rejeu libre, résumé, trace et JSON', async t => {
   const lines = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const json = path.join(dir, 'rejeu.json');
   const code = await rejeu.main([FIXTURE, '--libre', '--court', '--trace', '21:39', '--json', json,
     '--option', 'spacingSongs=2', '--option', 'guestIsTurn=true', '--option', 'firstRunMax=0'], l => lines.push(l));
@@ -149,7 +149,7 @@ test('CLI : rejeu libre, résumé, trace et JSON', async t => {
   assert.match(text, /── à l'envoi/);
   assert.equal(JSON.parse(fs.readFileSync(json, 'utf8')).passages.length, 56);
   const usage = [];
-  assert.equal(await rejeu.main(['--option', 'sans-egal'], l => usage.push(l)), 2);
+  assert.equal(await rejeu.main(['--option', 'sans-egal'], () => {}, l => usage.push(l)), 2);
   assert.match(usage.join('\n'), /--libre/);
 });
 
@@ -169,7 +169,7 @@ test('CLI : erreur d’utilisation en une ligne, sans trace', async t => {
   assert.equal(missing.code, 1);
   assert.match(missing.err, /^Export de soirée introuvable ou illisible : .*pas-de-soiree\.json \(ENOENT\)$/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   fs.writeFileSync(path.join(dir, 'vide.json'), '{}');
   fs.writeFileSync(path.join(dir, 'casse.json'), '{"events": [');
   assert.match((await run([path.join(dir, 'vide.json')])).err, /^Export de soirée illisible : pas de liste « events »\.$/);
@@ -2252,7 +2252,7 @@ test('rejeu : attente avec un temps sans titre, fenêtre des anomalies depuis re
     fs.writeFileSync(file, JSON.stringify(raw));
     assert.equal(await rejeu.main([file, '--cles', '--json', path.join(dir, 'r.json')], l => out.push(l)), 0);
     assert.doesNotMatch(out.join('\n') + fs.readFileSync(path.join(dir, 'r.json'), 'utf8'), /Zo/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test('cache des versions extraites : dossier ou parent modifiable par d’autres refusé', { skip: process.platform === 'win32' && 'droits POSIX' }, async t => {
@@ -2260,7 +2260,7 @@ test('cache des versions extraites : dossier ou parent modifiable par d’autres
   const saved = process.env.KARAFUN_REJEU_CACHE;
   t.after(() => {
     if (saved === undefined) delete process.env.KARAFUN_REJEU_CACHE; else process.env.KARAFUN_REJEU_CACHE = saved;
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
   });
   const open = path.join(tmp, 'ouvert'); fs.mkdirSync(open); fs.chmodSync(open, 0o777);
   const group = path.join(tmp, 'groupe'); fs.mkdirSync(group); fs.chmodSync(group, 0o770);
@@ -2289,11 +2289,11 @@ test('bilan avant/après : révision git extraite à part, dépôt intact', asyn
   process.env.KARAFUN_REJEU_CACHE = cache;
   t.after(() => {
     if (saved === undefined) delete process.env.KARAFUN_REJEU_CACHE; else process.env.KARAFUN_REJEU_CACHE = saved;
-    fs.rmSync(cache, { recursive: true, force: true });
+    fs.rmSync(cache, { recursive: true, force: true, maxRetries: 3 });
   });
   const status = git(['status', '--porcelain']);
   const lines = [];
-  assert.equal(await rejeu.main([FIXTURE, '--avant', 'HEAD', '--court'], l => lines.push(l), l => lines.push(l)), 0);
+  assert.equal(await rejeu.main([FIXTURE, '--avant', 'HEAD', '--court'], l => lines.push(l), l => lines.push(l)), 0, lines.join('\n'));
   const text = lines.join('\n');
   assert.match(text, new RegExp(`avant : HEAD \\(${sha.slice(0, 7)}\\) \\[sans Timefold\\]`));
   assert.match(text, /après : version de travail \[sans Timefold\]/);
@@ -2319,7 +2319,7 @@ test('bilan avant/après : révision git extraite à part, dépôt intact', asyn
   const stale = path.join(cache, `${sha}.tmp-abcdef`);
   fs.mkdirSync(stale);
   fs.utimesSync(stale, old, old);
-  fs.rmSync(path.join(cache, sha), { recursive: true }); // nouvelle extraction de HEAD
+  fs.rmSync(path.join(cache, sha), { recursive: true, maxRetries: 3 }); // nouvelle extraction de HEAD
   assert.equal(await rejeu.main([FIXTURE, '--avant', sha, '--court'], () => {}, () => {}), 0);
   assert.deepEqual(fs.readdirSync(cache).sort(), [sha, ...fakes.slice(2), foreign].sort());
 });
@@ -2331,7 +2331,7 @@ test('rejeu : un seul à la fois, et version « avant » inutilisable dite en un
   assert.match(String(b.reason?.message), /déjà en cours/);
   assert.equal(Date.now, real, 'horloge rendue');
   const dirs = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-avant-'));
-  t.after(() => fs.rmSync(dirs, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dirs, { recursive: true, force: true, maxRetries: 3 }));
   const version = (name, source) => {
     const dir = path.join(dirs, name);
     fs.mkdirSync(dir);
@@ -2787,7 +2787,7 @@ test('rejeu libre : heure de fermeture avancée, titres perdus signalés', async
 test('bilan avant/après : evening-stats.js différent dans la version « avant », signalé', async t => {
   const repo = path.join(__dirname, '..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-stats-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   for (const f of ['scheduler.js', 'song-repeats.js', 'lib', path.join('solver', 'bridge.js')]) {
     fs.cpSync(path.join(repo, f), path.join(dir, f), { recursive: true });
   }
@@ -2804,7 +2804,7 @@ test('bilan avant/après : evening-stats.js différent dans la version « avant 
 
 test('rejeu avec un jar Timefold inutilisable : avertissement, pas de faux « [Timefold] » muet', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-jar-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const jar = path.join(dir, 'faux.jar');
   fs.writeFileSync(jar, 'pas un jar');
   const until = ev.events.find(e => e.ev === 'turn.sent' && rejeu.timeOf(e.t) === '21:06:30').t;
@@ -2828,7 +2828,7 @@ test('rejeu avec un jar Timefold inutilisable : avertissement, pas de faux « [T
   fs.utimesSync(stale, new Date(Date.now() - 25 * 3600_000), new Date(Date.now() - 25 * 3600_000));
   await rejeu.runForced(ev, { solver: jar, budget: 200, until });
   assert.deepEqual([fs.existsSync(stale), fs.existsSync(recent)], [false, true]);
-  fs.rmSync(recent, { recursive: true });
+  fs.rmSync(recent, { recursive: true, maxRetries: 3 });
   const timeOnly = await rejeu.runForced(ev, { solver: jar, budget: 200, moves: 0, until });
   assert.deepEqual([timeOnly.timefold.moves, timeOnly.timefold.budgetMs], [0, 200]);
   // Version sans configuration du solveur dans ses sources : limite non
@@ -2858,7 +2858,7 @@ test('rejeu libre avec Timefold : une file de moins de deux titres n’est pas u
 // un ordre que la file avait fixé seule.
 test('rejeu en file d’attente : Timefold pas demandé, en-tête qui le dit, même ordre que sans solveur', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-file-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   // Jar inutilisable : la moindre demande échouerait et serait comptée.
   const jar = path.join(dir, 'faux.jar');
   fs.writeFileSync(jar, 'pas un jar');
@@ -2900,7 +2900,7 @@ test('jar d’une révision extraite : verrou Maven abandonné repris, jar const
     t.after(() => {
       if (saved.cache === undefined) delete process.env.KARAFUN_REJEU_CACHE; else process.env.KARAFUN_REJEU_CACHE = saved.cache;
       process.env.PATH = saved.path;
-      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
     });
     // Extraction d'abord, puis verrou laissé il y a 3 h par une construction interrompue.
     assert.equal(await rejeu.main([FIXTURE, '--avant', sha, '--court'], () => {}, () => {}), 0);
@@ -2995,7 +2995,7 @@ test('rejeu avec Timefold : effort compté en mouvements, plafond de temps attei
 test('Timefold : chaque calcul fait deux fois pour un solveur qui pouvait couper sa recherche, meilleure réponse gardée ; configuration non reconnue dite', async t => {
   const repo = path.join(__dirname, '..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-version-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const jar = path.join(dir, 'faux.jar');
   fs.writeFileSync(jar, '');
   const main = fs.readFileSync(path.join(repo, 'solver/src/main/java/fr/karafun/plus/solver/Main.java'), 'utf8');
@@ -3162,7 +3162,7 @@ async function lancer(argv) {
 }
 function dossierEssai(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   return dir;
 }
 const REFUS_FUSION = 'Cet export mêle 2 soirées (1 : jeu. 15 oct. · 19:52 ; 2 : ven. 16 oct. · 19:52) : ajoute --soiree 1 ou --soiree 2.';
@@ -3198,11 +3198,11 @@ test('A7 : export fusionné : la fixture recopiée à +24 h refusée sans --soir
   for (const value of ['0', '00', '-1', '1.5', '1e0', '+1', ' 2', '', 'deux', 'LISTE']) {
     const r = await lancer([file, '--soiree', value]);
     assert.equal(r.code, 2, `--soiree « ${value} »`);
-    assert.equal(r.out, `--soiree attend un numéro de soirée à partir de 1, ou liste (reçu « ${value} »)\n\n${aide.out}`, `--soiree « ${value} »`);
+    assert.equal(r.err, `--soiree attend un numéro de soirée à partir de 1, ou liste (reçu « ${value} »)\n\n${aide.out}`, `--soiree « ${value} »`);
   }
   for (const argv of [[file, '--soiree'], [file, '--soiree', '--court']]) {
     const r = await lancer(argv);
-    assert.deepEqual([r.code, r.out], [2, `--soiree attend une valeur\n\n${aide.out}`], argv.slice(1).join(' '));
+    assert.deepEqual([r.code, r.err], [2, `--soiree attend une valeur\n\n${aide.out}`], argv.slice(1).join(' '));
   }
   // --soiree liste : une ligne par soirée, puis l'arrêt, sans rejeu (ni
   // version « avant » cherchée, ni JSON écrit) ; chaque ligne de l'export
@@ -3470,7 +3470,7 @@ test('A7 : prénoms du rejeu : un export avec un prénom (et un nom de table) : 
   for (const argv of [[file, '--prenoms', '--cles'], [file, '--cles', '--prenoms', '--court']]) {
     const both = await lancer(argv);
     assert.equal(both.code, 2, argv.slice(1).join(' '));
-    assert.equal(both.out, `--prenoms et --cles ne vont pas ensemble : --prenoms montre les prénoms, --cles les remplace par les clés S01…\n\n${aide.out}`);
+    assert.equal(both.err, `--prenoms et --cles ne vont pas ensemble : --prenoms montre les prénoms, --cles les remplace par les clés S01…\n\n${aide.out}`);
   }
   // La fixture, dont chaque prénom est sa clé : rien à masquer, aucune ligne en
   // tête, la sortie de --cles octet pour octet.
@@ -3486,8 +3486,9 @@ test('A7 : outils, une même interface (règle « Fichiers nouveaux ») : -h, --
   assert.match(aide.out, /^ *node test\/rejeu-soiree\.js <export\.json> \[options\]\n/);
   for (const needed of ['--soiree <k>', '--soiree liste', '--prenoms', '--cles']) assert.ok(aide.out.includes(needed), needed);
   for (const flag of ['-h', '--help', '--aide']) assert.deepEqual(await lancer([flag]), { code: 0, out: aide.out, err: '' }, flag);
-  assert.deepEqual(await lancer([FIXTURE, '--pas-une-option']), { code: 2, out: `Option inconnue : --pas-une-option\n\n${aide.out}`, err: '' });
-  assert.deepEqual(await lancer([]), { code: 2, out: aide.out, err: '' }, 'sans export');
+  // Sur la sortie d'erreur : redirigé vers un fichier, un bilan ne contient que le bilan.
+  assert.deepEqual(await lancer([FIXTURE, '--pas-une-option']), { code: 2, out: '', err: `Option inconnue : --pas-une-option\n\n${aide.out}` });
+  assert.deepEqual(await lancer([]), { code: 2, out: '', err: `<export.json> attendu : l’export d’une soirée.\n\n${aide.out}` }, 'sans export');
   const missing = await lancer([path.join(dir, 'absente.json')]);
   assert.equal(missing.code, 1);
   assert.match(missing.err, /^Export de soirée introuvable ou illisible : .*absente\.json \(ENOENT\)$/);

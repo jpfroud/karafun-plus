@@ -31,7 +31,7 @@ const { loadPlaywright, skipped } = require('./playwright-browser');
 const root = path.join(__dirname, '..');
 const ORIGIN = 'http://karaoke.test';
 const FILES = { '/t/1/secret': ['client.html', 'text/html'], '/app.css': ['app.css', 'text/css'],
-  '/client-i18n.js': ['client-i18n.js', 'text/javascript'] };
+  '/client-i18n.js': ['client-i18n.js', 'text/javascript'], '/alerts.js': ['alerts.js', 'text/javascript'] };
 // L'écart entre deux cartes de la page (`.card + .card`).
 const GAP = 12;
 
@@ -50,7 +50,7 @@ const line = (pos, id, extra = {}) => ({ pos, source: 'helper', id, ids: [id], n
 async function openPage(browser, { width, height, state, ready }) {
   const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, locale: 'fr-FR' });
   // Son et vibration déjà réglés : pas de fenêtre de bienvenue par-dessus.
-  await context.addInitScript(() => { try { localStorage.setItem('kfAlerts:1:secret', '1'); } catch (_) { /* privé */ } });
+  await context.addInitScript(() => { try { localStorage.setItem('kfAlerts', '1'); } catch (_) { /* privé */ } });
   const page = await context.newPage();
   await page.route(`${ORIGIN}/**`, route => {
     const url = new URL(route.request().url());

@@ -1,13 +1,22 @@
 {
-  "name": "karaoke-file",
-  "version": "3.2.0",
+  "name": "karafun-plus",
+  "version": "4.0.0",
   "description": "File d'attente équitable pour bar karaoké, pilote la file de KaraFun via la télécommande",
+  "license": "Unlicense",
+  "homepage": "https://github.com/jpfroud/karafun-plus#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jpfroud/karafun-plus.git"
+  },
+  "bugs": "https://github.com/jpfroud/karafun-plus/issues",
   "main": "server.js",
   "private": true,
   "scripts": {
     "start": "node server.js",
     "demo": "node server.js --demo",
-    "test": "node test/scheduler.test.js"
+    "test": "node test/run-offline.js",
+    "coverage": "node test/coverage.js --min-lines 95",
+    "lint": "node tools/lint/node_modules/eslint/bin/eslint.js --config tools/lint/eslint.config.js"
   },
   "engines": {
     "node": ">=26"

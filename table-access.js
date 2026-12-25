@@ -9,7 +9,7 @@ class TableAccess {
 
   static key(id) {
     const key = String(id == null ? '' : id).trim();
-    if (!key || key.length > 20 || /[\/\\?#\x00-\x1f]/.test(key)) {
+    if (!key || key.length > 20 || /[/\\?#\x00-\x1f]/.test(key)) {
       throw new Error('Identifiant de table invalide');
     }
     return key;

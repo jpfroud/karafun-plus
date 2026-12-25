@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { Scheduler } = require('../scheduler');
+const { createPhoneAlerts } = require('../lib/phone-alerts');
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public', 'client.html'), 'utf8');
@@ -28,6 +29,7 @@ const i18nSource = fs.readFileSync(path.join(root, 'public', 'client-i18n.js'), 
 const loadedI18n = { window: {} };
 vm.runInNewContext(i18nSource, loadedI18n, { filename: 'client-i18n.js' });
 const TRANSLATIONS = loadedI18n.window.CLIENT_TRANSLATIONS;
+const ALERTS = require('../public/alerts');
 assert.ok(TRANSLATIONS?.en?.texts, 'dictionnaire anglais chargé');
 
 // ---------------------------------------------------------------- DOM simulé
@@ -178,10 +180,15 @@ function parseInto(page, rootNode, markup) {
 // ---------------------------------------------------------------- page chargée
 const REPLY = Symbol('réponse');
 const reply = (status, data = {}, headers = {}) => ({ [REPLY]: true, status, data, headers });
+const DEAD_ACCESS = () => reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+// Corps illisible : réponse coupée en route, ou page HTML d'un portail Wi-Fi.
+const CUT = { then: (_, refuse) => refuse(new SyntaxError('Unexpected end of JSON input')) };
 const timeOf = (value, lang = 'fr') => new Date(value).toLocaleTimeString(lang === 'en' ? 'en-GB' : 'fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 const person = (id, name, extra = {}) => ({ id, name, active: true, songs: [], invites: [], inKaraFun: [], joinRequests: [],
   sentJoinRequests: [], canDefer: false, deferral: null, ...extra });
+// Abonnement tel que le navigateur le donne à la page.
+const SUBSCRIPTION = { endpoint: 'https://web.push.apple.com/telephone-fictif', keys: { p256dh: 'BGEw2wsHgLwzerjvnMTkbKrFRxdmwJ5S_k7zi7A1coR_sVjHmGrlvzYpAT1n4NPbioFlQkIrTNL8EH4V3ZZ4vJE', auth: 'q0Id2AqtL3nB4aGBgWdUzA' } };
 const baseState = (extra = {}) => ({
   table: { id: '1', name: 'Table 1', headcount: 4, activeCount: 1 },
   tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi' }] })],
@@ -224,7 +231,7 @@ function makeAudio(log, { state = 'running', fail = false, refuse = false } = {}
 
 function boot(options = {}) {
   const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [], workerRegistrations: [],
-    opened: [], assigned: [],
+    subscribed: [], unsubscribed: 0, reloads: 0, opened: [], assigned: [], replaced: [],
     shares: [], copies: [], scrolls: [], focusWindow: 0, audio: { contexts: 0, resumes: 0, oscillators: [], toSpeaker: 0 } };
   page.state = options.state || baseState();
   const storage = new Map(Object.entries(options.storage || {}));
@@ -300,14 +307,17 @@ function boot(options = {}) {
 
   const fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null;
-    page.requests.push({ url, headers: init.headers || {}, body });
+    page.requests.push({ url, headers: init.headers || {}, body, keepalive: !!init.keepalive });
     if (init.method === 'POST') page.posts.push([url, body]);
     let result = options.respond ? options.respond(url, body, page) : undefined;
     if (result === undefined) result = url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(page.state)) : defaultRoute(url);
     if (result instanceof Error) throw result;
     const response = result?.[REPLY] ? result : { status: 200, data: result };
+    // Lecture abandonnée par la page (AbortController) : la réponse attendue échoue aussitôt.
+    const stopped = init.signal ? new Promise((_, refuse) => init.signal.addEventListener('abort', () => refuse(new Error('abandonnée')))) : null;
+    stopped?.catch(() => {});
     const headers = Object.fromEntries(Object.entries(response.headers || {}).map(([name, value]) => [name.toLowerCase(), String(value)]));
-    return { ok: response.status < 400, status: response.status, json: async () => response.data,
+    return { ok: response.status < 400, status: response.status, json: async () => stopped ? Promise.race([response.data, stopped]) : response.data,
       headers: { get: name => headers[String(name).toLowerCase()] ?? null } };
   };
 
@@ -317,10 +327,24 @@ function boot(options = {}) {
   const worker = options.serviceWorker ? (() => {
     const mode = options.serviceWorker;
     let activate = null;
-    const registration = { scope: '/t/', async showNotification(title, opts) { page.notifications.push({ title, ...opts, worker: true, close() {} }); } };
+    // Abonnement aux notifications du serveur : `foreign`, déjà fait avec la clé
+    // d'un autre serveur ; `refuse`, navigateur sans service de notifications ;
+    // `slow`, service lent, jusqu'à page.answerSubscription().
+    let current = null;
+    const subscription = key => ({ key, toJSON: () => SUBSCRIPTION, async unsubscribe() { page.unsubscribed++; current = null; return true; } });
+    if (options.push?.foreign) current = subscription('autre-serveur');
+    const pushManager = { getSubscription: async () => current, async subscribe(asked) {
+      page.subscribed.push({ ...asked });
+      if (options.push.refuse) throw new Error('service de notifications absent');
+      if (options.push.slow) await new Promise(resolve => { page.answerSubscription = async () => { resolve(); await page.settle(); }; });
+      if (current && current.key !== asked.applicationServerKey) throw new Error('déjà abonné avec une autre clé');
+      return current ||= subscription(asked.applicationServerKey);
+    } };
+    const registration = { scope: '/t/', async showNotification(title, opts) { page.notifications.push({ title, ...opts, worker: true, closed: false, close() { this.closed = true; } }); },
+      getNotifications: async () => page.notifications.filter(notice => notice.worker && !notice.closed), ...(options.push ? { pushManager } : {}) };
     const ready = mode === 'active' ? Promise.resolve(registration) : new Promise(resolve => { activate = () => resolve(registration); });
     page.activateWorker = () => { activate?.(); };
-    return { ready, async register(url, opts) {
+    return { ready, getRegistration: async () => registration, async register(url, opts) {
       page.workerRegistrations.push([url, { ...opts }]);
       if (mode === 'refused') throw new Error('inscription refusée');
       return registration;
@@ -331,16 +355,19 @@ function boot(options = {}) {
     ...(options.languages !== undefined ? { languages: options.languages } : { languages: ['fr-FR'] }),
     ...(options.language !== undefined ? { language: options.language } : {}),
     ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}),
+    ...(options.standalone !== undefined ? { standalone: options.standalone } : {}),
+    ...(options.brave ? { brave: { isBrave: async () => true } } : {}),
     vibrate: pattern => { page.vibrations.push([...pattern]); return true; },
     // options.share en fonction : sa réponse (refus, annulation) suit le partage.
     ...(options.share ? { share: async data => { page.shares.push({ ...data }); if (typeof options.share === 'function') await options.share(data); } } : {}),
     // Page en http sur le Wi-Fi du bar : ni partage ni presse-papiers.
     ...(options.noClipboard ? {} : { clipboard: { writeText: async text => { if (options.clipboardFails) throw new Error('refusé'); page.copies.push(text); } } }),
   };
-  // Requêtes média (E6, E7) : seules les deux de la page sont simulées, toute
+  // Requêtes média (E6, E7) : seules celles de la page sont simulées, toute
   // autre lève. Réponse de l'essai (fausse par défaut), puis page.setMedia en
   // rejoue le changement, comme un téléphone tourné ou une fenêtre réduite.
-  page.media = { '(prefers-reduced-motion: reduce)': !!options.reducedMotion, '(max-height: 599.98px)': !!options.shortScreen };
+  page.media = { '(prefers-reduced-motion: reduce)': !!options.reducedMotion, '(max-height: 599.98px)': !!options.shortScreen,
+    '(display-mode: standalone)': !!options.installed };
   const mediaLists = new Map();
   const matchMedia = query => {
     if (!(query in page.media)) throw new Error(`requête média non simulée : ${query}`);
@@ -365,15 +392,18 @@ function boot(options = {}) {
     // navigateur intégré d'une application, rend null.
     open: (url, name) => { page.opened.push([url, name]); return options.openBlocked ? null : {}; },
     ...(options.translations === false ? {} : { CLIENT_TRANSLATIONS: TRANSLATIONS }),
+    ...(options.alertsFile === false ? {} : { CLIENT_ALERTS: ALERTS }),
     ...(Notification ? { Notification } : {}),
+    ...(options.push ? { PushManager: class {} } : {}),
     ...(AudioContext ? { AudioContext } : {}),
     ...(options.session ? { sessionStorage: options.session } : {}),
   };
   let poll = null;
   const context = {
-    document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, Date: options.clock || Date,
+    document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, AbortController, Date: options.clock || Date,
     location: { pathname: options.path || '/t/1/secret', search: options.search || '',
-      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url) },
+      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url),
+      replace: url => page.replaced.push(url), reload: () => { page.reloads++; } },
     // Navigateur sans Intl.Segmenter : la coupe du petit mot se fait par points de code.
     ...(options.noSegmenter ? { Intl: Object.fromEntries(Object.getOwnPropertyNames(Intl).filter(name => name !== 'Segmenter').map(name => [name, Intl[name]])) } : {}),
     setInterval: fn => { poll = fn; return 1; },
@@ -388,6 +418,8 @@ function boot(options = {}) {
   page.node = id => { const node = page.$(id); assert.ok(node, `élément #${id} affiché`); return node; };
   page.settle = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); };
   page.poll = async () => { poll(); await page.settle(); };
+  // Événement du navigateur reçu par la fenêtre (installation, historique).
+  page.fire = async (type, event = {}) => { windowListeners[type](event); await page.settle(); };
   page.dispatch = (target, type, extra = {}) => {
     const event = { type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
     const results = [];
@@ -398,7 +430,7 @@ function boot(options = {}) {
       }
     };
     for (let node = target; node; node = node.parent) fire(node);
-    fire(document);
+    if (target !== document) fire(document);
     return event;
   };
   page.click = async target => {
@@ -455,11 +487,6 @@ async function openSongMenu(page, personId, entryId, list = 'r') {
   if (toggle.getAttribute('aria-expanded') !== 'true') await page.click(toggle);
   return toggle;
 }
-// Touche l'action `selector` d'un titre, en dépliant d'abord son « ⋯ ».
-async function tapSongAction(page, personId, entryId, selector, list = 'r') {
-  await openSongMenu(page, personId, entryId, list);
-  await page.tap(page.find('peopleList', `[data-person-card="${personId}"]`), selector);
-}
 // Catalogue : sélections, puis titres de la première, puis un titre.
 async function pickCatalogSong(page, index = 0) {
   await page.tap('catalogContent', '[data-category-index="0"]');
@@ -491,7 +518,7 @@ test('langue : réglage du téléphone, choix gardé et stockage désactivé', a
   assert.equal(await lang({ languages: ['fr-FR'], storage: { kfLang: 'xx' } }), 'fr', 'valeur gardée inconnue : ignorée');
 
   // Stockage désactivé (navigation privée stricte) : langue du téléphone, page utilisable.
-  const page = await open({ languages: ['en-US'], storageThrows: true, respond: (url, body, self) => {
+  const page = await open({ languages: ['en-US'], storageThrows: true, secure: true, notification: { permission: 'granted' }, respond: (url, body, self) => {
     if (url !== '/api/table/person') return undefined;
     self.state.tablePeople.push(person('zoe', 'Zoé', { songs: [{ entryId: 'z1', songId: 5, title: 'Son titre' }] }));
     self.state.managedIds.push('zoe');
@@ -523,10 +550,37 @@ function assertInvalidLink(page, { who = 'Lien périmé', conn = 'Lien périmé'
   assert.equal(page.document.querySelector('.tabs').hidden, true, 'barre d’onglets masquée');
   assert.equal(page.node('stageWho').textContent, who);
   assert.equal(page.node('stageWhat').textContent, '');
-  assert.equal(page.node('nextBox').hidden, true);
+  // Rien de la dernière lecture : ni pochette, ni barre de lecture, ni suite, ni Battle, ni message.
+  assert.equal(page.node('stageCover').textContent, '🎤');
+  for (const id of ['stageProgress', 'nextBox', 'closingBox', 'battleJoin', 'infoBar']) assert.equal(page.node(id).hidden, true, id);
+  assert.doesNotMatch(page.document.title, /^\(|🔴/, 'aucune demande annoncée dans le titre de l’onglet');
   assert.equal(page.node('conn').textContent, conn);
   assert.equal(page.node('conn').className, 'pill warn');
 }
+
+// Vu sur l'écran d'un téléphone à la fin d'une soirée jouée sur KaraFun, le 25
+// décembre 2026 : sous « Lien périmé », la dernière chanson et « reste 3 min » ;
+// au-dessus, un duo accepté dix minutes plus tôt. Relecture : l'heure de
+// fermeture du bar restait aussi, et « (1) » dans le titre de l'onglet.
+test('soirée close pendant une chanson : rien d’elle ne reste sous « Lien périmé »', async () => {
+  let over = false;
+  const alice = person('alice', 'Alice', { inbox: [{ id: 'n1', kind: 'songRemoved', at: Date.now(), params: { title: 'Hit' } }],
+    invites: [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Slow' } }] });
+  const progress = { elapsedSec: 60, durationSec: 240, paused: false, rate: 1 };
+  const page = await open({ respond: url => over && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined,
+    state: baseState({ now: Date.now(), tablePeople: [alice], next: { singer: 'Bob', title: 'Autre' }, closing: { at: Date.now() + 3600000 },
+      stage: { kind: 'battle', singer: 'Alice', title: 'Hit', artist: 'X', img: 'https://exemple.fr/hit.jpg', progress },
+      battle: { phase: 'cooldown', id: 'b1', joinUrl: 'https://exemple.fr/battle' } }) });
+  assert.deepEqual([page.node('battleJoin').hidden, page.node('infoBar').hidden, page.node('stageCover').textContent === '🎤'], [false, false, false]);
+  assert.deepEqual([page.node('closingBox').hidden, page.document.title], [false, '(1) Karaoké — ma table']);
+  page.state.stage.kind = 'song';
+  await page.poll();
+  assert.equal(page.node('stageProgress').hidden, false);
+  over = true;
+  await page.poll();
+  await page.runTimers(1100);
+  assertInvalidLink(page);
+});
 
 test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur', async () => {
   for (const pathname of ['/t/1', '/t/%E0%A4%A/secret']) {
@@ -541,7 +595,7 @@ test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur
 });
 
 test('lien invalide : refus 403 du serveur, puis plus aucun rafraîchissement', async () => {
-  const page = await open({ respond: url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.' }) : undefined });
+  const page = await open({ respond: url => url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
   assertInvalidLink(page);
   // Page « En solo » de la soirée close (A2) : même texte, en français et en anglais.
   const refused = url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined;
@@ -553,6 +607,101 @@ test('lien invalide : refus 403 du serveur, puis plus aucun rafraîchissement', 
   page.dispatch(page.document, 'visibilitychange');
   await page.settle();
   assert.equal(page.stateRequests().length, count, 'la page ne redemande plus l’état');
+});
+
+// Avant : tout 403 de l'état valait un lien mort. Une règle de proxy, le défi du
+// tunnel ou la page d'accueil d'un Wi-Fi coupait la page pour la soirée.
+test('403 venu d’ailleurs que du serveur : « Hors ligne », les relevés continuent, rien n’est oublié', async () => {
+  let answer = null;
+  const tokens = JSON.stringify({ alice: 'jeton-a' });
+  const page = await open({ storage: { 'kfPeople:1:secret': tokens }, respond: url => url.startsWith('/api/state?') && answer ? answer : undefined });
+  for (const other of [reply(403, {}), reply(403, { error: 'Forbidden' }), reply(403, CUT)]) {
+    answer = other;
+    await page.poll();
+    assert.equal(page.node('conn').textContent, 'Hors ligne');
+    assert.equal(page.node('fatalBox').hidden, true, 'pas un lien mort');
+    assert.equal(page.node('nav-table').parent.hidden, false, 'onglets gardés');
+  }
+  answer = null;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'À jour', 'la page reprend seule');
+  assert.equal(page.storage.get('kfPeople:1:secret'), tokens);
+  assert.ok(page.node('peopleList').querySelector('[data-person-card="alice"]'));
+});
+
+// Avant : une réponse 200 illisible valait un état vide. Le téléphone oubliait
+// ses chanteurs (jetons effacés) et redemandait un prénom, pour toute la soirée.
+test('réponse coupée en route : « Hors ligne », le téléphone garde ses chanteurs', async () => {
+  let cut = false;
+  const tokens = JSON.stringify({ alice: 'jeton-a' });
+  const page = await open({ storage: { 'kfPeople:1:secret': tokens }, respond: url => cut && url.startsWith('/api/') ? reply(200, CUT) : undefined });
+  cut = true;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'Hors ligne');
+  assert.equal(page.storage.get('kfPeople:1:secret'), tokens, 'jetons gardés');
+  assert.ok(page.node('peopleList').querySelector('[data-person-card="alice"]'), 'la fiche reste');
+  assert.equal(page.node('joinBox').hidden, true, 'aucun prénom redemandé');
+  // Même lecture coupée au catalogue : une panne à réessayer, pas « Aucune sélection ».
+  await page.click(page.node('nav-catalog'));
+  assert.match(page.node('catalogContent').textContent, /^Connexion perdue : réessaie dans un instant\..*Réessayer/s);
+  cut = false;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'À jour');
+  // Une action acceptée dont la réponse se perd reste faite : l'état relu la montre.
+  const sent = await open({ respond: url => url === '/api/table/song/remove' ? reply(200, CUT) : undefined });
+  await sent.tap('peopleList', '[data-remove-song="e1"]');
+  assert.equal(sent.toast().bad, false, 'action reçue par le serveur : aucune erreur');
+});
+
+// Avant : un relevé partait toutes les 4 s même sans réponse aux précédents, et la
+// page restait « À jour » tant que le réseau ne disait rien.
+test('réseau muet : un relevé à la fois, abandonné au bout de 12 s, puis « Hors ligne »', async () => {
+  let silent = false;
+  const page = await open({ respond: url => silent && url.startsWith('/api/state?') ? reply(200, new Promise(() => {})) : undefined });
+  const before = page.stateRequests().length;
+  silent = true;
+  for (let k = 0; k < 5; k++) await page.poll();
+  assert.equal(page.stateRequests().length, before + 1, 'les relevés ne s’empilent pas');
+  await page.runTimers(12000);
+  assert.equal(page.node('conn').textContent, 'Hors ligne');
+  silent = false;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'À jour');
+  assert.ok(![...page.timers.values()].some(timer => timer.ms === 12000), 'plus aucun minuteur en attente');
+});
+
+// Avant : le message restait caché sous une fiche ouverte, et derrière la
+// fenêtre de prénom d'une place « En solo ».
+test('lien mort : la fiche ouverte et la fenêtre de prénom laissent voir le message', async () => {
+  let dead = false;
+  const page = await open({ respond: url => dead && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  await page.tap('catalogContent', '[data-song-index="0"]');
+  assert.equal(page.sheetOpen(), true);
+  dead = true;
+  await page.poll();
+  assert.equal(page.sheetOpen(), false);
+  assertInvalidLink(page);
+  // Relecture : Retour (Android) ramenait la page de la soirée sous le message. Il la quitte.
+  const steps = [];
+  for (let press = 0; press < 3; press++) {
+    page.history.back();
+    await page.settle();
+    assertInvalidLink(page);
+    steps.push(page.history.index);
+  }
+  assert.deepEqual(steps, [0, 0, 0], 'un seul appui');
+  dead = false;
+  const solo = await open({ path: '/t/Comptoir/secret', state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true },
+    tablePeople: [person('alice', 'Personne 1', { nameRequired: true })] }), respond: url => dead && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
+  assert.equal(solo.node('nameGate').hidden, false);
+  dead = true;
+  await solo.poll();
+  assert.equal(solo.node('nameGate').hidden, true);
+  assert.equal(solo.node('mainContent').hidden, false);
+  assert.notEqual(solo.node('mainContent').inert, true);
+  assertInvalidLink(solo);
 });
 
 test('connexion perdue : « Hors ligne », puis « À jour » au retour du réseau', async () => {
@@ -737,7 +886,7 @@ const partners = [
 ];
 
 test('duo : partenaires de la table et des autres tables, invitation ou ajout direct', async () => {
-  const page = await open({ respond: (url, body, self) => {
+  const page = await open({ respond: (url, body) => {
     if (url.startsWith('/api/duo/partners?')) return partners;
     if (url.startsWith('/api/catalog/songs?')) return { songs: [{ songId: 9, title: 'Tube', artist: 'Groupe', duration: 200 }], total: 1 };
     if (url === '/api/table/duet') return body.partnerId === 'marc' ? { ok: true } : { ok: true, notice: { queued: [{ pos: 3, name: 'Léa' }] } };
@@ -847,6 +996,34 @@ test('duo depuis la fiche du titre : chanteur choisi parmi plusieurs, « Chanter
     'Alice devient partenaire possible de Bob');
 });
 
+// ================================================================ nom et logo du bar
+test('nom et logo du bar : en-tête, fenêtre du prénom et onglet ; rien de réglé, l’allure habituelle', async () => {
+  const plain = await open();
+  assert.equal(plain.node('brandMark').textContent.trim(), '🎤');
+  assert.equal(plain.node('barName').hidden, true);
+  assert.equal(plain.document.title, 'Karaoké — ma table');
+
+  const page = await open({ state: baseState({ bar: { name: 'Le <b>Bar</b> à Thym', logo: '/logo/0123456789abcdef' } }) });
+  const image = page.node('brandMark').querySelector('img');
+  assert.deepEqual([image.attrs.src, image.attrs.alt], ['/logo/0123456789abcdef', ''], 'le nom est écrit à côté : l’image reste muette');
+  assert.equal(page.node('barName').textContent, 'Le <b>Bar</b> à Thym', 'écrit tel quel');
+  assert.equal(page.node('barName').hidden, false);
+  assert.equal(page.document.title, 'Le <b>Bar</b> à Thym — karaoké');
+
+  // Réglé ou retiré pendant la soirée : la page suit au relevé suivant.
+  page.state.bar = { name: null, logo: '/logo/fedcba9876543210' };
+  await page.poll();
+  assert.equal(page.node('barName').hidden, true);
+  assert.equal(page.node('brandMark').querySelector('img').attrs.alt, 'Logo du bar', 'seul, le logo se lit');
+  assert.equal(page.document.title, 'Karaoké — ma table');
+  delete page.state.bar;
+  await page.poll();
+  assert.equal(page.node('brandMark').textContent.trim(), '🎤');
+
+  const english = await open({ languages: ['en'], state: baseState({ bar: { name: 'Le Bar à Thym', logo: null } }) });
+  assert.equal(english.document.title, 'Le Bar à Thym — karaoke');
+});
+
 // ================================================================ lien de transfert reçu
 function transferPage(offer, extra = {}) {
   const state = baseState(extra.state || {});
@@ -896,6 +1073,18 @@ test('transfert reçu : lien expiré, déjà géré, « En solo », « Pas maint
   await expired.poll();
   assert.doesNotMatch(expired.stateRequests().at(-1).url, /reprise/);
   assert.equal(expired.node('transferBox').hidden, true, 'il ne revient pas au rafraîchissement suivant');
+
+  // Personne déplacée par le bar depuis la création du lien.
+  for (const [table, languages, text] of [
+    [{ id: '5', name: 'Table 5', individual: false }, ['fr'], 'Léa est maintenant à Table 5. Demande un nouveau lien à l’autre téléphone, ou au bar.'],
+    [{ id: 'Comptoir', name: 'En solo', individual: true }, ['fr'], 'Léa est maintenant en solo. Demande un nouveau lien à l’autre téléphone, ou au bar.'],
+    [{ id: '5', name: 'Table 5', individual: false }, ['en'], 'Léa is now at Table 5. Ask for a new link from the other phone, or from the bar.'],
+  ]) {
+    const moved = await transferPage({ moved: true, name: 'Léa', table }, { languages });
+    assert.equal(moved.node('transferText').textContent, text);
+    assert.ok(!moved.node('transferActions').querySelector('[data-transfer-claim]'), 'rien à reprendre d’ici');
+    assert.ok(moved.node('transferActions').querySelector('[data-transfer-dismiss]'));
+  }
 
   const already = await transferPage({ personId: 'alice', name: 'Alice' });
   assert.equal(already.node('transferHeading').textContent, 'Déjà sur ce téléphone');
@@ -1026,14 +1215,14 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
 
   await page.click(page.node('alertsToggle'));
   assert.equal(page.permissionRequests, 1, 'autorisation du navigateur demandée');
-  assert.equal(page.storage.get('kfAlerts:1:secret'), '1');
+  assert.equal(page.storage.get('kfAlerts'), '1');
   assert.equal(page.node('alertsToggle').textContent, 'Désactiver les notifications');
   assert.equal(page.toast().text, 'Notifications activées tant que la page reste ouverte.');
 
   page.state.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }];
   await page.poll();
   const [notice] = page.notifications;
-  assert.deepEqual([notice.title, notice.body, notice.tag], ['Karaoké : réponse attendue', 'Zoé propose un duo à Alice', 'invite:alice:x1-1']);
+  assert.deepEqual([notice.title, notice.body, notice.tag], ['Zoé propose un duo à Alice', 'Sur « Hit ». Réponds avant le tour de Zoé.', 'invite:alice:x1-1']);
   assert.equal(page.vibrations.length, 2);
   notice.onclick();
   assert.equal(page.focusWindow, 1);
@@ -1063,7 +1252,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
   assert.deepEqual(page.vibrations.at(-1), [120], 'courte vibration pour essayer');
   await page.click(page.node('alertsToggle'));
   assert.equal(page.toast().text, 'Notifications du navigateur désactivées.');
-  assert.equal(page.storage.get('kfAlerts:1:secret'), '0');
+  assert.equal(page.storage.get('kfAlerts'), '0');
 });
 
 test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs silencieux', async () => {
@@ -1085,7 +1274,7 @@ test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs 
 
   // Son bloqué, notifications refusées par le navigateur : la page continue.
   const broken = await open({ secure: true, hidden: true, audio: { fail: true }, notification: { permission: 'granted', throws: true },
-    storage: { 'kfAlerts:1:secret': '1' } });
+    storage: { kfAlerts: '1' } });
   broken.state.tablePeople[0].needConfirm = true;
   broken.state.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }];
   await broken.poll();
@@ -1096,6 +1285,565 @@ test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs 
   const denied = await open({ secure: true, notification: { permission: 'default', grant: 'denied' } });
   await denied.click(denied.node('alertsToggle'));
   assert.deepEqual(denied.toast(), { text: 'Le navigateur refuse ses notifications : le son et la vibration restent actifs.', bad: true, warn: false, hidden: false });
+});
+
+// ================================================================ notifications du téléphone (demande du 25 décembre 2026)
+// Téléphone d'Alice, page à l'écran, notifications permises. `subscriptions` :
+// ce que le serveur a reçu ; `header` : ce que le dernier relevé lui dit.
+async function alertsPage({ sent = true, ...options } = {}) {
+  const page = await open({ secure: true, push: {}, serviceWorker: 'active', notification: { permission: 'granted' }, session: sessionMap(),
+    respond: url => url === '/api/table/alerts/key' ? { key: 'cle-du-serveur' } : url === '/api/table/alerts' ? { id: 'abonne-1', sent } : undefined,
+    ...options, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), ...options.storage } });
+  return { page, subscriptions: () => page.posts.filter(([url]) => url === '/api/table/alerts').map(([, body]) => body),
+    header: () => JSON.parse(page.stateRequests().at(-1).headers['x-alerts'] || 'null'),
+    hide: async hidden => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); } };
+}
+const ON = { kfAlerts: '1' };
+const invited = (page, entryId = 'x1') => { page.state.tablePeople[0].invites = [{ entryId, fromId: 'zoe', fromName: 'Zoé', song: { title: 'Hit' } }]; };
+
+test('notifications : un geste abonne le téléphone au serveur, qui notifie à la place de la page endormie', async () => {
+  const { page, subscriptions, header, hide } = await alertsPage({ notification: { permission: 'default', grant: 'granted' } });
+  page.state.now = Date.now() + 3600000; // horloge du téléphone en retard d'une heure
+  await hide(true);
+  await hide(false);
+  assert.deepEqual([subscriptions(), header()], [[], null], 'rien sans son accord');
+  await page.click(page.node('alertsToggle'));
+  assert.equal(page.permissionRequests, 1);
+  assert.deepEqual(page.subscribed, [{ userVisibleOnly: true, applicationServerKey: 'cle-du-serveur' }]);
+  assert.deepEqual(subscriptions(), [{ table: '1', access: 'secret', personId: 'alice', token: 'jeton-a', subscription: SUBSCRIPTION, lang: 'fr', hello: true }]);
+  assert.equal(page.toast().text, 'Notifications activées, même téléphone verrouillé.');
+  assert.deepEqual(header(), { id: 'abonne-1', lang: 'fr', got: page.state.now, later: {} });
+  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
+  page.state.alerts = true;
+  await page.poll();
+  assert.equal(page.node('alertsHelp').textContent, 'Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.');
+
+  // « Plus tard », à l'heure du serveur ; puis la page se cache et le dit aussitôt.
+  invited(page);
+  page.state.now++;
+  await page.poll();
+  await page.tap('attentionChoices', '[data-attn="later"]');
+  const before = page.stateRequests().length;
+  await hide(true);
+  const [leaving, ...more] = page.stateRequests().slice(before);
+  assert.deepEqual([more.length, leaving.keepalive, leaving.headers['x-page-visible'], header().got], [0, true, '0', page.state.now]);
+  assert.ok(Math.abs(header().later['invite:alice:x1'] - (page.state.now + 60000)) < 2000, 'une minute, à l’horloge du serveur');
+  // Encore vivante, elle se tait ; la vue qu'elle n'a pas montrée n'est pas dite montrée.
+  const seen = page.state.now;
+  invited(page, 'x2');
+  page.state.now += 4000;
+  await page.poll();
+  await page.poll();
+  assert.deepEqual([page.notifications.length, header().got], [0, seen]);
+  // Les envois du serveur échouent : elle reprend la main.
+  page.state.alerts = false;
+  invited(page, 'x3');
+  await page.poll();
+  assert.deepEqual(page.notifications.map(({ title, tag }) => [title, tag]), [['Zoé propose un duo à Alice', 'invite:alice:x3-1']]);
+});
+
+test('notifications : page rouverte, celles de sa table s’en vont ; coupées, le téléphone est désabonné', async () => {
+  const { page, header, hide } = await alertsPage({ storage: ON });
+  await hide(true);
+  const notice = tag => { const item = { tag, worker: true, closed: false, close() { this.closed = true; } }; page.notifications.push(item); return item; };
+  const notices = [notice('invite:alice:x1-1'), notice('invite:bob:x1-2')];
+  await hide(false);
+  assert.deepEqual(notices.map(({ closed }) => closed), [true, false], 'l’autre table garde les siennes');
+  await page.click(page.node('alertsToggle'));
+  assert.equal(page.toast().text, 'Notifications du navigateur désactivées.');
+  await page.poll();
+  assert.deepEqual([page.unsubscribed, header(), page.storage.get('kfAlerts')], [1, null, '0']);
+});
+
+// Le même QR scanné deux fois : le choix vaut pour le téléphone, pas pour l'onglet.
+test('notifications coupées ou activées dans un autre onglet : celui-ci suit, au lieu de les rallumer', async () => {
+  const { page, subscriptions, header } = await alertsPage({ storage: ON });
+  const button = () => page.node('alertsToggle').textContent;
+  assert.deepEqual([subscriptions().length, button()], [1, 'Désactiver les notifications']);
+  page.storage.set('kfAlerts', '0');
+  await later(61000, () => page.poll());
+  assert.deepEqual([subscriptions().length, header(), button()], [1, null, 'Activer les notifications']);
+  page.storage.set('kfAlerts', '1');
+  await later(130000, () => page.poll());
+  assert.deepEqual([subscriptions().length, header()?.id, button()], [2, 'abonne-1', 'Désactiver les notifications']);
+
+  const before = await alertsPage();
+  before.page.storage.set('kfAlerts', '1');
+  await before.page.poll();
+  assert.deepEqual([before.header()?.id, before.page.workerRegistrations.length], ['abonne-1', 1], 'ouvert avant l’activation : il dit au serveur ce qu’il montre');
+});
+
+test('notifications : choix gardé, le téléphone se réabonne sans rien demander quand le serveur ne le connaît pas, une fois par minute', async () => {
+  const { page, subscriptions, header } = await alertsPage({ storage: ON });
+  assert.deepEqual(subscriptions().map(({ hello }) => hello), [false], 'nouvelle page ou nouvelle soirée : sans message de confirmation');
+  assert.equal(page.toast().hidden, true);
+  assert.equal(header().id, 'abonne-1', 'suivi aussitôt');
+  await later(50000, () => page.poll());
+  assert.equal(subscriptions().length, 1);
+  await later(61000, () => page.poll());
+  assert.equal(subscriptions().length, 2);
+  page.state.alerts = true;
+  await later(200000, () => page.poll());
+  assert.equal(subscriptions().length, 2, 'connu : plus rien à redire');
+  // Page suivante : elle donne son numéro dès son premier relevé, et renouvelle
+  // une fois l'abonnement : le navigateur a pu en changer.
+  const known = { ...ON, kfAlertsId: page.storage.get('kfAlertsId') };
+  const next = await alertsPage({ storage: known, state: baseState({ alerts: true }) });
+  assert.equal(JSON.parse(next.page.stateRequests()[0].headers['x-alerts']).id, 'abonne-1');
+  await next.page.poll();
+  assert.equal(next.subscriptions().length, 1);
+  const blocked = await alertsPage({ storage: known, notification: { permission: 'denied' } });
+  assert.deepEqual([blocked.subscriptions(), blocked.header()], [[], null], 'refusées depuis dans les réglages du navigateur');
+  // Personne sur ce téléphone, ou page sans notifications possibles : rien.
+  for (const options of [{ state: baseState({ managedIds: [] }) }, { push: undefined }, { notification: { permission: 'denied' } }, { serviceWorker: undefined }]) {
+    assert.deepEqual((await alertsPage({ storage: ON, ...options })).subscriptions(), [], JSON.stringify(options));
+  }
+});
+
+test('notifications : abonné ailleurs avec une autre clé, il recommence ; service absent ou muet, la page ouverte suffit et le dit', async () => {
+  const moved = await alertsPage({ storage: ON, push: { foreign: true } });
+  assert.deepEqual([moved.page.unsubscribed, moved.page.subscribed.length, moved.subscriptions().length], [1, 2, 1]);
+  for (const options of [{ push: { refuse: true } }, { sent: false }]) {
+    const { page, hide } = await alertsPage({ notification: { permission: 'default', grant: 'granted' }, ...options });
+    await page.click(page.node('alertsToggle'));
+    assert.deepEqual([page.toast().text, page.toast().bad], ['Notifications activées tant que la page reste ouverte.', false], JSON.stringify(options));
+    await hide(true);
+    invited(page);
+    await page.poll();
+    assert.equal(page.notifications.length, 1, 'elle notifie elle-même');
+  }
+});
+
+test('notifications : service lent, la personne n’attend pas devant un bouton grisé et l’abonnement se finit seul ; coupées entre-temps, il est rendu', async () => {
+  const slow = async options => {
+    const phone = await alertsPage({ notification: { permission: 'default', grant: 'granted' }, push: { slow: true }, ...options });
+    await phone.page.click(phone.page.node('alertsToggle'));
+    assert.deepEqual([phone.page.node('alertsToggle').disabled, phone.page.toast().text], [true, 'Activation en cours…']);
+    await phone.page.runTimers(10000);
+    assert.deepEqual([phone.page.node('alertsToggle').disabled, phone.page.toast().text], [false, 'Notifications activées tant que la page reste ouverte.']);
+    return phone;
+  };
+  const { page, subscriptions, header } = await slow();
+  await page.answerSubscription();
+  assert.deepEqual(subscriptions().map(({ hello }) => hello), [true], 'la confirmation part quand même');
+  assert.equal(header().id, 'abonne-1', 'le serveur suit la page aussitôt, sans attendre le relevé suivant');
+
+  const off = await slow();
+  await off.page.click(off.page.node('alertsToggle'));
+  await off.page.answerSubscription();
+  await off.page.poll();
+  assert.deepEqual([off.page.unsubscribed, off.subscriptions(), off.header()], [1, [], null]);
+
+  // Service worker long à s'installer (Wi-Fi du bar chargé) : même attente.
+  const late = await slow({ push: {}, serviceWorker: 'pending' });
+  late.page.activateWorker();
+  await late.page.settle();
+  assert.equal(late.subscriptions().length, 1);
+});
+
+// Sur iPhone, seule l'icône de l'écran d'accueil notifie. Page ouverte dans
+// `name` : la fin du nom qu'un navigateur se donne.
+const IN_SAFARI = 'Version/18.5 Mobile/15E148 Safari/604.1';
+const IN_CHROME = 'CriOS/138.0.7204.119 Mobile/15E148 Safari/604.1';
+const iPhone = (name = IN_SAFARI, version = '18_5') => ({ secure: true, standalone: false,
+  userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${name}` });
+const SUITE = 'CODE-DE-SUITE';
+const toSafari = page => page.posts.filter(([url]) => url === '/api/table/phone/link').map(([, body]) => body);
+
+test('iPhone : la fiche montre les gestes où le navigateur pose l’icône, mène à Safari où il ne la pose pas ; rien où elle ne retrouverait pas la personne', async () => {
+  const brave = { brave: true }; // il se fait passer pour Safari
+  const iPad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
+  for (const [options, expected, why] of [[iPhone(), 'guide', 'Safari'], [iPhone(IN_SAFARI, '17_2_1'), 'guide', 'iOS 17.2'], [{ ...iPhone(), userAgent: iPad }, 'guide', 'iPad'],
+    [iPhone(IN_CHROME), 'guide', 'Chrome'], [iPhone('FxiOS/140.0 Mobile/15E148 Safari/605.1.15'), 'guide', 'Firefox'],
+    [iPhone('Version/18.0 EdgiOS/138.0.3351.65 Mobile/15E148 Safari/604.1'), 'guide', 'Edge'],
+    [{ ...iPhone(), ...brave }, 'safari', 'Brave'], [iPhone(`${IN_SAFARI} OPT/5.4.1`), 'safari', 'Opera'], [iPhone('GSA/375.0 Mobile/15E148 Safari/604.1'), 'safari', 'application Google'],
+    [iPhone('Version/18.5 Mobile/15E148 DuckDuckGo/7 Safari/605.1.15'), 'safari', 'DuckDuckGo'],
+    [iPhone('Mobile/15E148 Snapchat/13.40.0.40 (like Safari/8621.2.5, panda)'), 'safari', 'Snapchat'], [iPhone('Mobile/15E148'), 'safari', 'page d’une application'],
+    [iPhone(IN_SAFARI, '17_1'), null, 'iOS 17.1'], [{ ...iPhone(IN_SAFARI, '16_7'), ...brave }, null, 'Brave, iOS 16'], [{ ...iPhone(), secure: false }, null, 'page en http'],
+    [{ ...iPhone(), standalone: undefined }, null, 'autre téléphone'], [{ ...iPhone(), standalone: true, notification: { permission: 'denied' } }, null, 'refusées dans l’icône']]) {
+    const page = await open({ respond: url => url === '/api/table/phone/link' ? { code: SUITE } : undefined, ...options });
+    if (!page.node('alertsToggle').hidden) await page.click(page.node('alertsToggle'));
+    assert.equal(appStep(page), expected, why);
+  }
+
+  // D'office après une chanson, puis à la demande.
+  for (const [name, menu] of [[IN_SAFARI, 'dans le menu à côté de l’adresse.'], [IN_CHROME, 'dans le menu du navigateur.']]) {
+    const page = await open(iPhone(name));
+    await page.runTimers(2500);
+    for (const open of [() => {}, () => page.click(page.node('alertsToggle'))]) {
+      await open();
+      assert.equal(appStep(page), 'guide');
+      const [share, ...others] = page.node('sheetPanel').querySelectorAll('li');
+      assert.ok(share.textContent.endsWith(menu), share.textContent);
+      assert.equal(others.length, 2);
+      await page.tap('sheetPanel', '.btn.primary');
+      assert.equal(page.sheetOpen(), false);
+    }
+    assert.deepEqual([page.storage.has('kfAlerts'), toSafari(page)], [false, []], 'le choix se fait dans l’icône');
+  }
+});
+
+// Essai du gérant du 25 décembre 2026 : inscrit dans Brave, qui ne pose pas
+// l'icône, il a rouvert le lien dans Safari ; son prénom y était déjà pris.
+test('iPhone, Brave : la fiche ouvre Safari avec la place de la personne ; il ne vient pas, le lien se copie ; au retour, elle est refermée', async () => {
+  let answer = { code: SUITE };
+  const brave = { ...iPhone(), brave: true, storage: { 'kfPeople:1:secret': '{"alice":"jeton-a"}' }, respond: url => url === '/api/table/phone/link' ? answer : undefined };
+  const page = await open(brave);
+  await page.runTimers(2500);
+  const link = `https://chant.example.test/t/1/secret?suite=${SUITE}`;
+  assert.deepEqual([appStep(page), page.node('toSafari').getAttribute('href'), page.node('safariStuck').hidden], ['safari', `x-safari-${link}`, true]);
+  // Téléphone verrouillé avant qu'elle l'ait lue : proposée une fois, elle reste.
+  page.dispatch(page.document, 'visibilitychange');
+  await page.settle();
+  assert.equal(appStep(page), 'safari');
+  await page.click(page.node('toSafari'));
+  await page.runTimers(3000);
+  assert.equal(page.node('safariStuck').hidden, false, 'toujours là : Safari ne s’est pas ouvert');
+  await page.tap('sheetPanel', '[data-app="copy"]');
+  assert.deepEqual([page.copies, page.toast().text, appStep(page)], [[link], 'Lien copié : colle-le dans Safari.', 'safari']);
+  // Revenue de Safari : le lien a servi, le prochain sera neuf.
+  await page.click(page.node('toSafari'));
+  page.dispatch(page.document, 'visibilitychange');
+  await page.runTimers(3000);
+  assert.equal(page.sheetOpen(), false);
+  await page.poll();
+  await page.runTimers(2500);
+  assert.deepEqual([page.sheetOpen(), toSafari(page)], [false, [{ table: '1', access: 'secret', tokens: ['jeton-a'] }]], 'proposée une fois');
+  await page.click(page.node('alertsToggle'));
+  assert.deepEqual([appStep(page), toSafari(page).length], ['safari', 2]);
+  await page.tap('sheetPanel', '[data-app="copy"]');
+  page.dispatch(page.document, 'visibilitychange');
+  await page.settle();
+  assert.equal(page.sheetOpen(), false, 'lien copié : pris aussi');
+
+  const stuck = await open({ ...brave, clipboardFails: true });
+  await stuck.click(stuck.node('alertsToggle'));
+  await stuck.tap('sheetPanel', '[data-app="copy"]');
+  assert.deepEqual([stuck.toast().text, stuck.toast().bad], ['Ce navigateur refuse la copie.', true]);
+
+  // Sans lien, rien ne s'ouvre d'office : le réseau revenu, elle réessaie ; le
+  // serveur ne peut pas en donner (témoins refusés, en solo), elle n'insiste pas.
+  for (const [failure, asked] of [[new Error('coupé'), 2], [reply(400, { error: 'Ce navigateur ne garde pas ta place.' }), 1]]) {
+    answer = failure;
+    const alone = await open(brave);
+    for (let i = 0; i < 2; i++) { await alone.runTimers(2500); await alone.poll(); }
+    assert.deepEqual([alone.sheetOpen(), alone.node('toast').hidden, toSafari(alone).length], [false, true, asked]);
+    await alone.click(alone.node('alertsToggle'));
+    assert.deepEqual([alone.sheetOpen(), alone.toast().bad], [false, true], 'à la demande : la raison');
+  }
+  // Partie ailleurs pendant que le lien se prépare : la fiche attend.
+  let send;
+  answer = new Promise(resolve => { send = () => resolve({ code: SUITE }); });
+  const away = await open(brave);
+  await away.runTimers(2500);
+  await away.click(away.node('nav-catalog'));
+  send();
+  await away.settle();
+  assert.equal(away.sheetOpen(), false);
+});
+
+test('« Continuer dans Safari » : la place suit et les gestes s’affichent aussitôt ; restée là-bas, la page dit pourquoi', async () => {
+  const search = `?suite=${SUITE}`;
+  const restored = baseState({ restored: [{ id: 'alice', token: 'jeton-a' }], phoneLink: { names: ['Alice'] } });
+  const page = await open({ ...iPhone(), search, state: restored });
+  const asked = () => new URLSearchParams(page.stateRequests().at(-1).url.split('?')[1]).get('suite');
+  assert.deepEqual([asked(), page.history.urls.at(-1), appStep(page)], [SUITE, '/t/1/secret', 'guide']);
+  assert.deepEqual([page.storage.get('kfPeople:1:secret'), page.toast().text], ['{"alice":"jeton-a"}', 'Ta place et tes chansons sont bien ici, Alice.']);
+  await page.tap('sheetPanel', '.btn.primary');
+  delete page.state.restored;
+  await page.poll();
+  await page.runTimers(2500);
+  assert.deepEqual([asked(), page.sheetOpen()], [null, false], 'une fois');
+
+  // Android ou ordinateur, lien collé là : les notifications, sans détour ; déjà
+  // actives, rien. Dans l'icône, dont l'adresse garde le lien, seule la règle
+  // « une fois par soirée » joue : pas à chaque ouverture.
+  const elsewhere = async options => appStep((await alertsPage({ ...UNASKED, search, state: restored, ...options })).page);
+  assert.deepEqual([await elsewhere(), await elsewhere({ notification: { permission: 'granted' }, storage: ON }), await elsewhere({ standalone: true })], ['alerts', null, null]);
+  const moved = await open({ ...iPhone(), search, state: baseState({ managedIds: [], phoneLink: { names: ['Alice'] }, place: '/t/2/autre' }) });
+  assert.deepEqual([moved.replaced, moved.sheetOpen()], [['/t/2/autre'], false], 'changée de table entre-temps');
+  // Une demande attend déjà Alice : elle passe devant, les gestes viennent après.
+  const alice = person('alice', 'Alice', { invites: [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }] });
+  const busy = await open({ ...iPhone(), search, state: { ...restored, tablePeople: [alice] },
+    respond: url => url === '/api/table/duet/answer' ? (alice.invites = [], { ok: true }) : undefined });
+  assert.deepEqual([busy.node('attention').hidden, busy.node('sheet').inert], [false, true]);
+  await busy.tap('attentionChoices', 'button');
+  assert.deepEqual([busy.node('attention').hidden, busy.node('sheet').inert, appStep(busy)], [true, false, 'guide']);
+
+  // Une lecture à la fois : de deux réponses croisées, ce navigateur garderait
+  // les témoins de l'une, et le serveur ceux de l'autre. Coupée, elle repart.
+  let answer = null;
+  const slow = await open({ ...iPhone(), search, respond: url => url.startsWith('/api/state?') && !answer
+    ? new Promise((_, reject) => { answer = () => reject(new Error('coupé')); }) : undefined, state: restored });
+  slow.dispatch(slow.document, 'visibilitychange');
+  await slow.settle();
+  assert.equal(slow.stateRequests().length, 1);
+  answer();
+  await slow.settle();
+  await slow.poll();
+  assert.deepEqual([slow.stateRequests().map(({ url }) => url.includes(SUITE)), appStep(slow)], [[true, true], 'guide']);
+
+  const lost = await open({ ...iPhone(), search, state: baseState({ managedIds: [], phoneLink: { lost: true } }) });
+  const card = () => [lost.node('transferBox').hidden, lost.node('transferHeading').textContent];
+  assert.deepEqual([...card(), appStep(lost)], [false, 'Ta place est restée dans l’autre navigateur', null]);
+  assert.match(lost.node('transferText').textContent, /ne sert qu’une fois.*« Activer les notifications »/);
+  delete lost.state.phoneLink;
+  await lost.poll();
+  assert.equal(card()[0], false, 'elle reste, le temps de la lire');
+  lost.state.managedIds = ['alice'];
+  await lost.poll();
+  assert.equal(card()[0], true, 'inscrite ici : plus rien à dire');
+  lost.state.managedIds = [];
+  await lost.poll();
+  await lost.tap('transferActions', '[data-transfer-dismiss]');
+  await lost.poll();
+  assert.equal(card()[0], true);
+
+  // Safari est déjà pris par quelqu'un d'autre : rien n'est annoncé, rien ne s'installe.
+  const taken = await open({ ...iPhone(), search, state: baseState({ phoneLink: { kept: ['Alice', 'Bob'] } }) });
+  assert.deepEqual([taken.node('toast').hidden, taken.sheetOpen(), taken.node('transferHeading').textContent, taken.node('transferText').textContent],
+    [true, false, 'Ta place est restée dans l’autre navigateur', 'Ce navigateur gère déjà Alice et Bob ce soir. Continue dans l’autre, ou vois avec le bar.']);
+  delete taken.state.phoneLink;
+  await taken.poll();
+  assert.equal(taken.node('transferBox').hidden, false);
+  await taken.tap('transferActions', '[data-transfer-dismiss]');
+  assert.equal(taken.node('transferBox').hidden, true);
+  // Et inscrit à une autre table : la page le dit au lieu d'y aller.
+  const elsewhereTaken = await open({ ...iPhone(), search, state: baseState({ managedIds: [], phoneLink: { kept: ['Bob'] }, place: '/t/2/autre' }) });
+  assert.deepEqual([elsewhereTaken.replaced, elsewhereTaken.node('transferBox').hidden], [[], false]);
+  // Icône dont l'adresse garde ce lien, mort depuis : elle s'ouvre comme d'habitude.
+  const icon = await open({ ...iPhone(), standalone: true, search, state: baseState({ phoneLink: { lost: true } }) });
+  assert.deepEqual([icon.node('transferBox').hidden, icon.node('toast').hidden], [true, true]);
+});
+
+test('icône de l’écran d’accueil : page neuve, ses personnes lui sont rendues ; fichier des annonces perdu : la page se recharge', async () => {
+  const page = await open({ state: baseState({ restored: [{ id: 'alice', token: 'jeton-a' }] }) });
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { alice: 'jeton-a' });
+  await page.poll();
+  assert.deepEqual(JSON.parse(page.stateRequests().at(-1).headers['x-person-tokens']), ['jeton-a']);
+
+  const broken = boot({ alertsFile: false });
+  await broken.runTimers(3000);
+  assert.equal(broken.reloads, 1);
+});
+
+// ================================================================ l'application (demande du 25 décembre 2026)
+// Fiche « On te prévient quand c'est à toi ? » : son étape affichée, ses boutons.
+const appStep = page => page.sheetOpen() ? page.$('appSheet')?.dataset.step : null;
+const appButtons = page => page.node('sheetPanel').querySelectorAll('.sheet-actions button').map(visibleText);
+const UNASKED = { notification: { permission: 'default', grant: 'granted' } };
+// Invite d'installation que Chrome confie à la page, et ce que la personne y répond.
+const installInvite = outcome => ({ prompts: 0, kept: false, preventDefault() { this.kept = true; },
+  async prompt() { this.prompts++; }, userChoice: Promise.resolve({ outcome }) });
+
+test('application, sur Android : proposée à qui va chanter, posée en un geste ; les notifications se demandent une fois l’icône en place', async () => {
+  const { page, subscriptions } = await alertsPage({ ...UNASKED, state: baseState({ tablePeople: [person('alice', 'Alice')] }) });
+  const chrome = installInvite('accepted');
+  await page.fire('beforeinstallprompt', chrome);
+  assert.equal(chrome.kept, true, 'pas de bandeau de Chrome');
+  await page.runTimers(2500);
+  assert.equal(page.sheetOpen(), false, 'rien à chanter encore');
+  page.state.tablePeople[0].songs = [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi' }];
+  await page.poll();
+  assert.equal(page.sheetOpen(), false, 'd’abord le temps de voir son titre');
+  await page.runTimers(2500);
+  assert.deepEqual([appStep(page), appButtons(page)], ['install', ['Installer l’application', 'Juste les notifications', 'Plus tard']]);
+
+  await page.tap('sheetPanel', '[data-app="install"]');
+  assert.deepEqual([chrome.prompts, appStep(page), appButtons(page)], [1, 'wait', []]);
+  await page.fire('appinstalled');
+  assert.equal(appStep(page), 'wait', 'Chrome l’annonce dès l’accord, avant que l’icône existe');
+  await page.fire('appinstalled');
+  assert.deepEqual([appStep(page), appButtons(page), page.permissionRequests], ['done', ['Activer les notifications', 'Plus tard'], undefined]);
+  await page.tap('sheetPanel', '[data-app="alerts"]');
+  assert.deepEqual([page.permissionRequests, page.sheetOpen(), subscriptions().length, page.toast().text],
+    [1, false, 1, 'Notifications activées, même téléphone verrouillé.']);
+});
+
+test('application refusée : restent les notifications ; la fiche ne revient que par « Activer les notifications »', async () => {
+  const { page } = await alertsPage(UNASKED);
+  await page.fire('beforeinstallprompt', installInvite('dismissed'));
+  await page.runTimers(2500);
+  await page.tap('sheetPanel', '[data-app="install"]');
+  assert.deepEqual([appStep(page), appButtons(page)], ['alerts', ['Activer les notifications', 'Plus tard']]);
+  await page.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+  // Chrome redonne une invite après un refus.
+  await page.fire('beforeinstallprompt', installInvite('accepted'));
+  await page.poll();
+  await page.runTimers(2500);
+  assert.equal(page.sheetOpen(), false);
+
+  await page.click(page.node('alertsToggle'));
+  await page.tap('sheetPanel', '[data-app="install"]');
+  await page.runTimers(30000);
+  assert.equal(appStep(page), 'done', 'fin d’installation jamais annoncée (Chrome ancien) : 30 s au plus');
+  await page.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+  await page.fire('beforeinstallprompt', installInvite('accepted'));
+  await page.click(page.node('alertsToggle'));
+  await page.tap('sheetPanel', '[data-app="install"]');
+  await page.tap('sheetPanel', '[data-close-sheet]');
+  await page.runTimers(30000);
+  assert.equal(page.sheetOpen(), false, 'fermée pendant l’installation : elle ne revient pas');
+
+  // Installée entre-temps par le menu de Chrome : l'invite gardée ne vaut plus.
+  await page.fire('beforeinstallprompt', installInvite('accepted'));
+  await page.click(page.node('alertsToggle'));
+  await page.fire('appinstalled');
+  await page.tap('sheetPanel', '[data-app="install"]');
+  assert.deepEqual([page.sheetOpen(), page.node('toast').hidden], [false, true]);
+  await page.click(page.node('alertsToggle'));
+  assert.deepEqual([page.permissionRequests, page.node('alertsToggle').textContent], [1, 'Désactiver les notifications'], 'plus rien à installer : les notifications tout de suite');
+});
+
+test('permission remise à zéro par Android, qui confie les notifications à l’application installée : la page repropose', async () => {
+  const { page } = await alertsPage({ ...UNASKED, storage: ON });
+  assert.deepEqual([page.node('alertsToggle').textContent, page.node('alertsToggle').getAttribute('aria-pressed')], ['Activer les notifications', 'false']);
+  await page.click(page.node('alertsToggle'));
+  assert.deepEqual([page.permissionRequests, page.node('alertsToggle').textContent], [1, 'Désactiver les notifications']);
+});
+
+test('dans l’application : la dernière étape vient dès que sa personne est là, même si le navigateur a déjà montré la sienne', async () => {
+  const alone = baseState({ tablePeople: [person('alice', 'Alice')] });
+  for (const options of [{ standalone: true }, { installed: true, storage: { kfOffer: '1:secret' } }]) {
+    const { page } = await alertsPage({ ...UNASKED, state: alone, ...options });
+    await page.runTimers(2500);
+    assert.deepEqual([appStep(page), page.node('sheetPanel').querySelector('h3').textContent], ['alerts', 'Dernière étape : les notifications']);
+    await page.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+    await page.poll();
+    await page.runTimers(2500);
+    assert.equal(page.sheetOpen(), false, 'une fois');
+  }
+  const nobody = await alertsPage({ ...UNASKED, installed: true, state: baseState({ managedIds: [] }) });
+  await nobody.page.runTimers(2500);
+  assert.equal(nobody.page.sheetOpen(), false, 'd’abord s’inscrire');
+});
+
+test('fiche proposée au calme, une fois par soirée, et seulement là où elle sert', async () => {
+  const offered = async (options, busy = () => {}) => {
+    const { page } = await alertsPage({ ...UNASKED, ...options });
+    await busy(page);
+    await page.poll();
+    await page.runTimers(2500);
+    return [page, appStep(page)];
+  };
+  assert.equal((await offered({}))[1], 'alerts', 'navigateur sans installation : les notifications seules');
+  assert.equal((await offered({ storage: { kfOffer: '1:hier' } }))[1], 'alerts', 'nouvelle soirée : proposée à nouveau');
+  assert.equal((await offered({ state: baseState({ tablePeople: [person('alice', 'Alice')], queue: [{ pos: 1, ids: ['zoe', 'alice'], singer: 'Zoé & Alice', title: 'Duo' }] }) }))[1],
+    'alerts', 'invitée d’un duo : elle va chanter aussi');
+  assert.equal((await offered({ state: baseState({ tablePeople: [person('alice', 'Alice', { inKaraFun: [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi' }] })] }) }))[1],
+    'alerts', 'premier titre de la soirée : aussitôt chez KaraFun, il n’est plus dans la file');
+  for (const [why, options] of Object.entries({
+    'page en http': { secure: false }, 'refusées au navigateur': { notification: { permission: 'denied' } }, 'déjà actives': { notification: { permission: 'granted' }, storage: ON },
+    'coupées exprès': { storage: { kfAlerts: '0' } }, 'déjà proposée': { storage: { kfOffer: '1:secret' } }, 'personne d’autres': { state: baseState({ managedIds: [] }) },
+    'navigateur sans notifications (celui d’une application)': { notification: null, userAgent: 'Mozilla/5.0 (Linux; Android 15) Instagram 400.0' },
+  })) assert.equal((await offered(options))[1], null, why);
+
+  // Occupée ailleurs : la fiche attend qu'elle ait fini.
+  for (const [why, busy, free] of [
+    ['page cachée', page => { page.document.hidden = true; }, page => { page.document.hidden = false; }],
+    ['dans le catalogue', page => page.click(page.node('nav-catalog')), page => page.click(page.node('nav-table'))],
+    ['un champ en main', page => page.node('newName').focus(), page => page.node('newName').blur()],
+    ['une demande à l’écran', page => { page.state.tablePeople[0].needConfirm = true; }, page => { page.state.tablePeople[0].needConfirm = false; }],
+    ['son tour juste après', page => { page.state.next = { ours: true, ids: ['alice'], title: 'Mon titre' }; }, page => { page.state.next = null; }],
+    ['une fiche ouverte', page => page.tap('peopleList', '[data-share-person="alice"]'), page => page.tap('sheetPanel', '[data-close-sheet]')],
+  ]) {
+    const [page, step] = await offered({}, busy);
+    assert.notEqual(step, 'alerts', why);
+    await free(page);
+    await page.poll();
+    await page.runTimers(2500);
+    assert.equal(appStep(page), 'alerts', `${why}, puis libre`);
+  }
+  // Un avertissement se lit d'abord ; une simple confirmation s'efface.
+  const { page } = await alertsPage(UNASKED);
+  const toast = page.node('toast');
+  Object.assign(toast, { hidden: false, className: 'toast warn' });
+  await page.runTimers(2500);
+  assert.equal(page.sheetOpen(), false);
+  toast.className = 'toast';
+  await page.poll();
+  await page.runTimers(2500);
+  assert.deepEqual([appStep(page), toast.hidden], ['alerts', true]);
+
+  const off = await open({ secure: true, storageThrows: true, ...UNASKED });
+  await off.runTimers(2500);
+  assert.equal(appStep(off), 'alerts');
+  await off.tap('sheetPanel', '.sheet-actions [data-close-sheet]');
+  await off.poll();
+  await off.runTimers(2500);
+  assert.equal(off.sheetOpen(), false, 'stockage désactivé : une fois par page');
+});
+
+// L'icône garde l'adresse du premier soir. iOS rouvre l'application telle
+// qu'elle était : c'est à elle de redemander, une fois l'inscription faite.
+test('lien mort : la page va à la place que le serveur lui donne ; l’application redemande quand elle revient à l’écran', async () => {
+  let place = '/t/5/ce-soir';
+  const respond = url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé.', code: 'TABLE_ACCESS', ...(place ? { place } : {}) }) : undefined;
+  const gone = await open({ respond });
+  assert.deepEqual([gone.replaced, gone.history.entries.length], [['/t/5/ce-soir'], 1], 'aucune étape du lien mort : Retour y ramènerait, donc à sa place, sans fin');
+
+  place = null;
+  const back = async page => { page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
+  const texts = { fr: 'Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Nouvelle soirée ? Scanne le QR de ta table avec l’appareil photo et inscris-toi, puis reviens ici : l’application retrouvera ta place.',
+    en: 'This link no longer works: the evening is over or its QR code changed. New night? Scan your table’s QR code with your camera and sign up, then come back here: the app will find your spot.' };
+  const page = await open({ respond, installed: true });
+  assertInvalidLink(page, { text: texts.fr });
+  assertInvalidLink(await open({ respond, standalone: true, languages: ['en'] }), { who: 'Expired link', conn: 'Expired link', text: texts.en });
+  await back(page);
+  assert.deepEqual([page.replaced, page.reloads], [[], 0]);
+  place = '/t/5/ce-soir';
+  page.document.hidden = true;
+  await back(page);
+  assert.deepEqual(page.replaced, [], 'cachée : rien');
+  page.document.hidden = false;
+  await back(page);
+  assert.deepEqual(page.replaced, ['/t/5/ce-soir']);
+});
+
+// Ce que la page dit d'elle-même et ce que le serveur envoie quand elle dort :
+// les mêmes annonces, les mêmes mots, les mêmes étiquettes, la même adresse.
+test('notifications : page cachée et serveur annoncent exactement la même chose, en français et en anglais', async () => {
+  const song = title => ({ title, artist: 'Artiste' });
+  const notice = (id, kind, params) => ({ id, kind, at: Date.now() + 60000, params: { name: 'Zoé', title: 'Hit', ...params } });
+  const people = [
+    person('alice', 'Alice', { needConfirm: true, presenceAsk: 'e1:1', songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre' }],
+      joinRequests: [{ entryId: 'e1', fromId: 'marc', fromName: 'Marc', song: song('Mon titre') }] }),
+    person('bob', 'Bob', { invites: [{ entryId: 'x1', fromId: 'zoe', fromName: 'Zoé', song: song('Hit') }],
+      joinRequests: ['lea', 'max'].map((fromId, at) => ({ open: true, entryId: 'b1', fromId, at: at + 1, song: song('Toxic') })),
+      inbox: [notice(1, 'duoRefused', { why: 'tooHard', message: 'Bientôt' }), notice(2, 'presenceRemoved', { skips: 2 }), notice(3, 'tableMoved', { table: 'Table 2' }),
+        notice(4, 'duoAdded', { fromId: 'alice' })] }),
+    person('carol', 'Carol')];
+  const steps = [{}, { tablePeople: people, next: { ours: true, ids: ['alice', 'carol'], song: { entryId: 'c1' } },
+    openDuets: [{ entryId: 'o1', openedAt: Date.now() + 60000, ownerId: 'paul', ownerName: 'Paul', song: song('Toxic'), volunteerIds: ['carol'] },
+      { entryId: 'o2', openedAt: Date.now() + 60000, ownerId: 'bob', ownerName: 'Bob', song: song('Hit'), volunteerIds: ['carol'] }],
+    battle: { id: 'b1', phase: 'voting', mode: 'songs', eligiblePersonIds: ['alice', 'zoe'], votedPersonIds: [], closesAt: Date.now() + 90000, songOptions: [], minVoters: 2, registered: 4 } },
+  { battle: { id: 'b1', phase: 'cooldown', eligiblePersonIds: [], votedPersonIds: [], joinUrl: 'https://www.karafun.fr/123456' }, stage: { kind: 'battle', title: 'Tube', singer: 'Battle collective' } },
+  { battle: { id: 'b1', phase: 'cooldown', eligiblePersonIds: [], votedPersonIds: [], joinUrl: null }, stage: null }];
+  for (const lang of ['fr', 'en']) {
+    const view = step => baseState({ tablePeople: people.map(({ id, name }) => person(id, name)), managedIds: ['alice', 'bob', 'carol'], karafun: { ready: true }, now: Date.now(), alerts: false, ...step });
+    const page = await open({ state: view(steps[0]), hidden: true, secure: true, serviceWorker: 'active', notification: { permission: 'granted' }, session: sessionMap(),
+      storage: { ...ON, kfLang: lang } });
+    const clock = { at: Date.now() }, sent = [];
+    let state = view(steps[0]);
+    const phones = createPhoneAlerts({ persistent: false, site: () => 'https://chant.example.test', now: () => clock.at,
+      views: () => [{ state, path: '/t/1/secret' }], send: async (phone, message) => { sent.push(message.notification); return 201; } });
+    const id = phones.add({ subscription: SUBSCRIPTION, lang, person: 'alice' });
+    phones.poll({ id, lang, got: 0, later: {} }, { table: '1', access: 'secret', visible: true, people: { alice: 'a', bob: 'b', carol: 'c' }, state });
+    const said = [];
+    for (const step of steps.slice(1)) {
+      state = view(step);
+      page.state = view(step);
+      await page.poll();
+      clock.at += 20000;
+      await phones.tick();
+      const [mine, theirs] = [page.notifications.splice(0).map(({ title, body, tag, data }) => ({ title, body, tag, path: data.url })),
+        sent.splice(0).map(({ title, body, tag, navigate }) => ({ title, body, tag, path: new URL(navigate).pathname }))]
+        .map(rows => rows.sort((a, b) => a.tag.localeCompare(b.tag)));
+      assert.deepEqual(theirs, mine, lang);
+      said.push(mine.length);
+    }
+    assert.deepEqual(said, [9, 1, 1], 'neuf annonces d’un coup, le départ de la Battle, sa fin');
+  }
 });
 
 test('demandes : fenêtre bloquante, une demande à la fois dans l’ordre, pour chaque personne du téléphone', async () => {
@@ -2127,7 +2875,7 @@ test('Battle : proposition à plusieurs, créneaux ouverts sur le catalogue, ret
 // reste ouvert et la notification y ramène.
 test('Battle : « Rejoindre la Battle » ouvre la télécommande KaraFun dans un nouvel onglet ; à la fin, notification puis « Te revoilà ! »', async () => {
   const LINK = 'https://www.karafun.fr/123456';
-  const alerts = { secure: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { secure: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   const hide = async (page, hidden) => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
   const page = await open(alerts);
   assert.equal(page.node('battleJoin').hidden, true, 'pas de Battle en tête de KaraFun : pas de bouton');
@@ -2234,12 +2982,13 @@ test('catalogue : chaque lecture apporte le QR de table sans changer les URL', a
   assert.ok(read, 'le catalogue est demandé');
   assert.equal(read.headers['x-table-id'], '1');
   assert.equal(read.headers['x-table-access'], 'secret');
-  const solo = await open({ path: '/t/Comptoir/secret', search: '?invitation=qr-personnel',
+  const solo = await open({ path: '/t/Comptoir/secret', search: '?invitation=qr-personnel', storage: { 'kfPeople:Comptoir:secret': '{"alice":"jeton-a"}' },
     state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true, count: 1 } }) });
   await solo.click(solo.node('nav-catalog'));
   const soloRead = solo.requests.find(request => request.url.startsWith('/api/catalog/'));
   assert.equal(soloRead.headers['x-table-id'], 'Comptoir');
   assert.equal(soloRead.headers['x-solo-invitation'], 'qr-personnel');
+  assert.equal(soloRead.headers['x-person-tokens'], '["jeton-a"]', 'place continuée dans Safari : son jeton la prouve encore ici');
 });
 
 test('catalogue saturé : Réessayer attend Retry-After, même après un changement d’onglet', async () => {
@@ -2330,6 +3079,54 @@ test('catalogue : Nouveautés, À découvrir, sélections vides, « Voir plus »
   categoriesEmpty = true;
   await page.tap(page.body, '[data-catalog="styles"]');
   assert.equal(page.node('catalogContent').textContent, 'Aucune sélection disponible.');
+});
+
+// Avant : rien ne disait que « Voir plus » chargeait, et une panne effaçait les
+// titres déjà affichés.
+test('« Voir plus » : chargement dit, focus au premier titre ajouté, liste gardée en cas de panne', async () => {
+  let more = null;
+  const page = await open({ respond: url => !url.startsWith('/api/catalog/songs?') ? undefined
+    : url.includes('offset=0') ? { songs: [{ songId: 9, title: 'Tube', artist: 'Groupe' }], total: 2 } : more });
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  let finish;
+  more = reply(200, new Promise(resolve => { finish = resolve; }));
+  page.find('catalogContent', '[data-more]').focus();
+  await page.tap('catalogContent', '[data-more]');
+  const button = page.find('catalogContent', '[data-more]');
+  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute('aria-busy'), 'true');
+  assert.equal(button.textContent, 'Chargement des chansons…');
+  finish({ songs: [{ songId: 10, title: 'Autre tube', artist: 'Groupe' }], total: 2 });
+  await page.settle();
+  assert.ok(page.document.activeElement === page.find('catalogContent', '[data-song-index="1"]'), 'le bouton a disparu : focus au premier titre ajouté');
+
+  await page.tap('catalogContent', '[data-back]');
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  more = new TypeError('Failed to fetch');
+  await page.tap('catalogContent', '[data-more]');
+  assert.deepEqual(page.node('catalogContent').querySelectorAll('.song-title').map(node => node.textContent), ['Tube'], 'titres gardés');
+  assert.deepEqual(page.toast(), { text: 'Connexion perdue : réessaie dans un instant.', bad: true, warn: false, hidden: false });
+  assert.equal(page.find('catalogContent', '[data-more]').disabled, false, '« Voir plus » se retouche');
+});
+
+test('« ← Sélections » : les sélections déjà lues reviennent sans être redemandées', async () => {
+  let now = Date.now();
+  class Clock extends Date { static now() { return now; } }
+  const page = await open({ clock: Clock });
+  const asked = type => page.requests.filter(request => request.url === `/api/catalog/categories?type=${type}`).length;
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  await page.tap('catalogContent', '[data-back]');
+  assert.match(page.node('catalogContent').textContent, /Années 80/);
+  assert.equal(asked('playlist'), 1);
+  await page.tap(page.body, '[data-catalog="styles"]');
+  await page.tap(page.body, '[data-catalog="playlist"]');
+  assert.deepEqual([asked('styles'), asked('playlist')], [1, 1]);
+  // Dix minutes plus tard : relues, au cas où KaraFun les aurait changées.
+  now += 10 * 60000 + 1;
+  await page.tap(page.body, '[data-catalog="styles"]');
+  assert.equal(asked('styles'), 2);
 });
 
 test('catalogue indisponible côté bar : message sur l’onglet Catalogue', async () => {
@@ -3641,6 +4438,16 @@ test('QR individuel rouvert ailleurs : « C’est bien toi ? », récupération 
   assert.match(bare.node('noSingerText').textContent, /^Pour t’inscrire, demande au bar un QR individuel\./);
 });
 
+test('QR personnel d’une personne déplacée, ouvert sur un autre téléphone : où elle est et quoi faire, sans « Réessayer »', async () => {
+  const moved = 'Marie est maintenant à Table 5. Demande au bar un QR de reprise.';
+  for (const [languages, text] of [[['fr'], moved], [['en'], 'Marie is now at Table 5. Ask the bar for a recovery QR code.']]) {
+    const page = await soloPage('?invitation=CLE-SOLO', soloState({ soloInvitationReady: false }),
+      url => url === '/api/table/solo/open' ? reply(409, { error: moved, code: 'PERSON_MOVED' }) : undefined, { languages });
+    assert.equal(page.node('noSingerText').textContent, text);
+    for (const id of ['noSingerActions', 'catalogAccessActions']) assert.ok(!page.node(id).querySelector('[data-entry-retry]'), `#${id} : réessayer ne servirait à rien`);
+  }
+});
+
 // Regression: troisième passe de la relecture finale (design) — un refus
 // définitif de « Récupérer mes chansons » (clé morte : SOLO_KEY_REVOKED ;
 // personne marquée partie : PERSON_LEFT) ne laissait qu'un toast de 4 s : la
@@ -4849,7 +5656,7 @@ test('duo ouvert : une seule carte pour tous les appels, une vibration et un son
   let refusal = null;
   const page = await open({ state: baseState({ openDuets: [openDuet('o1', 'Léa', 'Titre'), openDuet('o2', 'Max', 'Rock'),
     openDuet('o3', 'Zoé', 'Slow'), openDuet('o4', 'Ugo', 'Trop')] }), hidden: true, secure: true, audio: {},
-    notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' }, session: sessionMap(),
+    notification: { permission: 'granted' }, storage: { kfAlerts: '1' }, session: sessionMap(),
     respond: url => url === '/api/table/duet/join' && refusal ? reply(409, { error: refusal }) : undefined });
   const cards = () => page.node('infoBar').querySelectorAll('.info-item');
   const rows = () => page.node('infoBar').querySelectorAll('.open-calls li').map(row => row.querySelector('.open-what').textContent);
@@ -4869,7 +5676,7 @@ test('duo ouvert : une seule carte pour tous les appels, une vibration et un son
     ['Karaoké : duo ouvert', 'Max · Table 2 cherche un partenaire pour « Rock » (Artiste)'], ['Karaoké : duo ouvert', 'Zoé · Table 2 cherche un partenaire pour « Slow » (Artiste)'],
     ['Karaoké : duo ouvert', 'Ugo · Table 2 cherche un partenaire pour « Trop » (Artiste)']], 'chaque appel notifié');
   // Critère 1 : un téléphone relit la file toutes les 4 s, donc voit un appel en moins de 5 s.
-  assert.match(script, /setInterval\(\(\) => \{ if \(!invalidAccess\) refresh\(\); \}, 4000\)/);
+  assert.match(script, /setInterval\(poll, 4000\)/);
   await page.poll();
   assert.deepEqual(page.vibrations, [[120]], 'déjà signalés : rien de plus');
   page.state.openDuets = [openDuet('o5', 'Nina', 'Neuf'), ...page.state.openDuets.slice(0, 2)];
@@ -5617,7 +6424,7 @@ test('candidatures : « Duos uniquement » basculé par le bar, la fenêtre ouve
   assert.equal(page.vibrations.length, rung, 'rallumé : pas de nouvelle vibration');
   // Page cachée : aucune seconde notification ; avec `renotify`, elle
   // sonnerait de nouveau (relecture de f33419d).
-  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   for (const worker of [false, true]) {
     const hidden = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: pickState({ duoOnly: true }) });
     await hidden.settle();
@@ -5625,7 +6432,7 @@ test('candidatures : « Duos uniquement » basculé par le bar, la fenêtre ouve
     await hidden.poll();
     hidden.state.rules = { duoOnly: true };
     await hidden.poll();
-    assert.deepEqual(hidden.notifications.map(n => n.tag), ['pick:alice:e1:1000-1'],
+    assert.deepEqual(hidden.notifications.map(n => n.tag), ['pick:alice:e1-1'],
       `${worker ? 'service worker' : 'notification de la page'} : l’arrivée seulement, rien aux deux bascules`);
   }
 });
@@ -5698,7 +6505,7 @@ test('candidatures : « Plus tard (10 min) » tient quand le bar coupe « Duos u
 // le volet. Sans `renotify`, la notification encore affichée était remplacée
 // sans son ni vibration, et une page cachée ne vibre pas.
 test('candidatures : remise à plus tard, la fenêtre revient en alertant sur une page cachée, sous l’étiquette de sa première notification', async () => {
-  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   for (const worker of [false, true]) {
     const page = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: pickState() });
     const hide = async hidden => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
@@ -5715,10 +6522,19 @@ test('candidatures : remise à plus tard, la fenêtre revient en alertant sur un
     await page.tap('attentionChoices', '[data-attn="later"]');
     await hide(true);
     await later(10 * 60000 + 1000, () => page.poll());
-    const tag = 'pick:alice:e1:1000-1';
+    const tag = 'pick:alice:e1-1';
     assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify, !!n.worker]), [[tag, true, worker], [tag, true, worker], [tag, true, worker]],
       `${worker ? 'service worker' : 'notification de la page'} : arrivée, retour au basculement, retour au terme, chacun en alertant`);
   }
+});
+
+test('notifications : un nouveau candidat remplace la notification de l’appel, en alertant, au lieu de s’y ajouter', async () => {
+  const page = await open({ hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' }, state: pickState() });
+  await page.settle();
+  const requests = page.state.tablePeople[0].joinRequests;
+  requests.push({ ...requests[0], fromId: 'lea', fromName: 'Léa', at: 5000 });
+  await page.poll();
+  assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify]), [['pick:alice:e1-1', true], ['pick:alice:e1-1', true]]);
 });
 
 // Relecture de f33419d, complétée par celle de 0524e65 : `renotify` sert
@@ -5729,7 +6545,7 @@ test('candidatures : remise à plus tard, la fenêtre revient en alertant sur un
 // laisserait de nouveau passer ces retours sans son ni vibration sur un
 // téléphone verrouillé.
 test('notifications : invitation, « Duo ? » et vote Battle remis à plus tard, « Je suis là » du tour suivant reviennent sous leur étiquette, en alertant', async () => {
-  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   const snoozed = async (state, tag, what) => {
     for (const worker of [false, true]) {
       const page = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: state() });
@@ -5757,6 +6573,25 @@ test('notifications : invitation, « Duo ? » et vote Battle remis à plus tard,
   for (const needConfirm of [true, false, true]) { turn.state.tablePeople[0].needConfirm = needConfirm; await turn.poll(); }
   assert.deepEqual(turn.notifications.map(n => [n.tag, n.renotify]), [['presence:alice-1', true], ['presence:alice-1', true]],
     '« Je suis là » : ce tour-ci, puis le suivant');
+});
+
+// Avant : la nouvelle demande qui suit un manque n'était annoncée que si le
+// téléphone avait vu la précédente s'effacer, quelques secondes entre deux
+// lectures (une par minute dans Chrome en arrière-plan). Au troisième manque
+// silencieux, le titre est retiré.
+test('« Je suis là » redemandé après un manque : chaque demande sonne et se notifie, même sans l’avoir vue s’effacer', async () => {
+  const page = await open({ hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } });
+  const alice = page.state.tablePeople[0];
+  Object.assign(alice, { needConfirm: true, presenceAsk: 'e1:0' });
+  await page.poll();
+  await page.poll();
+  assert.equal(page.notifications.length, 1, 'une même demande n’est annoncée qu’une fois');
+  alice.presenceAsk = 'e1:1';
+  await page.poll();
+  alice.presenceAsk = 'e1:2';
+  await page.poll();
+  assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify]), Array(3).fill(['presence:alice-1', true]),
+    'même étiquette : la nouvelle remplace l’ancienne en sonnant');
 });
 
 test('duo ouvert : proposé depuis le catalogue ou la liste sans niveau de son auteur, plusieurs à la fois, fermé par son auteur, repéré dans la file, avis à l’auteur', async () => {
@@ -5880,7 +6715,7 @@ test('duo ouvert : ceux qui reçoivent l’appel lisent l’artiste et le mot de
     [undefined, 'Léa · Table 2 cherche un partenaire pour « Titre » (Artiste)', `« ${note} »`, `Léa précise : « ${note} »`],
     [['en'], 'Léa · Table 2 is looking for a duet partner for “Titre” (Artiste)', `“${note}”`, `Léa says: “${note}”`]]) {
     const page = await open({ ...(languages ? { languages } : {}), state: baseState({ queue: [line(noted)], openDuets: [noted] }), hidden: true, secure: true,
-      audio: {}, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' }, session: sessionMap() });
+      audio: {}, notification: { permission: 'granted' }, storage: { kfAlerts: '1' }, session: sessionMap() });
     const notes = id => page.node(id).querySelectorAll('.open-note');
     // Un seul appel : sa phrase avec l'artiste, puis le mot de l'auteur.
     assert.ok(page.node('infoBar').querySelector('.info-item p').textContent.startsWith(sentence));
@@ -6085,7 +6920,7 @@ test('duo ouvert : proposé aussi depuis le choix du partenaire (« Duos uniquem
 });
 
 test('duo ouvert : un seul signal par auteur en cinq minutes, aucun sur le téléphone qui gère l’auteur ; un appel rouvert est un nouvel appel ; la carte reste', async () => {
-  const loud = { hidden: true, secure: true, audio: {}, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const loud = { hidden: true, secure: true, audio: {}, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   // Téléphone de la table de Léa, qui gère aussi Alice : Alice peut
   // postuler, mais le téléphone où Léa vient d'ouvrir son appel ne sonne pas.
   const state = baseState({ openDuets: [openDuet('o1', 'Léa', 'Titre', { ownerId: 'lea' })] });
@@ -6623,7 +7458,7 @@ test('B3 : pendant l’envoi tout est inactif ; panne réseau, invitation expir�
     assert.equal(page.node('attentionError').hidden, false);
     if (text) assert.equal(page.node('attentionError').textContent, text);
     assert.equal(page.node('declineNote').value, 'mon mot', 'brouillon gardé');
-    assert.ok(declineChoices(page).every(([, , what], i) => page.node('attentionChoices').querySelectorAll('button')[i].disabled === false), 'boutons rendus');
+    assert.ok(declineChoices(page).every((choice, i) => page.node('attentionChoices').querySelectorAll('button')[i].disabled === false), 'boutons rendus');
     await page.type('declineNote', '');
     assert.equal(page.find('attentionChoices', '[data-attn="note"]').disabled, true, '« Envoyer » suit le champ');
     fail = false;
@@ -6702,28 +7537,29 @@ test('B3 : messages chez l’invitant, quatre cas en français et en anglais, pe
     'Léa agrees to sing “Toxic” with Alice.']);
 });
 
-test('B3 : notifications des quatorze messages de duo : inscription /sw.js en contexte sûr, showNotification si active (titre, texte, tag, data.url sans paramètres), sinon new Notification ; une seule par message ; rechargement sans renotifier ; les autres messages non', async () => {
+test('B3 : notifications des quatorze messages de duo et des titres retirés : inscription /sw.js en contexte sûr, showNotification si active (titre, texte, tag, data.url sans paramètres), sinon new Notification ; une seule par message ; rechargement sans renotifier ; les autres messages non', async () => {
   const DUO = ['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused', 'joinMissed',
     'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered', 'openAutoChosen'];
-  const OTHERS = ['presenceRemoved', 'tooLongRemoved', 'closingPulled'];
+  const REMOVED = ['presenceRemoved', 'tooLongRemoved', 'closingPulled'];
+  const OTHERS = ['tableMoved'];
   const withNotices = kinds => {
     const state = baseState();
     state.tablePeople[0] = person('alice', 'Alice', { inbox: kinds.map((kind, i) => ({ id: `n${i}`, kind, params: { name: 'Léa', title: 'Toxic', fromId: 'autre' }, at: Date.now() })) });
     return state;
   };
-  const alerts = { secure: true, hidden: true, notification: { permission: 'granted' }, search: '?invitation=jeton', storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { secure: true, hidden: true, notification: { permission: 'granted' }, search: '?invitation=jeton', storage: { kfAlerts: '1' } };
   // Mémoire de l'onglet (messages déjà signalés) : sessionStorage, gardé au rechargement.
   const tab = new Map();
   const session = { getItem: key => tab.has(key) ? tab.get(key) : null, setItem: (key, value) => tab.set(key, String(value)), removeItem: key => tab.delete(key) };
   // Inscription active : chaque message de duo passe par showNotification.
-  const page = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]) });
+  const page = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...REMOVED, ...OTHERS]) });
   assert.deepEqual(page.workerRegistrations, [['/sw.js', { scope: '/t/' }]]);
   await page.settle();
   assert.deepEqual(page.notifications.map(n => [n.title, n.worker, n.tag, n.data?.url]),
-    DUO.map((kind, i) => ['Karaoké : duo', true, `notice:n${i}-1`, '/t/1/secret']), 'quatorze, sans paramètres dans data.url');
+    [...DUO, ...REMOVED].map((kind, i) => [DUO.includes(kind) ? 'Karaoké : duo' : 'Karaoké : titre retiré', true, `notice:n${i}-1`, '/t/1/secret']), 'sans paramètres dans data.url');
   assert.ok(page.notifications.every(n => n.body && !n.body.includes('undefined')), 'texte du message');
   // Rechargement avec le même stockage : rien de nouveau.
-  const again = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]), storage: Object.fromEntries(page.storage) });
+  const again = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...REMOVED, ...OTHERS]), storage: Object.fromEntries(page.storage) });
   await again.settle();
   assert.equal(again.notifications.length, 0);
   // Page visible : aucune notification. Hors contexte sûr : pas d'inscription.
@@ -6774,14 +7610,55 @@ const follows = page => page.posts.filter(([url]) => url === '/api/table/person/
 
 test('C3 : personne seule déplacée : un seul follow, jeton recopié sous la nouvelle table, page ouverte dans cet onglet', async () => {
   const state = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] });
-  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), 'kfAlerts:1:secret': '1' },
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), kfAlerts: '1' },
     respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
   assert.deepEqual(follows(page).map(([, body]) => body), [{ table: '1', access: 'secret', token: 'jeton-a' }]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:Anniv Julie:acces-neuf')), { alice: 'jeton-a' });
-  assert.equal(page.storage.get('kfAlerts:Anniv Julie:acces-neuf'), '1', 'notifications recopiées');
+  assert.equal(page.storage.get('kfAlerts'), '1', 'notifications : un seul choix par téléphone, rien à recopier');
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton oublié pour cette table');
   assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
   assert.equal(page.node('infoBar').attrs['aria-atomic'], 'false');
+});
+
+// Relecture (passe 15) : la fiche de l'application s'ouvre d'elle-même, parfois
+// sur un téléphone posé là. Retenu sur une page qui ne gère plus personne, il
+// ne montrerait pas « Je suis là ».
+test('C3 : fiche de l’application ouverte : la page suit quand même la personne déplacée ; installation en cours : à la fin', async () => {
+  for (const installing of [false, true]) {
+    const { page } = await alertsPage({ ...UNASKED, respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+    if (installing) await page.fire('beforeinstallprompt', installInvite('accepted'));
+    await page.runTimers(2500);
+    if (installing) await page.tap('sheetPanel', '[data-app="install"]');
+    page.state = baseState({ managedIds: [], tablePeople: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] });
+    await page.poll();
+    assert.deepEqual([appStep(page), page.assigned], installing ? ['wait', []] : ['alerts', ['/t/Anniv%20Julie/acces-neuf']]);
+    if (!installing) continue;
+    for (let i = 0; i < 2; i++) await page.fire('appinstalled');
+    await page.poll();
+    assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
+  }
+});
+
+// L'icône ouvre toujours la table où elle a été posée : le bar en a peut-être
+// fait partir la personne depuis.
+test('application ouverte sur la table que sa personne a quittée ce soir : un bouton mène à sa place', async () => {
+  const state = baseState({ managedIds: [], place: '/t/5/ce-soir' });
+  let over = false;
+  const page = await open({ state, installed: true, respond: url => over && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
+  const link = page.find('infoBar', 'a');
+  assert.deepEqual([infoTexts(page), link.textContent, link.attrs.href], [['Ta place et tes chansons de ce soir sont ailleurs.'], 'Ouvrir ma place', '/t/5/ce-soir']);
+  assert.deepEqual([page.node('joinBox').hidden, page.replaced], [false, []], 'sans y aller d’office : on peut vouloir inscrire quelqu’un ici');
+  assert.equal((await open({ state })).node('infoBar').hidden, true, 'dans le navigateur, rien de neuf');
+  over = true;
+  await page.poll();
+  assert.deepEqual([page.node('fatalBox').hidden, page.node('infoBar').hidden], [false, true], 'soirée close : cette adresse est morte aussi');
+});
+
+test('C3 : notifications activées : le suivi dit au serveur quel téléphone le fait', async () => {
+  const { page } = await alertsPage({ storage: { ...ON, kfAlertsId: 'abonne-1' }, state: baseState({ managedIds: [], alerts: true, relocated: [RELOCATED('alice', 'Alice', ANNIV)] }),
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+  const [follow] = page.requests.filter(({ url }) => url === '/api/table/person/follow');
+  assert.equal(JSON.parse(follow.headers['x-alerts']).id, 'abonne-1');
 });
 
 // Relecture (passe 12) : la mémoire des candidats vus (`picks`) suit la
@@ -6865,8 +7742,6 @@ test('C3 : follow refusé (403) : jeton oublié au relevé suivant, QR de repris
   await page.poll();
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { alice: 'jeton-a' });
   assert.deepEqual(infoTexts(page), ['Bob est maintenant à Table 5. Demande au bar son QR de reprise.']);
-  const broken = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
-    respond: url => url === '/api/table/person/follow' ? answer : undefined, session: new Map() && undefined });
   answer = new Error('réseau');
   const fresh = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }) },
     respond: url => url === '/api/table/person/follow' ? answer : undefined });
@@ -6881,7 +7756,6 @@ test('C3 : follow refusé (403) : jeton oublié au relevé suivant, QR de repris
   answer = { url: followUrl('5'), personId: 'bob' };
   await fresh.poll();
   assert.deepEqual(infoTexts(fresh), ['Bob est maintenant à Table 5 : ses demandes (duo, « Je suis là ») s’affichent sur sa page.']);
-  assert.ok(broken);
 });
 
 test('C3 : deux personnes de ce téléphone vers « En solo » : « Qui le garde ? » sans ×, aucun follow avant le choix, un seul après', async () => {
@@ -7027,7 +7901,6 @@ const SOLO_DEVICE_USED = () => reply(403, { error: 'Ce téléphone a déjà un p
 // suspend, son succès tranche pour les autres.
 const KEEP_BUTTONS = page => page.node('infoBar').querySelectorAll('[data-follow-keep]').map(button => button.textContent);
 const BOB_CAROL_HERE = extra => baseState({ managedIds: ['bob', 'carol'], tablePeople: [person('bob', 'Bob'), person('carol', 'Carol')], ...extra });
-const DEAD_ACCESS = () => reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
 const THREE = { alice: 'jeton-a', bob: 'jeton-b', carol: 'jeton-c' };
 
 test('C3 : suivi d’Alice vers « En solo » en cours quand Bob y passe aussi : pas de question, Bob non suivi, page d’Alice ouverte', async () => {
@@ -7212,10 +8085,11 @@ test('C3 : relevé d’avant le départ refusé (nouveau QR de la table) : jeton
       : url === '/api/table/person/follow' ? { url: followUrl('Comptoir'), personId: 'alice' } : undefined });
   await page.poll();
   // Le bar imprime un nouveau QR pour la table 1 : l'ancien accès ne répond plus.
-  current = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+  current = reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS', place: '/t/8/autre' });
   await page.tap('infoBar', '[data-follow-keep="alice"]');
   await page.settle();
-  assert.deepEqual(page.assigned, ['/t/Comptoir/acces-neuf'], 'la page d’Alice s’ouvre');
+  await page.poll();
+  assert.deepEqual([page.assigned, page.replaced], [['/t/Comptoir/acces-neuf'], []], 'la page d’Alice s’ouvre');
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton de Bob oublié');
   assert.equal(page.storage.get('kfRefused:1:secret'), undefined, 'refus effacé avec le jeton');
 });
@@ -7335,7 +8209,7 @@ test('C3 : suivi d’Alice vers « En solo » en cours refusé SOLO_DEVICE_USED,
 
 test('C3 : « Qui le garde ? » sans Array.prototype.at (Safari 14, Chrome 85), page cachée : question, notification « réponse attendue »', async () => {
   const page = await open({ noArrayAt: true, state: BOTH_SOLO(), hidden: true, notification: { permission: 'granted' }, audio: {},
-    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }), 'kfAlerts:1:secret': '1' } });
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }), kfAlerts: '1' } });
   assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob']);
   assert.notEqual(page.node('conn').textContent, 'Hors ligne');
   assert.deepEqual(page.notifications.map(notice => [notice.title, String(notice.body).replace(/[  ]/g, ' ')]),

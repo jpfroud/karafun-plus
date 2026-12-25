@@ -756,7 +756,7 @@ test('36 soirées variées : premier passage physique, invités, arrivées, dép
     for (let i = 0; i < 5; i++) assert.ok(runTurn());
     groups[0].slice(2).forEach(p => s.leave(p));
     s.setHeadcount('1', 2);
-    while (runTurn()) {}
+    while (runTurn()) { /* jusqu'au dernier passage */ }
     assert.ok([...s.people.values()].every(p => !p.song && !s.songsOf(p).length),
       `graine ${seed} : chansons non jouées`);
     assert.equal(new Set(s.Q).size, s.Q.length, `graine ${seed} : ticket dupliqué`);

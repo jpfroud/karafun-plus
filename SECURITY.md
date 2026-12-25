@@ -25,10 +25,11 @@ plus et refuse de l'installer.
 
 | Domaine | Mise en place | Où |
 |---|---|---|
-| Dépendances npm, Maven, actions, images Docker | Dependabot chaque lundi, alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
+| Dépendances npm (application et `tools/lint`), Maven, actions, images Docker | Dependabot chaque lundi, alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
 | Nouvelles LTS, fins de support, outils hors Dependabot | Veille chaque lundi : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
 | Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, l'optimiseur (Timefold et ses autres dépendances Maven : bilan avant/après exigé), Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
 | Code | CodeQL (JavaScript, Java, Python, workflows), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
+| JavaScript | ESLint, règles de correction seulement (`npm run lint`), à chaque PR | `.github/workflows/ci.yml`, `tools/lint/eslint.config.js` |
 | Dépendances ajoutées par une PR | Revue des dépendances : refus d'une version vulnérable (gravité moyenne ou plus) | `.github/workflows/securite.yml` |
 | Dépendances de production | `npm audit --omit=dev --audit-level=high` | `.github/workflows/securite.yml` |
 | Dépôt et image | Trivy : dépendances, secrets, `Dockerfile`, image construite ; refus d'une faille élevée ou critique corrigeable | `.github/workflows/securite.yml` |
@@ -73,20 +74,14 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
   mineure de Node ou un correctif de la JVM, sans bilan avant/après ni essai de
   KaraFun. La CI rejoue la soirée de référence dans l'image et compare ses décisions à
   celles du Java du runner (V36 à V38 de `test/verifier-image.sh`) : elle voit une JVM
-  de l'image qui décide autrement, pas un changement commun aux deux. Le dernier
-  garde-fou est la publication, décidée à la main : rien n'arrive au bar avant.
-  `.github/RELEASE.md` y fait lancer `node test/comparer-images.js <dernier tag>` :
-  pour toute empreinte d'image de base changée depuis la dernière version (ou depuis
-  sa montée, pour une ligne montée depuis : la montée s'essaie dans sa PR), l'outil
-  contrôle les versions de Node et de Java et compare les décisions de l'ancienne et
-  de la nouvelle image, au même code, pour l'architecture du PC (l'autre n'a que V36
-  à V38) ; pour un autre Node, la télécommande KaraFun s'essaie en plus. Les notes de
-  chaque release donnent les versions de Node et de Java de son image ; la publication
-  échoue si leur version majeure n'est pas celle des étiquettes du `Dockerfile`. Le kit
-  Windows, lui, embarque le Node et le Java du runner de la publication (dernière
-  version de leur ligne majeure) : rien ne les compare à ceux de la version précédente,
-  et les notes ne les donnent pas. Sa suite hors ligne ouvre bien le WebSocket de ce
-  Node, mais vers le faux KaraFun local, sans TLS.
+  de l'image qui décide autrement, pas un changement commun aux deux.
+- **Le dernier garde-fou est la publication**, décidée à la main : rien n'arrive au
+  bar avant. [Avant de publier](.github/RELEASE.md#avant-de-publier) y fait lancer
+  `node test/comparer-images.js <dernier tag>`, qui compare les décisions de
+  l'ancienne et de la nouvelle image, puis essayer la télécommande KaraFun si Node a
+  changé. Deux choses lui échappent, dites au même endroit : l'autre architecture, et
+  le Node et le Java du kit Windows. La publication échoue si la version majeure de
+  Node ou de Java de l'image n'est pas celle des étiquettes du `Dockerfile`.
 - **Comment monter.** D'un seul tenant, dans une PR : `Dockerfile`, CI, tests et
   documents ; le test W11 de `test/workflows.test.js` refuse une montée partielle.
   Java : bilan avant/après d'une vraie soirée (`AGENTS.md`). Node : essai réel de la
@@ -161,11 +156,48 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   (`Sec-Fetch-Site` absent, `same-origin` ou `none`, et `Origin` absente ou
   celle de la page du bar) ; sinon, il demande un QR de table, comme à un
   téléphone, et rien ne part vers KaraFun.
-- **En-têtes.** Chaque réponse porte `Content-Security-Policy: frame-ancestors
+
+## Ce que le serveur envoie aux navigateurs
+
+- **En-têtes de chaque réponse.** `Content-Security-Policy: frame-ancestors
   'none'; base-uri 'none'; object-src 'none'`, `X-Frame-Options: DENY` et
   `X-Content-Type-Options: nosniff`, dans les deux modes. Le mode serveur y
-  ajoute `Strict-Transport-Security` ; le PC parle HTTP. La politique complète
-  (`script-src` par empreinte) attend dans `TODOS.md`.
+  ajoute `Strict-Transport-Security` ; le PC parle HTTP.
+- **Politique complète de chaque page** (`pagePolicy`, `lib/static-files.js`).
+  Seuls s'exécutent les scripts de la page, reconnus par leur empreinte
+  SHA-256, et ceux de ce serveur : un prénom ou un titre hostile qui échapperait
+  à l'échappement ne lance rien, même dans la page du bar, qui tient la clé. Une
+  page ne contient donc aucun attribut `onclick` ni script venu d'ailleurs
+  (`test/static-files.test.js`).
+- **Nom et logo du bar** (`lib/bar-identity.js`). Seule la page du bar les
+  change, avec sa clé. Le serveur n'accepte qu'une image PNG, JPEG ou WebP de
+  200 Ko au plus, reconnue à son contenu et jamais à son nom. Un SVG, qui peut
+  porter un script, est refusé : la page du bar convertit elle-même celui que le
+  bar choisit.
+
+## Notifications des téléphones
+
+- **Où elles vont** (`lib/web-push.js`). Le téléphone donne l'adresse de son
+  service de notifications. Le serveur n'appelle que celles d'Apple, de Google,
+  de Mozilla et de Microsoft, en HTTPS et sans suivre de redirection : cette
+  adresse ne sert jamais à joindre le réseau du bar ni un autre site.
+- **Ce que le service en lit** : ni prénom, ni titre. Chaque message est chiffré
+  pour un seul téléphone (RFC 8291) et signé par la clé du serveur (RFC 8292),
+  avec l'adresse du site pour tout contact.
+- **Qui reçoit quoi** (`lib/phone-alerts.js`). Un téléphone n'est notifié que
+  pour les personnes dont il a présenté le jeton ; retirée, transférée ou
+  partie, une personne n'y est plus suivie. `data/phone-alerts.json` garde
+  l'empreinte de ces jetons, jamais les jetons.
+- **Abus** : cinq téléphones par personne, 2 000 en tout, 60 confirmations par
+  minute, et des essais espacés quand un service refuse.
+- **« Continuer dans Safari »** (iPhone, `createPhoneLink` dans `server.js`). Qui
+  ouvre ce lien gère les mêmes personnes que le navigateur qui l'a demandé, pour
+  la soirée ; aucun cookie ne passe de l'un à l'autre, et rien ne les lie
+  ensuite. C'est un code de 128 bits, donné au seul navigateur qui gère déjà ces
+  personnes, un à la fois. Il sert une fois, une demi-heure au plus, et le
+  serveur n'en garde que l'empreinte, en mémoire. La page l'ouvre directement
+  dans Safari, et ne propose de le copier que si Safari ne vient pas. Un QR de
+  reprise du bar retire la personne à tous les deux.
 
 ## Risques connus et acceptés
 
@@ -207,40 +239,60 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   d'exception : corriger par `overrides` dans `package.json` ou, sans version
   corrigée dans la branche gardée, rendre l'étape `npm-audit` non bloquante
   dans une PR relue, avec sa raison ici.
-- **Paquets Debian sans correctif publié** : Trivy les montre dans l'onglet
-  Security sans bloquer ; ils arrivent avec les nouvelles empreintes de l'image
-  de base proposées par Dependabot.
-- **Paquets Debian corrigés après l'image de base** : quand Debian publie un
-  correctif que l'empreinte de l'image de base n'embarque pas encore, et que
-  Trivy le refuse, l'étape finale du `Dockerfile` met à niveau ce seul paquet
-  (`apt-get install --only-upgrade`, avec
-  `-o APT::Get::Upgrade-By-Source-Package=false` : sans lui, apt mettrait aussi
-  à niveau les autres paquets installés de la même source, que leur propre étape
-  trouverait déjà corrigés). La construction prend alors la version du
-  jour de Debian, moins reproductible tant que la ligne reste. C'est le cas,
-  depuis novembre 2026, de zlib1g (CVE-2026-76844 et CVE-2026-85091) et de
-  libzstd1 (CVE-2026-124851), et depuis décembre 2026 des deux paquets
-  d'OpenSSL, libssl3t64 et openssl-provider-legacy (CVE-2026-107494 et
-  CVE-2026-124709), puis des deux de la glibc, libc6 et libc-bin
-  (CVE-2026-136270), et des deux de shadow, login.defs et passwd
-  (CVE-2026-150246), chacun dans sa propre étape : retirer celle d'un paquet
-  quand l'empreinte de `node:26-trixie-slim` contient sa version corrigée,
-  `1:1.3.dfsg+really1.3.1-1+deb13u1` pour zlib1g, `1.5.7+dfsg-1+deb13u1` pour
-  libzstd1, `3.5.10-1~deb13u1` pour libssl3t64 et openssl-provider-legacy,
-  `2.41-12+deb13u6` pour libc6 et libc-bin, `1:4.17.5-0+deb13u1` pour
-  login.defs et passwd. La
-  construction de l'image échoue alors en le disant : la PR
-  d'empreinte de Dependabot qui l'apporte, qui fusionnerait
-  seule, attend ce retrait au lieu de garder la ligne sans qu'on le voie. Le
-  retrait se fait sur la branche de cette PR même (une PR à part garderait
-  l'ancienne empreinte, que Trivy refuserait), qui se fusionne ensuite à la main :
-  un commit d'un autre auteur retire la fusion automatique. L'étape vérifie aussi
-  la version installée : un miroir de Debian en retard ferait sinon passer
-  l'ancienne sans erreur.
+- **Alertes de CodeQL qui ne sont pas des défauts** : elles décrivent ce que le
+  programme doit faire. Les fermer dans l'onglet Security avec la raison ci-dessous.
+
+  | Règle | Où | Pourquoi |
+  |---|---|---|
+  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. |
+  | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
+  | `xss-through-exception` | `public/client.html` | L'adresse de la place de ce soir accompagne le refus du serveur, qui l'écrit lui-même (`devicePlace`) : aucun texte d'erreur n'y entre. |
+  | `http-to-file-access` | `karafun.js` (`_record`) | Le journal technique garde les messages de KaraFun : du JSON, une ligne par message, dans un fichier nommé par la date et jamais exécuté. |
+  | `file-system-race` | `server-update.js` (`readJson`) | Le fichier ouvert est comparé à celui qui a été vérifié (`dev` et `ino`), et un lien symbolique est refusé. |
+
+- **Paquets Debian sans correctif publié** : rien à faire tant que Debian n'a
+  pas corrigé. Ils ne sont donc pas dans l'onglet Security, qui ne montre que ce
+  qui se corrige ; la liste entière est dans le journal du job « Trivy (image
+  construite) », étape « Lister toutes les failles, sans correctif comprises ».
+  Les correctifs arrivent avec les nouvelles empreintes de l'image de base
+  proposées par Dependabot.
+- **Paquets Debian corrigés après l'image de base** : l'image les met à niveau
+  elle-même, un par un ([tableau et marche à
+  suivre](#paquets-debian-mis-à-niveau-dans-limage)).
 - **Outils d'agents dans les sessions de développement** : les hooks de
   `.claude/` installent gstack depuis son dépôt dans le conteneur éphémère de
   la session. Rien de cet outillage n'entre dans le kit ni dans l'image, et
   chaque changement passe par une PR relue sur une branche protégée.
+
+## Paquets Debian mis à niveau dans l'image
+
+Quand Debian publie un correctif que l'empreinte de l'image de base n'embarque
+pas encore, et que Trivy le refuse, l'étape finale du `Dockerfile` met à niveau
+ce seul paquet. Chacun a sa propre étape :
+
+| Paquets | Failles | Version corrigée | Depuis |
+|---|---|---|---|
+| zlib1g | CVE-2026-76844, CVE-2026-85091 | `1:1.3.dfsg+really1.3.1-1+deb13u1` | novembre 2026 |
+| libzstd1 | CVE-2026-124851 | `1.5.7+dfsg-1+deb13u1` | novembre 2026 |
+| libssl3t64, openssl-provider-legacy | CVE-2026-107494, CVE-2026-124709 | `3.5.10-1~deb13u1` | décembre 2026 |
+| libc6, libc-bin | CVE-2026-136270 | `2.41-12+deb13u6` | décembre 2026 |
+| login.defs, passwd | CVE-2026-150246 | `1:4.17.5-0+deb13u1` | décembre 2026 |
+
+- **La commande** est `apt-get install --only-upgrade`, avec
+  `-o APT::Get::Upgrade-By-Source-Package=false` : sans cette option, apt
+  mettrait aussi à niveau les autres paquets installés de la même source, que
+  leur propre étape trouverait déjà corrigés.
+- **Le prix** : la construction prend la version du jour de Debian, moins
+  reproductible tant que la ligne reste.
+- **Quand retirer une étape** : quand l'empreinte de `node:26-trixie-slim`
+  contient la version corrigée. La construction de l'image échoue alors en le
+  disant : la PR d'empreinte de Dependabot qui l'apporte, qui fusionnerait
+  seule, attend ce retrait au lieu de garder la ligne sans qu'on le voie.
+- **Où la retirer** : sur la branche de cette PR même (une PR à part garderait
+  l'ancienne empreinte, que Trivy refuserait). La PR se fusionne ensuite à la
+  main : un commit d'un autre auteur retire la fusion automatique.
+- **Un miroir de Debian en retard** ferait passer l'ancienne version sans
+  erreur : chaque étape vérifie aussi la version installée.
 
 ## Réglages GitHub à activer une fois
 

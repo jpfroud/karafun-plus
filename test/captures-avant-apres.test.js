@@ -13,6 +13,7 @@ const { parseArgs, USAGE } = require('../tools/captures-avant-apres');
 const root = path.join(__dirname, '..');
 const tool = path.join(root, 'tools', 'captures-avant-apres.js');
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'captures-'));
+test.after(() => fs.rmSync(outside, { recursive: true, force: true, maxRetries: 3 }));
 const run = (...args) => spawnSync(process.execPath, [tool, ...args], { cwd: root, encoding: 'utf8' });
 
 test('aide : --help et -h, code 0, sans rien lancer', () => {

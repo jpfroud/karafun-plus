@@ -10,6 +10,7 @@
 # Dépendances et binaires reconstruits pour Windows.
 /node/
 /node_modules/
+/tools/lint/node_modules/
 *.zip
 /KaraFun Plus.exe
 /solver-runtime/

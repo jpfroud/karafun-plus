@@ -383,19 +383,23 @@ ok
 
 # ---------------------------------------------------------------- V21
 controle V21 'en-têtes du mode serveur'
-requete -D "$TMP/page-du-bar.h" -o /dev/null "http://$BAR/staff?key=$KEY" || echec "BAR/staff en échec"
+requete -D "$TMP/page-du-bar.h" -o "$TMP/page-du-bar.html" "http://$BAR/staff?key=$KEY" || echec "BAR/staff en échec"
 requete -D "$TMP/port-clients.h" -o /dev/null "http://$CLI/" || echec "CLI/ en échec"
 verifier_json '
 const attendus = { "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff",
   "x-frame-options": "DENY", "content-security-policy": "frame-ancestors \u0027none\u0027; base-uri \u0027none\u0027; object-src \u0027none\u0027" };
-for (const fichier of process.argv.slice(1)) {
+// Une page porte en plus sa politique complète, calculée sur le contenu vraiment reçu.
+const { pagePolicy } = require(process.argv[1]), politique = pagePolicy(fs.readFileSync(process.argv[2], "utf8"));
+if (!politique.includes("\u0027sha256-")) faute("page-du-bar : aucun script reconnu par son empreinte");
+for (const fichier of process.argv.slice(3)) {
   const lignes = fs.readFileSync(fichier, "utf8").split(/\r?\n/), nom = fichier.split("/").pop().replace(/\.h$/, "");
-  for (const [entete, valeur] of Object.entries(attendus)) {
+  for (const [entete, general] of Object.entries(attendus)) {
+    const valeur = nom === "page-du-bar" && entete === "content-security-policy" ? politique : general;
     const vus = lignes.filter(l => l.toLowerCase().startsWith(entete + ":")).map(l => l.slice(entete.length + 1).trim());
     if (!meme(vus, [valeur])) faute(nom + " : " + entete + " = " + (vus.join(" | ") || "absent") + ", attendu une fois " + valeur);
   }
 }
-' "$TMP/page-du-bar.h" "$TMP/port-clients.h"
+' "$RACINE/lib/static-files.js" "$TMP/page-du-bar.html" "$TMP/page-du-bar.h" "$TMP/port-clients.h"
 ok
 
 # ---------------------------------------------------------------- V22

@@ -217,7 +217,7 @@ test('demande de nom sans réponse avant les données : la file attend toujours 
 test('phases de la connexion jusqu’à « prêt », avec journal du serveur et code masqué', async t => {
   mockTime(t);
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-connexion-'));
-  t.after(() => fs.rmSync(logDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(logDir, { recursive: true, force: true, maxRetries: 3 }));
   const env = fakes(t);
   const { bridge, lines } = bridgeFor(t, { logDir });
   const seen = [];
@@ -642,12 +642,313 @@ test('maskCode : seuls les deux derniers chiffres restent', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Même appareil pour KaraFun d'un démarrage à l'autre (25 décembre 2026)
+// ---------------------------------------------------------------------------
+
+// Relevé sur le vrai KaraFun : la page donne au navigateur un cookie durable,
+// `remote_uid`. Sans lui, chaque page fait de la file un nouvel appareil, et
+// KaraFun, qui garde l'ancienne connexion plus de 15 min, refuse son nom puis
+// toutes ses commandes. Rendu à la page suivante, le nom est accepté aussitôt.
+const COOKIES = value => [`remote_uid=${value}; expires=Fri, 25 Dec 2027 19:00:00 GMT; Max-Age=31536000; path=/; HttpOnly`,
+  'karafun=autre-cookie; path=/', 'flashmessage=; path=/'];
+const withCookies = (cookies, html = page()) => ({ ok: true, status: 200, text: async () => html,
+  headers: { get: () => null, getSetCookie: () => cookies } });
+const cookieSent = call => call.options.headers.Cookie ?? null;
+function tmpFile(t, name = 'karafun-login.json') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-appareil-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  return path.join(dir, name);
+}
+
+test('redémarrage : la file rend à KaraFun le cookie de son appareil, gardé avec son nom', async t => {
+  mockTime(t);
+  const file = tmpFile(t);
+  const env = fakes(t, () => withCookies(COOKIES('5f0c1b2a3d4e5.12345678')));
+  const first = bridgeFor(t, { identityFile: file });
+  first.bridge.connect(CODE);
+  await flush();
+  assert.equal(cookieSent(env.calls[0]), null, 'premier démarrage : rien à rendre');
+  const name = first.bridge.username;
+  first.bridge.disconnect();
+  const second = bridgeFor(t, { identityFile: file });
+  second.bridge.connect(CODE);
+  await flush();
+  assert.equal(second.bridge.username, name);
+  assert.equal(cookieSent(env.calls[1]), 'remote_uid=5f0c1b2a3d4e5.12345678', 'le même appareil, et lui seul');
+  // Ce cookie désigne l'appareil auprès de KaraFun : ni journal, ni page du bar.
+  const seen = JSON.stringify([first.lines, second.lines, first.bridge.events, second.bridge.events, second.bridge.snapshot()]);
+  assert.doesNotMatch(seen, /5f0c1b2a3d4e5/);
+});
+
+test('cookie de l’appareil : le même pour les deux adresses, remplacé par celui que KaraFun redonne, jamais une valeur étrange', async t => {
+  mockTime(t, HALF_HOUR);
+  const file = tmpFile(t);
+  const answers = [withCookies(COOKIES('appareil-1')), withCookies(COOKIES('appareil-1')), withCookies(COOKIES('appareil-2')),
+    withCookies(['remote_uid=a b\r\nX: 1; path=/', 'remote_uid=; path=/']), withCookies([])];
+  // Page sans télécommande : la file essaie l'autre adresse 5 s, 15 s, 30 s puis 1 min après.
+  const env = fakes(t, () => ({ ...answers.shift(), text: async () => '<html></html>' }));
+  const { bridge } = bridgeFor(t, { identityFile: file, bases: ['https://kf.exemple.invalid', 'https://kf2.exemple.invalid'] });
+  bridge.connect(CODE);
+  for (const wait of [5000, 15000, 30000, 60000]) { await flush(); t.mock.timers.tick(wait); }
+  await flush();
+  assert.deepEqual(env.calls.map(call => [new URL(call.url).hostname, cookieSent(call)]), [
+    ['kf.exemple.invalid', null], ['kf2.exemple.invalid', 'remote_uid=appareil-1'],
+    ['kf.exemple.invalid', 'remote_uid=appareil-1'], ['kf2.exemple.invalid', 'remote_uid=appareil-2'],
+    ['kf.exemple.invalid', 'remote_uid=appareil-2'],
+  ]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { suffix: Number(bridge.username.slice(-4)), device: 'appareil-2' });
+});
+
+// CodeQL (js/request-forgery) : ces deux adresses dépendent du code tapé au bar. La file n'en
+// garde que les chiffres ; encodé en plus, il en reste un seul morceau, quoi qu'il contienne.
+test('code de la télécommande : un seul morceau de l’adresse, pour la page comme pour la recherche', async t => {
+  const env = fakes(t, () => ok('[]'));
+  const { bridge } = bridgeFor(t);
+  bridge.code = '12/../x?y#z';
+  await bridge._discover('https://kf.exemple.invalid');
+  await bridge.search('abba');
+  assert.deepEqual(env.calls.map(call => String(call.url).split('?')[0]),
+    ['https://kf.exemple.invalid/12%2F..%2Fx%3Fy%23z/', 'https://kf.exemple.invalid/12%2F..%2Fx%3Fy%23z/']);
+});
+
+// Relecture : KaraFun ouvert après la file, elle le trouve une fois sur deux par sa
+// seconde adresse (karafun.fr), mais redémarre toujours par la première. Un cookie par
+// adresse y faisait d'elle un autre appareil : nom refusé, commandes aussi. Mesuré sur le
+// vrai KaraFun : le même cookie vaut pour les deux adresses.
+test('connectée par la seconde adresse de KaraFun : au redémarrage, la première reçoit le même appareil', async t => {
+  mockTime(t, HALF_HOUR);
+  const file = tmpFile(t), bases = ['https://kf.exemple.invalid', 'https://kf2.exemple.invalid'];
+  const answers = [withCookies([], '<html></html>'), withCookies(COOKIES('appareil-1')), withCookies(COOKIES('appareil-1'))];
+  const env = fakes(t, () => answers.shift());
+  const first = bridgeFor(t, { identityFile: file, bases });
+  first.bridge.connect(CODE);
+  await flush();
+  t.mock.timers.tick(5000);
+  await flush();
+  assert.equal(env.sockets.length, 1, 'connectée par la seconde');
+  first.bridge.disconnect();
+  bridgeFor(t, { identityFile: file, bases }).bridge.connect(CODE);
+  await flush();
+  assert.deepEqual(env.calls.map(call => [new URL(call.url).hostname, cookieSent(call)]),
+    [['kf.exemple.invalid', null], ['kf2.exemple.invalid', null], ['kf.exemple.invalid', 'remote_uid=appareil-1']]);
+});
+
+test('fichier d’avant cette version, abîmé, ou réponse sans cookie : la file démarre avec son nom', async t => {
+  mockTime(t);
+  const file = tmpFile(t);
+  fs.writeFileSync(file, '{"suffix":4321}');
+  const env = fakes(t);
+  const { bridge } = bridgeFor(t, { identityFile: file });
+  bridge.connect(CODE);
+  await flush();
+  assert.equal(bridge.username, 'FileKaraoke-4321');
+  assert.equal(cookieSent(env.calls[0]), null);
+  assert.equal(env.sockets.length, 1);
+  for (const device of ['a\nb', '', 5, ['y'], { x: 'y' }, 'x'.repeat(201), null]) {
+    fs.writeFileSync(file, JSON.stringify({ suffix: 4321, device }));
+    const next = bridgeFor(t, { identityFile: file });
+    next.bridge.connect(CODE);
+    await flush();
+    assert.equal(next.bridge.username, 'FileKaraoke-4321');
+    assert.equal(cookieSent(env.calls.at(-1)), null, JSON.stringify(device));
+  }
+});
+
+test('nom changé par la file ou par le bar : l’appareil reste le même', async t => {
+  mockTime(t);
+  const file = tmpFile(t);
+  const env = fakes(t, () => withCookies(COOKIES('appareil-1')));
+  const { bridge } = bridgeFor(t, { identityFile: file });
+  bridge.connect(CODE);
+  await flush();
+  const ws = env.sockets[0];
+  ws.open();
+  ws.receive({ type: 'core.AuthenticatedEvent', payload: {} });
+  ws.receive(USED);
+  bridge.forceNewName();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { suffix: Number(bridge.username.slice(-4)), device: 'appareil-1' });
+});
+
+// Relevé sur le vrai KaraFun : deux connexions du même appareil, la plus
+// ancienne est fermée avec le code 4090. Dossier data/ copié (autre PC, kit
+// d'essai) : les deux files se couperaient l'une l'autre sans fin. Celle qui
+// tournait garde son nom et ses droits, la nouvelle venue en prend un autre.
+const stay = (t, ws, seconds) => {
+  for (let i = 0; i < seconds; i++) { ws.receive({ id: 5000 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(1000); }
+};
+test('même appareil connecté ailleurs (4090) : la file qui tournait depuis un moment revient sous son nom', async t => {
+  mockTime(t, HALF_HOUR);
+  const env = fakes(t, () => withCookies(COOKIES('appareil-1')));
+  const { bridge } = bridgeFor(t, { identityFile: tmpFile(t) });
+  bridge.connect(CODE);
+  await flush();
+  const name = bridge.username, [ws] = env.sockets;
+  ws.open();
+  ws.receive({ type: 'core.AuthenticatedEvent', payload: {} });
+  ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: name } });
+  stay(t, ws, 60);
+  ws.serverClose(4090);
+  assert.equal(bridge.identityNotice, null);
+  t.mock.timers.tick(3000);
+  await flush();
+  assert.deepEqual([bridge.username, env.calls.length, env.sockets.length], [name, 1, 2], 'même nom, par l’URL gardée');
+});
+
+test('même appareil connecté ailleurs (4090) : la file à peine connectée prend un nom et un appareil à elle, une fois', async t => {
+  mockTime(t, HALF_HOUR);
+  const file = tmpFile(t);
+  let n = 0;
+  const env = fakes(t, () => withCookies(COOKIES(`appareil-${++n}`)));
+  const { bridge, lines } = bridgeFor(t, { identityFile: file });
+  bridge.connect(CODE);
+  await flush();
+  const name = bridge.username;
+  const ready = ws => {
+    ws.open();
+    ws.receive({ type: 'core.AuthenticatedEvent', payload: {} });
+    ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } });
+    ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [] } } });
+    ws.receive({ type: 'remote.StatusEvent', payload: { status: { state: 1 } } });
+  };
+  ready(env.sockets[0]);
+  stay(t, env.sockets[0], 20); // réseau lent : l'autre file a pu mettre du temps à revenir
+  env.sockets[0].serverClose(4090);
+  assert.notEqual(bridge.username, name);
+  assert.match(bridge.identityNotice, new RegExp(`Une autre File karaoké est connectée à KaraFun avec le même nom ${name}.*celle-ci s’appelle maintenant ${bridge.username}`));
+  assert.ok(lines.some(line => line.startsWith(`KaraFun : nom changé ${name} → ${bridge.username} (`)));
+  t.mock.timers.tick(0);
+  await flush();
+  assert.equal(env.calls.length, 2, 'la page est relue');
+  assert.equal(cookieSent(env.calls[1]), null, 'sans l’appareil de l’autre file');
+  assert.equal(env.sockets.length, 2);
+  // L'identité est neuve : une seconde fermeture 4090 est une coupure ordinaire.
+  const own = bridge.username;
+  ready(env.sockets[1]);
+  env.sockets[1].serverClose(4090);
+  assert.equal(bridge.username, own, 'un seul changement de nom');
+  t.mock.timers.tick(3000);
+  await flush();
+  assert.equal(env.calls.length, 2, 'reconnexion par l’URL gardée');
+  assert.equal(env.sockets.length, 3);
+});
+
+// ---------------------------------------------------------------------------
+// Aucune commande avant que KaraFun ait accepté le nom (25 décembre 2026)
+// ---------------------------------------------------------------------------
+
+// Relevé sur le vrai KaraFun : sa file et la lecture arrivent avant sa réponse
+// au nom, et tant que le nom est refusé il répond à chaque commande « You need
+// to set your username to perform this action ». La file ne le voyait pas :
+// « Lecture » et « Suivant » restaient sans effet, et le titre envoyé pendant
+// ce temps devenait « Envoi à vérifier ».
+async function namedLate(t, options) {
+  const env = fakes(t);
+  const { bridge, lines } = bridgeFor(t, options);
+  bridge.connect(CODE);
+  await flush();
+  const ws = env.sockets[0];
+  ws.open();
+  ws.receive({ type: 'core.AuthenticatedEvent', payload: {} });
+  ws.receive({ type: 'remote.StatusEvent', payload: { status: { state: 1 } } });
+  ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [] } } });
+  const commands = () => ws.sent.filter(m => /^remote\./.test(m.type) && m.type !== 'remote.UpdateUsernameRequest').map(m => m.type);
+  // KaraFun vivant : un Ping par seconde garde le chien de garde calme.
+  const alive = ms => { for (let i = 0; i < ms; i += 1000) { ws.receive({ id: 5000 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(1000); } };
+  return { env, bridge, lines, ws, commands, alive };
+}
+
+test('commandes retenues avec une raison claire jusqu’à ce que KaraFun accepte le nom, puis envoyées', async t => {
+  mockTime(t);
+  const { bridge, ws, commands } = await namedLate(t);
+  assert.equal(bridge.ready, true, 'la file et la lecture sont suivies');
+  assert.equal(bridge.awaitingName, true);
+  const each = [() => bridge.add(77, 'Léa'), () => bridge.play(), () => bridge.next(), () => bridge.remove('q1'), () => bridge.setPitch(2),
+    () => bridge.setTrackVolume(4, 50)];
+  for (const command of each) assert.throws(command, new RegExp(`n’a pas encore accepté le nom ${bridge.username}.*fais-le dans KaraFun`));
+  ws.receive({ ...USED, id: 1 });
+  assert.equal(bridge.awaitingName, true, 'nom refusé');
+  assert.match(bridge.connectionState().alert, /D’ici là, KaraFun refuse les commandes de la file : elle garde les titres et les enverra ensuite\. Lance ou passe un titre dans KaraFun\./);
+  for (const command of each) assert.throws(command, /n’a pas encore accepté le nom/);
+  assert.deepEqual(commands(), [], 'rien n’est parti');
+  assert.equal(bridge._backingChanged, false, 'ni noté comme réglé');
+  let changes = 0;
+  bridge.on('change', () => changes++);
+  ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } });
+  assert.equal(bridge.awaitingName, false);
+  assert.ok(changes > 0, 'la file du serveur l’apprend tout de suite');
+  for (const command of each) command();
+  assert.equal(commands().length, each.length);
+});
+
+test('réponse au nom d’un autre participant : les commandes attendent toujours', async t => {
+  mockTime(t);
+  const { bridge, ws } = await namedLate(t);
+  ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: 'Quelqu’un-d’autre' } });
+  assert.equal(bridge.awaitingName, true);
+  ws.receive({ id: 1, type: 'remote.UpdateUsernameResponse', payload: {} });
+  assert.equal(bridge.awaitingName, false);
+});
+
+test('KaraFun muet sur le nom : commandes permises après 8 s, comme avant', async t => {
+  mockTime(t);
+  const { bridge, commands, alive } = await namedLate(t);
+  alive(7000);
+  assert.throws(() => bridge.play(), /n’a pas encore accepté le nom/);
+  let changes = 0;
+  bridge.on('change', () => changes++);
+  alive(1000);
+  assert.equal(bridge.awaitingName, false);
+  assert.ok(changes > 0);
+  bridge.play();
+  assert.deepEqual(commands(), ['remote.PlayRequest']);
+});
+
+test('nom refusé pour une autre raison : les commandes ne sont pas retenues sans fin', async t => {
+  mockTime(t);
+  const { bridge, ws } = await namedLate(t);
+  ws.receive({ id: 1, type: 'Error', payload: { type: 1, message: 'Invalid username' } });
+  assert.equal(bridge.awaitingName, false);
+  assert.match(bridge.lastError, /Invalid username/);
+});
+
+test('conflit de nom puis KaraFun muet : le nom est redemandé, et change vers 2 min', async t => {
+  mockTime(t);
+  const { bridge, ws, alive } = await namedLate(t);
+  const name = bridge.username;
+  ws.receive({ ...USED, id: 1 });
+  alive(60000);
+  assert.ok(nameRequests(ws).length >= 5, 'le même nom est redemandé malgré le silence');
+  assert.equal(bridge.username, name);
+  assert.equal(bridge.connectionState().nameConflict.tries, 1, 'un silence n’est pas un refus');
+  alive(70000);
+  assert.notEqual(bridge.username, name, 'jamais une file retenue sans fin');
+  assert.deepEqual(nameRequests(ws).at(-1).payload, { username: bridge.username });
+});
+
+test('reconnexion : le nom est de nouveau attendu avant toute commande', async t => {
+  mockTime(t);
+  const { env, bridge, ws } = await namedLate(t);
+  ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } });
+  assert.equal(bridge.awaitingName, false);
+  ws.serverClose(1006);
+  assert.throws(() => bridge.play(), /Pas connecté/);
+  t.mock.timers.tick(3000);
+  await flush();
+  const again = env.sockets[1];
+  again.open();
+  again.receive({ type: 'core.AuthenticatedEvent', payload: {} });
+  again.receive({ type: 'remote.StatusEvent', payload: { status: { state: 1 } } });
+  again.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [] } } });
+  assert.throws(() => bridge.play(), /n’a pas encore accepté le nom/);
+});
+
+// ---------------------------------------------------------------------------
 // Un seul programme par dossier data/
 // ---------------------------------------------------------------------------
 
 test('verrou du dossier data/ : un second programme prend un nom provisoire', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-verrou-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const file = path.join(dir, 'data', 'karafun-login.json');
   const lines = [];
   const first = new KaraFunBridge({ identityFile: file, lockOwner: { port: 3000 }, log: l => lines.push(l) });
@@ -670,7 +971,7 @@ test('verrou du dossier data/ : un second programme prend un nom provisoire', t 
 
 test('verrou abandonné, illisible ou dossier impossible : la file démarre quand même', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-verrou-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const file = path.join(dir, 'karafun-login.json');
   const now = () => new Date().toISOString();
   fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: 999999, port: 3000, at: now() }));
@@ -697,7 +998,7 @@ test('verrou abandonné, illisible ou dossier impossible : la file démarre quan
 test('verrou rafraîchi toutes les 30 s tant que la file tourne', t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-10-03T20:00:00Z') });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-verrou-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const file = path.join(dir, 'karafun-login.json');
   const lock = lockIdentity(file, { pid: 50, port: 3000 });
   t.mock.timers.tick(30000);

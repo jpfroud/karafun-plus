@@ -38,6 +38,26 @@ updates:
       - dependency-name: "socket.io"
         update-types: ["version-update:semver-major"]
 
+  # Analyse statique (npm run lint) : outils de développement, jamais livrés.
+  - package-ecosystem: "npm"
+    directory: "/tools/lint"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Paris"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "lint"
+      include: "scope"
+    groups:
+      lint-correctifs:
+        update-types:
+          - "minor"
+          - "patch"
+
   # Optimiseur de file Java (Timefold) et extensions Maven.
   - package-ecosystem: "maven"
     directory: "/solver"

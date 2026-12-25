@@ -16,7 +16,7 @@ const capture = () => {
 };
 function inTemp(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lire-plan-'));
-  try { return run(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  try { return run(dir); } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 }
 // Nom d'un fichier tel que l'outil l'affiche : relatif au dossier courant qui
 // le contient, sinon absolu (shown(), tools/lire-plan.js). Le dossier

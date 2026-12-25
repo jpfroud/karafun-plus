@@ -228,7 +228,7 @@ test('D2 chemins du solveur', t => {
   // jar et Java choisis aux chemins des COPY (Java du PATH sans runtime).
   const choose = withRuntime => {
     const app = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'image-solveur-')), 'app');
-    t.after(() => fs.rmSync(path.dirname(app), { recursive: true, force: true }));
+    t.after(() => fs.rmSync(path.dirname(app), { recursive: true, force: true, maxRetries: 3 }));
     const at = posix => path.join(app, ...posix.replace(/^\/app\/?/, '').split('/').filter(Boolean));
     fs.mkdirSync(path.join(app, 'solver'), { recursive: true });
     fs.copyFileSync(path.join(root, 'solver', 'bridge.js'), path.join(app, 'solver', 'bridge.js'));
@@ -479,7 +479,7 @@ const FAKE_DOCKER = [
 
 test('D6 scripts de deploy/ (faux docker)', { skip: process.platform === 'win32' && 'scripts bash du VPS (Linux)' }, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-scripts-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const at = (...parts) => path.join(dir, ...parts);
   for (const sub of ['bin', 'deploy', 'archives', 'src/data', 'src/journal']) fs.mkdirSync(at(sub), { recursive: true });
   fs.writeFileSync(at('bin', 'docker'), FAKE_DOCKER, { mode: 0o755 });
@@ -507,8 +507,8 @@ test('D6 scripts de deploy/ (faux docker)', { skip: process.platform === 'win32'
   // relative : lancé depuis le dossier parent en deploy/<script>, comme
   // « deploy/sauvegarde.sh » depuis ~/karafun-plus.
   const run = (script, { state, args = [], input = '', env = {}, before, relative = false }) => {
-    fs.rmSync(at('app'), { recursive: true, force: true });
-    fs.rmSync(at('deploy', 'sauvegardes'), { recursive: true, force: true });
+    fs.rmSync(at('app'), { recursive: true, force: true, maxRetries: 3 });
+    fs.rmSync(at('deploy', 'sauvegardes'), { recursive: true, force: true, maxRetries: 3 });
     fs.mkdirSync(at('app', 'data'), { recursive: true });
     fs.mkdirSync(at('app', 'journal'));
     for (const sub of ['data', 'journal']) fs.chmodSync(at('app', sub), 0o755);
@@ -709,7 +709,7 @@ const VERIFIER_TOOLS = {
 
 test('D7 vérificateur : cause d’un échec de préparation visible (faux docker)', { skip: process.platform === 'win32' && 'vérificateur bash (Linux)' }, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'verifier-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   for (const [name, body] of Object.entries(VERIFIER_TOOLS)) fs.writeFileSync(path.join(bin, name), `${body.join('\n')}\n`, { mode: 0o755 });

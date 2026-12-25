@@ -13,9 +13,13 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
+// Chaque fichier de mesures en navigateur ; un nouveau rejoint la liste de lui-même.
+const files = fs.readdirSync(__dirname).filter(name => name.endsWith('.test.js') &&
+  /if \(!chromium\) (\{ )?skipped\(/.test(fs.readFileSync(path.join(__dirname, name), 'utf8'))).map(name => `test/${name}`);
+assert.ok(files.length >= 11, `${files.length} fichiers de mesures en navigateur seulement`);
 const nowhere = fs.mkdtempSync(path.join(os.tmpdir(), 'sans-navigateur-'));
 try {
-  for (const file of ['test/staff-qr-layout.test.js', 'test/staff-idle-layout.test.js', 'test/client-name-gate-layout.test.js']) {
+  for (const file of files) {
     const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: nowhere, BASE: 'http://127.0.0.1:9' };
     delete env.CI;
     const run = ci => spawnSync(process.execPath, [file], { cwd: root, encoding: 'utf8', timeout: 60000, env: ci ? { ...env, CI: 'true' } : env });
@@ -30,6 +34,6 @@ try {
     assert.match(ci.stdout, /^::warning::.+ : ignoré \(Playwright ou Chromium absent\)$/m, `${file} : annotation visible dans la CI (${ci.stdout})`);
   }
 } finally {
-  fs.rmSync(nowhere, { recursive: true, force: true });
+  fs.rmSync(nowhere, { recursive: true, force: true, maxRetries: 3 });
 }
 console.log('Mesures en navigateur sans Playwright : ignorées, annotation « ::warning:: » dans la CI OK');

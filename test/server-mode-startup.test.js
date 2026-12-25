@@ -1,20 +1,20 @@
 'use strict';
 // Mode serveur, socle (issue #24), dans de vrais processus : refus de démarrer
-// (R1, et R1b dans une copie), démarrage avec fichier de clé (R2), fuseau
-// horaire (R3), adresses d'écoute (R4) et data/staff-key réelle dans une copie
-// (R8). Jamais de KaraFun réel : faux KaraFun de la démo (R2 à R4), arrêt
-// avant main() (R1, R1b), copie sans data/ ni code de télécommande (R1b, R8).
+// (R1, R1b), démarrage avec fichier de clé (R2), fuseau horaire (R3), adresses
+// d'écoute (R4) et data/staff-key réelle (R8). Jamais de KaraFun réel : faux
+// KaraFun de la démo (R2 à R4), arrêt avant main() (R1, R1b), copie sans code de
+// télécommande (R8). Un essai qui regarde data/ ou journal/ prend une copie :
+// d'autres serveurs lancés en même temps écrivent dans ceux du dépôt.
 //
-// Ports de ces tests : P, P+1 et P+1001 (faux KaraFun de la démo), P de 3230
-// à 3238 (3240 sert à priority-undo-api.test.js).
+// Ports de ces tests (ports.js) : P de 3230 à 3238 (3240 sert à
+// priority-undo-api.test.js).
 // SP7 (#27, retour Spotify réel du serveur) : 3260, 3261 et 4261, réservés par
 // l'épopée.
 // TX5 (#28, port du bar occupé) : 3250, 3251 et 4251, réservés par l'épopée.
 //
-// Les aides exportées (portFree, choosePort, serverEnv, sandboxCopy, launch,
-// waitLine, apresHuitHeures, dureeApresHuitHeures) servent aux autres tests du
-// mode serveur : les tests de ce fichier ne tournent que s'il est lancé
-// directement.
+// Les aides exportées (serverEnv, sandboxCopy, launch, waitLine,
+// apresHuitHeures, dureeApresHuitHeures) servent aux autres tests du mode
+// serveur : les tests de ce fichier ne tournent que s'il est lancé directement.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -23,36 +23,12 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { morningAfter } = require('../evening-bounds');
+const { choosePorts, portFree } = require('./ports');
 
 const root = path.join(__dirname, '..');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const temporary = [];
 const launched = new Set();
-
-async function portFree(port) {
-  const probe = net.createServer();
-  try {
-    await new Promise((resolve, reject) => {
-      probe.once('error', reject);
-      probe.listen(port, '127.0.0.1', resolve);
-    });
-    return true;
-  } catch (error) {
-    if (error.code === 'EADDRINUSE') return false;
-    throw error;
-  } finally {
-    if (probe.listening) await new Promise(resolve => probe.close(resolve));
-  }
-}
-
-// Premier P de 3230 à 3238 dont P (bar), P+1 (clients) et P+1001 (faux
-// KaraFun de la démo) sont libres.
-async function choosePort() {
-  for (let port = 3230; port <= 3238; port++) {
-    if (await portFree(port) && await portFree(port + 1) && await portFree(port + 1001)) return port;
-  }
-  throw new Error('Aucun groupe de ports libre entre 3230 et 3238.');
-}
 
 // Fichier de clé du bar du test, tiré une fois par processus, supprimé à la fin.
 let keyFile = null;
@@ -166,7 +142,7 @@ process.on('exit', () => {
     if (running(child)) child.kill('SIGKILL');
     removeRuntime(child);
   }
-  for (const dir of temporary) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of temporary) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
 });
 
 // Heure des essais (plan du 8 novembre, règles transversales) : une copie
@@ -196,7 +172,7 @@ function dureeApresHuitHeures(debut, nom, now = Date.now()) {
   return texte;
 }
 
-module.exports = { portFree, choosePort, serverEnv, sandboxCopy, launch, waitLine, apresHuitHeures, dureeApresHuitHeures, MAX_APRES_HUIT_HEURES };
+module.exports = { serverEnv, sandboxCopy, launch, waitLine, apresHuitHeures, dureeApresHuitHeures, MAX_APRES_HUIT_HEURES };
 
 // ---------------------------------------------------------------- tests
 if (require.main === module) {
@@ -228,13 +204,18 @@ if (require.main === module) {
     catch (_) { /* absent */ }
     return listing;
   };
-  // Lignes ajoutées aux journal/serveur-<date>.log depuis `before` (tailles).
-  const journalSizes = () => Object.fromEntries(Object.entries(footprint(root))
-    .filter(([name]) => /^journal\/serveur-.*\.log$/.test(name)));
-  const journalAdded = before => Object.keys(journalSizes()).map(name => {
-    const text = fs.readFileSync(path.join(root, name));
-    return text.subarray(before[name] || 0).toString('utf8');
-  }).join('');
+  // Copie qui a déjà servi : une clé et un journal, que l'essai doit retrouver tels quels.
+  const usedCopy = () => {
+    const dir = sandboxCopy();
+    for (const [folder, name, text] of [['data', 'staff-key', 'cle-d-avant\n'], ['journal', 'serveur-2026-01-01.log', 'avant\n']]) {
+      fs.mkdirSync(path.join(dir, folder));
+      fs.writeFileSync(path.join(dir, folder, name), text);
+    }
+    return dir;
+  };
+  // Texte des journal/serveur-<date>.log d'une copie.
+  const journalOf = dir => fs.readdirSync(path.join(dir, 'journal')).filter(name => /^serveur-.*\.log$/.test(name))
+    .map(name => fs.readFileSync(path.join(dir, 'journal', name), 'utf8')).join('');
   const reachable = (host, port, ms = 5000) => new Promise(resolve => {
     const socket = net.connect({ host, port });
     const timer = setTimeout(() => { socket.destroy(); resolve('TIMEOUT'); }, ms);
@@ -245,7 +226,7 @@ if (require.main === module) {
     .find(a => a && a.family === 'IPv4' && !a.internal)?.address || null;
 
   test('R1 refus réels : code 1, raison exacte sur stderr, aucun port ni fichier', async () => {
-    const port = await choosePort();
+    const port = await choosePorts(3230), dir = usedCopy(), before = footprint(dir);
     const absent = path.join(os.tmpdir(), `karafun-cle-absente-${crypto.randomUUID()}`);
     const cases = [
       [{ KARAOKE_MODE: 'serveur' }, [],
@@ -278,8 +259,7 @@ if (require.main === module) {
     ];
     for (const [overrides, extra, reason] of cases) {
       const label = `${variables(overrides)} ${extra.join(' ')}`;
-      const before = footprint(root);
-      const child = launch([...demoArgs(port), ...extra], { env: serverEnv(overrides) });
+      const child = launch([...demoArgs(port), ...extra], { env: serverEnv(overrides), cwd: dir });
       try {
         const timer = setTimeout(() => child.kill('SIGKILL'), 15000);
         const { code } = await child.exited;
@@ -289,13 +269,13 @@ if (require.main === module) {
         assert.equal(child.stdoutText, '', `${label} : rien sur stdout`);
         assert.equal(await portFree(port), true, `${label} : port ${port}`);
         assert.equal(await portFree(port + 1), true, `${label} : port ${port + 1}`);
-        assert.deepEqual(footprint(root), before, `${label} : data/ et journal/ inchangés`);
+        assert.deepEqual(footprint(dir), before, `${label} : data/ et journal/ inchangés`);
       } finally { await child.stop(); }
     }
   });
 
   test('R1b refus dans une copie sans data/ : ni data/ ni journal/ créés', async () => {
-    const port = await choosePort();
+    const port = await choosePorts(3230);
     const cases = [
       // Mode serveur sans fichier de clé fourni : refus avant tout contact avec data/staff-key.
       [{ KARAOKE_STAFF_KEY_FILE: undefined, KARAOKE_PUBLIC_URL: 'http://clients.exemple.fr' },
@@ -321,19 +301,18 @@ if (require.main === module) {
   });
 
   test('R2 démarrage réel avec fichier de clé : clé jamais écrite, boucle locale sans droit', async () => {
-    const port = await choosePort();
+    const port = await choosePorts(3230);
     const env = serverEnv();
     const keyFile = env.KARAOKE_STAFF_KEY_FILE;
     const key = fs.readFileSync(keyFile, 'utf8').trim();
     const base = `http://127.0.0.1:${port}`;
-    const before = journalSizes();
-    const child = launch(demoArgs(port), { env });
+    const dir = sandboxCopy();
+    const child = launch(demoArgs(port), { env, cwd: dir });
     try {
       await waitLine(child, 'Adresse des téléphones');
-      const runtimePath = path.join(root, 'data', `runtime-${port}.json`);
       let runtime = null;
       for (let i = 0; i < 100 && !runtime; i++) {
-        try { runtime = JSON.parse(fs.readFileSync(runtimePath, 'utf8')); } catch (_) { await sleep(50); }
+        try { runtime = JSON.parse(fs.readFileSync(runtimeFile(child), 'utf8')); } catch (_) { await sleep(50); }
       }
       assert.equal(runtime?.pid, child.pid, 'data/runtime-<P>.json écrit par ce serveur');
       const state = await fetch(`${base}/api/staff/state?key=${encodeURIComponent(await staffKey(base, { keyFile }))}`);
@@ -351,8 +330,7 @@ if (require.main === module) {
       await sleep(1000);
       assert.equal(running(child), true, 'serveur toujours en marche 1 s après');
       assert.equal((await fetch(`${base}/api/staff/state?key=${encodeURIComponent(key)}`)).status, 200, 'serveur encore joignable');
-      const logged = journalAdded(before);
-      assert.ok(logged.length > 0, 'nouvelles lignes dans journal/serveur-<date>.log');
+      const logged = journalOf(dir);
       for (const [where, text] of [['stdout', child.stdoutText], ['stderr', child.stderrText], ['journal', logged]]) {
         assert.equal(text.includes(key), false, `${where} : la clé n’apparaît pas`);
         assert.equal(text.includes('staff?key='), false, `${where} : aucun lien avec clé`);
@@ -367,7 +345,7 @@ if (require.main === module) {
 
   test('R3 fuseau réel : avertissement seulement en UTC', async () => {
     for (const [zone, warned] of [['UTC', true], ['Europe/Paris', false]]) {
-      const port = await choosePort();
+      const port = await choosePorts(3230);
       const child = launch(demoArgs(port), { env: serverEnv({ TZ: zone }) });
       try {
         assert.equal(await waitLine(child, 'Fuseau horaire'), `Fuseau horaire                 : ${zone}`);
@@ -381,7 +359,7 @@ if (require.main === module) {
   test('R4 écoute : boucle locale par défaut, KARAOKE_BIND et KARAOKE_PUBLIC_BIND respectées', async t => {
     const lan = lanIPv4();
     const check = async (bind, publicBind, env) => {
-      const port = await choosePort();
+      const port = await choosePorts(3230);
       const child = launch(demoArgs(port), { env });
       try {
         assert.equal(await waitLine(child, 'Adresse des clients (QR)'),
@@ -483,7 +461,7 @@ if (require.main === module) {
     const env = serverEnv({ KARAOKE_STAFF_KEY_FILE: undefined });
     const keyPath = path.join(dir, 'data', 'staff-key');
     const start = async (expectedSource, during) => {
-      const port = await choosePort();
+      const port = await choosePorts(3230);
       const child = launch(['--port', String(port), '--public-port', String(port + 1), '--no-open'], { env, cwd: dir });
       try {
         const line = await waitLine(child, 'Clé du bar');
@@ -520,9 +498,8 @@ if (require.main === module) {
 
   // -------------------------------------------------------------- issue #25
   // Faux KaraFun de la démo (R5), commandes de clé (R6, R7, R9, R9b) et
-  // avertissement sur l'ancienne adresse de data/tables.json (R10 à R10d). R5
-  // à R7 depuis la racine (démo, ou sortie avant main()) ; R9 à R10d dans une
-  // copie sans data/last-karafun-code.json ni --code.
+  // avertissement sur l'ancienne adresse de data/tables.json (R10 à R10d). R9 à
+  // R10d : copie sans data/last-karafun-code.json ni --code.
   const pcEnv = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('KARAOKE_')));
   const copyArgs = port => ['--port', String(port), '--public-port', String(port + 1), '--no-open'];
   // Fin d'une commande ponctuelle (tuée si elle ne sort pas d'elle-même).
@@ -547,8 +524,7 @@ if (require.main === module) {
   };
   const baseUrlWarnings = child => completeLines(child).filter(line => line.startsWith('Attention : data/tables.json'));
   // Lignes d'avertissement dans les journal/serveur-<date>.log de la copie.
-  const loggedWarnings = dir => fs.readdirSync(path.join(dir, 'journal')).filter(name => /^serveur-.*\.log$/.test(name))
-    .map(name => fs.readFileSync(path.join(dir, 'journal', name), 'utf8')).join('').split(` ${OLD_WARNING}\n`).length - 1;
+  const loggedWarnings = dir => journalOf(dir).split(` ${OLD_WARNING}\n`).length - 1;
   // data/runtime-<P>.json écrit par ce serveur, après ses lignes de démarrage :
   // sa seconde écriture, sans starting (A3), la première étant faite dès que
   // le port du bar est pris, avant startNight().
@@ -565,7 +541,7 @@ if (require.main === module) {
   };
 
   test('R5 faux KaraFun de la démo : boucle locale seulement, la démo se connecte (mode PC)', async t => {
-    const port = await choosePort();
+    const port = await choosePorts(3230);
     const child = launch(demoArgs(port), { env: pcEnv() });
     try {
       assert.equal(await waitLine(child, 'Mode démo'), `Mode démo : faux KaraFun sur http://127.0.0.1:${port + 1001} (chansons de 4 s)`);
@@ -590,20 +566,19 @@ if (require.main === module) {
   });
 
   test('R6 --print-staff-url réel : le lien du bar seul sur stdout, ni journal ni port', async () => {
-    const port = await choosePort();
+    const port = await choosePorts(3230), dir = usedCopy(), before = footprint(dir);
     const env = serverEnv();
     const expected = `https://bar.exemple.fr/staff?key=${fs.readFileSync(env.KARAOKE_STAFF_KEY_FILE, 'utf8').trim()}\n`;
     for (const args of [['--port', String(port), '--print-staff-url'], ['--print-staff-url', '--port', String(port)]]) {
       const label = args.join(' ');
-      const before = footprint(root);
-      const child = launch(args, { env });
+      const child = launch(args, { env, cwd: dir });
       try {
         const { code } = await finished(child);
         assert.equal(code, 0, `${label} : code de sortie\n${outputs(child)}`);
         // Comparaison sans afficher la clé en cas d'échec.
         assert.ok(child.stdoutText === expected, `${label} : stdout exact\n${outputs(child)}`);
         assert.equal(child.stderrText, '', label);
-        assert.deepEqual(footprint(root), before, `${label} : journal/ et data/ inchangés`);
+        assert.deepEqual(footprint(dir), before, `${label} : journal/ et data/ inchangés`);
         assert.equal(await reachable('127.0.0.1', port), 'ECONNREFUSED', `${label} : port ${port} fermé`);
         assert.equal(await reachable('127.0.0.1', port + 1), 'ECONNREFUSED', `${label} : port ${port + 1} fermé`);
       } finally { await child.stop(); }
@@ -613,8 +588,8 @@ if (require.main === module) {
   test('R7 --rotate-staff-key refusé avec KARAOKE_STAFF_KEY_FILE : fichier de clé intact', async () => {
     const env = serverEnv();
     const keyBytes = fs.readFileSync(env.KARAOKE_STAFF_KEY_FILE);
-    const before = footprint(root);
-    const child = launch(['--rotate-staff-key'], { env });
+    const dir = usedCopy(), before = footprint(dir);
+    const child = launch(['--rotate-staff-key'], { env, cwd: dir });
     try {
       const { code } = await finished(child);
       assert.equal(code, 1, outputs(child));
@@ -622,7 +597,7 @@ if (require.main === module) {
         'Commande impossible : la clé du bar vient de KARAOKE_STAFF_KEY_FILE ; change ce fichier, puis redémarre la file.\n');
       assert.equal(child.stdoutText, '');
       assert.ok(fs.readFileSync(env.KARAOKE_STAFF_KEY_FILE).equals(keyBytes), 'clé du fichier identique octet pour octet');
-      assert.deepEqual(footprint(root), before, 'journal/ et data/ inchangés');
+      assert.deepEqual(footprint(dir), before, 'journal/ et data/ inchangés');
     } finally { await child.stop(); }
   });
 
@@ -649,7 +624,7 @@ if (require.main === module) {
     const first = await rotate();
     const second = await rotate();
     assert.notEqual(second, first, 'seconde rotation : autre clé');
-    const port = await choosePort();
+    const port = await choosePorts(3230);
     const child = launch(copyArgs(port), { env, cwd: dir });
     try {
       assert.equal(await waitLine(child, 'Clé du bar'), `Clé du bar                     : empreinte ${fingerprint(second)} (data/staff-key)`);
@@ -701,12 +676,12 @@ if (require.main === module) {
   test('R10 ancienne adresse de data/tables.json : avertissement une fois, soirée restaurée sur KARAOKE_PUBLIC_URL', async () => {
     const { dir, tablesBaseUrl } = oldTablesCopy();
     // 1. Mode PC, sans --demo : la soirée est sauvegardée avec l'ancienne adresse.
-    let child = launch(copyArgs(await choosePort()), { env: pcEnv(), cwd: dir });
+    let child = launch(copyArgs(await choosePorts(3230)), { env: pcEnv(), cwd: dir });
     try { await waitLine(child, 'Laisse cette fenêtre ouverte'); } finally { await child.stop(); }
     assert.equal(tablesBaseUrl(), 'https://ancien.exemple.fr', 'mode PC : adresse gardée');
     // 2. Mode serveur : soirée restaurée, avertissement exact, QR sur KARAOKE_PUBLIC_URL.
     const env = serverEnv();
-    const port = await choosePort();
+    const port = await choosePorts(3230);
     child = launch(copyArgs(port), { env, cwd: dir });
     try {
       await waitLine(child, 'Soirée restaurée');
@@ -723,7 +698,7 @@ if (require.main === module) {
     assert.equal(baseUrlWarnings(child).length, 1, 'une seule ligne d’avertissement');
     assert.equal(loggedWarnings(dir), 1, 'avertissement gardé dans journal/serveur-<date>.log');
     // 3. Démarrage suivant : plus d'écart, plus d'avertissement.
-    child = launch(copyArgs(await choosePort()), { env, cwd: dir });
+    child = launch(copyArgs(await choosePorts(3230)), { env, cwd: dir });
     try {
       await waitRuntime(child);
       assert.deepEqual(baseUrlWarnings(child), [], 'aucun avertissement une fois data/runtime-<P>.json écrit');
@@ -742,7 +717,7 @@ if (require.main === module) {
   const failedFirstStart = async ({ busy, lastLine, rewritten }) => {
     const { dir, tablesBaseUrl } = oldTablesCopy();
     const env = serverEnv();
-    const port = await choosePort();
+    const port = await choosePorts(3230);
     const blocker = net.createServer();
     await new Promise(resolve => blocker.listen(busy(port), '127.0.0.1', resolve));
     let child = launch(copyArgs(port), { env, cwd: dir });
@@ -768,7 +743,7 @@ if (require.main === module) {
     }
     // Démarrage suivant : l'écart revient tant que data/tables.json garde
     // l'ancienne adresse, puis le fichier est réécrit.
-    child = launch(copyArgs(await choosePort()), { env, cwd: dir });
+    child = launch(copyArgs(await choosePorts(3230)), { env, cwd: dir });
     try {
       await waitLine(child, 'Adresse des téléphones');
       await waitRuntime(child);
@@ -794,7 +769,7 @@ if (require.main === module) {
     const night = path.join(dir, 'data', 'soiree-a.json');
     fs.mkdirSync(night); // un dossier à la place de la sauvegarde : nightStore.load() lève
     const env = serverEnv();
-    let child = launch(copyArgs(await choosePort()), { env, cwd: dir });
+    let child = launch(copyArgs(await choosePorts(3230)), { env, cwd: dir });
     try {
       const { code } = await finished(child);
       assert.equal(code, 1, outputs(child));
@@ -809,7 +784,7 @@ if (require.main === module) {
     assert.equal(tablesBaseUrl(), 'https://ancien.exemple.fr', 'data/tables.json laissé tel quel');
     // Sauvegarde retirée : démarrage complet, l'écart est encore vu une fois.
     fs.rmdirSync(night);
-    child = launch(copyArgs(await choosePort()), { env, cwd: dir });
+    child = launch(copyArgs(await choosePorts(3230)), { env, cwd: dir });
     try { await waitRuntime(child); } finally { await child.stop(); }
     assert.deepEqual(baseUrlWarnings(child), [OLD_WARNING], 'avertissement repris au démarrage suivant');
     assert.equal(loggedWarnings(dir), 2, 'une ligne de plus au journal');

@@ -250,7 +250,7 @@ function bindTip(el, content) {
   el.addEventListener('pointerenter', show);
   el.addEventListener('pointermove', show);
   el.addEventListener('pointerleave', hideTip);
-  el.addEventListener('focus', event => {
+  el.addEventListener('focus', () => {
     const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0 };
     show({ clientX: r.left, clientY: r.top });
   });
@@ -367,7 +367,7 @@ function card({ id, title, subtitle, wide = false, draw, table, legend = null })
 }
 
 function dataTable(head, rows, { focusOf = null, sortable = null } = {}) {
-  const thead = h('thead', {}, h('tr', {}, head.map(([label, num, key], index) => {
+  const thead = h('thead', {}, h('tr', {}, head.map(([label, num, key]) => {
     const th = h('th', { class: num ? 'num' : null, scope: 'col' });
     if (sortable && key) {
       const mark = state.sort.key === key ? (state.sort.dir < 0 ? ' ↓' : ' ↑') : '';

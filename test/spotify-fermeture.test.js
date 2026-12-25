@@ -382,7 +382,7 @@ test('réglages Spotify enregistrés : l’ancien délai par défaut de 15 s pas
     const link = new SpotifyLink({ file });
     link.setOptions({ resumeDelaySec: 15 });
     assert.equal(new SpotifyLink({ file }).config.resumeDelaySec, 15, '15 s choisi après la mise à jour : gardé');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test('fermeture : « +10 min » avant le retrait, le titre reste chargé ; alerte propre à la fermeture', async () => {
@@ -652,7 +652,7 @@ test('réglages Spotify : la migration du délai de 15 s ne touche que les régl
     const file = path.join(dir, 'spotify.json');
     fs.writeFileSync(file, JSON.stringify({ clientId: '0123456789abcdef', resumeDelaySec: 15, configVersion: 3 }));
     assert.equal(new SpotifyLink({ file }).config.resumeDelaySec, 15, 'réglage plus récent : gardé');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test('soirée sauvegardée : une « Priorité » du bar le reste après un redémarrage, puis « Recalculer » l’abandonne', () => {

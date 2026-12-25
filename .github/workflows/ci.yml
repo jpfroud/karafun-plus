@@ -95,6 +95,12 @@ jobs:
           java-version: '25'
           cache: maven
           cache-dependency-path: solver/pom.xml
+      # Nom inconnu, code mort, condition impossible : tools/lint, avec son propre
+      # fichier de verrouillage (rien de plus dans le kit ni dans l'image).
+      - name: Analyser le JavaScript
+        run: |
+          npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
+          npm run lint
       - run: npm ci --ignore-scripts
       - name: Construire Timefold et les notices des dependances
         run: mvn -B -ntp -f solver/pom.xml verify org.codehaus.mojo:license-maven-plugin:add-third-party org.codehaus.mojo:license-maven-plugin:download-licenses
@@ -102,11 +108,11 @@ jobs:
       # (second chemin de test/playwright-browser.js), version épinglée.
       - name: Installer Playwright et Chromium
         run: |
-          npm install --global playwright@1.65.0
+          npm install --global playwright@1.66.0
           playwright install --with-deps chromium
-      - name: Verifier que les mesures en navigateur tourneront
-        run: |
-          node -e "if (!require('./test/playwright-browser').loadPlaywright()) { console.error('Playwright ou Chromium introuvable : les mesures en navigateur seraient ignorées.'); process.exit(1); }"
+      # Sans un outil, la suite resterait verte en ignorant des essais.
+      - name: Verifier qu'aucun essai ne sera ignore faute d'outil
+        run: node test/run-offline.js --verifier-poste
       - name: Tests automatiques hors ligne et couverture (TZ=UTC)
         env:
           TZ: UTC

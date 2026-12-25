@@ -14,6 +14,7 @@ const { PrivateEvent } = require('./private-event');
 const { PLAYED_LIMIT } = require('./song-repeats');
 const { sanitizeSettings } = require('./song-settings');
 const { sanitizeClock, clientDuration, validMaxSong } = require('./stage-progress');
+const { writeDurable } = require('./lib/durable-write');
 
 const FORMAT = 1;
 const EVENING_ID = /^\d{4}-\d{2}-\d{2}_\d{4}_[0-9a-f]{4}$/;
@@ -221,24 +222,19 @@ function photoChecksum(buf) {
   return checksum;
 }
 
+// Contenu d'un fichier, ou null au-delà de `limit` octets. Taille et contenu
+// viennent du même descripteur : le fichier jugé est le fichier lu.
+function readBounded(file, limit) {
+  const fd = fs.openSync(file, 'r');
+  try { return fs.fstatSync(fd).size > limit ? null : fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+}
+
 function savePhoto(photo, directory) {
   const filename = `${photoChecksum(photo.buf)}.bin`;
   const target = path.join(directory, filename);
   if (!fs.existsSync(target)) {
     fs.mkdirSync(directory, { recursive: true });
-    const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    let fd;
-    try {
-      fd = fs.openSync(temporary, 'wx');
-      fs.writeFileSync(fd, photo.buf);
-      fs.fsyncSync(fd);
-      fs.closeSync(fd); fd = null;
-      fs.renameSync(temporary, target);
-    } catch (error) {
-      if (fd !== undefined && fd !== null) fs.closeSync(fd);
-      try { fs.unlinkSync(temporary); } catch (_) { /* écriture déjà interrompue */ }
-      throw error;
-    }
+    writeDurable(target, photo.buf);
   }
   return { type: photo.type, file: filename };
 }
@@ -553,9 +549,8 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
       if (typeof photo.file === 'string') {
         if (!photoDir || !/^[a-f0-9]{64}\.bin$/.test(photo.file)) fail('référence photo mal formée');
         try {
-          const file = path.join(photoDir, photo.file);
-          if (fs.statSync(file).size > 400 * 1024) throw new Error('photo trop grande');
-          const buf = fs.readFileSync(file);
+          const buf = readBounded(path.join(photoDir, photo.file), 400 * 1024);
+          if (!buf) throw new Error('photo trop grande');
           const checksum = photo.file.slice(0, 64);
           if (sha256Hex(buf) !== checksum) throw new Error('empreinte photo incorrecte');
           photoChecksums.set(buf, checksum);
@@ -1011,9 +1006,11 @@ function inspectRecoveredPending(pending, queue) {
 }
 
 class NightStateStore {
-  constructor(prefix) {
+  // `disk` : système et attente des renommages refaits (essais).
+  constructor(prefix, disk = {}) {
     if (typeof prefix !== 'string' || !prefix) throw new Error('Chemin de sauvegarde manquant.');
     this.prefix = prefix;
+    this.disk = disk;
     this.sequence = 0;
     this.lastDigest = null;
     this.lastClock = null; // base de l'horloge de la sauvegarde lue (load)
@@ -1029,8 +1026,9 @@ class NightStateStore {
     const valid = [];
     for (const file of found) {
       try {
-        if (fs.statSync(file).size > MAX_FILE_BYTES) continue;
-        const envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const saved = readBounded(file, MAX_FILE_BYTES);
+        if (!saved) continue;
+        const envelope = JSON.parse(saved.toString('utf8'));
         if (envelope.version !== FORMAT || !Number.isSafeInteger(envelope.sequence) ||
           envelope.sequence < 1 || typeof envelope.checksum !== 'string' ||
           digest(envelope.payload) !== envelope.checksum) continue;
@@ -1061,24 +1059,12 @@ class NightStateStore {
     if (!force && checksum === this.lastDigest && jump === this.lastJump) return false;
     const sequence = this.sequence + 1;
     const target = this.slot(sequence);
-    const temporary = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     const timing = clock && Number.isFinite(clock.uptime) ? { uptime: clock.uptime, clockJump: clock.clockJump === true } : {};
     const bytes = Buffer.from(JSON.stringify({ version: FORMAT, sequence,
       savedAt: Date.now(), ...timing, checksum, payload }), 'utf8');
     if (bytes.length > MAX_FILE_BYTES) throw new Error('Sauvegarde de soirée trop volumineuse.');
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    let fd;
-    try {
-      fd = fs.openSync(temporary, 'wx');
-      fs.writeFileSync(fd, bytes);
-      fs.fsyncSync(fd);
-      fs.closeSync(fd); fd = null;
-      fs.renameSync(temporary, target);
-    } catch (e) {
-      if (fd !== undefined && fd !== null) fs.closeSync(fd);
-      try { fs.unlinkSync(temporary); } catch (_) { /* écriture interrompue */ }
-      throw e;
-    }
+    writeDurable(target, bytes, this.disk);
     this.sequence = sequence;
     this.lastDigest = checksum;
     this.lastJump = jump;

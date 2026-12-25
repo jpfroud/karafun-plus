@@ -29,7 +29,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-cli-persistance-'));
 process.on('exit', () => {
   // Dossier créé exclusivement sous le répertoire temporaire du test.
   if (path.resolve(work).startsWith(path.resolve(os.tmpdir()) + path.sep)) {
-    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 let serial = 0;
@@ -336,6 +336,10 @@ fs.writeFileSync(startingPreload, `'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
+// Aucun programme du poste : KaraFun est dit déjà ouvert, tout lancement fait échouer l'essai.
+const cp = require('node:child_process');
+cp.execFile = (file, args, options, callback) => setImmediate(callback, null, '1');
+cp.spawn = file => { throw new Error('programme lancé : ' + file); };
 // data/ de la copie redirigé vers le dossier d'essai (comme stopPreload).
 const realData = path.join(process.env.STOP_ROOT, 'data') + path.sep;
 const redirect = p => typeof p === 'string' && p.startsWith(realData) ? path.join(process.env.STOP_DATA, p.slice(realData.length)) : p;
@@ -363,7 +367,8 @@ test('A3 : DEMARRER face à une file qui a pris son port sans répondre : sans f
       fs.writeFileSync(events, '');
       if (runtime) fs.writeFileSync(path.join(data, `runtime-${silent.port}.json`), JSON.stringify(runtime));
       const result = await runNode(['--require', startingPreload, path.join(root, 'start-evening.js'), '--port', String(silent.port)],
-        { STOP_ROOT: root, STOP_DATA: data, STOP_EVENTS: events });
+        { STOP_ROOT: root, STOP_DATA: data, STOP_EVENTS: events, KARAFUN_EXE: process.execPath });
+      assert.doesNotMatch(result.stdout, /KaraFun démarre/, 'le KaraFun du poste n’est jamais ouvert par un essai');
       result.servers = fs.readFileSync(events, 'utf8').split('\n').filter(Boolean).length;
       return result;
     };

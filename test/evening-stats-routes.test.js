@@ -766,6 +766,35 @@ async function firstNight(options = {}) {
   return { f, pA: alice.personId, pB: bruno.personId };
 }
 
+// Règles en vigueur d'après le journal seul : celles du début, puis chaque changement.
+function rulesOf(f, id) {
+  const events = lines(f.memory.read(`data/soirees/${id}/journal.jsonl`));
+  const rules = { ...events.find(e => e.ev === 'evening.started').rules };
+  for (const e of events) if (e.ev === 'settings.changed' && e.setting in rules) rules[e.setting] = e.to;
+  return { rules, events };
+}
+
+// Avant : une soirée ouverte au démarrage notait les réglages d'origine du
+// programme, pas ceux que la sauvegarde restaurait juste après ; le rejeu et
+// les statistiques lisaient donc les mauvaises règles.
+test('soirée neuve ouverte au démarrage : le journal décrit les règles restaurées, sans les compter comme des gestes du bar', async () => {
+  const { f } = await firstNight();
+  Object.assign(f.sched.opts, { waitLine: false, tableRotation: true, firstRunMax: 2, requirePresence: true });
+  f.settings.pushDelaySec = 25;
+  await joinWithSong(f, '1', 'Chloé', 103);
+  const loaded = plain(f.saves.at(-1));
+  assert.equal(loaded.settings.pushDelaySec, 25);
+  // Le journal de cette soirée est perdu : le démarrage en ouvre un neuf.
+  const g = harness({ persistent: true, loaded });
+  g.startNight();
+  const { rules, events } = rulesOf(g, g.journal.id);
+  assert.deepEqual([rules.waitLine, rules.tableRotation, rules.firstRunMax, rules.requirePresence, rules.pushDelaySec], [false, true, 2, true, 25]);
+  assert.ok(events.filter(e => e.ev === 'settings.changed').every(e => e.restored === true));
+  const stats = await call(g, 'GET', staff(g, `/api/staff/stats?evening=${g.journal.id}`));
+  assert.equal(stats.status, 200, stats.text);
+  assert.doesNotMatch(stats.text, /"settings":[1-9]/, 'aucun réglage touché par le bar');
+});
+
 // Étape de sauvegarde du jalon 2 (C1) : après un retour arrière, une version
 // d'avant le jalon 2 refait les tables sans `instance` mais garde les
 // personnes entières, `movedFrom` compris. Revenue au jalon 2, la table
@@ -2039,6 +2068,19 @@ test('options par défaut au démarrage sur une soirée close d’office avant s
   assert.deepEqual(kept.spotify, SPOTIFY_CHANGED);
   assert.equal(b.f.settings.autoClose, undefined);
   assert.equal(notesOf(b.f).at(-1), 'Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.');
+});
+
+// ------------------------------------------------------------------ nom et logo du bar
+test('nom et logo du bar : gardés par une nouvelle soirée et par un redémarrage, hors de la sauvegarde de la soirée', async () => {
+  const { f } = await firstNight();
+  await post(f, '/api/staff/bar', { name: 'Le Bar à Thym' });
+  assert.equal(lireJson(f.memory, 'data/bar.json').name, 'Le Bar à Thym');
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(plain(f.staffState().bar), { name: 'Le Bar à Thym', logo: null }, 'nouvelle soirée');
+  assert.ok(!JSON.stringify(f.saves.at(-1)).includes('Le Bar à Thym'), 'un réglage du bar, pas de la soirée');
+  const again = harness({ persistent: true, memory: f.memory, loaded: plain(f.saves.at(-1)) });
+  again.startNight();
+  assert.deepEqual(plain(again.staffState().bar), { name: 'Le Bar à Thym', logo: null }, 'redémarrage');
 });
 
 // ------------------------------------------------------------------ options par défaut du bar et réglages d'usine

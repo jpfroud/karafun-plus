@@ -1,37 +1,39 @@
-FILE KARAOKÉ — KIT POUR LE PC DU BAR (WINDOWS 64 BITS)
+FILE KARAOKÉ — CE QUE CONTIENT CE KIT (WINDOWS 64 BITS)
 =======================================================
 
-Ce dossier contient déjà Node.js, Java 25 et toutes les dépendances de la file.
-Il n'y a rien à installer pour cette application, ni npm ni Java à lancer.
-KaraFun doit être installé séparément sur le PC du bar. Les licences du
-solveur Java et de ses dépendances sont dans LICENCES-JAVA/ ; celles du
-runtime Java sont dans solver-runtime/legal/.
-La licence du Node.js embarqué est dans node/LICENSE.
+Décompresse d'abord KIT-BAR-KARAFUN.zip en entier, par exemple sur le Bureau.
+Ne lance rien depuis l'aperçu du ZIP : la file doit pouvoir écrire dans data/.
+Ouvre ensuite le dossier karaoke-bar et suis LISEZMOI.txt, une page.
 
-1. Décompresse entièrement KIT-BAR-KARAFUN.zip sur le PC, par exemple sur
-   le Bureau. Ouvre le dossier karaoke-bar obtenu. Ne lance pas les fichiers
-   depuis l'aperçu du ZIP : la sauvegarde doit pouvoir écrire dans data/.
-2. Double-clique sur KaraFun Plus.exe. Il démarre la file en arrière-plan
-   et ouvre la page du bar dans le navigateur. Le programme tente d'ouvrir
-   KaraFun ; s'il ne le trouve pas, ouvre KaraFun manuellement. Active la
-   Télécommande dans KaraFun. Si le lanceur signale une erreur, utilise
-   DEMARRER.bat pour en lire le détail dans sa fenêtre noire.
-3. La page du bar s'ouvre. Saisis le code actuel de la Télécommande si
-   « KaraFun connecté » n'apparaît pas ; il sera mémorisé sur ce PC.
-4. Crée une table et teste son QR sur un téléphone. Pour le groupe
-   « En solo » déjà présent, crée un QR avec « Personne seule : QR
-   individuel » (écran Accueil) et teste-le de la même façon.
-   Sans domaine HTTPS préparé, utilise le Wi-Fi du bar pour cet essai : les
-   données mobiles ne peuvent pas joindre une adresse 192.168.x.x.
-5. Pour arrêter proprement, double-clique sur ARRETER.bat sur ce PC (la
-   page du bar n'a plus de bouton d'arrêt). Pour reprendre, KaraFun Plus.exe.
+DANS CE DOSSIER
+---------------
+KaraFun Plus.exe   démarre la file et ouvre la page du bar
+ARRETER.bat        arrête la file ; la soirée est gardée
+DEMARRER.bat       démarre avec une fenêtre qui montre les erreurs
+DEMO.bat           essai avec un faux KaraFun
+LISEZMOI.txt       premier démarrage, en une page
+GUIDE-BAR.md       mode d'emploi complet, bouton par bouton
+data/              créé au premier démarrage : la soirée et les réglages.
+                   Copie-le en entier après un arrêt normal, et ne le publie
+                   jamais : il contient des accès privés
+journal/           journaux techniques, à lire en cas de souci
 
-Si Windows demande l'accès réseau pour node.exe, autorise les réseaux
-privés. N'ouvre pas le port du bar (3000) vers Internet. Pour que les clients
-puissent scanner en 4G/5G, suis GUIDE-BAR.md : il faut un domaine HTTPS et un
-tunnel limité au port clients 3001. Utilise ensuite ce domaine pour TOUS les
-QR clients, y compris sur le Wi-Fi, afin de chiffrer leurs accès.
+Node.js, Java 25 et toutes les dépendances sont inclus : ni npm ni Java à
+installer. KaraFun s'installe séparément.
 
-Le dossier data/ est créé au premier démarrage et conserve la soirée.
-Sauvegarde-le en entier après arrêt normal. Ce ZIP de livraison ne contient
-aucun code KaraFun, lien QR personnel ni donnée de la soirée de test.
+RÉSEAU
+------
+Si Windows demande l'accès réseau pour node.exe, autorise les réseaux privés.
+N'ouvre pas le port du bar (3000) vers Internet. Sans domaine HTTPS préparé,
+essaie sur le Wi-Fi du bar : les données mobiles ne peuvent pas joindre une
+adresse 192.168.x.x. Pour que les clients scannent en 4G/5G, suis GUIDE-BAR.md :
+il faut un domaine HTTPS et un tunnel limité au port clients 3001. Utilise
+ensuite ce domaine pour TOUS les QR clients, y compris sur le Wi-Fi, afin de
+chiffrer leurs accès.
+
+LICENCES
+--------
+La file : LICENSE. L'optimiseur Java et ses dépendances : LICENCES-JAVA/.
+Le Java embarqué : solver-runtime/legal/. Le Node.js embarqué : node/LICENSE.
+
+Ce ZIP ne contient aucun code KaraFun, lien QR personnel ni donnée de soirée.

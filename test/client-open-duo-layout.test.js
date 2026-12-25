@@ -59,7 +59,7 @@ const { loadPlaywright, skipped } = require('./playwright-browser');
 const root = path.join(__dirname, '..');
 const ORIGIN = 'http://karaoke.test';
 const FILES = { '/t/1/secret': ['client.html', 'text/html'], '/app.css': ['app.css', 'text/css'],
-  '/client-i18n.js': ['client-i18n.js', 'text/javascript'] };
+  '/client-i18n.js': ['client-i18n.js', 'text/javascript'], '/alerts.js': ['alerts.js', 'text/javascript'] };
 
 const person = (id, name, extra = {}) => ({ id, name, active: true, songs: [], invites: [], inKaraFun: [], joinRequests: [],
   sentJoinRequests: [], canDefer: false, deferral: null, inbox: [], guestDuos: [], ...extra });
@@ -80,7 +80,7 @@ async function openPage(browser, { width, height, locale = 'fr-FR', state, ready
   const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, locale });
   // Son et vibration déjà réglés : pas de fenêtre de bienvenue par-dessus.
   await context.addInitScript(entries => {
-    try { localStorage.setItem('kfAlerts:1:secret', '1'); for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value); } catch (_) { /* privé */ }
+    try { localStorage.setItem('kfAlerts', '1'); for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value); } catch (_) { /* privé */ }
   }, storage);
   const page = await context.newPage();
   const joined = [], opened = [], control = { hold: false };

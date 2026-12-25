@@ -127,7 +127,7 @@ test('Spotify : écriture des options impossible, rien ne change en mémoire', (
     assert.equal(link.view().resumeDelaySec, 30);
     assert.equal(link.view().autoResume, false);
   } finally {
-    if (path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(dir, { recursive: true, force: true });
+    if (path.resolve(dir).startsWith(path.resolve(os.tmpdir()) + path.sep)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
   }
 });
 
@@ -503,7 +503,7 @@ test('Spotify : type d’appareil enregistré, homonyme du même type préféré
     link.setClientId('fedcba9876543210');
     assert.equal(link.view().health.state, 'disconnected');
     assert.doesNotMatch(JSON.stringify(link.view()), /"r"|jeton/, 'aucun jeton dans la vue');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test('Spotify : reprise de l’automate après un rétablissement, jamais contre un choix du bar', () => {

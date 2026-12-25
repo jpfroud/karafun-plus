@@ -232,7 +232,7 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
     assert.ok(gardes && fs.existsSync(gardes[1]) && fs.existsSync(gardes[2]), ecart.stdout);
     const garde = path.dirname(path.dirname(gardes[1]));
     assert.match(path.basename(garde), /^comparer-images-/);
-    fs.rmSync(garde, { recursive: true, force: true });
+    fs.rmSync(garde, { recursive: true, force: true, maxRetries: 3 });
     // Rien n'est prouvé (code 2) ; un rejeu déjà fait reste, avec son chemin, pour en voir la raison.
     for (const [cas, env, motif, garde] of [['rejeu sans Timefold', { FAUX_REJEU_nouvelle: '{}' }, /rejeu sans Timefold/, true],
       ['sortie illisible', { FAUX_REJEU_ancienne: 'pas du JSON' }, /sortie JSON illisible/, true],
@@ -256,7 +256,7 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
       assert.equal(Boolean(gardes), garde, `${cas} : ${r.stderr}`);
       if (gardes) {
         assert.ok(fs.existsSync(gardes[1]) && fs.readdirSync(gardes[1]).some(nom => nom.endsWith('.json')), `${cas} : rejeux annoncés mais retirés`);
-        fs.rmSync(path.dirname(gardes[1]), { recursive: true, force: true });
+        fs.rmSync(path.dirname(gardes[1]), { recursive: true, force: true, maxRetries: 3 });
       }
     }
     const imprevue = lancer({ FAUX_SANS_IID: '1' });
@@ -288,7 +288,7 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
     assert.equal(monteeChangee.status, 0, monteeChangee.stderr);
     assert.match(monteeChangee.stdout, new RegExp('À faire avant de publier :\\n- Node est monté depuis v0\\.0\\.0 : sa PR doit avoir fait l\'essai de la télécommande KaraFun '
       + `et la comparaison --json \\(AGENTS\\.md\\)\\.\\n- Node a changé \\(v${n}\\.12\\.0 puis v${n}\\.13\\.0\\) : .* id-nouvelle node test/probe-kcs\\.js <code>\\n$`));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // C9 et C10 créent leur propre dépôt : il leur faut le programme git, pas celui-ci.
@@ -341,7 +341,7 @@ test('C9 sur un vrai dépôt git : montée seule, essai rappelé ; puis une empr
     assert.match(r.stdout, new RegExp(`node:\\S+ : ${empreinte(5).slice(7, 19)} devenue `));
     assert.equal(r.status, 2, r.stderr);
     assert.match(r.stderr, /ÉCHEC : Construction de l'image ancienne/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 test('C10 montée de Java seule, Maven compris : rien à comparer, le bilan de la montée rappelé en fin de sortie (git seul, sans bash ni Docker)', { skip: gitPresent ? false : 'git absent' }, () => {
@@ -358,5 +358,5 @@ test('C10 montée de Java seule, Maven compris : rien à comparer, le bilan de l
     assert.match(r.stdout, /rien à comparer/);
     assert.match(r.stdout, /À faire avant de publier :\n- Montée depuis v0\.0\.0 de maven:\S+ et eclipse-temurin:\S+ : sa PR doit avoir fait le bilan d'une vraie soirée et la comparaison --json \(AGENTS\.md\)\.\n$/);
     assert.doesNotMatch(r.stdout, /Node est monté|Node a changé/, 'Node n’est pas monté');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });

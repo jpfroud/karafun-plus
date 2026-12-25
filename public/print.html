@@ -17,6 +17,11 @@
   .card p { margin: 4px 0; font-size: 14px; }
   /* Un QR ne dépasse jamais sa carte (téléphone) ; il garde sa taille sur ordinateur et à l'impression. */
   .card img { width: 190px; height: auto; aspect-ratio: 1; max-width: 100%; }
+  /* Nom et logo du bar, en tête de chaque carte. */
+  .card .bar-id { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .card .bar-id img { width: auto; height: auto; max-height: 32px; max-width: 107px; aspect-ratio: auto; border-radius: 5px; }
+  .card.event-card .bar-id { font-size: 22px; gap: 12px; margin-bottom: 12px; }
+  .card.event-card .bar-id img { max-height: 60px; max-width: 200px; }
   .url { font-size: 11px; color: #555; word-break: break-all; }
   .card.event-card { grid-column: 1 / -1; border: 3px solid #111; }
   .card.event-card h2 { font-size: 40px; }
@@ -28,7 +33,7 @@
 </style>
 </head>
 <body>
-<div class="bar"><button id="printBtn" onclick="print()" disabled>Imprimer</button> <span id="info"></span></div>
+<div class="bar"><button id="printBtn" disabled>Imprimer</button> <span id="info"></span></div>
 <div class="notice" id="accessNotice" role="status">Vérification du type d'accès des QR codes…</div>
 <label class="check"><input type="checkbox" id="confirmAccess" disabled> <span id="confirmLabel">Je vérifie l'accès des clients avant d'imprimer.</span></label>
 <div class="grid" id="grid"></div>
@@ -58,6 +63,7 @@
   const confirmAccess = document.getElementById('confirmAccess');
   const confirmLabel = document.getElementById('confirmLabel');
   const printBtn = document.getElementById('printBtn');
+  printBtn.onclick = () => print();
   try {
     const r = await fetch('/api/staff/state' + (key ? `?key=${encodeURIComponent(key)}` : ''), { cache: 'no-store', headers: { 'x-staff-key': key } });
     const S = await r.json();
@@ -88,14 +94,15 @@
       : 'Vérifie l’accès ci-dessous avant d’imprimer : chaque QR contient le lien unique de sa table.';
     confirmAccess.disabled = missing.length > 0;
     confirmAccess.onchange = () => { printBtn.disabled = missing.length > 0 || !confirmAccess.checked; };
-    const eventCard = event ? `<div class="card event-card">
+    const bar = S.bar ? `<div class="bar-id">${S.bar.logo ? `<img src="${esc(S.bar.logo)}" alt="">` : ''}${S.bar.name ? `<span>${esc(S.bar.name)}</span>` : ''}</div>` : '';
+    const eventCard = event ? `<div class="card event-card">${bar}
       <h2>Événement privé</h2>
       <p><b>Scanne avec ton propre téléphone pour choisir tes chansons 🎤</b></p>
       <img src="${esc(qrSrc(event))}" alt="QR de l’événement privé">
       <p>Chacun scanne une fois avec son téléphone et gère ses chansons. Page perdue : rescanne ce QR.</p>
       <p><b>${localOnly ? 'Connexion au Wi-Fi du lieu requise' : 'Accès HTTPS par Internet'}</b></p>
       <p class="url">${esc(event.url)}</p></div>` : '';
-    grid.innerHTML = eventCard + tables.map(t => `<div class="card">
+    grid.innerHTML = eventCard + tables.map(t => `<div class="card">${bar}
       <h2>${esc(t.name)}</h2>
       <p><b>Scanne pour chanter 🎤</b></p>
       ${t.url && t.qrUrl ? `<img src="${esc(qrSrc(t))}" alt="QR de ${esc(t.name)}">` : '<p>QR indisponible</p>'}

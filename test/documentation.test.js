@@ -25,7 +25,8 @@ const exists = file => fs.existsSync(path.join(root, ...file.split('/')));
 const flat = text => text.replace(/\s+/g, ' ');
 
 const GUIDE = 'DEPLOIEMENT-SERVEUR.md';
-const DOCS = ['README.md', 'GUIDE-BAR.md', 'LISEZMOI.txt', 'CONTEXTE-REPRISE.md', '.github/RELEASE.md', 'AGENTS.md', 'SECURITY.md', 'CONTRIBUTING.md', GUIDE];
+const DOCS = ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'GUIDE-BAR.md', 'LISEZMOI.txt', 'CONTEXTE-REPRISE.md', '.github/RELEASE.md',
+  'AGENTS.md', 'SECURITY.md', 'CONTRIBUTING.md', GUIDE];
 // Variables du mode serveur et de l'exploitation (épopée #18), et
 // KARAOKE_REPAIR, qui coupe la réparation des soirées dans les deux modes
 // (plan du 8 novembre, A6).
@@ -158,7 +159,9 @@ const TESTS_DEUX_MODES = ['test/startup-port.test.js', 'test/staff-ui-coverage.t
 // Hôtes permis dans le guide (un sous-domaine aussi) ; IPv4 permises en plus
 // des bases des blocs CIDR du contrat (DEFAULT_TRUSTED_PROXIES de server.js).
 const HOTES = ['exemple.fr', 'github.com', 'ghcr.io', 'karafun.com', 'karafun.fr', 'spotify.com', 'docker.com',
-  'letsencrypt.org', 'ovhcloud.com', 'containerd.io'];
+  'letsencrypt.org', 'ovhcloud.com', 'containerd.io',
+  // Services de notifications des navigateurs (lib/web-push.js).
+  'push.apple.com', 'fcm.googleapis.com', 'updates.push.services.mozilla.com', 'notify.windows.com'];
 const IPV4 = ['127.0.0.1', '0.0.0.0', '1.1.1.1', '8.8.8.8'];
 // Domaines de premier niveau repérés hors URL : tous ceux de deux lettres
 // (pays), sauf les extensions de fichier du guide, et les génériques courants
@@ -171,7 +174,7 @@ const EXTENSIONS = new Set(['md', 'js', 'sh', 'py', 'gz', 'conf', 'exe', 'bat', 
 // Tout autre mot pointé, quel que soit son dernier niveau (.studio), accents
 // compris, sauf un membre de code : après « . », « / », « \ » ou « $ », ou
 // suivi de « ( ».
-const MOT_POINTE = /(?<![\p{L}\p{N}_.\/\\$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}_(-])/gu;
+const MOT_POINTE = /(?<![\p{L}\p{N}_./\\$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}_(-])/gu;
 // Chemins du dépôt repérés dans une commande citée entre accents graves.
 const CHEMIN_DEPOT = /^(?:test|tools|scripts|deploy|solver|public|launcher|\.claude|\.github)\/[\w./-]+$/;
 // Premiers segments qui ne sont pas des chemins du dépôt : données, journaux,
@@ -328,6 +331,63 @@ test('J6 liens et chemins cités', () => {
       const first = target.split('/')[0];
       if (HORS_DEPOT.has(first) || chemin_exempte(target) || NON_CHEMIN.some(pattern => pattern.test(target))) continue;
       assert.ok(exists(target), message(target));
+    }
+  }
+});
+
+// Texte d'un document sans ses blocs de code, dont les « # » ne sont pas des titres.
+const sansCode = text => text.replace(/^( *)(```|~~~)[^\n]*\n[\s\S]*?^\1\2 *$/gm, '');
+// Titres d'un document, sous la forme que GitHub donne à leur ancre.
+function ancres(file) {
+  const vues = new Map();
+  return new Set([...sansCode(read(file)).matchAll(/^#{1,6} (.+)$/gm)].map(([, title]) => {
+    const slug = title.replace(/[`*]/g, '').trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-');
+    const n = vues.get(slug) || 0;
+    vues.set(slug, n + 1);
+    return n ? `${slug}-${n}` : slug;
+  }));
+}
+
+test('J21 un lien vers un titre trouve ce titre', () => {
+  let suivis = 0;
+  for (const file of [...DOCS, 'TODOS.md', 'DESIGN.md'].filter(name => name.endsWith('.md'))) {
+    for (const [, raw] of sansCode(read(file)).matchAll(/\]\(([^)\s]*#[^)\s]+)\)/g)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) continue;
+      const [chemin, ancre] = raw.split('#');
+      const cible = chemin ? path.posix.normalize(path.posix.join(path.posix.dirname(file), chemin)) : file;
+      if (!cible.endsWith('.md')) continue;
+      assert.ok(ancres(cible).has(decodeURIComponent(ancre)), `${file} : aucun titre de ${cible} pour #${ancre}`);
+      suivis++;
+    }
+  }
+  assert.ok(suivis >= 20, `seulement ${suivis} liens vers un titre : le relevé ne les voit plus`);
+});
+
+test('J22 pas de mur de texte dans les documents', () => {
+  // Le guide du bar a eu des paragraphes de 13 000 caractères : personne ne les lisait. Au-delà de la
+  // limite, couper en paragraphes, en liste ou sous un titre. Une puce ou une ligne de tableau compte seule.
+  const LIMITE = 1400;
+  for (const file of ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'GUIDE-BAR.md', 'CONTRIBUTING.md',
+    'CONTEXTE-REPRISE.md', '.github/RELEASE.md', 'SECURITY.md', 'AGENTS.md', 'CLAUDE.md', 'DESIGN.md', 'TODOS.md', GUIDE]) {
+    for (const bloc of sansCode(read(file)).split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.) |\|)/)) {
+      const long = flat(bloc).trim();
+      assert.ok(long.length <= LIMITE, `${file} : paragraphe de ${long.length} caractères (${LIMITE} au plus) : « ${long.slice(0, 80)}… »`);
+    }
+  }
+});
+
+test('J23 DESIGN.md dit les couleurs et les classes que la feuille de style a vraiment', () => {
+  const css = read('public/app.css'), charte = read('DESIGN.md');
+  const racine = /^:root \{([\s\S]*?)^\}/m.exec(css)[1];
+  const couleurs = text => Object.fromEntries([...text].map(([, name, value]) => [name, value]));
+  assert.deepEqual(couleurs(charte.matchAll(/^\| `(--[\w-]+)` \| `(#[0-9a-f]{6})` \|/gm)),
+    couleurs(racine.matchAll(/(--[\w-]+): (#[0-9a-f]{6});/g)), 'tableau des couleurs = :root de public/app.css');
+  const styles = css + ['client', 'staff', 'stats'].map(page => read(`public/${page}.html`)).join('\n');
+  const classes = [...charte.matchAll(/`((?:body)?(?:\.[a-z][\w-]*)+)`/g)].map(([, name]) => name).filter(name => name !== '.css');
+  assert.ok(classes.length >= 15, `${classes.length} classes citées seulement`);
+  for (const name of classes) {
+    for (const part of name.split('.').slice(1)) {
+      assert.match(styles, new RegExp(`\\.${part}(?![\\w-])[^{}]*\\{`), `DESIGN.md : ${name} n'a aucun style`);
     }
   }
 });
@@ -749,7 +809,7 @@ const remplir = (lignes, repere, valeur) => valeur === null ? lignes : lignes.ma
 const refusAttendu = valeur => `Identifiant de soirée invalide : ${valeur ?? ''} (forme 2026-11-06_2040_ab12). Rien ne change.`;
 function dossierVide(t) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-garde-'));
-  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 }));
   return dossier;
 }
 // Bloc bash du guide lancé comme collé dans un terminal : chaque ligne relue
@@ -862,8 +922,9 @@ function instantane(dir) {
 // qu'il charge, au dossier de l'application comme dans l'image et le kit.
 function dossierEssai(t) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-bar-'));
-  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
-  for (const file of ['evening-journal.js', 'evening-bounds.js', 'evening-split.js']) fs.copyFileSync(path.join(root, file), path.join(dossier, file));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 }));
+  fs.mkdirSync(path.join(dossier, 'lib'));
+  for (const file of ['evening-journal.js', 'evening-bounds.js', 'evening-split.js', 'lib/durable-write.js']) fs.copyFileSync(path.join(root, file), path.join(dossier, file));
   return { dossier, ids: dossierReparation.preparerDossier(dossier) };
 }
 
@@ -903,7 +964,7 @@ test('A6 : §18, commandes node lancées sans leur préfixe dans un dossier d’
   assert.deepEqual(lancer('controle', ids.decoupee), ok(`${endedAt}\n`));
   assert.deepEqual(lancer('controle', ids.sansFin), ok('undefined\n'), 'copie sans endedAt');
   assert.deepEqual(lancer('liste', ids.decoupee), ok(`${ids.morceau}\n`), 'le seul morceau, jamais <id> ni « notes »');
-  fs.rmSync(soiree(ids.morceau), { recursive: true });
+  fs.rmSync(soiree(ids.morceau), { recursive: true, maxRetries: 3 });
   assert.deepEqual(lancer('recopie', ids.decoupee), ok(`${ids.decoupee} : original recopié\n`));
   for (const name of ['journal.jsonl', 'meta.json', 'summary.json']) {
     assert.equal(fs.readFileSync(soiree(`${ids.decoupee}/${name}`), 'utf8'), fs.readFileSync(copie(name), 'utf8'), `${name} recopié`);
@@ -1007,7 +1068,7 @@ test('A6 : test/dossier-reparation.js : aide (code 0), option fausse ou dossier 
   assert.deepEqual(run(['--x']), { code: 2, out: '', err: `Option inconnue : --x\n\n${dossierReparation.USAGE}` });
   assert.deepEqual(run(['a', 'b']), { code: 2, out: '', err: `Un seul dossier attendu : b en trop\n\n${dossierReparation.USAGE}` });
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'dossier-reparation-'));
-  t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(dossier, { recursive: true, force: true, maxRetries: 3 }));
   const first = run([dossier]);
   assert.equal(first.code, 0, first.err);
   assert.deepEqual(Object.keys(JSON.parse(first.out)).sort(), ['autre', 'decoupee', 'enEchec', 'morceau', 'nonSoiree', 'sansFin']);

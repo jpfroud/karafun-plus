@@ -24,7 +24,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Clé du bar du harnais `server: true` : tirée à chaque exécution, jamais affichée.
 const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-sondes-'));
-after(() => fs.rmSync(keyDir, { recursive: true, force: true }));
+after(() => fs.rmSync(keyDir, { recursive: true, force: true, maxRetries: 3 }));
 const KEY_FILE = path.join(keyDir, 'staff-key');
 fs.writeFileSync(KEY_FILE, crypto.randomBytes(16).toString('base64url') + '\n', { mode: 0o600 });
 const withoutKaraoke = env => Object.fromEntries(Object.entries(env).filter(([name]) => !name.toUpperCase().startsWith('KARAOKE_')));

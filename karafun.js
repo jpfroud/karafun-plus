@@ -2,10 +2,12 @@
 /* Pont vers la télécommande KaraFun : KCS JSON actuel, socket.io v2 historique
  * et démo. Découverte des paramètres officiels sans exécuter de code distant. */
 const EventEmitter = require('events');
+const { randomInt } = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const io = require('socket.io-client');
 const { KcsTransport } = require('./kcs-transport');
+const { writeSmallFile } = require('./lib/durable-write');
 const { rangesFrom, addOptions, queueItemOptions, clampSettings, songTracksOf, guideVoicesOf, liveFromStatus, TRACK,
   kcsNumber, DEFAULTS: SETTINGS_DEFAULTS } = require('./song-settings');
 // Lectures typées des trames KaraFun : une valeur d'un type imprévu compte
@@ -106,28 +108,46 @@ function normalizeKcsItem(item) {
 // Les droits d'administrateur sont donnés dans KaraFun à un participant
 // nommé. Le nom de ce programme doit donc rester le même d'une reconnexion à
 // l'autre, et même après un redémarrage : il est conservé dans data/.
+// Avec lui (`device`), le cookie durable que la page de la télécommande donne
+// à chaque appareil. Sans ce cookie, chaque page ferait de la file un nouvel
+// appareil : KaraFun, qui garde l'ancienne connexion plus de 15 min, lui
+// refuserait son nom, puis toutes ses commandes. Rendu à la page suivante,
+// comme par un téléphone qui revient, le nom est accepté aussitôt. Le même
+// vaut pour karafun.com et karafun.fr, que la file essaie tour à tour (mesuré
+// sur le vrai KaraFun le 25 décembre 2026). Il désigne la file auprès de
+// KaraFun : jamais dans un journal ni sur une page.
+const DEVICE_COOKIE = 'remote_uid';
+const isDevice = value => typeof value === 'string' && /^[\w.%~-]{1,200}$/.test(value);
 function loadIdentity(file) {
-  if (!file) return null;
+  const identity = { suffix: null, device: null };
+  if (!file) return identity;
   try {
-    const value = Number(JSON.parse(fs.readFileSync(file, 'utf8')).suffix);
-    return Number.isInteger(value) && value >= 1000 && value <= 9999 ? value : null;
-  } catch { return null; }
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')), suffix = Number(saved.suffix);
+    if (Number.isInteger(suffix) && suffix >= 1000 && suffix <= 9999) identity.suffix = suffix;
+    if (isDevice(saved.device)) identity.device = saved.device;
+  } catch { /* premier démarrage, ou fichier abîmé */ }
+  return identity;
 }
 
 // Écriture atomique d'un petit fichier JSON de data/. Rend false si le
 // disque refuse : l'information reste alors en mémoire pour cette exécution.
 function writeJson(file, value) {
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const temporary = `${file}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(value));
-    fs.renameSync(temporary, file);
+    writeSmallFile(file, JSON.stringify(value));
     return true;
   } catch { return false; }
 }
 
-function saveIdentity(file, suffix) {
-  if (file) writeJson(file, { suffix });
+// Cookie d'appareil d'une réponse de KaraFun, ou null.
+function deviceFrom(response) {
+  let lines = [];
+  try { lines = response.headers?.getSetCookie?.() ?? []; } catch { /* en-têtes illisibles */ }
+  for (const line of lines) {
+    const [pair] = String(line).split(';');
+    const value = pair.startsWith(`${DEVICE_COOKIE}=`) ? pair.slice(DEVICE_COOKIE.length + 1).trim() : null;
+    if (isDevice(value)) return value;
+  }
+  return null;
 }
 
 // Un seul programme par dossier data/ : deux files lancées depuis le même
@@ -197,11 +217,24 @@ const GUEST_RIGHTS = [
   ['sendPhotos', 'envoyer des photos'],
 ];
 
-// Nom encore tenu par une ancienne connexion : le même nom est redemandé
+// Nom encore tenu par un autre appareil (cookie d'appareil perdu ou d'avant
+// cette version, autre File karaoké du même nom) : le même nom est redemandé
 // toutes les 4 s, puis la file en prend un autre après environ 2 min. Le
-// délai court sur toute la durée du conflit, pas par WebSocket.
+// délai court sur toute la durée du conflit, pas par WebSocket. D'ici là,
+// KaraFun refuse toute commande : la file n'en envoie pas (awaitingName).
 const NAME_RETRY_MS = 4000;
 const NAME_SWITCH_MS = 120000;
+const NAME_REQUEST = 'remote.UpdateUsernameRequest';
+const nameTaken = payload => payload?.type === 4 && /username is already used/i.test(kcsText(payload.message));
+const nameRefusal = username => `KaraFun n’a pas encore accepté le nom ${username} et refuse les commandes de la file : ` +
+  'réessaie dans un instant, ou fais-le dans KaraFun.';
+// Fermeture de la plus ancienne de deux connexions du même appareil (vrai
+// KaraFun, 25 décembre 2026) : une autre File karaoké a le même cookie (dossier
+// data/ copié). Chacune couperait l'autre sans fin. Celle qui tournait depuis
+// une minute revient sous son nom, avec ses droits ; l'autre, coupée à son
+// tour peu après son arrivée, devient un autre appareil.
+const SAME_DEVICE = 4090;
+const SAME_DEVICE_SETTLED_MS = 60000;
 // Modes Battle gardés en mémoire (un par titre vu dans KaraFun).
 const BATTLE_MODS_MAX = 2000;
 // Reconnexions par l'URL KCS gardée (sans relire la page) : 3 s, 6 s, 12 s,
@@ -315,7 +348,7 @@ const freshSupport = () => ({ pitch: 'unknown', tempo: 'unknown', trackVolume: '
   addOptions: 'unknown' });
 // Demandes dont l'absence de réponse n'est qu'un avertissement : la file
 // garde la connexion tant que KaraFun parle (chien de garde du transport).
-const SOFT_REQUESTS = new Set(['remote.UpdateUsernameRequest', ...Object.keys(SETTING_REQUESTS)]);
+const SOFT_REQUESTS = new Set([NAME_REQUEST, ...Object.keys(SETTING_REQUESTS)]);
 // Battements de KaraFun : gardés dans le fichier, comptés à l'écran.
 const NOISE = new Set(['core.PingRequest', 'core.PingResponse', 'core.TimestampRequest', 'core.TimestampResponse']);
 // En-têtes de navigateur ordinaires, comme pour le catalogue.
@@ -454,8 +487,11 @@ class KaraFunBridge extends EventEmitter {
       identityFile = null;
     }
     this.identityFile = identityFile;
-    this.loginSuffix = loadIdentity(identityFile) || Math.floor(1000 + Math.random() * 9000);
-    saveIdentity(identityFile, this.loginSuffix);
+    const identity = loadIdentity(identityFile);
+    this.loginSuffix = identity.suffix || randomInt(1000, 10000);
+    this._device = identity.device;
+    this._ownDevice = false; // appareil repris à neuf après une fermeture SAME_DEVICE
+    this._saveIdentity();
     this.permissionWarning = null;
     this.bestPermissions = null;
     // Droits des invités de la télécommande vus quand la file n'était pas
@@ -682,20 +718,28 @@ class KaraFunBridge extends EventEmitter {
     }
   }
 
-  // Dernier recours : KaraFun refuse durablement le nom habituel. Après un
-  // redémarrage rapide, KaraFun garde souvent l'ancienne connexion quelques
-  // dizaines de secondes : on attend donc environ deux minutes avant de
-  // changer de nom, sauf si le bar le demande. Le bar peut fermer l'avis ;
-  // il revient à un nouveau changement de nom.
-  _changeIdentity(byBar = false) {
+  _saveIdentity() {
+    if (this.identityFile) writeJson(this.identityFile, { suffix: this.loginSuffix, device: this._device });
+  }
+
+  // Dernier recours : KaraFun refuse durablement le nom habituel, tenu par un
+  // autre appareil. On attend environ deux minutes avant de changer de nom,
+  // sauf si le bar le demande (`why` : 'bar') ou si une autre File karaoké est
+  // le même appareil ('copy', SAME_DEVICE) : celle-ci en devient un autre.
+  // Le bar peut fermer l'avis ; il revient à un nouveau changement de nom.
+  _changeIdentity(why = 'taken') {
     const previous = this.username;
-    this.loginSuffix = Math.floor(1000 + Math.random() * 9000);
-    saveIdentity(this.identityFile, this.loginSuffix);
-    this.identityNotice = byBar ?
+    this.loginSuffix = randomInt(1000, 10000);
+    if (why === 'copy') { this._device = null; this._ownDevice = true; }
+    this._saveIdentity();
+    this.identityNotice = why === 'bar' ?
       `À ta demande, la file s’appelle maintenant ${this.username} (au lieu de ${previous}). Donne-lui les droits d’administrateur dans les participants de la télécommande KaraFun.` :
+      why === 'copy' ?
+      `Une autre File karaoké est connectée à KaraFun avec le même nom ${previous} (dossier copié ?) : celle-ci s’appelle maintenant ${this.username}. Ferme celle qui ne sert pas, ou donne aussi à ce nom les droits d’administrateur dans KaraFun.` :
       `KaraFun gardait encore l’ancienne connexion ${previous} : la file s’appelle maintenant ${this.username}. Si l’envoi de titres échoue, redonne-lui les droits d’administrateur dans KaraFun.`;
-    this._record('info', 'identity-changed', { previous, next: this.username, byBar });
-    this._log(`KaraFun : nom changé ${previous} → ${this.username} (${byBar ? 'demande du bar' : `nom encore pris après ${duration(Date.now() - (this.nameConflictSince ?? Date.now()))}`}).`);
+    this._record('info', 'identity-changed', { previous, next: this.username, byBar: why === 'bar', ...(why === 'copy' ? { copy: true } : {}) });
+    this._log(`KaraFun : nom changé ${previous} → ${this.username} (${why === 'bar' ? 'demande du bar' : why === 'copy' ? 'autre File karaoké sur le même appareil' :
+      `nom encore pris après ${duration(Date.now() - (this.nameConflictSince ?? Date.now()))}`}).`);
     this.nameConflictSince = null;
     this.nameConflictTries = 0;
   }
@@ -706,35 +750,46 @@ class KaraFunBridge extends EventEmitter {
   // des deux minutes. Refusé si le nom actuel fonctionne.
   forceNewName() {
     if (this.ready && this.nameConflictSince == null) throw new Error(`Le nom ${this.username} fonctionne : rien à changer.`);
-    this._changeIdentity(true);
+    this._changeIdentity('bar');
     if (this.connected && this._link.authenticated) this._link.askName();
     this.emit('change');
   }
 
   releaseIdentity() { this.identityLock?.release(); }
 
+  // KaraFun envoie sa file et la lecture avant de répondre au nom demandé, et
+  // tant qu'il ne l'a pas accepté il répond à toute commande « You need to set
+  // your username to perform this action » : la file suit la scène (`ready`),
+  // mais n'envoie rien (_checkCommands ; server.js, sendStop et commandsHeld).
+  get awaitingName() { return this._link.awaitingName === true; }
+
   // Nom refusé car encore pris : même nom redemandé, puis autre nom.
   _nameUsed(ask) {
-    const now = Date.now();
     if (this.nameConflictSince == null) {
-      this.nameConflictSince = now;
+      this.nameConflictSince = Date.now();
       this.nameConflictTries = 0;
       this._record('info', 'name-conflict', { username: this.username });
       this._log(`KaraFun : le nom ${this.username} est encore pris par une ancienne connexion ; même nom redemandé toutes les 4 s, autre nom dans ${duration(NAME_SWITCH_MS)} si besoin.`);
     }
     this.nameConflictTries++;
     this._setPhase('waiting-name');
-    if (now - this.nameConflictSince >= NAME_SWITCH_MS) {
+    this._askNameAgain(ask, NAME_RETRY_MS);
+  }
+
+  // Suite d'un refus, ou de 8 s de silence pendant un conflit.
+  _askNameAgain(ask, delay) {
+    if (Date.now() - this.nameConflictSince >= NAME_SWITCH_MS) {
       this._changeIdentity();
       ask(0);
     } else {
       this.lastError = `KaraFun garde encore l’ancienne connexion de ${this.username} ; nouvel essai dans quelques secondes.`;
-      ask(NAME_RETRY_MS);
+      ask(delay);
     }
     this.emit('change');
   }
 
   _nameAccepted() {
+    this._link.awaitingName = false;
     this.lastError = null;
     if (!this._link.nameAccepted) {
       this._link.nameAccepted = true;
@@ -984,7 +1039,7 @@ class KaraFunBridge extends EventEmitter {
     this._setPhase('discovering');
     this.emit('change');
     const sentAt = Date.now();
-    const found = await this._discover(base);
+    const found = await this._discover(base, active);
     if (!active()) return;
     // Une vraie réponse de KaraFun lève la limite.
     if (found.status && found.kind !== 'refused' && this._limit) { this._limit = null; this._savePages(); }
@@ -1028,19 +1083,33 @@ class KaraFunBridge extends EventEmitter {
   // WebSocket impossible à créer : absent (Node trop ancien) ou URL refusée.
   _socketFailure() { return typeof globalThis.WebSocket === 'function' ? 'bad-page' : 'no-websocket'; }
 
-  // Lit la page publique de la télécommande. Ne garde que l'état HTTP, les
-  // hôtes et la présence des clés attendues : jamais le HTML ni l'URL KCS,
-  // qui contiennent un jeton.
-  async _discover(base) {
+  // Page de la télécommande sur l'un des deux sites. Le code n'a que des chiffres
+  // (connect) ; encodé en plus, il en reste un seul morceau, quoi qu'il contienne.
+  _remotePage(base) { return `${base}/${encodeURIComponent(this.code)}/`; }
+
+  // Lit la page publique de la télécommande, avec le cookie de cet appareil.
+  // Rend l'état HTTP, les hôtes et la présence des clés attendues : jamais le
+  // HTML ni l'URL KCS, qui contiennent un jeton.
+  async _discover(base, active = () => true) {
     const info = { host: new URL(base).hostname };
+    const headers = { ...DISCOVERY_HEADERS, ...(this._device ? { Cookie: `${DEVICE_COOKIE}=${this._device}` } : {}) };
     let response, html;
     try {
-      response = await fetch(`${base}/${this.code}/`, { headers: { ...DISCOVERY_HEADERS }, signal: AbortSignal.timeout(10000) });
+      response = await fetch(this._remotePage(base), { headers, signal: AbortSignal.timeout(10000) });
       html = String(await response.text());
     } catch (error) {
       return { ...info, kind: ['TimeoutError', 'AbortError'].includes(error?.name) ? 'timeout' : 'network' };
     }
+    if (active()) this._keepDevice(deviceFrom(response));
     return classifyDiscovery(info.host, response, html);
+  }
+
+  // Une lecture abandonnée entre-temps ne compte pas : son appareil n'est pas
+  // celui de la connexion ouverte.
+  _keepDevice(device) {
+    if (!device || device === this._device) return;
+    this._device = device;
+    this._saveIdentity();
   }
 
   // `mode` : 'socket' quand une URL gardée reste à réessayer (réseau coupé,
@@ -1181,13 +1250,13 @@ class KaraFunBridge extends EventEmitter {
       this._discoveryFailures = 0;
       this._urlFailures = 0;
     };
-    // KaraFun garde parfois l'ancien nom quelques secondes après une coupure.
-    // On redemande alors le MÊME nom un moment, pour conserver les droits
-    // d'administrateur donnés à ce participant, avant d'en changer.
+    // Nom encore tenu par un autre appareil : on redemande le MÊME nom un
+    // moment, pour conserver les droits d'administrateur donnés à ce
+    // participant, avant d'en changer.
     let usernameTimer = null;
     let softWarned = false;
     socket.once('close', () => clearTimeout(usernameTimer));
-    const updateUsername = () => socket.send('remote.UpdateUsernameRequest', { username: this.username });
+    const updateUsername = () => socket.send(NAME_REQUEST, { username: this.username });
     const askName = (delay = 0) => {
       clearTimeout(usernameTimer);
       const send = () => { if (active()) { try { updateUsername(); } catch (_) { /* reconnexion */ } } };
@@ -1215,6 +1284,7 @@ class KaraFunBridge extends EventEmitter {
       const p = m.payload || {};
       if (m.type === 'core.AuthenticatedEvent') {
         this._link.authenticated = true;
+        this._link.awaitingName = true;
         proven();
         if (!this.ready) this._setPhase('waiting-name');
         if (this._failures % 10 === 0) this._log(`KaraFun : code accepté, demande du nom ${this.username}.`);
@@ -1322,11 +1392,11 @@ class KaraFunBridge extends EventEmitter {
         this._forgetKcs(null, 'AppLeftEvent répétés');
         this._retry(reason, { mode: 'page' });
       } else if (m.type === 'Error') {
-        // Raison entière pour reconnaître le conflit de nom ; bornée pour le bar.
         const reason = kcsText(p.message);
-        if (p.type === 4 && /username is already used/i.test(reason)) {
+        if (nameTaken(p)) {
           // L'Error répond à la demande de nom, même sans son identifiant.
-          if (m.id === undefined) socket.settle('remote.UpdateUsernameRequest');
+          if (m.id === undefined) socket.settle(NAME_REQUEST);
+          this._link.awaitingName = true;
           this._nameUsed(askName);
           return;
         }
@@ -1343,6 +1413,9 @@ class KaraFunBridge extends EventEmitter {
       // de titre (même type de demande) ; elle va au suivi de la Battle.
       if (this._battleModes.has(message.id)) this._battleModeAnswer(message.id, message);
       else if (SETTING_REQUESTS[type]) this._settingsAnswer(SETTING_REQUESTS[type], message);
+      // Nom refusé pour une autre raison (jamais vu) : il n'est pas redemandé,
+      // et une file retenue sans fin serait pire que des commandes refusées.
+      else if (type === NAME_REQUEST && message.type === 'Error' && !nameTaken(message.payload)) this._link.awaitingName = false;
       else if (this._optionAdds.has(message.id)) {
         const add = this._optionAdds.get(message.id);
         this._optionAdds.delete(message.id);
@@ -1366,6 +1439,13 @@ class KaraFunBridge extends EventEmitter {
       this.unreachable = true;
       this.lastError = message;
       this._record('info', 'connexion-perdue', message);
+      // Une seule fois : l'appareil neuf n'est celui de personne d'autre.
+      if (code === SAME_DEVICE && !this._ownDevice && Date.now() - (this._link.provenAt ?? Date.now()) < SAME_DEVICE_SETTLED_MS) {
+        this._changeIdentity('copy');
+        this._forgetKcs(code);
+        this._retry('Autre File karaoké avec le même nom', { mode: 'page' });
+        return;
+      }
       if (this._link.provenAt != null) { this._retry(reason); return; }
       if (urlRejected(code)) {
         this._forgetKcs(code);
@@ -1391,6 +1471,11 @@ class KaraFunBridge extends EventEmitter {
       this._record('info', 'sans-reponse', type);
       if (this._battleModes.has(id)) this._battleModeAnswer(id, null);
       else if (SETTING_REQUESTS[type]) this._settingsAnswer(SETTING_REQUESTS[type], null);
+      // Silence sur le nom. Pendant un conflit, rien ne dit qu'il est rendu : il
+      // est redemandé, sinon la file attendrait sans fin. Sinon, il est pris
+      // pour accepté.
+      else if (this.nameConflictSince != null) this._askNameAgain(askName, 0);
+      else { this._link.awaitingName = false; this.emit('change'); }
       if (this.ready && this.nameConflictSince == null) this._setPhase('ready');
       if (!softWarned) {
         softWarned = true;
@@ -1566,15 +1651,21 @@ class KaraFunBridge extends EventEmitter {
       // Alerte que le bar ne peut pas fermer : conflit de nom, limite de
       // KaraFun ou message de KaraFun illisible. Essais arrêtés : KaraFun
       // absent, rien d'autre à signaler.
-      alert: phase !== 'stopped' && conflict ? `KaraFun garde encore l’ancienne connexion de ${conflict.holder} (KaraFun relancé trop vite, ou une autre File karaoké ouverte avec le même nom). La file redemande ce nom toutes les 4 s pour garder ses droits d’administrateur et en prendra un autre ${later}. Tu peux aussi prendre un autre nom maintenant, puis lui redonner les droits dans KaraFun.` :
+      alert: phase !== 'stopped' && conflict ? `KaraFun garde encore l’ancienne connexion de ${conflict.holder} (première connexion depuis une mise à jour, ou autre File karaoké avec le même nom). La file redemande ce nom toutes les 4 s pour garder ses droits d’administrateur et en prendra un autre ${later}. D’ici là, KaraFun refuse les commandes de la file : elle garde les titres et les enverra ensuite. Lance ou passe un titre dans KaraFun. Tu peux aussi prendre un autre nom maintenant, puis lui redonner les droits dans KaraFun.` :
         limited ? limitMessage(limit.until, this.appMode) : unreadable,
       // Pages de découverte de l'heure pleine en cours (sans secret).
       discovery: { used: pages.used, limit: PAGE_LIMIT, hourEndsAt: (pages.hour + 1) * HOUR_MS, limitedUntil: limit ? limit.until : null },
     };
   }
 
-  _emit(name, payload) {
+  // KaraFun prend-il une commande maintenant ? Sinon, la raison pour le bar.
+  _checkCommands() {
     if (!this.socket || !this.connected || !this.ready) throw new Error('Pas connecté à KaraFun');
+    if (this.awaitingName) throw new Error(nameRefusal(this.username));
+  }
+
+  _emit(name, payload) {
+    this._checkCommands();
     if (this.protocol === 'kcs') {
       const messages = {
         queueAdd: ['remote.AddToQueueRequest', payload && { song: { type: 1, id: payload.songId },
@@ -1729,6 +1820,7 @@ class KaraFunBridge extends EventEmitter {
     if (type !== TRACK.BACKING && !guideVoicesOf([type])?.length) throw new Error('Piste vocale inconnue.');
     if (typeof volume !== 'number' || !Number.isFinite(volume)) throw new Error('Volume invalide.');
     this._settingsAllowed('manageVolumes');
+    this._checkCommands();
     const value = Math.min(100, Math.max(0, Math.round(volume)));
     // Chœurs laissés au titre suivant : ceux envoyés, même avant la trame qui les montre.
     if (type === TRACK.BACKING) { this._backingChanged = true; this._lastBacking = value; }
@@ -1899,7 +1991,7 @@ class KaraFunBridge extends EventEmitter {
     let lastErr;
     for (let k = 0; k < this.bases.length; k++) {
       const base = this.bases[(this.baseIdx + k) % this.bases.length];
-      const u = `${base}/${this.code}/?type=search&q=${encodeURIComponent(q)}&types=karaoke`;
+      const u = `${this._remotePage(base)}?type=search&q=${encodeURIComponent(q)}&types=karaoke`;
       try {
         const res = await fetch(u, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(8000) });
         let data;
@@ -1937,5 +2029,5 @@ function normalizeResults(data) {
 }
 
 module.exports = { KaraFunBridge, normalizeResults, readSettings, normalizeKcsItem, BATTLE_MOD, BATTLE_MODS_MAX, isBattleItem, battleModFor,
-  maskCode, lockIdentity, unknownSettingsSupport: freshSupport,
+  maskCode, lockIdentity, nameRefusal, unknownSettingsSupport: freshSupport,
   CHALLENGE, DISCOVERY_HEADERS, classifyDiscovery, retryAfterAt, urlRejected, kcsReason };

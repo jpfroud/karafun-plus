@@ -3,35 +3,12 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
-const net = require('node:net');
 const path = require('node:path');
 const { staffRoute } = require('./staff-auth');
+const { choosePorts } = require('./ports');
 
 const root = path.join(__dirname, '..');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function portFree(port) {
-  const probe = net.createServer();
-  try {
-    await new Promise((resolve, reject) => {
-      probe.once('error', reject);
-      probe.listen(port, '127.0.0.1', resolve);
-    });
-    return true;
-  } catch (error) {
-    if (error.code === 'EADDRINUSE') return false;
-    throw error;
-  } finally {
-    if (probe.listening) await new Promise(resolve => probe.close(resolve));
-  }
-}
-
-async function choosePort() {
-  for (let port = 3190; port <= 3200; port++) {
-    if (await portFree(port) && await portFree(port + 1) && await portFree(port + 1001)) return port;
-  }
-  throw new Error('Aucun groupe de ports de démo libre entre 3190 et 3200.');
-}
 
 async function waitForExit(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -42,7 +19,7 @@ async function waitForExit(child) {
 }
 
 async function main() {
-  const port = await choosePort();
+  const port = await choosePorts(3190);
   const base = `http://127.0.0.1:${port}`;
   const demo = spawn(process.execPath, ['server.js', '--demo', '--port', String(port),
     '--public-port', String(port + 1), '--song-seconds', '20', '--no-open'],

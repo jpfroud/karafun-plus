@@ -1,16 +1,17 @@
 /* Traductions de la page des chanteurs (client.html). La page du bar reste
  * en français.
  *
- * Clé : le texte français exact écrit dans client.html, dans t('…') ou dans
- * un élément marqué data-i18n / data-i18n-attr. {nom} est un paramètre
- * remplacé à l'affichage. Une clé employée avec tp(n, …) a pour valeur
+ * Clé : le texte français exact écrit dans client.html ou alerts.js, dans
+ * t('…') ou dans un élément marqué data-i18n / data-i18n-attr. {nom} est un
+ * paramètre remplacé à l'affichage. Une clé employée avec tp(n, …) a pour valeur
  * [singulier, pluriel] ; en anglais, seul 1 est au singulier.
  * `errors` traduit les messages d'erreur du serveur, `errorPatterns` ceux qui
  * contiennent une valeur ({1} = première partie entre parenthèses).
  * Un texte sans traduction reste en français : test/client-i18n.test.js
- * vérifie que chaque texte de la page a sa traduction ici.
+ * vérifie que chaque texte de la page a sa traduction ici. Chargé aussi par le
+ * serveur, pour les notifications (lib/phone-alerts.js).
  */
-window.CLIENT_TRANSLATIONS = {
+(typeof window === 'object' ? window : module.exports).CLIENT_TRANSLATIONS = {
   en: {
     texts: {
       // Demandes à traiter, infos, son et vibration (v1.4)
@@ -65,7 +66,51 @@ window.CLIENT_TRANSLATIONS = {
       'Ou écris un petit mot (80 caractères au plus)': 'Or write a short note (80 characters max)',
       'Envoyer': 'Send',
       'Refuser sans rien dire': 'Just decline',
-      // Notifications du navigateur (B3, X3).
+      // Notifications du téléphone et du navigateur (alerts.js).
+      'Touche ici, puis « Je suis là ».': 'Tap here, then “I’m here”.',
+      'Demande de duo pour {name}': 'Duet request for {name}',
+      'Choisis le partenaire de {name}': 'Choose {name}’s partner',
+      'Prépare-toi, {name} !': 'Get ready, {name}!',
+      'Juste après la chanson en cours, c’est à toi.': 'You’re up right after the current song.',
+      'Karaoké : titre retiré': 'Karaoke: song removed',
+      'Notifications activées': 'Notifications on',
+      'Duo, Battle, ton tour qui approche : tout arrive ici, même téléphone verrouillé.': 'Duets, Battles, your turn coming up: it all arrives here, even with your phone locked.',
+      'Notifications activées, même téléphone verrouillé.': 'Notifications on, even with your phone locked.',
+      'Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.': 'You can lock your phone: duets, Battles and your turn arrive as notifications.',
+      'Activation en cours…': 'Turning on…',
+      'J’ai compris': 'Got it',
+      // L'application posée sur l'écran d'accueil.
+      'On te prévient quand c’est à toi ?': 'Want to know when you’re up?',
+      'Installe l’application Karaoké : elle ouvre directement ta place, et ton téléphone te prévient quand c’est ton tour, même verrouillé.': 'Install the Karaoké app: it opens straight to your spot, and your phone tells you when it’s your turn, even when locked.',
+      'Gratuite, sans compte. Tu la supprimes quand tu veux.': 'Free, no account. Delete it whenever you like.',
+      'Installer l’application': 'Install the app',
+      'Juste les notifications': 'Just the notifications',
+      'Installation en cours…': 'Installing…',
+      'Encore quelques secondes : l’icône « Karaoké » arrive sur ton téléphone.': 'Just a few more seconds: the “Karaoké” icon is landing on your phone.',
+      'Karaoké est installé !': 'Karaoké is installed!',
+      'C’est maintenant une application de ton téléphone. Touche son icône, sur ton écran d’accueil ou parmi tes applications : elle ouvre directement ta place.': 'It’s now an app on your phone. Tap its icon, on your home screen or among your apps: it opens straight to your spot.',
+      'Dernière étape : laisse-la te prévenir quand c’est à toi.': 'Last step: let it tell you when you’re up.',
+      'Installe l’application Karaoké en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.': 'Install the Karaoké app in three steps: it opens straight to your spot, and tells you when it’s your turn, even with your phone locked.',
+      'Touche Partager': 'Tap Share',
+      'Tu ne le vois pas ? Il est dans le menu à côté de l’adresse.': 'Can’t see it? It’s in the menu next to the address.',
+      'Tu ne le vois pas ? Il est dans le menu du navigateur.': 'Can’t see it? It’s in the browser’s menu.',
+      'Choisis « Sur l’écran d’accueil », plus bas dans la liste, puis touche « Ajouter »': 'Choose “Add to Home Screen”, further down the list, then tap “Add”',
+      'Ouvre l’icône « Karaoké » : tes chansons t’y attendent, et elle te proposera les notifications': 'Open the “Karaoké” icon: your songs are waiting there, and it will offer you the notifications',
+      'Déjà installée ? Ouvre-la, elle retrouve ta place.': 'Already installed? Open it, it finds your spot.',
+      'Ce navigateur ne peut pas te prévenir. Safari, oui : ta place et tes chansons t’y suivent.': 'This browser can’t notify you. Safari can: your spot and your songs follow you there.',
+      'Continuer dans Safari': 'Continue in Safari',
+      'Lien copié : colle-le dans Safari.': 'Link copied: paste it into Safari.',
+      'Safari ne s’ouvre pas ? Copie le lien, puis colle-le dans Safari.': 'Safari isn’t opening? Copy the link, then paste it into Safari.',
+      'Ce navigateur refuse la copie.': 'This browser won’t allow copying.',
+      'Ta place et tes chansons sont bien ici, {name}.': 'Your spot and your songs are right here, {name}.',
+      'Ta place est restée dans l’autre navigateur': 'Your spot stayed in the other browser',
+      'Ce lien ne sert qu’une fois. Dans l’autre navigateur, touche « Activer les notifications » pour en avoir un nouveau.': 'This link only works once. In the other browser, tap “Turn on notifications” to get a new one.',
+      'Ce navigateur gère déjà {name} ce soir. Continue dans l’autre, ou vois avec le bar.': 'This browser already manages {name} tonight. Carry on in the other one, or check with the bar.',
+      'Dernière étape : les notifications': 'Last step: notifications',
+      'Ton téléphone te prévient quand c’est ton tour ou qu’on te propose un duo, même verrouillé.': 'Your phone tells you when it’s your turn or when someone offers you a duet, even when locked.',
+      'Nouvelle soirée ? Scanne le QR de ta table avec l’appareil photo et inscris-toi, puis reviens ici : l’application retrouvera ta place.': 'New night? Scan your table’s QR code with your camera and sign up, then come back here: the app will find your spot.',
+      'Ta place et tes chansons de ce soir sont ailleurs.': 'Your spot and your songs tonight are somewhere else.',
+      'Ouvrir ma place': 'Open my spot',
       'Karaoké : duo': 'Karaoke: duet',
       'Karaoké : la Battle commence': 'Karaoke: the Battle is starting',
       'Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.': 'Tap here, then “Join the Battle”: your phone becomes a microphone.',
@@ -113,6 +158,8 @@ window.CLIENT_TRANSLATIONS = {
       // En-tête, scène et onglets
       'Karaoké': 'Karaoke',
       'Karaoké — ma table': 'Karaoke — my table',
+      '{bar} — karaoké': '{bar} — karaoke',
+      'Logo du bar': 'Bar logo',
       'Karaoké — mes chansons': 'Karaoke — my songs',
       'Connexion…': 'Connecting…',
       'À jour': 'Live',
@@ -338,6 +385,8 @@ window.CLIENT_TRANSLATIONS = {
       '{name} est maintenant géré sur ce téléphone.': '{name} is now managed on this phone.',
       'Fermer': 'Close',
       'Lien de transfert expiré': 'Transfer link expired',
+      '{name} est maintenant en solo. Demande un nouveau lien à l’autre téléphone, ou au bar.': '{name} is now solo. Ask for a new link from the other phone, or from the bar.',
+      '{name} est maintenant à {table}. Demande un nouveau lien à l’autre téléphone, ou au bar.': '{name} is now at {table}. Ask for a new link from the other phone, or from the bar.',
       'Ce lien a déjà servi ou n’est plus valable. Demande un nouveau lien à l’autre téléphone, ou au bar.':
         'This link has already been used or is no longer valid. Ask the other phone, or the bar, for a new link.',
       'Déjà sur ce téléphone': 'Already on this phone',
@@ -786,6 +835,7 @@ window.CLIENT_TRANSLATIONS = {
 
     // Messages renvoyés par le serveur aux téléphones des chanteurs.
     errors: {
+      'Ce navigateur ne permet pas de recevoir les notifications.': 'This browser can’t receive notifications.',
       'Scanne le QR code de ta table pour consulter le catalogue.': 'Scan your table’s QR code to browse the catalogue.',
       'Beaucoup de recherches en ce moment. Réessaie dans quelques secondes.': 'Many people are searching right now. Try again in a few seconds.',
       'Ce soir, le bar ne prend que des duos : choisis un titre puis « Chanter en duo ».': 'Tonight the bar only takes duets: pick a song, then “Sing a duet”.',
@@ -809,6 +859,7 @@ window.CLIENT_TRANSLATIONS = {
       'En solo, chacun s’inscrit avec son propre téléphone.': 'In solo, everyone signs up on their own phone.',
       'Cette personne a été marquée partie. Demande au bar de la réactiver.': 'This person was marked as gone. Ask the bar to bring them back.',
       'Ce téléphone ne gère pas ce chanteur. Demande-lui son code de partage, ou vois avec le bar.': 'This phone doesn’t manage this singer. Ask them for their sharing code, or check with the bar.',
+      'Ce navigateur ne peut pas transmettre ta place. Demande un QR de reprise au bar.': 'This browser can’t pass on your spot. Ask the bar for a recovery QR code.',
       'Ce lien de transfert a expiré ou a déjà servi. Demande un nouveau lien ou un code au bar.': 'This transfer link has expired or was already used. Ask for a new link, or ask the bar for a code.',
       'Code de partage expiré. Demande un nouveau code au chanteur ou au bar.': 'Sharing code expired. Ask the singer or the bar for a new code.',
       'Code de partage incorrect.': 'Wrong sharing code.',
@@ -888,6 +939,7 @@ window.CLIENT_TRANSLATIONS = {
       // Candidatures (6 décembre 2026)
       'Tu chantes déjà ce titre avec cette personne.': 'You’re already singing this song with this person.',
       'Ta candidature est déjà envoyée.': 'Your application has already been sent.',
+      'Tu as déjà envoyé plusieurs fois cette demande. Laisse un peu de temps avant de la renvoyer.': 'You have already sent this request several times. Give it a little time before sending it again.',
       'Plusieurs personnes se proposent déjà pour ce duo. Attends le choix.': 'Several people have already applied for this duet. Wait for the choice.',
       'Ce titre n’a pas de partenaire à remplacer.': 'This song has no partner to replace.',
       'Ce duo cherche un autre partenaire.': 'This duet is looking for another partner.',
@@ -931,6 +983,8 @@ window.CLIENT_TRANSLATIONS = {
       [/^Le tempo va de (\S+) % à (\S+) %\.$/, 'The tempo goes from {1}% to {2}%.'],
       [/^Le tempo va de (\S+) % à (\S+) %, par pas de (\d+)\.$/, 'The tempo goes from {1}% to {2}%, in steps of {3}.'],
       // Action envoyée à l'ancienne table par le téléphone d'une personne déplacée (C3, PERSON_MOVED)
+      [/^(.+) est maintenant en solo\. Demande au bar un QR de reprise\.$/, '{1} is now solo. Ask the bar for a recovery QR code.'],
+      [/^(.+) est maintenant à (.+)\. Demande au bar un QR de reprise\.$/, '{1} is now at {2}. Ask the bar for a recovery QR code.'],
       [/^(.+) est maintenant en solo\.$/, '{1} is now solo.'],
       [/^(.+) est maintenant à (.+)\.$/, '{1} is now at {2}.'],
     ],

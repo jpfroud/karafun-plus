@@ -1,21 +1,128 @@
+<div align="center">
+
 # KaraFun Plus
 
-File de karaoké pour un bar : les clients choisissent leurs titres depuis le QR de leur table et les gérants pilotent la rotation et la file KaraFun. L'application est une interface web, servie par un PC Windows (kit) ou par un serveur Linux (image Docker), qui communique avec la télécommande KaraFun. Ce protocole n'est pas une API publique garantie par KaraFun.
+**La file de karaoké qui fait chanter tout le bar.**
 
-## Démarrage
+Les clients choisissent leurs titres depuis le QR de leur table.<br>
+La personne qui attend depuis le plus longtemps chante. Le bar garde la main.
 
-**Kit Windows.** Sur le PC du bar, télécharger et décompresser le kit Windows de la dernière release, puis double-cliquer sur **KaraFun Plus.exe**. KaraFun doit être installé séparément ; activer sa télécommande et saisir son code sur la page du bar. Le kit contient Node.js, l'optimiseur de file et son Java intégré : aucun outil de développement n'est nécessaire sur ce PC. Voir [le guide du bar](GUIDE-BAR.md) pour les QR, les droits, la sauvegarde et l'accès des téléphones hors Wi-Fi.
+[![Tests](https://github.com/jpfroud/karafun-plus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jpfroud/karafun-plus/actions/workflows/ci.yml)
+[![Sécurité](https://github.com/jpfroud/karafun-plus/actions/workflows/securite.yml/badge.svg?branch=main)](https://github.com/jpfroud/karafun-plus/actions/workflows/securite.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jpfroud/karafun-plus/badge)](https://scorecard.dev/viewer/?uri=github.com/jpfroud/karafun-plus)
+[![Dernière version](https://img.shields.io/github/v/release/jpfroud/karafun-plus?label=version)](https://github.com/jpfroud/karafun-plus/releases/latest)
+[![Licence : Unlicense](https://img.shields.io/badge/licence-Unlicense-blue)](LICENSE)
 
-**Serveur Linux.** L'image Docker `ghcr.io/jpfroud/karafun-plus` fait tourner la file sur un VPS, derrière Caddy en HTTPS (Let's Encrypt) ; KaraFun reste sur le PC du bar. Installation, bascule depuis le kit, accès des gérants, sauvegardes et mises à jour : [DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md).
+[Installer](#installer) · [Guide du bar](GUIDE-BAR.md) · [Serveur Linux](DEPLOIEMENT-SERVEUR.md) · [Toute la documentation](docs/README.md) · [Contribuer](CONTRIBUTING.md)
 
-Pour accueillir une personne venue seule, le bar émet un QR individuel depuis sa page de gestion. Il crée une seule place dès son ouverture, puis reste la clé de la soirée : rouvert sur un autre téléphone, il propose de récupérer les mêmes chansons. Il n'y a pas de QR commun « En solo » à afficher, sauf en mode « Événement privé » (bar privatisé), où un seul QR inscrit chaque nouveau navigateur qui le scanne (un autre téléphone, ou une autre application sur le même téléphone). Pour un changement de téléphone, le téléphone actuel (ou le bar) affiche aussi un QR code de transfert, envoyable en lien par WhatsApp, SMS ou e-mail, avec un code à 4 chiffres en secours.
+<img src="docs/images/telephones.png" width="900" alt="Trois écrans de téléphone : l'arrivée d'un client à sa table avec le nom et le logo du bar, la file avec l'heure estimée de chacun, et l'écran Scène du bar">
 
-Pour travailler depuis les sources : `npm ci`, Java 25 et Maven pour construire `solver/pom.xml`, puis `node test/run-offline.js` pour la recette isolée. `npm run demo` démarre une simulation sans toucher à KaraFun. Le workflow « Tests » construit le solveur et lance les tests sous Windows et sous Linux, puis vérifie le kit et l'image Docker. Un tag `v*` lance le workflow « Release », qui publie le kit et l'image `ghcr.io/jpfroud/karafun-plus` ; il peut aussi être déclenché manuellement depuis GitHub, mais seulement depuis `main`.
+</div>
 
-**Version de test d'une branche** (sans publication) : chaque exécution de « Tests » garde le kit construit pendant 14 jours. Ouvrir l'onglet Actions → « Tests » → « Run workflow », choisir la branche, puis, une fois l'exécution verte, télécharger l'artefact `kit-bar-test-…` en bas de sa page. Il contient `KIT-BAR-KARAFUN.zip`, à décompresser sur le PC du bar comme une release. Une PR produit le même artefact automatiquement.
+## Pourquoi
 
-Les fichiers `data/`, `journal/`, `deploy/.env`, les archives de `deploy/sauvegardes/` et les codes de télécommande ne doivent pas être publiés. Les QR clients donnent accès à une table ; le lien de gestion du bar reste privé.
+Dans une file de karaoké ordinaire, premier arrivé, premier servi : une table qui arrive tôt et ajoute dix titres occupe la scène, les autres attendent. KaraFun Plus se place entre les téléphones et KaraFun, et n'envoie qu'un titre à la fois, celui dont c'est le tour.
 
-**Sécurité et mises à jour des dépendances.** Une faille se signale en privé (voir [SECURITY.md](SECURITY.md)). Dependabot propose chaque semaine les nouvelles versions des dépendances npm et Maven, des actions GitHub et de Caddy, les nouvelles empreintes des images du `Dockerfile`, et les correctifs de sécurité dès leur publication ; les correctifs mineurs fusionnent seuls une fois la CI verte, jamais l'optimiseur (Timefold et ses autres dépendances Maven : bilan avant/après du workflow « Bilan Timefold »), Socket.IO et sa pile (protocole KaraFun) ni les actions GitHub (droits de la publication). Une PR qui ne change que des empreintes d'image du `Dockerfile` fusionne seule aussi ; Node, Java, Debian, Ubuntu et Maven, eux, montent quand le workflow « Veille des versions » l'annonce, d'un seul tenant (règle de la dernière LTS, [SECURITY.md](SECURITY.md)). Les workflows « CodeQL » et « Sécurité » (revue des dépendances, `npm audit`, Trivy sur le dépôt, l'image et l'image publiée, zizmor sur les workflows) tournent sur chaque PR et chaque semaine, « OpenSSF Scorecard » chaque semaine et sur `main`. Chaque release porte des SBOM CycloneDX et des attestations de provenance. Sur un serveur Linux, la carte « Mise à jour » de la page du bar permet aussi de revenir à une version précédente en cas de problème ([DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md), section 17).
+**Une règle que tout le monde comprend** : la personne qui attend depuis le plus longtemps chante ; à attente presque égale, les tables alternent. Ajouter dix titres ne fait pas passer plus souvent, et arriver tard ne fait pas passer devant.
 
-Pour proposer un changement : [CONTRIBUTING.md](CONTRIBUTING.md). Un [document de reprise](CONTEXTE-REPRISE.md) résume l'architecture, les décisions et les limites pour poursuivre le projet avec un autre agent.
+**Une règle mesurée.** Une vraie soirée, 56 titres le 15 octobre 2026, rejouée avec cette règle :
+
+| | Soirée vécue | Avec la file d'attente |
+|---|--:|--:|
+| Plus longue attente d'un titre | 81 min | **53 min** |
+| Titres attendus une heure ou plus | 4 | **0** |
+| Plus long moment sans monter sur scène | 72 min | **59 min** |
+| Attente moyenne | 24,2 min | 23,8 min |
+
+La soirée anonymisée est dans le dépôt, et la mesure se refait en une commande : `node test/rejeu-soiree.js test/fixtures/soiree-2026-10-15-anonyme.json --libre --court --option waitLine=true`.
+
+## Ce que ça change
+
+**Pour les clients**, sans rien installer ni créer de compte :
+
+- scanner le QR de la table, donner son prénom, chercher un titre ;
+- voir son rang et une heure estimée, être prévenu quand c'est bientôt son tour, même téléphone verrouillé ;
+- garder la page comme une application, s'il le veut : son icône rouvre directement sa place ;
+- chanter à deux, avec quelqu'un de sa table ou de l'autre bout de la salle ;
+- proposer une Battle KaraFun et la faire voter ;
+- venir seul : un QR personnel donne sa propre place ;
+- lire la page en français ou en anglais.
+
+**Pour le bar**, depuis un PC, une tablette ou un téléphone :
+
+- voir qui chante, qui suit, et reconnaître chacun au micro ;
+- faire passer quelqu'un tout de suite, déplacer, retirer, annuler ;
+- mettre son nom et son logo sur la page des clients et sur les QR imprimés ;
+- fixer l'heure de fermeture : la file s'arrête d'elle-même à temps ;
+- relancer Spotify quand la file est vide ;
+- lire les statistiques de chaque soirée.
+
+<div align="center">
+<img src="docs/images/page-du-bar.png" width="900" alt="La page du bar sur un PC : à gauche la personne sur scène et les boutons de lecture, à droite la file avec l'heure prévue de chaque passage">
+</div>
+
+## Installer
+
+| Pour… | Il faut | Départ |
+|---|---|---|
+| **Essayer** sans KaraFun | Node.js 26 | `npm ci --ignore-scripts`, puis `npm run demo` : un faux KaraFun joue la soirée |
+| **Un PC Windows** au bar | KaraFun sur ce PC | [Télécharger le kit](https://github.com/jpfroud/karafun-plus/releases/latest), le décompresser, ouvrir `KaraFun Plus.exe`. Rien d'autre à installer. |
+| **Un serveur Linux** | Docker et un nom de domaine | [Suivre le guide du serveur](DEPLOIEMENT-SERVEUR.md) : image `ghcr.io/jpfroud/karafun-plus`, HTTPS automatique, sauvegardes et mise à jour depuis la page du bar |
+
+KaraFun s'installe à part, avec son propre abonnement. Au bar, commencer par [L'essentiel en une page](GUIDE-BAR.md#lessentiel-en-une-page).
+
+## Comment ça marche
+
+```mermaid
+flowchart LR
+    T["Téléphones des clients<br>QR de table ou personnel"] -->|"port 3001, HTTPS"| S
+    B["Page du bar<br>PC, tablette, téléphone"] -->|"port 3000, privé"| S
+    S["KaraFun Plus<br>choisit qui chante ensuite"] -->|"un titre à la fois"| K["KaraFun<br>sur le PC du bar"]
+    K -->|"titre en cours, file réelle"| S
+    S --> D[("Soirée enregistrée<br>en continu")]
+```
+
+- **Un seul programme**, en Node.js, sans framework ni base de données : deux dépendances en production.
+- **Il survit aux coupures.** La soirée est enregistrée à chaque changement ; après un arrêt, un redémarrage ou une coupure de KaraFun, chacun garde sa place.
+- **Il suit KaraFun tel qu'il est** : la file réelle fait foi, et un envoi interrompu attend une vérification du bar au lieu de partir deux fois.
+
+Le détail est dans [l'architecture](docs/ARCHITECTURE.md).
+
+## Documentation
+
+| Je suis… | Je lis |
+|---|---|
+| gérant ou barman | [Guide du bar](GUIDE-BAR.md) |
+| administrateur du serveur | [Déploiement sur un serveur Linux](DEPLOIEMENT-SERVEUR.md) |
+| développeur | [Contribuer](CONTRIBUTING.md), [Architecture](docs/ARCHITECTURE.md), [Règles et décisions](CONTEXTE-REPRISE.md) |
+| mainteneur | [Publier une version](.github/RELEASE.md), [Sécurité](SECURITY.md) |
+
+L'[index complet](docs/README.md) dit à quoi sert chaque document. Les nouveautés de chaque version sont sur [la page des versions](https://github.com/jpfroud/karafun-plus/releases).
+
+## Développer
+
+```bash
+npm ci --ignore-scripts                # dépendances
+npm run demo                           # la file avec un faux KaraFun, sur http://localhost:3000
+npm test                               # toute la suite hors ligne
+node test/run-offline.js duo           # seulement les essais dont le nom contient « duo »
+```
+
+Node.js 26, et Java 25 avec Maven pour l'optimiseur. La suite rejoue des soirées entières, pilote de vrais navigateurs et n'approche jamais du KaraFun du bar. Tout le reste est dans [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Sécurité et données personnelles
+
+- Une faille se signale **en privé** : [SECURITY.md](SECURITY.md).
+- La page du bar reste privée ; un QR ne donne accès qu'à sa table.
+- Les prénoms et l'historique restent sur la machine du bar, dans `data/` et `journal/` : ne jamais publier ces dossiers, ni les codes de la télécommande.
+- Chaque version porte la liste de ses composants (SBOM) et une attestation qui prouve son origine.
+
+## Licence
+
+Domaine public ([Unlicense](LICENSE)) : utilisation, copie et modification libres, sans garantie.
+
+Projet indépendant, ni édité ni approuvé par l'éditeur de KaraFun. Il parle à la télécommande web de KaraFun par un protocole observé, qui n'est pas une API publique : une mise à jour de KaraFun peut demander une mise à jour de KaraFun Plus.
+
+---
+
+**In English.** KaraFun Plus is a fair karaoke queue for bars. Guests scan their table's QR code and pick songs on their phone; whoever has been waiting the longest sings next, and the bar stays in control. It drives the KaraFun app from a Windows PC or a Linux server. The guests' page is available in English; the documentation is in French.

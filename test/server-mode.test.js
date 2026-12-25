@@ -18,6 +18,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { createRequire } = require('node:module');
+const { pagePolicy } = require('../lib/static-files');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
@@ -29,7 +30,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 
 // Clé du bar fournie par fichier : tirée à chaque exécution, jamais affichée.
 const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-server-mode-'));
-after(() => fs.rmSync(keyDir, { recursive: true, force: true }));
+after(() => fs.rmSync(keyDir, { recursive: true, force: true, maxRetries: 3 }));
 const KEY_FILE = path.join(keyDir, 'staff-key');
 const FILE_KEY = crypto.randomBytes(24).toString('base64url');
 fs.writeFileSync(KEY_FILE, `${FILE_KEY}\n`, { mode: 0o600 });
@@ -991,6 +992,11 @@ const ROTATED = key => ({ code: 0, stderr: '', stdout: `Nouvelle clé du bar éc
 const TEMPORARY_KEY = path.join(DATA, `staff-key.${process.pid}.tmp`);
 const SECURITY_HEADERS = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY', 'content-security-policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' };
+// Une page a sa politique complète, qui garde ces trois règles (static-files.test.js).
+const securityHeaders = url => {
+  const page = url.startsWith('/t/') ? 'client.html' : url.startsWith('/staff') ? 'staff.html' : null;
+  return page ? { ...SECURITY_HEADERS, 'content-security-policy': pagePolicy(fs.readFileSync(path.join(__dirname, '..', 'public', page), 'utf8')) } : SECURITY_HEADERS;
+};
 
 // État complet du disque en mémoire (data/ et journal/) et du fichier de clé du test.
 const diskState = g => ({ writes: g.memory.writes.length, mkdirs: g.memory.mkdirs.length,
@@ -1189,8 +1195,8 @@ test('T11 avertissement data/tables.json : texte exact, null sans écart', () =>
 });
 
 // ---------------------------------------------------------------- 8. cookies, en-têtes, délais
-test('T12 cookie « En solo » Secure sur les deux ports', async () => {
-  const format = /^karaoke_solo_device=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure$/;
+test('T12 cookies du téléphone Secure sur les deux ports', async () => {
+  const format = /^karaoke_(solo_device|device)=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure$/;
   const f = harness();
   f.ensureSoloGroup();
   const tb = { table: 'Comptoir', access: f.access.get('Comptoir') };
@@ -1198,7 +1204,7 @@ test('T12 cookie « En solo » Secure sur les deux ports', async () => {
     const invitation = f.soloInvitations.issue('Comptoir').token;
     const r = await post(f, '/api/table/person', { ...tb, name, invitation }, { port, remote: '172.18.0.5' });
     assert.equal(r.status, 200, r.text);
-    assert.match(r.headers['set-cookie'], format, port === f.PORT ? 'PORT' : 'PUBLIC_PORT');
+    assert.deepEqual([...r.headers['set-cookie']].map(line => format.exec(line)?.[1]), ['solo_device', 'device'], port === f.PORT ? 'PORT' : 'PUBLIC_PORT');
   }
   // Témoin : en mode PC, le port du Wi-Fi garde un cookie sans Secure.
   const pc = harness({ serverEnv: false });
@@ -1207,7 +1213,7 @@ test('T12 cookie « En solo » Secure sur les deux ports', async () => {
   const lan = await post(pc, '/api/table/person', { ...pcTb, name: 'Testeur', invitation: pc.soloInvitations.issue('Comptoir').token },
     { remote: '192.168.1.30' });
   assert.equal(lan.status, 200, lan.text);
-  assert.match(lan.headers['set-cookie'], /; HttpOnly; SameSite=Lax$/);
+  for (const line of lan.headers['set-cookie']) assert.match(line, /; HttpOnly; SameSite=Lax$/);
 });
 
 // Requête qui accepte gzip (le faux `res` de call() n'a pas de `req`).
@@ -1244,10 +1250,12 @@ test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes 
     const label = `${method} ${url.replace(/key=[^&]+/, 'key=…')}`;
     const r = await call(f, method, url, { remote: '172.18.0.5' });
     assert.equal(r.status, status, label);
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(r.headers[name], value, `${label} : ${name}`);
+    for (const [name, value] of Object.entries(securityHeaders(url))) assert.equal(r.headers[name], value, `${label} : ${name}`);
     assert.equal(r.headers['referrer-policy'], 'no-referrer', `${label} : en-têtes habituels gardés`);
     const viaClients = await call(f, method, url, { remote: '172.18.0.5', port: f.PUBLIC_PORT });
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(viaClients.headers[name], value, `${label} sur PUBLIC_PORT : ${name}`);
+    for (const [name, value] of Object.entries(viaClients.status === 200 ? securityHeaders(url) : SECURITY_HEADERS)) {
+      assert.equal(viaClients.headers[name], value, `${label} sur PUBLIC_PORT : ${name}`);
+    }
   }
   // Réponse compressée : les mêmes en-têtes.
   const zipped = await callGzip(f, withKey('/api/staff/state', FILE_KEY));
@@ -1260,7 +1268,7 @@ test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes 
     const label = `PC ${method} ${url.replace(/key=[^&]+/, 'key=…')}`;
     const r = await call(pc, method, url, { remote: '172.18.0.5' });
     assert.equal(r.status, status, label);
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    for (const [name, value] of Object.entries(securityHeaders(url))) {
       if (name === 'strict-transport-security') assert.equal(name in r.headers, false, `${label} : ${name}`);
       else assert.equal(r.headers[name], value, `${label} : ${name}`);
     }

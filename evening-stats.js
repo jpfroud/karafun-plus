@@ -1081,7 +1081,9 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
       }
       case 'staff.play': staff.play++; break;
       case 'staff.next': staff.next++; break;
-      case 'settings.changed': staff.settings++; settingsChanges.push({ t, setting: e.setting, from: e.from ?? null, to: e.to ?? null }); break;
+      case 'settings.changed':
+        if (e.restored) break; // règles reprises au démarrage (startNight), pas un geste du bar
+        staff.settings++; settingsChanges.push({ t, setting: e.setting, from: e.from ?? null, to: e.to ?? null }); break;
       case 'closing.set':
         closing.sets++; closing.closingAt = e.closingAt ?? closing.closingAt;
         closingChanges.push([t, closing.closingAt]);

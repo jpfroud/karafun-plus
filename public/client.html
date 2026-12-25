@@ -7,6 +7,12 @@
 <meta name="referrer" content="no-referrer">
 <title>Karaoké — ma table</title>
 <link rel="stylesheet" href="/app.css">
+<!-- Page posée sur l'écran d'accueil : la seule que l'iPhone laisse notifier. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Karaoké">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
   .client .intro { margin: 0 0 14px; }
   .client h2 { font-size: 20px; margin: 0 0 8px; }
@@ -63,7 +69,7 @@
   .client .alert-help { margin: 0; flex: 1 1 100%; }
   /* Infos à ne pas rater : sous l'en-tête, au-dessus des fenêtres ouvertes. */
   /* Sous les fiches (z-index 20) et la fenêtre des demandes ; dépliés, les messages défilent dans une hauteur bornée. */
-  .client .info-bar { position: sticky; top: 62px; z-index: 6; max-width: 528px; margin: 8px 16px 0; display: grid; gap: 6px; }
+  .client .info-bar { position: sticky; top: var(--top, 62px); z-index: 6; max-width: 528px; margin: 8px 16px 0; display: grid; gap: 6px; }
   .client .info-bar.expanded { max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; }
   .client .info-bar.expanded [data-info-less] { position: sticky; bottom: 0; background: var(--surface-2); }
   @media (min-width: 592px) { .client .info-bar { margin-left: auto; margin-right: auto; } }
@@ -76,6 +82,9 @@
   .client .info-item.hot .info-actions .btn, .client .info-item.hot .info-close { background: rgba(244,241,255,.3); }
   .client .info-item p { margin: 0; flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
   .client .info-actions { display: flex; gap: 6px; align-items: center; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; justify-content: flex-end; }
+  /* « Qui le garde ? » : un bouton par prénom, sur autant de lignes qu'il en faut. */
+  .client .info-actions.keep { flex-wrap: wrap; }
+  .client .info-actions.keep .btn { overflow-wrap: anywhere; }
   /* Carte des duos ouverts : « Postuler » et « × » sont courts et tiendraient à côté du texte en l'écrasant
      (164 px à 360 px de large) ; le texte garde 200 px au moins, sinon les boutons passent dessous. */
   .client .info-item.open > p { flex-basis: 13.5em; }
@@ -197,6 +206,10 @@
   .client .battle-slot.empty .slot-num { background: transparent; border: 1.5px dashed rgba(169,163,199,.6); color: var(--muted); }
   .client #battleSelectedTitle { margin: 12px 0 6px; color: var(--muted); font-size: 14px; }
   .client .sheet .panel { max-height: 88dvh; }
+  /* Fiche, demande ou fenêtre de prénom ouverte (syncBackground) : la page derrière ne défile plus,
+     ni sous le doigt posé sur le fond, ni quand la fiche arrive au bout de sa liste. */
+  body.client.held { overflow: hidden; }
+  .client .sheet .panel, .client .attention-panel, .client .lyrics-lines { overscroll-behavior: contain; }
   .client .sheet-actions { display: grid; gap: 8px; margin-top: 14px; }
   .client .sheet-actions .btn { width: 100%; }
   /* Fiche d'un titre (E5) : « Chanter en duo » et « Voir les paroles » côte à côte quand ils tiennent. */
@@ -212,7 +225,10 @@
   .client .catalog-access { margin-bottom: 12px; }
   .client .transfer-steps { margin: 4px 0 0; padding-left: 22px; font-size: 14px; }
   .client .transfer-steps li { margin: 5px 0; }
-  .client .transfer-qr { width: min(232px, 68vw); margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
+  .client .transfer-steps svg { vertical-align: -3px; }
+  .client .app-icon { flex: none; border-radius: 10px; }
+  /* Carré avant même l'arrivée du QR : rien ne descend sous le doigt. */
+  .client .transfer-qr { width: min(232px, 68vw); aspect-ratio: 1; margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
   .client .transfer-qr img { display: block; width: 100%; height: auto; }
   .client .share-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-top: 8px; }
   .client .share-links .btn { width: 100%; margin: 0; }
@@ -225,6 +241,8 @@
   @media (max-width: 380px) { .client .form-row { display: block; } .client .form-row .btn { width: 100%; margin-top: 8px; } }
   .client header.top { gap: 10px; }
   .client header.top .brand { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .client header.top .brand.with-bar { display: flex; }
+  @media (max-width: 374px) { .client .brand-mark img { max-width: 64px; } }
   .client .top-tools { display: flex; align-items: center; gap: 8px; flex: none; }
   .client .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
   .client .lang-switch button { appearance: none; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; min-width: 40px; min-height: 34px; padding: 4px 8px; cursor: pointer; }
@@ -263,9 +281,9 @@
   .client .qlist .queue-open { flex: 1 1 100%; display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
   .client .qlist .queue-open .open-note { flex: 1 1 auto; min-width: 0; font-size: 13px; font-style: italic; color: var(--muted); }
   .client .qlist .queue-open .btn { min-height: 40px; max-width: 100%; padding: 6px 12px; font-size: 13px; }
-  .client .battle-pick { margin: 10px 0 0; position: sticky; top: 62px; z-index: 3; box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+  .client .battle-pick { margin: 10px 0 0; position: sticky; top: var(--top, 62px); z-index: 3; box-shadow: 0 8px 28px rgba(0,0,0,.25); }
   .client .battle-join { margin-top: 12px; }
-  .client .battle-join .btn { display: flex; align-items: center; justify-content: center; text-decoration: none; color: #fff; }
+  .client .battle-join .btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
   .client .battle-join p { margin: 6px 0 0; text-align: center; }
   .client .lyrics-lines { max-height: 58dvh; overflow: auto; margin: 10px 0 0; padding: 4px 2px; font-size: 16px; line-height: 1.55; }
   .client .lyrics-lines p { margin: 0; }
@@ -274,7 +292,7 @@
   .client .lang-switch button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-2); border-radius: 999px; }
 
   /* ---------------- refonte : onglets en bas de l'écran, vignettes des titres */
-  html { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  html { scroll-padding: 72px 0 calc(84px + env(safe-area-inset-bottom)); }
   .client .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; max-width: none; margin: 0; gap: 4px;
     padding: 6px max(8px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
     background: rgba(15,13,26,.96); border-top: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
@@ -286,7 +304,9 @@
   .client .table-head .grow { flex: 1 1 210px; }
   .client .person-head .btn.icon { width: 40px; min-height: 40px; padding: 0; font-size: 17px; margin: 0; }
   .client main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
-  .client .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .client .toast { bottom: calc(88px + env(safe-area-inset-bottom)); pointer-events: none; }
+  /* Fiche ouverte : ses boutons sont en bas, le message se lit en haut. */
+  .client .sheet:not([hidden]) ~ .toast { top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
   .client .stage-cover { flex: none; display: inline-flex; }
   /* Carte « Sur scène » compacte (E4) : étiquette, chanteur (deux lignes au plus),
      titre et barre à droite de la pochette ; « Ensuite » sur une ligne. */
@@ -356,8 +376,12 @@
   .client .name-gate { position: fixed; inset: 0; z-index: 28; background: var(--bg); overflow: auto; display: flex; align-items: flex-start; justify-content: center;
     padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); }
   .client .name-gate-panel { width: 100%; max-width: 440px; margin: auto 0; }
-  /* FR/EN en haut à droite : la boîte prend la largeur de ses boutons, poussée à droite. */
-  .client .name-gate-panel .lang-switch { display: flex; width: max-content; margin-left: auto; margin-bottom: 18px; }
+  /* Le bar en haut à gauche, FR/EN à droite, comme l'en-tête que cette fenêtre recouvre. */
+  .client .gate-top { display: flex; align-items: center; gap: 12px; }
+  .client .gate-brand { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 18px; font-weight: 800; font-size: 16px; line-height: 1.2; }
+  .client .gate-brand .brand-mark img { max-height: 44px; }
+  .client #gateBarName { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .client .name-gate-panel .lang-switch { display: flex; flex: none; width: max-content; margin-left: auto; margin-bottom: 18px; }
   .client .name-gate-panel h2:focus { outline: none; }
   .client .name-gate-panel h2 { font-size: 24px; margin: 0 0 8px; }
   .client .name-gate-panel .notice { margin: 10px 0 0; }
@@ -387,7 +411,8 @@
 </head>
 <body class="client">
 <header class="top" id="topBar">
-  <div class="brand">🎤 <span id="tableName" data-i18n>Karaoké</span></div>
+  <!-- Le micro, puis la table ou le chanteur ; le bar à la place du micro quand il a donné son nom ou son logo (renderBar). -->
+  <div class="brand" id="brand"><span class="brand-mark" id="brandMark">🎤</span> <span class="brand-text"><span class="bar-name" id="barName" hidden></span><span class="brand-main" id="tableName" data-i18n>Karaoké</span></span></div>
   <div class="top-tools">
     <!-- Libellé bilingue : il doit rester compréhensible dans les deux langues. -->
     <div id="langSwitch" class="lang-switch" role="group" aria-label="Langue · Language">
@@ -431,7 +456,7 @@
 
 <main id="mainContent">
   <div id="fatalBox" class="card notice warn" hidden>
-    <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
+    <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span id="fatalHint" data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
   </div>
 
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
@@ -506,7 +531,6 @@
       <!-- Replié sous les fiches (E6), sans cadre : son titre fait une ligne. -->
       <details class="add-person" id="addPersonBox">
         <summary data-i18n>Ajouter une personne sans téléphone</summary>
-        <p id="capacityNotice" class="empty-copy" hidden data-i18n>Table complète. Demande au bar d’ajouter une place.</p>
         <p id="phoneLimitNotice" class="small muted" hidden></p>
         <form id="addPersonForm" class="form-row">
           <div class="field-wrap">
@@ -584,9 +608,12 @@
 </div>
 <div id="nameGate" class="name-gate" role="dialog" aria-modal="true" aria-labelledby="nameGateTitle" hidden>
   <div class="name-gate-panel">
-    <div id="nameGateLang" class="lang-switch" role="group" aria-label="Langue · Language">
-      <button type="button" data-lang="fr" lang="fr" aria-label="Français" aria-pressed="true">FR</button>
-      <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+    <div class="gate-top">
+      <div class="gate-brand" id="gateBrand" hidden><span class="brand-mark" id="gateMark"></span><span id="gateBarName"></span></div>
+      <div id="nameGateLang" class="lang-switch" role="group" aria-label="Langue · Language">
+        <button type="button" data-lang="fr" lang="fr" aria-label="Français" aria-pressed="true">FR</button>
+        <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+      </div>
     </div>
     <h2 id="nameGateTitle" tabindex="-1" data-i18n>Bienvenue ! Quel est ton prénom ?</h2>
     <p id="nameGateIntro" class="small muted" data-i18n>Il s’affiche dans la file et sur l’écran du bar quand c’est ton tour.</p>
@@ -603,8 +630,13 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="/client-i18n.js"></script>
+<script src="/alerts.js"></script>
 <script>
 (() => {
+  // Demandes à traiter et mots des annonces, les mêmes que ceux du serveur
+  // (alerts.js). Fichier perdu en route (Wi-Fi du bar) : la page se recharge.
+  const ALERTS = window.CLIENT_ALERTS;
+  if (!ALERTS) { setTimeout(() => location.reload(), 3000); return; }
   const $ = id => document.getElementById(id);
   const segments = location.pathname.split('/').filter(Boolean);
   let tableId = '', access = '';
@@ -615,6 +647,11 @@
   let transferLink = new URLSearchParams(location.search || '').get('reprise') || '';
   // QR de l'événement privé (bar privatisé) : un seul QR pour tout le monde.
   let eventToken = new URLSearchParams(location.search || '').get('evenement') || '';
+  // « Continuer dans Safari » : la place prise dans un autre navigateur de ce
+  // téléphone. Restée là-bas, la page dit pourquoi (renderTransfer).
+  let phoneLink = new URLSearchParams(location.search || '').get('suite') || '';
+  let phoneLinkOpening = false;
+  let phoneLinkMissed = null; // { lost } : lien mort ; { kept } : qui ce navigateur gère déjà
   function forgetQueryParam(name) {
     const params = new URLSearchParams(location.search || '');
     params.delete(name);
@@ -635,7 +672,17 @@
   }
   const tokenKey = `kfTok:${tableId}:${access}`;
   const tokensKey = `kfPeople:${tableId}:${access}`;
-  const alertsKey = `kfAlerts:${tableId}:${access}`;
+  // Choix des notifications : un seul par téléphone, gardé d'une table et d'une
+  // soirée à l'autre. Relu à chaque usage : un autre onglet a pu le changer.
+  const alertsKey = 'kfAlerts';
+  let alertsChoice = null; // stockage désactivé : le choix de cette page
+  function alertsChosen() {
+    try { return localStorage.getItem(alertsKey) ?? alertsChoice; } catch (_) { return alertsChoice; }
+  }
+  const alertsWanted = () => alertsChosen() === '1';
+  // Permission relue aussi : Android la remet à zéro quand il confie les
+  // notifications à l'application tout juste installée.
+  const alertsOn = () => alertsWanted() && window.Notification?.permission === 'granted';
   let legacyToken = '';
   let personTokens = {};
   try {
@@ -643,10 +690,11 @@
     const saved = JSON.parse(localStorage.getItem(tokensKey) || '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) personTokens = saved;
   } catch (_) { /* Stockage désactivé. */ }
+  // Jetons des personnes gérées ici, présentés à chaque lecture.
+  const tokensHeader = () => ({ 'x-person-tokens': JSON.stringify([...new Set([...Object.values(personTokens), legacyToken])]
+    .filter(token => token && typeof token === 'string')) });
   const signalsKey = `kfSignals:${tableId}:${access}`;
   const attentionKey = `kfAttention:${tableId}:${access}`;
-  let alertsEnabled = false;
-  try { alertsEnabled = localStorage.getItem(alertsKey) === '1'; } catch (_) { /* Stockage désactivé. */ }
   let signalsOn = true;
   try { signalsOn = localStorage.getItem(signalsKey) !== '0'; } catch (_) { /* Stockage désactivé : son actif. */ }
   let audioContext = null;
@@ -753,17 +801,18 @@
   }
   const refusedAfter = (id, number) => (refusedRequest[id] ?? 0) >= number;
   const refusedTokens = () => Object.keys(personTokens).filter(id => refusedFollows[id] || follows[id]?.status === 'refused');
-  // Table et accès de la page rendue par `follow` : décodés comme cette page
-  // lit les siens (le serveur encode l'identifiant de la table).
-  function followTarget(url, table) {
-    const match = /^\/t\/[^/]+\/([^/?#]+)/.exec(String(url || ''));
-    return match ? { id: String(table?.id ?? ''), access: decodeURIComponent(match[1]) } : null;
+  // Table et accès de la page rendue par `follow` : lus dans son adresse, comme
+  // cette page lit les siens. Jamais la table du relevé : le bar a pu déplacer
+  // la personne une fois de plus entre les deux.
+  function followTarget(url) {
+    const match = /^\/t\/([^/]+)\/([^/?#]+)/.exec(String(url || ''));
+    return match ? { id: decodeURIComponent(match[1]), access: decodeURIComponent(match[2]) } : null;
   }
-  // Jeton copié sous la clé de la nouvelle table, puis oublié ici ; choix des
-  // notifications et du son recopiés si la nouvelle page n'en a pas ; « Plus
-  // tard » encore valables et infos fermées recopiés dans la mémoire de l'onglet.
-  function copyToTable(id, url, table) {
-    const target = followTarget(url, table);
+  // Jeton copié sous la clé de la nouvelle table, puis oublié ici ; choix du son
+  // recopié si la nouvelle page n'en a pas ; « Plus tard » encore valables et
+  // infos fermées recopiés dans la mémoire de l'onglet.
+  function copyToTable(id, url) {
+    const target = followTarget(url);
     if (!target) return;
     const key = suffix => `${suffix}:${target.id}:${target.access}`;
     try {
@@ -771,7 +820,6 @@
       const tokens = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
       tokens[id] = personTokens[id];
       localStorage.setItem(key('kfPeople'), JSON.stringify(tokens));
-      if (localStorage.getItem(key('kfAlerts')) === null) localStorage.setItem(key('kfAlerts'), alertsEnabled ? '1' : '0');
       if (localStorage.getItem(key('kfSignals')) === null) localStorage.setItem(key('kfSignals'), signalsOn ? '1' : '0');
     } catch (_) { /* Stockage désactivé : « Ouvrir sa page » reste possible. */ }
     try {
@@ -864,9 +912,9 @@
     followingId = id;
     let next = false;
     try {
-      const data = await request('/api/table/person/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const data = await request('/api/table/person/follow', { method: 'POST', headers: { 'Content-Type': 'application/json', ...alertsHeader() },
         body: JSON.stringify({ table: tableId, access, token: personTokens[id] }) });
-      copyToTable(id, data.url, entry.table);
+      copyToTable(id, data.url);
       Object.assign(entry, { status: 'done', url: data.url });
       follows[id] = entry;
       forgetToken(id);
@@ -906,14 +954,17 @@
     const done = entries.filter(([, entry]) => entry.status === 'done' && entry.url);
     if (!done.length || entries.some(([, entry]) => entry.status === 'pending' || (entry.status === 'refused' && !entry.kept))) return;
     if (!closedSource && managedIds().size) return;
-    if (typingNow()) return;
+    // La fiche de l'application s'ouvre d'elle-même, parfois sur un téléphone
+    // posé là : elle ne retient pas la page, sauf pendant l'installation.
+    const offer = $('appSheet')?.dataset.step;
+    if (offer && offer !== 'wait' ? !$('attention').hidden : typingNow()) return;
     // Jeton d'un suivi refusé encore gardé : un seul relevé forcé tranche avant
     // de partir (oublié, ou gardé et page restée si le bar a ramené la personne
     // ici) ; s'il ne suffit pas, le relevé de 4 s prend le relais (accès mort :
     // ces jetons sont déjà oubliés, refuseFollow).
     if (refusedTokens().length) { if (!departureRefresh) { departureRefresh = true; refresh(); } return; }
     const [, first] = done[0];
-    const target = followTarget(first.url, first.table);
+    const target = followTarget(first.url);
     if (target) {
       const carried = Object.fromEntries(entries.filter(([, entry]) => entry.url !== first.url).map(([id, entry]) => [id, { ...entry }]));
       if (Object.keys(carried).length) saveFollows(`kfFollow:${target.id}:${target.access}`, { follows: carried, keepQuestion: null });
@@ -975,28 +1026,9 @@
     const saved = localStorage.getItem(langKey);
     if (saved === 'fr' || saved === 'en') lang = saved;
   } catch (_) { /* Stockage désactivé : langue du téléphone. */ }
-  // Le texte français sert de clé ; une phrase sans traduction reste en
-  // français. {nom} est remplacé par le paramètre du même nom. En français,
-  // « de » s'élide devant une voyelle ou un h (« d’Alice »), et « ? » ou
-  // « ! » restent sur la ligne du mot qui les précède (espace insécable).
-  const fill = (text, params, french = true) => {
-    const out = String(text).replace(/(\bde )?\{(\w+)\}/g, (all, de, name) => {
-      if (params[name] == null) return all;
-      const value = String(params[name]);
-      return de ? (french && /^[aeiouyàâäéèêëîïôöûùüh]/i.test(value) ? `d’${value}` : `de ${value}`) : value;
-    });
-    return french ? out.replace(/ ([?!])(?=\s|$)/g, '\u00a0$1') : out;
-  };
-  const t = (french, params = {}) => {
-    const english_ = lang === 'en' && typeof english.texts?.[french] === 'string' ? english.texts[french] : null;
-    return fill(english_ ?? french, params, english_ === null);
-  };
-  // Pluriel : la clé est la forme française au singulier, traduite par
-  // [singulier, pluriel]. 0 est au singulier en français, au pluriel en anglais.
-  function tp(n, one, many, params = {}) {
-    const forms = lang === 'en' ? english.texts?.[one] : null;
-    return fill(Array.isArray(forms) ? forms[n === 1 ? 0 : 1] : n > 1 ? many : one, { n, ...params }, !Array.isArray(forms));
-  }
+  const { t, tp } = ALERTS.translator(english, () => lang);
+  const { declineAnswers, levelText, levelStars, noticeText, callText, nextText, question,
+    askingNotice, nextNotice, noticeTitle, callNotice, battleStartNotice, battleEndNotice } = ALERTS.wording({ t, tp });
   // Messages d'erreur du serveur (en français) : traduits s'ils sont connus.
   function serverText(message) {
     if (lang !== 'en' || !message) return message;
@@ -1171,8 +1203,8 @@
   }
 
   function saveAlertPreference(value) {
-    alertsEnabled = !!value;
-    try { localStorage.setItem(alertsKey, alertsEnabled ? '1' : '0'); }
+    alertsChoice = value ? '1' : '0';
+    try { localStorage.setItem(alertsKey, alertsChoice); }
     catch (_) { /* Les alertes restent actives pendant cette visite. */ }
     renderAlertPreference();
   }
@@ -1180,15 +1212,194 @@
   // Son et vibration dans la page : actifs par défaut, coupés d'un geste.
   // Les notifications du navigateur restent un choix (HTTPS et autorisation).
   function renderAlertPreference() {
-    const systemAvailable = !!(window.isSecureContext && window.Notification &&
-      (alertsEnabled ? Notification.permission === 'granted' : Notification.permission !== 'denied'));
+    const on = alertsOn();
     $('signalsToggle').textContent = signalsOn ? t('🔔 Son et vibration : activés') : t('🔕 Son et vibration : coupés');
     $('signalsToggle').setAttribute('aria-pressed', String(signalsOn));
-    $('alertsToggle').textContent = alertsEnabled ? t('Désactiver les notifications') : t('Activer les notifications');
-    $('alertsToggle').setAttribute('aria-pressed', String(alertsEnabled));
-    $('alertsToggle').hidden = !systemAvailable && !alertsEnabled;
-    // Une ligne, la même que les notifications soient possibles ou non (E2).
-    $('alertsHelp').textContent = t('Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
+    $('alertsToggle').textContent = on ? t('Désactiver les notifications') : t('Activer les notifications');
+    $('alertsToggle').setAttribute('aria-pressed', String(on));
+    $('alertsToggle').hidden = !alertsPossible() && !homeScreenStep();
+    // Une ligne (E2) : la page peut dormir, ou doit rester ouverte.
+    $('alertsHelp').textContent = on && state?.alerts === true ? t('Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.')
+      : t('Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
+  }
+
+  const alertsPossible = () => !!(window.isSecureContext && window.Notification && Notification.permission !== 'denied');
+  // iPhone et iPad : aucune notification dans un navigateur, il faut d'abord
+  // poser la page sur l'écran d'accueil. 'guide' : Safari, Chrome, Firefox et
+  // Edge le font, et iOS y recopie leurs témoins, qui retrouvent la personne
+  // (devicePeople). 'safari' : Brave, qui se donne pour Safari, d'autres, et
+  // toute page ouverte dans une application ne le font pas ; elle continue dans
+  // Safari. '' : inutile, ou avant iOS 17.2, qui ne recopiait rien.
+  function homeScreenStep() {
+    const browser = String(navigator.userAgent || '');
+    if (!window.isSecureContext || window.Notification || navigator.standalone !== false) return '';
+    const [, major, minor] = /\bOS (\d+)_(\d+)/.exec(browser) || [];
+    if (Number(major) < 17 || (Number(major) === 17 && Number(minor) < 2)) return '';
+    return navigator.brave || inAppBrowser || !/\bSafari\//.test(browser) || /\b(?:OPiOS|OPT|GSA|DuckDuckGo|Ddg)\//.test(browser) ? 'safari' : 'guide';
+  }
+
+  // ------------------------------------------------ l'application et ses notifications
+  // « On te prévient quand c'est à toi ? » (demande du 25 décembre 2026) : une
+  // fiche, ouverte par « Activer les notifications » et proposée d'office une
+  // fois par soirée à qui va chanter. Sur Android, un bouton installe la page
+  // comme une application. Apple n'offre rien de tel aux pages : sur iPhone, la
+  // fiche montre les trois gestes, ou mène d'abord à Safari. Dans
+  // l'application, restent les notifications, qu'aucun navigateur n'accorde
+  // sans un geste de la personne.
+  const inApp = navigator.standalone === true ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
+  // Sur Android, l'application partage la mémoire du navigateur : chacun sa fiche.
+  const offerKey = inApp ? 'kfOfferApp' : 'kfOffer';
+  const OFFER_MS = 2500;    // le temps de voir son titre dans la liste
+  const INSTALL_MS = 30000; // fin d'installation jamais annoncée (Chrome ancien)
+  const SAFARI_MS = 3000;   // au-delà, Safari ne s'est pas ouvert
+  let installEvent = null;  // invite d'Android, confiée à la page ; elle ne sert qu'une fois
+  let installSignal = () => {};
+  let offerTimer = null;
+  let offerShown = false;   // stockage désactivé : une fois par page
+
+  // Sa première page, selon le téléphone.
+  const appStep = () => homeScreenStep() || (installEvent ? 'install' : 'alerts');
+
+  // L'adresse de cette page, avec les personnes gérées ici. Demandée avant
+  // d'ouvrir la fiche 'safari' : Brave n'ouvre Safari que d'un lien touché.
+  async function safariLink() {
+    const { code } = await post('/api/table/phone/link', { tokens: Object.values(personTokens) });
+    return `${location.href.split(/[?#]/)[0]}?suite=${code}`;
+  }
+
+  function openAppSheet(step, link = '') {
+    const say = (words, look = 'small') => `<p class="${look}">${esc(words)}</p>`;
+    const button = (what, label, look = '') => `<button type="button" class="btn ${look}" ${what}>${esc(label)}</button>`;
+    const call = t('On te prévient quand c’est à toi ?');
+    const free = say(t('Gratuite, sans compte. Tu la supprimes quand tu veux.'), 'tiny muted');
+    const later = button('data-close-sheet', t('Plus tard'), 'ghost');
+    const alerts = button('data-app="alerts"', t('Activer les notifications'), 'primary') + later;
+    const { title, body, actions } = {
+      install: { title: call,
+        body: say(t('Installe l’application Karaoké : elle ouvre directement ta place, et ton téléphone te prévient quand c’est ton tour, même verrouillé.')) + free,
+        actions: button('data-app="install"', t('Installer l’application'), 'primary') + button('data-app="alerts"', t('Juste les notifications')) + later },
+      wait: { title: t('Installation en cours…'), body: say(t('Encore quelques secondes : l’icône « Karaoké » arrive sur ton téléphone.')) },
+      done: { title: t('Karaoké est installé !'), actions: alerts,
+        body: say(t('C’est maintenant une application de ton téléphone. Touche son icône, sur ton écran d’accueil ou parmi tes applications : elle ouvre directement ta place.')) +
+          say(t('Dernière étape : laisse-la te prévenir quand c’est à toi.')) },
+      guide: { title: call, actions: button('data-close-sheet', t('J’ai compris'), 'primary'),
+        body: `${say(t('Installe l’application Karaoké en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.'))}
+          <ol class="transfer-steps">
+            <li>${esc(t('Touche Partager'))} <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg><br><span class="muted">${esc(/\b(?:CriOS|FxiOS|EdgiOS)\//.test(navigator.userAgent) ? t('Tu ne le vois pas ? Il est dans le menu du navigateur.') : t('Tu ne le vois pas ? Il est dans le menu à côté de l’adresse.'))}</span></li>
+            <li>${esc(t('Choisis « Sur l’écran d’accueil », plus bas dans la liste, puis touche « Ajouter »'))}</li>
+            <li>${esc(t('Ouvre l’icône « Karaoké » : tes chansons t’y attendent, et elle te proposera les notifications'))}</li>
+          </ol>${say(t('Déjà installée ? Ouvre-la, elle retrouve ta place.'))}${free}` },
+      // `x-safari-` devant l'adresse : iOS (17 et suivants) l'ouvre dans Safari.
+      safari: { title: call, body: say(t('Ce navigateur ne peut pas te prévenir. Safari, oui : ta place et tes chansons t’y suivent.')),
+        actions: `<a class="btn primary" id="toSafari" href="x-safari-${esc(link)}">${esc(t('Continuer dans Safari'))}</a>
+          <div id="safariStuck" hidden>${say(t('Safari ne s’ouvre pas ? Copie le lien, puis colle-le dans Safari.'))}${button('data-app="copy"', t('Copier le lien'))}</div>${later}` },
+      alerts: { title: inApp ? t('Dernière étape : les notifications') : call, actions: alerts,
+        body: say(t('Ton téléphone te prévient quand c’est ton tour ou qu’on te propose un duo, même verrouillé.')) },
+    }[step];
+    openSheet(`<div class="row" id="appSheet" data-step="${step}"><img class="app-icon" src="/icon-192.png" alt="" width="40" height="40"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      ${body}${actions ? `<div class="sheet-actions">${actions}</div>` : ''}`);
+    // Lien pris : au retour sur cette page, il a servi (visibilitychange).
+    const took = () => { if ($('appSheet')) $('appSheet').dataset.took = 'yes'; };
+    const copy = async () => {
+      const copied = await copyLink(link);
+      if (copied) took();
+      toast(copied ? t('Lien copié : colle-le dans Safari.') : t('Ce navigateur refuse la copie.'), !copied);
+    };
+    // Copie proposée seulement si Safari ne vient pas : qui ouvre ce lien gère
+    // la personne pour la soirée, il n'est pas fait pour être envoyé.
+    $('toSafari')?.addEventListener('click', () => {
+      took();
+      setTimeout(() => { if ($('safariStuck')) $('safariStuck').hidden = false; }, SAFARI_MS);
+    });
+    for (const node of $('sheetPanel').querySelectorAll('[data-app]')) {
+      node.addEventListener('click', () => perform(node, { install: installApp, alerts: enableAlerts, copy }[node.dataset.app]));
+    }
+  }
+
+  // Proposée d'office : pas à qui est déjà prévenu, l'a refusé ou ne peut pas
+  // l'être ici ; une fois par lien de table, donc par soirée.
+  function offerable() {
+    if (offerShown || alertsOn() || alertsChosen() === '0' || $('alertsToggle').hidden) return false;
+    try { return localStorage.getItem(offerKey) !== `${tableId}:${access}`; } catch (_) { return true; }
+  }
+  // À chaque relevé : la fiche attend que la personne ait quelque chose à
+  // chanter (son titre, déjà chez KaraFun ou non, ou un duo de la file), puis
+  // qu'elle ait les mains libres, et pas juste avant son tour.
+  function offerApp() {
+    const sings = person => list(person.songs).length || list(person.inKaraFun).length ||
+      list(state.queue).some(item => list(item.ids).map(String).includes(String(person.id)));
+    if (offerTimer || !offerable() || !managedPeople().some(person => inApp || sings(person))) return;
+    const toastNode = $('toast');
+    const free = () => offerable() && !document.hidden && !invalidAccess && activeTab === 'table' && !songDrag && $('nameGate').hidden && !typingNow() &&
+      (toastNode.hidden || toastNode.className === 'toast') && !managedPeople().some(person => ALERTS.nextKey(state, person));
+    offerTimer = setTimeout(async () => {
+      const step = appStep();
+      let link = '';
+      if (step === 'safari' && free()) {
+        // Refusé par le serveur, le lien le sera toujours ; réseau coupé, le relevé suivant réessaie.
+        try { link = await safariLink(); } catch (error) { offerShown = !!error.status; }
+      }
+      offerTimer = null;
+      if (!free() || (step === 'safari' && !link)) return;
+      noteOffer();
+      toastNode.hidden = true;
+      openAppSheet(step, link);
+    }, OFFER_MS);
+  }
+  function noteOffer() {
+    offerShown = true;
+    try { localStorage.setItem(offerKey, `${tableId}:${access}`); } catch (_) { /* offerShown suffit. */ }
+  }
+  // Page ouverte par « Continuer dans Safari » : la fiche suit aussitôt, à la
+  // place de l'autre navigateur. Pas dans l'icône, dont l'adresse garde
+  // parfois ce lien : la règle ci-dessus y suffit.
+  function continueHere() {
+    const names = list(state.phoneLink?.names);
+    phoneLink = '';
+    forgetQueryParam('suite');
+    if (phoneLinkMissed?.kept) return; // restée dans l'autre navigateur : renderTransfer le dit
+    if (state.place) { location.replace(state.place); return; } // déplacée par le bar entre-temps
+    if (!names.length) return; // lien mort : renderTransfer le dit aussi
+    toast(t('Ta place et tes chansons sont bien ici, {name}.', { name: listNames(names) }));
+    const step = appStep();
+    if (inApp || step === 'safari' || alertsOn() || $('alertsToggle').hidden) return;
+    noteOffer();
+    openAppSheet(step);
+  }
+
+  async function installApp() {
+    const invite = installEvent;
+    installEvent = null;
+    if (!invite) { closeSheet(); return; } // installée entre-temps par le menu du navigateur
+    // Chrome annonce l'installation dès l'accord, puis quand l'icône est posée.
+    // Les notifications attendent la seconde : données avant, Android les perd.
+    let left = 2;
+    const placed = new Promise(resolve => { installSignal = () => { if (!--left) resolve(); }; });
+    await invite.prompt();
+    const { outcome } = await invite.userChoice;
+    if (outcome !== 'accepted') { openAppSheet('alerts'); return; }
+    openAppSheet('wait');
+    await within(placed, INSTALL_MS);
+    if ($('appSheet')?.dataset.step === 'wait') openAppSheet('done');
+  }
+
+  async function enableAlerts() {
+    saveAlertPreference(true);
+    if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
+    }
+    if ($('appSheet')) closeSheet();
+    registerWorker();
+    renderAlertPreference();
+    if (!window.isSecureContext || !alertsOn()) {
+      toast(t('Le navigateur refuse ses notifications : le son et la vibration restent actifs.'), true);
+      return;
+    }
+    // Google met d'ordinaire quelques secondes à répondre, parfois trente.
+    toast(t('Activation en cours…'));
+    const sent = await within(subscribePhone(true), SUBSCRIBE_WAIT_MS);
+    toast(sent ? t('Notifications activées, même téléphone verrouillé.') : t('Notifications activées tant que la page reste ouverte.'));
   }
 
   function soundAlert() {
@@ -1239,22 +1450,81 @@
   const WORKER_WAIT_MS = 3000;
   function registerWorker() {
     if (workerState !== 'none' || !window.isSecureContext || !navigator.serviceWorker?.register) return;
-    if (!alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+    if (!alertsOn()) return;
     workerState = 'pending';
     try {
       Promise.resolve(navigator.serviceWorker.register('/sw.js', { scope: '/t/' })).catch(() => { workerState = 'refused'; });
     } catch (_) { workerState = 'refused'; }
   }
-  // Inscription active, ou null après 3 s : `ready` ne se résout jamais si
-  // l'installation échoue.
-  function workerReady() {
+  // Réponse attendue `ms` au plus ; null sans réponse ou en cas d'échec.
+  function within(answer, ms) {
     let timer;
-    return Promise.race([Promise.resolve(navigator.serviceWorker.ready).catch(() => null),
-      new Promise(resolve => { timer = setTimeout(() => resolve(null), WORKER_WAIT_MS); })])
+    return Promise.race([Promise.resolve(answer).catch(() => null), new Promise(resolve => { timer = setTimeout(() => resolve(null), ms); })])
       .finally(() => clearTimeout(timer));
   }
-  async function systemNotice(title, body, tag) {
-    if (!document.hidden || !alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+  // Inscription active, ou null : `ready` ne se résout jamais si l'installation échoue.
+  const workerReady = (ms = WORKER_WAIT_MS) => within(navigator.serviceWorker.ready, ms);
+  // Notifications du téléphone, page endormie ou fermée (demande du 25 décembre
+  // 2026) : abonné, il les reçoit du serveur (lib/phone-alerts.js), qui regarde
+  // à la place de la page ce qu'elle annoncerait. Chaque relevé lui dit ce que
+  // la page a montré ; sa réponse (`alerts`) dit s'il notifie pour elle.
+  const SUBSCRIBE_AGAIN_MS = 60000;
+  const SUBSCRIBE_WAIT_MS = 10000; // devant le bouton ; ensuite, l'abonnement se finit seul
+  // Numéro d'abonnement donné par le serveur, gardé pour la page suivante :
+  // elle est connue dès son premier relevé, puis se réabonne (refresh).
+  const alertsIdKey = 'kfAlertsId';
+  let alertsId = '';
+  try { alertsId = localStorage.getItem(alertsIdKey) || ''; } catch (_) { /* Redonné à chaque page. */ }
+  function saveAlertsId(id) {
+    alertsId = id;
+    try { localStorage.setItem(alertsIdKey, id); } catch (_) { /* Gardé pour cette page. */ }
+  }
+  let subscribedAt = 0;
+  let shownAt = 0;          // heure du serveur de la dernière vue affichée
+  function alertsHeader() {
+    if (!alertsOn()) alertsId = ''; // coupées ailleurs : autre onglet, réglages du navigateur
+    if (!alertsId) return {};
+    const now = Date.now();
+    const later = Object.fromEntries(Object.entries(memory.snoozed).filter(([, until]) => until > now).map(([key, until]) => [key, until + clockSkew]));
+    return { 'x-alerts': JSON.stringify({ id: alertsId, lang, got: shownAt, later }) };
+  }
+  // Rejoué quand le serveur ne connaît pas l'abonnement (page neuve, nouvelle
+  // soirée), une fois par minute au plus. `hello`, au geste de la personne :
+  // vrai si une notification de confirmation est partie.
+  async function subscribePhone(hello = false) {
+    const [person] = managedPeople();
+    if (!person || !alertsOn() || !window.isSecureContext || !window.PushManager) return false;
+    if (!hello && Date.now() - subscribedAt < SUBSCRIBE_AGAIN_MS) return false;
+    subscribedAt = Date.now();
+    registerWorker(); // choix fait dans un autre onglet
+    const manager = (await workerReady(SUBSCRIBE_AGAIN_MS))?.pushManager;
+    if (!manager) return false;
+    const options = { userVisibleOnly: true, applicationServerKey: (await request('/api/table/alerts/key')).key };
+    // Abonné avec la clé d'un autre serveur : l'ancien abonnement est rendu d'abord.
+    const subscription = await manager.subscribe(options)
+      .catch(async () => { await (await manager.getSubscription())?.unsubscribe(); return manager.subscribe(options); });
+    if (!alertsWanted()) { await subscription.unsubscribe(); return false; } // coupées pendant l'attente
+    const { id, sent } = await post('/api/table/alerts', { personId: person.id, subscription: subscription.toJSON(), lang, hello });
+    saveAlertsId(id);
+    refresh(); // le serveur suit cette page dès maintenant, même si le téléphone se verrouille
+    return sent;
+  }
+  async function unsubscribePhone() {
+    saveAlertsId('');
+    subscribedAt = 0;
+    const registration = await navigator.serviceWorker?.getRegistration?.('/t/');
+    await (await registration?.pushManager?.getSubscription())?.unsubscribe();
+  }
+  // Page revenue à l'écran : elle montre tout, ses notifications s'en vont.
+  async function closeNotices() {
+    if (document.hidden || !['pending', 'active'].includes(workerState)) return;
+    for (const notice of await (await workerReady())?.getNotifications?.() || []) if (String(notice.tag).endsWith(`-${tableId}`)) notice.close();
+  }
+
+  // `always` : une question que le serveur ne connaît pas (« Qui le garde ? »).
+  async function systemNotice({ title, body }, tag, { always = false } = {}) {
+    if (!document.hidden || !alertsOn()) return;
+    if (state?.alerts === true && !always) return;
     let registration = null;
     if (workerState === 'pending' || workerState === 'active') {
       registration = await workerReady();
@@ -1266,14 +1536,9 @@
     // secrets d'un seul usage. `renotify` : toute notification qui revient
     // sous l'étiquette de la précédente (par exemple une demande remise à plus
     // tard puis revenue, « Je suis là » redemandé après un manque ou au tour
-    // suivant, une demande renvoyée) alerte même quand celle-ci est encore
-    // dans le volet ; sans lui, elle la remplacerait sans son ni vibration, et
-    // une page cachée ne vibre pas. La fenêtre des candidats change d'étiquette
-    // avec un nouveau candidat ou `:next` (`ring`) : une notification de plus,
-    // la précédente reste dans le volet. Limites (TODOS.md) : cet empilement ;
-    // deux onglets de la même table qui montrent chacun chaque notification ;
-    // une demande redonnée sans que le téléphone l'ait vue s'effacer n'est pas
-    // annoncée (announcedActions) ; Firefox et Safari ignorent `renotify`.
+    // suivant, un candidat de plus) alerte même quand celle-ci est encore dans
+    // le volet ; sans lui (Firefox et Safari l'ignorent), elle la remplacerait
+    // sans son ni vibration, et une page cachée ne vibre pas.
     const options = { body, tag: `${tag}-${tableId}`, renotify: true };
     if (registration?.showNotification) {
       try { await registration.showNotification(title, { ...options, data: { url: location.pathname } }); return; }
@@ -1288,23 +1553,10 @@
   // ---------------------------------------------------------- demandes à traiter
   // Présence, invitation et demande de duo, vote Battle : une fenêtre qui
   // bloque la page jusqu'à la réponse, une demande à la fois, dans cet
-  // ordre. « Plus tard » (une minute) pour les duos et la Battle seulement ;
-  // pour les candidats d'un appel, jusqu'à ce qu'il y ait du neuf
-  // (PICK_SNOOZE_MS). La page dessous (catalogue, fenêtre ouverte) reste
-  // telle quelle.
+  // ordre (ALERTS.requests). « Plus tard » (une minute) pour les duos et la
+  // Battle seulement ; pour les candidats d'un appel, jusqu'à ce qu'il y ait du
+  // neuf. La page dessous (catalogue, fenêtre ouverte) reste telle quelle.
   const SNOOZE_MS = 60000;
-  // Retours d'essai du 7 décembre 2026 : un appel dure souvent 10 à 15
-  // minutes, et une fenêtre qui revient chaque minute lasse. Remise à plus
-  // tard, celle des candidats ne revient que pour un nouveau candidat, ou
-  // quand le titre devient le prochain envoyé à KaraFun (le choix d'office
-  // approche) : sa clé change alors (requestsOf). D'ici là, douze heures.
-  const PICK_SNOOZE_MS = 12 * 3600000;
-  // « Duos uniquement » : personne n'est choisi d'office, et le titre attend
-  // hors de la file avec ses titres suivants, sans jamais devenir le prochain
-  // envoyé. Remise à plus tard, la fenêtre revient dans dix minutes
-  // (relecture, passe 12 : douze heures sans autre rappel).
-  const PICK_SNOOZE_DUO_ONLY_MS = 10 * 60000;
-  const invitesOf = person => list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
   let confirmItem = null;         // confirmation demandée depuis la page
   const answered = new Map();     // demande répondue → heure, masquée jusqu'au prochain état
   let attentionItems = [];
@@ -1323,8 +1575,6 @@
   // l'écraser (relecture de 80e4e33).
   let transferNotice = '';
   const DECLINE_MAX = 80;
-  const declineAnswers = () => [['unfamiliar', '🤔', t('Je ne la connais pas bien')],
-    ['tooHard', '😅', t('Trop dur pour moi')], ['notNow', '🙏', t('Pas cette fois, merci !')]];
   // Coupe à 80 points de code sur une limite de caractère affiché, comme le
   // serveur (declineWhy) ; sans Intl.Segmenter, par points de code.
   function cutNote(text) {
@@ -1362,86 +1612,13 @@
 
   // `withSnoozed` : avec les demandes remises à plus tard (pastille de l'onglet, E7).
   function pendingActions({ withSnoozed = false } = {}) {
-    const people = managedPeople();
-    const out = confirmItem ? [confirmItem] : [];
-    // Une demande de duo sur le titre dont la présence est demandée passe
-    // avant « Je suis là » : la confirmation peut faire partir le titre tout
-    // de suite. « Plus tard » reste possible, comme pour tout duo ; si une
-    // demande « Duo ? » expire alors, son auteur en est prévenu (joinMissed).
-    // Candidatures à un duo ouvert (`open`, demande du 6 décembre 2026) : une
-    // fenêtre par titre qui les regroupe pour choisir. Sa clé suit l'arrivée
-    // du candidat le plus récent vu sur ce titre : un candidat de plus la fait
-    // revenir, même remise à plus tard ; un candidat refusé ou retiré, non.
-    // Elle change aussi quand le titre devient le prochain envoyé à KaraFun
-    // (`:next`) : la fenêtre remise à plus tard revient une fois avant le
-    // choix d'office.
-    // Ce repère reste acquis jusqu'au candidat suivant : le titre repoussé
-    // ensuite (« Pas prêt », un titre placé devant) ne la fait ni revenir ni
-    // sonner. Les deux sont gardés avec l'onglet (`memory.picks`) dès qu'ils
-    // changent : rechargé, il retrouve la même clé, même après le retrait du
-    // candidat le plus récent (relecture, passe 12). « Duos uniquement » en
-    // fait partie (`:duo`) : le bar qui l'allume fait revenir une fenêtre remise
-    // à plus tard pour douze heures, puisque le titre attend désormais le
-    // choix de son auteur hors de la file, et une fenêtre ouverte est
-    // redessinée avec le « Plus tard » de la règle du moment, sans sonner de
-    // nouveau : son annonce suit la clé sans `:duo` (`ring`). Coupé, un « Plus
-    // tard (10 min) » tient jusqu'à son terme (pendingActions).
-    const nextLine = list(state?.queue).find(item => item.source === 'helper' && !item.future);
-    const nextEntry = nextLine?.song?.entryId != null ? String(nextLine.song.entryId) : null;
-    const requestsOf = person => {
-      const items = [], picks = new Map();
-      for (const request of list(person.joinRequests)) {
-        if (!request.open) { items.push({ key: `join:${person.id}:${request.entryId}:${request.fromId}`, kind: 'join', person, request, snooze: true }); continue; }
-        const entry = String(request.entryId);
-        if (!picks.has(entry)) { picks.set(entry, { kind: 'pick', person, request, requests: [], snooze: true }); items.push(picks.get(entry)); }
-        picks.get(entry).requests.push(request);
-      }
-      for (const item of picks.values()) {
-        const mark = `${person.id}:${item.request.entryId}`;
-        const seen = asObject(memory.picks[mark]);
-        const newest = Math.max(Number(seen.newest) || 0, ...item.requests.map(row => Number(row.at) || 0));
-        const next = String(item.request.entryId) === nextEntry || (newest === seen.newest && seen.next === true);
-        if (seen.newest !== newest || seen.next !== next) {
-          memory.picks[mark] = { newest, next };
-          saveMemory();
-        }
-        // Annonce (son, vibration, notification) : la clé sans `:duo`. Une
-        // fenêtre déjà affichée ne sonne pas de nouveau quand le bar bascule
-        // « Duos uniquement » ; remise à plus tard, elle revient en sonnant.
-        item.ring = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${next ? ':next' : ''}`;
-        item.key = `${item.ring}${duoOnly() ? ':duo' : ''}`;
-        item.snoozeMs = duoOnly() ? PICK_SNOOZE_DUO_ONLY_MS : PICK_SNOOZE_MS;
-      }
-      return items;
-    };
-    const urgent = (person, item) => person.needConfirm && String(item.request.entryId) === String(list(person.songs)[0]?.entryId ?? '');
-    for (const person of people) if (person.needConfirm) {
-      for (const item of requestsOf(person)) if (urgent(person, item)) out.push(item);
-      out.push({ key: `presence:${person.id}`, kind: 'presence', person });
-    }
-    for (const person of people) for (const invite of invitesOf(person)) {
-      const key = `invite:${person.id}:${invite.entryId || ''}`;
-      // Étape du refus ouverte : même clé que l'invitation (ni comptée en plus,
-      // ni signalée de nouveau), même remise à plus tard (ouverte depuis la fiche).
-      out.push(declineOpen?.key === key ? { key, kind: 'decline', person, invite, snooze: false }
-        : { key, kind: 'invite', person, invite, snooze: true });
-    }
-    for (const person of people) for (const item of requestsOf(person)) if (!urgent(person, item)) out.push(item);
-    const battle = state?.battle || {};
-    if (battle.phase === 'voting') {
-      const eligible = new Set(list(battle.eligiblePersonIds).map(String));
-      const voted = new Set(list(battle.votedPersonIds).map(String));
-      for (const person of people) if (eligible.has(String(person.id)) && !voted.has(String(person.id))) {
-        out.push({ key: `battle:${battle.id}:${person.id}`, kind: 'battle', person, battle, snooze: true });
-      }
-    }
     const now = Date.now();
-    // « Plus tard (10 min) » donné en « Duos uniquement » tient jusqu'à son
-    // terme quand le bar coupe ce mode ; celui d'une soirée ordinaire (douze
-    // heures) ne tient pas quand il l'allume (le titre attend alors le choix).
-    const snoozedUntil = item => Math.max(memory.snoozed[item.key] || 0,
-      item.kind === 'pick' && !duoOnly() ? memory.snoozed[`${item.key}:duo`] || 0 : 0);
-    return out.filter(item => !answered.has(item.key) && (withSnoozed || !(item.snooze && snoozedUntil(item) > now)));
+    // Étape du refus ouverte : même clé que l'invitation (ni comptée en plus,
+    // ni signalée de nouveau), même remise à plus tard (ouverte depuis la fiche).
+    const items = ALERTS.requests(state, managedPeople(), memory.picks, saveMemory)
+      .map(item => item.kind === 'invite' && item.key === declineOpen?.key ? { ...item, kind: 'decline', snooze: false } : item);
+    return [...(confirmItem ? [confirmItem] : []), ...items]
+      .filter(item => !answered.has(item.key) && (withSnoozed || !(ALERTS.snoozedUntil(item, memory.snoozed, state) > now)));
   }
 
   const battleClock = value => {
@@ -1454,17 +1631,17 @@
     const name = item.person?.name || '';
     const button = (what, label, primary = false, extra = '') =>
       `<button type="button" class="btn${primary ? ' primary' : ''}" data-attn="${what}"${extra}>${esc(label)}</button>`;
-    const laterLabel = item.kind !== 'pick' ? t('Plus tard (1 min)') : item.snoozeMs === PICK_SNOOZE_DUO_ONLY_MS ? t('Plus tard (10 min)') : t('Plus tard');
+    const laterLabel = item.kind !== 'pick' ? t('Plus tard (1 min)') : item.snoozeMs === ALERTS.PICK_SNOOZE_DUO_ONLY_MS ? t('Plus tard (10 min)') : t('Plus tard');
     const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(laterLabel)}</button>` : '';
     if (item.kind === 'presence') return {
-      title: t('C’est bientôt au tour de {name} !', { name }),
+      title: question(item),
       text: t('Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.'),
       choices: button('confirm', t('Je suis là'), true) +
         (item.person.canDefer && !item.person.deferral ? button('defer', t('Pas prêt : repousser d’une chanson')) : '') +
         (item.person.deferAlone ? `<p class="small muted attention-note">${esc(t('Personne d’autre n’attend pour chanter : ton passage ne peut pas être repoussé.'))}</p>` : ''),
     };
     if (item.kind === 'invite') return {
-      title: t('{from} propose un duo à {name}', { from: item.invite.fromName || t('Un chanteur'), name }),
+      title: question(item),
       // Sans réponse au tour de l'auteur, le titre part en solo et l'invitation
       // expire : l'échéance nomme l'invitant (E7). En solo, le prénom n'est pas répété.
       text: [t('Sur « {title} ».', { title: item.invite.song?.title || t('une chanson') }),
@@ -1489,7 +1666,7 @@
       };
     }
     if (item.kind === 'join') return {
-      title: t('{from} aimerait chanter « {title} » avec {name}.', { from: item.request.fromName || t('Quelqu’un'), title: item.request.song?.title || t('ce titre'), name }),
+      title: question(item),
       text: t('{name} garde son passage. Réponds avant l’envoi du titre à KaraFun, sinon la demande expire.', { name }),
       choices: button('yes', t('Accepter'), true) + button('no', t('Refuser')) + later,
     };
@@ -1498,10 +1675,9 @@
     // niveau en étoiles se lit en mots (starsMarkup) : chaque bouton reste
     // nommé par son texte visible.
     if (item.kind === 'pick') {
-      const title = item.request.song?.title || t('ce titre');
       const rows = [...item.requests].sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
       return {
-        title: tp(rows.length, '{n} personne veut chanter « {title} » avec {name}', '{n} personnes veulent chanter « {title} » avec {name}', { title, name }),
+        title: question(item),
         text: pickHint(item.person),
         choices: rows.map(row => `<button type="button" class="btn" data-attn="pick" data-from="${esc(row.fromId)}">${esc(row.fromLabel || row.fromName || t('Quelqu’un'))}${starsMarkup(row.level)}</button>`).join('') + later,
       };
@@ -1510,7 +1686,7 @@
       const songVote = item.battle.mode === 'songs';
       const options = list(item.battle.songOptions);
       return {
-        title: t('Vote Battle : toute la salle chante !'),
+        title: question(item),
         text: `${songVote ? t('Choisis un titre ou « Pas de Battle ».') : t('Vote ouvert : oui ou non.')} <span id="attentionClock">${esc(t('Fin du vote dans {clock}.', { clock: battleClock(item.battle.closesAt) }))}</span>`,
         html: true,
         choices: (songVote ? options.map(song => button('vote', fullSong(song), false, ` data-choice="${esc(song.songId)}"`)).join('') +
@@ -1536,8 +1712,11 @@
   // prénom a ses propres boutons de langue). Le message de confirmation
   // (#toast, role=status, sans bouton) reste hors de cette liste : rendu
   // inerte, il ne serait pas annoncé par un lecteur d'écran.
+  // Une fiche ouverte, elle, garde la page lisible, mais comme elles la tient en
+  // place : sans cela, la page défilait derrière et se retrouvait ailleurs.
   function syncBackground() {
     const modal = !$('nameGate').hidden ? 'nameGate' : !$('attention').hidden ? 'attention' : '';
+    document.body.classList.toggle('held', !!modal || !$('sheet').hidden);
     for (const node of document.body.children) {
       if (node.tagName === 'SCRIPT' || node.id === 'toast') continue;
       node.inert = !!modal && node.id !== modal;
@@ -1577,7 +1756,7 @@
     attentionItems = pendingActions();
     // Invitation disparue (expirée, annulée, partie vers KaraFun) : l'étape se ferme.
     if (declineOpen && !attentionItems.some(item => item.kind === 'decline')) {
-      if (!managedPeople().some(person => invitesOf(person).some(invite => `invite:${person.id}:${invite.entryId || ''}` === declineOpen.key))) {
+      if (!managedPeople().some(person => ALERTS.invitesOf(person).some(invite => `invite:${person.id}:${invite.entryId || ''}` === declineOpen.key))) {
         declineDrafts.delete(declineOpen.key);
       }
       if (!attentionItems.some(item => item.key === declineOpen.key)) declineOpen = null;
@@ -1617,7 +1796,7 @@
       if (typing) $('attentionTitle').focus();
       else ((head.cancelFirst && $('attentionChoices').querySelector('[data-attn="cancel"]')) || $('attentionChoices').querySelector('button'))?.focus();
     }
-    for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.ring || item.key);
+    for (const item of fresh) systemNotice(askingNotice(item), item.tag || item.ring || item.key);
     markSeen(head);
     updateTitle();
     return fresh.length > 0;
@@ -1755,7 +1934,8 @@
   // Titre de l'onglet : nombre de demandes ; clignote si la page est cachée.
   let titleFlash = false;
   function updateTitle() {
-    const pageTitle = state?.table?.individual ? t('Karaoké — mes chansons') : t('Karaoké — ma table');
+    const pageTitle = state?.bar?.name ? t('{bar} — karaoké', { bar: state.bar.name })
+      : state?.table?.individual ? t('Karaoké — mes chansons') : t('Karaoké — ma table');
     const count = attentionItems.filter(item => item.kind !== 'confirm').length;
     titleFlash = !!(count && document.hidden && !titleFlash);
     document.title = titleFlash ? `🔴 ${t('Réponse attendue')}` : count ? `(${count}) ${pageTitle}` : pageTitle;
@@ -1780,79 +1960,6 @@
   let infoItems = [];
   const acked = new Set();
 
-  function noticeText(notice, person) {
-    const p = notice.params || {};
-    const values = { name: p.name || t('Quelqu’un'), title: p.title || t('ce titre'), person: person.name };
-    switch (notice.kind) {
-      // Déplacement par le bar (C3), sur la page qui gère désormais la personne.
-      case 'tableMoved': return p.individual ? t('Le bar a mis {person} en solo, avec ses chansons.', values) :
-        t('Le bar a déplacé {person} à {table}, avec ses chansons.', { ...values, table: p.table || '' });
-      case 'duoCancelled': return t('{name} a annulé le duo avec {person} sur « {title} ».', values);
-      case 'duoRefused': {
-        // Réponse toute faite traduite, sans son émoji ; petit mot cité tel quel
-        // (la barre d'infos l'échappe). Code inconnu ou absent : le refus d'avant.
-        const why = declineAnswers().find(([code]) => code === p.why)?.[2] || null;
-        const note = typeof p.message === 'string' && p.message ? p.message : null;
-        // « Duos uniquement » : le duo s'ouvre à toute la salle (`reopened`,
-        // retours d'essai du 7 décembre 2026), le titre ne part pas en solo.
-        if (p.reopened) {
-          if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». Le duo est ouvert à toute la salle.', { ...values, why, message: note });
-          if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». Le duo est ouvert à toute la salle.', { ...values, why: why || note });
-          return t('{name} ne chantera pas « {title} » avec {person} : le duo est ouvert à toute la salle.', values);
-        }
-        if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». {person} le chantera en solo.', { ...values, why, message: note });
-        if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». {person} le chantera en solo.', { ...values, why: why || note });
-        return t('{name} ne chantera pas « {title} » avec {person} : {person} le chantera en solo.', values);
-      }
-      // L'invitée accepte (B1) : le texte de joinAccepted, déjà traduit.
-      case 'duoAccepted': return t('{name} accepte de chanter « {title} » avec {person}.', values);
-      case 'duoLeft': return p.sent
-        ? t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo. KaraFun affiche encore les deux noms.', values)
-        // Duo né d'un appel, ou « Duos uniquement » : l'appel est rouvert à
-        // toute la salle (6 et 7 décembre 2026).
-        : p.reopened ? t('{name} ne chante plus « {title} » avec {person} : le duo est ouvert à toute la salle.', values)
-          : t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo.', values);
-      case 'duoAdded': return t('{name} chantera « {title} » en duo avec {person}.', values);
-      // Candidature à un duo ouvert : choisie par son auteur, ou d'office à l'envoi.
-      case 'joinAccepted': return p.auto ? t('{name} n’a pas choisi à temps : {person} chante « {title} » avec {name}.', values)
-        : p.open ? t('{name} a choisi {person} pour chanter « {title} » en duo.', values)
-          : t('{name} accepte de chanter « {title} » avec {person}.', values);
-      // Refus d'une demande ou d'une candidature ; un candidat non choisi
-      // n'est plus prévenu (retours d'essai du 7 décembre 2026).
-      case 'joinRefused': return t('{name} préfère chanter « {title} » sans {person}.', values);
-      case 'joinMissed': return t('{name} demandait à chanter « {title} » avec {person} : le titre est parti dans KaraFun avant la réponse, la demande a expiré.', values);
-      // Candidature à un duo ouvert (`open`) : pas « La demande de duo ».
-      case 'joinExpired': return p.reason === 'closed' ? t('{name} ne cherche plus de partenaire pour « {title} » : la candidature de {person} est close.', values)
-        : p.open ? (p.reason === 'sent' ? t('La candidature de {person} à {name} est close : « {title} » est parti en solo dans KaraFun.', values)
-          : t('La candidature de {person} à {name} est close : « {title} » n’est plus dans sa liste.', values))
-          : p.reason === 'sent' ? t('La demande de duo de {person} à {name} a expiré : « {title} » est parti dans KaraFun.', values)
-            : t('La demande de duo de {person} à {name} est close : « {title} » n’est plus dans sa liste.', values);
-      case 'inviteExpired': return t('L’invitation de duo de {name} sur « {title} » a expiré : son tour est arrivé avant la réponse de {person}. {name} le chante en solo.', values);
-      case 'inviteUnanswered': return t('{name} n’a pas répondu à temps : {person} chante « {title} » en solo.', values);
-      // Duo ouvert (« Qui veut chanter en duo avec moi ? »), chez son auteur.
-      case 'openAccepted': return t('{name} rejoint {person} en duo sur « {title} ».', values);
-      // Des candidats, mais aucun ne convenait au choix d'office (select, _settleOpenCall).
-      case 'openUnanswered': return p.applicants ? t('Aucun candidat ne pouvait chanter tout de suite : {person} chante « {title} » en solo.', values)
-        : t('Personne n’a rejoint le duo de {person} sur « {title} » : {person} le chante en solo.', values);
-      // Pas de choix avant l'envoi : le candidat qui connaît le mieux la chanson
-      // est pris. Texte brut (barre d'infos, notification) : les étoiles
-      // suivies du mot, qu'un lecteur d'écran lit (relecture, passe 12).
-      case 'openAutoChosen': return levelStars(p.level)
-        ? t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person} (connaît la chanson : {level}).', { ...values, level: `${levelStars(p.level)} ${levelText(p.level)}` })
-        : t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person}.', values);
-      case 'presenceRemoved': return tp(Number(p.skips) || 1, '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.',
-        '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.', values);
-      // Invitée d'un duo : le titre était dans la liste de {name}.
-      case 'tooLongRemoved': return p.name
-        ? t('Le duo « {title} » avec {name} est retiré de la file : le bar limite maintenant les chansons à {limit}.', { ...values, limit: p.limit || '' })
-        : t('« {title} » est retiré de la liste de {person} : le bar limite maintenant les chansons à {limit}.', { ...values, limit: p.limit || '' });
-      case 'closingPulled': return p.name
-        ? t('« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {name}.', values)
-        : t('« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {person}.', values);
-      default: return '';
-    }
-  }
-
   function ackNotice(personId, id) {
     if (acked.has(id)) return;
     acked.add(id);
@@ -1861,7 +1968,11 @@
 
   function collectInfos() {
     const infos = followInfos();
-    if (closedSource) return infos;
+    if (closedSource || invalidAccess) return infos;
+    // L'icône ouvre toujours la table où elle a été posée, que sa personne a
+    // quittée ce soir. Sans y aller d'office : sur Android, un QR scanné ouvre
+    // aussi l'application, peut-être pour inscrire quelqu'un ici.
+    if (inApp && state?.place) infos.push({ key: 'place', tone: 'hot', noClose: true, place: state.place, text: t('Ta place et tes chansons de ce soir sont ailleurs.') });
     const people = managedPeople();
     // Duos ouverts des autres (« Qui veut chanter en duo avec moi ? ») : une
     // seule carte pour tous (demande du 6 décembre 2026 : un bandeau par appel
@@ -1873,7 +1984,7 @@
     // le seul moyen d'y postuler : × la range derrière « +N » (`stowed`).
     const opens = list(state?.openDuets).filter(open => openVolunteers(open).length);
     if (opens.length) {
-      const calls = opens.map(openCallKey);
+      const calls = opens.map(ALERTS.callKey);
       const dismissKey = `opens:${[...calls].sort().join('|')}`;
       const inQueue = opens.every(open => list(state?.queue).some(line => String(line.song?.entryId) === String(open.entryId)));
       // Masquée tant que chaque appel a été vu par un × : un appel parti ne
@@ -1882,7 +1993,7 @@
       const dismissed = calls.every(call => dismissedCalls.has(call));
       if (!(dismissed && inQueue)) {
         infos.push({ key: 'opens', dismissKey, tone: 'open', opens, calls, stowed: dismissed,
-          text: opens.length === 1 ? openCallText(opens[0]) : tp(opens.length, '{n} duo cherche un partenaire', '{n} duos cherchent un partenaire') });
+          text: opens.length === 1 ? callText(opens[0]) : tp(opens.length, '{n} duo cherche un partenaire', '{n} duos cherchent un partenaire') });
       }
     }
     const battle = state?.battle || {};
@@ -1897,17 +2008,10 @@
           : outcome.outcome === 'dismissed' ? t('Le bar a écarté la Battle proposée.') : '';
       if (text) infos.push({ key: `battle-out:${outcome.id}:${outcome.outcome}`, text });
     }
-    const stage = state?.stage;
-    const next = state?.next || list(state?.queue)[0];
-    const has = (item, person) => list(item?.ids).some(id => String(id) === String(person.id));
-    // Une personne déjà sur scène n'est plus prévenue : elle le sait (retour du bar).
     for (const person of people) {
-      if (stage?.ours && has(stage, person)) continue;
-      if (next?.ours && has(next, person)) {
-        infos.push({ key: `next:${person.id}:${next.song?.entryId || next.queueId || next.title}`, tone: 'hot',
-          text: t('{name} passe juste après la chanson en cours : prépare-toi !', { name: person.name }),
-          defer: person.canDefer && !person.needConfirm && !person.deferral ? person.id : null });
-      }
+      const key = ALERTS.nextKey(state, person);
+      if (key) infos.push({ key, tone: 'hot', next: person, text: nextText(person),
+        defer: person.canDefer && !person.needConfirm && !person.deferral ? person.id : null });
     }
     const closing = state?.closing;
     if (closing) {
@@ -1926,7 +2030,7 @@
       // change pas en solo (le serveur le refuse) ; seul × reste.
       const leave = notice.kind === 'duoAdded' && !duoOnly() && notice.params?.entryId &&
         list(person.guestDuos).find(duo => String(duo.entryId) === String(notice.params.entryId));
-      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id, kind: notice.kind },
+      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id, title: noticeTitle(notice.kind) },
         leave: leave ? { personId: person.id, ownerId: leave.ownerId, entryId: leave.entryId, owner: leave.fromName, title: leave.song?.title } : null });
     }
     // Règle de la soirée : après les messages, qu'elle ne cache jamais. Coupée
@@ -1942,17 +2046,8 @@
     return infos.filter(info => info.stowed || !memory.dismissed.includes(info.key));
   }
 
-  // Appel à duo : clé de son signal (rouvert, il s'annonce de nouveau), texte,
-  // personnes de ce téléphone qui ont postulé (avec leur candidature) et
-  // celles qui peuvent encore postuler.
-  function openCallKey(open) { return `open:${open.entryId}:${open.openedAt || ''}`; }
-  // L'artiste suit le titre quand il est connu (20 décembre 2026) : deux
-  // titres peuvent porter le même nom.
-  function openCallText(open) {
-    const params = { name: open.ownerLabel || open.ownerName || t('Quelqu’un'), title: open.song?.title || t('ce titre') };
-    return open.song?.artist ? t('{name} cherche un partenaire pour « {title} » ({artist})', { ...params, artist: open.song.artist })
-      : t('{name} cherche un partenaire pour « {title} »', params);
-  }
+  // Appel à duo : personnes de ce téléphone qui ont postulé (avec leur
+  // candidature) et celles qui peuvent encore postuler.
   // Mot que l'auteur d'un appel a écrit pour la salle (facultatif, même
   // demande) : entre guillemets, et toujours rendu en texte.
   const quotedNote = note => note ? t('« {note} »', { note }) : '';
@@ -1980,13 +2075,7 @@
     return { sub, buttons, note: esc(quotedNote(open.note)) };
   }
 
-  // Messages de duo notifiés page cachée (B3) : chacun change ce que la personne
-  // va chanter, ou clôt une demande de duo qu'elle a faite ou reçue.
-  const DUO_NOTICES = new Set(['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused',
-    'joinMissed', 'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered', 'openAutoChosen']);
-
   // Dernier signal d'un duo ouvert, par auteur (voir renderInfos).
-  const OPEN_SIGNAL_MS = 5 * 60000;
   const openSignalAt = new Map();
 
   // Barre d'infos rendue info par info (C3) : une ligne par clé, réécrite
@@ -2038,10 +2127,19 @@
     if (leaving && infoLines.get('__more')) refocus = infoLines.get('__more').node.querySelector('button');
     if (refocus) refocus.focus({ preventScroll: true });
     else if (active && active !== document.activeElement && inside(bar, active)) active.focus?.({ preventScroll: true });
-    // La partie collée en haut (en-tête et barre d'infos) ne cache pas le
-    // champ ou le bouton atteint au clavier.
-    const root = document.documentElement;
-    if (root?.style) root.style.scrollPaddingTop = `${62 + (bar.hidden ? 0 : Number(bar.offsetHeight) || 0) + 12}px`;
+  }
+
+  // Ce qui se colle en haut de l'écran ne cache pas le reste : la barre d'infos
+  // suit la hauteur de l'en-tête (`--top`), plus grande avec un nom de table
+  // long, et le champ ou le bouton atteint au clavier s'arrête sous les deux.
+  if (typeof ResizeObserver === 'function') {
+    const stuck = new ResizeObserver(() => {
+      const root = document.documentElement.style, top = $('topBar').offsetHeight;
+      root.setProperty('--top', `${top}px`);
+      root.scrollPaddingTop = `${top + $('infoBar').offsetHeight + 12}px`;
+    });
+    stuck.observe($('topBar'));
+    stuck.observe($('infoBar'));
   }
 
   // Renvoie vrai si une info à signaler vient d'apparaître.
@@ -2072,9 +2170,10 @@
     const shown = infoExpanded ? ordered : head.slice(0, limit);
     const more = ordered.length - shown.length;
     const lines = shown.map(info => ({ info, card: info.opens ? openCard(info) : null })).map(({ info, card }) => ({ key: info.key, html: `<div class="info-item ${info.tone || ''}"><p>${esc(info.text)}${card?.note ? `<span class="open-note">${card.note}</span>` : ''}${card?.sub
-      ? `<span class="open-what-sub">${card.sub}</span>` : ''}</p><div class="info-actions">${info.keep
+      ? `<span class="open-what-sub">${card.sub}</span>` : ''}</p><div class="info-actions${info.keep ? ' keep' : ''}">${info.keep
       ? info.keep.map(person => `<button type="button" class="btn small" data-follow-keep="${esc(person.id)}" aria-label="${esc(t('{name} garde ce téléphone', { name: person.name }))}">${esc(person.name)}</button>`).join('') : ''}${info.follow
-      ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${card?.buttons || ''}${info.defer
+      ? `<button type="button" class="btn small" data-follow-open="${esc(info.follow)}">${esc(t('Ouvrir sa page'))}</button>` : ''}${info.place
+      ? `<a class="btn small" href="${esc(info.place)}">${esc(t('Ouvrir ma place'))}</a>` : ''}${card?.buttons || ''}${info.defer
       ? `<button type="button" class="btn small" data-info-defer="${esc(info.defer)}">${esc(t('Pas prêt'))}</button>` : ''}${info.leave
       ? `<button type="button" class="btn small" data-info-leave="${esc(info.key)}">${esc(t('Je ne chante pas ce duo'))}</button>` : ''}${info.stowed || info.noClose ? ''
       : `<button type="button" class="info-close" data-info-dismiss="${esc(info.key)}" aria-label="${esc(t('Masquer ce message'))}">×</button>`}</div>${card?.list || ''}</div>` }));
@@ -2090,17 +2189,22 @@
     infoItems = infos;
     // Appels à duo neufs ou rouverts : chacun sous sa clé, même dans une carte déjà là.
     const card = infos.find(info => info.opens);
-    const freshCalls = card ? card.opens.filter(open => !memory.seen.includes(openCallKey(open))) : [];
+    const freshCalls = card ? card.opens.filter(open => !memory.seen.includes(ALERTS.callKey(open))) : [];
     const fresh = infos.filter(info => !info.opens && !memory.seen.includes(info.key));
     if (!fresh.length && !freshCalls.length) return false;
-    memory.seen.push(...fresh.map(info => info.key), ...freshCalls.map(openCallKey));
+    memory.seen.push(...fresh.map(info => info.key), ...freshCalls.map(ALERTS.callKey));
     saveMemory();
-    // Quatorze messages de duo (B3, X3) : notification du navigateur, page cachée,
-    // étiquetée par la clé du bandeau ; les autres restent dans la barre d'infos.
-    for (const info of fresh) if (info.notice && DUO_NOTICES.has(info.notice.kind)) systemNotice(t('Karaoké : duo'), info.text, info.key);
-    // « Qui le garde ? » retient les suivis « En solo » : notifiée comme une
-    // demande à traiter.
-    for (const info of fresh) if (info.keep) systemNotice(t('Karaoké : réponse attendue'), info.text, info.key);
+    // Passage imminent, messages de duo, titre retiré : notification du
+    // navigateur, page cachée, étiquetée par la clé du bandeau ; les autres
+    // restent dans la barre d'infos. « Je suis là » demandé en même temps :
+    // une seule notification, la sienne.
+    for (const info of fresh) {
+      if (info.next && !info.next.needConfirm) systemNotice(nextNotice(info.next), info.key);
+      if (info.notice?.title) systemNotice({ title: info.notice.title, body: info.text }, info.key);
+      // « Qui le garde ? » retient les suivis « En solo » : notifiée comme une
+      // demande à traiter.
+      if (info.keep) systemNotice({ title: t('Karaoké : réponse attendue'), body: info.text }, info.key, { always: true });
+    }
     // Nouvel appel à duo (ou appel rouvert) : vibration, son et, page cachée,
     // notification du navigateur (si permise). Rien pour un appel de ce même
     // téléphone (il gère aussi son auteur), ni deux fois en cinq minutes pour
@@ -2112,9 +2216,9 @@
     const now = Date.now();
     const calling = freshCalls.filter(open => {
       const owner = String(open.ownerId);
-      if (manages(owner) || now - (openSignalAt.get(owner) || 0) < OPEN_SIGNAL_MS) return false;
+      if (manages(owner) || now - (openSignalAt.get(owner) || 0) < ALERTS.CALL_QUIET_MS) return false;
       openSignalAt.set(owner, now);
-      systemNotice(t('Karaoké : duo ouvert'), openCallText(open), openCallKey(open));
+      systemNotice(callNotice(open), ALERTS.callKey(open));
       return true;
     });
     return fresh.length > 0 || calling.length > 0;
@@ -2152,28 +2256,13 @@
     if (defer) deferPerson(defer, defer.dataset.infoDefer);
   });
 
-  // Personnes de ce téléphone qui peuvent rejoindre un duo ouvert (le serveur
-  // ne compte ni son auteur, ni une place sans prénom, ni une personne partie).
-  function openVolunteers(open) {
-    const ids = new Set(list(open?.volunteerIds).map(String));
-    return managedPeople().filter(person => !person.nameRequired && ids.has(String(person.id)));
-  }
+  // Personnes de ce téléphone qui peuvent rejoindre un duo ouvert.
+  const openVolunteers = open => ALERTS.volunteers(open, managedPeople());
 
-  // Niveau d'une candidature (demande du 6 décembre 2026) : à quel point la
-  // personne connaît la chanson.
-  function levelText(level) {
-    return Number(level) === 1 ? t('Un peu') : Number(level) === 2 ? t('Moyen') : Number(level) === 3 ? t('Beaucoup') : '';
-  }
   // Niveau lu après un prénom ou « Candidature envoyée » : « connaît : Beaucoup »,
   // pas « Zoé · Beaucoup » (relecture, passe 8 : on lisait « beaucoup » de quoi ?).
   function knowsText(level) {
     return levelText(level) ? t('connaît : {level}', { level: levelText(level) }) : '';
-  }
-  // Niveau en étoiles (retours d'essai du 7 décembre 2026 : plus visuel que
-  // « Beaucoup ») : ★☆☆, ★★☆, ★★★ ; rien pour un niveau inconnu.
-  function levelStars(level) {
-    const n = Number(level);
-    return [1, 2, 3].includes(n) ? '★'.repeat(n) + '☆'.repeat(3 - n) : '';
   }
   // Étoiles après un prénom ou « Candidature envoyée », lues en mots par un
   // lecteur d'écran (« connaît : Beaucoup ») ; une espace avant.
@@ -2285,6 +2374,7 @@
       targetPersonId = personId;
       await refresh();
       setTab('table');
+      goToPerson(personId, { show: true });
       addedToast(result, t('Duo ouvert : toute la salle peut postuler pour chanter avec {name}.', { name: person.name }));
     });
   }
@@ -2333,8 +2423,13 @@
     toast(signalsOn ? t('Son et vibration activés.') : t('Son et vibration coupés.'));
   });
 
+  // Une lecture sans réponse (réseau muet, ni erreur ni réponse) est abandonnée
+  // au bout de ce délai : l'état plus tôt, pour dire « Hors ligne » au lieu de
+  // laisser croire la page à jour. Une action envoyée, elle, attend sa réponse.
+  const STATE_WAIT_MS = 12000;
+  const READ_WAIT_MS = 25000;
   async function request(path, options = {}) {
-    let response;
+    let response, data;
     // Réseau coupé : le navigateur donne un message technique (« Failed to fetch »).
     // Chaque erreur sait se redire dans la langue courante (`localized`) :
     // un message resté affiché suit le changement de langue.
@@ -2347,11 +2442,25 @@
       error.retryAfter = Math.ceil((catalogReadRetryUntil - Date.now()) / 1000);
       throw error;
     }
-    const headers = catalogRead ? { 'x-table-id': tableId, 'x-table-access': access,
+    const headers = catalogRead ? { 'x-table-id': tableId, 'x-table-access': access, ...tokensHeader(),
       ...(soloInvitation ? { 'x-solo-invitation': soloInvitation } : {}), ...options.headers } : options.headers;
-    try { response = await fetch(path, { cache: 'no-store', ...options, ...(headers ? { headers } : {}) }); }
-    catch (_) { throw failure(() => t('Connexion perdue : réessaie dans un instant.')); }
-    const data = await response.json().catch(() => ({}));
+    const read = !options.method;
+    const limit = read && typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = limit ? setTimeout(() => limit.abort(), path.startsWith('/api/state?') ? STATE_WAIT_MS : READ_WAIT_MS) : null;
+    const lost = () => failure(() => t('Connexion perdue : réessaie dans un instant.'));
+    try {
+      try { response = await fetch(path, { cache: 'no-store', ...options, ...(headers ? { headers } : {}), ...(limit ? { signal: limit.signal } : {}) }); }
+      catch (_) { throw lost(); }
+      try { data = await response.json(); }
+      catch (_) {
+        // Lecture acceptée mais illisible (réponse coupée en route, page d'un
+        // portail Wi-Fi) : une panne, jamais un état vide, qui ferait oublier à
+        // ce téléphone les chanteurs qu'il gère. Une action, elle, a été reçue :
+        // le relevé suivant montre son effet.
+        if (read && response.ok) throw lost();
+        data = {};
+      }
+    } finally { clearTimeout(timer); }
     if (!response.ok) {
       const error = failure(() => serverText(data.error) || (response.status === 403 ? t('Lien de table invalide.') : t('Une erreur est survenue.')));
       error.status = response.status;
@@ -2361,6 +2470,8 @@
       if (data.code === 'PERSON_MOVED') setTimeout(() => refresh(), 0);
       // Prénom déjà pris : sa personne se reprend-elle d'ici (code à 4 chiffres) ?
       error.recoverable = data.recoverable === true;
+      // Lien mort : l'adresse de la place de ce téléphone, inscrit ailleurs ce soir.
+      error.place = data.place;
       // Délai annoncé par le serveur avant un nouvel essai (429), en secondes.
       error.retryAfter = Number(response.headers?.get?.('Retry-After')) || null;
       if (catalogRead && response.status === 429) {
@@ -2381,22 +2492,27 @@
     });
   }
 
-  async function refresh() {
+  // `leaving` : dernier relevé d'une page qui se cache ; il part même si le
+  // téléphone l'endort aussitôt.
+  async function refresh({ leaving = false } = {}) {
     if (invalidAccess) return showInvalidLink();
+    // Lien vers Safari : une seule lecture à la fois. De deux réponses croisées,
+    // ce navigateur garderait les témoins de l'une, et le serveur ceux de l'autre.
+    if (phoneLink) { if (phoneLinkOpening) return; phoneLinkOpening = true; }
     const number = ++stateRequest;
     const startedAt = Date.now();
     const params = new URLSearchParams({ table: tableId, access });
     if (soloInvitation) params.set('invitation', soloInvitation);
     if (transferLink) params.set('reprise', transferLink);
     if (eventToken) params.set('evenement', eventToken);
-    const credentials = Object.values(personTokens).filter(value => typeof value === 'string');
-    if (legacyToken && !credentials.includes(legacyToken)) credentials.push(legacyToken);
+    if (phoneLink) params.set('suite', phoneLink);
     try {
       // Dernière activité vue par le bar : seulement une page visible. La page
       // cachée continue d'interroger (notifications), sans compter comme activité
       // (« 0 » ; sans en-tête, le serveur compte une page d'avant la mise à jour).
       const data = await request(`/api/state?${params}`, {
-        headers: { 'x-person-tokens': JSON.stringify(credentials), 'x-page-visible': document.hidden ? '0' : '1' },
+        headers: { ...tokensHeader(), 'x-page-visible': document.hidden ? '0' : '1', ...alertsHeader() },
+        ...(leaving ? { keepalive: true } : {}),
       });
       if (number !== stateRequest) return;
       // Source fermée par le bar (C3) : seulement la barre d'infos des suivis,
@@ -2414,9 +2530,14 @@
         if (!Object.keys(follows).some(followPending)) invalidAccess = true;
         return;
       }
+      if (!state) enterNav();
       state = data;
       // Écart entre l'horloge du serveur et celle du téléphone (barre de lecture).
       clockSkew = Number.isFinite(data.now) ? data.now - Date.now() : 0;
+      // Page neuve sur ce même téléphone (icône de l'écran d'accueil, autre
+      // navigateur) : ses personnes lui sont rendues.
+      for (const { id, token } of list(data.restored)) savePersonToken(id, token);
+      if (phoneLink) phoneLinkMissed = data.phoneLink?.lost || data.phoneLink?.kept ? data.phoneLink : null;
       // Réponses données avant cette lecture : l'état les montre déjà.
       for (const [key, at] of answered) if (at <= startedAt) answered.delete(key);
       // Réglages de titre enregistrés avant cette lecture : le serveur les montre.
@@ -2460,13 +2581,22 @@
       }
       transferNotice = transferText;
       try { render(); } finally { transferNotice = ''; }
+      if (!document.hidden) shownAt = data.now;
+      renderAlertPreference();
+      if (phoneLink) continueHere();
+      offerApp();
+      // Une fois par page : le navigateur a pu changer l'abonnement gardé.
+      if (data.alerts === undefined || !subscribedAt) subscribePhone().catch(() => { /* Nouvel essai dans une minute. */ });
       setConnection(() => t('À jour'), 'ok');
       openPersonalEntry();
       settlePhoneRequest();
       if (Object.keys(follows).length) runFollows();
     } catch (error) {
       if (number !== stateRequest) return;
-      if (error.status === 403) {
+      // Lien mort : le serveur le dit toujours par ce code. Tout autre 403 vient
+      // d'un intermédiaire (règle d'un proxy, défi du tunnel, page d'accueil d'un
+      // Wi-Fi) : une panne passagère, les relevés continuent.
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') {
         invalidAccess = true;
         // Accès mort (nouveau QR de la table) : aucun suivi ne part plus d'ici
         // (le serveur vérifie l'accès) et personne n'y est ramené : suivis en
@@ -2479,10 +2609,11 @@
         showInvalidLink();
         renderInfos();
         if (Object.keys(follows).length) openFollowed();
+        else if (error.place && !followedAway) location.replace(error.place);
         return;
       }
       setConnection(() => t('Hors ligne'), 'bad');
-    }
+    } finally { phoneLinkOpening = false; }
   }
 
   // L'état de connexion est gardé sous forme de fonction pour suivre la langue.
@@ -2497,17 +2628,40 @@
 
   function showInvalidLink() {
     if (!$('attention').hidden) closeAttention();
+    // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le message.
+    if (!$('sheet').hidden) closeSheet();
+    if (!$('nameGate').hidden) {
+      $('nameGate').hidden = true;
+      $('mainContent').hidden = false;
+      syncBackground();
+    }
     $('fatalBox').hidden = false;
+    if (inApp) $('fatalHint').textContent = t('Nouvelle soirée ? Scanne le QR de ta table avec l’appareil photo et inscris-toi, puis reviens ici : l’application retrouvera ta place.');
     $('tab-table').hidden = true;
     $('tab-queue').hidden = true;
     $('tab-catalog').hidden = true;
     document.querySelector('.tabs').hidden = true;
     // Téléphone resté sur une soirée close, ou lien faux : le serveur ne les
-    // distingue pas, le texte couvre les deux (A2).
+    // distingue pas, le texte couvre les deux (A2). De la dernière lecture, il ne
+    // reste rien : ni chanson en cours, ni Battle à rejoindre, ni heure de
+    // fermeture, ni demande annoncée dans le titre de l'onglet.
+    state = { ...state, stage: null, next: null, battle: null, closing: null };
+    renderStage([]);
+    renderClosing();
+    attentionItems = [];
+    updateTitle();
+    $('battleJoin').hidden = true;
+    showStageBox();
     $('stageWho').textContent = t('Lien périmé');
     $('stageWhat').textContent = '';
-    $('nextBox').hidden = true;
     setConnection(() => t('Lien périmé'), 'warn');
+  }
+
+  // L'application garde l'adresse du premier soir, et l'iPhone la rouvre telle
+  // qu'elle était : revenue à l'écran sur un lien mort, elle redemande sa place.
+  async function seekPlace() {
+    try { await request(`/api/state?${new URLSearchParams({ table: tableId, access })}`); }
+    catch (error) { if (error.place) location.replace(error.place); }
   }
 
   // QR individuel (invitation du bar) ou QR de l'événement privé : la page
@@ -2603,7 +2757,27 @@
   // la page s'y perd facilement, mieux vaut l'ouvrir dans son navigateur.
   const inAppBrowser = /\b(?:Instagram|FBAN|FBAV|FB_IAB|Snapchat|TikTok|musical_ly)\b|; wv\)/i.test(String(navigator.userAgent || ''));
 
+  // Nom et logo du bar : au même endroit dans l'en-tête et dans la fenêtre du
+  // prénom, qui le recouvre. Touchés seulement s'ils changent.
+  let shownBar = '';
+  function renderBar() {
+    const bar = state?.bar || null;
+    const key = JSON.stringify([bar, lang]);
+    if (key === shownBar) return;
+    shownBar = key;
+    // Le nom est écrit à côté du logo : seul, le logo le remplace à l'oral.
+    const image = bar?.logo ? `<img src="${esc(bar.logo)}" alt="${bar.name ? '' : esc(t('Logo du bar'))}">` : '🎤';
+    for (const mark of [$('brandMark'), $('gateMark')]) {
+      mark.innerHTML = image;
+      mark.querySelector('img')?.addEventListener('error', () => { mark.innerHTML = '🎤'; });
+    }
+    $('brand').classList.toggle('with-bar', !!bar);
+    $('barName').textContent = $('gateBarName').textContent = bar?.name || '';
+    $('barName').hidden = !bar?.name;
+    $('gateBrand').hidden = !bar;
+  }
   function render() {
+    renderBar();
     const people = list(state.tablePeople);
     const queue = list(state.queue);
     const waiting = list(state.waiting);
@@ -2663,7 +2837,6 @@
       { names: listNames(list(state.phone.managed)) }) : '';
     $('phoneRequestNotice').hidden = !asking;
     $('phoneRequestText').textContent = asking ? t('Demande envoyée au bar pour {name}. Garde cette page ouverte : la réponse s’affiche ici.', { name: asking.name }) : '';
-    $('capacityNotice').hidden = individual || !full;
     $('inAppHint').hidden = !individual || !inAppBrowser;
     // Le conseil dépend de ce qui ramène vraiment la page. Venu par le QR de
     // l'événement (même marqué parti) : l'adresse ne garde pas ce QR, et un
@@ -2688,7 +2861,7 @@
     // tenu au doigt ou en cours d'enregistrement : la liste reste celle du geste.
     if (!songDrag) renderPeople(individual ? owned : people.filter(person => manages(person.id)), queue);
     renderTune();
-    renderBattle(individual ? owned : people);
+    renderBattle();
     renderBattleJoin();
     renderQueue(queue, waiting);
     renderClosing();
@@ -2745,10 +2918,11 @@
               // renouvelé répond alors « QR plus actif »).
               : eventPlaceLost() ? t('Ta place sans prénom a été retirée. Rescanne le QR de l’événement pour en avoir une nouvelle, ou demande au bar.')
               : t('Pour t’inscrire, demande au bar un QR individuel. Ce lien commun permet de consulter la file ou de reprendre tes chansons.');
-      // Clé personnelle morte (SOLO_KEY_REVOKED) : réessayer ne servirait à
-      // rien, seul un QR de reprise du bar rend l'accès.
+      // Clé personnelle morte (SOLO_KEY_REVOKED) ou personne déplacée à une
+      // table (PERSON_MOVED) : réessayer ne servirait à rien, seul un QR de
+      // reprise du bar rend l'accès.
       const actions = `${recoveryPeople.length ? `<button type="button" class="btn" data-access-go="claim">${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'recover'
-        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && entry.code !== 'SOLO_KEY_REVOKED'
+        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && !['SOLO_KEY_REVOKED', 'PERSON_MOVED'].includes(entry.code)
         ? `<button type="button" class="btn" data-entry-retry>${esc(t('Réessayer'))}</button>` : ''}`;
       $('noSingerTitle').textContent = opening || entry.status === 'retry' ? t('Inscription en cours…') : t('Pour ajouter une chanson');
       $('noSingerBox').hidden = owned.length > 0 || entry.status === 'recover';
@@ -2786,12 +2960,23 @@
       return;
     }
     const offer = transferLink ? state?.transferOffer : null;
-    $('transferBox').hidden = !offer;
-    if (!offer) return;
+    const stranded = phoneLinkMissed && (phoneLinkMissed.kept || !managedPeople().length);
+    $('transferBox').hidden = !offer && !stranded;
+    if (!offer && !stranded) return;
     const close = `<button type="button" class="btn" data-transfer-dismiss>${esc(t('Fermer'))}</button>`;
-    if (offer.invalid) {
+    if (stranded) {
+      $('transferHeading').textContent = t('Ta place est restée dans l’autre navigateur');
+      $('transferText').textContent = phoneLinkMissed.kept
+        ? t('Ce navigateur gère déjà {name} ce soir. Continue dans l’autre, ou vois avec le bar.', { name: listNames(phoneLinkMissed.kept) })
+        : t('Ce lien ne sert qu’une fois. Dans l’autre navigateur, touche « Activer les notifications » pour en avoir un nouveau.');
+      $('transferActions').innerHTML = close;
+    } else if (offer.invalid || offer.moved) {
       $('transferHeading').textContent = t('Lien de transfert expiré');
-      $('transferText').textContent = t('Ce lien a déjà servi ou n’est plus valable. Demande un nouveau lien à l’autre téléphone, ou au bar.');
+      $('transferText').textContent = !offer.moved
+        ? t('Ce lien a déjà servi ou n’est plus valable. Demande un nouveau lien à l’autre téléphone, ou au bar.')
+        : offer.table?.individual
+          ? t('{name} est maintenant en solo. Demande un nouveau lien à l’autre téléphone, ou au bar.', { name: offer.name })
+          : t('{name} est maintenant à {table}. Demande un nouveau lien à l’autre téléphone, ou au bar.', { name: offer.name, table: offer.table?.name || '' });
       $('transferActions').innerHTML = close;
     } else if (manages(offer.personId)) {
       $('transferHeading').textContent = t('Déjà sur ce téléphone');
@@ -2808,7 +2993,7 @@
   }
 
   $('transferBox').addEventListener('click', event => {
-    if (event.target.closest('[data-transfer-dismiss]')) { forgetTransferLink(); renderTransfer(); renderNameGate(); return; }
+    if (event.target.closest('[data-transfer-dismiss]')) { phoneLinkMissed = null; forgetTransferLink(); renderTransfer(); renderNameGate(); return; }
     const claim = event.target.closest('[data-transfer-claim]');
     const offer = state?.transferOffer;
     if (!claim || !offer?.personId) return;
@@ -2878,6 +3063,17 @@
   // Défilements animés, sauf quand le téléphone demande moins de mouvement (E6).
   const reducedMotion = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const scrollBehavior = () => reducedMotion?.matches ? 'auto' : 'smooth';
+
+  // Fiche d'une personne après son prénom, une chanson ou un duo : l'écran où
+  // était le focus a disparu, un lecteur d'écran repartirait du haut de la page.
+  // Le focus va à son en-tête (prénom, place dans la file) ; `show` : la page
+  // descend aussi jusqu'à elle, sous la carte du QR de la table.
+  function goToPerson(personId, { show = false } = {}) {
+    const card = [...$('peopleList').querySelectorAll('[data-person-card]')].find(node => node.dataset.personCard === String(personId));
+    if (!card) return;
+    if (show) card.scrollIntoView({ block: 'nearest' });
+    card.querySelector('[data-person-title]')?.focus({ preventScroll: true });
+  }
 
   function goToAccess(kind) {
     if (state?.table?.individual && kind === 'claim' &&
@@ -3045,7 +3241,7 @@
   // Bouton d'une fiche désactivé pendant son geste (perform) : la liste
   // redessinée entre-temps lui rend le focus, même si le navigateur l'a perdu.
   let heldFocus = null;
-  const FOCUS_ATTRS = ['data-song-more', 'data-lyrics-title', 'data-song-settings', 'data-reorder-song', 'data-drag-song', 'data-duet-open', 'data-duet-close',
+  const FOCUS_ATTRS = ['data-person-title', 'data-song-more', 'data-lyrics-title', 'data-song-settings', 'data-reorder-song', 'data-drag-song', 'data-duet-open', 'data-duet-close',
     'data-duet-cancel', 'data-remove-song', 'data-duet-leave', 'data-duet-solo', 'data-add-song', 'data-duet-song', 'data-share-person',
     'data-rename-person', 'data-confirm-person', 'data-defer-person', 'data-ready-person', 'data-duet-answer', 'data-join-answer', 'data-join-cancel',
     'data-duet-reopen'];
@@ -3221,7 +3417,7 @@
       // Ordre de la fiche (E1) : en-tête et position, avis, [＋ Chanson][＋ Duo], titres, puis le lien de transfert.
       const actionsMarkup = canEdit ? `<div class="person-actions">${individual || duoOnly() ? '' : `<button type="button" class="btn primary" data-add-song="${esc(person.id)}" aria-label="${esc(t('Ajouter une chanson pour {name}', { name: person.name }))}">＋ ${esc(t('Chanson'))}</button>`}<button type="button" class="btn add-duo${duoOnly() && !individual ? ' primary' : ''}" data-duet-song="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Ajouter un duo pour {name}', { name: person.name }))}"`}>${esc(individual ? t('Chanter en duo') : `＋ ${t('Duo')}`)}</button></div>` : '';
       const shareMarkup = canEdit ? `<button type="button" class="link-btn person-link share" data-share-person="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Transférer la gestion de {name}', { name: person.name }))}"`}>${esc(individual ? t('Changer de téléphone') : t('Transférer la gestion'))}</button>` : '';
-      return `<li class="person-card ${individual ? 'solo-person' : ''}" data-person-card="${esc(person.id)}"><div class="person-head"><span class="avatar" aria-hidden="true">${esc((person.name || '?').trim().charAt(0).toUpperCase())}</span><div class="grow"><div class="person-name">${esc(person.name)}</div><div class="person-state${stateClass}">${esc(status)}</div></div>${canEdit ? `<button type="button" class="btn small ghost icon" data-rename-person="${esc(person.id)}" aria-label="${esc(individual ? t('Corriger mon nom') : t('Renommer {name}', { name: person.name }))}" title="${esc(individual ? t('Corriger mon nom') : t('Renommer'))}">✎</button>` : ''}</div>${inviteMarkup}${joinMarkup}${guestMarkup}${presenceMarkup}${deferMarkup}${actionsMarkup}${sentMarkup}${readyMarkup}${shareMarkup}</li>`;
+      return `<li class="person-card ${individual ? 'solo-person' : ''}" data-person-card="${esc(person.id)}"><div class="person-head"><span class="avatar" aria-hidden="true">${esc((person.name || '?').trim().charAt(0).toUpperCase())}</span><div class="grow" tabindex="-1" data-person-title="${esc(person.id)}"><div class="person-name">${esc(person.name)}</div><div class="person-state${stateClass}">${esc(status)}</div></div>${canEdit ? `<button type="button" class="btn small ghost icon" data-rename-person="${esc(person.id)}" aria-label="${esc(individual ? t('Corriger mon nom') : t('Renommer {name}', { name: person.name }))}" title="${esc(individual ? t('Corriger mon nom') : t('Renommer'))}">✎</button>` : ''}</div>${inviteMarkup}${joinMarkup}${guestMarkup}${presenceMarkup}${deferMarkup}${actionsMarkup}${sentMarkup}${readyMarkup}${shareMarkup}</li>`;
     }).join('');
     // Titre parti de sa liste (vers KaraFun, retiré) : son état déplié est oublié.
     if (!menuKeys.has(songMenuOpen)) songMenuOpen = '';
@@ -3697,7 +3893,7 @@
     $('waitingList').innerHTML = localWaiting.map(person => `<li>${esc(person.name || t('Chanteur'))}</li>`).join('');
   }
 
-  function renderBattle(people) {
+  function renderBattle() {
     const battle = state.battle || { phase: 'idle' };
     // Trop peu d'inscrits pour atteindre le minimum de votants : inutile de
     // proposer une Battle (le bar peut toujours en lancer une).
@@ -3792,11 +3988,10 @@
       battleJoinId = String(state.battle.id || '');
       // Arrivée du lien (B3) : une notification, page cachée ; rien de plus
       // quand KaraFun se coupe puis revient (la page garde alors le lien).
-      if (!battleJoinUrl) systemNotice(t('Karaoké : la Battle commence'),
-        t('Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.'), `battle-start-${battleJoinId}`);
+      if (!battleJoinUrl) systemNotice(battleStartNotice(), `battle-start-${battleJoinId}`);
       if (state.stage?.kind === 'battle') battleStaged = true;
     } else if (battleJoinUrl && battleStaged) {
-      systemNotice(t('Battle terminée'), t('Touche ici pour revenir à ta page karaoké.'), `battle-end-${battleJoinId}`);
+      systemNotice(battleEndNotice(), `battle-end-${battleJoinId}`);
     }
     if (!url) battleStaged = false;
     $('battleJoin').hidden = !url;
@@ -3843,6 +4038,7 @@
       // Première inscription de ce téléphone : le QR de la table, à faire scanner aux autres.
       inviteOpen = true;
       await refresh();
+      goToPerson(result.id);
       // Pas de participe après le prénom (« … est inscrit. ») : rien à accorder.
       toast(t('Bienvenue, {name} !', { name }));
       continuePendingSong();
@@ -4128,7 +4324,9 @@
     try {
       await post('/api/table/person/rename', { personId: namePersonId, name });
       $('nameGateInput').value = '';
+      const personId = namePersonId;
       await refresh();
+      goToPerson(personId);
       toast(t('Bienvenue, {name} !', { name }));
     } catch (failure) {
       // Son propre prénom, souvent : la reprise par code d'abord, l'initiale
@@ -4216,7 +4414,13 @@
     }
     // « ⋯ » d'un titre : déplie sa rangée et replie l'autre ; un second toucher la replie.
     const more = event.target.closest('[data-song-more]');
-    if (more) { setSongMenu(songMenuOpen === more.dataset.songMore ? '' : more.dataset.songMore); more.focus(); return; }
+    if (more) {
+      setSongMenu(songMenuOpen === more.dataset.songMore ? '' : more.dataset.songMore);
+      more.focus();
+      // Titre au ras des onglets : ses actions se déplient à l'écran, pas dessous, ni sous un message.
+      if (songMenuOpen) { more.closest('[data-song-row]').scrollIntoView({ block: 'nearest', behavior: scrollBehavior() }); $('toast').hidden = true; }
+      return;
+    }
     const tune = event.target.closest('[data-song-settings]');
     if (tune) { openTune(tune.dataset.personId, tune.dataset.songSettings); return; }
     const share = event.target.closest('[data-share-person]');
@@ -4411,17 +4615,16 @@
     });
   });
 
-  $('alertsToggle').addEventListener('click', async () => {
-    if (alertsEnabled) { saveAlertPreference(false); toast(t('Notifications du navigateur désactivées.')); return; }
-    saveAlertPreference(true);
-    if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
-      try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
-    }
-    registerWorker();
-    renderAlertPreference();
-    toast(window.isSecureContext && window.Notification?.permission === 'granted'
-      ? t('Notifications activées tant que la page reste ouverte.')
-      : t('Le navigateur refuse ses notifications : le son et la vibration restent actifs.'), window.Notification?.permission !== 'granted');
+  $('alertsToggle').addEventListener('click', () => {
+    const step = alertsOn() ? '' : appStep();
+    if (step === 'guide' || step === 'install') { openAppSheet(step); return; }
+    perform($('alertsToggle'), async () => {
+      if (step === 'safari') return openAppSheet(step, await safariLink());
+      if (step) return enableAlerts();
+      saveAlertPreference(false);
+      toast(t('Notifications du navigateur désactivées.'));
+      await unsubscribePhone().catch(() => { /* Déjà rendu. */ });
+    });
   });
   // Une Battle se propose avec des titres trouvés par la recherche ou en
   // parcourant le catalogue (sélections, top, nouveautés), comme pour chanter.
@@ -4603,6 +4806,9 @@
     if (awaitingBack) { queuedNav = navState(); return; }
     try { browserHistory.pushState(navState(), ''); } catch (_) { /* historique indisponible */ }
   }
+  // Première étape, une fois la page lue. Un lien mort n'en laisse aucune :
+  // Retour y ramènerait, donc à la place de ce soir, sans jamais quitter.
+  function enterNav() { if (browserHistory?.state?.root) pushNav(); }
   // L'étape actuelle reflète l'écran affiché, sans en ajouter une autre.
   function replaceNav() {
     if (!browserHistory || restoringNav || awaitingBack || !browserHistory.state?.kf || browserHistory.state.root || browserHistory.state.sheet) return;
@@ -4631,11 +4837,12 @@
   if (browserHistory) {
     try {
       browserHistory.replaceState({ kf: 1, root: true, tab: 'table', catalog: 'categories', sheet: false, catDepth: 0 }, '');
-      browserHistory.pushState(navState(), '');
     } catch (_) { /* historique indisponible */ }
     window.addEventListener('popstate', event => {
       if (awaitingBack) { finishBack(); return; }
       if (Date.now() < lateBackUntil) { lateBackUntil = 0; return; }
+      // Lien mort : aucun écran à retrouver, Retour quitte la page.
+      if (invalidAccess || closedSource) { try { browserHistory.back(); } catch (_) { /* */ } return; }
       // Retour ne ferme pas une demande en attente : l'étape est remise.
       if (!$('attention').hidden) { try { browserHistory.pushState(navState(), ''); } catch (_) { /* */ } return; }
       const target = event.state?.kf ? event.state : { root: true, tab: 'table', catalog: 'categories', sheet: false };
@@ -4797,7 +5004,20 @@
 
   function setCatalogType(type) {
     catalogType = type;
-    document.querySelectorAll('[data-catalog]').forEach(button => button.classList.toggle('on', button.dataset.catalog === type));
+    document.querySelectorAll('[data-catalog]').forEach(button => {
+      const chosen = button.dataset.catalog === type;
+      button.classList.toggle('on', chosen);
+      if (chosen) showWholeFilter(button);
+    });
+  }
+  // Pastille choisie, coupée au bord de sa bande : la bande glisse juste assez
+  // pour la montrer entière (scrollIntoView ferait aussi défiler la page).
+  function showWholeFilter(button) {
+    const strip = button.parentElement;
+    const box = button.getBoundingClientRect?.(), frame = strip?.getBoundingClientRect?.();
+    if (!box?.width || !frame?.width) return;
+    if (box.left < frame.left) strip.scrollLeft -= frame.left - box.left;
+    else if (box.right > frame.right) strip.scrollLeft += box.right - frame.right;
   }
 
   // Contenu affiché du catalogue, refait à l'identique lors d'un changement de
@@ -4843,6 +5063,15 @@
       : `<p class="empty-copy">${esc(t('Aucune sélection disponible.'))}</p>`);
   }
 
+  // Sélections déjà lues, par onglet du catalogue : « ← Sélections » et Retour les
+  // remontrent sans les redemander, à l'endroit quitté (`top`).
+  const SELECTIONS_KEPT_MS = 10 * 60000;
+  const selections = new Map();
+  function noteSelectionsPlace() {
+    const kept = catalogMode === 'categories' ? selections.get(catalogType) : null;
+    if (kept) kept.top = window.scrollY || 0;
+  }
+
   // Sélection reportée : le serveur annonce déjà le catalogue indisponible,
   // la demande échouerait (502). Elle part dès son retour (render).
   let catalogDeferred = null;
@@ -4873,11 +5102,19 @@
       return;
     }
     catalogMode = 'categories';
+    const kept = selections.get(type);
+    if (kept && Date.now() - kept.at < SELECTIONS_KEPT_MS) {
+      categories = kept.items;
+      renderCategories();
+      if (kept.top) window.scrollTo?.(0, kept.top);
+      return;
+    }
     showCatalogView(catalogMessage(() => t('Chargement des sélections…')));
     try {
       const data = await request(`/api/catalog/categories?type=${encodeURIComponent(type)}`);
       if (number !== catalogRequest) return;
       categories = list(data);
+      if (categories.length) selections.set(type, { items: categories, at: Date.now(), top: 0 });
       renderCategories();
     } catch (error) { if (number === catalogRequest) catalogError(error); }
   }
@@ -4892,9 +5129,29 @@
     if (!currentCategory || !currentCategory.filter) return;
     const number = ++catalogRequest;
     const entering = catalogMode !== 'songs';
+    if (entering) noteSelectionsPlace();
     catalogMode = 'songs';
-    if (!append) { songs = []; totalSongs = 0; showCatalogView(catalogMessage(() => t('Chargement des chansons…'))); }
+    // L'étape d'historique d'abord : le navigateur y garde la position quittée.
     if (entering && !restoringNav) { catDepth = catDepth == null ? null : catDepth + 1; pushNav(); }
+    const more = append ? $('catalogContent').querySelector('[data-more]') : null;
+    const shown = songs.length;
+    if (more) {
+      more.disabled = true;
+      more.setAttribute('aria-busy', 'true');
+      more.textContent = t('Chargement des chansons…');
+    }
+    if (!append) {
+      songs = [];
+      totalSongs = 0;
+      showCatalogView(catalogMessage(() => t('Chargement des chansons…')));
+      if (entering && !restoringNav) window.scrollTo?.(0, 0);
+    }
+    // Liste redessinée après « Voir plus » : le bouton touché a disparu, le focus
+    // va où la lecture continue, sans faire défiler la page.
+    const resume = selector => {
+      const active = document.activeElement;
+      if (more && (!active || active === document.body || active === more || !document.contains(active))) $('catalogContent').querySelector(selector)?.focus({ preventScroll: true });
+    };
     try {
       const data = await request(`/api/catalog/songs?filter=${encodeURIComponent(currentCategory.filter)}&offset=${songs.length}`);
       if (number !== catalogRequest) return;
@@ -4902,7 +5159,16 @@
       totalSongs = Number(data.total) || songs.length;
       const name = currentCategory.name;
       renderSongs(() => name, true);
-    } catch (error) { if (number === catalogRequest) catalogError(error); }
+      resume(`[data-song-index="${shown}"]`);
+    } catch (error) {
+      if (number !== catalogRequest) return;
+      if (!append) return catalogError(error);
+      // « Voir plus » en panne : les titres affichés restent, le bouton se retouche.
+      const name = currentCategory.name;
+      renderSongs(() => name, true);
+      resume('[data-more]');
+      toast(error.message, true);
+    }
   }
 
   // `heading` est une fonction pour que le titre suive la langue.
@@ -4970,7 +5236,13 @@
   }
 
   document.querySelectorAll('[data-catalog]').forEach(button => {
-    button.addEventListener('click', () => { clearTimeout(searchTimer); backToSelections(button.dataset.catalog); });
+    button.addEventListener('click', () => {
+      clearTimeout(searchTimer);
+      // Un onglet du catalogue touché s'ouvre en haut, pas à l'endroit quitté.
+      const kept = selections.get(button.dataset.catalog);
+      if (kept) kept.top = 0;
+      backToSelections(button.dataset.catalog);
+    });
   });
 
   // Écran actuel du catalogue rechargé (« Réessayer », frappe abandonnée) :
@@ -5003,6 +5275,7 @@
     if (title) { title.id = 'sheetTitle'; $('sheetPanel').setAttribute('aria-labelledby', title.id); }
     else $('sheetPanel').setAttribute('aria-label', t('Options de la chanson'));
     $('sheet').hidden = false;
+    syncBackground();
     if (opening) pushNav();
     const first = $('sheetPanel').querySelector('input, select, button');
     if (first) first.focus();
@@ -5012,6 +5285,7 @@
     const wasOpen = !$('sheet').hidden;
     transferSheetFor = null;
     $('sheet').hidden = true;
+    syncBackground();
     $('sheetPanel').innerHTML = '';
     if (!keepPending) pendingSong = null;
     // Réglages : un changement encore en attente part à la fermeture.
@@ -5174,6 +5448,7 @@
           targetPersonId = personId;
           await refresh();
           setTab('table');
+          goToPerson(personId, { show: true });
           addedToast(result, mode === 'append' ? t('Chanson ajoutée à la liste.') : t('Prochaine chanson remplacée.'));
         });
       });
@@ -5250,6 +5525,7 @@
         closeSheet();
         await refresh();
         setTab('table');
+        goToPerson(personId, { show: true });
         addedToast(result, !state?.table?.individual && partner && String(partner.tableId) === String(state?.table?.id)
           ? t('Duo ajouté à la liste.') : t('Invitation de duo envoyée.'));
       });
@@ -5281,9 +5557,21 @@
   if (invalidAccess) showInvalidLink(); else refresh();
   renderAlertPreference();
   registerWorker();
-  // La page cachée continue de se mettre à jour : le titre de l'onglet et
-  // les notifications du navigateur signalent une demande.
-  setInterval(() => { if (!invalidAccess) refresh(); }, 4000);
+  closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
+  // Android : l'invite d'installation, que Chrome montrerait à chaque visite,
+  // attend le bouton de la page.
+  window.addEventListener?.('beforeinstallprompt', event => { event.preventDefault(); installEvent = event; });
+  window.addEventListener?.('appinstalled', () => { installEvent = null; installSignal(); });
+  // La page cachée continue de se mettre à jour tant que le téléphone la laisse
+  // tourner : le titre de l'onglet signale une demande.
+  // Un seul relevé à la fois : un réseau muet n'empile pas les demandes.
+  let polling = false;
+  async function poll() {
+    if (invalidAccess || polling) return;
+    polling = true;
+    try { await refresh(); } finally { polling = false; }
+  }
+  setInterval(poll, 4000);
   // Compte à rebours du vote Battle à la seconde, sans recharger la page ;
   // titre de l'onglet qui clignote tant qu'une demande attend.
   (function tickBattleClock() {
@@ -5295,8 +5583,15 @@
     if (document.hidden && attentionItems.length) updateTitle();
     setTimeout(tickBattleClock, 1000);
   })();
-  // Page cachée : un réglage de titre en attente part tout de suite.
-  document.addEventListener('visibilitychange', () => { updateTitle(); if (document.hidden) flushTunes(); else if (!invalidAccess) refresh(); });
+  // Page cachée : un réglage de titre en attente part tout de suite, et le
+  // serveur apprend qu'il notifie désormais à sa place.
+  document.addEventListener('visibilitychange', () => {
+    updateTitle();
+    if (document.hidden) { flushTunes(); if (alertsId && !invalidAccess) refresh({ leaving: true }); return; }
+    if ($('appSheet')?.dataset.took) closeSheet(); // revenue de Safari : son lien a servi
+    if (!invalidAccess) refresh(); else if (inApp && access) seekPlace();
+    closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
+  });
 })();
 </script>
 </body>

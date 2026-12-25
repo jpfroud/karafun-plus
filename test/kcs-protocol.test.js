@@ -288,7 +288,7 @@ test('KcsTransport.close : idempotent, annule les attentes et ignore la suite', 
   const ws = FakeWebSocket.instances[0];
   const events = [];
   for (const name of ['transport-error', 'close', 'message', 'request-timeout', 'stale', 'open']) {
-    transport.on(name, data => events.push(name));
+    transport.on(name, () => events.push(name));
   }
   ws.open();
   transport.send('remote.PlayRequest');
@@ -481,7 +481,7 @@ test('KcsTransport : une trame large de quelques Mo, de nombres ou d’objets vi
 test('connect : découverte de la page de télécommande puis WebSocket KCS, sans journaliser le jeton', async t => {
   mockTime(t);
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kcs-journal-'));
-  t.after(() => fs.rmSync(logDir, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(logDir, { recursive: true, force: true, maxRetries: 3 }));
   const { bridge, ws, env } = await connected(t, { code: '123 456', logDir });
   t.after(() => bridge.disconnect());
   assert.equal(env.calls.length, 1);
@@ -1187,7 +1187,7 @@ test('identité et journal impossibles à écrire : la file fonctionne quand mê
     assert.match(bridge.username, /^FileKaraoke-\d{4}$/);
     bridge._record('info', 'essai', {});
     assert.equal(bridge.events.at(-1).name, 'essai', 'journal en mémoire gardé');
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // ---------------------------------------------------------------------------

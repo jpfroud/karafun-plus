@@ -12,7 +12,7 @@ const OTHER_ID = 'a5bcd6d2-9780-424f-a824-23eb8845c088';
 
 function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-update-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }));
   const update = createServerUpdate({ directory, version: 'v3.1.1', now: () => NOW });
   const read = name => JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8'));
   const write = (name, value) => fs.writeFileSync(path.join(directory, name), JSON.stringify(value));
