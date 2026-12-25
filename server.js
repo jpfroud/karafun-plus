@@ -2473,7 +2473,9 @@ function sync() {
   // Première vue complète de KaraFun après « Reconnecter » depuis l'alerte.
   alertReconnect = false;
   rememberKaraFunDefaults();
-  if (settings.auto && bridge.permissions?.addToQueue === false) {
+  // Droits d'un participant sans nom, reçus avant que KaraFun accepte celui de
+  // la file (rightsPending) : ils ne disent rien des siens.
+  if (settings.auto && bridge.permissions?.addToQueue === false && !bridge.rightsPending) {
     setAuto(false);
     permissionPause = true;
     const name = bridge.username || 'FileKaraoke';

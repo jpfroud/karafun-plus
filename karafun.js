@@ -861,6 +861,7 @@ class KaraFunBridge extends EventEmitter {
     const { rights, namedAt } = this._link;
     return this.awaitingName || (namedAt != null && rights?.at <= namedAt && now - namedAt < SETTINGS_SETTLE_MS);
   }
+  get rightsPending() { return this._namelessRights(Date.now()); }
 
   // La file est-elle administrateur dans KaraFun ? null : ses droits ne le disent pas.
   _isAdmin(now) {
@@ -934,11 +935,13 @@ class KaraFunBridge extends EventEmitter {
   }
 
   // KaraFun refuse de toucher à sa file (retirer un titre, le régler, le passer
-  // en mode Battle) : pourquoi, et où cliquer. null : il l'accepte, ou n'en dit rien.
+  // en mode Battle) : pourquoi, et où cliquer. null : il l'accepte, ou n'en dit
+  // rien ; nom pas encore accepté, chaque commande donne sa raison (nameRefusal).
   queueRefusal() {
     if (this.permissions?.manageQueue !== false) return null;
-    return this.preferences?.singerRotation === true ?
-      { why: 'la « Rotation des chanteurs » est activée', fix: 'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs ».' } : this._notAdmin();
+    if (this.preferences?.singerRotation === true) return { why: 'la « Rotation des chanteurs » est activée',
+      fix: 'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs ».' };
+    return this.rightsPending ? null : this._notAdmin();
   }
 
   _notAdmin() {
@@ -1913,7 +1916,8 @@ class KaraFunBridge extends EventEmitter {
   _settingsAllowed(permission) {
     if (!this._settingsChannel()) throw new Error('Réglages de titre indisponibles avec cette ancienne télécommande KaraFun.');
     if (this.permissions?.[permission] !== false) return;
-    if (permission === 'manageQueue') throw new Error(`KaraFun ne laisse pas ${this.username} modifier les titres de sa file : ${this.queueRefusal().why}.`);
+    if (this.awaitingName) throw new Error(nameRefusal(this.username));
+    if (permission === 'manageQueue') throw new Error(`KaraFun ne laisse pas ${this.username} modifier les titres de sa file : ${(this.queueRefusal() || this._notAdmin()).why}.`);
     const { why, fix } = this._notAdmin();
     throw new Error(`KaraFun ne laisse pas ${this.username} personnaliser la chanson en cours : ${why}. ${fix}`);
   }

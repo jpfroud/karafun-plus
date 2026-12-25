@@ -1731,6 +1731,26 @@ for (const conflict of [false, true]) {
   });
 }
 
+test('nom de la file refusé : les droits d’un participant sans nom ne coupent pas l’envoi automatique', () => {
+  const f = harness();
+  const accept = awaitName(f);
+  Object.assign(f.bridge, { permissions: { addToQueue: false }, rightsPending: true });
+  const refused = () => f.sched.log.filter(line => /KaraFun refuse l’ajout de titres/.test(line.msg)).length;
+  f.sync();
+  assert.equal(f.settings.auto, true);
+  assert.equal(refused(), 0, 'le bar n’est pas envoyé cocher une case déjà cochée');
+  // Nom accepté, et ce sont bien ses droits : la consigne est la bonne.
+  accept();
+  f.bridge.rightsPending = false;
+  f.sync();
+  assert.equal(f.settings.auto, false);
+  assert.equal(refused(), 1);
+  // Case cochée : l'envoi reprend seul.
+  f.bridge.permissions = { addToQueue: true };
+  f.sync();
+  assert.equal(f.settings.auto, true);
+});
+
 test('nom de la file refusé : la scène reste suivie, retraits et lecture automatique partent une fois le nom accepté', () => {
   const f = harness();
   const [alice, bob] = ['Alice', 'Bob'].map((name, i) => f.sched.join({ tableId: String(i + 1), name, headcount: 1 }));
