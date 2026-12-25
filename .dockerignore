@@ -32,6 +32,7 @@
 !stage-progress.js
 !table-access.js
 !lib/durable-write.js
+!lib/static-files.js
 !lib/scheduler/common.js
 !lib/scheduler/duets.js
 !lib/scheduler/line.js

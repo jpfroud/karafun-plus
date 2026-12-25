@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<div class="bar"><button id="printBtn" onclick="print()" disabled>Imprimer</button> <span id="info"></span></div>
+<div class="bar"><button id="printBtn" disabled>Imprimer</button> <span id="info"></span></div>
 <div class="notice" id="accessNotice" role="status">Vérification du type d'accès des QR codes…</div>
 <label class="check"><input type="checkbox" id="confirmAccess" disabled> <span id="confirmLabel">Je vérifie l'accès des clients avant d'imprimer.</span></label>
 <div class="grid" id="grid"></div>
@@ -58,6 +58,7 @@
   const confirmAccess = document.getElementById('confirmAccess');
   const confirmLabel = document.getElementById('confirmLabel');
   const printBtn = document.getElementById('printBtn');
+  printBtn.onclick = () => print();
   try {
     const r = await fetch('/api/staff/state' + (key ? `?key=${encodeURIComponent(key)}` : ''), { cache: 'no-store', headers: { 'x-staff-key': key } });
     const S = await r.json();

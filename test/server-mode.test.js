@@ -18,6 +18,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { createRequire } = require('node:module');
+const { pagePolicy } = require('../lib/static-files');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
@@ -991,6 +992,11 @@ const ROTATED = key => ({ code: 0, stderr: '', stdout: `Nouvelle clé du bar éc
 const TEMPORARY_KEY = path.join(DATA, `staff-key.${process.pid}.tmp`);
 const SECURITY_HEADERS = { 'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY', 'content-security-policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' };
+// Une page a sa politique complète, qui garde ces trois règles (static-files.test.js).
+const securityHeaders = url => {
+  const page = url.startsWith('/t/') ? 'client.html' : url.startsWith('/staff') ? 'staff.html' : null;
+  return page ? { ...SECURITY_HEADERS, 'content-security-policy': pagePolicy(fs.readFileSync(path.join(__dirname, '..', 'public', page), 'utf8')) } : SECURITY_HEADERS;
+};
 
 // État complet du disque en mémoire (data/ et journal/) et du fichier de clé du test.
 const diskState = g => ({ writes: g.memory.writes.length, mkdirs: g.memory.mkdirs.length,
@@ -1244,10 +1250,12 @@ test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes 
     const label = `${method} ${url.replace(/key=[^&]+/, 'key=…')}`;
     const r = await call(f, method, url, { remote: '172.18.0.5' });
     assert.equal(r.status, status, label);
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(r.headers[name], value, `${label} : ${name}`);
+    for (const [name, value] of Object.entries(securityHeaders(url))) assert.equal(r.headers[name], value, `${label} : ${name}`);
     assert.equal(r.headers['referrer-policy'], 'no-referrer', `${label} : en-têtes habituels gardés`);
     const viaClients = await call(f, method, url, { remote: '172.18.0.5', port: f.PUBLIC_PORT });
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(viaClients.headers[name], value, `${label} sur PUBLIC_PORT : ${name}`);
+    for (const [name, value] of Object.entries(viaClients.status === 200 ? securityHeaders(url) : SECURITY_HEADERS)) {
+      assert.equal(viaClients.headers[name], value, `${label} sur PUBLIC_PORT : ${name}`);
+    }
   }
   // Réponse compressée : les mêmes en-têtes.
   const zipped = await callGzip(f, withKey('/api/staff/state', FILE_KEY));
@@ -1260,7 +1268,7 @@ test('T13 en-têtes de sécurité sur toutes les réponses, dans les deux modes 
     const label = `PC ${method} ${url.replace(/key=[^&]+/, 'key=…')}`;
     const r = await call(pc, method, url, { remote: '172.18.0.5' });
     assert.equal(r.status, status, label);
-    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+    for (const [name, value] of Object.entries(securityHeaders(url))) {
       if (name === 'strict-transport-security') assert.equal(name in r.headers, false, `${label} : ${name}`);
       else assert.equal(r.headers[name], value, `${label} : ${name}`);
     }

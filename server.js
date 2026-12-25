@@ -66,6 +66,7 @@ const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateF
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
 const stageProgress = require('./stage-progress');
 const { writeSmallFile } = require('./lib/durable-write');
+const { createStaticFiles } = require('./lib/static-files');
 
 // ------------------------------------------------------------------ paramètres
 const argv = process.argv.slice(2);
@@ -319,7 +320,7 @@ const STAFF_KEY_INFO = SETUP.keyInfo;
 // En-têtes de sécurité de toutes les réponses (send), dans les deux modes,
 // jamais écrasés par un appel. Aucune page n'en encadre une autre, ni n'a de
 // <base> ou d'objet. Le mode PC parle HTTP : pas de Strict-Transport-Security.
-// La politique complète (script-src par empreinte) est dans TODOS.md.
+// Une page porte en plus sa politique complète (pagePolicy, sendFile).
 const SECURITY_HEADERS = Object.freeze({ ...(SERVER ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
   'Content-Security-Policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' });
@@ -4377,8 +4378,9 @@ function acceptsGzip(req) {
     return coding === 'gzip' && (q === undefined || Number(q) > 0);
   });
 }
+const responseHeaders = (type, extra = {}) => ({ 'Content-Type': type, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SECURITY_HEADERS });
 const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => {
-  const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...extra, ...SECURITY_HEADERS };
+  const headers = responseHeaders(type, extra);
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
   if (!type.startsWith('application/json') || data.length < GZIP_MIN_LENGTH || !acceptsGzip(res.req)) {
     res.writeHead(code, headers);
@@ -4389,7 +4391,14 @@ const send = (res, code, body, type = 'application/json; charset=utf-8', extra =
     res.end(error ? data : zipped);
   });
 };
-const sendFile = (res, file, type) => fs.readFile(path.join(PUB, file), (err, buf) => err ? send(res, 404, 'Introuvable', 'text/plain') : send(res, 200, buf, type));
+const staticFile = createStaticFiles();
+const sendFile = (res, file, type) => fs.readFile(path.join(PUB, file), (err, buf) => {
+  if (err) return send(res, 404, 'Introuvable', 'text/plain');
+  const { raw, gzip, policy } = staticFile(file, buf), zipped = acceptsGzip(res.req);
+  res.writeHead(200, { ...responseHeaders(type), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
+    ...(policy ? { 'Content-Security-Policy': policy } : {}) });
+  res.end(zipped ? gzip : raw);
+});
 
 function readBody(req, limit = 900 * 1024) {
   return new Promise((resolve, reject) => {
