@@ -1,0 +1,254 @@
+'use strict';
+// Mode hébergé : réglages déposés par l'hébergeur, éteints par défaut, relus en
+// marche, sans effet sur la soirée quand ils sont absents ou abîmés.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { createHosted, HOSTED_FILE } = require('../lib/hosted');
+const { createBarIdentity } = require('../lib/bar-identity');
+const { choosePorts } = require('./ports');
+const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test');
+const { loadPlaywright, skipped } = require('./playwright-browser');
+
+const MIN = 60000;
+const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null };
+const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null };
+const FULL = { appName: 'Mon karaoké', barName: 'Le Petit Bar', backLink: { text: 'Mon espace', url: 'https://exemple.fr/espace?bar=1' },
+  message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } } };
+
+function folder(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  return dir;
+}
+// Comme l'hébergeur : écrit à côté, puis renommé.
+function put(dir, content) {
+  fs.writeFileSync(path.join(dir, 'suivant.tmp'), typeof content === 'string' ? content : JSON.stringify(content));
+  fs.renameSync(path.join(dir, 'suivant.tmp'), path.join(dir, HOSTED_FILE));
+}
+function reader(t) {
+  const dir = folder(t), log = [], clock = { at: Date.parse('2026-12-25T22:00:00Z') };
+  const hosted = createHosted({ directory: dir, disk: fs, now: () => clock.at, log: text => log.push(text) });
+  const read = content => {
+    if (content !== undefined) put(dir, content);
+    clock.at += 1000;
+    return { ...hosted.view(), barName: hosted.barName() || null };
+  };
+  return { dir, log, clock, hosted, read };
+}
+
+test('éteint par défaut : sans dossier donné, aucun fichier n’est touché', () => {
+  const disk = new Proxy({}, { get: (_, name) => { throw new Error(`disque lu : ${String(name)}`); } });
+  for (const directory of [undefined, null, '', '  ']) {
+    const hosted = createHosted({ directory, disk });
+    assert.equal(hosted.enabled, false);
+    assert.deepEqual([hosted.view(), hosted.barName()], [VIEW_OFF, '']);
+  }
+});
+
+test('actif : chaque réglage est lu, puis suivi quand le fichier change ou disparaît', t => {
+  const { dir, log, read, hosted } = reader(t);
+  assert.equal(hosted.enabled, true);
+  assert.deepEqual(read(), OFF, 'pas encore de fichier');
+  assert.deepEqual(read(FULL), { ...FULL, serviceEndsAt: null });
+  assert.deepEqual(read({ message: { text: '  Tout\n va\tbien ' } }), { ...OFF, message: { level: 'info', text: 'Tout va bien', link: null } });
+  assert.deepEqual(read(`\uFEFF${JSON.stringify({ appName: 'A', futur: { x: 1 } })}`), { ...OFF, appName: 'A' }, 'clé inconnue ignorée');
+  fs.rmSync(path.join(dir, HOSTED_FILE));
+  assert.deepEqual(read(), OFF);
+  assert.deepEqual(log, []);
+});
+
+test('valeur abîmée : elle seule est écartée, et le journal le dit une fois', t => {
+  const bad = {
+    appName: [7, '', ' \n ', {}, []],
+    barName: [false, '', ['x']],
+    backLink: ['https://exemple.fr', { text: 'x' }, { url: 'https://exemple.fr' }, ...['http://exemple.fr', 'javascript:alert(1)', ' https://exemple.fr',
+      '//exemple.fr', 'data:text/html,x', 'https://', 'https://moi:secret@exemple.fr', `https://exemple.fr/${'x'.repeat(500)}`, 5].map(url => ({ text: 'x', url }))],
+    message: ['texte', [], {}, { text: 3 }, { level: 'info' }],
+    serviceEndsAt: [0, 'demain', '2026-12-26', '2026-12-26T02:00:00', '2026-13-40T02:00:00Z', {}],
+  };
+  for (const [key, values] of Object.entries(bad)) for (const value of values) {
+    const { log, read } = reader(t);
+    const good = { ...FULL, serviceEndsAt: '2026-12-25T22:30:00Z' };
+    const expected = { ...FULL, serviceEndsAt: Date.parse(good.serviceEndsAt), [key]: null };
+    assert.deepEqual(read({ ...good, [key]: value }), expected, `${key} : ${JSON.stringify(value).slice(0, 60)}`);
+    read(); read();
+    assert.equal(log.length, 1, 'une ligne, pas une par lecture');
+    assert.ok(log[0].startsWith(`Réglages de l’hébergeur (hebergeur.json) : écarté : ${key} (`), log[0]);
+  }
+  const { read, log } = reader(t);
+  assert.deepEqual(read({ message: { level: 'rouge', text: 'Bonjour', link: { text: 'x', url: 'http://exemple.fr' } } }).message,
+    { level: 'info', text: 'Bonjour', link: null }, 'le texte reste, sans son lien');
+  assert.match(log[0], /message\.level .*message\.link /);
+});
+
+test('textes trop longs : coupés, sans casser un emoji', t => {
+  const { read } = reader(t);
+  const seen = read({ appName: 'a'.repeat(41), barName: `${'b'.repeat(38)}🎤🎤`, backLink: { text: 'c'.repeat(90), url: 'https://exemple.fr' }, message: { text: 'd'.repeat(5000) } });
+  assert.equal(seen.appName, `${'a'.repeat(39)}…`);
+  assert.equal(seen.barName, `${'b'.repeat(38)}…`);
+  assert.equal(seen.backLink.text.length, 40);
+  assert.equal(seen.message.text.length, 300);
+  assert.equal(read({ appName: 'a'.repeat(40) }).appName, 'a'.repeat(40));
+});
+
+test('fichier abîmé : les derniers réglages lus restent, puis le fichier réparé est repris', t => {
+  const { log, read, dir } = reader(t);
+  read({ appName: 'Avant' });
+  for (const content of ['{', '', '[]', 'null', JSON.stringify({ appName: 'x', plein: 'x'.repeat(17000) })]) {
+    assert.equal(read(content).appName, 'Avant', content.slice(0, 20));
+  }
+  assert.equal(log.length, 3, 'JSON illisible, objet attendu, trop gros');
+  assert.equal(read({ appName: 'Après' }).appName, 'Après');
+  fs.rmSync(path.join(dir, HOSTED_FILE));
+  fs.mkdirSync(path.join(dir, HOSTED_FILE));
+  assert.equal(read().appName, 'Après', 'un dossier à la place du fichier');
+  const fresh = createHosted({ directory: dir, disk: fs });
+  assert.deepEqual(fresh.view(), VIEW_OFF, 'abîmé dès le démarrage : rien');
+});
+
+test('fin de service : annoncée une heure avant, retirée douze heures après', t => {
+  const { clock, read, hosted } = reader(t);
+  const end = clock.at + 61 * MIN;
+  assert.equal(read({ serviceEndsAt: new Date(end).toISOString() }).serviceEndsAt, null, 'trop tôt');
+  for (const [at, shown] of [[end - 60 * MIN, end], [end - MIN, end], [end + 12 * 60 * MIN, end], [end + 12 * 60 * MIN + 1, null]]) {
+    clock.at = at;
+    assert.equal(hosted.view().serviceEndsAt, shown);
+  }
+});
+
+test('nom du bar proposé : montré jusqu’au premier enregistrement du bar, qui l’emporte toujours', t => {
+  const file = path.join(folder(t), 'bar.json');
+  let proposed = 'Proposé';
+  const open = () => createBarIdentity({ file, disk: fs, initialName: () => proposed });
+  const bar = open();
+  assert.deepEqual(bar.view(), { name: 'Proposé', logo: null });
+  proposed = 'Renommé';
+  assert.equal(bar.view().name, 'Renommé');
+  assert.equal(fs.existsSync(file), false, 'rien n’est écrit pour le bar');
+  bar.save({ logo: null });
+  proposed = 'Encore un autre';
+  assert.deepEqual([bar.view().name, open().view().name], ['Renommé', 'Renommé'], 'enregistré avec le nom affiché');
+  bar.save({ name: '' });
+  assert.deepEqual([bar.view(), open().view()], [null, null], 'nom retiré par le bar : il ne revient pas');
+  fs.writeFileSync(file, '{');
+  assert.deepEqual([open().view(), !!open().error()], [null, true], 'fichier du bar abîmé : comme avant');
+});
+
+// Vrai serveur, en démonstration.
+async function start(t, env = {}) {
+  const port = await choosePorts(3420), cwd = sandboxCopy(), settings = serverEnv(env);
+  const child = launch(['--demo', '--no-open', '--port', String(port)], { env: settings, cwd });
+  t.after(() => child.stop());
+  const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
+  for (let i = 0; ; i++) {
+    if (await fetch(`${base}/healthz`).then(r => r.ok, () => false)) break;
+    assert.ok(i < 200 && child.exitCode === null, child.stdoutText + child.stderrText);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  const key = fs.readFileSync(settings.KARAOKE_STAFF_KEY_FILE, 'utf8').trim();
+  const staff = async (route, body) => {
+    const r = await fetch(base + route, { headers: { 'x-staff-key': key, 'Content-Type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
+    return { status: r.status, body: await r.json() };
+  };
+  return { base, phones, key, staff, state: async () => (await staff('/api/staff/state')).body };
+}
+const eventually = async (read, wanted) => {
+  for (let i = 0; i < 60; i++) { if (wanted(await read())) return; await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.fail('réglage jamais arrivé');
+};
+
+test('vrai serveur sans la variable : aucun champ de plus, la mise à jour répond comme avant', async t => {
+  const maintenance = folder(t);
+  const { state, staff } = await start(t, { KARAOKE_UPDATE_DIR: maintenance });
+  const seen = await state();
+  assert.deepEqual([Object.hasOwn(seen, 'hosted'), seen.bar, seen.update.enabled], [false, null, true]);
+  assert.equal((await staff('/api/staff/update', { version: 'v99.0.0' })).status, 400);
+});
+
+test('vrai serveur hébergé : le bar reçoit tout, le client seulement le nom du bar, la file reste', async t => {
+  const dir = folder(t), maintenance = folder(t);
+  put(dir, { ...FULL, serviceEndsAt: new Date(Date.now() + 30 * MIN).toISOString() });
+  const { state, staff, phones } = await start(t, { KARAOKE_HOST_DIR: dir, KARAOKE_UPDATE_DIR: maintenance });
+  await staff('/api/staff/tables-create', { count: 1 });
+  const seen = await state();
+  assert.deepEqual([seen.hosted.appName, seen.hosted.backLink, seen.hosted.message], [FULL.appName, FULL.backLink, FULL.message]);
+  assert.ok(seen.hosted.serviceEndsAt > seen.now);
+  assert.equal(seen.update.enabled, false, 'carte « Mise à jour » cachée');
+  const refused = await staff('/api/staff/update', {});
+  assert.deepEqual([refused.status, refused.body.error], [409, 'Les mises à jour sont faites par l’hébergeur.']);
+  assert.deepEqual(fs.readdirSync(maintenance), []);
+
+  const [, , table, access] = new URL(seen.tables[0].url).pathname.split('/');
+  const joined = await fetch(`${phones}/api/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table, access, name: 'S01' }) });
+  assert.equal(joined.status, 200, await joined.text());
+  const client = async () => fetch(`${phones}/api/state?table=${table}&access=${access}`).then(r => r.json());
+  const phone = await client();
+  assert.deepEqual(phone.bar, { name: 'Le Petit Bar', logo: null });
+  const text = JSON.stringify(phone);
+  for (const secret of ['hosted', FULL.message.text, FULL.backLink.url, 'serviceEndsAt']) assert.ok(!text.includes(secret), secret);
+
+  const { bootId, people } = await state();
+  put(dir, { message: { text: 'Autre message' } });
+  await eventually(state, s => s.hosted.message?.text === 'Autre message' && s.hosted.appName === null);
+  fs.rmSync(path.join(dir, HOSTED_FILE));
+  await eventually(state, s => s.hosted.message === null);
+  const later = await state();
+  assert.deepEqual([later.bootId, later.people.map(p => p.id)], [bootId, people.map(p => p.id)], 'ni redémarrage, ni perte');
+});
+
+test('mode PC : la variable refuse le démarrage, comme les autres du mode serveur', async t => {
+  const child = launch(['--demo', '--no-open'], { cwd: sandboxCopy(), env: serverEnv({ KARAOKE_MODE: undefined, KARAOKE_PUBLIC_URL: undefined,
+    KARAOKE_STAFF_URL: undefined, KARAOKE_STAFF_KEY_FILE: undefined, KARAOKE_HOST_DIR: 'x' }) });
+  t.after(() => child.stop());
+  assert.equal((await child.exited).code, 1);
+  assert.match(child.stderrText, /^Impossible de démarrer : KARAOKE_HOST_DIR est fixée sans le mode serveur/);
+});
+
+test('en navigateur : nom, lien, message et fin de service, sans HTML exécuté, sur ordinateur et téléphone', async t => {
+  const chromium = loadPlaywright();
+  if (!chromium) return skipped('Mode hébergé en navigateur');
+  const dir = folder(t), evil = '<img src=x onerror="window.pirate=1">Fermé <b>mardi</b>';
+  put(dir, { ...FULL, message: { ...FULL.message, text: evil } });
+  const { base, key } = await start(t, { KARAOKE_HOST_DIR: dir });
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } }), problems = [];
+  page.on('pageerror', error => problems.push(error.message));
+  await page.goto(`${base}/staff?key=${key}`);
+  const host = page.locator('[data-alert="host"]'), service = page.locator('[data-alert="service"]');
+  await host.waitFor();
+  assert.equal(await host.locator('span').first().textContent(), evil, 'le texte, tel quel');
+  assert.equal(await page.evaluate(() => window.pirate), undefined);
+  assert.equal(await host.locator('.alert-close').count(), 0, 'une alerte ne se ferme pas');
+  const more = host.locator('a');
+  assert.deepEqual([await more.getAttribute('href'), await more.getAttribute('target'), await more.getAttribute('rel')],
+    [FULL.message.link.url, '_blank', 'noopener noreferrer']);
+  assert.deepEqual([await page.textContent('#appName'), await page.title()], ['Mon karaoké', 'Mon karaoké — page du bar']);
+  assert.deepEqual([await page.textContent('#hostLink'), await page.getAttribute('#hostLink', 'href')], ['Mon espace', FULL.backLink.url]);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'rien ne dépasse à 375 px');
+  assert.equal(await page.locator('#serverUpdatePanel').getAttribute('hidden'), '');
+  assert.equal(await page.inputValue('#barName'), 'Le Petit Bar');
+
+  const at = left => new Date(Date.now() + left).toISOString();
+  put(dir, { message: { text: 'Une information' }, serviceEndsAt: at(40 * MIN) });
+  await page.waitForFunction(() => /^Fin de service à \d\d:\d\d, annoncée/.test(document.querySelector('[data-alert="service"] span')?.textContent));
+  assert.deepEqual([await page.textContent('#appName'), await page.locator('#hostLink').isVisible()], ['File karaoké', false]);
+  await host.locator('.alert-close').click();
+  await service.locator('.alert-close').click();
+  await host.waitFor({ state: 'detached' });
+  await service.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
+  assert.deepEqual([await host.count(), await service.count()], [0, 0], 'fermés, ils le restent');
+  put(dir, { message: { text: 'Une autre information' }, serviceEndsAt: at(10 * MIN) });
+  await host.waitFor();
+  await service.waitFor();
+  assert.match(await service.locator('span').first().textContent(), /^Fin de service dans moins de 15 minutes, à \d\d:\d\d\./);
+  put(dir, { serviceEndsAt: at(-MIN) });
+  await host.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => /est passée \(\d\d:\d\d\)/.test(document.querySelector('[data-alert="service"] span')?.textContent));
+  assert.deepEqual(problems, []);
+});

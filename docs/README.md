@@ -15,6 +15,7 @@ Chaque document a un seul lecteur et un seul sujet. Une information n'est écrit
 | Document | Il répond à |
 |---|---|
 | [Déploiement sur un serveur Linux](../DEPLOIEMENT-SERVEUR.md) | Comment installer, protéger, sauvegarder, mettre à jour et dépanner la file sur un VPS ? |
+| [Mode hébergé](MODE-HEBERGE.md) | Comment un hébergeur règle-t-il l'exemplaire qu'il fait tourner pour un bar ? |
 
 ## Pour développer
 

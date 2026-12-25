@@ -72,6 +72,7 @@ const stageProgress = require('./stage-progress');
 const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
+const { createHosted } = require('./lib/hosted');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -287,7 +288,7 @@ function serverSetup(env, dataDir) {
 }
 // Variables propres au mode serveur, dans l'ordre des contrôles de readServerConfig.
 const SERVER_VARIABLES = ['KARAOKE_PUBLIC_URL', 'KARAOKE_STAFF_URL', 'KARAOKE_BIND', 'KARAOKE_PUBLIC_BIND',
-  'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_UPDATE_DIR'];
+  'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_UPDATE_DIR', 'KARAOKE_HOST_DIR'];
 // Mode PC : une variable du mode serveur fixée sans lui (KARAOKE_MODE oubliée
 // ou mal écrite, --server=1) refuse le démarrage. Sinon le serveur partirait
 // en silence en mode PC : clé du bar à l'écran, droits de la boucle locale.
@@ -321,7 +322,10 @@ if (UNKNOWN_OPTION) {
   process.exit(2);
 }
 const SERVER = SETUP.config;
-const serverUpdate = createServerUpdate({ directory: SERVER ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
+// Mode hébergé (KARAOKE_HOST_DIR) : réglages déposés par l'hébergeur, qui met
+// aussi l'application à jour : le bar ne le fait plus lui-même.
+const hosted = createHosted({ directory: SERVER ? process.env.KARAOKE_HOST_DIR : null, disk: fs, log: line => appLog(line) });
+const serverUpdate = createServerUpdate({ directory: SERVER && !hosted.enabled ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
 const STAFF_KEY_INFO = SETUP.keyInfo;
 // En-têtes de sécurité de toutes les réponses (send), dans les deux modes,
 // jamais écrasés par un appel. Aucune page n'en encadre une autre, ni n'a de
@@ -779,7 +783,8 @@ function loadBarOptions() {
 }
 const barOptions = loadBarOptions();
 // Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
-const barIdentity = createBarIdentity({ file: path.join(__dirname, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog });
+const barIdentity = createBarIdentity({ file: path.join(__dirname, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog,
+  initialName: hosted.barName });
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(__dirname, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase });
@@ -4170,6 +4175,8 @@ function staffState() {
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
     bar: barIdentity.view(), barError: barIdentity.error(),
+    // Mode hébergé : réservé au bar, absent sinon.
+    ...(hosted.enabled ? { hosted: hosted.view() } : {}),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
     // KaraFun, dernier avis, et titre en cours en direct (pistes comprises).
     songSettings: { ...pub.songSettings,
@@ -7494,6 +7501,11 @@ const handlers = {
   // ---------------- bar
   // Un code vide est refusé : il effaçait le code retenu sans rien connecter.
   'POST /api/staff/update': async (req, res, body) => {
+    if (hosted.enabled) {
+      const error = new Error('Les mises à jour sont faites par l’hébergeur.');
+      error.status = 409;
+      throw error;
+    }
     if (!body || Array.isArray(body) || Object.keys(body).some(key => key !== 'confirmActive' && key !== 'version') ||
         ('confirmActive' in body && typeof body.confirmActive !== 'boolean') ||
         ('version' in body && (typeof body.version !== 'string' || !/^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(body.version)))) {

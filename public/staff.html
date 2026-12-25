@@ -8,7 +8,7 @@
 </head>
 <body class="staff" data-tab="scene">
 <header class="topbar staff-topbar">
-  <div class="staff-brand"><h1>File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span></div>
+  <div class="staff-brand"><h1 id="appName">File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span><a id="hostLink" class="btn small" rel="noreferrer" hidden></a></div>
   <button type="button" id="kfPill" class="pill" title="Connexion à KaraFun : toucher pour les réglages">…</button>
 </header>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
@@ -1470,7 +1470,7 @@
       for (const [saved, keep] of savedKeep) if (!keep()) { savedKeep.delete(saved); savedAt.delete(saved); }
       if (!dragging) render();
       const currentBattle = S.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
-      document.title = S.battle?.phase === 'requested' ? '🎤 Battle demandée — File karaoké' : 'File karaoké — page du bar';
+      document.title = S.battle?.phase === 'requested' ? `🎤 Battle demandée — ${appName()}` : `${appName()} — page du bar`;
       if (S.battle?.phase === 'requested' && previousBattle !== currentBattle) {
         toast('La salle demande une Battle : organise-la dans KaraFun.');
         ring();
@@ -1745,6 +1745,29 @@
         'Coche-la : dernière ligne du menu « Options » de KaraFun.' };
   }
 
+  // Mode hébergé : textes et adresses déposés par l'hébergeur, déjà bornés par
+  // le serveur. Absents ailleurs (S.hosted).
+  const appName = () => S?.hosted?.appName || 'File karaoké';
+  function renderHosted() {
+    if ($('appName').textContent !== appName()) $('appName').textContent = appName();
+    const back = S.hosted?.backLink || null;
+    $('hostLink').hidden = !back;
+    if (back && $('hostLink').textContent !== back.text) $('hostLink').textContent = back.text;
+    if (back && $('hostLink').href !== back.url) $('hostLink').href = back.url;
+  }
+  // Message de l'hébergeur (une alerte ne se ferme pas), puis fin de service.
+  function hostAlerts() {
+    const { message, serviceEndsAt: end } = S.hosted || {};
+    const left = end ? end - S.now : 0;
+    return [
+      ...(message ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
+        cls: message.level === 'alert' ? ' rights-alert' : ' info' }] : []),
+      ...(!end ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
+        : left <= 15 * 60000 ? [{ key: 'service', cls: '', text: `Fin de service dans moins de 15 minutes, à ${hhmm(end)}. La file n’est pas modifiée.` }]
+          : [{ key: 'service', cls: ' info', text: `Fin de service à ${hhmm(end)}, annoncée par l’hébergeur. La file n’est pas modifiée.` }]),
+    ];
+  }
+
   function renderAlerts() {
     if (S.bootId && S.bootId !== dismissedBoot) { dismissedBoot = S.bootId; dismissedAlerts = {}; saveDismissed(); }
     const grace = S.settings?.presenceGraceSec || 30;
@@ -1764,7 +1787,9 @@
     // par un invité de la télécommande qui en a encore le droit.
     const foreign = S.foreignSongs || [];
     const refusal = kfReady ? S.kf.queueRefusal : null;
+    const host = hostAlerts();
     const alerts = [
+      ...host.map(({ key, text }) => [key, text]),
       ['persistence', S.persistenceError ? `Sauvegarde impossible : ${S.persistenceError}. Envoi automatique suspendu.` : ''],
       ...settings.map(({ key, text, cls, more }) => [key, text, null, cls, [more, later].filter(Boolean).join(' ')]),
       ['foreign', foreign.length ? `Attention, ${foreign.length > 1 ? 'titres ajoutés' : 'titre ajouté'} dans KaraFun sans passer par la file : ${listFr(foreign.map(song => `« ${song.title || 'sans titre'} » (${song.singer ? `${song.singer}, ` : ''}${hhmm(song.at)})`))}. Si ce n’est pas le bar, les invités peuvent encore ajouter des titres. ${KF_VIEW_ONLY}` : '', null, 'rights-alert'],
@@ -1825,12 +1850,14 @@
     });
     // Une alerte qui porte sa propre sortie (« Arrêter le vidage ») ne se
     // ferme pas : la croix masquerait le seul moyen d'en sortir.
-    const shown = alerts.filter(([key, text, actions]) => (actions || dismissedAlerts[key] !== text) &&
+    const shown = alerts.filter(([key, text, actions]) => !host.some(line => line.key === key) && (actions || dismissedAlerts[key] !== text) &&
       (!key.startsWith('kf:') || key === firstSetting?.key)).map(([key, text, actions, cls, more]) => [key, actions ?
       `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
       `<div class="staff-alert${cls ? ` ${cls}` : ''}"><span>${esc(text)}</span>${more ? `<p class="alert-more">${esc(more)}</p>` : ''}<button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
-    // Ordre fixe : KaraFun, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
-    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
+    const hostShown = host.filter(({ key, text, keep }) => keep || dismissedAlerts[key] !== text).map(({ key, text, cls, link, keep }) => [key,
+      `<div class="staff-alert${cls}${link ? ' with-actions' : ''}"><span>${esc(text)}</span>${link ? `<span class="alert-actions"><a class="btn small" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.text)}</a></span>` : ''}${keep ? '' : `<button type="button" class="alert-close" data-dismiss-alert="${key}" aria-label="Fermer ce message" title="Fermer ce message">×</button>`}</div>`]);
+    // Ordre fixe : KaraFun, hébergeur, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
+    renderBand([['kf', kfAlert], ...hostShown, ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
       ['start', startReminderLine()]].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('input', event => {
@@ -2742,6 +2769,7 @@
     $('kfPill').textContent = status.text;
     $('kfPill').className = 'pill ' + status.cls;
     $('connectBtn').textContent = kf && kf.ready ? 'Changer le code' : 'Connecter';
+    renderHosted();
     renderAlerts();
     const app = S.app || {};
     $('appVersion').textContent = app.version ? `${app.version}${app.commit ? ` · ${app.commit}` : ''}` : '';

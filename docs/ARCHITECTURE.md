@@ -68,6 +68,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom et logo du bar |
+| `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
 | `public/alerts.js` | ce qui s'annonce à un chanteur, et ses mots : lu par la page des clients et par le serveur |
 | `server-update.js`, `deploy/update-agent.py` | mise à jour depuis la page du bar, en mode serveur |
@@ -127,9 +128,11 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 | Page du bar, port 3000 | sur le PC et le réseau local ; nouvelle clé à chaque démarrage | derrière Caddy, HTTPS et mot de passe ; clé durable |
 | Page des clients, port 3001 | sur `127.0.0.1`, à exposer par un tunnel HTTPS | derrière Caddy, HTTPS |
 | Arrêt | `ARRETER.bat` | `docker compose stop app` |
-| Mise à jour | nouveau kit | carte « Mise à jour » de la page du bar |
+| Mise à jour | nouveau kit | carte « Mise à jour » de la page du bar ; par l'hébergeur en mode hébergé |
 
 `livrable.json` liste ce qui part dans le kit et dans l'image : un nouveau module s'y ajoute. Un texte qui parle du PC ou du Wi-Fi a sa variante pour le serveur, avec un essai dans chaque mode. Le détail du serveur est dans [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md).
+
+Le serveur a une variante, le **mode hébergé** (`KARAOKE_HOST_DIR`) : un hébergeur fait tourner un exemplaire par bar et règle de l'extérieur le nom affiché, un lien de retour, un message et l'heure de fin de service. Réglages : [docs/MODE-HEBERGE.md](MODE-HEBERGE.md).
 
 ## Ce qui est écrit sur le disque
 
