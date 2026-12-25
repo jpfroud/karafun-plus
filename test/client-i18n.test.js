@@ -220,7 +220,7 @@ function boot({ languages, language, saved = null, translations = true, respond 
   const document = {
     title: '', activeElement: null, hidden: false, listeners: {}, documentElement: { lang: 'fr' },
     getElementById: get,
-    body: { children: [] }, // fenêtres modales : fond rendu inerte
+    body: { children: [], classList: { toggle() {} } }, // fenêtres modales : fond inerte et tenu en place
     querySelector: () => new Element(),
     querySelectorAll(selector) {
       if (selector === '.tabs button') return tabs;

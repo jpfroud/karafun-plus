@@ -178,6 +178,9 @@ function parseInto(page, rootNode, markup) {
 // ---------------------------------------------------------------- page chargée
 const REPLY = Symbol('réponse');
 const reply = (status, data = {}, headers = {}) => ({ [REPLY]: true, status, data, headers });
+const DEAD_ACCESS = () => reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
+// Corps illisible : réponse coupée en route, ou page HTML d'un portail Wi-Fi.
+const CUT = { then: (_, refuse) => refuse(new SyntaxError('Unexpected end of JSON input')) };
 const timeOf = (value, lang = 'fr') => new Date(value).toLocaleTimeString(lang === 'en' ? 'en-GB' : 'fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 const person = (id, name, extra = {}) => ({ id, name, active: true, songs: [], invites: [], inKaraFun: [], joinRequests: [],
@@ -306,8 +309,11 @@ function boot(options = {}) {
     if (result === undefined) result = url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(page.state)) : defaultRoute(url);
     if (result instanceof Error) throw result;
     const response = result?.[REPLY] ? result : { status: 200, data: result };
+    // Lecture abandonnée par la page (AbortController) : la réponse attendue échoue aussitôt.
+    const stopped = init.signal ? new Promise((_, refuse) => init.signal.addEventListener('abort', () => refuse(new Error('abandonnée')))) : null;
+    stopped?.catch(() => {});
     const headers = Object.fromEntries(Object.entries(response.headers || {}).map(([name, value]) => [name.toLowerCase(), String(value)]));
-    return { ok: response.status < 400, status: response.status, json: async () => response.data,
+    return { ok: response.status < 400, status: response.status, json: async () => stopped ? Promise.race([response.data, stopped]) : response.data,
       headers: { get: name => headers[String(name).toLowerCase()] ?? null } };
   };
 
@@ -371,7 +377,7 @@ function boot(options = {}) {
   };
   let poll = null;
   const context = {
-    document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, Date: options.clock || Date,
+    document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, AbortController, Date: options.clock || Date,
     location: { pathname: options.path || '/t/1/secret', search: options.search || '',
       href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url) },
     // Navigateur sans Intl.Segmenter : la coupe du petit mot se fait par points de code.
@@ -541,7 +547,7 @@ test('lien invalide : adresse incomplète ou mal encodée, sans appel au serveur
 });
 
 test('lien invalide : refus 403 du serveur, puis plus aucun rafraîchissement', async () => {
-  const page = await open({ respond: url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.' }) : undefined });
+  const page = await open({ respond: url => url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
   assertInvalidLink(page);
   // Page « En solo » de la soirée close (A2) : même texte, en français et en anglais.
   const refused = url => url.startsWith('/api/state?') ? reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' }) : undefined;
@@ -553,6 +559,92 @@ test('lien invalide : refus 403 du serveur, puis plus aucun rafraîchissement', 
   page.dispatch(page.document, 'visibilitychange');
   await page.settle();
   assert.equal(page.stateRequests().length, count, 'la page ne redemande plus l’état');
+});
+
+// Avant : tout 403 de l'état valait un lien mort. Une règle de proxy, le défi du
+// tunnel ou la page d'accueil d'un Wi-Fi coupait la page pour la soirée.
+test('403 venu d’ailleurs que du serveur : « Hors ligne », les relevés continuent, rien n’est oublié', async () => {
+  let answer = null;
+  const tokens = JSON.stringify({ alice: 'jeton-a' });
+  const page = await open({ storage: { 'kfPeople:1:secret': tokens }, respond: url => url.startsWith('/api/state?') && answer ? answer : undefined });
+  for (const other of [reply(403, {}), reply(403, { error: 'Forbidden' }), reply(403, CUT)]) {
+    answer = other;
+    await page.poll();
+    assert.equal(page.node('conn').textContent, 'Hors ligne');
+    assert.equal(page.node('fatalBox').hidden, true, 'pas un lien mort');
+    assert.equal(page.node('nav-table').parent.hidden, false, 'onglets gardés');
+  }
+  answer = null;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'À jour', 'la page reprend seule');
+  assert.equal(page.storage.get('kfPeople:1:secret'), tokens);
+  assert.ok(page.node('peopleList').querySelector('[data-person-card="alice"]'));
+});
+
+// Avant : une réponse 200 illisible valait un état vide. Le téléphone oubliait
+// ses chanteurs (jetons effacés) et redemandait un prénom, pour toute la soirée.
+test('réponse coupée en route : « Hors ligne », le téléphone garde ses chanteurs', async () => {
+  let cut = false;
+  const tokens = JSON.stringify({ alice: 'jeton-a' });
+  const page = await open({ storage: { 'kfPeople:1:secret': tokens }, respond: url => cut && url.startsWith('/api/') ? reply(200, CUT) : undefined });
+  cut = true;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'Hors ligne');
+  assert.equal(page.storage.get('kfPeople:1:secret'), tokens, 'jetons gardés');
+  assert.ok(page.node('peopleList').querySelector('[data-person-card="alice"]'), 'la fiche reste');
+  assert.equal(page.node('joinBox').hidden, true, 'aucun prénom redemandé');
+  // Même lecture coupée au catalogue : une panne à réessayer, pas « Aucune sélection ».
+  await page.click(page.node('nav-catalog'));
+  assert.match(page.node('catalogContent').textContent, /^Connexion perdue : réessaie dans un instant\..*Réessayer/s);
+  cut = false;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'À jour');
+  // Une action acceptée dont la réponse se perd reste faite : l'état relu la montre.
+  const sent = await open({ respond: url => url === '/api/table/song/remove' ? reply(200, CUT) : undefined });
+  await sent.tap('peopleList', '[data-remove-song="e1"]');
+  assert.equal(sent.toast().bad, false, 'action reçue par le serveur : aucune erreur');
+});
+
+// Avant : un relevé partait toutes les 4 s même sans réponse aux précédents, et la
+// page restait « À jour » tant que le réseau ne disait rien.
+test('réseau muet : un relevé à la fois, abandonné au bout de 12 s, puis « Hors ligne »', async () => {
+  let silent = false;
+  const page = await open({ respond: url => silent && url.startsWith('/api/state?') ? reply(200, new Promise(() => {})) : undefined });
+  const before = page.stateRequests().length;
+  silent = true;
+  for (let k = 0; k < 5; k++) await page.poll();
+  assert.equal(page.stateRequests().length, before + 1, 'les relevés ne s’empilent pas');
+  await page.runTimers(12000);
+  assert.equal(page.node('conn').textContent, 'Hors ligne');
+  silent = false;
+  await page.poll();
+  assert.equal(page.node('conn').textContent, 'À jour');
+  assert.ok(![...page.timers.values()].some(timer => timer.ms === 12000), 'plus aucun minuteur en attente');
+});
+
+// Avant : le message restait caché sous une fiche ouverte, et derrière la
+// fenêtre de prénom d'une place « En solo ».
+test('lien mort : la fiche ouverte et la fenêtre de prénom laissent voir le message', async () => {
+  let dead = false;
+  const page = await open({ respond: url => dead && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  await page.tap('catalogContent', '[data-song-index="0"]');
+  assert.equal(page.sheetOpen(), true);
+  dead = true;
+  await page.poll();
+  assert.equal(page.sheetOpen(), false);
+  assertInvalidLink(page);
+  dead = false;
+  const solo = await open({ path: '/t/Comptoir/secret', state: baseState({ table: { id: 'Comptoir', name: 'En solo', individual: true },
+    tablePeople: [person('alice', 'Personne 1', { nameRequired: true })] }), respond: url => dead && url.startsWith('/api/state?') ? DEAD_ACCESS() : undefined });
+  assert.equal(solo.node('nameGate').hidden, false);
+  dead = true;
+  await solo.poll();
+  assert.equal(solo.node('nameGate').hidden, true);
+  assert.equal(solo.node('mainContent').hidden, false);
+  assert.notEqual(solo.node('mainContent').inert, true);
+  assertInvalidLink(solo);
 });
 
 test('connexion perdue : « Hors ligne », puis « À jour » au retour du réseau', async () => {
@@ -2330,6 +2422,54 @@ test('catalogue : Nouveautés, À découvrir, sélections vides, « Voir plus »
   categoriesEmpty = true;
   await page.tap(page.body, '[data-catalog="styles"]');
   assert.equal(page.node('catalogContent').textContent, 'Aucune sélection disponible.');
+});
+
+// Avant : rien ne disait que « Voir plus » chargeait, et une panne effaçait les
+// titres déjà affichés.
+test('« Voir plus » : chargement dit, focus au premier titre ajouté, liste gardée en cas de panne', async () => {
+  let more = null;
+  const page = await open({ respond: url => !url.startsWith('/api/catalog/songs?') ? undefined
+    : url.includes('offset=0') ? { songs: [{ songId: 9, title: 'Tube', artist: 'Groupe' }], total: 2 } : more });
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  let finish;
+  more = reply(200, new Promise(resolve => { finish = resolve; }));
+  page.find('catalogContent', '[data-more]').focus();
+  await page.tap('catalogContent', '[data-more]');
+  const button = page.find('catalogContent', '[data-more]');
+  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute('aria-busy'), 'true');
+  assert.equal(button.textContent, 'Chargement des chansons…');
+  finish({ songs: [{ songId: 10, title: 'Autre tube', artist: 'Groupe' }], total: 2 });
+  await page.settle();
+  assert.ok(page.document.activeElement === page.find('catalogContent', '[data-song-index="1"]'), 'le bouton a disparu : focus au premier titre ajouté');
+
+  await page.tap('catalogContent', '[data-back]');
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  more = new TypeError('Failed to fetch');
+  await page.tap('catalogContent', '[data-more]');
+  assert.deepEqual(page.node('catalogContent').querySelectorAll('.song-title').map(node => node.textContent), ['Tube'], 'titres gardés');
+  assert.deepEqual(page.toast(), { text: 'Connexion perdue : réessaie dans un instant.', bad: true, warn: false, hidden: false });
+  assert.equal(page.find('catalogContent', '[data-more]').disabled, false, '« Voir plus » se retouche');
+});
+
+test('« ← Sélections » : les sélections déjà lues reviennent sans être redemandées', async () => {
+  let now = Date.now();
+  class Clock extends Date { static now() { return now; } }
+  const page = await open({ clock: Clock });
+  const asked = type => page.requests.filter(request => request.url === `/api/catalog/categories?type=${type}`).length;
+  await page.click(page.node('nav-catalog'));
+  await page.tap('catalogContent', '[data-category-index="0"]');
+  await page.tap('catalogContent', '[data-back]');
+  assert.match(page.node('catalogContent').textContent, /Années 80/);
+  assert.equal(asked('playlist'), 1);
+  await page.tap(page.body, '[data-catalog="styles"]');
+  await page.tap(page.body, '[data-catalog="playlist"]');
+  assert.deepEqual([asked('styles'), asked('playlist')], [1, 1]);
+  // Dix minutes plus tard : relues, au cas où KaraFun les aurait changées.
+  now += 10 * 60000 + 1;
+  await page.tap(page.body, '[data-catalog="styles"]');
+  assert.equal(asked('styles'), 2);
 });
 
 test('catalogue indisponible côté bar : message sur l’onglet Catalogue', async () => {
@@ -4869,7 +5009,7 @@ test('duo ouvert : une seule carte pour tous les appels, une vibration et un son
     ['Karaoké : duo ouvert', 'Max · Table 2 cherche un partenaire pour « Rock » (Artiste)'], ['Karaoké : duo ouvert', 'Zoé · Table 2 cherche un partenaire pour « Slow » (Artiste)'],
     ['Karaoké : duo ouvert', 'Ugo · Table 2 cherche un partenaire pour « Trop » (Artiste)']], 'chaque appel notifié');
   // Critère 1 : un téléphone relit la file toutes les 4 s, donc voit un appel en moins de 5 s.
-  assert.match(script, /setInterval\(\(\) => \{ if \(!invalidAccess\) refresh\(\); \}, 4000\)/);
+  assert.match(script, /setInterval\(poll, 4000\)/);
   await page.poll();
   assert.deepEqual(page.vibrations, [[120]], 'déjà signalés : rien de plus');
   page.state.openDuets = [openDuet('o5', 'Nina', 'Neuf'), ...page.state.openDuets.slice(0, 2)];
@@ -7027,7 +7167,6 @@ const SOLO_DEVICE_USED = () => reply(403, { error: 'Ce téléphone a déjà un p
 // suspend, son succès tranche pour les autres.
 const KEEP_BUTTONS = page => page.node('infoBar').querySelectorAll('[data-follow-keep]').map(button => button.textContent);
 const BOB_CAROL_HERE = extra => baseState({ managedIds: ['bob', 'carol'], tablePeople: [person('bob', 'Bob'), person('carol', 'Carol')], ...extra });
-const DEAD_ACCESS = () => reply(403, { error: 'Lien de table invalide ou périmé. Scanne le QR code affiché à ta table.', code: 'TABLE_ACCESS' });
 const THREE = { alice: 'jeton-a', bob: 'jeton-b', carol: 'jeton-c' };
 
 test('C3 : suivi d’Alice vers « En solo » en cours quand Bob y passe aussi : pas de question, Bob non suivi, page d’Alice ouverte', async () => {

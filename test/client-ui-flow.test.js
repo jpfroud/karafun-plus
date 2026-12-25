@@ -40,7 +40,7 @@ const document = {
   title: '', activeElement: null, listeners: {},
   getElementById: get,
   createElement: () => new Element(),
-  body: { children: [] }, // fenêtres modales : fond rendu inerte
+  body: { children: [], classList: { toggle() {} } }, // fenêtres modales : fond inerte et tenu en place
   querySelectorAll(selector) { return selector === '.tabs button' ? tabs : []; },
   addEventListener(name, listener) { this.listeners[name] = listener; },
   contains() { return true; },

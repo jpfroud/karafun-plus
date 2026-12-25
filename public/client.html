@@ -197,6 +197,10 @@
   .client .battle-slot.empty .slot-num { background: transparent; border: 1.5px dashed rgba(169,163,199,.6); color: var(--muted); }
   .client #battleSelectedTitle { margin: 12px 0 6px; color: var(--muted); font-size: 14px; }
   .client .sheet .panel { max-height: 88dvh; }
+  /* Fiche, demande ou fenêtre de prénom ouverte (syncBackground) : la page derrière ne défile plus,
+     ni sous le doigt posé sur le fond, ni quand la fiche arrive au bout de sa liste. */
+  body.client.held { overflow: hidden; }
+  .client .sheet .panel, .client .attention-panel, .client .lyrics-lines { overscroll-behavior: contain; }
   .client .sheet-actions { display: grid; gap: 8px; margin-top: 14px; }
   .client .sheet-actions .btn { width: 100%; }
   /* Fiche d'un titre (E5) : « Chanter en duo » et « Voir les paroles » côte à côte quand ils tiennent. */
@@ -274,7 +278,7 @@
   .client .lang-switch button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent-2); border-radius: 999px; }
 
   /* ---------------- refonte : onglets en bas de l'écran, vignettes des titres */
-  html { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  html { scroll-padding: 72px 0 calc(84px + env(safe-area-inset-bottom)); }
   .client .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; max-width: none; margin: 0; gap: 4px;
     padding: 6px max(8px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
     background: rgba(15,13,26,.96); border-top: 1px solid var(--line); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
@@ -286,7 +290,9 @@
   .client .table-head .grow { flex: 1 1 210px; }
   .client .person-head .btn.icon { width: 40px; min-height: 40px; padding: 0; font-size: 17px; margin: 0; }
   .client main { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
-  .client .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .client .toast { bottom: calc(88px + env(safe-area-inset-bottom)); pointer-events: none; }
+  /* Fiche ouverte : ses boutons sont en bas, le message se lit en haut. */
+  .client .sheet:not([hidden]) ~ .toast { top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
   .client .stage-cover { flex: none; display: inline-flex; }
   /* Carte « Sur scène » compacte (E4) : étiquette, chanteur (deux lignes au plus),
      titre et barre à droite de la pochette ; « Ensuite » sur une ligne. */
@@ -1536,8 +1542,11 @@
   // prénom a ses propres boutons de langue). Le message de confirmation
   // (#toast, role=status, sans bouton) reste hors de cette liste : rendu
   // inerte, il ne serait pas annoncé par un lecteur d'écran.
+  // Une fiche ouverte, elle, garde la page lisible, mais comme elles la tient en
+  // place : sans cela, la page défilait derrière et se retrouvait ailleurs.
   function syncBackground() {
     const modal = !$('nameGate').hidden ? 'nameGate' : !$('attention').hidden ? 'attention' : '';
+    document.body.classList.toggle('held', !!modal || !$('sheet').hidden);
     for (const node of document.body.children) {
       if (node.tagName === 'SCRIPT' || node.id === 'toast') continue;
       node.inert = !!modal && node.id !== modal;
@@ -2285,6 +2294,7 @@
       targetPersonId = personId;
       await refresh();
       setTab('table');
+      goToPerson(personId, { show: true });
       addedToast(result, t('Duo ouvert : toute la salle peut postuler pour chanter avec {name}.', { name: person.name }));
     });
   }
@@ -2333,8 +2343,13 @@
     toast(signalsOn ? t('Son et vibration activés.') : t('Son et vibration coupés.'));
   });
 
+  // Une lecture sans réponse (réseau muet, ni erreur ni réponse) est abandonnée
+  // au bout de ce délai : l'état plus tôt, pour dire « Hors ligne » au lieu de
+  // laisser croire la page à jour. Une action envoyée, elle, attend sa réponse.
+  const STATE_WAIT_MS = 12000;
+  const READ_WAIT_MS = 25000;
   async function request(path, options = {}) {
-    let response;
+    let response, data;
     // Réseau coupé : le navigateur donne un message technique (« Failed to fetch »).
     // Chaque erreur sait se redire dans la langue courante (`localized`) :
     // un message resté affiché suit le changement de langue.
@@ -2349,9 +2364,23 @@
     }
     const headers = catalogRead ? { 'x-table-id': tableId, 'x-table-access': access,
       ...(soloInvitation ? { 'x-solo-invitation': soloInvitation } : {}), ...options.headers } : options.headers;
-    try { response = await fetch(path, { cache: 'no-store', ...options, ...(headers ? { headers } : {}) }); }
-    catch (_) { throw failure(() => t('Connexion perdue : réessaie dans un instant.')); }
-    const data = await response.json().catch(() => ({}));
+    const read = !options.method;
+    const limit = read && typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = limit ? setTimeout(() => limit.abort(), path.startsWith('/api/state?') ? STATE_WAIT_MS : READ_WAIT_MS) : null;
+    const lost = () => failure(() => t('Connexion perdue : réessaie dans un instant.'));
+    try {
+      try { response = await fetch(path, { cache: 'no-store', ...options, ...(headers ? { headers } : {}), ...(limit ? { signal: limit.signal } : {}) }); }
+      catch (_) { throw lost(); }
+      try { data = await response.json(); }
+      catch (_) {
+        // Lecture acceptée mais illisible (réponse coupée en route, page d'un
+        // portail Wi-Fi) : une panne, jamais un état vide, qui ferait oublier à
+        // ce téléphone les chanteurs qu'il gère. Une action, elle, a été reçue :
+        // le relevé suivant montre son effet.
+        if (read && response.ok) throw lost();
+        data = {};
+      }
+    } finally { clearTimeout(timer); }
     if (!response.ok) {
       const error = failure(() => serverText(data.error) || (response.status === 403 ? t('Lien de table invalide.') : t('Une erreur est survenue.')));
       error.status = response.status;
@@ -2466,7 +2495,10 @@
       if (Object.keys(follows).length) runFollows();
     } catch (error) {
       if (number !== stateRequest) return;
-      if (error.status === 403) {
+      // Lien mort : le serveur le dit toujours par ce code. Tout autre 403 vient
+      // d'un intermédiaire (règle d'un proxy, défi du tunnel, page d'accueil d'un
+      // Wi-Fi) : une panne passagère, les relevés continuent.
+      if (error.status === 403 && error.code === 'TABLE_ACCESS') {
         invalidAccess = true;
         // Accès mort (nouveau QR de la table) : aucun suivi ne part plus d'ici
         // (le serveur vérifie l'accès) et personne n'y est ramené : suivis en
@@ -2497,6 +2529,13 @@
 
   function showInvalidLink() {
     if (!$('attention').hidden) closeAttention();
+    // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le message.
+    if (!$('sheet').hidden) closeSheet();
+    if (!$('nameGate').hidden) {
+      $('nameGate').hidden = true;
+      $('mainContent').hidden = false;
+      syncBackground();
+    }
     $('fatalBox').hidden = false;
     $('tab-table').hidden = true;
     $('tab-queue').hidden = true;
@@ -2879,6 +2918,17 @@
   const reducedMotion = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const scrollBehavior = () => reducedMotion?.matches ? 'auto' : 'smooth';
 
+  // Fiche d'une personne après son prénom, une chanson ou un duo : l'écran où
+  // était le focus a disparu, un lecteur d'écran repartirait du haut de la page.
+  // Le focus va à son en-tête (prénom, place dans la file) ; `show` : la page
+  // descend aussi jusqu'à elle, sous la carte du QR de la table.
+  function goToPerson(personId, { show = false } = {}) {
+    const card = [...$('peopleList').querySelectorAll('[data-person-card]')].find(node => node.dataset.personCard === String(personId));
+    if (!card) return;
+    if (show) card.scrollIntoView({ block: 'nearest' });
+    card.querySelector('[data-person-title]')?.focus({ preventScroll: true });
+  }
+
   function goToAccess(kind) {
     if (state?.table?.individual && kind === 'claim' &&
       (holdsNamedPlace() || !list(state.recoveryPeople).length)) return;
@@ -3045,7 +3095,7 @@
   // Bouton d'une fiche désactivé pendant son geste (perform) : la liste
   // redessinée entre-temps lui rend le focus, même si le navigateur l'a perdu.
   let heldFocus = null;
-  const FOCUS_ATTRS = ['data-song-more', 'data-lyrics-title', 'data-song-settings', 'data-reorder-song', 'data-drag-song', 'data-duet-open', 'data-duet-close',
+  const FOCUS_ATTRS = ['data-person-title', 'data-song-more', 'data-lyrics-title', 'data-song-settings', 'data-reorder-song', 'data-drag-song', 'data-duet-open', 'data-duet-close',
     'data-duet-cancel', 'data-remove-song', 'data-duet-leave', 'data-duet-solo', 'data-add-song', 'data-duet-song', 'data-share-person',
     'data-rename-person', 'data-confirm-person', 'data-defer-person', 'data-ready-person', 'data-duet-answer', 'data-join-answer', 'data-join-cancel',
     'data-duet-reopen'];
@@ -3221,7 +3271,7 @@
       // Ordre de la fiche (E1) : en-tête et position, avis, [＋ Chanson][＋ Duo], titres, puis le lien de transfert.
       const actionsMarkup = canEdit ? `<div class="person-actions">${individual || duoOnly() ? '' : `<button type="button" class="btn primary" data-add-song="${esc(person.id)}" aria-label="${esc(t('Ajouter une chanson pour {name}', { name: person.name }))}">＋ ${esc(t('Chanson'))}</button>`}<button type="button" class="btn add-duo${duoOnly() && !individual ? ' primary' : ''}" data-duet-song="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Ajouter un duo pour {name}', { name: person.name }))}"`}>${esc(individual ? t('Chanter en duo') : `＋ ${t('Duo')}`)}</button></div>` : '';
       const shareMarkup = canEdit ? `<button type="button" class="link-btn person-link share" data-share-person="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Transférer la gestion de {name}', { name: person.name }))}"`}>${esc(individual ? t('Changer de téléphone') : t('Transférer la gestion'))}</button>` : '';
-      return `<li class="person-card ${individual ? 'solo-person' : ''}" data-person-card="${esc(person.id)}"><div class="person-head"><span class="avatar" aria-hidden="true">${esc((person.name || '?').trim().charAt(0).toUpperCase())}</span><div class="grow"><div class="person-name">${esc(person.name)}</div><div class="person-state${stateClass}">${esc(status)}</div></div>${canEdit ? `<button type="button" class="btn small ghost icon" data-rename-person="${esc(person.id)}" aria-label="${esc(individual ? t('Corriger mon nom') : t('Renommer {name}', { name: person.name }))}" title="${esc(individual ? t('Corriger mon nom') : t('Renommer'))}">✎</button>` : ''}</div>${inviteMarkup}${joinMarkup}${guestMarkup}${presenceMarkup}${deferMarkup}${actionsMarkup}${sentMarkup}${readyMarkup}${shareMarkup}</li>`;
+      return `<li class="person-card ${individual ? 'solo-person' : ''}" data-person-card="${esc(person.id)}"><div class="person-head"><span class="avatar" aria-hidden="true">${esc((person.name || '?').trim().charAt(0).toUpperCase())}</span><div class="grow" tabindex="-1" data-person-title="${esc(person.id)}"><div class="person-name">${esc(person.name)}</div><div class="person-state${stateClass}">${esc(status)}</div></div>${canEdit ? `<button type="button" class="btn small ghost icon" data-rename-person="${esc(person.id)}" aria-label="${esc(individual ? t('Corriger mon nom') : t('Renommer {name}', { name: person.name }))}" title="${esc(individual ? t('Corriger mon nom') : t('Renommer'))}">✎</button>` : ''}</div>${inviteMarkup}${joinMarkup}${guestMarkup}${presenceMarkup}${deferMarkup}${actionsMarkup}${sentMarkup}${readyMarkup}${shareMarkup}</li>`;
     }).join('');
     // Titre parti de sa liste (vers KaraFun, retiré) : son état déplié est oublié.
     if (!menuKeys.has(songMenuOpen)) songMenuOpen = '';
@@ -3843,6 +3893,7 @@
       // Première inscription de ce téléphone : le QR de la table, à faire scanner aux autres.
       inviteOpen = true;
       await refresh();
+      goToPerson(result.id);
       // Pas de participe après le prénom (« … est inscrit. ») : rien à accorder.
       toast(t('Bienvenue, {name} !', { name }));
       continuePendingSong();
@@ -4128,7 +4179,9 @@
     try {
       await post('/api/table/person/rename', { personId: namePersonId, name });
       $('nameGateInput').value = '';
+      const personId = namePersonId;
       await refresh();
+      goToPerson(personId);
       toast(t('Bienvenue, {name} !', { name }));
     } catch (failure) {
       // Son propre prénom, souvent : la reprise par code d'abord, l'initiale
@@ -4216,7 +4269,13 @@
     }
     // « ⋯ » d'un titre : déplie sa rangée et replie l'autre ; un second toucher la replie.
     const more = event.target.closest('[data-song-more]');
-    if (more) { setSongMenu(songMenuOpen === more.dataset.songMore ? '' : more.dataset.songMore); more.focus(); return; }
+    if (more) {
+      setSongMenu(songMenuOpen === more.dataset.songMore ? '' : more.dataset.songMore);
+      more.focus();
+      // Titre au ras des onglets : ses actions se déplient à l'écran, pas dessous.
+      if (songMenuOpen) more.closest('[data-song-row]').scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
+      return;
+    }
     const tune = event.target.closest('[data-song-settings]');
     if (tune) { openTune(tune.dataset.personId, tune.dataset.songSettings); return; }
     const share = event.target.closest('[data-share-person]');
@@ -4797,7 +4856,20 @@
 
   function setCatalogType(type) {
     catalogType = type;
-    document.querySelectorAll('[data-catalog]').forEach(button => button.classList.toggle('on', button.dataset.catalog === type));
+    document.querySelectorAll('[data-catalog]').forEach(button => {
+      const chosen = button.dataset.catalog === type;
+      button.classList.toggle('on', chosen);
+      if (chosen) showWholeFilter(button);
+    });
+  }
+  // Pastille choisie, coupée au bord de sa bande : la bande glisse juste assez
+  // pour la montrer entière (scrollIntoView ferait aussi défiler la page).
+  function showWholeFilter(button) {
+    const strip = button.parentElement;
+    const box = button.getBoundingClientRect?.(), frame = strip?.getBoundingClientRect?.();
+    if (!box?.width || !frame?.width) return;
+    if (box.left < frame.left) strip.scrollLeft -= frame.left - box.left;
+    else if (box.right > frame.right) strip.scrollLeft += box.right - frame.right;
   }
 
   // Contenu affiché du catalogue, refait à l'identique lors d'un changement de
@@ -4843,6 +4915,15 @@
       : `<p class="empty-copy">${esc(t('Aucune sélection disponible.'))}</p>`);
   }
 
+  // Sélections déjà lues, par onglet du catalogue : « ← Sélections » et Retour les
+  // remontrent sans les redemander, à l'endroit quitté (`top`).
+  const SELECTIONS_KEPT_MS = 10 * 60000;
+  const selections = new Map();
+  function noteSelectionsPlace() {
+    const kept = catalogMode === 'categories' ? selections.get(catalogType) : null;
+    if (kept) kept.top = window.scrollY || 0;
+  }
+
   // Sélection reportée : le serveur annonce déjà le catalogue indisponible,
   // la demande échouerait (502). Elle part dès son retour (render).
   let catalogDeferred = null;
@@ -4873,11 +4954,19 @@
       return;
     }
     catalogMode = 'categories';
+    const kept = selections.get(type);
+    if (kept && Date.now() - kept.at < SELECTIONS_KEPT_MS) {
+      categories = kept.items;
+      renderCategories();
+      if (kept.top) window.scrollTo?.(0, kept.top);
+      return;
+    }
     showCatalogView(catalogMessage(() => t('Chargement des sélections…')));
     try {
       const data = await request(`/api/catalog/categories?type=${encodeURIComponent(type)}`);
       if (number !== catalogRequest) return;
       categories = list(data);
+      if (categories.length) selections.set(type, { items: categories, at: Date.now(), top: 0 });
       renderCategories();
     } catch (error) { if (number === catalogRequest) catalogError(error); }
   }
@@ -4892,9 +4981,29 @@
     if (!currentCategory || !currentCategory.filter) return;
     const number = ++catalogRequest;
     const entering = catalogMode !== 'songs';
+    if (entering) noteSelectionsPlace();
     catalogMode = 'songs';
-    if (!append) { songs = []; totalSongs = 0; showCatalogView(catalogMessage(() => t('Chargement des chansons…'))); }
+    // L'étape d'historique d'abord : le navigateur y garde la position quittée.
     if (entering && !restoringNav) { catDepth = catDepth == null ? null : catDepth + 1; pushNav(); }
+    const more = append ? $('catalogContent').querySelector('[data-more]') : null;
+    const shown = songs.length;
+    if (more) {
+      more.disabled = true;
+      more.setAttribute('aria-busy', 'true');
+      more.textContent = t('Chargement des chansons…');
+    }
+    if (!append) {
+      songs = [];
+      totalSongs = 0;
+      showCatalogView(catalogMessage(() => t('Chargement des chansons…')));
+      if (entering && !restoringNav) window.scrollTo?.(0, 0);
+    }
+    // Liste redessinée après « Voir plus » : le bouton touché a disparu, le focus
+    // va où la lecture continue, sans faire défiler la page.
+    const resume = selector => {
+      const active = document.activeElement;
+      if (more && (!active || active === document.body || active === more || !document.contains(active))) $('catalogContent').querySelector(selector)?.focus({ preventScroll: true });
+    };
     try {
       const data = await request(`/api/catalog/songs?filter=${encodeURIComponent(currentCategory.filter)}&offset=${songs.length}`);
       if (number !== catalogRequest) return;
@@ -4902,7 +5011,16 @@
       totalSongs = Number(data.total) || songs.length;
       const name = currentCategory.name;
       renderSongs(() => name, true);
-    } catch (error) { if (number === catalogRequest) catalogError(error); }
+      resume(`[data-song-index="${shown}"]`);
+    } catch (error) {
+      if (number !== catalogRequest) return;
+      if (!append) return catalogError(error);
+      // « Voir plus » en panne : les titres affichés restent, le bouton se retouche.
+      const name = currentCategory.name;
+      renderSongs(() => name, true);
+      resume('[data-more]');
+      toast(error.message, true);
+    }
   }
 
   // `heading` est une fonction pour que le titre suive la langue.
@@ -4970,7 +5088,13 @@
   }
 
   document.querySelectorAll('[data-catalog]').forEach(button => {
-    button.addEventListener('click', () => { clearTimeout(searchTimer); backToSelections(button.dataset.catalog); });
+    button.addEventListener('click', () => {
+      clearTimeout(searchTimer);
+      // Un onglet du catalogue touché s'ouvre en haut, pas à l'endroit quitté.
+      const kept = selections.get(button.dataset.catalog);
+      if (kept) kept.top = 0;
+      backToSelections(button.dataset.catalog);
+    });
   });
 
   // Écran actuel du catalogue rechargé (« Réessayer », frappe abandonnée) :
@@ -5003,6 +5127,7 @@
     if (title) { title.id = 'sheetTitle'; $('sheetPanel').setAttribute('aria-labelledby', title.id); }
     else $('sheetPanel').setAttribute('aria-label', t('Options de la chanson'));
     $('sheet').hidden = false;
+    syncBackground();
     if (opening) pushNav();
     const first = $('sheetPanel').querySelector('input, select, button');
     if (first) first.focus();
@@ -5012,6 +5137,7 @@
     const wasOpen = !$('sheet').hidden;
     transferSheetFor = null;
     $('sheet').hidden = true;
+    syncBackground();
     $('sheetPanel').innerHTML = '';
     if (!keepPending) pendingSong = null;
     // Réglages : un changement encore en attente part à la fermeture.
@@ -5174,6 +5300,7 @@
           targetPersonId = personId;
           await refresh();
           setTab('table');
+          goToPerson(personId, { show: true });
           addedToast(result, mode === 'append' ? t('Chanson ajoutée à la liste.') : t('Prochaine chanson remplacée.'));
         });
       });
@@ -5250,6 +5377,7 @@
         closeSheet();
         await refresh();
         setTab('table');
+        goToPerson(personId, { show: true });
         addedToast(result, !state?.table?.individual && partner && String(partner.tableId) === String(state?.table?.id)
           ? t('Duo ajouté à la liste.') : t('Invitation de duo envoyée.'));
       });
@@ -5283,7 +5411,14 @@
   registerWorker();
   // La page cachée continue de se mettre à jour : le titre de l'onglet et
   // les notifications du navigateur signalent une demande.
-  setInterval(() => { if (!invalidAccess) refresh(); }, 4000);
+  // Un seul relevé à la fois : un réseau muet n'empile pas les demandes.
+  let polling = false;
+  async function poll() {
+    if (invalidAccess || polling) return;
+    polling = true;
+    try { await refresh(); } finally { polling = false; }
+  }
+  setInterval(poll, 4000);
   // Compte à rebours du vote Battle à la seconde, sans recharger la page ;
   // titre de l'onglet qui clignote tant qu'une demande attend.
   (function tickBattleClock() {

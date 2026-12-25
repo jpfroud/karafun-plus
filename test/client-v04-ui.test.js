@@ -42,7 +42,7 @@ const document = {
   title: '', activeElement: null, hidden: false, listeners: {}, documentElement: { lang: 'fr' },
   getElementById: get,
   createElement: () => new Element(),
-  body: { children: [] }, // fenêtres modales : fond rendu inerte
+  body: { children: [], classList: { toggle() {} } }, // fenêtres modales : fond inerte et tenu en place
   querySelectorAll(selector) {
     if (selector === '.tabs button') return tabs;
     if (selector === '[data-catalog]') return catalogButtons;
