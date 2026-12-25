@@ -874,6 +874,7 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 - Le bar laisse rejoindre les participants et démarre la Battle lui-même.
 - La lecture automatique ne doit ni démarrer la Battle, ni lancer aussitôt le titre suivant après les résultats.
 - Une Battle ajoutée directement dans KaraFun doit également entraîner cette pause.
+- Reprise : KaraFun ignore « Lecture » reçue pendant le chargement du titre et le garde en pause (état 3, relevé le 25 décembre 2026). `syncBattle` la redemande une fois, après `BATTLE_SETTLE_MS`.
 
 #### Droits des invités de KaraFun
 

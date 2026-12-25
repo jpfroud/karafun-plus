@@ -690,6 +690,41 @@ test('une Battle créée directement dans KaraFun suspend aussi la lecture du ti
   assert.equal(f.battleVote.view().automation.status, 'released');
 });
 
+// Vrai KaraFun, 25 décembre 2026 : « Lecture » partie 1 ms après l'arrivée du
+// titre, pendant son chargement, a été ignorée ; il est resté chargé, en pause.
+test('la reprise après Battle redemande une fois « Lecture » à un titre chargé qui ne part pas', () => {
+  const f = harness();
+  f.battleVote.observeExternalBattle(battleItem('battle-reprise', song(5091, 'Battle')));
+  f.battleVote.updateAutomation('after');
+  f.battleVote.updateAutomation('resuming');
+  const next = item('titre-suivant', song(99, 'Titre suivant'), 'Le bar');
+  f.bridge.queue = [next];
+  f.bridge.seenLoading = () => true;
+  f.bridge.status = { state: 'idle', kcsState: 1, current: next };
+  f.sync();
+  assert.equal(f.plays.length, 1);
+  const later = () => { f.battleVote.automation.resumePlaySentAt -= 2_000; f.sync(); };
+  f.bridge.status = { state: 'idle', kcsState: 3, current: next };
+  f.sync();
+  assert.equal(f.plays.length, 1, 'KaraFun a le temps de lancer le titre');
+  f.bridge.status = { state: 'loading', kcsState: 2, current: next };
+  later();
+  assert.equal(f.plays.length, 1, 'rien pendant le chargement');
+  f.bridge.status = { state: 'idle', kcsState: 3, current: next };
+  const sentAt = f.battleVote.automation.resumePlaySentAt;
+  f.battleVote.automation.resumePlaySentAt = sentAt - 3_600_000;
+  f.sync();
+  assert.equal(f.plays.length, 1, 'geste du bar trop ancien : rien ne part');
+  f.battleVote.automation.resumePlaySentAt = sentAt;
+  f.sync();
+  assert.equal(f.plays.length, 2, 'titre chargé et arrêté : « Lecture » repart');
+  later();
+  assert.equal(f.plays.length, 2, 'une seule fois');
+  f.bridge.status = { state: 'playing', kcsState: 4, current: next };
+  f.sync();
+  assert.equal(f.battleVote.view().automation.status, 'released');
+});
+
 test('une Battle native interrompt un vote en attente sans envoyer une seconde Battle', () => {
   const f = harness();
   const choice = song(5091, 'Battle votée');

@@ -1658,6 +1658,18 @@ function syncBattle({ current, upcoming, q }, now) {
           battleVote._changed('automation-resume-play');
         } catch (error) { sched.note(`Reprise Battle à relancer : ${error.message}`, 'battle'); }
       }
+    } else if (state.resumePlaySentAt && !state.resumePlayRetryAt && now - state.resumePlaySentAt >= BATTLE_SETTLE_MS &&
+        now - state.resumePlaySentAt <= RESTART_START_TIMEOUT_MS && bridge.status?.kcsState === 3 && upcoming.length &&
+        !current && !commandsHeld() && !isBattleItem(upcoming[0])) {
+      // « Lecture » arrivée pendant le chargement du titre : KaraFun l'ignore
+      // et garde le titre chargé, en pause (état 3, vu le 25 décembre 2026).
+      // Le bar a déjà donné son accord : elle repart, une seule fois, et jamais
+      // longtemps après son geste (titre resté là, application relancée).
+      try {
+        bridge.play();
+        state.resumePlayRetryAt = now;
+        battleVote._changed('automation-resume-play');
+      } catch (error) { sched.note(`Reprise Battle à relancer : ${error.message}`, 'battle'); }
     }
   }
 }
