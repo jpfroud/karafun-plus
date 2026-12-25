@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Icône « Karaoké » de l'écran d'accueil et des notifications. En sont tirés
+       public/icon-180.png, icon-192.png et icon-512.png ; public/badge.png est le
+       même micro en blanc, sans fond, à 96 pixels. Le micro tient dans le cercle
+       central qu'Android garde quand il découpe l'icône. -->
+  <defs>
+    <linearGradient id="rose" gradientUnits="userSpaceOnUse" x1="256" y1="56" x2="256" y2="456">
+      <stop offset="0" stop-color="#ff4fa3"/>
+      <stop offset="1" stop-color="#7c5cff"/>
+    </linearGradient>
+    <mask id="grille">
+      <rect width="512" height="512" fill="#fff"/>
+      <path d="M164 140q92 40 184 0M256 48v184M212 48q-32 92 0 184M300 48q32 92 0 184" fill="none" stroke="#000" stroke-width="13"/>
+    </mask>
+  </defs>
+  <rect id="fond" width="512" height="512" fill="#0f0d1a"/>
+  <g transform="rotate(42 256 256)" fill="url(#rose)">
+    <circle cx="256" cy="142" r="86" mask="url(#grille)"/>
+    <rect x="186" y="240" width="140" height="30" rx="15"/>
+    <path d="M202 284h108l-20 157a17 17 0 0 1-17 15h-34a17 17 0 0 1-17-15z"/>
+  </g>
+</svg>

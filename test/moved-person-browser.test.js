@@ -96,6 +96,19 @@ else {
     await page.context().close();
   });
 
+  // Avant : la page oubliait Nour et redemandait un prénom.
+  test('déplacée deux fois pendant que le téléphone dort : sa page la suit quand même', async () => {
+    const page = await phoneAt('1', ['Nour']);
+    await page.context().setOffline(true);
+    await move('1', '2', ['Nour']);
+    await move('2', '3', ['Nour']);
+    await page.context().setOffline(false);
+    await page.waitForURL(demo.base + await demo.tablePath('3'));
+    await page.getByRole('button', { name: 'Ajouter une chanson pour Nour' }).waitFor();
+    assert.deepEqual(await tokens(page), { 1: 0, 3: 1 });
+    await page.context().close();
+  });
+
   // Avant : le téléphone resté dans une poche pendant les deux déplacements
   // oubliait la personne, même après avoir rescanné son QR.
   test('soliste déplacé deux fois, téléphone en veille ou page fermée : sa page s’ouvre, sans seconde place', async () => {

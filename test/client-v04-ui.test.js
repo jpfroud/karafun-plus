@@ -114,7 +114,7 @@ const timers = new Map();
 let timerId = 0;
 const finishTyping = () => { for (const [id, timer] of timers) if (timer.ms === 300) { timers.delete(id); timer.fn(); } };
 const context = { document, fetch, localStorage, location: { pathname: '/t/1/secret', search: '' },
-  window: { isSecureContext: false, scrollTo() { scrolls++; }, history, addEventListener: (name, fn) => { windowListeners[name] = fn; }, open() {} },
+  window: { isSecureContext: false, scrollTo() { scrolls++; }, history, CLIENT_ALERTS: require('../public/alerts'), addEventListener: (name, fn) => { windowListeners[name] = fn; }, open() {} },
   navigator: { languages: ['fr-FR'] }, URLSearchParams, queueMicrotask,
   setInterval: fn => { poll = fn; }, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; },
   clearTimeout: id => timers.delete(id), console, Date, Number, String, Set, Array, JSON, Math };

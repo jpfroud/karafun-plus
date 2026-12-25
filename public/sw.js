@@ -1,8 +1,12 @@
 'use strict';
 // Service worker de la page des chanteurs (plan du 8 novembre, B3, décision 2a) :
-// sur Chrome Android, une notification ne s'affiche que par lui. Il n'écoute
-// que `notificationclick` : ni fetch, ni caches, ni importScripts, ni message.
-// Il ne touche donc à aucune requête. La page l'inscrit avec la portée /t/.
+// sur Chrome Android, une notification ne s'affiche que par lui. Depuis le 25
+// décembre 2026, il affiche aussi celles que le serveur envoie quand la page
+// dort (lib/phone-alerts.js). Il n'écoute que `push` et `notificationclick`, et
+// remplace aussitôt sa version précédente : ni fetch, ni caches, ni
+// importScripts, ni message. Il ne touche donc à aucune requête. La page
+// l'inscrit avec la portée /t/.
+self.addEventListener('install', () => self.skipWaiting());
 
 // Chemin d'une page de table de la même origine, ou null : jugé sur l'origine
 // et le chemin de l'adresse lue, jamais sur son texte.
@@ -24,6 +28,28 @@ async function focusOrOpen(target) {
     if (tablePath(client.url) === wanted && typeof client.focus === 'function') return client.focus();
   }
   return self.clients.openWindow(new URL(wanted, self.location.origin).href);
+}
+
+// Chaque message affiche une notification, même illisible : iPhone et Chrome
+// retirent l'autorisation à un site qui n'en montre pas. Un iPhone récent
+// (iOS 18.4) affiche celle-ci lui-même, sans passer par ici.
+self.addEventListener('push', event => {
+  let notice = null;
+  try { notice = event.data.json().notification; } catch (_) { /* texte neutre ci-dessous */ }
+  const { title, body, lang, tag, navigate } = notice || {};
+  let url = null;
+  try { url = new URL(navigate).pathname; } catch (_) { /* sans adresse : rien à ouvrir */ }
+  event.waitUntil(show(title || 'Karaoké', { body: body || 'Du nouveau sur ta page karaoké.',
+    lang: lang || 'fr', tag: tag || 'karaoke', renotify: true, icon: '/icon-192.png', badge: '/badge.png', data: { url } }));
+});
+// La dernière de chaque étiquette, en sonnant. Un navigateur qui ignore
+// `renotify` (Firefox, Safari) la remplacerait sans bruit : l'ancienne est
+// d'abord fermée.
+async function show(title, options) {
+  if (!('renotify' in Notification.prototype)) {
+    for (const old of await self.registration.getNotifications({ tag: options.tag }).catch(() => [])) old.close();
+  }
+  return self.registration.showNotification(title, options);
 }
 
 self.addEventListener('notificationclick', event => {

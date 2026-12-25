@@ -72,6 +72,7 @@ const stageProgress = require('./stage-progress');
 const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
+const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
 const argv = process.argv.slice(2);
@@ -773,6 +774,9 @@ function loadBarOptions() {
 const barOptions = loadBarOptions();
 // Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
 const barIdentity = createBarIdentity({ file: path.join(__dirname, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog });
+// Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
+const phoneAlerts = createPhoneAlerts({ file: path.join(__dirname, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
+  views: alertViews, site: phoneBase });
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
   const defaults = { ...defaultOptions(), spotify: { ...SPOTIFY_DEFAULTS } };
@@ -4402,11 +4406,22 @@ const send = (res, code, body, type = 'application/json; charset=utf-8', extra =
     res.end(error ? data : zipped);
   });
 };
+// Fichiers de public/ que tout le monde peut lire, comme la page des chanteurs :
+// son style, ses textes, les annonces partagées avec le serveur, le service
+// worker de ses notifications (portée /t/ donnée par la page, sans
+// Service-Worker-Allowed), son icône sur l'écran d'accueil ; et la préparation
+// du logo de la page du bar.
+const JAVASCRIPT = 'text/javascript; charset=utf-8';
+const OPEN_FILES = { '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
+  '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',
+  '/icon-180.png': 'image/png', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/badge.png': 'image/png' };
 const staticFile = createStaticFiles();
-const sendFile = (res, file, type) => fs.readFile(path.join(PUB, file), (err, buf) => {
+const sendFile = (res, file, type, code = 200) => fs.readFile(path.join(PUB, file), (err, buf) => {
   if (err) return send(res, 404, 'Introuvable', 'text/plain');
   const { raw, gzip, policy } = staticFile(file, buf), zipped = acceptsGzip(res.req);
-  res.writeHead(200, { ...responseHeaders(type), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
+  // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
+  const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
+  res.writeHead(code, { ...responseHeaders(type, kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
     ...(policy ? { 'Content-Security-Policy': policy } : {}) });
   res.end(zipped ? gzip : raw);
 });
@@ -4703,6 +4718,18 @@ function phoneView(req) {
   const hash = cookieHash(req, DEVICE_COOKIE);
   return { managed: phonePeople(hash, req).map(p => p.name), limit: phoneLimit(hash),
     request: phoneRequestView(hash ? phoneRequests.get(hash) : null) };
+}
+
+// Page sans mémoire sur un téléphone qui gère déjà quelqu'un à cette table :
+// l'iPhone ouvre ainsi l'icône posée sur l'écran d'accueil, où il ne copie que
+// les témoins (25 décembre 2026). Ses personnes lui sont rendues, celles que
+// ce même témoin désigne déjà au bar. Un QR d'invitation, de reprise ou
+// d'événement suit son propre chemin.
+function devicePeople(req, table) {
+  const hash = cookieHash(req, DEVICE_COOKIE);
+  const solo = table.individual ? soloDeviceOwner(req) : null;
+  return [...sched.people.values()].filter(p => p.tableId === table.id && !p.withdrawnAt && !p.nameRequired &&
+    (table.individual ? p === solo && currentSoloDevice(req, p) : !!hash && p.deviceHash === hash));
 }
 
 // « Demander au bar » : ajouter une personne sans téléphone (`name`) ou en
@@ -5322,13 +5349,7 @@ function creditActivity(body) {
 function personAtTable(body, { passive = false } = {}) {
   const t = tableByAccess(body.table, body.access);
   const p = sched.people.get(String(body.personId || ''));
-  if (!p || p.tableId !== t.id) {
-    // Personne déplacée depuis cette table (C3), par son propre téléphone :
-    // le refus dit où elle est. Sans son jeton, le refus d'aujourd'hui.
-    const moved = movedFromTable(body.token, t.id);
-    if (moved && (!p || moved === p)) throw personMovedError(moved);
-    const e = new Error('Chanteur inconnu à cette table.'); e.code = 'NO_PERSON'; throw e;
-  }
+  if (!p || p.tableId !== t.id) { const e = new Error('Chanteur inconnu à cette table.'); e.code = 'NO_PERSON'; throw e; }
   if (p.withdrawnAt) throw personLeftError();
   if (!body.token || body.token !== p.token) {
     const e = new Error('Ce téléphone ne gère pas ce chanteur. Demande-lui son code de partage, ou vois avec le bar.');
@@ -5368,15 +5389,15 @@ function songCounts(people, current = routeRead(() => analyze().current, null)) 
 }
 
 // Téléphone d'une personne déplacée (C3) : son jeton est valable, elle est
-// présente, et son dernier déplacement part de la table présentée. Pour « En
-// solo », son téléphone actuel (`req`) prouve qu'elle en vient, même si le bar
-// l'a déplacée plusieurs fois pendant qu'il était en veille.
-function movedFromTable(token, tableId, req = null) {
+// présente, et son dernier déplacement part de la table présentée. Déplacée
+// plusieurs fois pendant qu'il était en veille, son téléphone actuel (`req`)
+// prouve qu'elle en vient ; pour « En solo », celui de sa place.
+function movedFromTable(token, tableId, req) {
   const p = typeof token === 'string' && token ? sched.person(token) : null;
   const key = TableAccess.key(tableId ?? '');
   if (!p || p.withdrawnAt || !p.movedFrom || p.tableId === key) return null;
-  if (p.movedFrom.tableId === key) return p;
-  return req && sched.table(key, false)?.individual && currentSoloDevice(req, p) ? p : null;
+  if (p.movedFrom.tableId === key || currentSoloDevice(req, p)) return p;
+  return !sched.table(key, false)?.individual && p.deviceHash && p.deviceHash === cookieHash(req, DEVICE_COOKIE) ? p : null;
 }
 
 // Source présentée encore ouverte : la même instance qu'au déplacement. Une
@@ -5390,6 +5411,29 @@ function movedSourceOpen(p, tableId) {
 function movedTarget(p) {
   const t = sched.table(p.tableId, false);
   return { id: t?.id || p.tableId, name: t?.name || p.tableId, individual: !!t?.individual };
+}
+
+// Ce qu'afficherait la page { table, access, people } d'un téléphone endormi
+// (lib/phone-alerts.js) : une vue par table où sont les personnes qu'elle gère
+// encore ; « En solo », une par personne, chacune ne voyant qu'elle. Mêmes
+// droits que la page : un nouveau QR, ou une reprise ailleurs, qui change le
+// jeton, coupe tout. `path` : cette page, même fermée, qui sait suivre une
+// personne déplacée d'ici (followPerson).
+function alertViews({ table, access: secret, people }) {
+  const linked = !!sched.table(table, false) && access.verify(table, secret);
+  const groups = new Map();
+  for (const [id, hash] of Object.entries(people)) {
+    const p = sched.people.get(id);
+    if (!p || p.withdrawnAt || p.nameRequired || tokenDigest(p.token) !== hash) continue;
+    if (!linked && (p.tableId === table || !p.movedFrom || movedSourceOpen(p, table))) continue;
+    const view = sched.table(p.tableId, false)?.individual ? p.id : p.tableId;
+    groups.set(view, [...(groups.get(view) || []), p]);
+  }
+  return [...groups.values()].map(owned => {
+    const ids = owned.map(p => p.id);
+    return { state: Object.assign(publicState(owned[0], owned[0].tableId, new Set(ids)), { managedIds: ids }),
+      path: `/t/${encodeURIComponent(table)}/${secret}` };
+  });
 }
 
 function personMovedError(p, advice = '') {
@@ -5419,9 +5463,13 @@ function followPerson(body, req, res) {
   }
   const target = sched.table(p.tableId, false);
   if (!target || !access.get(target.id)) throw followRefused();
+  const phoneId = alertsHeader(req.headers['x-alerts'])?.id;
   if (target.individual) {
+    // Un seul soliste par téléphone (« Qui le garde ? ») : les autres personnes
+    // qu'il gérait, passées « En solo » elles aussi, ne le font plus sonner.
+    const keep = soloist => phoneAlerts.forget(phoneId, id => id !== soloist.id && sched.people.get(id)?.tableId === target.id);
     const owner = activeSoloDeviceOwner(req);
-    if (owner && owner.id !== p.id) throw soloDeviceError('SOLO_DEVICE_USED');
+    if (owner && owner.id !== p.id) { keep(owner); throw soloDeviceError('SOLO_DEVICE_USED'); }
     const oldHashes = p.soloDeviceHashes?.slice();
     const hadCookie = res.hasHeader('Set-Cookie');
     const oldCookie = res.getHeader('Set-Cookie');
@@ -5437,7 +5485,9 @@ function followPerson(body, req, res) {
     }
     res.nightAlreadySaved = true;
     sched.version++;
+    keep(p);
   }
+  phoneAlerts.follow(phoneId, p.id, { table: target.id, access: access.get(target.id) });
   // Chemin de la même origine, jamais tiré de phoneBase() : en mode PC, une
   // adresse absolue peut mener à une autre origine où le jeton n'existe pas.
   return { url: `/t/${encodeURIComponent(target.id)}/${access.get(target.id)}`, personId: p.id };
@@ -6851,6 +6901,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   personShareCodes.clear();
   phoneLimits.clear();
   phoneRequests.clear();
+  phoneAlerts.clear();
   journaledBallots.clear();
   seenJournal.clear();
   written('data/battle-vote.json', () => battleVote.reset());
@@ -7004,6 +7055,15 @@ const handlers = {
   'POST /api/table/phone/request': async (req, res, body) => requestPhoneRoom(req, res, body),
   'POST /api/table/phone/request/cancel': async (req, res, body) => cancelPhoneRequest(req, res, body),
   'POST /api/table/person/follow': async (req, res, body) => followPerson(body, req, res),
+  // Notifications du téléphone (lib/phone-alerts.js) : la clé que son navigateur
+  // demande, puis son abonnement. `hello` : il en reçoit une aussitôt.
+  'GET /api/table/alerts/key': async () => ({ key: phoneAlerts.key() }),
+  'POST /api/table/alerts': async (req, res, body) => {
+    const p = personAtTable(body, { passive: true });
+    res.nightAlreadySaved = true; // rien de la soirée n'a changé
+    const id = phoneAlerts.add({ subscription: body.subscription, lang: body.lang, person: p.id });
+    return { id, sent: body.hello === true && await phoneAlerts.hello(id, { table: p.tableId, path: new URL(access.url(phoneBase(), p.tableId)).pathname }) };
+  },
   'POST /api/table/person/rename': async (req, res, body) => {
     const p = personAtTable(body);
     try {
@@ -8377,8 +8437,12 @@ const server = http.createServer(async (req, res) => {
       }
       let m = /^\/t\/([^/]+)\/([A-Za-z0-9_-]{22})\/?$/.exec(p);
       if (m) {
-        tableByAccess(decodeURIComponent(m[1]), m[2]);
-        return sendFile(res, 'client.html', 'text/html; charset=utf-8');
+        // Lien périmé : refusé, mais avec la même page, qui le dit, ou qui suit
+        // une personne que le bar a déplacée depuis cette table fermée.
+        let code = 200;
+        try { tableByAccess(decodeURIComponent(m[1]), m[2]); }
+        catch (error) { if (error.code !== 'TABLE_ACCESS') throw error; code = 403; }
+        return sendFile(res, 'client.html', 'text/html; charset=utf-8', code);
       }
       if (/^\/t\/[^/]+\/?$/.test(p)) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
       if (p === '/staff') {
@@ -8387,14 +8451,7 @@ const server = http.createServer(async (req, res) => {
         return sendFile(res, 'staff.html', 'text/html; charset=utf-8');
       }
       if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
-      if (p === '/app.css') return sendFile(res, 'app.css', 'text/css; charset=utf-8');
-      // Traductions de la page des chanteurs, publiques comme elle.
-      if (p === '/client-i18n.js') return sendFile(res, 'client-i18n.js', 'text/javascript; charset=utf-8');
-      // Préparation du logo sur la page du bar.
-      if (p === '/bar-logo.js') return sendFile(res, 'bar-logo.js', 'text/javascript; charset=utf-8');
-      // Service worker des notifications de la page des chanteurs (B3) : portée
-      // /t/ donnée par la page, sans Service-Worker-Allowed.
-      if (p === '/sw.js') return sendFile(res, 'sw.js', 'text/javascript; charset=utf-8');
+      if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       // Logo du bar, public comme la page : son adresse change avec lui.
       if (p.startsWith('/logo/')) {
         const logo = barIdentity.logo(p.slice(6));
@@ -8436,9 +8493,11 @@ const server = http.createServer(async (req, res) => {
         if (closedMoves.length) return send(res, 200, { relocated: relocatedView(closedMoves), tableClosed: true });
         const t = tableByAccess(tableParam, u.searchParams.get('access'));
         const soloOwner = t.individual ? soloDeviceOwner(req) : null;
-        const owned = presented.map(token => sched.person(token))
+        const restored = presented.length || ['invitation', 'reprise', 'evenement'].some(name => u.searchParams.has(name)) ? [] : devicePeople(req, t);
+        const owned = restored.length ? restored : presented.map(token => sched.person(token))
           .filter(person => person && person.tableId === t.id && (!t.individual || person.id === soloOwner?.id));
         const view = publicState(owned[0] || null, t.id, new Set(owned.map(person => person.id)));
+        if (restored.length) view.restored = restored.map(person => ({ id: person.id, token: person.token }));
         const relocated = movedHere.filter(person => !t.individual || currentSoloDevice(req, person));
         if (relocated.length) view.relocated = relocatedView(relocated);
         if (t.individual) view.soloInvitationReady = !!soloInvitations.verify(u.searchParams.get('invitation'), t.id);
@@ -8458,7 +8517,12 @@ const server = http.createServer(async (req, res) => {
         // Activité : sauf une page cachée (« 0 » ; la page continue d'interroger
         // en arrière-plan), pour toutes les personnes gérées par ce téléphone.
         // Sans en-tête : page gardée en cache d'avant la mise à jour, comptée.
-        if (req.headers['x-page-visible'] !== '0') for (const person of owned) { touchSeen(person); noteSeen(person); }
+        const visible = req.headers['x-page-visible'] !== '0';
+        if (visible) for (const person of owned) { touchSeen(person); noteSeen(person); }
+        const alerts = alertsHeader(req.headers['x-alerts']);
+        const notified = alerts && phoneAlerts.poll(alerts, { table: t.id, access: u.searchParams.get('access'), visible,
+          people: Object.fromEntries(owned.map(person => [person.id, tokenDigest(person.token)])), state: view });
+        if (typeof notified === 'boolean') view.alerts = notified;
         return send(res, 200, view);
       }
       if (['/stats', '/api/staff/stats', '/api/staff/stats/evenings', '/api/staff/stats/songs', '/api/staff/stats/export'].includes(p)) {
@@ -8612,15 +8676,15 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
         '/api/table/solo/open', '/api/table/enter', '/api/table/person/follow',
         '/api/table/phone/request', '/api/table/phone/request/cancel'].includes(p)) {
-        // Téléphone d'une personne déplacée depuis cette table (C3) : source
-        // fermée ou reprise sous le même numéro, le refus dit où elle est,
-        // avec le jeton seul, avant le contrôle d'accès.
+        // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
+        // dit où elle est. Source fermée ou reprise sous le même numéro : avec
+        // le jeton seul, avant le contrôle d'accès.
         const moved = movedFromTable(body.token, body.table, req);
         if (moved && !movedSourceOpen(moved, body.table)) throw personMovedError(moved);
         const table = tableByAccess(body.table, body.access);
+        if (moved && (!table.individual || currentSoloDevice(req, moved))) throw personMovedError(moved);
         if (table.individual) {
           const owner = soloDeviceOwner(req);
-          if (moved && currentSoloDevice(req, moved)) throw personMovedError(moved);
           if (!owner || owner.id !== String(body.personId || '')) throw soloDeviceError('SOLO_DEVICE_ACCESS');
         }
       }
@@ -9124,6 +9188,7 @@ async function main() {
 function barListening() {
   try {
     writeRuntime({ starting: true });
+    phoneAlerts.start(); // avant la soirée : close au démarrage, elle oublie ses téléphones
     startNight();
     publicServer.listen(PUBLIC_PORT, SERVER ? SERVER.publicBind : '127.0.0.1', clientsListening);
   } catch (error) { failStart(error); }
@@ -9170,6 +9235,7 @@ function clientsListening() {
       safeSync();
     }, 2000);
     setInterval(() => { if (!serverUpdate.isBusy()) battleVote.tick(); }, 2000);
+    setInterval(() => { if (!serverUpdate.isBusy()) phoneAlerts.tick().catch(error => appLog(`Notifications : ${error.message}`)); }, 1000);
     // Fin de soirée (A2) : chaque minute, KaraFun absent compris ; jamais en démo.
     if (!DEMO) setInterval(() => checkEveningEnd(Date.now(), 'minute'), 60000);
     setInterval(() => { if (!serverUpdate.isBusy()) spotifyTick().catch(() => {}); }, 3000);

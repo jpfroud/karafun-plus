@@ -99,7 +99,7 @@ const finishTyping = () => {
   for (const [id, timer] of timers) if (timer.ms === 300) { timers.delete(id); timer.fn(); }
 };
 const context = { document, fetch, localStorage, location: { pathname: '/t/1/secret' },
-  window: { isSecureContext: false, scrollTo() {} }, navigator: {}, URLSearchParams,
+  window: { isSecureContext: false, scrollTo() {}, CLIENT_ALERTS: require('../public/alerts') }, navigator: {}, URLSearchParams,
   setInterval: fn => { poll = fn; }, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; },
   clearTimeout: id => timers.delete(id),
   console, Date, Number, String, Set, Array, JSON, Math };

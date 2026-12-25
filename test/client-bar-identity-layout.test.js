@@ -12,7 +12,7 @@ const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const root = path.join(__dirname, '..');
 const ORIGIN = 'http://karaoke.test';
-const FILES = { '/t/1/secret': ['client.html', 'text/html'], '/app.css': ['app.css', 'text/css'], '/client-i18n.js': ['client-i18n.js', 'text/javascript'] };
+const FILES = { '/t/1/secret': ['client.html', 'text/html'], '/app.css': ['app.css', 'text/css'], '/client-i18n.js': ['client-i18n.js', 'text/javascript'], '/alerts.js': ['alerts.js', 'text/javascript'] };
 const LOGOS = { '/logo/large': [480, 144], '/logo/haut': [144, 144] };
 const person = (id, name, extra = {}) => ({ id, name, active: true, songs: [], invites: [], inKaraFun: [], joinRequests: [],
   sentJoinRequests: [], canDefer: false, deferral: null, inbox: [], guestDuos: [], ...extra });

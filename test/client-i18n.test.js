@@ -13,7 +13,9 @@ const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public', 'client.html'), 'utf8');
 const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)][0]?.[1];
 assert.ok(script, 'script de la page client');
-assert.match(html, /<script src="\/client-i18n\.js"><\/script>\s*<script>/, 'les traductions sont chargées avant la page');
+assert.match(html, /<script src="\/client-i18n\.js"><\/script>\s*<script src="\/alerts\.js"><\/script>\s*<script>/, 'les traductions et les annonces sont chargées avant la page');
+// Textes de la page et ceux qu'elle partage avec le serveur (annonces).
+const texts = `${script}\n${fs.readFileSync(path.join(root, 'public', 'alerts.js'), 'utf8')}`;
 const loaded = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'public', 'client-i18n.js'), 'utf8'), loaded, { filename: 'client-i18n.js' });
 const english = loaded.window.CLIENT_TRANSLATIONS?.en;
@@ -22,15 +24,15 @@ assert.ok(english?.texts && english.errors && english.errorPatterns, 'dictionnai
 // ---------------------------------------------------------------- complétude
 const placeholders = text => [...String(text).matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
 const used = new Map();
-for (const match of script.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*)'/g)) used.set(match[1], 'texte');
-for (const match of script.matchAll(/\btp\(\s*[^,]+,\s*'((?:[^'\\]|\\.)*)',\s*'((?:[^'\\]|\\.)*)'/g)) {
+for (const match of texts.matchAll(/\bt\(\s*'((?:[^'\\]|\\.)*)'/g)) used.set(match[1], 'texte');
+for (const match of texts.matchAll(/\btp\(\s*[^,]+,\s*'((?:[^'\\]|\\.)*)',\s*'((?:[^'\\]|\\.)*)'/g)) {
   used.set(match[1], 'pluriel');
   assert.deepEqual(placeholders(match[1]), placeholders(match[2]), `mêmes paramètres au pluriel : ${match[1]}`);
 }
 // Une clé non littérale échapperait à ce contrôle : seuls les textes fixes en ont.
-const dynamic = [...script.matchAll(/\bt\(\s*(?!')([^)]*)\)/g)].map(match => match[1]);
+const dynamic = [...texts.matchAll(/\bt\(\s*(?!')([^)]*)\)/g)].map(match => match[1]);
 assert.deepEqual([...new Set(dynamic)], ['text'], 'les appels t() utilisent un texte français littéral');
-assert.equal((script.match(/(?<!function )\btp\(/g) || []).length, [...script.matchAll(/\btp\(\s*[^,]+,\s*'/g)].length,
+assert.equal((texts.match(/\btp\(/g) || []).length, [...texts.matchAll(/\btp\(\s*[^,]+,\s*'/g)].length,
   'les appels tp() utilisent des textes français littéraux');
 const statics = [...html.matchAll(/<(\w+)\b([^>]*\bdata-i18n\b(?!-)[^>]*)>([^<]*)<\/\1>/g)];
 assert.equal(statics.length, (html.split('<script')[0].match(/\bdata-i18n\b(?!-)/g) || []).length,
@@ -64,7 +66,7 @@ for (const french of Object.keys(english.texts)) {
 // Les messages du serveur traduits existent toujours à l'identique.
 // Le planificateur est réparti dans lib/scheduler/ (voir scheduler.js).
 const schedulerParts = fs.readdirSync(path.join(root, 'lib', 'scheduler')).map(file => path.join('lib', 'scheduler', file));
-const serverSources = ['server.js', 'scheduler.js', ...schedulerParts, 'battle-vote.js', 'song-settings.js']
+const serverSources = ['server.js', 'scheduler.js', ...schedulerParts, 'battle-vote.js', 'song-settings.js', 'lib/phone-alerts.js']
   .map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\\'/g, '\'')).join('\n');
 for (const [french, translation] of Object.entries(english.errors)) {
   assert.ok(serverSources.includes(french), `message serveur introuvable : « ${french} »`);
@@ -258,7 +260,7 @@ function boot({ languages, language, saved = null, translations = true, respond 
   };
   let poll;
   const context = { document, fetch, localStorage, location: { pathname: '/t/1/secret', search: '' },
-    window: { isSecureContext: false, scrollTo() {}, ...(translations ? { CLIENT_TRANSLATIONS: loaded.window.CLIENT_TRANSLATIONS } : {}) },
+    window: { isSecureContext: false, scrollTo() {}, CLIENT_ALERTS: require('../public/alerts'), ...(translations ? { CLIENT_TRANSLATIONS: loaded.window.CLIENT_TRANSLATIONS } : {}) },
     navigator: { ...(languages ? { languages } : {}), ...(language ? { language } : {}) }, URLSearchParams,
     setInterval: fn => { poll = fn; }, setTimeout: () => 0, clearTimeout() {},
     console, Date, Number, String, Set, Array, JSON, Math };

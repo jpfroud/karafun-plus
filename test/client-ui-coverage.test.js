@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { Scheduler } = require('../scheduler');
+const { createPhoneAlerts } = require('../lib/phone-alerts');
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public', 'client.html'), 'utf8');
@@ -28,6 +29,7 @@ const i18nSource = fs.readFileSync(path.join(root, 'public', 'client-i18n.js'), 
 const loadedI18n = { window: {} };
 vm.runInNewContext(i18nSource, loadedI18n, { filename: 'client-i18n.js' });
 const TRANSLATIONS = loadedI18n.window.CLIENT_TRANSLATIONS;
+const ALERTS = require('../public/alerts');
 assert.ok(TRANSLATIONS?.en?.texts, 'dictionnaire anglais chargé');
 
 // ---------------------------------------------------------------- DOM simulé
@@ -185,6 +187,8 @@ const timeOf = (value, lang = 'fr') => new Date(value).toLocaleTimeString(lang =
 
 const person = (id, name, extra = {}) => ({ id, name, active: true, songs: [], invites: [], inKaraFun: [], joinRequests: [],
   sentJoinRequests: [], canDefer: false, deferral: null, ...extra });
+// Abonnement tel que le navigateur le donne à la page.
+const SUBSCRIPTION = { endpoint: 'https://web.push.apple.com/telephone-fictif', keys: { p256dh: 'BGEw2wsHgLwzerjvnMTkbKrFRxdmwJ5S_k7zi7A1coR_sVjHmGrlvzYpAT1n4NPbioFlQkIrTNL8EH4V3ZZ4vJE', auth: 'q0Id2AqtL3nB4aGBgWdUzA' } };
 const baseState = (extra = {}) => ({
   table: { id: '1', name: 'Table 1', headcount: 4, activeCount: 1 },
   tablePeople: [person('alice', 'Alice', { songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre', artist: 'Moi' }] })],
@@ -227,7 +231,7 @@ function makeAudio(log, { state = 'running', fail = false, refuse = false } = {}
 
 function boot(options = {}) {
   const page = { byId: new Map(), posts: [], requests: [], timers: new Map(), vibrations: [], notifications: [], workerRegistrations: [],
-    opened: [], assigned: [],
+    subscribed: [], unsubscribed: 0, reloads: 0, opened: [], assigned: [],
     shares: [], copies: [], scrolls: [], focusWindow: 0, audio: { contexts: 0, resumes: 0, oscillators: [], toSpeaker: 0 } };
   page.state = options.state || baseState();
   const storage = new Map(Object.entries(options.storage || {}));
@@ -303,7 +307,7 @@ function boot(options = {}) {
 
   const fetch = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null;
-    page.requests.push({ url, headers: init.headers || {}, body });
+    page.requests.push({ url, headers: init.headers || {}, body, keepalive: !!init.keepalive });
     if (init.method === 'POST') page.posts.push([url, body]);
     let result = options.respond ? options.respond(url, body, page) : undefined;
     if (result === undefined) result = url.startsWith('/api/state?') ? JSON.parse(JSON.stringify(page.state)) : defaultRoute(url);
@@ -323,10 +327,24 @@ function boot(options = {}) {
   const worker = options.serviceWorker ? (() => {
     const mode = options.serviceWorker;
     let activate = null;
-    const registration = { scope: '/t/', async showNotification(title, opts) { page.notifications.push({ title, ...opts, worker: true, close() {} }); } };
+    // Abonnement aux notifications du serveur : `foreign`, déjà fait avec la clé
+    // d'un autre serveur ; `refuse`, navigateur sans service de notifications ;
+    // `slow`, service lent, jusqu'à page.answerSubscription().
+    let current = null;
+    const subscription = key => ({ key, toJSON: () => SUBSCRIPTION, async unsubscribe() { page.unsubscribed++; current = null; return true; } });
+    if (options.push?.foreign) current = subscription('autre-serveur');
+    const pushManager = { getSubscription: async () => current, async subscribe(asked) {
+      page.subscribed.push({ ...asked });
+      if (options.push.refuse) throw new Error('service de notifications absent');
+      if (options.push.slow) await new Promise(resolve => { page.answerSubscription = async () => { resolve(); await page.settle(); }; });
+      if (current && current.key !== asked.applicationServerKey) throw new Error('déjà abonné avec une autre clé');
+      return current ||= subscription(asked.applicationServerKey);
+    } };
+    const registration = { scope: '/t/', async showNotification(title, opts) { page.notifications.push({ title, ...opts, worker: true, closed: false, close() { this.closed = true; } }); },
+      getNotifications: async () => page.notifications.filter(notice => notice.worker && !notice.closed), ...(options.push ? { pushManager } : {}) };
     const ready = mode === 'active' ? Promise.resolve(registration) : new Promise(resolve => { activate = () => resolve(registration); });
     page.activateWorker = () => { activate?.(); };
-    return { ready, async register(url, opts) {
+    return { ready, getRegistration: async () => registration, async register(url, opts) {
       page.workerRegistrations.push([url, { ...opts }]);
       if (mode === 'refused') throw new Error('inscription refusée');
       return registration;
@@ -337,6 +355,7 @@ function boot(options = {}) {
     ...(options.languages !== undefined ? { languages: options.languages } : { languages: ['fr-FR'] }),
     ...(options.language !== undefined ? { language: options.language } : {}),
     ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}),
+    ...(options.standalone !== undefined ? { standalone: options.standalone } : {}),
     vibrate: pattern => { page.vibrations.push([...pattern]); return true; },
     // options.share en fonction : sa réponse (refus, annulation) suit le partage.
     ...(options.share ? { share: async data => { page.shares.push({ ...data }); if (typeof options.share === 'function') await options.share(data); } } : {}),
@@ -371,7 +390,9 @@ function boot(options = {}) {
     // navigateur intégré d'une application, rend null.
     open: (url, name) => { page.opened.push([url, name]); return options.openBlocked ? null : {}; },
     ...(options.translations === false ? {} : { CLIENT_TRANSLATIONS: TRANSLATIONS }),
+    ...(options.alertsFile === false ? {} : { CLIENT_ALERTS: ALERTS }),
     ...(Notification ? { Notification } : {}),
+    ...(options.push ? { PushManager: class {} } : {}),
     ...(AudioContext ? { AudioContext } : {}),
     ...(options.session ? { sessionStorage: options.session } : {}),
   };
@@ -379,7 +400,7 @@ function boot(options = {}) {
   const context = {
     document, window, navigator, localStorage, fetch, URLSearchParams, queueMicrotask, console, AbortController, Date: options.clock || Date,
     location: { pathname: options.path || '/t/1/secret', search: options.search || '',
-      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url) },
+      href: `https://chant.example.test${options.path || '/t/1/secret'}${options.search || ''}`, assign: url => page.assigned.push(url), reload: () => { page.reloads++; } },
     // Navigateur sans Intl.Segmenter : la coupe du petit mot se fait par points de code.
     ...(options.noSegmenter ? { Intl: Object.fromEntries(Object.getOwnPropertyNames(Intl).filter(name => name !== 'Segmenter').map(name => [name, Intl[name]])) } : {}),
     setInterval: fn => { poll = fn; return 1; },
@@ -404,7 +425,7 @@ function boot(options = {}) {
       }
     };
     for (let node = target; node; node = node.parent) fire(node);
-    fire(document);
+    if (target !== document) fire(document);
     return event;
   };
   page.click = async target => {
@@ -1153,14 +1174,14 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
 
   await page.click(page.node('alertsToggle'));
   assert.equal(page.permissionRequests, 1, 'autorisation du navigateur demandée');
-  assert.equal(page.storage.get('kfAlerts:1:secret'), '1');
+  assert.equal(page.storage.get('kfAlerts'), '1');
   assert.equal(page.node('alertsToggle').textContent, 'Désactiver les notifications');
   assert.equal(page.toast().text, 'Notifications activées tant que la page reste ouverte.');
 
   page.state.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }];
   await page.poll();
   const [notice] = page.notifications;
-  assert.deepEqual([notice.title, notice.body, notice.tag], ['Karaoké : réponse attendue', 'Zoé propose un duo à Alice', 'invite:alice:x1-1']);
+  assert.deepEqual([notice.title, notice.body, notice.tag], ['Zoé propose un duo à Alice', 'Sur « Hit ». Réponds avant le tour de Zoé.', 'invite:alice:x1-1']);
   assert.equal(page.vibrations.length, 2);
   notice.onclick();
   assert.equal(page.focusWindow, 1);
@@ -1190,7 +1211,7 @@ test('alertes : son et vibration actifs par défaut, notifications du navigateur
   assert.deepEqual(page.vibrations.at(-1), [120], 'courte vibration pour essayer');
   await page.click(page.node('alertsToggle'));
   assert.equal(page.toast().text, 'Notifications du navigateur désactivées.');
-  assert.equal(page.storage.get('kfAlerts:1:secret'), '0');
+  assert.equal(page.storage.get('kfAlerts'), '0');
 });
 
 test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs silencieux', async () => {
@@ -1212,7 +1233,7 @@ test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs 
 
   // Son bloqué, notifications refusées par le navigateur : la page continue.
   const broken = await open({ secure: true, hidden: true, audio: { fail: true }, notification: { permission: 'granted', throws: true },
-    storage: { 'kfAlerts:1:secret': '1' } });
+    storage: { kfAlerts: '1' } });
   broken.state.tablePeople[0].needConfirm = true;
   broken.state.tablePeople[0].invites = [{ entryId: 'x1', fromName: 'Zoé', song: { title: 'Hit' } }];
   await broken.poll();
@@ -1223,6 +1244,241 @@ test('alertes : son débloqué au premier toucher, choix coupé gardé, échecs 
   const denied = await open({ secure: true, notification: { permission: 'default', grant: 'denied' } });
   await denied.click(denied.node('alertsToggle'));
   assert.deepEqual(denied.toast(), { text: 'Le navigateur refuse ses notifications : le son et la vibration restent actifs.', bad: true, warn: false, hidden: false });
+});
+
+// ================================================================ notifications du téléphone (demande du 25 décembre 2026)
+// Téléphone d'Alice, page à l'écran, notifications permises. `subscriptions` :
+// ce que le serveur a reçu ; `header` : ce que le dernier relevé lui dit.
+async function alertsPage({ sent = true, ...options } = {}) {
+  const page = await open({ secure: true, push: {}, serviceWorker: 'active', notification: { permission: 'granted' }, session: sessionMap(),
+    respond: url => url === '/api/table/alerts/key' ? { key: 'cle-du-serveur' } : url === '/api/table/alerts' ? { id: 'abonne-1', sent } : undefined,
+    ...options, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), ...options.storage } });
+  return { page, subscriptions: () => page.posts.filter(([url]) => url === '/api/table/alerts').map(([, body]) => body),
+    header: () => JSON.parse(page.stateRequests().at(-1).headers['x-alerts'] || 'null'),
+    hide: async hidden => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); } };
+}
+const ON = { kfAlerts: '1' };
+const invited = (page, entryId = 'x1') => { page.state.tablePeople[0].invites = [{ entryId, fromId: 'zoe', fromName: 'Zoé', song: { title: 'Hit' } }]; };
+
+test('notifications : un geste abonne le téléphone au serveur, qui notifie à la place de la page endormie', async () => {
+  const { page, subscriptions, header, hide } = await alertsPage({ notification: { permission: 'default', grant: 'granted' } });
+  page.state.now = Date.now() + 3600000; // horloge du téléphone en retard d'une heure
+  await hide(true);
+  await hide(false);
+  assert.deepEqual([subscriptions(), header()], [[], null], 'rien sans son accord');
+  await page.click(page.node('alertsToggle'));
+  assert.equal(page.permissionRequests, 1);
+  assert.deepEqual(page.subscribed, [{ userVisibleOnly: true, applicationServerKey: 'cle-du-serveur' }]);
+  assert.deepEqual(subscriptions(), [{ table: '1', access: 'secret', personId: 'alice', token: 'jeton-a', subscription: SUBSCRIPTION, lang: 'fr', hello: true }]);
+  assert.equal(page.toast().text, 'Notifications activées, même téléphone verrouillé.');
+  assert.deepEqual(header(), { id: 'abonne-1', lang: 'fr', got: page.state.now, later: {} });
+  assert.equal(page.node('alertsHelp').textContent, 'Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
+  page.state.alerts = true;
+  await page.poll();
+  assert.equal(page.node('alertsHelp').textContent, 'Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.');
+
+  // « Plus tard », à l'heure du serveur ; puis la page se cache et le dit aussitôt.
+  invited(page);
+  page.state.now++;
+  await page.poll();
+  await page.tap('attentionChoices', '[data-attn="later"]');
+  const before = page.stateRequests().length;
+  await hide(true);
+  const [leaving, ...more] = page.stateRequests().slice(before);
+  assert.deepEqual([more.length, leaving.keepalive, leaving.headers['x-page-visible'], header().got], [0, true, '0', page.state.now]);
+  assert.ok(Math.abs(header().later['invite:alice:x1'] - (page.state.now + 60000)) < 2000, 'une minute, à l’horloge du serveur');
+  // Encore vivante, elle se tait ; la vue qu'elle n'a pas montrée n'est pas dite montrée.
+  const seen = page.state.now;
+  invited(page, 'x2');
+  page.state.now += 4000;
+  await page.poll();
+  await page.poll();
+  assert.deepEqual([page.notifications.length, header().got], [0, seen]);
+  // Les envois du serveur échouent : elle reprend la main.
+  page.state.alerts = false;
+  invited(page, 'x3');
+  await page.poll();
+  assert.deepEqual(page.notifications.map(({ title, tag }) => [title, tag]), [['Zoé propose un duo à Alice', 'invite:alice:x3-1']]);
+});
+
+test('notifications : page rouverte, celles de sa table s’en vont ; coupées, le téléphone est désabonné', async () => {
+  const { page, header, hide } = await alertsPage({ storage: ON });
+  await hide(true);
+  const notice = tag => { const item = { tag, worker: true, closed: false, close() { this.closed = true; } }; page.notifications.push(item); return item; };
+  const notices = [notice('invite:alice:x1-1'), notice('invite:bob:x1-2')];
+  await hide(false);
+  assert.deepEqual(notices.map(({ closed }) => closed), [true, false], 'l’autre table garde les siennes');
+  await page.click(page.node('alertsToggle'));
+  assert.equal(page.toast().text, 'Notifications du navigateur désactivées.');
+  await page.poll();
+  assert.deepEqual([page.unsubscribed, header(), page.storage.get('kfAlerts')], [1, null, '0']);
+});
+
+// Le même QR scanné deux fois : le choix vaut pour le téléphone, pas pour l'onglet.
+test('notifications coupées ou activées dans un autre onglet : celui-ci suit, au lieu de les rallumer', async () => {
+  const { page, subscriptions, header } = await alertsPage({ storage: ON });
+  const button = () => page.node('alertsToggle').textContent;
+  assert.deepEqual([subscriptions().length, button()], [1, 'Désactiver les notifications']);
+  page.storage.set('kfAlerts', '0');
+  await later(61000, () => page.poll());
+  assert.deepEqual([subscriptions().length, header(), button()], [1, null, 'Activer les notifications']);
+  page.storage.set('kfAlerts', '1');
+  await later(130000, () => page.poll());
+  assert.deepEqual([subscriptions().length, header()?.id, button()], [2, 'abonne-1', 'Désactiver les notifications']);
+
+  const before = await alertsPage();
+  before.page.storage.set('kfAlerts', '1');
+  await before.page.poll();
+  assert.deepEqual([before.header()?.id, before.page.workerRegistrations.length], ['abonne-1', 1], 'ouvert avant l’activation : il dit au serveur ce qu’il montre');
+});
+
+test('notifications : choix gardé, le téléphone se réabonne sans rien demander quand le serveur ne le connaît pas, une fois par minute', async () => {
+  const { page, subscriptions, header } = await alertsPage({ storage: ON });
+  assert.deepEqual(subscriptions().map(({ hello }) => hello), [false], 'nouvelle page ou nouvelle soirée : sans message de confirmation');
+  assert.equal(page.toast().hidden, true);
+  assert.equal(header().id, 'abonne-1', 'suivi aussitôt');
+  await later(50000, () => page.poll());
+  assert.equal(subscriptions().length, 1);
+  await later(61000, () => page.poll());
+  assert.equal(subscriptions().length, 2);
+  page.state.alerts = true;
+  await later(200000, () => page.poll());
+  assert.equal(subscriptions().length, 2, 'connu : plus rien à redire');
+  // Page suivante : elle donne son numéro dès son premier relevé, et renouvelle
+  // une fois l'abonnement : le navigateur a pu en changer.
+  const known = { ...ON, kfAlertsId: page.storage.get('kfAlertsId') };
+  const next = await alertsPage({ storage: known, state: baseState({ alerts: true }) });
+  assert.equal(JSON.parse(next.page.stateRequests()[0].headers['x-alerts']).id, 'abonne-1');
+  await next.page.poll();
+  assert.equal(next.subscriptions().length, 1);
+  const blocked = await alertsPage({ storage: known, notification: { permission: 'denied' } });
+  assert.deepEqual([blocked.subscriptions(), blocked.header()], [[], null], 'refusées depuis dans les réglages du navigateur');
+  // Personne sur ce téléphone, ou page sans notifications possibles : rien.
+  for (const options of [{ state: baseState({ managedIds: [] }) }, { push: undefined }, { notification: { permission: 'denied' } }, { serviceWorker: undefined }]) {
+    assert.deepEqual((await alertsPage({ storage: ON, ...options })).subscriptions(), [], JSON.stringify(options));
+  }
+});
+
+test('notifications : abonné ailleurs avec une autre clé, il recommence ; service absent ou muet, la page ouverte suffit et le dit', async () => {
+  const moved = await alertsPage({ storage: ON, push: { foreign: true } });
+  assert.deepEqual([moved.page.unsubscribed, moved.page.subscribed.length, moved.subscriptions().length], [1, 2, 1]);
+  for (const options of [{ push: { refuse: true } }, { sent: false }]) {
+    const { page, hide } = await alertsPage({ notification: { permission: 'default', grant: 'granted' }, ...options });
+    await page.click(page.node('alertsToggle'));
+    assert.deepEqual([page.toast().text, page.toast().bad], ['Notifications activées tant que la page reste ouverte.', false], JSON.stringify(options));
+    await hide(true);
+    invited(page);
+    await page.poll();
+    assert.equal(page.notifications.length, 1, 'elle notifie elle-même');
+  }
+});
+
+test('notifications : service lent, la personne n’attend pas devant un bouton grisé et l’abonnement se finit seul ; coupées entre-temps, il est rendu', async () => {
+  const slow = async options => {
+    const phone = await alertsPage({ notification: { permission: 'default', grant: 'granted' }, push: { slow: true }, ...options });
+    await phone.page.click(phone.page.node('alertsToggle'));
+    assert.deepEqual([phone.page.node('alertsToggle').disabled, phone.page.toast().text], [true, 'Activation en cours…']);
+    await phone.page.runTimers(10000);
+    assert.deepEqual([phone.page.node('alertsToggle').disabled, phone.page.toast().text], [false, 'Notifications activées tant que la page reste ouverte.']);
+    return phone;
+  };
+  const { page, subscriptions, header } = await slow();
+  await page.answerSubscription();
+  assert.deepEqual(subscriptions().map(({ hello }) => hello), [true], 'la confirmation part quand même');
+  assert.equal(header().id, 'abonne-1', 'le serveur suit la page aussitôt, sans attendre le relevé suivant');
+
+  const off = await slow();
+  await off.page.click(off.page.node('alertsToggle'));
+  await off.page.answerSubscription();
+  await off.page.poll();
+  assert.deepEqual([off.page.unsubscribed, off.subscriptions(), off.header()], [1, [], null]);
+
+  // Service worker long à s'installer (Wi-Fi du bar chargé) : même attente.
+  const late = await slow({ push: {}, serviceWorker: 'pending' });
+  late.page.activateWorker();
+  await late.page.settle();
+  assert.equal(late.subscriptions().length, 1);
+});
+
+test('iPhone : dans Safari, le bouton explique l’icône de l’écran d’accueil ; seulement là où elle retrouve la personne', async () => {
+  const browser = (version, name) => `Mozilla/5.0 (iPhone; CPU iPhone OS ${version} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${name}`;
+  const iPhone = version => browser(version, 'Version/18.5 Mobile/15E148 Safari/604.1');
+  const iPad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
+  const safari = { secure: true, standalone: false, userAgent: iPhone('18_5') };
+  const shown = async options => !(await open({ ...safari, ...options })).node('alertsToggle').hidden;
+  for (const [options, expected, why] of [[{}, true, 'iPhone récent'], [{ userAgent: iPhone('17_2_1') }, true, 'iOS 17.2'], [{ userAgent: iPad }, true, 'iPad'],
+    [{ userAgent: iPhone('17_1') }, false, 'iOS 17.1'], [{ userAgent: iPhone('16_7') }, false, 'iOS 16'], [{ secure: false }, false, 'page en http'],
+    [{ standalone: undefined }, false, 'autre téléphone'], [{ userAgent: `${iPhone('18_5')} Instagram 400.0` }, false, 'navigateur d’une application'],
+    [{ userAgent: browser('18_5', 'CriOS/138.0.7204.119 Mobile/15E148 Safari/604.1') }, false, 'Chrome'],
+    [{ userAgent: browser('18_5', 'FxiOS/140.0 Mobile/15E148 Safari/605.1.15') }, false, 'Firefox'],
+    [{ userAgent: browser('18_5', 'Version/18.0 EdgiOS/138.0.3351.65 Mobile/15E148 Safari/604.1') }, false, 'Edge'],
+    [{ standalone: true, notification: { permission: 'denied' } }, false, 'refusées dans l’icône']]) assert.equal(await shown(options), expected, why);
+
+  const page = await open(safari);
+  await page.click(page.node('alertsToggle'));
+  assert.equal(page.sheetOpen(), true);
+  assert.equal(page.node('sheetPanel').querySelector('h3').textContent, 'Notifications sur iPhone');
+  assert.equal(page.node('sheetPanel').querySelectorAll('li').length, 3);
+  assert.equal(page.storage.has('kfAlerts'), false, 'le choix se fait dans l’icône');
+  await page.tap('sheetPanel', '.btn.primary');
+  assert.equal(page.sheetOpen(), false);
+});
+
+test('icône de l’écran d’accueil : page neuve, ses personnes lui sont rendues ; fichier des annonces perdu : la page se recharge', async () => {
+  const page = await open({ state: baseState({ restored: [{ id: 'alice', token: 'jeton-a' }] }) });
+  assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { alice: 'jeton-a' });
+  await page.poll();
+  assert.deepEqual(JSON.parse(page.stateRequests().at(-1).headers['x-person-tokens']), ['jeton-a']);
+
+  const broken = boot({ alertsFile: false });
+  await broken.runTimers(3000);
+  assert.equal(broken.reloads, 1);
+});
+
+// Ce que la page dit d'elle-même et ce que le serveur envoie quand elle dort :
+// les mêmes annonces, les mêmes mots, les mêmes étiquettes, la même adresse.
+test('notifications : page cachée et serveur annoncent exactement la même chose, en français et en anglais', async () => {
+  const song = title => ({ title, artist: 'Artiste' });
+  const notice = (id, kind, params) => ({ id, kind, at: Date.now() + 60000, params: { name: 'Zoé', title: 'Hit', ...params } });
+  const people = [
+    person('alice', 'Alice', { needConfirm: true, presenceAsk: 'e1:1', songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre' }],
+      joinRequests: [{ entryId: 'e1', fromId: 'marc', fromName: 'Marc', song: song('Mon titre') }] }),
+    person('bob', 'Bob', { invites: [{ entryId: 'x1', fromId: 'zoe', fromName: 'Zoé', song: song('Hit') }],
+      joinRequests: ['lea', 'max'].map((fromId, at) => ({ open: true, entryId: 'b1', fromId, at: at + 1, song: song('Toxic') })),
+      inbox: [notice(1, 'duoRefused', { why: 'tooHard', message: 'Bientôt' }), notice(2, 'presenceRemoved', { skips: 2 }), notice(3, 'tableMoved', { table: 'Table 2' }),
+        notice(4, 'duoAdded', { fromId: 'alice' })] }),
+    person('carol', 'Carol')];
+  const steps = [{}, { tablePeople: people, next: { ours: true, ids: ['alice', 'carol'], song: { entryId: 'c1' } },
+    openDuets: [{ entryId: 'o1', openedAt: Date.now() + 60000, ownerId: 'paul', ownerName: 'Paul', song: song('Toxic'), volunteerIds: ['carol'] },
+      { entryId: 'o2', openedAt: Date.now() + 60000, ownerId: 'bob', ownerName: 'Bob', song: song('Hit'), volunteerIds: ['carol'] }],
+    battle: { id: 'b1', phase: 'voting', mode: 'songs', eligiblePersonIds: ['alice', 'zoe'], votedPersonIds: [], closesAt: Date.now() + 90000, songOptions: [], minVoters: 2, registered: 4 } },
+  { battle: { id: 'b1', phase: 'cooldown', eligiblePersonIds: [], votedPersonIds: [], joinUrl: 'https://www.karafun.fr/123456' }, stage: { kind: 'battle', title: 'Tube', singer: 'Battle collective' } },
+  { battle: { id: 'b1', phase: 'cooldown', eligiblePersonIds: [], votedPersonIds: [], joinUrl: null }, stage: null }];
+  for (const lang of ['fr', 'en']) {
+    const view = step => baseState({ tablePeople: people.map(({ id, name }) => person(id, name)), managedIds: ['alice', 'bob', 'carol'], karafun: { ready: true }, now: Date.now(), alerts: false, ...step });
+    const page = await open({ state: view(steps[0]), hidden: true, secure: true, serviceWorker: 'active', notification: { permission: 'granted' }, session: sessionMap(),
+      storage: { ...ON, kfLang: lang } });
+    const clock = { at: Date.now() }, sent = [];
+    let state = view(steps[0]);
+    const phones = createPhoneAlerts({ persistent: false, site: () => 'https://chant.example.test', now: () => clock.at,
+      views: () => [{ state, path: '/t/1/secret' }], send: async (phone, message) => { sent.push(message.notification); return 201; } });
+    const id = phones.add({ subscription: SUBSCRIPTION, lang, person: 'alice' });
+    phones.poll({ id, lang, got: 0, later: {} }, { table: '1', access: 'secret', visible: true, people: { alice: 'a', bob: 'b', carol: 'c' }, state });
+    const said = [];
+    for (const step of steps.slice(1)) {
+      state = view(step);
+      page.state = view(step);
+      await page.poll();
+      clock.at += 20000;
+      await phones.tick();
+      const [mine, theirs] = [page.notifications.splice(0).map(({ title, body, tag, data }) => ({ title, body, tag, path: data.url })),
+        sent.splice(0).map(({ title, body, tag, navigate }) => ({ title, body, tag, path: new URL(navigate).pathname }))]
+        .map(rows => rows.sort((a, b) => a.tag.localeCompare(b.tag)));
+      assert.deepEqual(theirs, mine, lang);
+      said.push(mine.length);
+    }
+    assert.deepEqual(said, [9, 1, 1], 'neuf annonces d’un coup, le départ de la Battle, sa fin');
+  }
 });
 
 test('demandes : fenêtre bloquante, une demande à la fois dans l’ordre, pour chaque personne du téléphone', async () => {
@@ -2254,7 +2510,7 @@ test('Battle : proposition à plusieurs, créneaux ouverts sur le catalogue, ret
 // reste ouvert et la notification y ramène.
 test('Battle : « Rejoindre la Battle » ouvre la télécommande KaraFun dans un nouvel onglet ; à la fin, notification puis « Te revoilà ! »', async () => {
   const LINK = 'https://www.karafun.fr/123456';
-  const alerts = { secure: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { secure: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   const hide = async (page, hidden) => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
   const page = await open(alerts);
   assert.equal(page.node('battleJoin').hidden, true, 'pas de Battle en tête de KaraFun : pas de bouton');
@@ -5034,7 +5290,7 @@ test('duo ouvert : une seule carte pour tous les appels, une vibration et un son
   let refusal = null;
   const page = await open({ state: baseState({ openDuets: [openDuet('o1', 'Léa', 'Titre'), openDuet('o2', 'Max', 'Rock'),
     openDuet('o3', 'Zoé', 'Slow'), openDuet('o4', 'Ugo', 'Trop')] }), hidden: true, secure: true, audio: {},
-    notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' }, session: sessionMap(),
+    notification: { permission: 'granted' }, storage: { kfAlerts: '1' }, session: sessionMap(),
     respond: url => url === '/api/table/duet/join' && refusal ? reply(409, { error: refusal }) : undefined });
   const cards = () => page.node('infoBar').querySelectorAll('.info-item');
   const rows = () => page.node('infoBar').querySelectorAll('.open-calls li').map(row => row.querySelector('.open-what').textContent);
@@ -5802,7 +6058,7 @@ test('candidatures : « Duos uniquement » basculé par le bar, la fenêtre ouve
   assert.equal(page.vibrations.length, rung, 'rallumé : pas de nouvelle vibration');
   // Page cachée : aucune seconde notification ; avec `renotify`, elle
   // sonnerait de nouveau (relecture de f33419d).
-  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   for (const worker of [false, true]) {
     const hidden = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: pickState({ duoOnly: true }) });
     await hidden.settle();
@@ -5810,7 +6066,7 @@ test('candidatures : « Duos uniquement » basculé par le bar, la fenêtre ouve
     await hidden.poll();
     hidden.state.rules = { duoOnly: true };
     await hidden.poll();
-    assert.deepEqual(hidden.notifications.map(n => n.tag), ['pick:alice:e1:1000-1'],
+    assert.deepEqual(hidden.notifications.map(n => n.tag), ['pick:alice:e1-1'],
       `${worker ? 'service worker' : 'notification de la page'} : l’arrivée seulement, rien aux deux bascules`);
   }
 });
@@ -5883,7 +6139,7 @@ test('candidatures : « Plus tard (10 min) » tient quand le bar coupe « Duos u
 // le volet. Sans `renotify`, la notification encore affichée était remplacée
 // sans son ni vibration, et une page cachée ne vibre pas.
 test('candidatures : remise à plus tard, la fenêtre revient en alertant sur une page cachée, sous l’étiquette de sa première notification', async () => {
-  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   for (const worker of [false, true]) {
     const page = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: pickState() });
     const hide = async hidden => { page.document.hidden = hidden; page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
@@ -5900,10 +6156,19 @@ test('candidatures : remise à plus tard, la fenêtre revient en alertant sur un
     await page.tap('attentionChoices', '[data-attn="later"]');
     await hide(true);
     await later(10 * 60000 + 1000, () => page.poll());
-    const tag = 'pick:alice:e1:1000-1';
+    const tag = 'pick:alice:e1-1';
     assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify, !!n.worker]), [[tag, true, worker], [tag, true, worker], [tag, true, worker]],
       `${worker ? 'service worker' : 'notification de la page'} : arrivée, retour au basculement, retour au terme, chacun en alertant`);
   }
+});
+
+test('notifications : un nouveau candidat remplace la notification de l’appel, en alertant, au lieu de s’y ajouter', async () => {
+  const page = await open({ hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' }, state: pickState() });
+  await page.settle();
+  const requests = page.state.tablePeople[0].joinRequests;
+  requests.push({ ...requests[0], fromId: 'lea', fromName: 'Léa', at: 5000 });
+  await page.poll();
+  assert.deepEqual(page.notifications.map(n => [n.tag, n.renotify]), [['pick:alice:e1-1', true], ['pick:alice:e1-1', true]]);
 });
 
 // Relecture de f33419d, complétée par celle de 0524e65 : `renotify` sert
@@ -5914,7 +6179,7 @@ test('candidatures : remise à plus tard, la fenêtre revient en alertant sur un
 // laisserait de nouveau passer ces retours sans son ni vibration sur un
 // téléphone verrouillé.
 test('notifications : invitation, « Duo ? » et vote Battle remis à plus tard, « Je suis là » du tour suivant reviennent sous leur étiquette, en alertant', async () => {
-  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   const snoozed = async (state, tag, what) => {
     for (const worker of [false, true]) {
       const page = await open({ ...alerts, ...(worker ? { secure: true, serviceWorker: 'active' } : {}), state: state() });
@@ -5949,7 +6214,7 @@ test('notifications : invitation, « Duo ? » et vote Battle remis à plus tard,
 // lectures (une par minute dans Chrome en arrière-plan). Au troisième manque
 // silencieux, le titre est retiré.
 test('« Je suis là » redemandé après un manque : chaque demande sonne et se notifie, même sans l’avoir vue s’effacer', async () => {
-  const page = await open({ hidden: true, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } });
+  const page = await open({ hidden: true, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } });
   const alice = page.state.tablePeople[0];
   Object.assign(alice, { needConfirm: true, presenceAsk: 'e1:0' });
   await page.poll();
@@ -6084,7 +6349,7 @@ test('duo ouvert : ceux qui reçoivent l’appel lisent l’artiste et le mot de
     [undefined, 'Léa · Table 2 cherche un partenaire pour « Titre » (Artiste)', `« ${note} »`, `Léa précise : « ${note} »`],
     [['en'], 'Léa · Table 2 is looking for a duet partner for “Titre” (Artiste)', `“${note}”`, `Léa says: “${note}”`]]) {
     const page = await open({ ...(languages ? { languages } : {}), state: baseState({ queue: [line(noted)], openDuets: [noted] }), hidden: true, secure: true,
-      audio: {}, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' }, session: sessionMap() });
+      audio: {}, notification: { permission: 'granted' }, storage: { kfAlerts: '1' }, session: sessionMap() });
     const notes = id => page.node(id).querySelectorAll('.open-note');
     // Un seul appel : sa phrase avec l'artiste, puis le mot de l'auteur.
     assert.ok(page.node('infoBar').querySelector('.info-item p').textContent.startsWith(sentence));
@@ -6289,7 +6554,7 @@ test('duo ouvert : proposé aussi depuis le choix du partenaire (« Duos uniquem
 });
 
 test('duo ouvert : un seul signal par auteur en cinq minutes, aucun sur le téléphone qui gère l’auteur ; un appel rouvert est un nouvel appel ; la carte reste', async () => {
-  const loud = { hidden: true, secure: true, audio: {}, notification: { permission: 'granted' }, storage: { 'kfAlerts:1:secret': '1' } };
+  const loud = { hidden: true, secure: true, audio: {}, notification: { permission: 'granted' }, storage: { kfAlerts: '1' } };
   // Téléphone de la table de Léa, qui gère aussi Alice : Alice peut
   // postuler, mais le téléphone où Léa vient d'ouvrir son appel ne sonne pas.
   const state = baseState({ openDuets: [openDuet('o1', 'Léa', 'Titre', { ownerId: 'lea' })] });
@@ -6906,28 +7171,29 @@ test('B3 : messages chez l’invitant, quatre cas en français et en anglais, pe
     'Léa agrees to sing “Toxic” with Alice.']);
 });
 
-test('B3 : notifications des quatorze messages de duo : inscription /sw.js en contexte sûr, showNotification si active (titre, texte, tag, data.url sans paramètres), sinon new Notification ; une seule par message ; rechargement sans renotifier ; les autres messages non', async () => {
+test('B3 : notifications des quatorze messages de duo et des titres retirés : inscription /sw.js en contexte sûr, showNotification si active (titre, texte, tag, data.url sans paramètres), sinon new Notification ; une seule par message ; rechargement sans renotifier ; les autres messages non', async () => {
   const DUO = ['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused', 'joinMissed',
     'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered', 'openAutoChosen'];
-  const OTHERS = ['presenceRemoved', 'tooLongRemoved', 'closingPulled'];
+  const REMOVED = ['presenceRemoved', 'tooLongRemoved', 'closingPulled'];
+  const OTHERS = ['tableMoved'];
   const withNotices = kinds => {
     const state = baseState();
     state.tablePeople[0] = person('alice', 'Alice', { inbox: kinds.map((kind, i) => ({ id: `n${i}`, kind, params: { name: 'Léa', title: 'Toxic', fromId: 'autre' }, at: Date.now() })) });
     return state;
   };
-  const alerts = { secure: true, hidden: true, notification: { permission: 'granted' }, search: '?invitation=jeton', storage: { 'kfAlerts:1:secret': '1' } };
+  const alerts = { secure: true, hidden: true, notification: { permission: 'granted' }, search: '?invitation=jeton', storage: { kfAlerts: '1' } };
   // Mémoire de l'onglet (messages déjà signalés) : sessionStorage, gardé au rechargement.
   const tab = new Map();
   const session = { getItem: key => tab.has(key) ? tab.get(key) : null, setItem: (key, value) => tab.set(key, String(value)), removeItem: key => tab.delete(key) };
   // Inscription active : chaque message de duo passe par showNotification.
-  const page = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]) });
+  const page = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...REMOVED, ...OTHERS]) });
   assert.deepEqual(page.workerRegistrations, [['/sw.js', { scope: '/t/' }]]);
   await page.settle();
   assert.deepEqual(page.notifications.map(n => [n.title, n.worker, n.tag, n.data?.url]),
-    DUO.map((kind, i) => ['Karaoké : duo', true, `notice:n${i}-1`, '/t/1/secret']), 'quatorze, sans paramètres dans data.url');
+    [...DUO, ...REMOVED].map((kind, i) => [DUO.includes(kind) ? 'Karaoké : duo' : 'Karaoké : titre retiré', true, `notice:n${i}-1`, '/t/1/secret']), 'sans paramètres dans data.url');
   assert.ok(page.notifications.every(n => n.body && !n.body.includes('undefined')), 'texte du message');
   // Rechargement avec le même stockage : rien de nouveau.
-  const again = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...OTHERS]), storage: Object.fromEntries(page.storage) });
+  const again = await open({ ...alerts, session, serviceWorker: 'active', state: withNotices([...DUO, ...REMOVED, ...OTHERS]), storage: Object.fromEntries(page.storage) });
   await again.settle();
   assert.equal(again.notifications.length, 0);
   // Page visible : aucune notification. Hors contexte sûr : pas d'inscription.
@@ -6978,14 +7244,21 @@ const follows = page => page.posts.filter(([url]) => url === '/api/table/person/
 
 test('C3 : personne seule déplacée : un seul follow, jeton recopié sous la nouvelle table, page ouverte dans cet onglet', async () => {
   const state = baseState({ managedIds: [], relocated: [RELOCATED('alice', 'Alice', ANNIV)] });
-  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), 'kfAlerts:1:secret': '1' },
+  const page = await open({ state, storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a' }), kfAlerts: '1' },
     respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
   assert.deepEqual(follows(page).map(([, body]) => body), [{ table: '1', access: 'secret', token: 'jeton-a' }]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:Anniv Julie:acces-neuf')), { alice: 'jeton-a' });
-  assert.equal(page.storage.get('kfAlerts:Anniv Julie:acces-neuf'), '1', 'notifications recopiées');
+  assert.equal(page.storage.get('kfAlerts'), '1', 'notifications : un seul choix par téléphone, rien à recopier');
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), {}, 'jeton oublié pour cette table');
   assert.deepEqual(page.assigned, ['/t/Anniv%20Julie/acces-neuf']);
   assert.equal(page.node('infoBar').attrs['aria-atomic'], 'false');
+});
+
+test('C3 : notifications activées : le suivi dit au serveur quel téléphone le fait', async () => {
+  const { page } = await alertsPage({ storage: { ...ON, kfAlertsId: 'abonne-1' }, state: baseState({ managedIds: [], alerts: true, relocated: [RELOCATED('alice', 'Alice', ANNIV)] }),
+    respond: url => url === '/api/table/person/follow' ? { url: followUrl('Anniv Julie'), personId: 'alice' } : undefined });
+  const [follow] = page.requests.filter(({ url }) => url === '/api/table/person/follow');
+  assert.equal(JSON.parse(follow.headers['x-alerts']).id, 'abonne-1');
 });
 
 // Relecture (passe 12) : la mémoire des candidats vus (`picks`) suit la
@@ -7535,7 +7808,7 @@ test('C3 : suivi d’Alice vers « En solo » en cours refusé SOLO_DEVICE_USED,
 
 test('C3 : « Qui le garde ? » sans Array.prototype.at (Safari 14, Chrome 85), page cachée : question, notification « réponse attendue »', async () => {
   const page = await open({ noArrayAt: true, state: BOTH_SOLO(), hidden: true, notification: { permission: 'granted' }, audio: {},
-    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }), 'kfAlerts:1:secret': '1' } });
+    storage: { 'kfPeople:1:secret': JSON.stringify({ alice: 'jeton-a', bob: 'jeton-b' }), kfAlerts: '1' } });
   assert.deepEqual(KEEP_BUTTONS(page), ['Alice', 'Bob']);
   assert.notEqual(page.node('conn').textContent, 'Hors ligne');
   assert.deepEqual(page.notifications.map(notice => [notice.title, String(notice.body).replace(/[  ]/g, ' ')]),

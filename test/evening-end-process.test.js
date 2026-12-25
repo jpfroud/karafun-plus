@@ -18,6 +18,7 @@
 // serveur, soirées posées dans data/) servent aux scénarios du qa du second
 // commit : les essais ne tournent que si le fichier est lancé directement.
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -25,6 +26,7 @@ const { choosePorts, portFree } = require('./ports');
 const { serverEnv, sandboxCopy, launch, waitLine, apresHuitHeures } = require('./server-mode-startup.test');
 const { recopierFixture, DAY, MIN } = require('./journaux-tires');
 const { NightStateStore } = require('../night-state');
+const { newKeys } = require('../lib/web-push');
 const { parseLines } = require('../evening-journal');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -604,7 +606,7 @@ fs.writeFileSync = function (file, ...rest) {
     } finally { fake.close(); }
   });
 
-  test('A2 : rien à clore (mode PC) : une soirée sans table ordinaire, antidatée de deux jours, n’est jamais close ; installation neuve : la table « 1 » du premier lancement est close le lendemain, son QR révoqué, et ne revient pas', async () => {
+  test('A2 : rien à clore (mode PC) : une soirée sans table ordinaire, antidatée de deux jours, n’est jamais close ; installation neuve : la table « 1 » du premier lancement est close le lendemain, son QR révoqué, ses téléphones notifiés oubliés, et ne revient pas', async () => {
     const port = await portsEssai();
     const env = envEssai('pc');
     // Soirée vide : data/tables.json ne garde que « En solo ».
@@ -624,8 +626,14 @@ fs.writeFileSync = function (file, ...rest) {
     const first = await premiereSoiree(fresh, port, env);
     const tables = () => JSON.parse(fs.readFileSync(path.join(fresh, 'data', 'tables.json'), 'utf8')).tables.map(t => t.id);
     assert.ok(tables().includes('1'), 'table « 1 » au premier lancement');
+    // Un téléphone notifié ce soir-là s'en va avec la soirée, même close au démarrage.
+    const phones = path.join(fresh, 'data', 'phone-alerts.json');
+    const ecdh = crypto.createECDH('prime256v1');
+    fs.writeFileSync(phones, JSON.stringify({ version: 1, keys: newKeys(), phones: [{ endpoint: 'https://web.push.apple.com/essai',
+      p256dh: ecdh.generateKeys('base64url'), auth: crypto.randomBytes(16).toString('base64url'), lang: 'fr', person: 'p1', pages: [] }] }));
     antidater(fresh, DEUX_JOURS);
     await premiereSoiree(fresh, port, env);
+    assert.deepEqual(JSON.parse(fs.readFileSync(phones, 'utf8')).phones, [], 'téléphones de la veille oubliés');
     assert.notEqual(soireeSauvegardee(fresh), first, 'la soirée du premier lancement est close');
     assert.deepEqual(tables(), ['Comptoir'], 'table « 1 » close, son QR révoqué');
     await premiereSoiree(fresh, port, env);

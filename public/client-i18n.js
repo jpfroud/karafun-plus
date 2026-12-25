@@ -1,16 +1,17 @@
 /* Traductions de la page des chanteurs (client.html). La page du bar reste
  * en français.
  *
- * Clé : le texte français exact écrit dans client.html, dans t('…') ou dans
- * un élément marqué data-i18n / data-i18n-attr. {nom} est un paramètre
- * remplacé à l'affichage. Une clé employée avec tp(n, …) a pour valeur
+ * Clé : le texte français exact écrit dans client.html ou alerts.js, dans
+ * t('…') ou dans un élément marqué data-i18n / data-i18n-attr. {nom} est un
+ * paramètre remplacé à l'affichage. Une clé employée avec tp(n, …) a pour valeur
  * [singulier, pluriel] ; en anglais, seul 1 est au singulier.
  * `errors` traduit les messages d'erreur du serveur, `errorPatterns` ceux qui
  * contiennent une valeur ({1} = première partie entre parenthèses).
  * Un texte sans traduction reste en français : test/client-i18n.test.js
- * vérifie que chaque texte de la page a sa traduction ici.
+ * vérifie que chaque texte de la page a sa traduction ici. Chargé aussi par le
+ * serveur, pour les notifications (lib/phone-alerts.js).
  */
-window.CLIENT_TRANSLATIONS = {
+(typeof window === 'object' ? window : module.exports).CLIENT_TRANSLATIONS = {
   en: {
     texts: {
       // Demandes à traiter, infos, son et vibration (v1.4)
@@ -65,7 +66,25 @@ window.CLIENT_TRANSLATIONS = {
       'Ou écris un petit mot (80 caractères au plus)': 'Or write a short note (80 characters max)',
       'Envoyer': 'Send',
       'Refuser sans rien dire': 'Just decline',
-      // Notifications du navigateur (B3, X3).
+      // Notifications du téléphone et du navigateur (alerts.js).
+      'Touche ici, puis « Je suis là ».': 'Tap here, then “I’m here”.',
+      'Demande de duo pour {name}': 'Duet request for {name}',
+      'Choisis le partenaire de {name}': 'Choose {name}’s partner',
+      'Prépare-toi, {name} !': 'Get ready, {name}!',
+      'Juste après la chanson en cours, c’est à toi.': 'You’re up right after the current song.',
+      'Karaoké : titre retiré': 'Karaoke: song removed',
+      'Notifications activées': 'Notifications on',
+      'Duo, Battle, ton tour qui approche : tout arrive ici, même téléphone verrouillé.': 'Duets, Battles, your turn coming up: it all arrives here, even with your phone locked.',
+      'Notifications activées, même téléphone verrouillé.': 'Notifications on, even with your phone locked.',
+      'Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.': 'You can lock your phone: duets, Battles and your turn arrive as notifications.',
+      'Notifications sur iPhone': 'Notifications on iPhone',
+      'L’iPhone ne notifie que depuis une icône de l’écran d’accueil :': 'iPhone only sends notifications from an icon on the Home Screen:',
+      'Touche Partager (le carré avec une flèche ; sur un iPhone récent, dans le menu ⋯), puis « Sur l’écran d’accueil » et « Ajouter ».': 'Tap Share (the square with an arrow; on a recent iPhone, in the ⋯ menu), then “Add to Home Screen” and “Add”.',
+      'Ouvre l’icône « Karaoké » qui vient d’apparaître : ton prénom et tes chansons t’y attendent.': 'Open the new “Karaoké” icon: your name and your songs are waiting there.',
+      'Activation en cours…': 'Turning on…',
+      'Touches-y « Activer les notifications », puis autorise-les.': 'There, tap “Turn on notifications”, then allow them.',
+      'Après la soirée, tu peux supprimer l’icône.': 'After the night, you can delete the icon.',
+      'J’ai compris': 'Got it',
       'Karaoké : duo': 'Karaoke: duet',
       'Karaoké : la Battle commence': 'Karaoke: the Battle is starting',
       'Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.': 'Tap here, then “Join the Battle”: your phone becomes a microphone.',
@@ -790,6 +809,7 @@ window.CLIENT_TRANSLATIONS = {
 
     // Messages renvoyés par le serveur aux téléphones des chanteurs.
     errors: {
+      'Ce navigateur ne permet pas de recevoir les notifications.': 'This browser can’t receive notifications.',
       'Scanne le QR code de ta table pour consulter le catalogue.': 'Scan your table’s QR code to browse the catalogue.',
       'Beaucoup de recherches en ce moment. Réessaie dans quelques secondes.': 'Many people are searching right now. Try again in a few seconds.',
       'Ce soir, le bar ne prend que des duos : choisis un titre puis « Chanter en duo ».': 'Tonight the bar only takes duets: pick a song, then “Sing a duet”.',

@@ -38,7 +38,7 @@ test('pages : aucun gestionnaire dans une balise ni lien javascript:, que la pol
 
 test('fichier compressé une fois par version, le même contenu à l’arrivée', () => {
   const prepare = createStaticFiles();
-  for (const file of [...PAGES, 'app.css', 'client-i18n.js', 'bar-logo.js']) {
+  for (const file of [...PAGES, 'app.css', 'client-i18n.js', 'alerts.js', 'bar-logo.js']) {
     const raw = fs.readFileSync(path.join(PUBLIC, file));
     const first = prepare(file, raw);
     assert.ok(zlib.gunzipSync(first.gzip).equals(raw), file);
@@ -48,6 +48,21 @@ test('fichier compressé une fois par version, le même contenu à l’arrivée'
   }
   const changed = prepare('app.css', Buffer.from('body { color: red; }'));
   assert.equal(zlib.gunzipSync(changed.gzip).toString(), 'body { color: red; }', 'fichier modifié : la nouvelle version');
+});
+
+// Page posée sur l'écran d'accueil : la seule que l'iPhone laisse notifier, et
+// seulement avec cet affichage. Sans adresse de départ : chacun garde la sienne.
+test('écran d’accueil : la page y devient une application, avec ses icônes', () => {
+  const html = fs.readFileSync(path.join(PUBLIC, 'client.html'), 'utf8');
+  assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/);
+  const manifest = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'manifest.webmanifest'), 'utf8'));
+  assert.deepEqual([manifest.display, manifest.scope, 'start_url' in manifest], ['standalone', '/t/', false]);
+  const apple = html.match(/<link rel="apple-touch-icon" href="([^"]+)">/)[1];
+  for (const { src, sizes } of [...manifest.icons, { src: apple, sizes: '180x180' }]) {
+    const image = fs.readFileSync(path.join(PUBLIC, src));
+    assert.equal(image.toString('latin1', 1, 4), 'PNG', src);
+    assert.equal(`${image.readUInt32BE(16)}x${image.readUInt32BE(20)}`, sizes, src);
+  }
 });
 
 const download = (port, url, headers = {}) => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: url, headers }, res => {
@@ -61,11 +76,12 @@ test('vrai serveur : pages et fichiers compressés pour qui l’accepte, en clai
   await staff('/api/staff/tables-create', { count: 1 });
   const table = await tablePath('1');
   for (const [url, file] of [[table, 'client.html'], [`/staff?key=${key}`, 'staff.html'], [`/stats?key=${key}`, 'stats.html'],
-    [`/print?key=${key}`, 'print.html'], ['/app.css', 'app.css'], ['/client-i18n.js', 'client-i18n.js'], ['/bar-logo.js', 'bar-logo.js'], ['/sw.js', 'sw.js']]) {
+    [`/print?key=${key}`, 'print.html'], ...['app.css', 'client-i18n.js', 'alerts.js', 'bar-logo.js', 'sw.js', 'manifest.webmanifest',
+      'icon-180.png', 'icon-192.png', 'icon-512.png', 'badge.png'].map(name => [`/${name}`, name])]) {
     const raw = fs.readFileSync(path.join(PUBLIC, file));
     const zipped = await download(port, url, { 'accept-encoding': 'gzip, deflate' });
     assert.deepEqual([zipped.status, zipped.headers['content-encoding'], zipped.headers.vary, zipped.headers['cache-control']],
-      [200, 'gzip', 'Accept-Encoding', 'no-store'], file);
+      [200, 'gzip', 'Accept-Encoding', file.endsWith('.png') ? 'public, max-age=86400' : 'no-store'], file);
     assert.ok(zlib.gunzipSync(zipped.body).equals(raw), `${file} : même contenu`);
     const plain = await download(port, url);
     assert.deepEqual([plain.status, plain.headers['content-encoding'], plain.body.equals(raw)], [200, undefined, true], file);

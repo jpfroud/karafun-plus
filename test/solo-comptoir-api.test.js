@@ -116,8 +116,10 @@ async function ok(path, body, cookie = '') {
     token: alice.value.token }), alice.cookie)).value;
   assert.deepEqual((await tableState()).recoveryPeople.map(p => p.id), [alice.value.id],
     'un code actif rend seulement ce profil disponible pour une reprise');
-  assert.deepEqual((await tableState('', alice.cookie)).recoveryPeople.map(p => p.id), [alice.value.id],
-    'le téléphone qui a perdu son jeton peut récupérer son propre profil');
+  assert.deepEqual((await tableState('', alice.cookie)).restored, [{ id: alice.value.id, token: alice.value.token }],
+    'le téléphone qui a perdu son jeton retrouve son propre profil');
+  assert.deepEqual((await tableState('perime', alice.cookie)).recoveryPeople.map(p => p.id), [alice.value.id],
+    'avec un jeton périmé, il peut le récupérer par code');
   assert.deepEqual((await tableState('', bob.cookie)).recoveryPeople, [],
     'le téléphone de Bob ne voit pas la reprise d’Alice');
   const takenPhone = await request('/api/table/person/claim', fields({ personId: alice.value.id,

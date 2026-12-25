@@ -27,7 +27,7 @@ const { loadPlaywright, skipped } = require('./playwright-browser');
 const root = path.join(__dirname, '..');
 const ORIGIN = 'http://karaoke.test';
 const FILES = { '/t/1/secret': ['client.html', 'text/html'], '/app.css': ['app.css', 'text/css'],
-  '/client-i18n.js': ['client-i18n.js', 'text/javascript'] };
+  '/client-i18n.js': ['client-i18n.js', 'text/javascript'], '/alerts.js': ['alerts.js', 'text/javascript'] };
 const QR = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9H0z" fill="#000"/></svg>')}`;
 
 const person = (id, name, extra = {}) => ({ id, name, active: true, songs: [], invites: [], inKaraFun: [], joinRequests: [],
@@ -43,7 +43,7 @@ const stateOf = (extra = {}) => ({
 async function openPage(browser, { width = 390, height = 664, state = stateOf(), locale = 'fr-FR', tokens = {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, locale, reducedMotion: 'reduce' });
   await context.addInitScript(people => {
-    try { localStorage.setItem('kfAlerts:1:secret', '1'); localStorage.setItem('kfPeople:1:secret', people); } catch (_) { /* privé */ }
+    try { localStorage.setItem('kfAlerts', '1'); localStorage.setItem('kfPeople:1:secret', people); } catch (_) { /* privé */ }
   }, JSON.stringify(tokens));
   const page = await context.newPage();
   const asked = [];

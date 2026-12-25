@@ -7,6 +7,12 @@
 <meta name="referrer" content="no-referrer">
 <title>Karaoké — ma table</title>
 <link rel="stylesheet" href="/app.css">
+<!-- Page posée sur l'écran d'accueil : la seule que l'iPhone laisse notifier. -->
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Karaoké">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
   .client .intro { margin: 0 0 14px; }
   .client h2 { font-size: 20px; margin: 0 0 8px; }
@@ -621,8 +627,13 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="/client-i18n.js"></script>
+<script src="/alerts.js"></script>
 <script>
 (() => {
+  // Demandes à traiter et mots des annonces, les mêmes que ceux du serveur
+  // (alerts.js). Fichier perdu en route (Wi-Fi du bar) : la page se recharge.
+  const ALERTS = window.CLIENT_ALERTS;
+  if (!ALERTS) { setTimeout(() => location.reload(), 3000); return; }
   const $ = id => document.getElementById(id);
   const segments = location.pathname.split('/').filter(Boolean);
   let tableId = '', access = '';
@@ -653,7 +664,13 @@
   }
   const tokenKey = `kfTok:${tableId}:${access}`;
   const tokensKey = `kfPeople:${tableId}:${access}`;
-  const alertsKey = `kfAlerts:${tableId}:${access}`;
+  // Choix des notifications : un seul par téléphone, gardé d'une table et d'une
+  // soirée à l'autre. Relu à chaque usage : un autre onglet a pu le changer.
+  const alertsKey = 'kfAlerts';
+  let alertsChoice = null; // stockage désactivé : le choix de cette page
+  function alertsWanted() {
+    try { return (localStorage.getItem(alertsKey) ?? alertsChoice) === '1'; } catch (_) { return alertsChoice === '1'; }
+  }
   let legacyToken = '';
   let personTokens = {};
   try {
@@ -663,8 +680,6 @@
   } catch (_) { /* Stockage désactivé. */ }
   const signalsKey = `kfSignals:${tableId}:${access}`;
   const attentionKey = `kfAttention:${tableId}:${access}`;
-  let alertsEnabled = false;
-  try { alertsEnabled = localStorage.getItem(alertsKey) === '1'; } catch (_) { /* Stockage désactivé. */ }
   let signalsOn = true;
   try { signalsOn = localStorage.getItem(signalsKey) !== '0'; } catch (_) { /* Stockage désactivé : son actif. */ }
   let audioContext = null;
@@ -778,9 +793,9 @@
     const match = /^\/t\/([^/]+)\/([^/?#]+)/.exec(String(url || ''));
     return match ? { id: decodeURIComponent(match[1]), access: decodeURIComponent(match[2]) } : null;
   }
-  // Jeton copié sous la clé de la nouvelle table, puis oublié ici ; choix des
-  // notifications et du son recopiés si la nouvelle page n'en a pas ; « Plus
-  // tard » encore valables et infos fermées recopiés dans la mémoire de l'onglet.
+  // Jeton copié sous la clé de la nouvelle table, puis oublié ici ; choix du son
+  // recopié si la nouvelle page n'en a pas ; « Plus tard » encore valables et
+  // infos fermées recopiés dans la mémoire de l'onglet.
   function copyToTable(id, url) {
     const target = followTarget(url);
     if (!target) return;
@@ -790,7 +805,6 @@
       const tokens = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
       tokens[id] = personTokens[id];
       localStorage.setItem(key('kfPeople'), JSON.stringify(tokens));
-      if (localStorage.getItem(key('kfAlerts')) === null) localStorage.setItem(key('kfAlerts'), alertsEnabled ? '1' : '0');
       if (localStorage.getItem(key('kfSignals')) === null) localStorage.setItem(key('kfSignals'), signalsOn ? '1' : '0');
     } catch (_) { /* Stockage désactivé : « Ouvrir sa page » reste possible. */ }
     try {
@@ -883,7 +897,7 @@
     followingId = id;
     let next = false;
     try {
-      const data = await request('/api/table/person/follow', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const data = await request('/api/table/person/follow', { method: 'POST', headers: { 'Content-Type': 'application/json', ...alertsHeader() },
         body: JSON.stringify({ table: tableId, access, token: personTokens[id] }) });
       copyToTable(id, data.url);
       Object.assign(entry, { status: 'done', url: data.url });
@@ -994,28 +1008,9 @@
     const saved = localStorage.getItem(langKey);
     if (saved === 'fr' || saved === 'en') lang = saved;
   } catch (_) { /* Stockage désactivé : langue du téléphone. */ }
-  // Le texte français sert de clé ; une phrase sans traduction reste en
-  // français. {nom} est remplacé par le paramètre du même nom. En français,
-  // « de » s'élide devant une voyelle ou un h (« d’Alice »), et « ? » ou
-  // « ! » restent sur la ligne du mot qui les précède (espace insécable).
-  const fill = (text, params, french = true) => {
-    const out = String(text).replace(/(\bde )?\{(\w+)\}/g, (all, de, name) => {
-      if (params[name] == null) return all;
-      const value = String(params[name]);
-      return de ? (french && /^[aeiouyàâäéèêëîïôöûùüh]/i.test(value) ? `d’${value}` : `de ${value}`) : value;
-    });
-    return french ? out.replace(/ ([?!])(?=\s|$)/g, '\u00a0$1') : out;
-  };
-  const t = (french, params = {}) => {
-    const english_ = lang === 'en' && typeof english.texts?.[french] === 'string' ? english.texts[french] : null;
-    return fill(english_ ?? french, params, english_ === null);
-  };
-  // Pluriel : la clé est la forme française au singulier, traduite par
-  // [singulier, pluriel]. 0 est au singulier en français, au pluriel en anglais.
-  function tp(n, one, many, params = {}) {
-    const forms = lang === 'en' ? english.texts?.[one] : null;
-    return fill(Array.isArray(forms) ? forms[n === 1 ? 0 : 1] : n > 1 ? many : one, { n, ...params }, !Array.isArray(forms));
-  }
+  const { t, tp } = ALERTS.translator(english, () => lang);
+  const { declineAnswers, levelText, levelStars, noticeText, callText, nextText, question,
+    askingNotice, nextNotice, noticeTitle, callNotice, battleStartNotice, battleEndNotice } = ALERTS.wording({ t, tp });
   // Messages d'erreur du serveur (en français) : traduits s'ils sont connus.
   function serverText(message) {
     if (lang !== 'en' || !message) return message;
@@ -1190,8 +1185,8 @@
   }
 
   function saveAlertPreference(value) {
-    alertsEnabled = !!value;
-    try { localStorage.setItem(alertsKey, alertsEnabled ? '1' : '0'); }
+    alertsChoice = value ? '1' : '0';
+    try { localStorage.setItem(alertsKey, alertsChoice); }
     catch (_) { /* Les alertes restent actives pendant cette visite. */ }
     renderAlertPreference();
   }
@@ -1199,15 +1194,40 @@
   // Son et vibration dans la page : actifs par défaut, coupés d'un geste.
   // Les notifications du navigateur restent un choix (HTTPS et autorisation).
   function renderAlertPreference() {
+    const wanted = alertsWanted();
     const systemAvailable = !!(window.isSecureContext && window.Notification &&
-      (alertsEnabled ? Notification.permission === 'granted' : Notification.permission !== 'denied'));
+      (wanted ? Notification.permission === 'granted' : Notification.permission !== 'denied'));
     $('signalsToggle').textContent = signalsOn ? t('🔔 Son et vibration : activés') : t('🔕 Son et vibration : coupés');
     $('signalsToggle').setAttribute('aria-pressed', String(signalsOn));
-    $('alertsToggle').textContent = alertsEnabled ? t('Désactiver les notifications') : t('Activer les notifications');
-    $('alertsToggle').setAttribute('aria-pressed', String(alertsEnabled));
-    $('alertsToggle').hidden = !systemAvailable && !alertsEnabled;
-    // Une ligne, la même que les notifications soient possibles ou non (E2).
-    $('alertsHelp').textContent = t('Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
+    $('alertsToggle').textContent = wanted ? t('Désactiver les notifications') : t('Activer les notifications');
+    $('alertsToggle').setAttribute('aria-pressed', String(wanted));
+    $('alertsToggle').hidden = !systemAvailable && !wanted && !needsHomeScreen();
+    // Une ligne (E2) : la page peut dormir, ou doit rester ouverte.
+    $('alertsHelp').textContent = wanted && state?.alerts === true ? t('Tu peux verrouiller ton téléphone : duos, Battle et ton passage arrivent en notification.')
+      : t('Garde cette page ouverte : les demandes de duo et l’annonce de ton passage s’affichent ici.');
+  }
+
+  // iPhone et iPad : dans Safari, aucune notification ; il faut d'abord poser la
+  // page sur l'écran d'accueil, ce que la fiche explique. Depuis iOS 17.2 et
+  // dans Safari seulement : avant, ou posée par un autre navigateur, l'icône ne
+  // retrouverait pas la personne (devicePeople).
+  function needsHomeScreen() {
+    const browser = String(navigator.userAgent || '');
+    if (!window.isSecureContext || window.Notification || navigator.standalone !== false || inAppBrowser ||
+      /\b(?:CriOS|FxiOS|EdgiOS|OPiOS|OPT|GSA|DuckDuckGo|Ddg)\//.test(browser)) return false;
+    const [, major, minor] = /\bOS (\d+)_(\d+)/.exec(browser) || [];
+    return !(Number(major) < 17 || (Number(major) === 17 && Number(minor) < 2));
+  }
+  function openHomeScreenSheet() {
+    openSheet(`<div class="row"><h3 class="grow">${esc(t('Notifications sur iPhone'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      <p class="small">${esc(t('L’iPhone ne notifie que depuis une icône de l’écran d’accueil :'))}</p>
+      <ol class="transfer-steps">
+        <li>${esc(t('Touche Partager (le carré avec une flèche ; sur un iPhone récent, dans le menu ⋯), puis « Sur l’écran d’accueil » et « Ajouter ».'))}</li>
+        <li>${esc(t('Ouvre l’icône « Karaoké » qui vient d’apparaître : ton prénom et tes chansons t’y attendent.'))}</li>
+        <li>${esc(t('Touches-y « Activer les notifications », puis autorise-les.'))}</li>
+      </ol>
+      <p class="tiny muted">${esc(t('Après la soirée, tu peux supprimer l’icône.'))}</p>
+      <div class="sheet-actions"><button type="button" class="btn primary" data-close-sheet>${esc(t('J’ai compris'))}</button></div>`);
   }
 
   function soundAlert() {
@@ -1258,22 +1278,81 @@
   const WORKER_WAIT_MS = 3000;
   function registerWorker() {
     if (workerState !== 'none' || !window.isSecureContext || !navigator.serviceWorker?.register) return;
-    if (!alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+    if (!alertsWanted() || !window.Notification || Notification.permission !== 'granted') return;
     workerState = 'pending';
     try {
       Promise.resolve(navigator.serviceWorker.register('/sw.js', { scope: '/t/' })).catch(() => { workerState = 'refused'; });
     } catch (_) { workerState = 'refused'; }
   }
-  // Inscription active, ou null après 3 s : `ready` ne se résout jamais si
-  // l'installation échoue.
-  function workerReady() {
+  // Réponse attendue `ms` au plus ; null sans réponse ou en cas d'échec.
+  function within(answer, ms) {
     let timer;
-    return Promise.race([Promise.resolve(navigator.serviceWorker.ready).catch(() => null),
-      new Promise(resolve => { timer = setTimeout(() => resolve(null), WORKER_WAIT_MS); })])
+    return Promise.race([Promise.resolve(answer).catch(() => null), new Promise(resolve => { timer = setTimeout(() => resolve(null), ms); })])
       .finally(() => clearTimeout(timer));
   }
-  async function systemNotice(title, body, tag) {
-    if (!document.hidden || !alertsEnabled || !window.Notification || Notification.permission !== 'granted') return;
+  // Inscription active, ou null : `ready` ne se résout jamais si l'installation échoue.
+  const workerReady = (ms = WORKER_WAIT_MS) => within(navigator.serviceWorker.ready, ms);
+  // Notifications du téléphone, page endormie ou fermée (demande du 25 décembre
+  // 2026) : abonné, il les reçoit du serveur (lib/phone-alerts.js), qui regarde
+  // à la place de la page ce qu'elle annoncerait. Chaque relevé lui dit ce que
+  // la page a montré ; sa réponse (`alerts`) dit s'il notifie pour elle.
+  const SUBSCRIBE_AGAIN_MS = 60000;
+  const SUBSCRIBE_WAIT_MS = 10000; // devant le bouton ; ensuite, l'abonnement se finit seul
+  // Numéro d'abonnement donné par le serveur, gardé pour la page suivante :
+  // elle est connue dès son premier relevé, puis se réabonne (refresh).
+  const alertsIdKey = 'kfAlertsId';
+  let alertsId = '';
+  try { alertsId = localStorage.getItem(alertsIdKey) || ''; } catch (_) { /* Redonné à chaque page. */ }
+  function saveAlertsId(id) {
+    alertsId = id;
+    try { localStorage.setItem(alertsIdKey, id); } catch (_) { /* Gardé pour cette page. */ }
+  }
+  let subscribedAt = 0;
+  let shownAt = 0;          // heure du serveur de la dernière vue affichée
+  function alertsHeader() {
+    if (!alertsWanted() || window.Notification?.permission !== 'granted') alertsId = ''; // coupées ailleurs : autre onglet, réglages du navigateur
+    if (!alertsId) return {};
+    const now = Date.now();
+    const later = Object.fromEntries(Object.entries(memory.snoozed).filter(([, until]) => until > now).map(([key, until]) => [key, until + clockSkew]));
+    return { 'x-alerts': JSON.stringify({ id: alertsId, lang, got: shownAt, later }) };
+  }
+  // Rejoué quand le serveur ne connaît pas l'abonnement (page neuve, nouvelle
+  // soirée), une fois par minute au plus. `hello`, au geste de la personne :
+  // vrai si une notification de confirmation est partie.
+  async function subscribePhone(hello = false) {
+    const [person] = managedPeople();
+    if (!person || !alertsWanted() || !window.isSecureContext || !window.PushManager || window.Notification?.permission !== 'granted') return false;
+    if (!hello && Date.now() - subscribedAt < SUBSCRIBE_AGAIN_MS) return false;
+    subscribedAt = Date.now();
+    registerWorker(); // choix fait dans un autre onglet
+    const manager = (await workerReady(SUBSCRIBE_AGAIN_MS))?.pushManager;
+    if (!manager) return false;
+    const options = { userVisibleOnly: true, applicationServerKey: (await request('/api/table/alerts/key')).key };
+    // Abonné avec la clé d'un autre serveur : l'ancien abonnement est rendu d'abord.
+    const subscription = await manager.subscribe(options)
+      .catch(async () => { await (await manager.getSubscription())?.unsubscribe(); return manager.subscribe(options); });
+    if (!alertsWanted()) { await subscription.unsubscribe(); return false; } // coupées pendant l'attente
+    const { id, sent } = await post('/api/table/alerts', { personId: person.id, subscription: subscription.toJSON(), lang, hello });
+    saveAlertsId(id);
+    refresh(); // le serveur suit cette page dès maintenant, même si le téléphone se verrouille
+    return sent;
+  }
+  async function unsubscribePhone() {
+    saveAlertsId('');
+    subscribedAt = 0;
+    const registration = await navigator.serviceWorker?.getRegistration?.('/t/');
+    await (await registration?.pushManager?.getSubscription())?.unsubscribe();
+  }
+  // Page revenue à l'écran : elle montre tout, ses notifications s'en vont.
+  async function closeNotices() {
+    if (document.hidden || !['pending', 'active'].includes(workerState)) return;
+    for (const notice of await (await workerReady())?.getNotifications?.() || []) if (String(notice.tag).endsWith(`-${tableId}`)) notice.close();
+  }
+
+  // `always` : une question que le serveur ne connaît pas (« Qui le garde ? »).
+  async function systemNotice({ title, body }, tag, { always = false } = {}) {
+    if (!document.hidden || !alertsWanted() || !window.Notification || Notification.permission !== 'granted') return;
+    if (state?.alerts === true && !always) return;
     let registration = null;
     if (workerState === 'pending' || workerState === 'active') {
       registration = await workerReady();
@@ -1285,13 +1364,9 @@
     // secrets d'un seul usage. `renotify` : toute notification qui revient
     // sous l'étiquette de la précédente (par exemple une demande remise à plus
     // tard puis revenue, « Je suis là » redemandé après un manque ou au tour
-    // suivant, une demande renvoyée) alerte même quand celle-ci est encore
-    // dans le volet ; sans lui, elle la remplacerait sans son ni vibration, et
-    // une page cachée ne vibre pas. La fenêtre des candidats change d'étiquette
-    // avec un nouveau candidat ou `:next` (`ring`) : une notification de plus,
-    // la précédente reste dans le volet. Limites (TODOS.md) : cet empilement ;
-    // deux onglets de la même table qui montrent chacun chaque notification ;
-    // Firefox et Safari ignorent `renotify`.
+    // suivant, un candidat de plus) alerte même quand celle-ci est encore dans
+    // le volet ; sans lui (Firefox et Safari l'ignorent), elle la remplacerait
+    // sans son ni vibration, et une page cachée ne vibre pas.
     const options = { body, tag: `${tag}-${tableId}`, renotify: true };
     if (registration?.showNotification) {
       try { await registration.showNotification(title, { ...options, data: { url: location.pathname } }); return; }
@@ -1306,23 +1381,10 @@
   // ---------------------------------------------------------- demandes à traiter
   // Présence, invitation et demande de duo, vote Battle : une fenêtre qui
   // bloque la page jusqu'à la réponse, une demande à la fois, dans cet
-  // ordre. « Plus tard » (une minute) pour les duos et la Battle seulement ;
-  // pour les candidats d'un appel, jusqu'à ce qu'il y ait du neuf
-  // (PICK_SNOOZE_MS). La page dessous (catalogue, fenêtre ouverte) reste
-  // telle quelle.
+  // ordre (ALERTS.requests). « Plus tard » (une minute) pour les duos et la
+  // Battle seulement ; pour les candidats d'un appel, jusqu'à ce qu'il y ait du
+  // neuf. La page dessous (catalogue, fenêtre ouverte) reste telle quelle.
   const SNOOZE_MS = 60000;
-  // Retours d'essai du 7 décembre 2026 : un appel dure souvent 10 à 15
-  // minutes, et une fenêtre qui revient chaque minute lasse. Remise à plus
-  // tard, celle des candidats ne revient que pour un nouveau candidat, ou
-  // quand le titre devient le prochain envoyé à KaraFun (le choix d'office
-  // approche) : sa clé change alors (requestsOf). D'ici là, douze heures.
-  const PICK_SNOOZE_MS = 12 * 3600000;
-  // « Duos uniquement » : personne n'est choisi d'office, et le titre attend
-  // hors de la file avec ses titres suivants, sans jamais devenir le prochain
-  // envoyé. Remise à plus tard, la fenêtre revient dans dix minutes
-  // (relecture, passe 12 : douze heures sans autre rappel).
-  const PICK_SNOOZE_DUO_ONLY_MS = 10 * 60000;
-  const invitesOf = person => list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
   let confirmItem = null;         // confirmation demandée depuis la page
   const answered = new Map();     // demande répondue → heure, masquée jusqu'au prochain état
   let attentionItems = [];
@@ -1341,8 +1403,6 @@
   // l'écraser (relecture de 80e4e33).
   let transferNotice = '';
   const DECLINE_MAX = 80;
-  const declineAnswers = () => [['unfamiliar', '🤔', t('Je ne la connais pas bien')],
-    ['tooHard', '😅', t('Trop dur pour moi')], ['notNow', '🙏', t('Pas cette fois, merci !')]];
   // Coupe à 80 points de code sur une limite de caractère affiché, comme le
   // serveur (declineWhy) ; sans Intl.Segmenter, par points de code.
   function cutNote(text) {
@@ -1380,90 +1440,13 @@
 
   // `withSnoozed` : avec les demandes remises à plus tard (pastille de l'onglet, E7).
   function pendingActions({ withSnoozed = false } = {}) {
-    const people = managedPeople();
-    const out = confirmItem ? [confirmItem] : [];
-    // Une demande de duo sur le titre dont la présence est demandée passe
-    // avant « Je suis là » : la confirmation peut faire partir le titre tout
-    // de suite. « Plus tard » reste possible, comme pour tout duo ; si une
-    // demande « Duo ? » expire alors, son auteur en est prévenu (joinMissed).
-    // Candidatures à un duo ouvert (`open`, demande du 6 décembre 2026) : une
-    // fenêtre par titre qui les regroupe pour choisir. Sa clé suit l'arrivée
-    // du candidat le plus récent vu sur ce titre : un candidat de plus la fait
-    // revenir, même remise à plus tard ; un candidat refusé ou retiré, non.
-    // Elle change aussi quand le titre devient le prochain envoyé à KaraFun
-    // (`:next`) : la fenêtre remise à plus tard revient une fois avant le
-    // choix d'office.
-    // Ce repère reste acquis jusqu'au candidat suivant : le titre repoussé
-    // ensuite (« Pas prêt », un titre placé devant) ne la fait ni revenir ni
-    // sonner. Les deux sont gardés avec l'onglet (`memory.picks`) dès qu'ils
-    // changent : rechargé, il retrouve la même clé, même après le retrait du
-    // candidat le plus récent (relecture, passe 12). « Duos uniquement » en
-    // fait partie (`:duo`) : le bar qui l'allume fait revenir une fenêtre remise
-    // à plus tard pour douze heures, puisque le titre attend désormais le
-    // choix de son auteur hors de la file, et une fenêtre ouverte est
-    // redessinée avec le « Plus tard » de la règle du moment, sans sonner de
-    // nouveau : son annonce suit la clé sans `:duo` (`ring`). Coupé, un « Plus
-    // tard (10 min) » tient jusqu'à son terme (pendingActions).
-    const nextLine = list(state?.queue).find(item => item.source === 'helper' && !item.future);
-    const nextEntry = nextLine?.song?.entryId != null ? String(nextLine.song.entryId) : null;
-    const requestsOf = person => {
-      const items = [], picks = new Map();
-      for (const request of list(person.joinRequests)) {
-        if (!request.open) { items.push({ key: `join:${person.id}:${request.entryId}:${request.fromId}`, kind: 'join', person, request, snooze: true }); continue; }
-        const entry = String(request.entryId);
-        if (!picks.has(entry)) { picks.set(entry, { kind: 'pick', person, request, requests: [], snooze: true }); items.push(picks.get(entry)); }
-        picks.get(entry).requests.push(request);
-      }
-      for (const item of picks.values()) {
-        const mark = `${person.id}:${item.request.entryId}`;
-        const seen = asObject(memory.picks[mark]);
-        const newest = Math.max(Number(seen.newest) || 0, ...item.requests.map(row => Number(row.at) || 0));
-        const next = String(item.request.entryId) === nextEntry || (newest === seen.newest && seen.next === true);
-        if (seen.newest !== newest || seen.next !== next) {
-          memory.picks[mark] = { newest, next };
-          saveMemory();
-        }
-        // Annonce (son, vibration, notification) : la clé sans `:duo`. Une
-        // fenêtre déjà affichée ne sonne pas de nouveau quand le bar bascule
-        // « Duos uniquement » ; remise à plus tard, elle revient en sonnant.
-        item.ring = `pick:${mark}:${newest || item.requests.map(row => String(row.fromId)).sort().join(',')}${next ? ':next' : ''}`;
-        item.key = `${item.ring}${duoOnly() ? ':duo' : ''}`;
-        item.snoozeMs = duoOnly() ? PICK_SNOOZE_DUO_ONLY_MS : PICK_SNOOZE_MS;
-      }
-      return items;
-    };
-    const urgent = (person, item) => person.needConfirm && String(item.request.entryId) === String(list(person.songs)[0]?.entryId ?? '');
-    for (const person of people) if (person.needConfirm) {
-      for (const item of requestsOf(person)) if (urgent(person, item)) out.push(item);
-      // Chaque demande s'annonce (`ring` : le titre et ses manques), même quand
-      // le téléphone n'a pas vu la précédente s'effacer ; sa notification garde
-      // la même étiquette (`tag`) et remplace la précédente en sonnant.
-      const key = `presence:${person.id}`;
-      out.push({ key, ring: person.presenceAsk ? `${key}:${person.presenceAsk}` : key, tag: key, kind: 'presence', person });
-    }
-    for (const person of people) for (const invite of invitesOf(person)) {
-      const key = `invite:${person.id}:${invite.entryId || ''}`;
-      // Étape du refus ouverte : même clé que l'invitation (ni comptée en plus,
-      // ni signalée de nouveau), même remise à plus tard (ouverte depuis la fiche).
-      out.push(declineOpen?.key === key ? { key, kind: 'decline', person, invite, snooze: false }
-        : { key, kind: 'invite', person, invite, snooze: true });
-    }
-    for (const person of people) for (const item of requestsOf(person)) if (!urgent(person, item)) out.push(item);
-    const battle = state?.battle || {};
-    if (battle.phase === 'voting') {
-      const eligible = new Set(list(battle.eligiblePersonIds).map(String));
-      const voted = new Set(list(battle.votedPersonIds).map(String));
-      for (const person of people) if (eligible.has(String(person.id)) && !voted.has(String(person.id))) {
-        out.push({ key: `battle:${battle.id}:${person.id}`, kind: 'battle', person, battle, snooze: true });
-      }
-    }
     const now = Date.now();
-    // « Plus tard (10 min) » donné en « Duos uniquement » tient jusqu'à son
-    // terme quand le bar coupe ce mode ; celui d'une soirée ordinaire (douze
-    // heures) ne tient pas quand il l'allume (le titre attend alors le choix).
-    const snoozedUntil = item => Math.max(memory.snoozed[item.key] || 0,
-      item.kind === 'pick' && !duoOnly() ? memory.snoozed[`${item.key}:duo`] || 0 : 0);
-    return out.filter(item => !answered.has(item.key) && (withSnoozed || !(item.snooze && snoozedUntil(item) > now)));
+    // Étape du refus ouverte : même clé que l'invitation (ni comptée en plus,
+    // ni signalée de nouveau), même remise à plus tard (ouverte depuis la fiche).
+    const items = ALERTS.requests(state, managedPeople(), memory.picks, saveMemory)
+      .map(item => item.kind === 'invite' && item.key === declineOpen?.key ? { ...item, kind: 'decline', snooze: false } : item);
+    return [...(confirmItem ? [confirmItem] : []), ...items]
+      .filter(item => !answered.has(item.key) && (withSnoozed || !(ALERTS.snoozedUntil(item, memory.snoozed, state) > now)));
   }
 
   const battleClock = value => {
@@ -1476,17 +1459,17 @@
     const name = item.person?.name || '';
     const button = (what, label, primary = false, extra = '') =>
       `<button type="button" class="btn${primary ? ' primary' : ''}" data-attn="${what}"${extra}>${esc(label)}</button>`;
-    const laterLabel = item.kind !== 'pick' ? t('Plus tard (1 min)') : item.snoozeMs === PICK_SNOOZE_DUO_ONLY_MS ? t('Plus tard (10 min)') : t('Plus tard');
+    const laterLabel = item.kind !== 'pick' ? t('Plus tard (1 min)') : item.snoozeMs === ALERTS.PICK_SNOOZE_DUO_ONLY_MS ? t('Plus tard (10 min)') : t('Plus tard');
     const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(laterLabel)}</button>` : '';
     if (item.kind === 'presence') return {
-      title: t('C’est bientôt au tour de {name} !', { name }),
+      title: question(item),
       text: t('Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.'),
       choices: button('confirm', t('Je suis là'), true) +
         (item.person.canDefer && !item.person.deferral ? button('defer', t('Pas prêt : repousser d’une chanson')) : '') +
         (item.person.deferAlone ? `<p class="small muted attention-note">${esc(t('Personne d’autre n’attend pour chanter : ton passage ne peut pas être repoussé.'))}</p>` : ''),
     };
     if (item.kind === 'invite') return {
-      title: t('{from} propose un duo à {name}', { from: item.invite.fromName || t('Un chanteur'), name }),
+      title: question(item),
       // Sans réponse au tour de l'auteur, le titre part en solo et l'invitation
       // expire : l'échéance nomme l'invitant (E7). En solo, le prénom n'est pas répété.
       text: [t('Sur « {title} ».', { title: item.invite.song?.title || t('une chanson') }),
@@ -1511,7 +1494,7 @@
       };
     }
     if (item.kind === 'join') return {
-      title: t('{from} aimerait chanter « {title} » avec {name}.', { from: item.request.fromName || t('Quelqu’un'), title: item.request.song?.title || t('ce titre'), name }),
+      title: question(item),
       text: t('{name} garde son passage. Réponds avant l’envoi du titre à KaraFun, sinon la demande expire.', { name }),
       choices: button('yes', t('Accepter'), true) + button('no', t('Refuser')) + later,
     };
@@ -1520,10 +1503,9 @@
     // niveau en étoiles se lit en mots (starsMarkup) : chaque bouton reste
     // nommé par son texte visible.
     if (item.kind === 'pick') {
-      const title = item.request.song?.title || t('ce titre');
       const rows = [...item.requests].sort((a, b) => (Number(b.level) || 0) - (Number(a.level) || 0) || (Number(a.at) || 0) - (Number(b.at) || 0));
       return {
-        title: tp(rows.length, '{n} personne veut chanter « {title} » avec {name}', '{n} personnes veulent chanter « {title} » avec {name}', { title, name }),
+        title: question(item),
         text: pickHint(item.person),
         choices: rows.map(row => `<button type="button" class="btn" data-attn="pick" data-from="${esc(row.fromId)}">${esc(row.fromLabel || row.fromName || t('Quelqu’un'))}${starsMarkup(row.level)}</button>`).join('') + later,
       };
@@ -1532,7 +1514,7 @@
       const songVote = item.battle.mode === 'songs';
       const options = list(item.battle.songOptions);
       return {
-        title: t('Vote Battle : toute la salle chante !'),
+        title: question(item),
         text: `${songVote ? t('Choisis un titre ou « Pas de Battle ».') : t('Vote ouvert : oui ou non.')} <span id="attentionClock">${esc(t('Fin du vote dans {clock}.', { clock: battleClock(item.battle.closesAt) }))}</span>`,
         html: true,
         choices: (songVote ? options.map(song => button('vote', fullSong(song), false, ` data-choice="${esc(song.songId)}"`)).join('') +
@@ -1602,7 +1584,7 @@
     attentionItems = pendingActions();
     // Invitation disparue (expirée, annulée, partie vers KaraFun) : l'étape se ferme.
     if (declineOpen && !attentionItems.some(item => item.kind === 'decline')) {
-      if (!managedPeople().some(person => invitesOf(person).some(invite => `invite:${person.id}:${invite.entryId || ''}` === declineOpen.key))) {
+      if (!managedPeople().some(person => ALERTS.invitesOf(person).some(invite => `invite:${person.id}:${invite.entryId || ''}` === declineOpen.key))) {
         declineDrafts.delete(declineOpen.key);
       }
       if (!attentionItems.some(item => item.key === declineOpen.key)) declineOpen = null;
@@ -1642,7 +1624,7 @@
       if (typing) $('attentionTitle').focus();
       else ((head.cancelFirst && $('attentionChoices').querySelector('[data-attn="cancel"]')) || $('attentionChoices').querySelector('button'))?.focus();
     }
-    for (const item of fresh) systemNotice(t('Karaoké : réponse attendue'), attentionContent(item).title, item.tag || item.ring || item.key);
+    for (const item of fresh) systemNotice(askingNotice(item), item.tag || item.ring || item.key);
     markSeen(head);
     updateTitle();
     return fresh.length > 0;
@@ -1806,79 +1788,6 @@
   let infoItems = [];
   const acked = new Set();
 
-  function noticeText(notice, person) {
-    const p = notice.params || {};
-    const values = { name: p.name || t('Quelqu’un'), title: p.title || t('ce titre'), person: person.name };
-    switch (notice.kind) {
-      // Déplacement par le bar (C3), sur la page qui gère désormais la personne.
-      case 'tableMoved': return p.individual ? t('Le bar a mis {person} en solo, avec ses chansons.', values) :
-        t('Le bar a déplacé {person} à {table}, avec ses chansons.', { ...values, table: p.table || '' });
-      case 'duoCancelled': return t('{name} a annulé le duo avec {person} sur « {title} ».', values);
-      case 'duoRefused': {
-        // Réponse toute faite traduite, sans son émoji ; petit mot cité tel quel
-        // (la barre d'infos l'échappe). Code inconnu ou absent : le refus d'avant.
-        const why = declineAnswers().find(([code]) => code === p.why)?.[2] || null;
-        const note = typeof p.message === 'string' && p.message ? p.message : null;
-        // « Duos uniquement » : le duo s'ouvre à toute la salle (`reopened`,
-        // retours d'essai du 7 décembre 2026), le titre ne part pas en solo.
-        if (p.reopened) {
-          if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». Le duo est ouvert à toute la salle.', { ...values, why, message: note });
-          if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». Le duo est ouvert à toute la salle.', { ...values, why: why || note });
-          return t('{name} ne chantera pas « {title} » avec {person} : le duo est ouvert à toute la salle.', values);
-        }
-        if (why && note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} » · « {message} ». {person} le chantera en solo.', { ...values, why, message: note });
-        if (why || note) return t('{name} ne chantera pas « {title} » avec {person} : « {why} ». {person} le chantera en solo.', { ...values, why: why || note });
-        return t('{name} ne chantera pas « {title} » avec {person} : {person} le chantera en solo.', values);
-      }
-      // L'invitée accepte (B1) : le texte de joinAccepted, déjà traduit.
-      case 'duoAccepted': return t('{name} accepte de chanter « {title} » avec {person}.', values);
-      case 'duoLeft': return p.sent
-        ? t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo. KaraFun affiche encore les deux noms.', values)
-        // Duo né d'un appel, ou « Duos uniquement » : l'appel est rouvert à
-        // toute la salle (6 et 7 décembre 2026).
-        : p.reopened ? t('{name} ne chante plus « {title} » avec {person} : le duo est ouvert à toute la salle.', values)
-          : t('{name} ne chante plus « {title} » avec {person} : {person} le chantera en solo.', values);
-      case 'duoAdded': return t('{name} chantera « {title} » en duo avec {person}.', values);
-      // Candidature à un duo ouvert : choisie par son auteur, ou d'office à l'envoi.
-      case 'joinAccepted': return p.auto ? t('{name} n’a pas choisi à temps : {person} chante « {title} » avec {name}.', values)
-        : p.open ? t('{name} a choisi {person} pour chanter « {title} » en duo.', values)
-          : t('{name} accepte de chanter « {title} » avec {person}.', values);
-      // Refus d'une demande ou d'une candidature ; un candidat non choisi
-      // n'est plus prévenu (retours d'essai du 7 décembre 2026).
-      case 'joinRefused': return t('{name} préfère chanter « {title} » sans {person}.', values);
-      case 'joinMissed': return t('{name} demandait à chanter « {title} » avec {person} : le titre est parti dans KaraFun avant la réponse, la demande a expiré.', values);
-      // Candidature à un duo ouvert (`open`) : pas « La demande de duo ».
-      case 'joinExpired': return p.reason === 'closed' ? t('{name} ne cherche plus de partenaire pour « {title} » : la candidature de {person} est close.', values)
-        : p.open ? (p.reason === 'sent' ? t('La candidature de {person} à {name} est close : « {title} » est parti en solo dans KaraFun.', values)
-          : t('La candidature de {person} à {name} est close : « {title} » n’est plus dans sa liste.', values))
-          : p.reason === 'sent' ? t('La demande de duo de {person} à {name} a expiré : « {title} » est parti dans KaraFun.', values)
-            : t('La demande de duo de {person} à {name} est close : « {title} » n’est plus dans sa liste.', values);
-      case 'inviteExpired': return t('L’invitation de duo de {name} sur « {title} » a expiré : son tour est arrivé avant la réponse de {person}. {name} le chante en solo.', values);
-      case 'inviteUnanswered': return t('{name} n’a pas répondu à temps : {person} chante « {title} » en solo.', values);
-      // Duo ouvert (« Qui veut chanter en duo avec moi ? »), chez son auteur.
-      case 'openAccepted': return t('{name} rejoint {person} en duo sur « {title} ».', values);
-      // Des candidats, mais aucun ne convenait au choix d'office (select, _settleOpenCall).
-      case 'openUnanswered': return p.applicants ? t('Aucun candidat ne pouvait chanter tout de suite : {person} chante « {title} » en solo.', values)
-        : t('Personne n’a rejoint le duo de {person} sur « {title} » : {person} le chante en solo.', values);
-      // Pas de choix avant l'envoi : le candidat qui connaît le mieux la chanson
-      // est pris. Texte brut (barre d'infos, notification) : les étoiles
-      // suivies du mot, qu'un lecteur d'écran lit (relecture, passe 12).
-      case 'openAutoChosen': return levelStars(p.level)
-        ? t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person} (connaît la chanson : {level}).', { ...values, level: `${levelStars(p.level)} ${levelText(p.level)}` })
-        : t('{person} n’a pas choisi à temps : {name} chante « {title} » avec {person}.', values);
-      case 'presenceRemoved': return tp(Number(p.skips) || 1, '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.',
-        '« {title} » est retiré de la liste de {person} : présence non confirmée {n} fois. Vois avec le bar si besoin.', values);
-      // Invitée d'un duo : le titre était dans la liste de {name}.
-      case 'tooLongRemoved': return p.name
-        ? t('Le duo « {title} » avec {name} est retiré de la file : le bar limite maintenant les chansons à {limit}.', { ...values, limit: p.limit || '' })
-        : t('« {title} » est retiré de la liste de {person} : le bar limite maintenant les chansons à {limit}.', { ...values, limit: p.limit || '' });
-      case 'closingPulled': return p.name
-        ? t('« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {name}.', values)
-        : t('« {title} » passerait après la fermeture : il est retiré de KaraFun et reste dans la liste de {person}.', values);
-      default: return '';
-    }
-  }
-
   function ackNotice(personId, id) {
     if (acked.has(id)) return;
     acked.add(id);
@@ -1899,7 +1808,7 @@
     // le seul moyen d'y postuler : × la range derrière « +N » (`stowed`).
     const opens = list(state?.openDuets).filter(open => openVolunteers(open).length);
     if (opens.length) {
-      const calls = opens.map(openCallKey);
+      const calls = opens.map(ALERTS.callKey);
       const dismissKey = `opens:${[...calls].sort().join('|')}`;
       const inQueue = opens.every(open => list(state?.queue).some(line => String(line.song?.entryId) === String(open.entryId)));
       // Masquée tant que chaque appel a été vu par un × : un appel parti ne
@@ -1908,7 +1817,7 @@
       const dismissed = calls.every(call => dismissedCalls.has(call));
       if (!(dismissed && inQueue)) {
         infos.push({ key: 'opens', dismissKey, tone: 'open', opens, calls, stowed: dismissed,
-          text: opens.length === 1 ? openCallText(opens[0]) : tp(opens.length, '{n} duo cherche un partenaire', '{n} duos cherchent un partenaire') });
+          text: opens.length === 1 ? callText(opens[0]) : tp(opens.length, '{n} duo cherche un partenaire', '{n} duos cherchent un partenaire') });
       }
     }
     const battle = state?.battle || {};
@@ -1923,17 +1832,10 @@
           : outcome.outcome === 'dismissed' ? t('Le bar a écarté la Battle proposée.') : '';
       if (text) infos.push({ key: `battle-out:${outcome.id}:${outcome.outcome}`, text });
     }
-    const stage = state?.stage;
-    const next = state?.next || list(state?.queue)[0];
-    const has = (item, person) => list(item?.ids).some(id => String(id) === String(person.id));
-    // Une personne déjà sur scène n'est plus prévenue : elle le sait (retour du bar).
     for (const person of people) {
-      if (stage?.ours && has(stage, person)) continue;
-      if (next?.ours && has(next, person)) {
-        infos.push({ key: `next:${person.id}:${next.song?.entryId || next.queueId || next.title}`, tone: 'hot',
-          text: t('{name} passe juste après la chanson en cours : prépare-toi !', { name: person.name }),
-          defer: person.canDefer && !person.needConfirm && !person.deferral ? person.id : null });
-      }
+      const key = ALERTS.nextKey(state, person);
+      if (key) infos.push({ key, tone: 'hot', next: person, text: nextText(person),
+        defer: person.canDefer && !person.needConfirm && !person.deferral ? person.id : null });
     }
     const closing = state?.closing;
     if (closing) {
@@ -1952,7 +1854,7 @@
       // change pas en solo (le serveur le refuse) ; seul × reste.
       const leave = notice.kind === 'duoAdded' && !duoOnly() && notice.params?.entryId &&
         list(person.guestDuos).find(duo => String(duo.entryId) === String(notice.params.entryId));
-      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id, kind: notice.kind },
+      infos.push({ key: `notice:${notice.id}`, text, notice: { id: notice.id, personId: person.id, title: noticeTitle(notice.kind) },
         leave: leave ? { personId: person.id, ownerId: leave.ownerId, entryId: leave.entryId, owner: leave.fromName, title: leave.song?.title } : null });
     }
     // Règle de la soirée : après les messages, qu'elle ne cache jamais. Coupée
@@ -1968,17 +1870,8 @@
     return infos.filter(info => info.stowed || !memory.dismissed.includes(info.key));
   }
 
-  // Appel à duo : clé de son signal (rouvert, il s'annonce de nouveau), texte,
-  // personnes de ce téléphone qui ont postulé (avec leur candidature) et
-  // celles qui peuvent encore postuler.
-  function openCallKey(open) { return `open:${open.entryId}:${open.openedAt || ''}`; }
-  // L'artiste suit le titre quand il est connu (20 décembre 2026) : deux
-  // titres peuvent porter le même nom.
-  function openCallText(open) {
-    const params = { name: open.ownerLabel || open.ownerName || t('Quelqu’un'), title: open.song?.title || t('ce titre') };
-    return open.song?.artist ? t('{name} cherche un partenaire pour « {title} » ({artist})', { ...params, artist: open.song.artist })
-      : t('{name} cherche un partenaire pour « {title} »', params);
-  }
+  // Appel à duo : personnes de ce téléphone qui ont postulé (avec leur
+  // candidature) et celles qui peuvent encore postuler.
   // Mot que l'auteur d'un appel a écrit pour la salle (facultatif, même
   // demande) : entre guillemets, et toujours rendu en texte.
   const quotedNote = note => note ? t('« {note} »', { note }) : '';
@@ -2006,13 +1899,7 @@
     return { sub, buttons, note: esc(quotedNote(open.note)) };
   }
 
-  // Messages de duo notifiés page cachée (B3) : chacun change ce que la personne
-  // va chanter, ou clôt une demande de duo qu'elle a faite ou reçue.
-  const DUO_NOTICES = new Set(['duoRefused', 'duoAccepted', 'duoCancelled', 'duoLeft', 'duoAdded', 'joinAccepted', 'joinRefused',
-    'joinMissed', 'joinExpired', 'inviteExpired', 'inviteUnanswered', 'openAccepted', 'openUnanswered', 'openAutoChosen']);
-
   // Dernier signal d'un duo ouvert, par auteur (voir renderInfos).
-  const OPEN_SIGNAL_MS = 5 * 60000;
   const openSignalAt = new Map();
 
   // Barre d'infos rendue info par info (C3) : une ligne par clé, réécrite
@@ -2125,17 +2012,22 @@
     infoItems = infos;
     // Appels à duo neufs ou rouverts : chacun sous sa clé, même dans une carte déjà là.
     const card = infos.find(info => info.opens);
-    const freshCalls = card ? card.opens.filter(open => !memory.seen.includes(openCallKey(open))) : [];
+    const freshCalls = card ? card.opens.filter(open => !memory.seen.includes(ALERTS.callKey(open))) : [];
     const fresh = infos.filter(info => !info.opens && !memory.seen.includes(info.key));
     if (!fresh.length && !freshCalls.length) return false;
-    memory.seen.push(...fresh.map(info => info.key), ...freshCalls.map(openCallKey));
+    memory.seen.push(...fresh.map(info => info.key), ...freshCalls.map(ALERTS.callKey));
     saveMemory();
-    // Quatorze messages de duo (B3, X3) : notification du navigateur, page cachée,
-    // étiquetée par la clé du bandeau ; les autres restent dans la barre d'infos.
-    for (const info of fresh) if (info.notice && DUO_NOTICES.has(info.notice.kind)) systemNotice(t('Karaoké : duo'), info.text, info.key);
-    // « Qui le garde ? » retient les suivis « En solo » : notifiée comme une
-    // demande à traiter.
-    for (const info of fresh) if (info.keep) systemNotice(t('Karaoké : réponse attendue'), info.text, info.key);
+    // Passage imminent, messages de duo, titre retiré : notification du
+    // navigateur, page cachée, étiquetée par la clé du bandeau ; les autres
+    // restent dans la barre d'infos. « Je suis là » demandé en même temps :
+    // une seule notification, la sienne.
+    for (const info of fresh) {
+      if (info.next && !info.next.needConfirm) systemNotice(nextNotice(info.next), info.key);
+      if (info.notice?.title) systemNotice({ title: info.notice.title, body: info.text }, info.key);
+      // « Qui le garde ? » retient les suivis « En solo » : notifiée comme une
+      // demande à traiter.
+      if (info.keep) systemNotice({ title: t('Karaoké : réponse attendue'), body: info.text }, info.key, { always: true });
+    }
     // Nouvel appel à duo (ou appel rouvert) : vibration, son et, page cachée,
     // notification du navigateur (si permise). Rien pour un appel de ce même
     // téléphone (il gère aussi son auteur), ni deux fois en cinq minutes pour
@@ -2147,9 +2039,9 @@
     const now = Date.now();
     const calling = freshCalls.filter(open => {
       const owner = String(open.ownerId);
-      if (manages(owner) || now - (openSignalAt.get(owner) || 0) < OPEN_SIGNAL_MS) return false;
+      if (manages(owner) || now - (openSignalAt.get(owner) || 0) < ALERTS.CALL_QUIET_MS) return false;
       openSignalAt.set(owner, now);
-      systemNotice(t('Karaoké : duo ouvert'), openCallText(open), openCallKey(open));
+      systemNotice(callNotice(open), ALERTS.callKey(open));
       return true;
     });
     return fresh.length > 0 || calling.length > 0;
@@ -2187,28 +2079,13 @@
     if (defer) deferPerson(defer, defer.dataset.infoDefer);
   });
 
-  // Personnes de ce téléphone qui peuvent rejoindre un duo ouvert (le serveur
-  // ne compte ni son auteur, ni une place sans prénom, ni une personne partie).
-  function openVolunteers(open) {
-    const ids = new Set(list(open?.volunteerIds).map(String));
-    return managedPeople().filter(person => !person.nameRequired && ids.has(String(person.id)));
-  }
+  // Personnes de ce téléphone qui peuvent rejoindre un duo ouvert.
+  const openVolunteers = open => ALERTS.volunteers(open, managedPeople());
 
-  // Niveau d'une candidature (demande du 6 décembre 2026) : à quel point la
-  // personne connaît la chanson.
-  function levelText(level) {
-    return Number(level) === 1 ? t('Un peu') : Number(level) === 2 ? t('Moyen') : Number(level) === 3 ? t('Beaucoup') : '';
-  }
   // Niveau lu après un prénom ou « Candidature envoyée » : « connaît : Beaucoup »,
   // pas « Zoé · Beaucoup » (relecture, passe 8 : on lisait « beaucoup » de quoi ?).
   function knowsText(level) {
     return levelText(level) ? t('connaît : {level}', { level: levelText(level) }) : '';
-  }
-  // Niveau en étoiles (retours d'essai du 7 décembre 2026 : plus visuel que
-  // « Beaucoup ») : ★☆☆, ★★☆, ★★★ ; rien pour un niveau inconnu.
-  function levelStars(level) {
-    const n = Number(level);
-    return [1, 2, 3].includes(n) ? '★'.repeat(n) + '☆'.repeat(3 - n) : '';
   }
   // Étoiles après un prénom ou « Candidature envoyée », lues en mots par un
   // lecteur d'écran (« connaît : Beaucoup ») ; une espace avant.
@@ -2436,7 +2313,9 @@
     });
   }
 
-  async function refresh() {
+  // `leaving` : dernier relevé d'une page qui se cache ; il part même si le
+  // téléphone l'endort aussitôt.
+  async function refresh({ leaving = false } = {}) {
     if (invalidAccess) return showInvalidLink();
     const number = ++stateRequest;
     const startedAt = Date.now();
@@ -2451,7 +2330,8 @@
       // cachée continue d'interroger (notifications), sans compter comme activité
       // (« 0 » ; sans en-tête, le serveur compte une page d'avant la mise à jour).
       const data = await request(`/api/state?${params}`, {
-        headers: { 'x-person-tokens': JSON.stringify(credentials), 'x-page-visible': document.hidden ? '0' : '1' },
+        headers: { 'x-person-tokens': JSON.stringify(credentials), 'x-page-visible': document.hidden ? '0' : '1', ...alertsHeader() },
+        ...(leaving ? { keepalive: true } : {}),
       });
       if (number !== stateRequest) return;
       // Source fermée par le bar (C3) : seulement la barre d'infos des suivis,
@@ -2472,6 +2352,9 @@
       state = data;
       // Écart entre l'horloge du serveur et celle du téléphone (barre de lecture).
       clockSkew = Number.isFinite(data.now) ? data.now - Date.now() : 0;
+      // Page neuve sur ce même téléphone (icône de l'écran d'accueil) : ses
+      // personnes lui sont rendues.
+      for (const { id, token } of list(data.restored)) savePersonToken(id, token);
       // Réponses données avant cette lecture : l'état les montre déjà.
       for (const [key, at] of answered) if (at <= startedAt) answered.delete(key);
       // Réglages de titre enregistrés avant cette lecture : le serveur les montre.
@@ -2515,6 +2398,10 @@
       }
       transferNotice = transferText;
       try { render(); } finally { transferNotice = ''; }
+      if (!document.hidden) shownAt = data.now;
+      renderAlertPreference();
+      // Une fois par page : le navigateur a pu changer l'abonnement gardé.
+      if (data.alerts === undefined || !subscribedAt) subscribePhone().catch(() => { /* Nouvel essai dans une minute. */ });
       setConnection(() => t('À jour'), 'ok');
       openPersonalEntry();
       settlePhoneRequest();
@@ -3892,11 +3779,10 @@
       battleJoinId = String(state.battle.id || '');
       // Arrivée du lien (B3) : une notification, page cachée ; rien de plus
       // quand KaraFun se coupe puis revient (la page garde alors le lien).
-      if (!battleJoinUrl) systemNotice(t('Karaoké : la Battle commence'),
-        t('Touche ici, puis « Rejoindre la Battle » : ton téléphone sert de micro.'), `battle-start-${battleJoinId}`);
+      if (!battleJoinUrl) systemNotice(battleStartNotice(), `battle-start-${battleJoinId}`);
       if (state.stage?.kind === 'battle') battleStaged = true;
     } else if (battleJoinUrl && battleStaged) {
-      systemNotice(t('Battle terminée'), t('Touche ici pour revenir à ta page karaoké.'), `battle-end-${battleJoinId}`);
+      systemNotice(battleEndNotice(), `battle-end-${battleJoinId}`);
     }
     if (!url) battleStaged = false;
     $('battleJoin').hidden = !url;
@@ -4520,17 +4406,30 @@
     });
   });
 
-  $('alertsToggle').addEventListener('click', async () => {
-    if (alertsEnabled) { saveAlertPreference(false); toast(t('Notifications du navigateur désactivées.')); return; }
-    saveAlertPreference(true);
-    if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
-      try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
-    }
-    registerWorker();
-    renderAlertPreference();
-    toast(window.isSecureContext && window.Notification?.permission === 'granted'
-      ? t('Notifications activées tant que la page reste ouverte.')
-      : t('Le navigateur refuse ses notifications : le son et la vibration restent actifs.'), window.Notification?.permission !== 'granted');
+  $('alertsToggle').addEventListener('click', () => {
+    if (needsHomeScreen()) { openHomeScreenSheet(); return; }
+    perform($('alertsToggle'), async () => {
+      if (alertsWanted()) {
+        saveAlertPreference(false);
+        toast(t('Notifications du navigateur désactivées.'));
+        await unsubscribePhone().catch(() => { /* Déjà rendu. */ });
+        return;
+      }
+      saveAlertPreference(true);
+      if (window.isSecureContext && window.Notification && Notification.permission === 'default') {
+        try { await Notification.requestPermission(); } catch (_) { /* Notification système facultative. */ }
+      }
+      registerWorker();
+      renderAlertPreference();
+      if (!window.isSecureContext || window.Notification?.permission !== 'granted') {
+        toast(t('Le navigateur refuse ses notifications : le son et la vibration restent actifs.'), true);
+        return;
+      }
+      // Google met d'ordinaire quelques secondes à répondre, parfois trente.
+      toast(t('Activation en cours…'));
+      const sent = await within(subscribePhone(true), SUBSCRIBE_WAIT_MS);
+      toast(sent ? t('Notifications activées, même téléphone verrouillé.') : t('Notifications activées tant que la page reste ouverte.'));
+    });
   });
   // Une Battle se propose avec des titres trouvés par la recherche ou en
   // parcourant le catalogue (sélections, top, nouveautés), comme pour chanter.
@@ -5459,8 +5358,12 @@
   if (invalidAccess) showInvalidLink(); else refresh();
   renderAlertPreference();
   registerWorker();
-  // La page cachée continue de se mettre à jour : le titre de l'onglet et
-  // les notifications du navigateur signalent une demande.
+  closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
+  // Chrome sur Android proposerait d'installer la page à chaque visite : le QR
+  // suffit, et les notifications y marchent sans cela.
+  window.addEventListener?.('beforeinstallprompt', event => event.preventDefault());
+  // La page cachée continue de se mettre à jour tant que le téléphone la laisse
+  // tourner : le titre de l'onglet signale une demande.
   // Un seul relevé à la fois : un réseau muet n'empile pas les demandes.
   let polling = false;
   async function poll() {
@@ -5480,8 +5383,14 @@
     if (document.hidden && attentionItems.length) updateTitle();
     setTimeout(tickBattleClock, 1000);
   })();
-  // Page cachée : un réglage de titre en attente part tout de suite.
-  document.addEventListener('visibilitychange', () => { updateTitle(); if (document.hidden) flushTunes(); else if (!invalidAccess) refresh(); });
+  // Page cachée : un réglage de titre en attente part tout de suite, et le
+  // serveur apprend qu'il notifie désormais à sa place.
+  document.addEventListener('visibilitychange', () => {
+    updateTitle();
+    if (document.hidden) { flushTunes(); if (alertsId && !invalidAccess) refresh({ leaving: true }); return; }
+    if (!invalidAccess) refresh();
+    closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
+  });
 })();
 </script>
 </body>

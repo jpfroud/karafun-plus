@@ -159,7 +159,9 @@ const TESTS_DEUX_MODES = ['test/startup-port.test.js', 'test/staff-ui-coverage.t
 // Hôtes permis dans le guide (un sous-domaine aussi) ; IPv4 permises en plus
 // des bases des blocs CIDR du contrat (DEFAULT_TRUSTED_PROXIES de server.js).
 const HOTES = ['exemple.fr', 'github.com', 'ghcr.io', 'karafun.com', 'karafun.fr', 'spotify.com', 'docker.com',
-  'letsencrypt.org', 'ovhcloud.com', 'containerd.io'];
+  'letsencrypt.org', 'ovhcloud.com', 'containerd.io',
+  // Services de notifications des navigateurs (lib/web-push.js).
+  'push.apple.com', 'fcm.googleapis.com', 'updates.push.services.mozilla.com', 'notify.windows.com'];
 const IPV4 = ['127.0.0.1', '0.0.0.0', '1.1.1.1', '8.8.8.8'];
 // Domaines de premier niveau repérés hors URL : tous ceux de deux lettres
 // (pays), sauf les extensions de fichier du guide, et les génériques courants

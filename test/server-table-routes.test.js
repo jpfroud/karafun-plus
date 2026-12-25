@@ -254,9 +254,11 @@ test('tables : un redémarrage garde noms, effectifs, groupe « En solo », QR i
   assert.equal(r.status, 200);
   assert.match(r.headers['content-type'], /text\/html/);
   assert.match(r.text, /<script>/);
+  // Refusé, il ouvre la même page, qui lit ce refus et dit « Lien périmé » ; avant le 25 décembre 2026, un message technique.
   r = await get(f, `/t/1/${SECRET_SOLO}`);
-  assert.equal(r.status, 403);
-  assert.equal(r.body.code, 'TABLE_ACCESS');
+  assert.deepEqual([r.status, r.headers['content-type']], [403, 'text/html; charset=utf-8']);
+  assert.match(r.text, /<script>/);
+  assert.equal((await get(f, `/api/state?table=1&access=${SECRET_SOLO}`)).body.code, 'TABLE_ACCESS');
   // Effectif déjà connu : la table s'inscrit sans attendre le bar.
   await joinTable(f, { table: '1', access: SECRET_1 }, 'Alice');
   // Le fichier relu n'est pas réécrit tant que rien ne change.
@@ -773,7 +775,12 @@ test('« En solo » : page du groupe, le téléphone ne gère que sa personne et
   assert.equal(r.body.soloInvitationReady, false);
   r = await get(f, `${page}&invitation=${invite()}`);
   assert.equal(r.body.soloInvitationReady, true, 'invitation valable annoncée à la page');
+  // Page sans mémoire (icône de l'écran d'accueil, 25 décembre 2026) : sa
+  // personne lui est rendue, elle seule. Avec un jeton périmé, la reprise.
   r = await get(f, page, { cookie: zoe.cookie });
+  assert.deepEqual([r.body.restored, r.body.managedIds, r.body.recoveryPeople], [[{ id: zoe.personId, token: zoe.token }], [zoe.personId], []]);
+  r = await get(f, `${page}&token=${'0'.repeat(32)}`, { cookie: zoe.cookie });
+  assert.deepEqual(r.body.managedIds, []);
   assert.deepEqual(r.body.recoveryPeople.map(p => p.name), ['Zoé'], 'le téléphone de Zoé ne peut reprendre que Zoé');
   r = await get(f, `${page}&token=${yann.token}`, { cookie: zoe.cookie });
   assert.deepEqual(r.body.managedIds, [], 'le jeton de Yann ne suffit pas sur le téléphone de Zoé');
@@ -1627,9 +1634,15 @@ test('C3 : follow, ses refus (403 FOLLOW_REFUSED, un seul texte) et sa réponse 
   let r = await follow(t4, lea);
   assert.deepEqual(r.body, { url: `/t/5/${f.access.get('5')}`, personId: lea.personId });
   assert.ok(!r.body.url.includes(lea.token));
-  // Deux déplacements de suite : refusé depuis la première table, sans rien révéler.
+  // Deux déplacements de suite : suivie par son téléphone, qui dormait ; sans
+  // son témoin, refusé depuis la première table, sans rien révéler.
   await moveTo(f, { from: '5', personIds: [lea.personId], to: '6' });
   await refused(await follow(t4, lea));
+  assert.equal('relocated' in (await stateOf(f, t4, [lea.token])).body, false);
+  const asleep = { cookie: lea.cookie };
+  assert.deepEqual((await stateOf(f, t4, [lea.token], asleep)).body.relocated.map(({ table }) => table.id), ['6']);
+  assert.equal((await follow(t4, lea, {}, asleep)).body.url, `/t/6/${f.access.get('6')}`);
+  await refused(await follow({ table: '4' }, lea, {}, asleep));            // son témoin, sans l'accès de la table
   // Personne partie : refusée.
   await staffPost(f, '/api/staff/person/leave', { personId: ana.personId });
   await refused(await follow(t4, ana));
@@ -1653,6 +1666,12 @@ test('C3 : follow depuis et vers « En solo » : téléphone actuel, un soliste 
   assert.equal(r.body.code, 'FOLLOW_REFUSED', 'sans son cookie');
   r = await post(f, '/api/table/person/follow', { ...tb, token: sam.token }, { cookie: sam.cookie });
   assert.equal(r.status, 200);
+  // Suivi à la table 4, puis déplacé deux fois pendant que ce téléphone dort.
+  openTable(f, '5'); openTable(f, '6');
+  await moveTo(f, { from: '4', personIds: [sam.personId], to: '5' });
+  await moveTo(f, { from: '5', personIds: [sam.personId], to: '6' });
+  r = await post(f, '/api/table/person/follow', { ...t4, token: sam.token }, { cookie: sam.cookie });
+  assert.equal(r.body.url, `/t/6/${f.access.get('6')}`);
   // Vers « En solo » : cookie posé, un seul soliste par téléphone.
   await moveTo(f, { from: '4', personIds: [lea.personId, max.personId], to: tb.table });
   assert.deepEqual(plain(f.staffState().people.filter(p => p.noPhone).map(p => p.name)).sort(), ['Léa', 'Max']);
@@ -1709,18 +1728,19 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
   assert.deepEqual(listed[1].replace(/\s+/g, ' ').split(',').map(x => x.trim().replace(/'/g, '')), ownControl,
     'une route de plus à contrôle propre doit avoir ses propres cas');
   const matrix = routes.filter(route => !ownControl.includes(route));
-  // 25 depuis « Rouvrir l'appel » (`/api/table/duet/open/reopen`, 6 décembre 2026).
-  assert.equal(matrix.length, 25, `${matrix.length} routes dans la matrice`);
+  // 26 depuis les notifications du téléphone (`/api/table/alerts`, 25 décembre 2026).
+  assert.equal(matrix.length, 26, `${matrix.length} routes dans la matrice`);
   const f = harness({ persistent: true });
   const t4 = openTable(f, '4'), t5 = openTable(f, '5'), t6 = openTable(f, '6'), t7 = openTable(f, '7');
   const { tb, invite } = openSolo(f);
-  const lea = await joinTable(f, t4, 'Léa'); await joinTable(f, t4, 'Max');
+  const lea = await joinTable(f, t4, 'Léa'), ida = await joinTable(f, t4, 'Ida'); await joinTable(f, t4, 'Max');
   const ana = await joinTable(f, t6, 'Ana'), bob = await joinTable(f, t7, 'Bob');
   const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
   await joinTable(f, t5, 'Zoé');
   await moveTo(f, { from: '4', personIds: [lea.personId], to: '5' });
   await moveTo(f, { from: '6', personIds: [ana.personId], to: '5', closeSource: true });
-  await moveTo(f, { from: '7', personIds: [bob.personId], to: '5', closeSource: true });
+  await moveTo(f, { from: '4', personIds: [ida.personId], to: '7' });
+  await moveTo(f, { from: '7', personIds: [bob.personId, ida.personId], to: '5', closeSource: true });
   await staffPost(f, '/api/staff/table', { id: '7', headcount: 2 });   // numéro repris : autre instance
   await moveTo(f, { from: tb.table, personIds: [sam.personId], to: '5' });
   const frozen = () => JSON.stringify([[...f.sched.people.values()], [...f.sched.tables.values()], f.sched.version, f.night.saves.length, f.memory.journal()]);
@@ -1731,6 +1751,9 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
       [{ ...t4, access: 'faux', personId: lea.personId, token: lea.token }, {}, 403, 'TABLE_ACCESS'],
       [{ ...t6, personId: ana.personId, token: ana.token }, {}, 409, 'PERSON_MOVED', 'Ana est maintenant à Table 5.'],
       [{ ...t7, personId: bob.personId, token: bob.token }, {}, 409, 'PERSON_MOVED', 'Bob est maintenant à Table 5.'],
+      // Déplacée deux fois : seulement depuis son téléphone.
+      [{ ...t4, personId: ida.personId, token: ida.token }, { cookie: ida.cookie }, 409, 'PERSON_MOVED', 'Ida est maintenant à Table 5.'],
+      [{ ...t4, personId: ida.personId, token: ida.token }, {}, 400, 'NO_PERSON', 'Chanteur inconnu à cette table.'],
       [{ ...tb, personId: sam.personId, token: sam.token }, { cookie: sam.cookie }, 409, 'PERSON_MOVED', 'Sam est maintenant à Table 5.'],
       [{ ...tb, personId: sam.personId, token: sam.token }, {}, 403, 'SOLO_DEVICE_ACCESS'],
     ];

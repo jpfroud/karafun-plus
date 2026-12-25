@@ -1,9 +1,10 @@
 'use strict';
 // Service worker de la page des chanteurs (plan du 8 novembre, B3 et B4) :
 // public/sw.js en bac à sable `vm`, sous le nom `sw.js` (test/coverage.js le
-// ramène à public/sw.js). Il n'écoute que notificationclick ; il ferme la
-// notification, puis rend l'onglet de la même page ou ouvre data.url, et
-// rien pour une adresse d'une autre origine ou hors de /t/.
+// ramène à public/sw.js). Il affiche les notifications envoyées par le serveur
+// (`push`, 25 décembre 2026) ; touchée, il la ferme, puis rend l'onglet de la
+// même page ou ouvre data.url, et rien pour une adresse d'une autre origine ou
+// hors de /t/. Il n'écoute rien d'autre.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,9 +14,10 @@ const { test } = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
 const ORIGIN = 'https://chant.example.test';
 
-function worker({ windows = [] } = {}) {
+// `renotify` : faux pour un navigateur qui ignore cette option (Firefox, Safari).
+function worker({ windows = [], renotify = true } = {}) {
   const listeners = new Map();
-  const calls = { matchAll: [], openWindow: [], focus: [] };
+  const calls = { matchAll: [], openWindow: [], focus: [], shown: [], closed: [], skipWaiting: 0 };
   const clients = {
     async matchAll(options) { calls.matchAll.push(options); return windows.map(url => ({ url, focus: async () => { calls.focus.push(url); return { url }; } })); },
     async openWindow(url) { calls.openWindow.push(url); return { url }; },
@@ -23,10 +25,15 @@ function worker({ windows = [] } = {}) {
   const self = {
     location: new URL(`${ORIGIN}/sw.js`),
     clients,
+    skipWaiting: async () => { calls.skipWaiting++; },
+    registration: { async showNotification(title, options) { calls.shown.push({ title, ...options }); },
+      async getNotifications({ tag }) { return [{ close() { calls.closed.push(tag); } }]; } },
     addEventListener(type, handler) { listeners.set(type, [...(listeners.get(type) || []), handler]); },
   };
   const touched = [];
-  const context = vm.createContext({ self, URL, Promise, console,
+  const Notification = class { };
+  if (renotify) Notification.prototype.renotify = false;
+  const context = vm.createContext({ self, URL, Promise, console, Notification,
     get caches() { touched.push('caches'); return undefined; },
     importScripts() { touched.push('importScripts'); } });
   vm.runInContext(source, context, { filename: 'sw.js' });
@@ -38,16 +45,52 @@ function worker({ windows = [] } = {}) {
     await waited;
     return { closed, waited: !!waited };
   }
-  return { listeners, calls, click, touched };
+  // Message du serveur, tel que le navigateur le remet ; rend la notification affichée.
+  async function push(data) {
+    let waited = null;
+    for (const handler of listeners.get('push') || []) handler({ data, waitUntil(promise) { waited = promise; } });
+    await waited;
+    return JSON.parse(JSON.stringify(calls.shown.splice(0)));
+  }
+  return { listeners, calls, click, push, touched };
 }
 
-test('B4 : seulement notificationclick, sans fetch, message, caches ni importScripts (code et exécution)', () => {
-  const { listeners, touched } = worker();
-  assert.deepEqual([...listeners.keys()].sort(), ['notificationclick']);
+test('B4 : seulement install, push et notificationclick, sans fetch, message, caches ni importScripts (code et exécution)', () => {
+  const { listeners, calls, touched } = worker();
+  assert.deepEqual([...listeners.keys()].sort(), ['install', 'notificationclick', 'push']);
   assert.deepEqual(touched, []);
+  // Sans attendre la fermeture des pages ouvertes : la version d'avant ne sait pas afficher un message.
+  listeners.get('install')[0]();
+  assert.equal(calls.skipWaiting, 1);
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  for (const word of ['fetch', 'caches', 'importScripts', "'message'", 'clients.claim', 'skipWaiting']) {
+  for (const word of ['fetch', 'caches', 'importScripts', "'message'", 'clients.claim']) {
     assert.ok(!code.includes(word), `${word} absent du code`);
+  }
+});
+
+test('message du serveur : affiché tel quel, avec l’icône ; touché, il ouvre sa page sur cette origine', async () => {
+  const sw = worker();
+  const [shown] = await sw.push({ json: () => ({ web_push: 8030, notification: { title: 'Zoé propose un duo à Alice', body: 'Sur « Shallow ».',
+    lang: 'fr', tag: 'invite:a:1-1', navigate: 'https://autre.test/t/1/AbCdEfGhIjKlMnOpQrStUv' } }) });
+  assert.deepEqual(shown, { title: 'Zoé propose un duo à Alice', body: 'Sur « Shallow ».', lang: 'fr', tag: 'invite:a:1-1', renotify: true,
+    icon: '/icon-192.png', badge: '/badge.png', data: { url: '/t/1/AbCdEfGhIjKlMnOpQrStUv' } });
+  await sw.click(shown.data);
+  assert.deepEqual(sw.calls.openWindow, [`${ORIGIN}/t/1/AbCdEfGhIjKlMnOpQrStUv`]);
+  for (const icon of [shown.icon, shown.badge]) assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', icon)), icon);
+});
+
+test('même étiquette : la nouvelle remplace l’ancienne en sonnant, aussi là où `renotify` est ignoré', async () => {
+  for (const [renotify, closed] of [[true, []], [false, ['pick:alice:e1-1']]]) {
+    const sw = worker({ renotify });
+    await sw.push({ json: () => ({ notification: { title: 'Choisis', tag: 'pick:alice:e1-1' } }) });
+    assert.deepEqual(sw.calls.closed, closed, String(renotify));
+  }
+});
+
+test('message vide ou illisible : une notification quand même, sinon le téléphone retire l’autorisation', async () => {
+  for (const data of [null, { json() { throw new SyntaxError('illisible'); } }, { json: () => null }, { json: () => ({}) }]) {
+    const [shown, ...others] = await worker().push(data);
+    assert.deepEqual([shown.title, shown.body, shown.data.url, others.length], ['Karaoké', 'Du nouveau sur ta page karaoké.', null, 0]);
   }
 });
 
