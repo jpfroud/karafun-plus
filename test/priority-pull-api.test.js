@@ -65,7 +65,7 @@ function fakeBridge(queue, playingId) {
   return { calls, ready: true, connected: true, queue, events: [], permissions: {},
     snapshot: () => ({ ready: true, connected: true, queue, events: [] }),
     status: playingId == null ? { state: 'idle' } : { state: 'playing', songPlaying: { queueId: playingId } },
-    add: (songId, singer, pos) => calls.push(['add', songId, pos]), remove: id => calls.push(['remove', id]),
+    add: (songId, singer, pos) => calls.push(['add', songId, pos]), remove: async id => { calls.push(['remove', id]); return { ok: true }; },
     next: () => calls.push(['next']), play: () => calls.push(['play']) };
 }
 

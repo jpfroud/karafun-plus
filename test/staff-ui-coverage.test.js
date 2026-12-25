@@ -2340,7 +2340,7 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
   const world = { maybeGone: [], persistenceError: 'disque plein', recoveredPending: true, queueClearPending: true,
     removalPending: 2, presencePending: ['Zoé', 'Yann'],
     kf: { ...page.world.kf, identityNotice: 'KaraFun affiche maintenant « FileKaraoke ».', permissionWarning: 'Droits KaraFun incomplets.',
-      permissions: { addToQueue: false } } };
+      settingsIssues: [] } };
   await page.update(world);
   const shown = texts(page.all('staffAlerts', '.staff-alert span'));
   assert.deepEqual(shown, [
@@ -2351,8 +2351,7 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
     'En attente de « Je suis là » pour Zoé et Yann. Sans réponse 30 s après la fin du titre en cours, le passage suivant chante d’abord.',
     '2 retraits en attente de confirmation dans KaraFun. Vérifie sa file.',
     'KaraFun affiche maintenant « FileKaraoke ».',
-    'Droits KaraFun incomplets.',
-    'KaraFun refuse l’ajout de titres pour FileKaraoke. Donne-lui les droits dans KaraFun Pro.']);
+    'Droits KaraFun incomplets.']);
   // Le vidage a toujours une sortie, même quand KaraFun ne retire rien, et
   // elle ne se cache pas : pas de croix sur la bannière qui la porte.
   const clearAlert = () => page.in('staffAlerts', '[data-alert-stop-clear]')?.closest('.staff-alert');
@@ -2415,19 +2414,105 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
   assert.equal(page.$('kfPill').className, 'pill bad');
 });
 
-test('invités de la télécommande KaraFun avec des droits : alerte rouge en tête, rouverte par un nouveau titre', async () => {
+// Fiche de réglages de KaraFun (GUIDE-BAR.md) : ce que la page du bar en dit.
+const SETTINGS = {
+  rotation: 'La « Rotation des chanteurs » est activée dans KaraFun : elle entre en conflit avec l’ordre de la file, et KaraFun refuse de retirer un titre. ' +
+    'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs », puis « Confirmer ».',
+  admin: 'FileKaraoke-1234 n’est pas administrateur dans KaraFun : il ne peut ni ajouter des titres, ni commander la lecture. ' +
+    'Dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche FileKaraoke-1234.',
+  guests: 'Les invités de la télécommande KaraFun peuvent encore ajouter des titres et envoyer des photos, sans passer par la file (vu à 21:05). ' +
+    'Dans KaraFun, clique sur « Télécommande », ouvre « Permissions » et ne laisse coché que « Voir la file d’attente ».',
+  askOptions: 'L’option « Demander les options » est décochée dans KaraFun : quand tu y ajoutes un titre, KaraFun ne demande ni le chanteur ni les réglages. ' +
+    'Coche-la : dernière ligne du menu « Options » de KaraFun.',
+};
+
+test('réglages de KaraFun à corriger : une seule alerte, la plus grave, les autres rappelées dessous', async () => {
+  const page = await openPage();
+  const seenAt = new Date(2026, 11, 17, 21, 5).getTime();
+  const all = [{ key: 'rotation' }, { key: 'admin', refused: ['ajouter des titres', 'commander la lecture'] },
+    { key: 'guests', rights: ['ajouter des titres', 'envoyer des photos'], seenAt, hidden: false }, { key: 'askOptions' }];
+  const kf = settingsIssues => ({ kf: { ...page.world.kf, username: 'FileKaraoke-1234', settingsIssues } });
+  const lines = () => page.all('staffAlerts', '[data-alert]').filter(line => line.dataset.alert.startsWith('kf:')).map(line =>
+    [line.dataset.alert, line.querySelector('span').textContent, line.querySelector('.alert-more')?.textContent ?? null]);
+  const close = key => page.click(page.in('staffAlerts', `[data-dismiss-alert="kf:${key}"]`));
+  await page.update(kf(all));
+  const then = { admin: 'coche FileKaraoke-1234 dans « Participants »', guests: 'ne laisse que « Voir la file d’attente » dans « Permissions »',
+    askOptions: 'coche « Demander les options » dans le menu « Options »' };
+  assert.deepEqual(lines(), [['kf:rotation', SETTINGS.rotation, `Ensuite : ${then.admin}, ${then.guests} et ${then.askOptions}.`]]);
+  assert.match(page.in('staffAlerts', '[data-alert="kf:rotation"] .staff-alert').className, /\brights-alert\b/);
+  // Chaque réglage corrigé laisse la place au suivant, sans rien toucher.
+  await page.update(kf(all.slice(1)));
+  assert.deepEqual(lines(), [['kf:admin', SETTINGS.admin, `Ensuite : ${then.guests} et ${then.askOptions}.`]]);
+  await page.update(kf(all.slice(2)));
+  assert.deepEqual(lines(), [['kf:guests', SETTINGS.guests, `Ensuite : ${then.askOptions}.`]]);
+  // File administrateur : KaraFun ne montre plus les droits des invités, le bar ferme l'alerte lui-même.
+  await page.update(kf([{ ...all[2], hidden: true }]));
+  assert.deepEqual(lines(), [['kf:guests', SETTINGS.guests, 'Déjà fait ? Ferme ce message : KaraFun ne montre plus ces droits à la file.']]);
+  await page.update(kf(all.slice(3)));
+  assert.deepEqual(lines(), [['kf:askOptions', SETTINGS.askOptions, null]]);
+  assert.doesNotMatch(page.in('staffAlerts', '[data-alert="kf:askOptions"] .staff-alert').className, /rights-alert/, 'moins grave : pas en rouge');
+  await page.update(kf([]));
+  assert.deepEqual(lines(), [], 'tout est corrigé : plus d’alerte');
+
+  // Un seul droit refusé : « il ne peut pas ».
+  await page.update(kf([{ key: 'admin', refused: ['régler les volumes'] }]));
+  assert.match(lines()[0][1], /^FileKaraoke-1234 n’est pas administrateur dans KaraFun : il ne peut pas régler les volumes\. /);
+
+  // Fermée, elle laisse voir la suivante, et le reste pendant une coupure de KaraFun ; corrigée puis refaite, elle revient.
+  await page.update(kf([all[0], all[3]]));
+  await close('rotation');
+  assert.deepEqual(lines(), [['kf:askOptions', SETTINGS.askOptions, null]], 'la ligne « Ensuite » ne fait pas partie du message fermé');
+  await close('askOptions');
+  assert.deepEqual(lines(), []);
+  await page.update({ kf: { ...page.world.kf, ready: false, connected: false, settingsIssues: null } });
+  assert.deepEqual(lines(), [], 'réglages inconnus : aucune alerte');
+  await page.update(kf([all[0], all[3]]));
+  assert.deepEqual(lines(), [], 'même situation après la coupure : toujours fermées');
+  await page.update(kf([all[3]]));
+  await page.update(kf([all[0], all[3]]));
+  assert.deepEqual(lines().map(([key]) => key), ['kf:rotation'], 'rotation réactivée : signalée de nouveau');
+});
+
+test('droits perdus : dits par l’alerte « administrateur », sauf le mode Battle ; rien sans réglages reçus', async () => {
+  const page = await openPage();
+  const permissionWarning = 'KaraFun ne donne plus à FileKaraoke : mode Battle.';
+  const shown = async settingsIssues => {
+    await page.update({ kf: { ...page.world.kf, permissionWarning, settingsIssues } });
+    return page.all('staffAlerts', '[data-alert]').map(line => line.dataset.alert);
+  };
+  assert.deepEqual(await shown([]), ['permission']);
+  assert.deepEqual(await shown([{ key: 'admin', refused: ['ajouter des titres'] }]), ['kf:admin']);
+  assert.deepEqual(await shown(null), []);
+});
+
+test('retraits que KaraFun refuse : l’alerte dit pourquoi, et qu’ils partiront seuls', async () => {
+  const page = await openPage();
+  const why = 'la « Rotation des chanteurs » est activée';
+  const alert = key => page.in('staffAlerts', `[data-alert="${key}"] .staff-alert span`)?.textContent;
+  const kf = queueRefusal => ({ ...page.world.kf, queueRefusal });
+  await page.update({ removalPending: 1, kf: kf({ why, fix: '' }) });
+  assert.equal(alert('removal'), `KaraFun refuse de retirer 1 titre de sa file : ${why}. Corrige ce réglage, il partira seul.`);
+  await page.update({ removalPending: 2 });
+  assert.equal(alert('removal'), `KaraFun refuse de retirer 2 titres de sa file : ${why}. Corrige ce réglage, ils partiront seuls.`);
+  await page.update({ queueClearPending: true });
+  assert.equal(alert('clear'), `Vidage de la file bloqué : KaraFun refuse de retirer ses titres, car ${why}. Corrige ce réglage, ou vide sa file dans KaraFun. Les nouveaux titres attendent.`);
+  await page.update({ queueClearPending: false, kf: kf(null) });
+  assert.equal(alert('removal'), '2 retraits en attente de confirmation dans KaraFun. Vérifie sa file.');
+});
+
+test('titres ajoutés dans KaraFun sans passer par la file : alerte rouge, rouverte par un nouveau titre', async () => {
   const page = await openPage();
   const at = (h, m) => new Date(2026, 11, 17, h, m).getTime();
-  const keepOnly = 'dans la télécommande KaraFun (« Autorisations »), ne laisse aux invités que « Voir la file d’attente »';
+  const viewOnly = 'Dans KaraFun, clique sur « Télécommande », ouvre « Permissions » et ne laisse coché que « Voir la file d’attente ».';
   await page.update({ persistenceError: 'disque plein', removalPending: 1,
-    kf: { ...page.world.kf, username: 'FileKaraoke-1234', guestRights: { rights: ['ajouter des titres', 'envoyer des photos'], seenAt: at(21, 5) } },
+    kf: { ...page.world.kf, settingsIssues: [{ key: 'guests', rights: ['ajouter des titres'], seenAt: at(21, 5), hidden: false }] },
     foreignSongs: [{ queueId: 'q-1', title: 'Toxic', artist: 'Britney Spears', singer: 'Invité', at: at(21, 34) }] });
   assert.deepEqual(texts(page.all('staffAlerts', '.staff-alert span')), [
     'Sauvegarde impossible : disque plein. Envoi automatique suspendu.',
-    `Attention, les invités de la télécommande KaraFun peuvent encore ajouter des titres et envoyer des photos (vu à 21:05) : ${keepOnly}. Dans « Participants », FileKaraoke-1234 doit être administrateur.`,
-    `Attention, titre ajouté dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.`,
+    `Les invités de la télécommande KaraFun peuvent encore ajouter des titres, sans passer par la file (vu à 21:05). ${viewOnly}`,
+    `Attention, titre ajouté dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres. ${viewOnly}`,
     '1 retrait en attente de confirmation dans KaraFun. Vérifie sa file.']);
-  for (const key of ['guestRights', 'foreign']) {
+  for (const key of ['kf:guests', 'foreign']) {
     assert.match(page.in('staffAlerts', `[data-alert="${key}"] .staff-alert`).className, /\brights-alert\b/, `${key} : alerte rouge`);
   }
   assert.doesNotMatch(page.in('staffAlerts', '[data-alert="removal"] .staff-alert').className, /rights-alert/);
@@ -2438,10 +2523,10 @@ test('invités de la télécommande KaraFun avec des droits : alerte rouge en t�
   assert.equal(page.in('staffAlerts', '[data-alert="foreign"]'), null, 'même titre : reste fermée');
   await page.update({ foreignSongs: [...page.world.foreignSongs, { queueId: 'q-2', title: 'Wannabe', artist: 'Spice Girls', singer: '', at: at(21, 40) }] });
   assert.equal(page.in('staffAlerts', '[data-alert="foreign"] .staff-alert span').textContent,
-    `Attention, titres ajoutés dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34) et « Wannabe » (21:40). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.`);
+    `Attention, titres ajoutés dans KaraFun sans passer par la file : « Toxic » (Invité, 21:34) et « Wannabe » (21:40). Si ce n’est pas le bar, les invités peuvent encore ajouter des titres. ${viewOnly}`);
   // Plus rien d'ouvert : plus d'alerte.
-  await page.update({ foreignSongs: [], kf: { ...page.world.kf, guestRights: null } });
-  assert.doesNotMatch(page.$('staffAlerts').textContent, /Attention/);
+  await page.update({ foreignSongs: [], kf: { ...page.world.kf, settingsIssues: [] } });
+  assert.doesNotMatch(page.$('staffAlerts').textContent, /Attention|invités/);
 });
 
 test('Spotify : configuration, connexion, appareils et commandes', async () => {
@@ -2820,6 +2905,16 @@ test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
   const page = await openPage();
   assert.match(page.$('diag').textContent, /ServeurdemoCode123456ConnectéouiDonnées reçuesoui/);
   assert.match(page.$('diag').textContent, /Durée moyenne mesurée4,5 min/);
+  // Deux réglages de la fiche : la valeur reçue, sinon un tiret.
+  const settings = async preferences => {
+    await page.update({ kf: { ...page.world.kf, preferences } });
+    return page.$('diag').textContent.match(/Demander les options(.*?)Rotation des chanteurs(.*?)Droits reçus/).slice(1);
+  };
+  assert.deepEqual(await settings(null), ['—', '—']);
+  assert.deepEqual(await settings({ askSingerName: false }), ['—', '—'], 'non reçus');
+  assert.deepEqual(await settings({ askOptions: true, singerRotation: false }), ['coché', 'coupée']);
+  assert.deepEqual(await settings({ askOptions: false, singerRotation: true }), ['décoché : dernière ligne du menu « Options » de KaraFun',
+    'activée : choisis « Désactiver la rotation des chanteurs » dans KaraFun']);
   assert.match(page.$('kfEvents').textContent, /^21:15:30 ← status \{"state":"playing"\}$/);
   const field = page.$('testQ');
   field.value = 'Q';
@@ -3249,6 +3344,11 @@ test('barre du haut : essais KaraFun arrêtés, alerte avec Reconnecter et Saisi
   assert.equal(pill.textContent, retrying);
   assert.equal(page.in('staffAlerts', '.kf-alert span').textContent, `${retrying} : les titres ne partent plus.`, 'relances rapides : alerte inchangée');
   assert.deepEqual(texts(page.all('staffAlerts', '.kf-alert button')), ['Reconnecter']);
+  // KaraFun fermé, ou sa télécommande coupée par erreur : où la rallumer.
+  await page.update({ kf: { ...world.kf, ready: false, connected: false, unreachable: true,
+    connection: { phase: 'retry', level: 'error', label: retrying, remoteOff: true, alert: null } } });
+  assert.equal(page.in('staffAlerts', '.kf-alert span').textContent, `${retrying} : les titres ne partent plus. ` +
+    'Si KaraFun est ouvert, clique sur « Télécommande », en haut : l’interrupteur doit être activé.');
   await page.update({ kf: { ...world.kf, ready: false, connected: false, unreachable: true,
     connection: { phase: 'stopped', level: 'error', label: 'KaraFun fermé ou code changé : essais arrêtés', since: Date.now(), attempt: 0,
       retryAt: null, alert: null, canRename: false, nameConflict: null } } });
@@ -3256,7 +3356,7 @@ test('barre du haut : essais KaraFun arrêtés, alerte avec Reconnecter et Saisi
   assert.equal(pill.className, 'pill bad');
   assert.equal(page.all('staffAlerts', '.kf-alert').length, 1);
   assert.equal(page.in('staffAlerts', '.kf-alert span').textContent,
-    'KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Une fois KaraFun ouvert (télécommande activée), clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».');
+    'KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Ouvre KaraFun et clique sur « Télécommande », en haut : l’interrupteur doit être activé. Puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».');
   assert.deepEqual(texts(page.all('staffAlerts', '.kf-alert button')), ['Reconnecter', 'Saisir le code']);
   assert.equal(page.in('staffAlerts', '.kf-alert [data-dismiss-alert]'), null, 'cette alerte ne se ferme pas');
   assert.ok(page.in('staffAlerts', '[data-alert-reconnect]').className.includes('primary'));
@@ -3619,8 +3719,13 @@ test('réglages de titre : interrupteur des chanteurs dans « Plus », enregistr
   await page.poll();
   const info = page.$('songSettingsInfo').textContent;
   assert.match(info, /KaraFun refuse de régler le tempo : Not allowed/);
-  assert.match(info, /« Personnaliser la chanson en cours » refusé à FileKaraoke/);
-  assert.match(info, /« Éditer la file d’attente » refusé à FileKaraoke/);
+  assert.match(info, /Titre en cours : KaraFun refuse de le régler, car FileKaraoke n’est pas administrateur\./);
+  assert.match(info, /Titres déjà chargés : KaraFun refuse de les modifier, car FileKaraoke n’est pas administrateur\. Leurs réglages sont appliqués au début du titre\./);
+  page.world.songSettings.permissions = { manageVolumes: true, manageQueue: false };
+  page.world.kf.queueRefusal = { why: 'la « Rotation des chanteurs » est activée', fix: '' };
+  await page.poll();
+  assert.match(page.$('songSettingsInfo').textContent, /refuse de les modifier, car la « Rotation des chanteurs » est activée\./);
+  assert.doesNotMatch(page.$('songSettingsInfo').textContent, /administrateur/);
   page.world.kf.ready = false;
   await page.poll();
   assert.equal(page.$('songSettingsInfo').textContent, '', 'KaraFun déconnecté : rien à dire');
@@ -3688,7 +3793,8 @@ test('réglages de titre : la carte « Sur scène » règle le titre en cours en
   page.world.songSettings.permissions.manageVolumes = false;
   await page.poll();
   assert.equal(page.in('liveTune', '[data-live="pitch"][data-step="1"]').disabled, true);
-  assert.match(page.$('liveTuneReason').textContent, /KaraFun ne laisse pas FileKaraoke personnaliser la chanson en cours/);
+  assert.equal(page.$('liveTuneReason').textContent, 'KaraFun ne laisse pas FileKaraoke personnaliser la chanson en cours : FileKaraoke n’est pas administrateur. ' +
+    'Dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche FileKaraoke.');
   page.world.songSettings.permissions.manageVolumes = true;
   // Tonalité refusée par KaraFun : seule la tonalité est désactivée.
   page.world.songSettings.support = { ...unknownSupport(), pitch: 'refused' };
@@ -5638,6 +5744,34 @@ test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, 
   assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
   assert.doesNotMatch(bannerText(page), /suspendu/);
   assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
+});
+
+test('rappel du début de soirée : une information, sous les alertes, que « C’est fait » ferme pour la soirée affichée', async () => {
+  const page = await openPage({ world: { ...baseWorld(), autoClose: resetBanner(), startReminder: AT, syncFailing: true } });
+  const line = () => page.in('staffAlerts', '[data-alert="start"]');
+  const button = () => line().querySelector('[data-start-reminder-done]');
+  assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(item => item.dataset.alert), ['x1', 'sync', 'start'], 'le moins grave en dernier');
+  assert.equal(line().querySelector('span').textContent, 'Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). ' +
+    '« Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.');
+  assert.match(line().querySelector('.staff-alert').className, /\binfo\b/, 'une information, pas une alerte');
+  assert.deepEqual(texts(line().querySelectorAll('button')), ['C’est fait'], 'un seul geste, sans ×');
+  // Refus (nouvelle soirée entre-temps) : dit dans le toast, le rappel reste.
+  page.replies['/api/staff/start-reminder/done'] = { status: 409, error: 'Nouvelle soirée commencée : le rappel reste affiché.', code: 'NEW_EVENING' };
+  await page.click(button());
+  assert.deepEqual(page.lastPost('/api/staff/start-reminder/done').body, { at: AT });
+  assert.deepEqual(page.toast(), { text: 'Nouvelle soirée commencée : le rappel reste affiché.', bad: true });
+  assert.ok(line(), 'toujours affiché');
+  page.replies['/api/staff/start-reminder/done'] = () => { page.world.startReminder = null; return { ok: true }; };
+  await page.click(button());
+  assert.equal(line(), null, 'fermé');
+  // Redémarrage du programme : seul le serveur dit s'il revient.
+  await page.update({ bootId: 'boot-2' });
+  assert.equal(line(), null, 'même soirée après un redémarrage');
+  await page.update({ startReminder: AT + 86400000 });
+  assert.ok(line(), 'soirée suivante');
+  // KaraFun absent : le rappel n'en dépend pas.
+  await page.update({ kf: { ...page.world.kf, ready: false, connected: false, settingsIssues: null } });
+  assert.ok(line(), 'KaraFun pas encore ouvert');
 });
 
 test('A2 : « OK » du bandeau : une requête par double toucher, inactif jusqu’au rafraîchissement, 409 et panne dans le toast puis état relu, focus après la fermeture', async () => {

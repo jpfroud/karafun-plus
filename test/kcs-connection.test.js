@@ -880,6 +880,45 @@ test('commandes retenues avec une raison claire jusqu’à ce que KaraFun accept
   assert.equal(commands().length, each.length);
 });
 
+test('réglages de KaraFun : rien de conclu des droits reçus avant que KaraFun ait accepté le nom', async t => {
+  mockTime(t);
+  const { bridge, ws, alive } = await namedLate(t);
+  const rights = on => ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: { viewQueue: true, addToQueue: on,
+    manageQueue: on, managePlayback: on, manageVolumes: on, sendPhotos: on } } });
+  rights(false); // ceux d'un participant sans nom
+  ws.receive({ type: 'remote.PreferencesUpdateEvent', payload: { preferences: { askOptions: true, singerRotation: false } } });
+  ws.receive({ ...USED, id: 1 });
+  alive(30000);
+  assert.equal(bridge.settingsIssues(), null, 'nom refusé : la file n’est pas accusée de ne pas être administrateur');
+  assert.equal(bridge.rightsPending, true);
+  assert.equal(bridge.queueRefusal(), null, 'ni ses retraits donnés pour refusés faute d’administrateur');
+  assert.deepEqual(bridge.songSettingsState().permissions, { manageVolumes: null, manageQueue: null }, 'ni ses réglages de titre');
+  assert.throws(() => bridge.setQueueItemOptions('q1', { singer: 'Léa' }), /n’a pas encore accepté le nom/);
+  ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } });
+  assert.equal(bridge.settingsIssues(), null, 'nom accepté : ses propres droits vont arriver');
+  t.mock.timers.tick(10);
+  rights(true);
+  assert.equal(bridge.rightsPending, false);
+  assert.deepEqual(bridge.settingsIssues(), []);
+  assert.deepEqual(bridge.songSettingsState().permissions, { manageVolumes: true, manageQueue: true });
+  assert.equal(bridge.guestRights, null, 'et rien n’est retenu sur les invités');
+});
+
+test('réglages de KaraFun : nom accepté sans nouveaux droits, la file n’est pas administrateur', async t => {
+  mockTime(t);
+  const { bridge, ws, alive } = await namedLate(t);
+  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: { viewQueue: true, addToQueue: false,
+    manageQueue: false, managePlayback: false, manageVolumes: false, sendPhotos: false } } });
+  ws.receive({ type: 'remote.PreferencesUpdateEvent', payload: { preferences: { askOptions: true, singerRotation: false } } });
+  ws.receive({ ...USED, id: 1 });
+  alive(30000);
+  ws.receive({ type: 'remote.UsernameUpdateEvent', payload: { username: bridge.username } });
+  alive(3000);
+  assert.deepEqual(bridge.settingsIssues().map(issue => issue.key), ['admin']);
+  assert.match(bridge.queueRefusal().why, /n’est pas administrateur$/);
+  assert.deepEqual(bridge.songSettingsState().permissions, { manageVolumes: false, manageQueue: false });
+});
+
 test('réponse au nom d’un autre participant : les commandes attendent toujours', async t => {
   mockTime(t);
   const { bridge, ws } = await namedLate(t);

@@ -485,6 +485,7 @@ test('fermeture : « +10 min » pendant le retrait, KaraFun retire quand même l
   f.sync();
   assert.equal(owner.song?.songId, sel.song.songId, 'le titre revient dans la liste du chanteur');
   assert.match(f.sched.log.at(-1).msg, /retiré de KaraFun juste avant le changement de l’heure de fermeture/);
+  assert.deepEqual(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled'), [], 'son téléphone ne dit pas qu’il passerait après la fermeture');
   assert.ok(!f.sched.log.some(line => /passée dans KaraFun avant la lecture/.test(line.msg)),
     f.sched.log.map(line => line.msg).join('\n'));
 });
@@ -722,6 +723,13 @@ test('fermeture : duo retiré de KaraFun, l’avis de l’invitée nomme l’aut
   f.sync();
   assert.equal(f.tracked.find(item => item.queueId === 5).pulled?.reason, 'closing');
   const notice = p => (p.inbox || []).filter(n => n.kind === 'closingPulled').map(n => ({ ...n.params }));
+  // KaraFun peut refuser le retrait (« Rotation des chanteurs », file non
+  // administrateur) : « il est retiré de KaraFun » attend que ce soit vrai.
+  f.sync();
+  assert.deepEqual([notice(alice), notice(bruno)], [[], []], 'rien d’annoncé tant que KaraFun garde le titre');
+  f.setBridge(fakeBridge(kf, []));
+  f.sync();
+  f.sync();
   assert.deepEqual(notice(alice), [{ title: 'Duo T' }]);
   assert.deepEqual(notice(bruno), [{ title: 'Duo T', name: 'Alice' }]);
 });

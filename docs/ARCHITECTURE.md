@@ -114,7 +114,7 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 1. **Tout changement de la file écrit `version`.** La vue est calculée une fois par état, puis resservie à toutes les pages. Un changement sans `version` ne s'affiche pas ; un refus qui l'écrit fait tout recalculer pour rien.
 2. **L'ordonnanceur reste pur.** Ni réseau, ni disque : c'est ce qui permet de rejouer une vraie soirée en quelques secondes.
 3. **Une seule politique, écrite deux fois.** `QueueScore.java` note les ordres comme `_pick` de `lib/scheduler/rotation.js`. Changer l'une, c'est changer l'autre.
-4. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée.
+4. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée. Un retrait de KaraFun, lui, n'est annoncé qu'une fois le titre sorti (`bridge.remove`).
 5. **Dans le doute, on n'envoie pas.** Message illisible, envoi interrompu, disque plein : l'envoi automatique s'arrête et le bar est prévenu, pour qu'un titre ne parte pas deux fois.
 6. **Ce qui est sauvegardé doit pouvoir être relu.** Un champ ajouté à `night-state.js` a sa valeur par défaut pour les anciennes sauvegardes, et relève `FULL_RESTORE_SINCE`.
 7. **Rien de privé ne sort.** Une page de client ne reçoit ni bonus, ni repère du bar, ni jeton d'une autre personne. Le journal ne porte pas de prénom.
@@ -170,4 +170,5 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 | une route | les tables de routes de `server.js` | le droit exigé (table, personne, bar), un essai par refus |
 | une donnée de la soirée | `night-state.js` | l'ancienne sauvegarde sans ce champ, `FULL_RESTORE_SINCE` |
 | le dialogue avec KaraFun | `karafun.js`, `fake-karafun.js` | un essai réel de la télécommande, hors service |
+| une alerte de réglage de KaraFun | `settingsIssues` dans `karafun.js`, `kfSetting` dans `public/staff.html` ; ce qu'il ne transmet pas : `startReminder` dans `server.js` | la liste « Les réglages de KaraFun » du guide du bar |
 | le déploiement | `deploy/`, `Dockerfile` | [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md), `test/verifier-image.sh` |

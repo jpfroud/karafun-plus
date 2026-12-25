@@ -91,11 +91,58 @@ test('ordre des premiers messages : celui du vrai KaraFun', async t => {
   assert.deepEqual(after[1].payload, { queue: { items: [] } });
   assert.deepEqual(after[2].payload, { permissions: { manageQueue: true, viewQueue: true, addToQueue: true, managePlayback: true,
     manageVolumes: true, sendPhotos: true, shownTypes: { karaoke: true, community: false, quiz: false, battle: true } } });
-  assert.deepEqual(after[3].payload, { preferences: { askOptions: false, singerRotation: false } });
+  assert.deepEqual(after[3].payload, { preferences: { askOptions: true, singerRotation: false } },
+    'réglages de la fiche du bar : « Demander les options » cochée, rotation coupée');
   assert.deepEqual(after[4].payload.configuration, { pitchStep: 1, pitchMin: -6, pitchMax: 6, tempoStep: 5, tempoMin: -50,
     tempoMax: 50, compatibleMods: { battle: [1, 2] } });
   assert.deepEqual(after[5].payload, { username: 'FileKaraoke-0001' });
   assert.equal(after[6].id, 1, 'réponse au même identifiant');
+  c.ws.close();
+});
+
+// protects=les réglages que le bar change dans KaraFun, tels que relevés sur le vrai le 25 décembre 2026 : la « Rotation
+// des chanteurs » retire « Gérer la file d'attente » même à un administrateur, et ses commandes sont refusées par une Error
+// de type 3 ; elle met aussi les titres qui attendent « Hors rotation », hors de la file envoyée, jusqu'à sa coupure ;
+// fails_when=le faux retire un titre que KaraFun aurait gardé, ou annonce ces réglages autrement ; no_claim=le refus d'un
+// déplacement ou des réglages d'un titre, supposés semblables à celui du retrait, ni les droits reçus d'abord (jamais vus).
+test('réglages changés dans KaraFun : préférences, droits et refus sous la rotation', async t => {
+  const kf = await fake(t);
+  const c = open(kf.url());
+  await c.opened;
+  c.send({ id: 1, type: 'remote.UpdateUsernameRequest', payload: { username: 'FileKaraoke-0001' } });
+  c.send({ id: 2, type: 'remote.AddToQueueRequest', payload: { song: { type: 1, id: 70002 }, position: 99999, options: { singer: 'Essai' } } });
+  await until(() => c.received.some(m => m.id === 2), 'titre ajouté');
+  const { queueId } = kf.state().queue[0];
+  const news = () => c.received.splice(0).filter(m => m.type !== 'core.PingRequest');
+  const changed = async (change, count) => { news(); change(); await until(() => c.received.filter(m => m.type !== 'core.PingRequest').length >= count, 'réglage annoncé'); return news(); };
+  const admin = { manageQueue: true, viewQueue: true, addToQueue: true, managePlayback: true, manageVolumes: true, sendPhotos: true,
+    shownTypes: { karaoke: true, community: false, quiz: false, battle: true } };
+  assert.deepEqual(await changed(() => kf.setPreferences({ askOptions: false }), 1),
+    [{ type: 'remote.PreferencesUpdateEvent', payload: { preferences: { askOptions: false, singerRotation: false } } }], 'droits inchangés : pas renvoyés');
+  assert.deepEqual(await changed(() => kf.setPreferences({ singerRotation: true }), 3), [
+    { type: 'remote.PreferencesUpdateEvent', payload: { preferences: { askOptions: false, singerRotation: true } } },
+    { type: 'remote.QueueEvent', payload: { queue: { items: [] } } },
+    { type: 'remote.PermissionsUpdateEvent', payload: { permissions: { ...admin, manageQueue: false } } }]);
+  for (const [id, type, payload] of [[3, 'remote.RemoveFromQueueRequest', { queueItemId: String(queueId) }],
+    [4, 'remote.MoveInQueueRequest', { queueItemId: String(queueId), to: 0 }],
+    [5, 'remote.SetQueueItemOptionsRequest', { queueItemId: String(queueId), options: { singer: 'Autre' } }]]) {
+    news();
+    c.send({ id, type, payload });
+    await until(() => c.received.some(m => m.id === id), type);
+    assert.deepEqual(news(), [{ id, type: 'Error', payload: { type: 3, message: `You don't have permission manageQueue to ${type}` } }]);
+  }
+  assert.deepEqual(kf.state().queue.map(item => [item.queueId, item.options.singer]), [[queueId, 'Essai']], 'rien de changé dans la file');
+  const off = await changed(() => kf.setPreferences({ singerRotation: false }, { rightsFirst: true }), 3);
+  assert.deepEqual(off.map(m => m.type), ['remote.PermissionsUpdateEvent', 'remote.PreferencesUpdateEvent', 'remote.QueueEvent'], 'les droits d’abord');
+  assert.deepEqual(off[2].payload.queue.items.map(item => item.id), [String(queueId)], 'rotation coupée : le titre revient dans la file');
+  // Pas administrateur : les droits des invités, « Voir la file d'attente » seule sur la fiche du bar.
+  const guest = { ...admin, manageQueue: false, addToQueue: false, managePlayback: false, manageVolumes: false, sendPhotos: false };
+  assert.deepEqual((await changed(() => kf.setAdmin(false), 1))[0].payload.permissions, guest);
+  assert.deepEqual((await changed(() => kf.setAdmin(false, { sendPhotos: true }), 1))[0].payload.permissions, { ...guest, sendPhotos: true });
+  assert.deepEqual((await changed(() => kf.setAdmin(true), 1))[0].payload.permissions, admin);
+  c.send({ id: 6, type: 'remote.RemoveFromQueueRequest', payload: { queueItemId: String(queueId) } });
+  await until(() => c.received.some(m => m.id === 6), 'retrait accepté');
+  assert.deepEqual(kf.state().queue, []);
   c.ws.close();
 });
 
