@@ -1854,6 +1854,24 @@ test('un prénom par téléphone : la place « En solo » du téléphone compté
   assert.deepEqual(plain(f.staffState().phoneRequests), [], 'demande satisfaite, effacée');
 });
 
+// Relecture du 25 décembre 2026 : une fois passée d'« En solo » à une table par
+// le bar, la personne n'était plus comptée ; son téléphone en inscrivait une
+// autre sans demander.
+test('un prénom par téléphone : une personne passée d’« En solo » à une table compte toujours', async () => {
+  const f = harness({ persistent: true });
+  await staffPost(f, '/api/staff/settings', { onePersonPerPhone: true });
+  const t4 = openTable(f, '4');
+  const { tb, invite } = openSolo(f);
+  const sam = await joinTable(f, tb, 'Sam', { body: { invitation: invite() } });
+  let r = await staffPost(f, '/api/staff/people/move', { from: tb.table, to: '4', personIds: [sam.personId] });
+  assert.equal(r.status, 200, r.text);
+  r = await post(f, '/api/table/person', { ...t4, name: 'Zoé' }, { cookie: sam.cookie });
+  assert.deepEqual([r.status, r.body.code], [409, 'PHONE_LIMIT']);
+  r = await post(f, '/api/table/phone/request', { ...t4, name: 'Zoé' }, { cookie: sam.cookie });
+  assert.equal(r.body.request?.status, 'pending', r.text);
+  assert.deepEqual(plain(f.staffState().phoneRequests).map(request => request.managed), [['Sam']], 'le bar voit Sam');
+});
+
 // Demande du 18 décembre 2026 : la règle se coupe et se rallume depuis la page
 // du bar, coupée par défaut. Coupée, un téléphone inscrit plusieurs personnes
 // et le bar le voit (phoneShares, phoneMates) ; la couper efface les demandes.

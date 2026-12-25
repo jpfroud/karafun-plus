@@ -4682,11 +4682,13 @@ function ensureDeviceCookie(req, res) {
 }
 
 // Personnes présentes gérées par un téléphone : ses fiches des tables
-// ordinaires et, vu de sa propre page, sa place « En solo » nommée, une fois
-// chacune (une personne déplacée en solo par le bar garde les deux).
+// ordinaires et, vu de sa propre page, sa place « En solo » nommée, même passée
+// à une table par le bar ; une fois chacune (une personne déplacée en solo par
+// le bar garde les deux).
 function phonePeople(hash, req = null) {
-  const people = new Set(hash ? [...sched.people.values()].filter(p => !p.withdrawnAt && p.deviceHash === hash) : []);
-  const solo = req ? activeSoloDeviceOwner(req) : null;
+  const present = [...sched.people.values()].filter(p => !p.withdrawnAt);
+  const people = new Set(hash ? present.filter(p => p.deviceHash === hash) : []);
+  const solo = req ? activeSoloDeviceOwner(req) || present.find(p => currentSoloDevice(req, p)) : null;
   if (solo && !solo.nameRequired) people.add(solo);
   return [...people];
 }
@@ -4962,8 +4964,8 @@ function bindSoloDevice(req, res, person, left = null) {
 // Téléphone actuel d'un solo : le dernier associé (une reprise en ajoute un).
 // Les anciens restent « propriétaires » pour SOLO_DEVICE_USED, sans plus gérer.
 function currentSoloDevice(req, person) {
-  const hash = soloCookieHash(req);
-  return !!hash && Array.isArray(person.soloDeviceHashes) && person.soloDeviceHashes.at(-1) === hash;
+  const last = Array.isArray(person.soloDeviceHashes) ? person.soloDeviceHashes.at(-1) : null;
+  return !!last && last === soloCookieHash(req);
 }
 
 // Le QR individuel reste la clé personnelle de son chanteur pour la soirée :
