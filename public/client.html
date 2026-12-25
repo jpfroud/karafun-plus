@@ -232,6 +232,8 @@
   @media (max-width: 380px) { .client .form-row { display: block; } .client .form-row .btn { width: 100%; margin-top: 8px; } }
   .client header.top { gap: 10px; }
   .client header.top .brand { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .client header.top .brand.with-bar { display: flex; }
+  @media (max-width: 374px) { .client .brand-mark img { max-width: 64px; } }
   .client .top-tools { display: flex; align-items: center; gap: 8px; flex: none; }
   .client .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
   .client .lang-switch button { appearance: none; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; min-width: 40px; min-height: 34px; padding: 4px 8px; cursor: pointer; }
@@ -365,8 +367,12 @@
   .client .name-gate { position: fixed; inset: 0; z-index: 28; background: var(--bg); overflow: auto; display: flex; align-items: flex-start; justify-content: center;
     padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); }
   .client .name-gate-panel { width: 100%; max-width: 440px; margin: auto 0; }
-  /* FR/EN en haut à droite : la boîte prend la largeur de ses boutons, poussée à droite. */
-  .client .name-gate-panel .lang-switch { display: flex; width: max-content; margin-left: auto; margin-bottom: 18px; }
+  /* Le bar en haut à gauche, FR/EN à droite, comme l'en-tête que cette fenêtre recouvre. */
+  .client .gate-top { display: flex; align-items: center; gap: 12px; }
+  .client .gate-brand { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 18px; font-weight: 800; font-size: 16px; line-height: 1.2; }
+  .client .gate-brand .brand-mark img { max-height: 44px; }
+  .client #gateBarName { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .client .name-gate-panel .lang-switch { display: flex; flex: none; width: max-content; margin-left: auto; margin-bottom: 18px; }
   .client .name-gate-panel h2:focus { outline: none; }
   .client .name-gate-panel h2 { font-size: 24px; margin: 0 0 8px; }
   .client .name-gate-panel .notice { margin: 10px 0 0; }
@@ -396,7 +402,8 @@
 </head>
 <body class="client">
 <header class="top" id="topBar">
-  <div class="brand">🎤 <span id="tableName" data-i18n>Karaoké</span></div>
+  <!-- Le micro, puis la table ou le chanteur ; le bar à la place du micro quand il a donné son nom ou son logo (renderBar). -->
+  <div class="brand" id="brand"><span class="brand-mark" id="brandMark">🎤</span> <span class="brand-text"><span class="bar-name" id="barName" hidden></span><span class="brand-main" id="tableName" data-i18n>Karaoké</span></span></div>
   <div class="top-tools">
     <!-- Libellé bilingue : il doit rester compréhensible dans les deux langues. -->
     <div id="langSwitch" class="lang-switch" role="group" aria-label="Langue · Language">
@@ -593,9 +600,12 @@
 </div>
 <div id="nameGate" class="name-gate" role="dialog" aria-modal="true" aria-labelledby="nameGateTitle" hidden>
   <div class="name-gate-panel">
-    <div id="nameGateLang" class="lang-switch" role="group" aria-label="Langue · Language">
-      <button type="button" data-lang="fr" lang="fr" aria-label="Français" aria-pressed="true">FR</button>
-      <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+    <div class="gate-top">
+      <div class="gate-brand" id="gateBrand" hidden><span class="brand-mark" id="gateMark"></span><span id="gateBarName"></span></div>
+      <div id="nameGateLang" class="lang-switch" role="group" aria-label="Langue · Language">
+        <button type="button" data-lang="fr" lang="fr" aria-label="Français" aria-pressed="true">FR</button>
+        <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+      </div>
     </div>
     <h2 id="nameGateTitle" tabindex="-1" data-i18n>Bienvenue ! Quel est ton prénom ?</h2>
     <p id="nameGateIntro" class="small muted" data-i18n>Il s’affiche dans la file et sur l’écran du bar quand c’est ton tour.</p>
@@ -1770,7 +1780,8 @@
   // Titre de l'onglet : nombre de demandes ; clignote si la page est cachée.
   let titleFlash = false;
   function updateTitle() {
-    const pageTitle = state?.table?.individual ? t('Karaoké — mes chansons') : t('Karaoké — ma table');
+    const pageTitle = state?.bar?.name ? t('{bar} — karaoké', { bar: state.bar.name })
+      : state?.table?.individual ? t('Karaoké — mes chansons') : t('Karaoké — ma table');
     const count = attentionItems.filter(item => item.kind !== 'confirm').length;
     titleFlash = !!(count && document.hidden && !titleFlash);
     document.title = titleFlash ? `🔴 ${t('Réponse attendue')}` : count ? `(${count}) ${pageTitle}` : pageTitle;
@@ -2648,7 +2659,27 @@
   // la page s'y perd facilement, mieux vaut l'ouvrir dans son navigateur.
   const inAppBrowser = /\b(?:Instagram|FBAN|FBAV|FB_IAB|Snapchat|TikTok|musical_ly)\b|; wv\)/i.test(String(navigator.userAgent || ''));
 
+  // Nom et logo du bar : au même endroit dans l'en-tête et dans la fenêtre du
+  // prénom, qui le recouvre. Touchés seulement s'ils changent.
+  let shownBar = '';
+  function renderBar() {
+    const bar = state?.bar || null;
+    const key = JSON.stringify([bar, lang]);
+    if (key === shownBar) return;
+    shownBar = key;
+    // Le nom est écrit à côté du logo : seul, le logo le remplace à l'oral.
+    const image = bar?.logo ? `<img src="${esc(bar.logo)}" alt="${bar.name ? '' : esc(t('Logo du bar'))}">` : '🎤';
+    for (const mark of [$('brandMark'), $('gateMark')]) {
+      mark.innerHTML = image;
+      mark.querySelector('img')?.addEventListener('error', () => { mark.innerHTML = '🎤'; });
+    }
+    $('brand').classList.toggle('with-bar', !!bar);
+    $('barName').textContent = $('gateBarName').textContent = bar?.name || '';
+    $('barName').hidden = !bar?.name;
+    $('gateBrand').hidden = !bar;
+  }
   function render() {
+    renderBar();
     const people = list(state.tablePeople);
     const queue = list(state.queue);
     const waiting = list(state.waiting);

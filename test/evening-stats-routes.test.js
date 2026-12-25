@@ -2070,6 +2070,19 @@ test('options par défaut au démarrage sur une soirée close d’office avant s
   assert.equal(notesOf(b.f).at(-1), 'Nouvelle soirée : anciens accès effacés et nouvel accès « En solo » créé.');
 });
 
+// ------------------------------------------------------------------ nom et logo du bar
+test('nom et logo du bar : gardés par une nouvelle soirée et par un redémarrage, hors de la sauvegarde de la soirée', async () => {
+  const { f } = await firstNight();
+  await post(f, '/api/staff/bar', { name: 'Le Bar à Thym' });
+  assert.equal(lireJson(f.memory, 'data/bar.json').name, 'Le Bar à Thym');
+  assert.equal(f.checkEveningEnd(morningOf(f) + DAY, 'minute').action, 'reset');
+  assert.deepEqual(plain(f.staffState().bar), { name: 'Le Bar à Thym', logo: null }, 'nouvelle soirée');
+  assert.ok(!JSON.stringify(f.saves.at(-1)).includes('Le Bar à Thym'), 'un réglage du bar, pas de la soirée');
+  const again = harness({ persistent: true, memory: f.memory, loaded: plain(f.saves.at(-1)) });
+  again.startNight();
+  assert.deepEqual(plain(again.staffState().bar), { name: 'Le Bar à Thym', logo: null }, 'redémarrage');
+});
+
 // ------------------------------------------------------------------ options par défaut du bar et réglages d'usine
 // Demande du gérant du 21 décembre 2026 : deux niveaux. Les options par
 // défaut du bar (data/default-options.json : seulement les réglages qui

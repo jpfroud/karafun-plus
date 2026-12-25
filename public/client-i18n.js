@@ -113,6 +113,8 @@ window.CLIENT_TRANSLATIONS = {
       // En-tête, scène et onglets
       'Karaoké': 'Karaoke',
       'Karaoké — ma table': 'Karaoke — my table',
+      '{bar} — karaoké': '{bar} — karaoke',
+      'Logo du bar': 'Bar logo',
       'Karaoké — mes chansons': 'Karaoke — my songs',
       'Connexion…': 'Connecting…',
       'À jour': 'Live',

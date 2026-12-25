@@ -26,6 +26,7 @@
     "spotify.js",
     "stage-progress.js",
     "table-access.js",
+    "lib/bar-identity.js",
     "lib/durable-write.js",
     "lib/static-files.js",
     "lib/scheduler/common.js",

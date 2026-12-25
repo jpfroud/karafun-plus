@@ -387,6 +387,7 @@ async function openPage({ search = `?key=${KEY}`, hostname = '127.0.0.1', hash =
     CSS: { escape: value => String(value) }, Event: class { constructor(type, init) { Object.assign(this, init, { type }); } },
     setInterval: fn => { page.pollFn = fn; }, setTimeout: (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; },
     clearTimeout: id => timers.delete(id),
+    prepareLogo: file => page.prepareLogo(file),
     confirm: message => { page.confirms.push(message); return page.confirmAnswer; },
     prompt: (message, value) => { page.prompts.push({ message, value }); return page.promptAnswer; },
     console, Date, Number, String, Set, Map, Array, JSON, Math, Promise, Object, Error };
@@ -465,6 +466,58 @@ test('accès du bar : la clé suit chaque requête, QR privé du bar et QR des t
   assert.equal(anonymous.fetches[0].url, '/api/staff/state');
   assert.equal(anonymous.$('staffQr').src, '/qr/staff.svg');
   assert.match(await qrOf(anonymous), /^\/qr\/1\.png\?v=[0-9a-f]+$/);
+});
+
+// Demande du gérant du 24 décembre 2026. La préparation de l'image (marges,
+// fond, taille) est essayée dans un vrai navigateur : bar-identity.test.js.
+test('nom et logo du bar : aperçu avant l’envoi, saisie gardée malgré les relectures, rien d’envoyé sans changement', async () => {
+  const page = await openPage({ world: { ...baseWorld(), bar: { name: 'Le Bar à Thym', logo: null }, barError: null } });
+  const status = () => page.$('barStatus').textContent;
+  assert.equal(page.$('barName').value, 'Le Bar à Thym');
+  assert.equal(page.$('barPreviewName').textContent, 'Le Bar à Thym');
+  assert.deepEqual([page.$('saveBar').disabled, page.$('barLogoRemove').hidden, page.$('barLogoTones').hidden, status()], [true, true, true, '']);
+
+  await page.type(page.$('barName'), 'Le Comptoir');
+  assert.deepEqual([page.$('barPreviewName').textContent, page.$('saveBar').disabled, status()], ['Le Comptoir', false, 'Pas encore enregistré']);
+  await page.poll();
+  assert.equal(page.$('barName').value, 'Le Comptoir', 'la relecture de l’état garde la saisie');
+
+  // Logo transparent et sombre : fond clair proposé, que le bar peut changer.
+  const asked = [];
+  page.prepareLogo = async file => { asked.push(file.name); return { tone: 'light', image: (tone = 'light') => `data:image/webp;base64,${tone}` }; };
+  page.$('barLogoFile').files = [{ name: 'logo.png' }];
+  await page.change(page.$('barLogoFile'));
+  assert.deepEqual(asked, ['logo.png']);
+  const shown = () => page.$('barPreviewMark').querySelector('img').attrs.src;
+  assert.equal(shown(), 'data:image/webp;base64,light');
+  assert.deepEqual([page.$('barLogoPick').textContent, page.$('barLogoRemove').hidden, page.$('barLogoTones').hidden], ['Changer de logo', false, false]);
+  await page.click(page.$('barLogoTones').querySelector('[data-logo-tone="dark"]'));
+  assert.equal(shown(), 'data:image/webp;base64,dark');
+  assert.equal(page.$('barLogoTones').querySelector('[data-logo-tone="dark"]').attrs['aria-pressed'], 'true');
+  assert.equal(page.postsTo('/api/staff/bar').length, 0, 'rien d’envoyé avant « Enregistrer »');
+
+  // Refus du serveur : le changement reste, à réessayer.
+  page.replies['/api/staff/bar'] = { status: 400, error: 'Nom et logo non enregistrés : écriture impossible (ENOSPC).' };
+  await page.click(page.$('saveBar'));
+  assert.deepEqual(page.toast(), { text: 'Nom et logo non enregistrés : écriture impossible (ENOSPC).', bad: true });
+  assert.deepEqual([shown(), status(), page.$('saveBar').disabled], ['data:image/webp;base64,dark', 'Pas encore enregistré', false]);
+
+  page.replies['/api/staff/bar'] = () => { page.world.bar = { name: 'Le Comptoir', logo: '/logo/0123456789abcdef' }; return { ok: true, bar: page.world.bar }; };
+  await page.click(page.$('saveBar'));
+  assert.deepEqual(page.lastPost('/api/staff/bar').body, { name: 'Le Comptoir', logo: 'data:image/webp;base64,dark' });
+  assert.deepEqual([shown(), status(), page.$('saveBar').disabled], ['/logo/0123456789abcdef', '', true]);
+
+  await page.click(page.$('barLogoRemove'));
+  assert.equal(page.$('barPreviewMark').textContent, '🎤');
+  await page.click(page.$('saveBar'));
+  assert.deepEqual(page.lastPost('/api/staff/bar').body, { logo: null }, 'le nom n’a pas changé : il n’est pas renvoyé');
+
+  page.prepareLogo = async () => { throw new Error('Image illisible : choisis un fichier PNG, JPEG, WebP ou SVG.'); };
+  page.$('barLogoFile').files = [{ name: 'notes.txt' }];
+  await page.change(page.$('barLogoFile'));
+  assert.deepEqual(page.toast(), { text: 'Image illisible : choisis un fichier PNG, JPEG, WebP ou SVG.', bad: true });
+  await page.update({ barError: 'Nom et logo illisibles : enregistre-les de nouveau.' });
+  assert.deepEqual([page.$('barError').hidden, page.$('barError').textContent], [false, 'Nom et logo illisibles : enregistre-les de nouveau.']);
 });
 
 test('adresse des QR : seule une adresse HTTPS publique sans chemin est acceptée', async () => {
@@ -6025,7 +6078,7 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   const sections = page.doc.body.querySelector('main').querySelectorAll('section').filter(node => node.attrs['data-tab'] === 'plus');
   assert.deepEqual(sections.map(node => node.querySelector('h2').textContent.replace(/\s+\d+$/, '')),
     ['Battle KaraFun', 'Fermeture du bar', 'KaraFun', 'Spotify pendant les silences', 'Règles de la soirée', 'Accès et QR',
-      'Statistiques et journal', 'Mise à jour', 'Fin de soirée']);
+      'Nom et logo du bar', 'Statistiques et journal', 'Mise à jour', 'Fin de soirée']);
   const summaries = node => node.querySelectorAll('summary').map(summary => summary.textContent);
   assert.deepEqual(summaries(sections[0]), ['Avant de montrer le QR KaraFun : vérifications, réglages et notifications', 'Comment ça marche ?']);
   assert.deepEqual(summaries(sections[1]).at(-1), 'Comment ça marche ?');

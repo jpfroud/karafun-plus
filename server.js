@@ -67,6 +67,7 @@ const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateF
 const stageProgress = require('./stage-progress');
 const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
+const { createBarIdentity } = require('./lib/bar-identity');
 
 // ------------------------------------------------------------------ paramètres
 const argv = process.argv.slice(2);
@@ -766,6 +767,8 @@ function loadBarOptions() {
   return { options, savedAt: typeof data.savedAt === 'string' ? data.savedAt.slice(0, 40) : null, error: null };
 }
 const barOptions = loadBarOptions();
+// Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
+const barIdentity = createBarIdentity({ file: path.join(__dirname, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog });
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
   const defaults = { ...defaultOptions(), spotify: { ...SPOTIFY_DEFAULTS } };
@@ -3892,8 +3895,10 @@ function publicState(person, tableId, managed = null) {
   const waiting = sched.Q.map(pid => sched.people.get(pid)).filter(p => p && !p.song && !tracked.some(tr => tr.sel.ids.includes(p.id)))
     .map(p => ({ id: p.id, name: p.name, table: sched.table(p.tableId, false)?.name || '' }));
 
+  const bar = barIdentity.view();
   const out = {
     now: Date.now(),
+    ...(bar ? { bar } : {}),
     karafun: { connected: !!(bridge && bridge.connected), ready: !!(bridge && bridge.ready), demo: DEMO },
     stage, next, nextEta, queue, waiting, internalCount: sched.Q.length, closing,
     catalogAvailable: !!(CODE && bridge?.ready && !DEMO),
@@ -4100,6 +4105,8 @@ function staffState() {
     autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(),
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
+    // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
+    bar: barIdentity.view(), barError: barIdentity.error(),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
     // KaraFun, dernier avis, et titre en cours en direct (pistes comprises).
     songSettings: { ...pub.songSettings,
@@ -7528,6 +7535,11 @@ const handlers = {
   // « Enregistrer comme options par défaut » (Plus › Fin de soirée) : les
   // options de ce soir deviennent celles de chaque nouvelle soirée et de
   // « Remettre les options par défaut ». Toujours accepté, même sans écart.
+  // Nom et logo du bar. Champ absent : inchangé ; logo null : retiré.
+  'POST /api/staff/bar': async (req, res, body) => {
+    barIdentity.save({ ...('name' in body ? { name: body.name } : {}), ...('logo' in body ? { logo: body.logo } : {}) });
+    return { ok: true, bar: barIdentity.view() };
+  },
   'POST /api/staff/settings-defaults': async (req, res, body) => {
     if (body.confirmation !== 'GARDER CES OPTIONS') throw new Error('Confirmation de l’enregistrement des options par défaut manquante.');
     const keys = saveBarOptions();
@@ -8369,9 +8381,17 @@ const server = http.createServer(async (req, res) => {
       if (p === '/app.css') return sendFile(res, 'app.css', 'text/css; charset=utf-8');
       // Traductions de la page des chanteurs, publiques comme elle.
       if (p === '/client-i18n.js') return sendFile(res, 'client-i18n.js', 'text/javascript; charset=utf-8');
+      // Préparation du logo sur la page du bar.
+      if (p === '/bar-logo.js') return sendFile(res, 'bar-logo.js', 'text/javascript; charset=utf-8');
       // Service worker des notifications de la page des chanteurs (B3) : portée
       // /t/ donnée par la page, sans Service-Worker-Allowed.
       if (p === '/sw.js') return sendFile(res, 'sw.js', 'text/javascript; charset=utf-8');
+      // Logo du bar, public comme la page : son adresse change avec lui.
+      if (p.startsWith('/logo/')) {
+        const logo = barIdentity.logo(p.slice(6));
+        return logo ? send(res, 200, logo.buf, logo.type, { 'Cache-Control': 'public, max-age=31536000, immutable' })
+          : send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
+      }
       if (p === '/api/state') {
         const me = sched.person(u.searchParams.get('token') || '');
         if (me && !u.searchParams.has('table')) {

@@ -863,7 +863,8 @@ function instantane(dir) {
 function dossierEssai(t) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-bar-'));
   t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
-  for (const file of ['evening-journal.js', 'evening-bounds.js', 'evening-split.js']) fs.copyFileSync(path.join(root, file), path.join(dossier, file));
+  fs.mkdirSync(path.join(dossier, 'lib'));
+  for (const file of ['evening-journal.js', 'evening-bounds.js', 'evening-split.js', 'lib/durable-write.js']) fs.copyFileSync(path.join(root, file), path.join(dossier, file));
   return { dossier, ids: dossierReparation.preparerDossier(dossier) };
 }
 

@@ -296,6 +296,26 @@
     </details>
   </section>
 
+  <section class="card bar-panel" data-tab="plus">
+    <div class="section-heading"><div><div class="eyebrow">Page des chanteurs</div><h2>Nom et logo du bar</h2></div></div>
+    <p class="small">Tes clients les voient en haut de leur page et sur les QR imprimés. Ils restent d’une soirée à l’autre.</p>
+    <p class="notice warn small" id="barError" role="alert" hidden></p>
+    <div class="bar-form">
+      <div>
+        <label class="field" for="barName">Nom du bar</label>
+        <input id="barName" type="text" maxlength="40" autocomplete="organization" placeholder="Ex. Le Bar à Thym">
+        <div class="row wrap"><button type="button" class="btn small" id="barLogoPick">Choisir un logo</button><button type="button" class="btn small ghost" id="barLogoRemove" hidden>Retirer le logo</button></div>
+        <input id="barLogoFile" type="file" accept="image/*" aria-label="Fichier du logo" hidden>
+        <div class="row wrap bar-tones" id="barLogoTones" role="group" aria-label="Fond du logo" hidden><span class="small muted">Fond du logo</span>
+          <button type="button" class="btn small" data-logo-tone="light" aria-pressed="false">Clair</button><button type="button" class="btn small" data-logo-tone="dark" aria-pressed="false">Sombre</button></div>
+      </div>
+      <figure class="bar-preview"><figcaption>Sur le téléphone d’un client</figcaption>
+        <div class="phone-header" aria-hidden="true"><div class="brand" id="barPreview"><span class="brand-mark" id="barPreviewMark">🎤</span> <span class="brand-text"><span class="bar-name" id="barPreviewName" hidden></span><span class="brand-main">Table 1</span></span></div><span class="phone-lang">FR · EN</span></div>
+      </figure>
+    </div>
+    <div class="row wrap"><button type="button" class="btn small primary" id="saveBar" disabled>Enregistrer</button><span class="save-status" id="barStatus" role="status"></span></div>
+  </section>
+
   <section class="card journal-panel" data-tab="plus">
     <div class="section-heading"><div><div class="eyebrow">Suivi</div><h2>Statistiques et journal</h2></div></div>
     <p class="small muted">Les statistiques des soirées sont réservées au bar ; l’export masque les prénoms sauf demande.</p>
@@ -388,6 +408,7 @@
   <p class="small" id="previousTitles"></p>
   <div class="row wrap sheet-actions dialog-footer" id="previousFooter"><button type="button" class="btn small danger" id="previousConfirm">Retirer ces personnes</button><button type="button" class="btn small" id="previousCancel">Annuler</button></div></dialog>
 
+<script src="/bar-logo.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -2799,6 +2820,7 @@
     // Mode serveur : l'adresse des QR vient du serveur, elle ne se change pas ici.
     $('customBase').readOnly = S.app?.mode === 'server';
     $('saveBase').hidden = S.app?.mode === 'server';
+    renderBarPanel();
 
     $('qn').textContent = S.queue.length;
     $('queueEmpty').hidden = S.queue.length > 0;
@@ -3530,6 +3552,66 @@
     }
     delete $('customBase').dataset.touched;
     act('/api/staff/settings', { baseUrl: value }, 'QR configurés pour l’adresse HTTPS');
+  };
+  // ------------------------------------------------------------ nom et logo du bar
+  // Changement pas encore enregistré, gardé malgré les relectures. `logo` :
+  // absent, celui d'avant ; null, retiré ; sinon l'image à envoyer.
+  let barDraft = null, barLogo = null, barTone = null, barSaving = false;
+  function renderBarPanel() {
+    const saved = S?.bar || {}, field = $('barName');
+    const name = barDraft?.name ?? saved.name ?? '';
+    const logo = barDraft && 'logo' in barDraft ? barDraft.logo : saved.logo || null;
+    const dirty = !!barDraft && ('logo' in barDraft || name.trim() !== (saved.name || ''));
+    if (document.activeElement !== field && field.value !== name) field.value = name;
+    $('barLogoPick').textContent = logo ? 'Changer de logo' : 'Choisir un logo';
+    $('barLogoRemove').hidden = !logo;
+    $('barLogoTones').hidden = !barLogo?.tone || !logo;
+    for (const button of $('barLogoTones').querySelectorAll('[data-logo-tone]')) button.setAttribute('aria-pressed', String(button.dataset.logoTone === barTone));
+    patch($('barPreviewMark'), logo ? `<img src="${esc(logo)}" alt="">` : '🎤');
+    $('barPreview').classList.toggle('with-bar', !!(logo || name.trim()));
+    $('barPreviewName').textContent = name.trim();
+    $('barPreviewName').hidden = !name.trim();
+    $('barError').textContent = S?.barError || '';
+    $('barError').hidden = !S?.barError;
+    $('saveBar').disabled = !dirty || barSaving;
+    $('barStatus').textContent = barSaving ? 'Enregistrement…' : dirty ? 'Pas encore enregistré' : '';
+    $('barStatus').className = `save-status${dirty && !barSaving ? ' warn' : ''}`;
+  }
+  const changeBar = change => { barDraft = { ...barDraft, ...change }; renderBarPanel(); };
+  $('barName').addEventListener('input', () => changeBar({ name: $('barName').value }));
+  $('barLogoPick').onclick = () => $('barLogoFile').click();
+  $('barLogoRemove').onclick = () => { barLogo = null; changeBar({ logo: null }); };
+  $('barLogoFile').addEventListener('change', async () => {
+    const [file] = $('barLogoFile').files || [];
+    // Le même fichier, corrigé, doit pouvoir être repris aussitôt.
+    $('barLogoFile').value = '';
+    if (!file) return;
+    try { barLogo = await prepareLogo(file); }
+    catch (error) { return toast(error.message, true); }
+    barTone = barLogo.tone;
+    changeBar({ logo: barLogo.image() });
+  });
+  $('barLogoTones').addEventListener('click', event => {
+    const button = event.target.closest('[data-logo-tone]');
+    if (!button || !barLogo) return;
+    barTone = button.dataset.logoTone;
+    changeBar({ logo: barLogo.image(barTone) });
+  });
+  $('saveBar').onclick = async () => {
+    if (!barDraft || barSaving) return;
+    const sent = barDraft;
+    barSaving = true;
+    renderBarPanel();
+    try {
+      const result = await post('/api/staff/bar', sent);
+      // Saisie reprise pendant l'envoi : elle reste à enregistrer.
+      if (barDraft === sent) barDraft = null;
+      if (S) S.bar = result.bar;
+      toast('Nom et logo enregistrés : les clients les voient dans quelques secondes.');
+    } catch (error) { toast(error.message, true); }
+    barSaving = false;
+    renderBarPanel();
+    load();
   };
   $('testSearch').onclick = async () => {
     const q = $('testQ').value.trim(); if (q.length < 2) return;

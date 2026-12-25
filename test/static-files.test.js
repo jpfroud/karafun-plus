@@ -11,7 +11,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { test } = require('node:test');
 const { createStaticFiles, pagePolicy } = require('../lib/static-files');
-const { portFree, serverEnv, sandboxCopy, launch, waitLine } = require('./server-mode-startup.test');
+const { startDemo } = require('./demo-server');
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -37,7 +37,7 @@ test('pages : aucun gestionnaire dans une balise ni lien javascript:, que la pol
 
 test('fichier compressé une fois par version, le même contenu à l’arrivée', () => {
   const prepare = createStaticFiles();
-  for (const file of [...PAGES, 'app.css', 'client-i18n.js']) {
+  for (const file of [...PAGES, 'app.css', 'client-i18n.js', 'bar-logo.js']) {
     const raw = fs.readFileSync(path.join(PUBLIC, file));
     const first = prepare(file, raw);
     assert.ok(zlib.gunzipSync(first.gzip).equals(raw), file);
@@ -49,31 +49,18 @@ test('fichier compressé une fois par version, le même contenu à l’arrivée'
   assert.equal(zlib.gunzipSync(changed.gzip).toString(), 'body { color: red; }', 'fichier modifié : la nouvelle version');
 });
 
-async function startDemo() {
-  for (let port = 3330; port <= 3348; port += 3) {
-    if (!(await portFree(port) && await portFree(port + 1) && await portFree(port + 1001))) continue;
-    const env = serverEnv({ KARAOKE_MODE: undefined, KARAOKE_PUBLIC_URL: undefined, KARAOKE_STAFF_URL: undefined, KARAOKE_STAFF_KEY_FILE: undefined });
-    const child = launch(['--demo', '--no-open', '--port', String(port)], { env, cwd: sandboxCopy() });
-    await waitLine(child, 'Laisse cette fenêtre ouverte');
-    return { child, port, key: /Clé du bar \(autre appareil\)\s*: (\S+)/.exec(child.stdoutText)[1] };
-  }
-  throw new Error('Aucun groupe de ports libre entre 3330 et 3350.');
-}
 const download = (port, url, headers = {}) => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port, path: url, headers }, res => {
   const chunks = [];
   res.on('data', chunk => chunks.push(chunk)).on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
 }).on('error', reject));
 
 test('vrai serveur : pages et fichiers compressés pour qui l’accepte, en clair sinon ; pages avec leur politique', async t => {
-  const { child, port, key } = await startDemo();
-  t.after(() => child.stop());
-  const post = (route, body) => fetch(`http://127.0.0.1:${port}${route}?key=${key}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
-  await post('/api/staff/tables-create', { count: 1 });
-  const state = await fetch(`http://127.0.0.1:${port}/api/staff/state?key=${key}`).then(r => r.json());
-  const table = new URL(state.tables.find(item => item.id === '1').url).pathname;
+  const { port, key, staff, tablePath, stop } = await startDemo(3330);
+  t.after(stop);
+  await staff('/api/staff/tables-create', { count: 1 });
+  const table = await tablePath('1');
   for (const [url, file] of [[table, 'client.html'], [`/staff?key=${key}`, 'staff.html'], [`/stats?key=${key}`, 'stats.html'],
-    [`/print?key=${key}`, 'print.html'], ['/app.css', 'app.css'], ['/client-i18n.js', 'client-i18n.js'], ['/sw.js', 'sw.js']]) {
+    [`/print?key=${key}`, 'print.html'], ['/app.css', 'app.css'], ['/client-i18n.js', 'client-i18n.js'], ['/bar-logo.js', 'bar-logo.js'], ['/sw.js', 'sw.js']]) {
     const raw = fs.readFileSync(path.join(PUBLIC, file));
     const zipped = await download(port, url, { 'accept-encoding': 'gzip, deflate' });
     assert.deepEqual([zipped.status, zipped.headers['content-encoding'], zipped.headers.vary, zipped.headers['cache-control']],

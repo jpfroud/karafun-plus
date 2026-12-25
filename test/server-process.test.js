@@ -6,16 +6,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { portFree, serverEnv, sandboxCopy, launch, waitLine } = require('./server-mode-startup.test');
+const { sandboxCopy, launch } = require('./server-mode-startup.test');
+const { startDemo, freePort, pcEnv } = require('./demo-server');
 
 const START = 'setImmediate(repairClosedEvenings);';
-const pcEnv = () => serverEnv({ KARAOKE_MODE: undefined, KARAOKE_PUBLIC_URL: undefined, KARAOKE_STAFF_URL: undefined, KARAOKE_STAFF_KEY_FILE: undefined });
-async function freePort() {
-  for (let port = 3300; port <= 3318; port += 3) {
-    if (await portFree(port) && await portFree(port + 1) && await portFree(port + 1001)) return port;
-  }
-  throw new Error('Aucun groupe de ports libre entre 3300 et 3320.');
-}
 // Sortie attendue : un serveur resté en marche fait échouer l'essai, sans le bloquer.
 async function ended(child, ms = 20000) {
   let timer;
@@ -35,7 +29,7 @@ for (const [what, fault] of [
     const dir = sandboxCopy(), file = path.join(dir, 'server.js'), source = fs.readFileSync(file, 'utf8');
     assert.equal(source.split(START).length, 2, 'repère de la retouche');
     fs.writeFileSync(file, source.replace(START, `${START} setTimeout(function pannePrevue() { ${fault} }, 200);`));
-    const port = await freePort();
+    const port = await freePort(3300);
     const child = launch(['--demo', '--no-open', '--port', String(port)], { env: pcEnv(), cwd: dir });
     assert.deepEqual(await ended(child), { code: 1, signal: null }, child.stderrText);
     const line = serverLog(dir).trim().split('\n').at(-1);
@@ -48,12 +42,9 @@ for (const [what, fault] of [
 // Avant : la clé était écrite en clair dans le fichier que le guide propose
 // d'envoyer pour un dépannage.
 test('clé du bar, mode PC : entière à l’écran, son empreinte seulement dans le journal', async () => {
-  const dir = sandboxCopy(), port = await freePort();
-  const child = launch(['--demo', '--no-open', '--port', String(port)], { env: pcEnv(), cwd: dir });
+  const { child, dir, key } = await startDemo(3300);
   try {
-    await waitLine(child, 'Laisse cette fenêtre ouverte');
-    const key = /Clé du bar \(autre appareil\)\s*: (\S+)/.exec(child.stdoutText)?.[1];
-    assert.ok(key?.length >= 16, child.stdoutText);
+    assert.ok(key.length >= 16, child.stdoutText);
     assert.ok(!serverLog(dir).includes(key), 'la clé n’est nulle part dans le journal');
     assert.match(serverLog(dir), /Z Clé du bar \(autre appareil\)\s*: empreinte [0-9a-f]{8,}/);
   } finally { await child.stop(); }

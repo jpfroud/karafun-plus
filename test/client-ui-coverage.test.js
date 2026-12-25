@@ -939,6 +939,34 @@ test('duo depuis la fiche du titre : chanteur choisi parmi plusieurs, « Chanter
     'Alice devient partenaire possible de Bob');
 });
 
+// ================================================================ nom et logo du bar
+test('nom et logo du bar : en-tête, fenêtre du prénom et onglet ; rien de réglé, l’allure habituelle', async () => {
+  const plain = await open();
+  assert.equal(plain.node('brandMark').textContent.trim(), '🎤');
+  assert.equal(plain.node('barName').hidden, true);
+  assert.equal(plain.document.title, 'Karaoké — ma table');
+
+  const page = await open({ state: baseState({ bar: { name: 'Le <b>Bar</b> à Thym', logo: '/logo/0123456789abcdef' } }) });
+  const image = page.node('brandMark').querySelector('img');
+  assert.deepEqual([image.attrs.src, image.attrs.alt], ['/logo/0123456789abcdef', ''], 'le nom est écrit à côté : l’image reste muette');
+  assert.equal(page.node('barName').textContent, 'Le <b>Bar</b> à Thym', 'écrit tel quel');
+  assert.equal(page.node('barName').hidden, false);
+  assert.equal(page.document.title, 'Le <b>Bar</b> à Thym — karaoké');
+
+  // Réglé ou retiré pendant la soirée : la page suit au relevé suivant.
+  page.state.bar = { name: null, logo: '/logo/fedcba9876543210' };
+  await page.poll();
+  assert.equal(page.node('barName').hidden, true);
+  assert.equal(page.node('brandMark').querySelector('img').attrs.alt, 'Logo du bar', 'seul, le logo se lit');
+  assert.equal(page.document.title, 'Karaoké — ma table');
+  delete page.state.bar;
+  await page.poll();
+  assert.equal(page.node('brandMark').textContent.trim(), '🎤');
+
+  const english = await open({ languages: ['en'], state: baseState({ bar: { name: 'Le Bar à Thym', logo: null } }) });
+  assert.equal(english.document.title, 'Le Bar à Thym — karaoke');
+});
+
 // ================================================================ lien de transfert reçu
 function transferPage(offer, extra = {}) {
   const state = baseState(extra.state || {});
