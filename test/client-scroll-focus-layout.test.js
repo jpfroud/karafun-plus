@@ -245,9 +245,12 @@ else {
       const more = document.querySelectorAll('#peopleList [data-song-more]')[5];
       window.scrollTo(0, window.scrollY + more.getBoundingClientRect().bottom - document.getElementById('tabsNav').getBoundingClientRect().top + 4);
     });
+    // « Chanson ajoutée » encore affiché : il couvrirait les actions qu'on vient de demander.
+    await page.evaluate(() => { const node = document.getElementById('toast'); node.textContent = 'Chanson ajoutée à la liste.'; node.className = 'toast'; node.hidden = false; });
     await page.locator('#peopleList [data-song-more]').nth(5).tap();
     await settle(page);
     await assertSeen(page, '#peopleList .song-menu:not([hidden])', `${at} : actions du titre visibles`);
+    assert.equal(await page.locator('#toast').isVisible(), false, `${at} : aucun message par-dessus`);
     await context.close();
   });
 }

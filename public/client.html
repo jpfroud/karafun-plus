@@ -4312,8 +4312,8 @@
     if (more) {
       setSongMenu(songMenuOpen === more.dataset.songMore ? '' : more.dataset.songMore);
       more.focus();
-      // Titre au ras des onglets : ses actions se déplient à l'écran, pas dessous.
-      if (songMenuOpen) more.closest('[data-song-row]').scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
+      // Titre au ras des onglets : ses actions se déplient à l'écran, pas dessous, ni sous un message.
+      if (songMenuOpen) { more.closest('[data-song-row]').scrollIntoView({ block: 'nearest', behavior: scrollBehavior() }); $('toast').hidden = true; }
       return;
     }
     const tune = event.target.closest('[data-song-settings]');
