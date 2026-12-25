@@ -1,54 +1,74 @@
 # Contribuer
 
-Les règles de travail complètes sont dans [AGENTS.md](AGENTS.md) ; ce fichier en
-donne l'essentiel pour ouvrir une PR.
+Du poste vide à la PR prête à fusionner. Les règles complètes, qui valent aussi pour les agents, sont dans [AGENTS.md](AGENTS.md) ; ce guide en donne l'essentiel.
+
+Une question, un défaut ou une idée : [ouvrir une issue](https://github.com/jpfroud/karafun-plus/issues/new/choose). Une faille de sécurité : jamais en public, suivre [SECURITY.md](SECURITY.md).
 
 ## Préparer le poste
 
-- Node.js 26, puis `npm ci --ignore-scripts`.
-- Java 25 et Maven pour l'optimiseur : `mvn -B -f solver/pom.xml verify`.
-- `npm run demo` lance une simulation sans toucher à KaraFun. La session
-  KaraFun réelle ne sert jamais aux essais destructifs.
+```
+git clone https://github.com/jpfroud/karafun-plus.git
+cd karafun-plus
+node test/run-offline.js --verifier-poste
+```
 
-## Avant d'ouvrir une PR
+La dernière commande nomme ce qui manque et comment l'installer : Node.js 26, les dépendances, Java 25 et l'optimiseur, Playwright et Chromium. Sans eux, la suite d'essais reste verte en sautant des essais : elle ne prouve plus grand-chose.
+
+`npm run demo` lance une soirée simulée, sans KaraFun : la page du bar sur `http://localhost:3000`, celle des chanteurs sur `http://localhost:3001`. **La session KaraFun d'un vrai bar ne sert jamais aux essais.**
+
+## Se repérer
+
+| Question | Document |
+|---|---|
+| Comment l'application est faite, où changer quoi | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Pourquoi une règle existe, qui l'a décidée | [CONTEXTE-REPRISE.md](CONTEXTE-REPRISE.md) |
+| Ce que voit le bar, avec ses mots | [GUIDE-BAR.md](GUIDE-BAR.md) |
+| Quelle couleur, quel bouton, quelle forme de message prendre | [DESIGN.md](DESIGN.md) |
+| Ce qui reste à faire, et ce qui a été écarté | [TODOS.md](TODOS.md) |
+
+## Faire un changement
 
 1. Partir de `main` à jour, sur une branche à part.
-2. Ajouter un test de régression pour chaque défaut corrigé ou cas nouveau.
-3. Lancer la suite hors ligne, `node test/run-offline.js`, qui dure plusieurs
-   minutes : en arrière-plan, sa sortie dans un fichier, quand une commande au
-   premier plan s'arrête à 10 min (terminal d'un agent). Vérifier d'abord
-   Playwright et Chromium (étape « Verifier que les mesures en navigateur
-   tourneront » de `.github/workflows/ci.yml`) et le jar du solveur
-   (« Préparer le poste ») : sans eux, la suite reste verte en sautant des
-   essais. Elle est finie à son code de sortie et à sa dernière ligne : code 0
-   et « T1 et recette approfondie hors ligne OK ». Sinon, corriger le premier
-   fichier en échec, le relancer seul (`node test/<fichier>`), puis relancer
-   toute la suite. Consigner dans `RAPPORT-TEST.md` le résultat, sa durée, les
-   essais ignorés et les limites.
-4. Pour un changement de la rotation ou des temps d'attente (choix du passage,
-   tours, dettes, duos, présences, Timefold, statistiques d'attente), joindre
-   le bilan avant/après d'une vraie soirée :
-   `node test/rejeu-soiree.js test/fixtures/soiree-2026-10-15-anonyme.json --avant <commit de départ> --solveur --cles`.
-   Un changement qui déséquilibre les passages ne se fusionne pas sans accord
-   explicite (AGENTS.md).
-5. Garder les deux modes cohérents, le kit Windows et le serveur Linux, et
-   mettre à jour `DEPLOIEMENT-SERVEUR.md` si `deploy/`, le `Dockerfile` ou une
-   variable `KARAOKE_*` change.
-6. Remplir le modèle de PR : changement, vérifications, bilan, sécurité.
+2. Écrire d'abord l'essai qui échoue : un par défaut corrigé, un par cas nouveau.
+3. Faire la plus petite correction qui le fait passer.
+4. Vérifier le changement dans la démo, au téléphone et sur la page du bar.
+5. Lancer la suite entière une fois, à la fin, puis ouvrir la PR et remplir son modèle.
 
-## Ce qui ne va jamais dans le dépôt
+Une nouvelle fonction ou un changement visible par le bar ou les chanteurs se discute d'abord dans une issue : le gérant du bar décide.
 
-Prénoms, noms de table, hôtes ou adresses réels, codes de télécommande KaraFun,
-clé du bar, `data/`, `journal/`, `deploy/.env` et les archives de
-`deploy/sauvegardes/`. Les bilans utilisent les clés anonymes S01… et T1….
+### Trois règles qui surprennent
+
+- **La rotation se juge sur une vraie soirée.** Tout changement du choix du passage, des tours, des duos, des présences, de l'optimiseur ou des statistiques d'attente joint le bilan avant/après :
+  `node test/rejeu-soiree.js test/fixtures/soiree-2026-10-15-anonyme.json --avant <commit de départ> --solveur --cles`.
+  S'il déséquilibre les passages, il ne se fusionne pas sans accord explicite.
+- **Deux modes, un seul code.** L'application tourne sur le PC du bar (kit Windows) et sur un serveur Linux (Docker). Un texte qui parle du PC, du Wi-Fi local ou d'une clé qui change a sa variante serveur, avec un essai dans chaque mode. Un changement de `deploy/`, du `Dockerfile`, d'une option de `server.js` ou d'une variable `KARAOKE_*` met à jour [DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md).
+- **La page des chanteurs est bilingue.** Un nouveau texte passe par `t()` et reçoit sa traduction dans `public/client-i18n.js` ; `test/client-i18n.test.js` échoue sinon.
+
+## Lancer les essais
+
+| Commande | Ce qu'elle fait |
+|---|---|
+| `node test/run-offline.js duo table-move` | les fichiers dont le nom contient un de ces mots |
+| `npm test` | toute la suite, environ 5 minutes sur 4 cœurs |
+| `npm run lint` | l'analyse du JavaScript ; une fois avant : `npm ci --prefix tools/lint --ignore-scripts` |
+| `npm run coverage` | la suite et sa couverture : 95 % des lignes au moins, comme la CI |
+
+La suite est verte quand elle finit avec le code 0 et la ligne « T1 et recette approfondie hors ligne OK ». Un échec n'arrête pas les autres fichiers : ils sont tous nommés à la fin, chacun se relance seul avec `node test/<fichier>`. Un essai qui échoue ne se relance pas tel quel pour voir : on cherche pourquoi.
+
+`RAPPORT-TEST.md` garde le résultat sur le poste (il n'est pas publié) : durée, versions des outils, essais ignorés et limites.
+
+## Essayer une branche au bar
+
+Dans l'onglet **Actions**, ouvrir « Tests », puis **Run workflow** et choisir la branche. À la fin, l'artefact `kit-bar-test-…`, gardé 14 jours, contient `KIT-BAR-KARAFUN.zip` : un kit Windows complet, à décompresser à côté de l'ancien. Une PR produit le même artefact.
+
+## Relecture et fusion
+
+Une PR se fusionne quand « Tests OK » et « Sécurité OK » sont verts sur une branche à jour, et qu'elle a été relue. Une remarque de style ou une simplification facultative se note dans la PR ou dans [TODOS.md](TODOS.md) : elle ne la retient pas. Publier une version : [.github/RELEASE.md](.github/RELEASE.md).
 
 ## Dépendances et workflows
 
-Une nouvelle dépendance se justifie dans la PR. Une action GitHub s'ajoute
-épinglée par SHA complet, avec sa version en commentaire, dans un workflow au
-moindre droit : `node test/workflows.test.js` le vérifie. Détail et réglages du
-dépôt : [SECURITY.md](SECURITY.md).
+Une nouvelle dépendance se justifie dans la PR : l'application n'en a que deux. Une action GitHub s'ajoute épinglée par SHA complet, avec sa version en commentaire, dans un workflow aux droits les plus étroits ; `node test/workflows.test.js` le vérifie. Détail et réglages du dépôt : [SECURITY.md](SECURITY.md).
 
-## Signaler une faille
+## Ce qui ne va jamais dans le dépôt
 
-Jamais par une issue publique : suivre [SECURITY.md](SECURITY.md).
+Le dépôt est public. N'y mettre ni prénom, ni nom de table, ni hôte ou adresse réels, ni code de télécommande KaraFun, ni clé du bar, ni `data/`, `journal/`, `deploy/.env` ou une archive de `deploy/sauvegardes/`. Les bilans de soirée utilisent les clés anonymes S01… et T1….

@@ -3818,12 +3818,14 @@ test('filet de la synchronisation : déplacement du bar pendant la panne, soiré
 });
 
 // ---------------------------------------------------------------- relecture contradictoire du tour 5 (tour 2)
-// Ligne de GUIDE-BAR.md qui commence par `start` (un paragraphe, ou un point
-// de liste).
-function guideLine(start) {
-  const line = fs.readFileSync(path.join(root, 'GUIDE-BAR.md'), 'utf8').split(/\r?\n/).find(text => text.startsWith(start));
-  assert.ok(line, `GUIDE-BAR.md : ligne « ${start}… » introuvable`);
-  return line;
+// Passage de GUIDE-BAR.md, de la ligne qui commence par `start` (un
+// paragraphe, ou un point de liste) au titre suivant, sur une seule ligne.
+function guidePassage(start) {
+  const lines = fs.readFileSync(path.join(root, 'GUIDE-BAR.md'), 'utf8').split(/\r?\n/);
+  const from = lines.findIndex(text => text.startsWith(start));
+  assert.ok(from >= 0, `GUIDE-BAR.md : ligne « ${start}… » introuvable`);
+  const next = lines.findIndex((text, i) => i > from && text.startsWith('#'));
+  return lines.slice(from, next < 0 ? undefined : next).join(' ').replace(/\s+/g, ' ');
 }
 const OUTAGE_PARAGRAPH = 'Si la mise à jour de la file avec KaraFun échoue quand même';
 const OUTAGE_ERROR = 'Cannot convert object to primitive value';
@@ -3946,7 +3948,7 @@ const OUTAGE_ACCEPTED = [
 // relisent plus la soirée non plus. Chaque geste passe par la vraie
 // enveloppe ; le guide nomme exactement ceux qui sont refusés.
 test('filet de la synchronisation : panne qui empêche de lire KaraFun, le guide du bar nomme chaque geste refusé', async () => {
-  const paragraph = guideLine(OUTAGE_PARAGRAPH);
+  const paragraph = guidePassage(OUTAGE_PARAGRAPH);
   const start = paragraph.search(/(Un geste qui doit|Les gestes qui doivent) d'abord lire KaraFun pour décider/);
   const refused = start < 0 ? '' : paragraph.slice(start, start + paragraph.slice(start).search(/[Rr]éessaie/));
   const parts = { téléphones: refused.slice(0, refused.indexOf(' ; au bar,')), bar: refused.slice(refused.indexOf(' ; au bar,')) };
@@ -4039,7 +4041,7 @@ test('filet de la synchronisation : panne qui empêche de lire KaraFun, « Je su
     const confirmed = await post(f, '/api/table/confirm', { ...lea.body });
     assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
   }
-  const paragraph = guideLine(OUTAGE_PARAGRAPH);
+  const paragraph = guidePassage(OUTAGE_PARAGRAPH);
   for (const said of ['« Je suis là » ne peut pas attendre si la scène était déjà libre : son délai de réponse court pendant la panne',
     'la personne est traitée dès la reprise comme sans réponse', '« Priorité » sur son titre lui redonne la demande']) {
     assert.ok(paragraph.includes(said), `GUIDE-BAR.md : ${said}`);
@@ -4088,7 +4090,7 @@ test('valeurs imprévues : file de KaraFun illisible, retrait annulé que KaraFu
       }
     }
   }
-  const line = guideLine('- un titre illisible, dans la file ou sur scène');
+  const line = guidePassage('- un titre illisible, dans la file ou sur scène');
   for (const said of ["Limite : quand la file de KaraFun est illisible, la file garde la dernière qu'elle a pu lire, et n'y voit un titre sortir qu'à la fin de l'alerte.",
     `compte alors comme un titre passé dans KaraFun si l'alerte finit plus de ${late / 1000} secondes après l'annulation : le titre n'est pas rendu à son chanteur`]) {
     assert.ok(line.includes(said), `GUIDE-BAR.md : ${said}`);

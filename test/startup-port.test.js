@@ -52,8 +52,13 @@ async function stopped(child, timeout = 5000) {
     const home = await fetch(url, { redirect: 'manual' });
     assert.equal(home.headers.get('location'), `/staff?key=${key}`, 'l’adresse sans clé ouvre la page du bar sur ce PC');
     console.log('ok - clé du bar sur sa seule ligne du journal');
-    const second = start();
+    const second = start({ capture: true });
     assert.equal(await stopped(second), 1, 'Deuxième instance devrait quitter avec erreur');
+    // En démo, le port du faux KaraFun est pris avant celui du bar : même message,
+    // jamais l'erreur brute de Node (EADDRINUSE).
+    assert.match(second.output, /Le port \d+ est déjà utilisé : le programme tourne peut-être déjà dans une autre fenêtre\./);
+    assert.doesNotMatch(second.output, /EADDRINUSE/, 'aucune erreur technique à l’écran');
+    assert.match(second.output, /node server\.js --demo --port <port>/, 'depuis les sources : comment lancer une démo de plus');
     assert.ok(await state(), 'La deuxième instance a perturbé la première');
     console.log('ok - deuxième lancement refusé, première instance conservée');
   } finally {

@@ -25,7 +25,8 @@ const exists = file => fs.existsSync(path.join(root, ...file.split('/')));
 const flat = text => text.replace(/\s+/g, ' ');
 
 const GUIDE = 'DEPLOIEMENT-SERVEUR.md';
-const DOCS = ['README.md', 'GUIDE-BAR.md', 'LISEZMOI.txt', 'CONTEXTE-REPRISE.md', '.github/RELEASE.md', 'AGENTS.md', 'SECURITY.md', 'CONTRIBUTING.md', GUIDE];
+const DOCS = ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'GUIDE-BAR.md', 'LISEZMOI.txt', 'CONTEXTE-REPRISE.md', '.github/RELEASE.md',
+  'AGENTS.md', 'SECURITY.md', 'CONTRIBUTING.md', GUIDE];
 // Variables du mode serveur et de l'exploitation (épopée #18), et
 // KARAOKE_REPAIR, qui coupe la réparation des soirées dans les deux modes
 // (plan du 8 novembre, A6).
@@ -328,6 +329,63 @@ test('J6 liens et chemins cités', () => {
       const first = target.split('/')[0];
       if (HORS_DEPOT.has(first) || chemin_exempte(target) || NON_CHEMIN.some(pattern => pattern.test(target))) continue;
       assert.ok(exists(target), message(target));
+    }
+  }
+});
+
+// Texte d'un document sans ses blocs de code, dont les « # » ne sont pas des titres.
+const sansCode = text => text.replace(/^( *)(```|~~~)[^\n]*\n[\s\S]*?^\1\2 *$/gm, '');
+// Titres d'un document, sous la forme que GitHub donne à leur ancre.
+function ancres(file) {
+  const vues = new Map();
+  return new Set([...sansCode(read(file)).matchAll(/^#{1,6} (.+)$/gm)].map(([, title]) => {
+    const slug = title.replace(/[`*]/g, '').trim().toLowerCase().replace(/[^\p{L}\p{N}\p{M} _-]/gu, '').replace(/ /g, '-');
+    const n = vues.get(slug) || 0;
+    vues.set(slug, n + 1);
+    return n ? `${slug}-${n}` : slug;
+  }));
+}
+
+test('J21 un lien vers un titre trouve ce titre', () => {
+  let suivis = 0;
+  for (const file of [...DOCS, 'TODOS.md', 'DESIGN.md'].filter(name => name.endsWith('.md'))) {
+    for (const [, raw] of sansCode(read(file)).matchAll(/\]\(([^)\s]*#[^)\s]+)\)/g)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) continue;
+      const [chemin, ancre] = raw.split('#');
+      const cible = chemin ? path.posix.normalize(path.posix.join(path.posix.dirname(file), chemin)) : file;
+      if (!cible.endsWith('.md')) continue;
+      assert.ok(ancres(cible).has(decodeURIComponent(ancre)), `${file} : aucun titre de ${cible} pour #${ancre}`);
+      suivis++;
+    }
+  }
+  assert.ok(suivis >= 20, `seulement ${suivis} liens vers un titre : le relevé ne les voit plus`);
+});
+
+test('J22 pas de mur de texte dans les documents', () => {
+  // Le guide du bar a eu des paragraphes de 13 000 caractères : personne ne les lisait. Au-delà de la
+  // limite, couper en paragraphes, en liste ou sous un titre. Une puce ou une ligne de tableau compte seule.
+  const LIMITE = 1400;
+  for (const file of ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'GUIDE-BAR.md', 'CONTRIBUTING.md',
+    'CONTEXTE-REPRISE.md', '.github/RELEASE.md', 'SECURITY.md', 'AGENTS.md', 'CLAUDE.md', 'DESIGN.md', 'TODOS.md', GUIDE]) {
+    for (const bloc of sansCode(read(file)).split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.) |\|)/)) {
+      const long = flat(bloc).trim();
+      assert.ok(long.length <= LIMITE, `${file} : paragraphe de ${long.length} caractères (${LIMITE} au plus) : « ${long.slice(0, 80)}… »`);
+    }
+  }
+});
+
+test('J23 DESIGN.md dit les couleurs et les classes que la feuille de style a vraiment', () => {
+  const css = read('public/app.css'), charte = read('DESIGN.md');
+  const racine = /^:root \{([\s\S]*?)^\}/m.exec(css)[1];
+  const couleurs = text => Object.fromEntries([...text].map(([, name, value]) => [name, value]));
+  assert.deepEqual(couleurs(charte.matchAll(/^\| `(--[\w-]+)` \| `(#[0-9a-f]{6})` \|/gm)),
+    couleurs(racine.matchAll(/(--[\w-]+): (#[0-9a-f]{6});/g)), 'tableau des couleurs = :root de public/app.css');
+  const styles = css + ['client', 'staff', 'stats'].map(page => read(`public/${page}.html`)).join('\n');
+  const classes = [...charte.matchAll(/`((?:body)?(?:\.[a-z][\w-]*)+)`/g)].map(([, name]) => name).filter(name => name !== '.css');
+  assert.ok(classes.length >= 15, `${classes.length} classes citées seulement`);
+  for (const name of classes) {
+    for (const part of name.split('.').slice(1)) {
+      assert.match(styles, new RegExp(`\\.${part}(?![\\w-])[^{}]*\\{`), `DESIGN.md : ${name} n'a aucun style`);
     }
   }
 });

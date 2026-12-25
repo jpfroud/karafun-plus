@@ -522,7 +522,6 @@
       <!-- Replié sous les fiches (E6), sans cadre : son titre fait une ligne. -->
       <details class="add-person" id="addPersonBox">
         <summary data-i18n>Ajouter une personne sans téléphone</summary>
-        <p id="capacityNotice" class="empty-copy" hidden data-i18n>Table complète. Demande au bar d’ajouter une place.</p>
         <p id="phoneLimitNotice" class="small muted" hidden></p>
         <form id="addPersonForm" class="form-row">
           <div class="field-wrap">
@@ -2739,7 +2738,6 @@
       { names: listNames(list(state.phone.managed)) }) : '';
     $('phoneRequestNotice').hidden = !asking;
     $('phoneRequestText').textContent = asking ? t('Demande envoyée au bar pour {name}. Garde cette page ouverte : la réponse s’affiche ici.', { name: asking.name }) : '';
-    $('capacityNotice').hidden = individual || !full;
     $('inAppHint').hidden = !individual || !inAppBrowser;
     // Le conseil dépend de ce qui ramène vraiment la page. Venu par le QR de
     // l'événement (même marqué parti) : l'adresse ne garde pas ce QR, et un

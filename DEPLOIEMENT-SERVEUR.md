@@ -517,7 +517,16 @@ Pour remettre une archive en place :
 ./restauration.sh sauvegardes/<nom de l'archive>
 ```
 
-Tape `RESTAURER` pour confirmer. Le script sauvegarde d'abord l'état actuel, remplace `data/` et `journal/`, puis relance la file. Il la relance même sur un serveur en retrait, aux conteneurs arrêtés ou retirés (section 19) : n'y restaure alors qu'une archive sans code KaraFun, vérifiée comme le dit le début de la section 11. Sans sa ligne « Restauration terminée depuis … » (disque plein, connexion coupée), regarde si le script a écrit « Sauvegarde écrite : … ». Sans cette ligne, sa sauvegarde préalable a échoué avant tout changement : `data/` est intact, et le script a relancé la file telle quelle (sur un serveur en retrait, arrête-la tout de suite par `docker compose stop app`). Ne restaure rien : corrige la cause (`df -h /`), puis relance `./restauration.sh`. Avec cette ligne, le script a relancé la file sur des données incomplètes : lance tout de suite `docker compose stop app`, corrige la cause, puis restaure cette archive « Sauvegarde écrite : … », l'état d'avant la restauration. L'archive remet aussi sa clé du bar : après la restauration d'une archive plus ancienne qu'un renouvellement de la clé, renouvelle-la de nouveau et redonne le lien (section 13). Spotify peut alors demander une reconnexion (section 15). L'archive est privée : elle contient les prénoms, les QR secrets, la clé du bar et les jetons. Garde-la sur un disque protégé, jamais dans un message.
+Tape `RESTAURER` pour confirmer. Le script sauvegarde d'abord l'état actuel, remplace `data/` et `journal/`, puis relance la file. Il la relance même sur un serveur en retrait, aux conteneurs arrêtés ou retirés (section 19) : n'y restaure alors qu'une archive sans code KaraFun, vérifiée comme le dit le début de la section 11.
+
+**Sans sa ligne « Restauration terminée depuis … »** (disque plein, connexion coupée), regarde si le script a écrit « Sauvegarde écrite : … » :
+
+- **Elle manque** : sa sauvegarde préalable a échoué avant tout changement. `data/` est intact, et le script a relancé la file telle quelle (sur un serveur en retrait, arrête-la tout de suite par `docker compose stop app`). Ne restaure rien : corrige la cause (`df -h /`), puis relance `./restauration.sh`.
+- **Elle est là** : le script a relancé la file sur des données incomplètes. Lance tout de suite `docker compose stop app`, corrige la cause, puis restaure cette archive « Sauvegarde écrite : … », l'état d'avant la restauration.
+
+**Après une restauration**, l'archive remet aussi sa clé du bar. Si elle est plus ancienne qu'un renouvellement de la clé, renouvelle-la de nouveau et redonne le lien (section 13). Spotify peut demander une reconnexion (section 15).
+
+**L'archive est privée** : elle contient les prénoms, les QR secrets, la clé du bar et les jetons. Garde-la sur un disque protégé, jamais dans un message.
 
 **Contrôle** : `ls -l sauvegardes/` montre l'archive en `-rw-------`, sa copie est sur le PC, et une restauration finit par « Restauration terminée depuis … ».
 
@@ -607,30 +616,28 @@ sur le dépôt, puis l'empreinte de son image, comme pour une mise à jour. Sans
 réussie depuis 3 heures, la liste disparaît de la page.
 
 Les tables, les chansons et l'ordre de passage sont conservés. Une fonction apparue après
-la version choisie n'y existe pas. Tant que la soirée n'est pas remplacée par « Nouvelle
-soirée », même quand plus personne n'est inscrit, les versions antérieures à la v4.0.0 sont
-grisées (« après la soirée seulement ») et refusées : elles ne reprendraient pas toute la
-soirée. Une version antérieure à la v3.2.0 la reprendrait sans les priorités, le prochain
-annoncé ni l'historique des passages ; une v3.2 ou une v3.3 prendrait la copie prête d'une
-relance ⏮ pour un titre déjà joué et ignorerait les derniers départs de table et la sortie
-de file notée pendant une alerte de KaraFun ; une v3.4 ignorerait la fin de soirée
-automatique et son bandeau ; une v3.5 ne tiendrait plus le compte des solos et duos de la
-file du bar (`stageCount` y est un champ inconnu) ; une v3.6 ignorerait le réglage « Nouveaux
-de suite au plus » et la case du duo invité (les nouveaux passeraient tous d'abord, et un duo
-où l'on n'est qu'invité compterait comme son premier titre). Une v3.7 ignorerait les niveaux des
-candidatures et ne laisserait pas choisir parmi les candidats d'un appel : le premier qui touche
-« Je chante avec » l'emporterait ; la personne qui a refusé ou quitté un duo rouvert pourrait y
-postuler de nouveau. Un duo né d'un appel y redeviendrait un solo au départ de l'invité, au lieu
-de rouvrir l'appel. Une v3.8 ignorerait la règle d'un prénom par téléphone : un téléphone y
-inscrirait autant de personnes qu'il veut même l'interrupteur activé, la page du bar n'y listerait
-pas les téléphones partagés, et les accords du bar comme les demandes en attente seraient perdus. Une v3.9 ignorerait
-le mode « File d'attente » et la place de chacun dans cette file : la soirée y reprendrait dans le mode par
-tours réglé avant (« Chacun son tour » sans autre choix), et l'ordre de passage y serait recalculé selon ses
-règles, premiers passages d'abord ; un appel de duo y perdrait le mot écrit pour la salle. Ce qui est perdu l'est aussi au retour à
-une version récente. Après
-« Nouvelle soirée », elles restent possibles. Les réglages de `.env`
-ajoutés depuis restent en place pour la mise à jour suivante ; une version qui demande un
-réglage absent est refusée avant remplacement.
+la version choisie n'y existe pas. Les réglages de `.env` ajoutés depuis restent en place pour
+la mise à jour suivante ; une version qui demande un réglage absent est refusée avant
+remplacement.
+
+**Pendant une soirée**, les versions antérieures à la v4.0.0 sont grisées (« après la soirée
+seulement ») et refusées : elles ne reprendraient pas toute la soirée. C'est vrai tant qu'elle
+n'est pas remplacée par « Nouvelle soirée », même quand plus personne n'est inscrit. Après
+« Nouvelle soirée », elles restent possibles.
+
+Voici ce que chacune perdrait. Une version plus ancienne perd aussi ce que disent les lignes
+suivantes, et ce qui est perdu l'est encore au retour à une version récente.
+
+| Version | Ce qu'elle ne reprendrait pas |
+|---|---|
+| avant la v3.2.0 | les priorités, le prochain annoncé, l'historique des passages |
+| v3.2, v3.3 | les derniers départs de table et la sortie de file notée pendant une alerte de KaraFun ; la copie prête d'une relance ⏮ passerait pour un titre déjà joué |
+| v3.4 | la fin de soirée automatique et son bandeau |
+| v3.5 | le compte des solos et duos de la file du bar (`stageCount`) |
+| v3.6 | « Nouveaux de suite au plus » et la case du duo invité : les nouveaux passeraient tous d'abord, et un duo où l'on n'est qu'invité compterait comme son premier titre |
+| v3.7 | les niveaux des candidatures : le premier qui touche « Je chante avec » l'emporterait ; la personne qui a refusé ou quitté un duo rouvert pourrait y postuler de nouveau ; un duo né d'un appel redeviendrait un solo au départ de l'invité |
+| v3.8 | la règle d'un prénom par téléphone, la liste des téléphones partagés, les accords du bar et les demandes en attente |
+| v3.9 | le mode « File d'attente » et la place de chacun : la soirée reprendrait dans le mode par tours réglé avant (« Chacun son tour » sans autre choix), premiers passages d'abord ; un appel de duo perdrait le mot écrit pour la salle |
 
 Revenue à une version d'avant la v3.5.0, la soirée garde sans effet les déplacements de
 personnes et les refus de duo motivés : `movedFrom` et `why` y sont des champs inconnus,
@@ -786,6 +793,12 @@ L'arrêter, jamais en soirée ; la soirée est enregistrée :
 
 ```bash
 docker compose stop app
+```
+
+Lire les options du programme, sans effet sur la file. Une option inconnue arrête la commande au lieu de lancer une seconde file :
+
+```bash
+docker compose exec app node server.js --help
 ```
 
 Chaque mois, mesure le journal. Après une sauvegarde (section 16), retire ses fichiers de plus de 90 jours :
@@ -1054,7 +1067,15 @@ Avec le kit Windows, ne relaie jamais le port du bar (3000) par un proxy HTTPS :
 
 ## 20. Données personnelles et accès
 
-Dans le panier préparé, la file est hébergée à Varsovie, en Pologne (Union européenne), sur un VPS d'OVHcloud. Vérifie la région du VPS livré avant de reprendre cette indication dans l'affiche destinée aux clients. Les prénoms et les heures de présence sont des données personnelles. Ils sont dans `data/` (soirées, statistiques), dans `journal/` (le journal du serveur et celui de KaraFun citent des prénoms), et dans chaque archive de `deploy/sauvegardes/` et ses copies. Docker garde aussi les journaux des conteneurs, jusqu'à 50 Mo chacun : celui de `app` cite les mêmes prénoms, celui de `caddy` des adresses IP de téléphones. La purge de la section 18 n'y touche pas : ils disparaissent quand le conteneur est recréé, à la mise à jour suivante ou, hors soirée, par `docker compose up -d --force-recreate`. Sur un serveur en retrait, qui ne doit pas démarrer (section 13), retire-les plutôt par `docker compose down`. Les PC Windows en gardent aussi : `data-avant-serveur-AAAAMMJJ`, les archives `karafun-plus-pc-AAAAMMJJ.tar.gz` et celles copiées par `scp`, l'ancien dossier `journal` du kit, et la clé USB qui a porté une archive entre deux PC (sections 12 et 19). Range-les sur le disque protégé de la section 16, et efface-les quand le retour au kit n'est plus utile. Informe les clients par une affiche, comme avec le kit.
+Dans le panier préparé, la file est hébergée à Varsovie, en Pologne (Union européenne), sur un VPS d'OVHcloud. Vérifie la région du VPS livré avant de reprendre cette indication dans l'affiche destinée aux clients. Informe-les par cette affiche, comme avec le kit.
+
+Les prénoms et les heures de présence sont des données personnelles. Voici où ils sont :
+
+- **`data/`** : soirées et statistiques ;
+- **`journal/`** : le journal du serveur et celui de KaraFun citent des prénoms ;
+- **chaque archive** de `deploy/sauvegardes/` et ses copies ;
+- **les journaux des conteneurs**, que Docker garde jusqu'à 50 Mo chacun : celui de `app` cite les mêmes prénoms, celui de `caddy` des adresses IP de téléphones. La purge de la section 18 n'y touche pas : ils disparaissent quand le conteneur est recréé, à la mise à jour suivante ou, hors soirée, par `docker compose up -d --force-recreate`. Sur un serveur en retrait, qui ne doit pas démarrer (section 13), retire-les plutôt par `docker compose down` ;
+- **les PC Windows** : `data-avant-serveur-AAAAMMJJ`, les archives `karafun-plus-pc-AAAAMMJJ.tar.gz` et celles copiées par `scp`, l'ancien dossier `journal` du kit, et la clé USB qui a porté une archive entre deux PC (sections 12 et 19). Range-les sur le disque protégé de la section 16, et efface-les quand le retour au kit n'est plus utile.
 
 `data/soirees-originales/` garde les originaux des soirées découpées par la réparation (section 18), prénoms compris. Ce dossier est gardé comme `data/soirees`, sans purge automatique, et il part dans les archives des sections 16 et 17. Supprime-le une fois le découpage vérifié : aucune soirée marquée « · à vérifier » dans le menu des statistiques, et chaque nuit seule dans la liste. Sur le serveur, hors soirée, dans `~/karafun-plus/deploy` :
 

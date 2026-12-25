@@ -459,7 +459,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
   });
 
   // Boucle locale seulement (deux modes) : ses commandes ne sont pas authentifiées.
-  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve({
+  return new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', () => resolve({
     base: `http://127.0.0.1:${port}`, code,
     // KaraFun qu'on quitte : AppLeftEvent, puis fermeture de chaque connexion.
     close: () => {

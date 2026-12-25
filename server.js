@@ -289,7 +289,7 @@ const SERVER_VARIABLES = ['KARAOKE_PUBLIC_URL', 'KARAOKE_STAFF_URL', 'KARAOKE_BI
   'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_UPDATE_DIR'];
 // Mode PC : une variable du mode serveur fixée sans lui (KARAOKE_MODE oubliée
 // ou mal écrite, --server=1) refuse le démarrage. Sinon le serveur partirait
-// en silence en mode PC : clé du bar au journal, droits de la boucle locale.
+// en silence en mode PC : clé du bar à l'écran, droits de la boucle locale.
 function pcSetup(env) {
   const stray = SERVER_VARIABLES.find(name => String(env[name] ?? '').trim());
   if (!stray) return { config: null, keyInfo: null };
@@ -8681,10 +8681,16 @@ function karafunBridgeOptions() {
     lockOwner: DEMO ? null : { port: PORT }, appMode: SERVER ? 'server' : 'pc' };
 }
 
-// Port du bar déjà pris : une autre fenêtre sur le PC, une autre instance sur le serveur.
-function portInUseMessage() {
-  return SERVER ? `Le port ${PORT} est déjà utilisé : une autre instance de la file tourne peut-être déjà sur ce serveur.` :
-    `Le port ${PORT} est déjà utilisé : le programme tourne peut-être déjà dans une autre fenêtre.`;
+// Port du bar déjà pris (en démo, celui du faux KaraFun) : une autre fenêtre
+// sur le PC, une autre instance sur le serveur.
+function portInUseMessage(port = PORT) {
+  return SERVER ? `Le port ${port} est déjà utilisé : une autre instance de la file tourne peut-être déjà sur ce serveur.` :
+    `Le port ${port} est déjà utilisé : le programme tourne peut-être déjà dans une autre fenêtre.`;
+}
+function logPortInUse(port) {
+  appLog(portInUseMessage(port));
+  // Deux démos côte à côte : depuis les sources seulement, rien à choisir avec un kit publié.
+  if (DEMO && !BUILD.builtAt) appLog('Pour une démo de plus : node server.js --demo --port <port>.');
 }
 
 function connectKaraFun(code = CODE) {
@@ -9095,7 +9101,7 @@ async function main() {
   // sortie (port des clients déjà pris, par exemple).
   server.on('error', (e) => {
     logBaseUrlWarning();
-    if (e.code === 'EADDRINUSE') appLog(portInUseMessage());
+    if (e.code === 'EADDRINUSE') logPortInUse(PORT);
     else appLog(`Erreur serveur : ${e.message}`);
     removeOwnRuntime();
     process.exit(1);
@@ -9167,7 +9173,11 @@ function clientsListening() {
 }
 
 process.on('uncaughtException', crash);
-main().catch(e => { logBaseUrlWarning(); appLog(`Impossible de démarrer : ${e.message}`); process.exitCode = 1; });
+main().catch(e => {
+  logBaseUrlWarning();
+  if (e.code === 'EADDRINUSE') logPortInUse(e.port); else appLog(`Impossible de démarrer : ${e.message}`);
+  process.exitCode = 1;
+});
 // Arrêt par le système (deux modes) : docker compose stop, Ctrl+C, fenêtre
 // fermée. Même routine qu'ARRETER.bat, sortie en 0 ; un second signal est
 // absorbé par stopHelper. Hors des bacs à sable `vm` des tests.
