@@ -5779,7 +5779,7 @@ test('relance ⏮ en cours puis ratée après « Parti », « Table partie » ou
     frames(); // KaraFun reste à l'arrêt : « Lecture »
     clock.now += 18000;
     const atFailure = removals(frames());
-    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre est retirée de KaraFun : ses chanteurs sont partis.'),
+    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre sort de KaraFun : ses chanteurs sont partis.'),
       `${gesture} : échec annoncé avec le sort de la copie`);
     assert.equal(tr.cancelled, true, `${gesture} : copie annulée à l’échec`);
     // Annulée, elle garde son repère de copie pas encore jouée (suite 3 de la PR 64), sans être
@@ -5831,7 +5831,7 @@ test('relance ⏮ d’un duo ratée après le départ de son autrice : la copie 
     frames(); // KaraFun reste à l'arrêt : « Lecture »
     clock.now += 18000;
     assert.deepEqual(removals(frames()), ['C-id'], `${gesture} : copie retirée dès l’échec`);
-    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre est retirée de KaraFun : Léa n’est plus là, le duo est annulé.'),
+    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre sort de KaraFun : Léa n’est plus là, le duo est annulé.'),
       `${gesture} : échec annoncé avec le sort de la copie`);
     assert.deepEqual(f.sched.inboxOf(tom.person).filter(n => n.kind === 'duoCancelled').map(n => [n.params.name, n.params.title]),
       [['Léa', 'Titre 101']], `${gesture} : l’invité apprend l’annulation du duo`);
@@ -6470,7 +6470,7 @@ test('gardes : « Reconnecter » de l’alerte, connexion rouverte perdue, puis 
 
 // Boucle de fermeture (sync) : pendant l'alerte (`blind`), aucun retrait de fermeture n'est décidé
 // d'après une file peut-être figée. L'heure passée pendant l'alerte, le titre chargé n'est retiré
-// qu'à la première vue lisible, et ses chanteurs ne sont prévenus qu'alors.
+// qu'à la première vue lisible, et ses chanteurs ne sont prévenus qu'une fois le titre sorti de KaraFun.
 test('gardes : heure de fermeture passée pendant l’alerte : retrait de fermeture seulement à la première vue lisible', async t => {
   const { f, frames, a, A, owner } = (() => {
     const clock = clockAt('2026-11-16T23:30:00.000Z');
@@ -6492,7 +6492,9 @@ test('gardes : heure de fermeture passée pendant l’alerte : retrait de fermet
   assert.deepEqual(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled'), [], 'personne n’est prévenu');
   assert.deepEqual(removals(frames(queueEvent(A))), ['A-id'], 'première vue lisible : A sort de KaraFun');
   assert.equal(a.pulled?.reason, 'closing');
-  assert.equal(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled').length, 1, 'son chanteur est prévenu');
+  assert.deepEqual(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled'), [], 'KaraFun garde encore le titre : rien d’annoncé');
+  frames(queueEvent());
+  assert.equal(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled').length, 1, 'titre sorti : son chanteur est prévenu');
 });
 
 // ---------------------------------------------------------------- suite 6 de la PR 64 : relecture de la branche
@@ -6859,7 +6861,7 @@ test('relance ⏮ abandonnée, titre relancé sur scène mais absent de la file 
 
 // Relecture, passe 2 (adversaire) — la copie prête reprise après un arrêt brutal était réglée avant de savoir
 // si elle était encore dans KaraFun : retirée entre-temps (dans KaraFun, ou KaraFun relancé), elle valait
-// encore au bar « La copie prête … est retirée de KaraFun » et à l'invité l'annulation d'un duo qui n'était
+// encore au bar « La copie prête … sort de KaraFun » et à l'invité l'annulation d'un duo qui n'était
 // plus là. Sortie de KaraFun, elle est seulement close, comme une copie prête retirée.
 test('relance ⏮ d’un duo, autrice partie pendant elle, arrêt brutal, copie déjà sortie de KaraFun : passage clos, sans avis', async t => {
   const { clock, f: before, tom } = await duoRestartSkipping(t);
@@ -6917,7 +6919,7 @@ test('relance ⏮ d’un duo après « Suivant », autrice partie pendant elle, 
     const C = isoItem('C-id', 101, { singer: 'Léa & Tom' });
     assert.deepEqual(removals(frames(queueEvent(C), isoStatus(1, C))), ['C-id'], `${gesture} : retrait de la copie envoyé`);
     assert.equal(f.tracked()[0]?.cancelled, true, `${gesture} : annulée comme un titre à venir`);
-    assert.ok(notes(f).includes('La copie prête de « Titre 101 » est retirée de KaraFun : Léa n’est plus là, le duo est annulé.'),
+    assert.ok(notes(f).includes('La copie prête de « Titre 101 » sort de KaraFun : Léa n’est plus là, le duo est annulé.'),
       `${gesture} : le bar l’apprend`);
     assert.deepEqual(f.sched.inboxOf(f.sched.people.get(tom.person.id)).filter(n => n.kind === 'duoCancelled').map(n => [n.params.name, n.params.title]),
       [['Léa', 'Titre 101']], `${gesture} : l’invité apprend l’annulation du duo`);

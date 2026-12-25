@@ -1215,6 +1215,15 @@ function restorePulled(tr) {
     return;
   }
   const { reason } = tr.pulled;
+  // Fermeture : les téléphones l'apprennent une fois le titre vraiment sorti,
+  // car KaraFun peut refuser le retrait. Il revient dans la liste de son
+  // auteur : l'invitée d'un duo l'apprend avec le nom de l'auteur.
+  if (reason === 'closing') {
+    const [ownerId, ...guests] = tr.sel.ids;
+    sched.notify(ownerId, 'closingPulled', { title: tr.sel.song.title });
+    const ownerName = sched.people.get(ownerId)?.name || tr.sel.names?.[0] || '';
+    for (const pid of guests) sched.notify(pid, 'closingPulled', { title: tr.sel.song.title, name: ownerName });
+  }
   sched.note(reason === 'closing' ?
     `« ${tr.sel.song.title} » (${shownLabel(tr.sel)}) retiré de KaraFun : il passerait après la fermeture. Il repartira s’il passe de nouveau avant l’heure, par exemple si le bar la décale.` :
     reason === 'duo' ?
@@ -1780,8 +1789,8 @@ function settleReadyCopy(tr) {
     const ownerName = left ? sched.people.get(tr.sel.ids[0])?.name || tr.sel.names?.[0] || '' : '';
     for (const gid of guests) sched.notify(gid, 'duoCancelled', { name: ownerName, title });
     sched.note(settings.queueClearPending ? `La copie prête de « ${title} » part avec le vidage de la file.` :
-      !guests.length ? `La copie prête de « ${title} » est retirée de KaraFun : ses chanteurs sont partis.` :
-      `La copie prête de « ${title} » est retirée de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`, 'staff');
+      !guests.length ? `La copie prête de « ${title} » sort de KaraFun : ses chanteurs sont partis.` :
+      `La copie prête de « ${title} » sort de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`, 'staff');
     return;
   }
   for (const gid of tr.sel.ids.slice(1).filter(personGone)) sched.leaveSentDuet(tr.sel, gid, { by: 'staff', started: true });
@@ -1816,8 +1825,8 @@ function abandonRestart(op, { current, upcoming, q }, message, now) {
       const ownerName = left ? sched.people.get(tr.sel.ids[0])?.name || tr.sel.names?.[0] || '' : '';
       for (const gid of guests) sched.notify(gid, 'duoCancelled', { name: ownerName, title: tr.sel.song.title });
       sched.note(`${message} ${settings.queueClearPending ? 'La copie du titre part avec le vidage de la file.' :
-        !guests.length ? 'La copie du titre est retirée de KaraFun : ses chanteurs sont partis.' :
-        `La copie du titre est retirée de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`}`, 'error');
+        !guests.length ? 'La copie du titre sort de KaraFun : ses chanteurs sont partis.' :
+        `La copie du titre sort de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`}`, 'error');
       return;
     }
     // Suivant a bien retiré le titre : la copie prête à jouer garde le suivi,
@@ -2820,12 +2829,6 @@ function sync() {
     if (blind || !tr || tr.cancelled || tr.pulled || tr.absent || tr.startedAt || !closingBlocksStart(current, ahead, now)) return;
     try {
       pullFromKaraFun(tr, 'closing'); noteClosingStop();
-      // Le titre revient dans la liste de son auteur : l'invitée d'un duo
-      // l'apprend avec le nom de l'auteur.
-      const [ownerId, ...guests] = tr.sel.ids;
-      sched.notify(ownerId, 'closingPulled', { title: tr.sel.song.title });
-      const ownerName = sched.people.get(ownerId)?.name || tr.sel.names?.[0] || '';
-      for (const pid of guests) sched.notify(pid, 'closingPulled', { title: tr.sel.song.title, name: ownerName });
     }
     catch (error) { appLog(`Retrait KaraFun (fermeture) en attente : ${error.message}`); }
   });

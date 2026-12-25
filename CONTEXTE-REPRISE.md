@@ -757,6 +757,7 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
   - « Retirer », « Absent » et « Retirer la sélection » attendent ce verdict. Un « Absent » refusé laisse le titre à chanter, sans absence comptée.
   - Refus connu d'avance (`queueRefusal`, d'après le droit `manageQueue` reçu) : « Priorité » avec retrait n'est pas proposée, « Pas prêt » est refusé sans rien changer, un duo noté laisse le titre du partenaire dans KaraFun et le dit.
   - Les retraits que la file fait d'elle-même (`removalPending`, vidage) gardent leur nouvel essai toutes les 20 s ; l'alerte donne la raison du refus.
+  - Fermeture : les téléphones lisent « il est retiré de KaraFun » (`closingPulled`) une fois le titre sorti (`restorePulled`), jamais à la demande.
 - Vidée sans KaraFun connecté, la file attend sa reconnexion (`queueClearPending`, gardé dans la sauvegarde) ; la bannière le dit et « Arrêter le vidage » (`/api/staff/queue-clear-stop`) arrête cette attente sans toucher à l'envoi automatique ; « Supprimer toutes les tables » l'arrête aussi.
 - Les gérants peuvent marquer une personne partie puis la réactiver en conservant son historique.
 
