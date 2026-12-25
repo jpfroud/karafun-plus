@@ -338,6 +338,8 @@ window.CLIENT_TRANSLATIONS = {
       '{name} est maintenant géré sur ce téléphone.': '{name} is now managed on this phone.',
       'Fermer': 'Close',
       'Lien de transfert expiré': 'Transfer link expired',
+      '{name} est maintenant en solo. Demande un nouveau lien à l’autre téléphone, ou au bar.': '{name} is now solo. Ask for a new link from the other phone, or from the bar.',
+      '{name} est maintenant à {table}. Demande un nouveau lien à l’autre téléphone, ou au bar.': '{name} is now at {table}. Ask for a new link from the other phone, or from the bar.',
       'Ce lien a déjà servi ou n’est plus valable. Demande un nouveau lien à l’autre téléphone, ou au bar.':
         'This link has already been used or is no longer valid. Ask the other phone, or the bar, for a new link.',
       'Déjà sur ce téléphone': 'Already on this phone',

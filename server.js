@@ -5537,17 +5537,22 @@ function restoreTransfers(rows) {
     linkHash: row.linkHash ? Buffer.from(row.linkHash, 'hex') : null });
 }
 
-// Retrouve la personne visée par un lien de transfert encore valable.
-function transferTarget(link, table) {
+// Retrouve la personne visée par un lien de transfert encore valable, où
+// qu'elle soit (transferPerson), ou seulement à la table du lien.
+function transferPerson(link) {
   if (typeof link !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(link)) return null;
   const digest = sha256(link);
   for (const [personId, saved] of personShareCodes) {
     if (!saved.linkHash || Date.now() > saved.linkExpiresAt ||
         !crypto.timingSafeEqual(saved.linkHash, digest)) continue;
     const person = sched.people.get(personId);
-    return person && !person.withdrawnAt && person.tableId === table.id ? person : null;
+    return person && !person.withdrawnAt ? person : null;
   }
   return null;
+}
+function transferTarget(link, table) {
+  const person = transferPerson(link);
+  return person?.tableId === table.id ? person : null;
 }
 
 function claimPerson(body, req, res) {
@@ -7541,6 +7546,12 @@ const handlers = {
       e.code = 'TABLE_LIMIT'; e.status = 409;
       throw e;
     }
+    // « Table 7 » peut être le nom donné à une autre : jamais deux tables du
+    // même nom sur la page du bar et chez les chanteurs.
+    const sameName = existing ? null : sched.tableNamed(Scheduler.tableName(id));
+    if (sameName) {
+      throw Object.assign(new Error(`Une table s’appelle déjà « ${sameName.name} ».`), { code: 'TABLE_NAME', status: 409 });
+    }
     const t = existing || sched.table(id);
     if (!access.get(t.id)) access.issue(t.id);
     if (body.headcount) sched.setHeadcount(t.id, body.headcount, 'staff');
@@ -8394,9 +8405,12 @@ const server = http.createServer(async (req, res) => {
         if (relocated.length) view.relocated = relocatedView(relocated);
         if (t.individual) view.soloInvitationReady = !!soloInvitations.verify(u.searchParams.get('invitation'), t.id);
         if (u.searchParams.has('reprise')) {
-          const target = transferTarget(u.searchParams.get('reprise'), t);
-          view.transferOffer = target ? { personId: target.id, name: target.name,
-            expiresAt: personShareCodes.get(target.id)?.linkExpiresAt || null } : { invalid: true };
+          const target = transferPerson(u.searchParams.get('reprise'));
+          // Déplacée par le bar depuis la création du lien (C3) : la page dit
+          // où elle est, au lieu d'un lien « déjà servi ».
+          view.transferOffer = target?.tableId === t.id ? { personId: target.id, name: target.name,
+            expiresAt: personShareCodes.get(target.id)?.linkExpiresAt || null }
+            : target?.movedFrom?.tableId === t.id ? { moved: true, name: target.name, table: movedTarget(target) } : { invalid: true };
         }
         if (t.individual && soloOwner && !soloOwner.withdrawnAt && !ownDisposablePlaceholder(req, soloOwner)) {
           view.recoveryPeople = (view.recoveryPeople || []).filter(person => person.id === soloOwner.id);

@@ -2835,9 +2835,13 @@
     $('transferBox').hidden = !offer;
     if (!offer) return;
     const close = `<button type="button" class="btn" data-transfer-dismiss>${esc(t('Fermer'))}</button>`;
-    if (offer.invalid) {
+    if (offer.invalid || offer.moved) {
       $('transferHeading').textContent = t('Lien de transfert expiré');
-      $('transferText').textContent = t('Ce lien a déjà servi ou n’est plus valable. Demande un nouveau lien à l’autre téléphone, ou au bar.');
+      $('transferText').textContent = !offer.moved
+        ? t('Ce lien a déjà servi ou n’est plus valable. Demande un nouveau lien à l’autre téléphone, ou au bar.')
+        : offer.table?.individual
+          ? t('{name} est maintenant en solo. Demande un nouveau lien à l’autre téléphone, ou au bar.', { name: offer.name })
+          : t('{name} est maintenant à {table}. Demande un nouveau lien à l’autre téléphone, ou au bar.', { name: offer.name, table: offer.table?.name || '' });
       $('transferActions').innerHTML = close;
     } else if (manages(offer.personId)) {
       $('transferHeading').textContent = t('Déjà sur ce téléphone');

@@ -1235,10 +1235,17 @@ class Scheduler {
     if (!this.tables.has(key) && create) {
       // `instance` : identifiant de cette ouverture de la table, immuable et
       // sauvegardé (C1) ; une table reprise sous le même numéro en a un autre.
-      this.tables.set(key, { id: key, name: /^\d+$/.test(key) ? `Table ${key}` : key, headcount: null, individual: /^comptoir/i.test(key), createdAt: Date.now(), instance: id() });
+      this.tables.set(key, { id: key, name: Scheduler.tableName(key), headcount: null, individual: /^comptoir/i.test(key), createdAt: Date.now(), instance: id() });
       this._event('table.opened', { tableId: key, individual: this.tables.get(key).individual });
     }
     return this.tables.get(key);
+  }
+
+  // Nom affiché d'une table neuve, et table qui porte déjà ce nom.
+  static tableName(key) { return /^\d+$/.test(key) ? `Table ${key}` : key; }
+  tableNamed(name, exceptId = null) {
+    const wanted = Scheduler.nameKey(name);
+    return [...this.tables.values()].find(t => t.id !== exceptId && Scheduler.nameKey(t.name) === wanted) || null;
   }
 
   setHeadcount(tableId, n, by = 'staff') {
@@ -1255,10 +1262,7 @@ class Scheduler {
     if (!t) throw new Error('Table inconnue.');
     const clean = String(name || '').replace(/\s+/g, ' ').trim();
     if (!clean || clean.length > 40) throw new Error('Le nom de table doit contenir de 1 à 40 caractères.');
-    if ([...this.tables.values()].some(other => other.id !== t.id &&
-        other.name.toLocaleLowerCase('fr') === clean.toLocaleLowerCase('fr'))) {
-      throw new Error('Ce nom est déjà utilisé par une autre table.');
-    }
+    if (this.tableNamed(clean, t.id)) throw new Error('Ce nom est déjà utilisé par une autre table.');
     if (t.name !== clean) {
       const before = t.name;
       t.name = clean;

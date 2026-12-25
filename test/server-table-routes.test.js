@@ -1518,6 +1518,46 @@ test('C3 : déplacée deux fois depuis « En solo », la personne revient par so
   assert.equal(f.sched.people.size, people, 'aucune seconde place');
 });
 
+// Avant : « Ce lien a déjà servi ou n’est plus valable », alors que la personne
+// venait de changer de table avec son lien en main.
+test('C3 : lien de transfert créé avant un déplacement : la page apprend où est la personne, sans pouvoir la reprendre d’ici', async () => {
+  const f = harness({ persistent: true });
+  const t4 = openTable(f, '4'), t5 = openTable(f, '5');
+  const lea = await joinTable(f, t4, 'Léa');
+  const share = (await post(f, '/api/table/person/share', { ...t4, personId: lea.personId, token: lea.token }, { cookie: lea.cookie })).body;
+  const link = new URL(share.url).searchParams.get('reprise');
+  const offer = async tb => (await get(f, `/api/state?table=${tb.table}&access=${tb.access}&reprise=${link}`)).body.transferOffer;
+  assert.equal((await offer(t4)).name, 'Léa', 'avant : reprise proposée');
+  await moveTo(f, { personIds: [lea.personId], from: '4', to: '5' });
+  assert.deepEqual(await offer(t4), { moved: true, name: 'Léa', table: { id: '5', name: 'Table 5', individual: false } });
+  const claim = await post(f, '/api/table/person/claim', { ...t4, link });
+  assert.equal(claim.status, 400, claim.text);
+  assert.equal(f.sched.people.get(lea.personId).token, lea.token, 'le premier téléphone garde sa gestion');
+  assert.equal((await offer(t5)).personId, lea.personId, 'sur la page de sa table, le lien vaut toujours');
+  assert.deepEqual(await offer(openTable(f, '6')), { invalid: true }, 'une autre table n’apprend rien');
+});
+
+test('« Je suis là » : chaque demande porte son titre et ses manques, la suivante se distingue de la précédente', async () => {
+  const f = harness();
+  const t1 = openTable(f, '1', 1), t2 = openTable(f, '2', 1);
+  const lea = await joinTable(f, t1, 'Léa'), max = await joinTable(f, t2, 'Max');
+  await post(f, '/api/table/song', { ...t1, personId: lea.personId, token: lea.token, song: song(1, 'Un') });
+  await post(f, '/api/table/song', { ...t2, personId: max.personId, token: max.token, song: song(2, 'Deux') });
+  await staffPost(f, '/api/staff/settings', { requirePresence: true });
+  const row = async (tb, me) => (await stateOf(f, tb, [me.token])).body.tablePeople[0];
+  const first = await row(t1, lea);
+  assert.equal(first.needConfirm, true);
+  assert.equal(first.presenceAsk, `${f.sched.people.get(lea.personId).song.entryId}:0`);
+  const waiting = await row(t2, max);
+  assert.deepEqual([waiting.needConfirm, 'presenceAsk' in waiting], [false, false], 'personne d’autre n’est sollicité');
+  f.sched.skipUnconfirmed(lea.personId);
+  assert.equal((await row(t2, max)).needConfirm, true, 'Max passe, à lui de répondre');
+  assert.equal('presenceAsk' in await row(t1, lea), false);
+  await staffPost(f, '/api/staff/person/leave', { personId: max.personId });
+  const again = await row(t1, lea);
+  assert.deepEqual([again.needConfirm, again.presenceAsk], [true, `${f.sched.people.get(lea.personId).song.entryId}:1`], 'redemandé : une autre demande');
+});
+
 test('C3 : relocated sur une source ouverte, puis fermée, puis reprise sous le même numéro ; jamais sans accès ni jeton', async () => {
   const f = harness({ persistent: true });
   const t4 = openTable(f, '4'), t5 = openTable(f, '5');

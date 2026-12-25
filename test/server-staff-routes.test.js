@@ -502,6 +502,21 @@ test('préparer les tables : QR émis, effectif réglé, bornes respectées', as
   assert.ok(h.sched.table('59', false) && !h.sched.table('60', false) && h.sched.table('Comptoir', false));
 });
 
+// Avant : une table renommée « Table 7 » et une table 7 créée au formulaire
+// portaient le même nom sur la page du bar et chez les chanteurs.
+test('créer une table : un nom affiché déjà porté par une autre est refusé, sans rien créer', async () => {
+  const f = harness();
+  await f.call('POST /api/staff/table', { id: '3', headcount: 4 });
+  await f.call('POST /api/staff/table/rename', { tableId: '3', name: 'Table 7' });
+  await assert.rejects(f.call('POST /api/staff/table', { id: '7', headcount: 2 }),
+    refusedWith('TABLE_NAME', 'Une table s’appelle déjà « Table 7 ».'));
+  assert.equal(f.sched.table('7', false), undefined);
+  await f.call('POST /api/staff/table', { id: '3', headcount: 5 });
+  assert.equal(f.sched.table('3', false).headcount, 5, 'la table qui existe se règle toujours');
+  await f.call('POST /api/staff/table', { id: '8', headcount: 2 });
+  assert.equal(f.sched.table('8', false).name, 'Table 8');
+});
+
 test('invitation En solo : lien et QR à usage unique, secret absent de l’état du bar', async () => {
   const f = harness();
   await assert.rejects(f.call('POST /api/staff/solo-invite', {}), { message: 'Groupe de personnes seules indisponible.' });

@@ -989,6 +989,18 @@ test('transfert reçu : lien expiré, déjà géré, « En solo », « Pas maint
   assert.doesNotMatch(expired.stateRequests().at(-1).url, /reprise/);
   assert.equal(expired.node('transferBox').hidden, true, 'il ne revient pas au rafraîchissement suivant');
 
+  // Personne déplacée par le bar depuis la création du lien.
+  for (const [table, languages, text] of [
+    [{ id: '5', name: 'Table 5', individual: false }, ['fr'], 'Léa est maintenant à Table 5. Demande un nouveau lien à l’autre téléphone, ou au bar.'],
+    [{ id: 'Comptoir', name: 'En solo', individual: true }, ['fr'], 'Léa est maintenant en solo. Demande un nouveau lien à l’autre téléphone, ou au bar.'],
+    [{ id: '5', name: 'Table 5', individual: false }, ['en'], 'Léa is now at Table 5. Ask for a new link from the other phone, or from the bar.'],
+  ]) {
+    const moved = await transferPage({ moved: true, name: 'Léa', table }, { languages });
+    assert.equal(moved.node('transferText').textContent, text);
+    assert.ok(!moved.node('transferActions').querySelector('[data-transfer-claim]'), 'rien à reprendre d’ici');
+    assert.ok(moved.node('transferActions').querySelector('[data-transfer-dismiss]'));
+  }
+
   const already = await transferPage({ personId: 'alice', name: 'Alice' });
   assert.equal(already.node('transferHeading').textContent, 'Déjà sur ce téléphone');
   assert.equal(already.node('transferText').textContent, 'Ce téléphone gère déjà les chansons d’Alice. Rien à faire.');

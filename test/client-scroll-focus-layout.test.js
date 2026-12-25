@@ -11,6 +11,7 @@
 // - une chanson ajoutée, l'écran revenait en haut de « Ma table », sur le QR de
 //   la table : la fiche avec la place et le titre était 500 px plus bas ;
 // - « ⋯ » d'un titre proche des onglets dépliait ses actions dessous ;
+// - quatre prénoms longs sous « Qui le garde ? » élargissaient la page ;
 // - le focus tombait sur la page après le prénom, puis après la chanson : un
 //   lecteur d'écran repartait du début.
 //
@@ -39,9 +40,11 @@ const stateOf = (extra = {}) => ({
 });
 
 // Petit serveur de la page : l'état change comme sur le vrai (inscription, chanson).
-async function openPage(browser, { width = 390, height = 664, state = stateOf(), locale = 'fr-FR' } = {}) {
+async function openPage(browser, { width = 390, height = 664, state = stateOf(), locale = 'fr-FR', tokens = {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, locale, reducedMotion: 'reduce' });
-  await context.addInitScript(() => { try { localStorage.setItem('kfAlerts:1:secret', '1'); } catch (_) { /* privé */ } });
+  await context.addInitScript(people => {
+    try { localStorage.setItem('kfAlerts:1:secret', '1'); localStorage.setItem('kfPeople:1:secret', people); } catch (_) { /* privé */ }
+  }, JSON.stringify(tokens));
   const page = await context.newPage();
   const asked = [];
   await page.route(`${ORIGIN}/**`, async route => {
@@ -218,6 +221,21 @@ else {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await settle(page);
     assert.deepEqual([await top(page), (await focused(page)).card], [before, 'lea'], `${at} : le relevé suivant ne bouge rien`);
+    await context.close();
+  });
+
+  onEachScreen('« Qui le garde ? » avec quatre prénoms longs : la page ne défile pas de côté, chaque bouton est à l’écran', async ({ width, height, at }) => {
+    const names = ['Maximilien-Alexandre', 'Marie-Christine', 'Jean-Emmanuel', 'Anne-Charlotte'];
+    const solo = { id: 'Comptoir', name: 'En solo', individual: true };
+    const { page, context } = await openPage(browser, { width, height, tokens: Object.fromEntries(names.map((_, k) => [`p${k}`, `jeton-${k}`])),
+      state: stateOf({ relocated: names.map((name, k) => ({ personId: `p${k}`, name, table: solo })) }) });
+    const boxes = await page.locator('[data-follow-keep]').evaluateAll(buttons => buttons.map(button => {
+      const box = button.getBoundingClientRect();
+      return { name: button.textContent.trim(), left: box.left, right: box.right, height: box.height, cut: button.scrollWidth > button.clientWidth + 1 };
+    }));
+    assert.deepEqual(boxes.map(box => box.name), names, at);
+    for (const box of boxes) assert.ok(box.left >= 0 && box.right <= width && box.height >= 44 && !box.cut, `${at} : ${JSON.stringify(box)}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, `${at} : rien ne dépasse`);
     await context.close();
   });
 
