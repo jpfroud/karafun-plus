@@ -6,10 +6,8 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 
 **Elles attendent une décision du gérant**, car elles changent ce que voient les chanteurs ou le bar :
 
-- [File d'attente : dire à chacun où il en est, sans montrer l'attente des autres](#file-dattente--dire-à-chacun-où-il-en-est-sans-montrer-lattente-des-autres) (P1)
+- [File d'attente, page du bar : la place de chacun et l'effet d'un déplacement](#file-dattente-page-du-bar--la-place-de-chacun-et-leffet-dun-déplacement) (P2)
 - [Bilan de rotation : les attentes avant l'équilibre des passages](#bilan-de-rotation--les-attentes-avant-léquilibre-des-passages) (P2)
-- [Replier le QR de la table après la première chanson](#replier-le-qr-de-la-table-après-la-première-chanson) (P2)
-- [Contraste des boutons principaux](#contraste-des-boutons-principaux) (P3)
 - [Contrôle du protocole KaraFun](#contrôle-du-protocole-karafun) (P3)
 - [Accord au masculin dans d'autres messages de la page participant](#accord-au-masculin-dans-dautres-messages-de-la-page-participant) (P3)
 - [Notifications sur un téléphone verrouillé (Web Push), après un comptage](#notifications-sur-un-téléphone-verrouillé-web-push-après-un-comptage) (P3)
@@ -28,23 +26,12 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 
 - [Après l'inscription : « ＋ Chanson » au premier écran](#après-linscription----chanson--au-premier-écran)
 - [Zones tactiles de 44 px et textes de 12 px au moins](#zones-tactiles-de-44-px-et-textes-de-12-px-au-moins)
-- La phrase qui dit pourquoi un titre recule dans la file (dans [« dire à chacun où il en est »](#file-dattente--dire-à-chacun-où-il-en-est-sans-montrer-lattente-des-autres))
+- [Replier le QR de la table après la première chanson](#replier-le-qr-de-la-table-après-la-première-chanson)
+- [File d'attente : dire à chacun où il en est](#file-dattente--dire-à-chacun-où-il-en-est-sans-montrer-lattente-des-autres), avec la phrase qui dit pourquoi un titre recule
 
 **Les autres peuvent se faire sans demander** : elles corrigent un cas rare, ou ne touchent que le code et ses outils. Un changement de rotation demande toujours son bilan avant/après (`AGENTS.md`).
 
 ## Page participant
-
-### Replier le QR de la table après la première chanson
-
-**What:** refermer la carte « Fais scanner ta table » dès que ce téléphone a ajouté sa première chanson, au lieu d'attendre ✕ ou le prochain chargement de la page. Le bouton « Faire scanner ma table » la rouvre, comme aujourd'hui.
-
-**Why:** une fois la chanson choisie, la carte prend encore les deux tiers de l'écran d'un téléphone (443 px sur 664), au-dessus de la file et des demandes. Son texte a déjà servi : les autres ont scanné, ou scanneront avec le bouton.
-
-**Context:** vu en refaisant le parcours d'un chanteur le 24 décembre 2026. Ce n'est pas la proposition écartée le 20 décembre, qui changeait le premier écran : ici, rien ne change avant la première chanson. `inviteOpen` dans `public/client.html` ; `GUIDE-BAR.md` décrit le comportement actuel.
-
-**Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P2
-**Depends on:** L'accord du gérant.
 
 ### « Chercher un autre duo » depuis le message de refus
 
@@ -338,16 +325,16 @@ Ce doit être une commande à part, qui ne prend aucun port et sort avant `serve
 
 Tout changement de cette partie se juge sur une vraie soirée, avec un bilan avant/après (`AGENTS.md`).
 
-### File d'attente : dire à chacun où il en est, sans montrer l'attente des autres
+### File d'attente, page du bar : la place de chacun et l'effet d'un déplacement
 
-**What:** sur le téléphone de chacun : une carte « ton passage » avec une fourchette d'attente ; une liste en deux zones (les prochains, qui ne bougent plus ; « ensuite », dont l'ordre peut encore changer) ; quand son titre recule, une phrase générale (« une première chanson est passée devant », « quelqu'un qui attendait depuis plus longtemps a ajouté un titre ») ; l'attente estimée avant de demander un titre. Sur la page du bar seulement : la place de chacun (l'heure qui sert au tri) et l'effet d'un déplacement avant de le valider.
+**What:** sur la page du bar seulement : la place de chacun (l'heure qui sert au tri) et l'effet d'un déplacement avant de le valider.
 
-**Why:** demande du gérant du 19 décembre 2026 : que personne ne se demande pourquoi son titre recule, sans révéler qu'un geste du bar a avancé quelqu'un. L'attente de chacun affichée à tous, ou une pastille « placé par le bar », le montrerait.
+**Why:** demande du gérant du 19 décembre 2026 : que personne ne se demande pourquoi son titre recule. Le bar pourrait répondre à qui le lui demande, sans que les téléphones montrent qu'un geste a avancé quelqu'un.
 
-**Context:** la v4.0.0 n'affiche que la règle en une phrase et, à côté de « 1re fois », « Pas encore chanté ce soir. » (`public/client.html`, `queueRule`, `queueLegendLine`). Une phrase sur l'avance en minutes d'une première chanson a été retirée le 19 décembre 2026 : le gérant ne la comprenait pas et n'en voyait pas l'intérêt. Les cinq propositions ont été envoyées au gérant le 19 décembre ; il ne les a pas encore validées. Mesure du 20 décembre 2026, sur trois soirées rejouées : dans la file d'attente, le prochain titre d'une personne recule au moins une fois dans 17 à 26 % des cas (18 à 30 % dans les modes par tours), surtout derrière une première chanson (44 à 52 % des reculs) ou derrière le titre ajouté tard par quelqu'un qui attendait depuis plus longtemps (23 à 31 %) ; avec une avance de 0 minute, 2 à 7 %. La phrase qui dit pourquoi un titre recule lui a été reproposée le même jour, avec ces mesures : il ne l'a pas retenue (de l'audit, seule la révision des textes a été acceptée).
+**Context:** l'une des cinq propositions du 19 décembre 2026 ; le gérant ne s'est pas encore prononcé sur celle-ci. Celles qui changeaient la page des chanteurs sont écartées ([« dire à chacun où il en est »](#file-dattente--dire-à-chacun-où-il-en-est-sans-montrer-lattente-des-autres)).
 
-**Effort:** L (humain) / M (Claude Code + gstack)
-**Priority:** P1
+**Effort:** M (humain) / S (Claude Code + gstack)
+**Priority:** P2
 **Depends on:** La validation du gérant.
 
 ### Bilan de rotation : les attentes avant l'équilibre des passages
@@ -409,20 +396,6 @@ Tout changement de cette partie se juge sur une vraie soirée, avec un bilan ava
 **Effort:** M (humain) / M (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Rien.
-
-## Design
-
-### Contraste des boutons principaux
-
-**What:** Le texte blanc des boutons principaux (`.btn.primary` de `public/app.css` : « ＋ Chanson », « Commencer », « Personne seule : QR individuel », « Rejoindre la Battle », et les nouveaux « Déplacer » de Détails et « Envoyer » de l'étape du refus…) et du repère `.badge.live` du bar a un contraste de 3,0:1 sur `--accent` (#ff4fa3), sous les 4,5:1 demandés pour un texte de 16 px.
-
-**Why:** C'est l'action principale de chaque écran, lue dans un bar sombre sur des téléphones souvent en luminosité basse ; le gérant veut une page qu'un enfant de 5 ans comprend.
-
-**Context:** Mesuré par la phase design du 10 novembre 2026 (passe 6). La pastille d'onglet et les infos urgentes sont déjà passées au texte `var(--bg)`. Deux formes possibles : texte `var(--bg)` sur le même rose (6,3:1), ou un rose plus sombre sous le texte blanc. L'une ou l'autre change l'aspect de toutes les pages que les habitués connaissent : captures avant/après à montrer au gérant avant de choisir.
-
-**Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P3
-**Depends on:** Le choix du gérant sur l'aspect.
 
 ## Développement et déploiement
 
@@ -505,3 +478,33 @@ Preuve attendue de chaque PR : la suite entière verte, sans essai modifié hors
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Une nouvelle demande du gérant (proposition écartée le 20 décembre 2026).
+
+### Replier le QR de la table après la première chanson
+
+**What:** refermer la carte « Fais scanner ta table » dès que ce téléphone a ajouté sa première chanson, au lieu d'attendre ✕ ou le prochain chargement de la page. Le bouton « Faire scanner ma table » la rouvre, comme aujourd'hui.
+
+**Why:** une fois la chanson choisie, la carte prend encore les deux tiers de l'écran d'un téléphone (443 px sur 664), au-dessus de la file et des demandes.
+
+**Context:** vu en refaisant le parcours d'un chanteur le 24 décembre 2026 (`inviteOpen` dans `public/client.html`). Montré en image au gérant le 25 décembre 2026 et écarté le jour même. À ne pas reproposer sans demande de sa part.
+
+**Effort:** S (humain) / S (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Une nouvelle demande du gérant (proposition écartée le 25 décembre 2026).
+
+### File d'attente : dire à chacun où il en est, sans montrer l'attente des autres
+
+**What:** sur le téléphone de chacun : une carte « ton passage » avec une fourchette d'attente ; une liste en deux zones (les prochains, qui ne bougent plus ; « ensuite », dont l'ordre peut encore changer) ; quand son titre recule, une phrase générale (« une première chanson est passée devant », « quelqu'un qui attendait depuis plus longtemps a ajouté un titre ») ; l'attente estimée avant de demander un titre.
+
+**Why:** demande du gérant du 19 décembre 2026 : que personne ne se demande pourquoi son titre recule, sans révéler qu'un geste du bar a avancé quelqu'un. L'attente de chacun affichée à tous, ou une pastille « placé par le bar », le montrerait.
+
+**Context:** la v4.0.0 n'affiche que la règle en une phrase et, à côté de « 1re fois », « Pas encore chanté ce soir. » (`public/client.html`, `queueRule`, `queueLegendLine`).
+
+- 19 décembre 2026 : une phrase sur l'avance en minutes d'une première chanson est retirée ; le gérant ne la comprenait pas et n'en voyait pas l'intérêt.
+- 20 décembre 2026 : la phrase qui dit pourquoi un titre recule lui est reproposée avec les mesures ci-dessous ; il ne la retient pas.
+- 25 décembre 2026 : la carte et les deux zones, montrées en image, sont écartées.
+
+Mesure du 20 décembre 2026, sur trois soirées rejouées : dans la file d'attente, le prochain titre d'une personne recule au moins une fois dans 17 à 26 % des cas (18 à 30 % dans les modes par tours), surtout derrière une première chanson (44 à 52 % des reculs) ou derrière le titre ajouté tard par quelqu'un qui attendait depuis plus longtemps (23 à 31 %) ; avec une avance de 0 minute, 2 à 7 %.
+
+**Effort:** L (humain) / M (Claude Code + gstack)
+**Priority:** P3
+**Depends on:** Une nouvelle demande du gérant (proposition écartée le 25 décembre 2026).

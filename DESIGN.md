@@ -26,8 +26,8 @@ Thème sombre partout. Seules les statistiques ont aussi un thème clair (`publi
 | `--warn` | `#ffb020` | à regarder, sans urgence | 9,5 |
 | `--bad` | `#ff5d6c` | refus, panne, suppression | 5,8 |
 
-- **Un texte a au moins 4,5:1.** Sur une couleur vive, il s'écrit en `var(--bg)` : 6,3:1 sur le rose, comme la pastille d'onglet et les infos urgentes.
-- **Exception connue** : le texte blanc de `.btn.primary` et de `.badge.live` n'a que 3,0:1. Le changer change l'aspect de toutes les pages : le gérant doit choisir ([carnet](TODOS.md#contraste-des-boutons-principaux)).
+- **Un texte a au moins 4,5:1.** Sur le rose, il s'écrit en `var(--bg)` : 6,3:1, contre 3,0:1 en blanc. Le gérant l'a choisi le 25 décembre 2026 pour les boutons principaux ; « En cours », la pastille d'onglet et les infos urgentes suivent la même règle.
+- **Exception connue** : le texte blanc sur le violet d'un choix appuyé n'a que 4,3:1. Un texte sombre n'y ferait guère mieux (4,4:1).
 - **Une couleur n'est jamais seule** à dire quelque chose : un mot ou un signe l'accompagne (« trop long », ⚠).
 
 ## Texte et formes
