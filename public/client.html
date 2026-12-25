@@ -227,7 +227,8 @@
   .client .transfer-steps li { margin: 5px 0; }
   .client .transfer-steps svg { vertical-align: -3px; }
   .client .app-icon { flex: none; border-radius: 10px; }
-  .client .transfer-qr { width: min(232px, 68vw); margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
+  /* Carré avant même l'arrivée du QR : rien ne descend sous le doigt. */
+  .client .transfer-qr { width: min(232px, 68vw); aspect-ratio: 1; margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
   .client .transfer-qr img { display: block; width: 100%; height: auto; }
   .client .share-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-top: 8px; }
   .client .share-links .btn { width: 100%; margin: 0; }

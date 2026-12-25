@@ -13,7 +13,9 @@
 // - « ⋯ » d'un titre proche des onglets dépliait ses actions dessous ;
 // - quatre prénoms longs sous « Qui le garde ? » élargissaient la page ;
 // - le focus tombait sur la page après le prénom, puis après la chanson : un
-//   lecteur d'écran repartait du début.
+//   lecteur d'écran repartait du début ;
+// - le QR de la table, arrivé un instant après le prénom, poussait tout ce qui
+//   est dessous de 216 px : le doigt déjà parti touchait autre chose.
 //
 // Le DOM simulé de client-ui-coverage.test.js ne calcule ni mise en page ni
 // défilement : seul un vrai navigateur les mesure. Aucun serveur ni port : la
@@ -130,6 +132,23 @@ else {
       assert.equal(await top(page), left, `${at}, ${how} : les sélections reviennent où elles étaient`);
     }
     assert.equal(asked.filter(url => url.startsWith('/api/catalog/categories')).length, 1, `${at} : sélections pas redemandées`);
+    await context.close();
+  });
+
+  onEachScreen('QR de la table : sa place est prise avant son arrivée, rien ne descend sous le doigt', async ({ width, height, at }) => {
+    const { page, context } = await openPage(browser, { width, height });
+    let arrive;
+    const held = new Promise(done => { arrive = done; });
+    await page.route('**/api/table/invite?**', async route => { await held; await route.fallback(); });
+    await page.fill('#firstName', 'Léa');
+    await page.locator('#joinSubmit').tap();
+    await page.getByRole('button', { name: 'Ajouter une chanson pour Léa' }).waitFor();
+    const under = () => page.locator('#addPersonBox > summary').evaluate(node => Math.round(node.getBoundingClientRect().top + window.scrollY));
+    const before = await under();
+    arrive();
+    await page.locator('#inviteQr img').waitFor();
+    await settle(page);
+    assert.equal(await under(), before, `${at} : « Ajouter une personne sans téléphone » reste où elle était`);
     await context.close();
   });
 
