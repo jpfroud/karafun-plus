@@ -752,6 +752,11 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 - L'envoi automatique n'est rallumé que si rien ne l'interdit (sauvegarde impossible, envoi interrompu à vérifier, KaraFun qui refuse l'ajout) : la réponse porte alors `kept` avec `auto` et la raison `autoBlocked` ; un échec d'écriture Spotify ajoute `spotify` à `kept` et `spotifyError`, le reste étant remis.
 - « Duos uniquement » (`settings.duoOnly`, `assertDuoKept` côté serveur) refuse les nouveaux solos et la sortie d'un duo accepté (par son auteur, ou par une invitée de la même table) ; « Nouvelle soirée » (`clearEvening`) le coupe.
 - Les retraits dans KaraFun doivent être confirmés par sa file réelle avant de reprendre les envois.
+- Un retrait n'est annoncé au bar qu'une fois confirmé (le 25 décembre 2026, « Chanson retirée de KaraFun » s'affichait alors que KaraFun avait refusé).
+  - `KaraFunBridge#remove` rend une promesse, jamais rejetée : `ok` quand le titre n'est plus ni dans la file de KaraFun, ni sur son lecteur ; sinon refus (`refused`), silence de 4 s (`silent`) ou coupure (`lost`), avec la raison et le geste à faire.
+  - « Retirer », « Absent » et « Retirer la sélection » attendent ce verdict. Un « Absent » refusé laisse le titre à chanter, sans absence comptée.
+  - Refus connu d'avance (`queueRefusal`, d'après le droit `manageQueue` reçu) : « Priorité » avec retrait n'est pas proposée, « Pas prêt » est refusé sans rien changer, un duo noté laisse le titre du partenaire dans KaraFun et le dit.
+  - Les retraits que la file fait d'elle-même (`removalPending`, vidage) gardent leur nouvel essai toutes les 20 s ; l'alerte donne la raison du refus.
 - Vidée sans KaraFun connecté, la file attend sa reconnexion (`queueClearPending`, gardé dans la sauvegarde) ; la bannière le dit et « Arrêter le vidage » (`/api/staff/queue-clear-stop`) arrête cette attente sans toucher à l'envoi automatique ; « Supprimer toutes les tables » l'arrête aussi.
 - Les gérants peuvent marquer une personne partie puis la réactiver en conservant son historique.
 
@@ -802,6 +807,24 @@ Demande du gérant du 25 décembre 2026 : « un install en un clic en mode PWA e
 - Les alertes du bar se ferment une à une ; l'avis de changement de nom KaraFun (après environ 2 minutes de refus du nom habituel) est aussi effacé côté serveur.
 - La version affichée au bar vient de `build-info.json` (écrit par `PREPARER-KIT-BAR.ps1`, version de la publication et commit) ; depuis les sources, du dernier tag publié avant le commit (`git describe`, `readBuildInfo()` dans `server.js`), sinon de `package.json`.
 
+### Réglages de KaraFun
+
+Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fiche a été activé ou désactivé par erreur, pour tout ce que KaraFun transmet. La fiche est dans [GUIDE-BAR.md](GUIDE-BAR.md#les-réglages-de-karafun).
+
+**Ce que KaraFun transmet** (relevé du même jour, KaraFun et KaraFun Stage 3.15.0, un réglage basculé à la fois) :
+
+- `remote.PreferencesUpdateEvent` : `askOptions` est « Demander les options », `singerRotation` est « Rotation des chanteurs ». `remote.PermissionsUpdateEvent` : les droits de la file, et d'elle seule.
+- Rien pour « Démarrer en pause », le double-clic, le QR code, la bannière et la musique d'attente : ils restent « à vérifier à l'œil ». « Démarrer en pause » ne se devine pas : un titre que le bar lance dans KaraFun donne les mêmes messages.
+- Rotation activée, même un administrateur reçoit `manageQueue: false`, et KaraFun refuse un retrait (`Error` de type 3). L'ajout, la lecture et « Passer » marchent.
+- Sans abonnement qui règle les permissions, tout participant reçoit tous les droits, comme un administrateur : aucune alerte n'est possible.
+
+**Règles des alertes** (`KaraFunBridge#settingsIssues`, `kfSetting` dans `public/staff.html`) :
+
+- Seulement sur une valeur reçue, strictement `true` ou `false`. Champ absent, KaraFun déconnecté, droits pas encore reçus : `null`, donc aucune alerte ; une alerte fermée le reste après la coupure.
+- Une seule à la fois, la plus grave d'abord : rotation, administrateur, invités, « Demander les options ». Les suivantes sont rappelées dessous. Elle prévient ; elle n'arrête ni l'envoi, ni la soirée.
+- Droits et préférences arrivent dans deux messages, dans un ordre qui n'a pas été relevé quand la rotation change : `manageQueue` refusé seul ne dit rien pendant 2 s (`SETTINGS_SETTLE_MS`). Les droits reçus pendant la rotation (`rotated`) ne disent rien des invités, même une fois coupée, tant que KaraFun n'en a pas renvoyé.
+- Les textes reprennent les mots de KaraFun et ne disent que des conséquences vérifiées.
+
 ### Battle
 
 #### Proposer et voter
@@ -831,10 +854,11 @@ Demande du gérant du 25 décembre 2026 : « un install en un clic en mode PWA e
 #### Droits des invités de KaraFun
 
 - Le QR natif Battle de KaraFun peut donner accès à la télécommande : **tester les permissions KaraFun Pro depuis un téléphone invité avant de le montrer au public** ; le compte de l'application doit garder ses droits d'administration.
-- Droits des invités encore ouverts (demande du 18 décembre 2026) : un administrateur reçoit tous les droits (`ADMIN_RIGHTS`, relevé du 6 novembre), si bien que la file ne voit ceux des invités que lorsqu'elle n'est pas administrateur ; `KaraFunBridge#guestRights` (`{ rights, seenAt }`, gardé une fois administrateur, oublié avec un autre code) et `foreignSongs` font chacun une alerte rouge en tête de la page du bar (« ne laisse aux invités que « Voir la file d'attente » »).
-  - `KaraFunBridge#guestRights` et `foreignSongs` : `noteForeignSongs` dans `server.js` : titres apparus dans KaraFun sans passer par la file, hors Battle, copie de relance ⏮, essai du bar et titres déjà là à la première vue.
+- Droits des invités encore ouverts (demande du 18 décembre 2026) : un administrateur reçoit tous les droits (`ADMIN_RIGHTS`, relevé du 6 novembre), si bien que la file ne voit ceux des invités que lorsqu'elle n'est pas administrateur. Le dernier relevé (`{ rights, seenAt }`) est gardé une fois administrateur, et oublié avec un autre code ; l'alerte dit alors de la fermer si c'est déjà fait.
+  - Deux alertes rouges en tête de la page du bar : ce relevé (`guests` de `settingsIssues`) et `foreignSongs`. Même geste demandé : ne laisser coché que « Voir la file d'attente ».
+  - `foreignSongs` (`noteForeignSongs` dans `server.js`) : titres apparus dans KaraFun sans passer par la file, hors Battle, copie de relance ⏮, essai du bar et titres déjà là à la première vue.
   - Les trois derniers, vidés en fin de soirée, journal `karafun.foreignSong` sans prénom.
-- Pas de connexion de contrôle en invité : non vérifiée sur le vrai KaraFun.
+- Pas de connexion témoin en invité pour lire leurs droits en continu (écartée le 25 décembre 2026) : ce serait un second participant dans KaraFun, avec ses propres coupures et reprises à tenir.
 
 #### Mode Battle dans KaraFun
 
@@ -842,7 +866,7 @@ Demande du gérant du 25 décembre 2026 : « un install en un clic en mode PWA e
 - Un numéro inconnu du titre est accepté sans erreur mais KaraFun ajoute la chanson normale, sans option.
 - `isBattleItem` reconnaît tout mode `data.battle.subtype` 1 ; `battleModFor(songTracks)` déduit le mode des voix guides nommées ; le pont garde le mode de chaque titre vu (`battleModForSong`, celui d'une vraie Battle de KaraFun d'abord) et `addBattle` l'envoie.
 - Copie normale attribuée (`switchPlainBattleCopy` dans `server.js`) : passée une fois en mode Battle par `KaraFunBridge#setBattleMode`, rien n'est retiré ; sans mode meilleur, refus de KaraFun ou sans réponse dans les 15 s, la demande échoue avec la consigne au bar (passer le titre en mode Battle dans KaraFun, ou le retirer et fermer la demande ; copie déjà lancée : la laisser finir), et la Battle faite dans KaraFun est confirmée.
-  - Passée une fois en mode Battle par `KaraFunBridge#setBattleMode` : `remote.SetQueueItemOptionsRequest` avec le seul mode, droit « Éditer la file d'attente ».
+  - Passée une fois en mode Battle par `KaraFunBridge#setBattleMode` : `remote.SetQueueItemOptionsRequest` avec le seul mode, droit « Gérer la file d'attente ».
   - Sa réponse arrive par `battle-mode-answer`, à part des réglages de titre.
   - `BattleVote#noteModeSwitch` garde la cible, journalisée en `battle.automation` « mode ».
 

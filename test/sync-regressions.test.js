@@ -487,7 +487,7 @@ test('réponse sans verdict ou refus arrivé après la confirmation : ignorés',
   assert.equal(f.battleVote.view().automation.status, 'queued', 'refus tardif : la Battle confirmée reste');
 });
 
-test('passage en mode Battle refusé par KaraFun (droit « Éditer la file d’attente ») : raison donnée au bar', () => {
+test('passage en mode Battle refusé par KaraFun (droit « Gérer la file d’attente ») : raison donnée au bar', () => {
   const f = harness();
   f.bridge.setBattleMode = () => { throw new Error('KaraFun ne laisse pas FileKaraoke modifier les titres de sa file.'); };
   f.battleVote.staffLaunch({ song: SARA });

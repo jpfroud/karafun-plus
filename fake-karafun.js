@@ -7,7 +7,10 @@
  * #59) : AuthenticatedEvent, puis, à la demande de nom, l'état, la file, les droits,
  * les préférences, la configuration et l'accord sur le nom ; un PingRequest chaque
  * seconde. Les réponses aux réglages de titre et les états 4 (lecture) et 5 (pause)
- * n'y ont pas été vus : le faux répond à chaque commande, sans erreur inventée.
+ * n'y ont pas été vus : le faux répond à chaque commande, sans erreur inventée. Droits,
+ * préférences et refus d'un retrait quand la « Rotation des chanteurs » est activée :
+ * relevé du 25 décembre 2026 (setPreferences et setAdmin les changent, comme le bar
+ * dans KaraFun).
  * Commandes : ajout (options à l'ajout, Battle), retrait, déplacement, lecture,
  * suivant, options d'un titre de la file (remplacées en entier), tonalité, tempo et
  * volume des voix du titre en cours ; chaque titre annonce ses pistes vocales
@@ -198,10 +201,18 @@ function acceptUpgrade(req, socket) {
 }
 
 // ---------------------------------------------------------------- KCS
-// Valeurs du vrai KaraFun, relevées le 6 novembre 2026.
-const PERMISSIONS = Object.freeze({ manageQueue: true, viewQueue: true, addToQueue: true, managePlayback: true,
-  manageVolumes: true, sendPhotos: true, shownTypes: Object.freeze({ karaoke: true, community: false, quiz: false, battle: true }) });
-const PREFERENCES = Object.freeze({ askOptions: false, singerRotation: false });
+// Valeurs du vrai KaraFun, relevées les 6 novembre et 25 décembre 2026. La file
+// est administrateur ; simple invité, elle n'a que les droits que le bar laisse :
+// « Voir la file d'attente » sur sa fiche de réglages (GUIDE-BAR.md).
+const SHOWN_TYPES = Object.freeze({ karaoke: true, community: false, quiz: false, battle: true });
+const ADMIN_PERMISSIONS = Object.freeze({ manageQueue: true, viewQueue: true, addToQueue: true, managePlayback: true,
+  manageVolumes: true, sendPhotos: true, shownTypes: SHOWN_TYPES });
+const GUEST_PERMISSIONS = Object.freeze({ manageQueue: false, viewQueue: true, addToQueue: false, managePlayback: false,
+  manageVolumes: false, sendPhotos: false, shownTypes: SHOWN_TYPES });
+// Comme sur la même fiche : « Demander les options » cochée, rotation coupée.
+const PREFERENCES = Object.freeze({ askOptions: true, singerRotation: false });
+// Commandes refusées sans le droit « Gérer la file d'attente » (relevé pour le retrait).
+const QUEUE_COMMANDS = new Set(['remote.RemoveFromQueueRequest', 'remote.MoveInQueueRequest', 'remote.SetQueueItemOptionsRequest']);
 const CONFIGURATION = Object.freeze({ pitchStep: 1, pitchMin: -6, pitchMax: 6, tempoStep: 5, tempoMin: -50, tempoMax: 50,
   compatibleMods: Object.freeze({ battle: Object.freeze([1, 2]) }) });
 
@@ -260,6 +271,10 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
   let qid = 1;
   let live = liveFrom();
   const clients = new Set(); // connexions dont le code est le bon
+  let granted = ADMIN_PERMISSIONS, preferences = PREFERENCES;
+  // « Rotation des chanteurs » activée : KaraFun retire « Gérer la file d'attente »
+  // même à un administrateur.
+  const permissions = () => (preferences.singerRotation ? { ...granted, manageQueue: false } : granted);
 
   const withIds = () => queue.map((it, i) => ({ ...it, id: i }));
   const playingItem = () => state === 'playing' && queue[0] ? queue[0] : null;
@@ -285,6 +300,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
   };
   const sendStatus = kcsState => toAll('remote.StatusEvent', { status: statusPayload(kcsState) });
   const broadcast = () => { toAll('remote.QueueEvent', { queue: { items: queue.map(kcsItem) } }); sendStatus(); };
+  const sendPermissions = () => toAll('remote.PermissionsUpdateEvent', { permissions: permissions() });
 
   function playFirst(manual = false) {
     clearTimeout(timer);
@@ -338,6 +354,10 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
     const reply = () => send(client, type.replace(/Request$/, 'Response'), {}, id);
     const refuse = reason => send(client, 'Error', { type: 1, message: reason }, id);
     const itemOf = queueItemId => queue.find(it => String(it.queueId) === textOf(queueItemId));
+    if (QUEUE_COMMANDS.has(type) && !permissions().manageQueue) {
+      send(client, 'Error', { type: 3, message: `You don't have permission manageQueue to ${type}` }, id);
+      return;
+    }
     switch (type) {
       case 'core.PingResponse':
       case 'core.TimestampResponse':
@@ -356,8 +376,8 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
         if (first) {
           send(client, 'remote.StatusEvent', { status: statusPayload() });
           send(client, 'remote.QueueEvent', { queue: { items: queue.map(kcsItem) } });
-          send(client, 'remote.PermissionsUpdateEvent', { permissions: PERMISSIONS });
-          send(client, 'remote.PreferencesUpdateEvent', { preferences: PREFERENCES });
+          send(client, 'remote.PermissionsUpdateEvent', { permissions: permissions() });
+          send(client, 'remote.PreferencesUpdateEvent', { preferences });
           send(client, 'remote.ConfigurationUpdateEvent', { configuration: CONFIGURATION });
         }
         send(client, 'remote.UsernameUpdateEvent', { username });
@@ -480,6 +500,20 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
       else { state = 'infoscreen'; broadcast(); }
     } },
     state: () => ({ state, queue: withIds() }),
+    // Réglage changé dans KaraFun, annoncé aux télécommandes. La rotation change aussi
+    // leurs droits ; l'ordre de ces deux messages n'a pas été relevé : `rightsFirst`
+    // envoie les droits d'abord.
+    setPreferences: (changes, { rightsFirst = false } = {}) => {
+      const rotation = preferences.singerRotation;
+      preferences = { ...preferences, ...changes };
+      const rightsToo = preferences.singerRotation !== rotation;
+      if (rightsToo && rightsFirst) sendPermissions();
+      toAll('remote.PreferencesUpdateEvent', { preferences });
+      if (rightsToo && !rightsFirst) sendPermissions();
+    },
+    // Télécommandes cochées ou non dans « Participants » ; `open` : droits laissés aux
+    // invités en plus de « Voir la file d'attente ».
+    setAdmin: (admin, open = {}) => { granted = admin ? ADMIN_PERMISSIONS : { ...GUEST_PERMISSIONS, ...open }; sendPermissions(); },
   })));
 }
 

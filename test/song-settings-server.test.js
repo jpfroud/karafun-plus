@@ -333,7 +333,7 @@ test('titre déjà dans KaraFun : réglé par le bar ou son chanteur, avec le no
   assert.equal(link.sent[2].payload.options.pitch, -3);
   f.sync();
   assert.equal(link.sent.length, 3);
-  // Droit « Éditer la file d'attente » refusé : appliqué au début du titre.
+  // Droit « Gérer la file d'attente » refusé : appliqué au début du titre.
   link.bridge.permissions.manageQueue = false;
   const refused = await f.call('POST /api/staff/song/settings', { personId: lea.person.id, entryId: tr.sel.song.entryId, settings: { pitch: 2 } });
   assert.equal(refused.applied, 'start');
@@ -425,7 +425,7 @@ test('titre commencé : plus de réglage depuis le téléphone, le bar le règle
   assert.deepEqual(link.sent.at(-1), { type: 'remote.PitchRequest', payload: { pitch: 2 } }, 'titre ajouté dans KaraFun : réglé aussi');
   // Droit refusé, rien en cours, KaraFun déconnecté.
   link.bridge.permissions.manageVolumes = false;
-  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 1 }), null, /Personnaliser la chanson en cours/);
+  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 1 }), null, /personnaliser la chanson en cours : .+ n’est pas administrateur\./);
   link.bridge.permissions.manageVolumes = true;
   link.bridge.status = { state: 'idle', current: null };
   await rejects(f.call('POST /api/staff/kf', { action: 'tempo', value: 5 }), null, /^Aucun titre en cours à régler\.$/);
@@ -567,8 +567,10 @@ test('le réglage suit le titre : « Pas prêt », absent rendu au chanteur, duo
   const trTom = sendNext(f, 'q-2');
   assert.equal(trTom.sel.ids[0], tom.person.id);
   link.bridge.queue = [kfItem('q-2', 201, trTom.sel.label)];
-  await f.call('POST /api/staff/kf', { action: 'absent', queueId: 'q-2' });
+  const absent = f.call('POST /api/staff/kf', { action: 'absent', queueId: 'q-2' });
   link.bridge.queue = [];
+  link.bridge._checkRemovals(); // KaraFun l'a sorti de sa file
+  await absent;
   f.sync();
   assert.deepEqual(plain(tom.person.song.settings), { tempo: 5 });
 });
@@ -1247,7 +1249,7 @@ test('titre isolé : sans le droit « Personnaliser la chanson en cours », rien
   const run = aThenB(t, { permissions: { ...ADMIN, manageVolumes: false } });
   const { f, frames, bridge } = run;
   // Réglé dans KaraFun pendant A : la file ne peut pas le faire elle-même.
-  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 2, queueId: 'A-id' }), null, /Personnaliser la chanson en cours/);
+  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 2, queueId: 'A-id' }), null, /personnaliser la chanson en cours : .+ n’est pas administrateur\./);
   assert.deepEqual(bare(frames(isoStatus(4, run.A, { guide: 25, pitch: 2 }))), []);
   const steps = playB(run, { guide: 25, pitch: 2 });
   assert.deepEqual(steps.flatMap(([, out]) => out), [], 'aucune trame');
@@ -2948,8 +2950,19 @@ test('valeurs imprévues : relance ⏮ abandonnée puis longue alerte : la copie
   assert.deepEqual(frames(), [], 'rien n’est retiré pendant l’alerte');
   // File lisible : la copie ajoutée pendant l'alerte est retirée (50 s du délai restaient).
   const C = isoItem('C-id', 101, add.payload.options);
-  assert.deepEqual(removals(frames(queueEvent(A, C))), ['C-id'], 'copie tardive retirée');
+  const [asked] = frames(queueEvent(A, C));
+  assert.deepEqual(removals([asked]), ['C-id'], 'copie tardive retirée');
+  assert.ok(!notes(f).at(-1).startsWith('Copie tardive'), 'rien d’annoncé avant la réponse de KaraFun');
+  assert.deepEqual(frames({ id: asked.id, type: 'remote.RemoveFromQueueResponse', payload: {} }, queueEvent(A)), []);
+  await new Promise(setImmediate);
   assert.equal(notes(f).at(-1), 'Copie tardive de « Titre 101 » retirée de KaraFun.');
+  // Une seconde copie, que KaraFun refuse de retirer : le bar sait qu'elle reste.
+  const D = isoItem('D-id', 101, add.payload.options);
+  const [again] = frames(queueEvent(A, D));
+  assert.deepEqual(removals([again]), ['D-id']);
+  assert.deepEqual(frames({ id: again.id, type: 'Error', payload: { type: 9, message: 'Queue is locked' } }), []);
+  await new Promise(setImmediate);
+  assert.equal(notes(f).at(-1), 'Copie tardive de « Titre 101 » : KaraFun refuse de retirer ce titre : Queue is locked. Retire-le dans KaraFun.');
 });
 
 // Regression: relecture 2, tour 2 (passe adverse) — un titre retiré par
@@ -4738,7 +4751,7 @@ test('envoi annulé (« Parti ») sans accusé après 15 s : non confirmé, aucu
   assert.equal(f.staffState().recoveredPending, false);
   assert.deepEqual(plain(f.tracked().map(tr => [tr.queueId, !!tr.cancelled, tr.startedAt])), [['A-id', true, null]], 'suivi annulé');
   assert.deepEqual(removals(late), ['A-id'], 'retrait envoyé aussitôt');
-  assert.ok(notes(f).includes(`« ${sel.song.title} » retirée de KaraFun après le départ du chanteur`));
+  assert.ok(notes(f).includes(`« ${sel.song.title} » : retrait demandé à KaraFun après le départ du chanteur`));
   assert.deepEqual(f.events('turn.sent'), [], 'le passage de la personne partie ne compte pas');
   assert.deepEqual(adds(), [add.payload.song.id]);
   // KaraFun confirme le retrait ; l'envoi automatique reprend avec l'autre titre.

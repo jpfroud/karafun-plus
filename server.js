@@ -1751,7 +1751,10 @@ function sweepRestartCopies({ current, q }, now) {
   for (const copy of restartCopies(sweep, q)) {
     if (String(current?.queueId) === String(copy.queueId)) continue; // déjà sur scène : ne pas couper
     sweep.before.push(String(copy.queueId));
-    try { bridge.remove(copy.queueId); sched.note(`Copie tardive de « ${sweep.title} » retirée de KaraFun.`, 'stage'); }
+    try {
+      bridge.remove(copy.queueId).then(answer => sched.note(`Copie tardive de « ${sweep.title} » ${answer.ok ? 'retirée de KaraFun.' : `: ${answer.message}`}`,
+        answer.ok ? 'stage' : 'error'));
+    }
     catch (error) { appLog(`Retrait KaraFun en attente : ${error.message}`); sweep.before.pop(); }
   }
 }
@@ -2113,7 +2116,7 @@ function applySongSettings(target, values, fields) {
 
 // Titre déjà chargé dans KaraFun : ses options y sont remplacées, avec le nom
 // que KaraFun affiche (la file reconnaît ses titres par lui) et son mode.
-// false : envoi en attente du retour de KaraFun, ou droit « Éditer la file
+// false : envoi en attente du retour de KaraFun, ou droit « Gérer la file
 // d'attente » refusé (le rattrapage au début du titre prendra le relais).
 // Envoyées : le rattrapage attend un état de KaraFun reçu depuis
 // (`statusAtOptions`), car KaraFun a pu les appliquer au titre chargé.
@@ -2443,7 +2446,8 @@ function sync() {
   if (settings.auto && bridge.permissions?.addToQueue === false) {
     setAuto(false);
     permissionPause = true;
-    sched.note(`KaraFun refuse l’ajout de titres pour ${bridge.username || 'FileKaraoke'} : redonne-lui le rôle administrateur dans KaraFun Pro. L’envoi reprendra seul ensuite.`, 'error');
+    const name = bridge.username || 'FileKaraoke';
+    sched.note(`KaraFun refuse l’ajout de titres pour ${name} : dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche ${name}. L’envoi reprendra seul ensuite.`, 'error');
   } else if (permissionPause && bridge.permissions && bridge.permissions.addToQueue !== false) {
     permissionPause = false;
     const blocked = autoResumeBlocked();
@@ -2532,7 +2536,7 @@ function sync() {
             catch (error) { appLog(`Retrait KaraFun en attente : ${error.message}`); }
           }
           sched.note(blind ? `« ${done.sel.song.title} » sera retirée de KaraFun après le départ du chanteur, à la fin de l’alerte KaraFun` :
-            `« ${done.sel.song.title} » retirée de KaraFun après le départ du chanteur`, 'staff');
+            `« ${done.sel.song.title} » : retrait demandé à KaraFun après le départ du chanteur`, 'staff');
         }
       } else {
         sched.commit(done.sel);
@@ -5950,6 +5954,8 @@ function priorityPullCheck(queueId, { current, upcoming } = analyze(), now = Dat
   // Une raison de sendStop sans message ici refuse quand même : un refus
   // vide laisserait partir le retrait alors que rien ne repartirait ensuite.
   if (stop) return refuse(PULL_STOPS[stop] || `Les envois vers KaraFun sont retenus${PULL_KEEPS}`);
+  const barred = bridge?.queueRefusal?.();
+  if (barred) return refuse(`KaraFun refuse de retirer un titre (${barred.why})${PULL_KEEPS}`);
   if (!tr || !item || tr.cancelled || tr.pulled || tr.absent) {
     return refuse('Le titre chargé dans KaraFun a changé : rien n’a été retiré ni avancé. Touche de nouveau « Priorité ».');
   }
@@ -6076,8 +6082,10 @@ function deferTurn(p, songs = 1) {
     // a pu lancer ce titre (« Priorité » refuse ce retrait de même). Le bar,
     // qui voit l'alerte, décide dans KaraFun ; rien n'est retiré ni repoussé.
     if (bridge?.unreadable) throw new Error('KaraFun ne dit plus ce qu’il joue : ton passage ne peut pas être repoussé pour l’instant. Demande au bar.');
-    // Rien ne change dans la file si KaraFun ne peut pas retirer le titre :
+    // Rien ne change dans la file si KaraFun ne peut pas retirer le titre
+    // (un de ses réglages le lui interdit, que le bar voit en alerte) :
     // le report est vérifié, le titre retiré, puis le report enregistré.
+    if (bridge?.queueRefusal?.()) throw new Error('KaraFun refuse de sortir ton titre : ton passage ne peut pas être repoussé pour l’instant. Demande au bar.');
     const passage = { entryId: tr.sel.song.entryId, ids: tr.sel.ids, song: tr.sel.song };
     sched.checkDeferral(owner.id, passage, count);
     if (!othersCanPass(tr.sel.ids)) throw deferAloneError();
@@ -7922,7 +7930,7 @@ const handlers = {
     // signalés ignorés, à retirer dans KaraFun.
     const view = queueIds.length ? routeRead(analyze) : null;
     let removed = 0;
-    const skipped = [];
+    const skipped = [], asked = [];
     for (const item of items) {
       const personId = String(item?.personId || '');
       const entryId = item?.entryId ? String(item.entryId) : null;
@@ -7938,10 +7946,16 @@ const handlers = {
       const tr = tracked.find(item => String(item.queueId) === queueId && !item.cancelled);
       if (!view) { skipped.push('état de KaraFun illisible : retire-le dans KaraFun'); continue; }
       if (!tr || isOnStage(tr, view.current)) { skipped.push('titre déjà sur scène ou absent de KaraFun'); continue; }
-      try { bridge?.remove(tr.queueId); removed++; }
+      if (!bridge) { skipped.push('KaraFun non connecté'); continue; }
+      try { asked.push(bridge.remove(tr.queueId)); }
       catch (error) { skipped.push(error.message); }
     }
     syncAfterChange();
+    // Titres de KaraFun : comptés une fois sortis de sa file.
+    for (const answer of await Promise.all(asked)) {
+      if (answer.ok) removed++;
+      else skipped.push(answer.reason === 'refused' ? `KaraFun refuse : ${answer.why}` : answer.why);
+    }
     return { ok: true, removed, skipped: skipped.length,
       message: `${removed} titre${removed > 1 ? 's' : ''} retiré${removed > 1 ? 's' : ''}${skipped.length ? ` ; ${skipped.length} ignoré${skipped.length > 1 ? 's' : ''} (${[...new Set(skipped)].join(', ')})` : ''}.` };
   },
@@ -8250,21 +8264,27 @@ const handlers = {
     // titre déjà chargé dans KaraFun ne doit pas passer juste après. Il est
     // retiré de KaraFun et reprend sa place dans la file, qui le fait passer
     // plus tard selon l'espacement habituel.
-    let moved = 0;
+    // KaraFun refuse de le retirer (un de ses réglages) : il y reste, et le bar le sait.
+    const barred = bridge?.queueRefusal?.();
+    let moved = 0, kept = 0;
     mark.pulled = [];
     // Seuls ses propres titres : un duo d'une autre personne où il est invité
     // garde sa place.
     for (const item of tracked) {
       if (item === target.tr || item.cancelled || item.pulled || item.absent || item.startedAt ||
           isOnStage(item, current) || item.sel.ids[0] !== partner.id) continue;
+      if (barred) { kept++; continue; }
       try {
         pullFromKaraFun(item, 'duo'); moved++;
         mark.pulled.push({ entryId: item.sel.song?.entryId || null, title: item.sel.song?.title || '' });
       } catch (error) { sched.note(`Titre de ${partner.name} à retirer de KaraFun : ${error.message}`, 'error'); }
     }
     if (pending && !pending.cancelled && pending.sel.ids[0] === partner.id) {
-      pending.pullOnAck = 'duo'; moved++;
-      mark.pulled.push({ entryId: pending.sel.song?.entryId || null, title: pending.sel.song?.title || '' });
+      if (barred) kept++;
+      else {
+        pending.pullOnAck = 'duo'; moved++;
+        mark.pulled.push({ entryId: pending.sel.song?.entryId || null, title: pending.sel.song?.title || '' });
+      }
     }
     if (previous) {
       sched._event?.('duo.improvisedReplaced', { ownerId, partnerId: partner.id, previousPartnerId: previous.id, entryId: mark.entryId });
@@ -8272,12 +8292,13 @@ const handlers = {
     syncAfterChange();
     // Pendant l'alerte d'un message illisible, le retrait attend la première
     // vue lisible (pullFromKaraFun) : le bar le sait.
-    const movedText = !moved ? '' : bridge?.unreadable ?
+    const movedText = kept ? ` Le titre suivant de ${partner.name} reste dans KaraFun, qui refuse de le retirer : ${barred.why}. ${barred.fix}` :
+      !moved ? '' : bridge?.unreadable ?
       ` Le titre suivant de ${partner.name} quittera KaraFun à la fin de l’alerte : ${partner.name} chantera plus tard.` :
-      ` Le titre suivant de ${partner.name} est retiré de KaraFun : ${partner.name} chantera plus tard.`;
+      ` Le titre suivant de ${partner.name} sort de KaraFun : ${partner.name} chantera plus tard.`;
     return { ok: true, moved, message: previous ?
       `Duo corrigé : ${partner.name} chante avec ${sched.people.get(ownerId)?.name || 'le chanteur'} à la place de ${previous.name}.${undoText}${movedText}` :
-      moved ? `Duo noté.${movedText}` : 'Duo comptabilisé' };
+      movedText ? `Duo noté.${movedText}` : 'Duo comptabilisé' };
   },
   // Duo improvisé noté par erreur : le chanteur reprend son solo, l'invité
   // retrouve son tour et, si possible, son titre retiré de KaraFun.
@@ -8425,10 +8446,20 @@ const handlers = {
     else if (body.action === 'absent') {
       const tr = tracked.find(x => x.queueId === body.queueId && !x.startedAt);
       if (!tr) throw new Error('Cette chanson a déjà commencé ou n\'est pas de la file');
+      const asked = bridge.remove(tr.queueId);
+      // Noté avant la réponse : le titre sorti de KaraFun revient aussitôt à la
+      // personne (sync). Sans réponse claire, il lui reviendra s'il sort plus tard.
       tr.absent = true;
-      bridge.remove(tr.queueId);
-      journalEvent('staff.absent', { queueId: tr.queueId, entryId: tr.sel.song.entryId || null, ids: tr.sel.ids });
-    } else if (body.action === 'remove') bridge.remove(body.queueId);
+      const answer = await asked;
+      if (answer.reason === 'refused') {
+        tr.absent = false;
+        sched.note(`« ${tr.sel.song.title} » (${tr.sel.label}) reste dans KaraFun, qui refuse de le retirer : ${answer.why}.`, 'error');
+      } else journalEvent('staff.absent', { queueId: tr.queueId, entryId: tr.sel.song.entryId || null, ids: tr.sel.ids });
+      if (!answer.ok) throw new Error(answer.message);
+    } else if (body.action === 'remove') {
+      const answer = await bridge.remove(body.queueId);
+      if (!answer.ok) throw new Error(answer.message);
+    }
     else if (body.action === 'test-add') bridge.add(body.songId, TEST_SINGER);
     else if (['pitch', 'tempo', 'track'].includes(body.action)) return liveSongSetting(body);
     else throw new Error('Action inconnue');

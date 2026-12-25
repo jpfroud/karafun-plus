@@ -571,7 +571,7 @@ test('signes de vie des téléphones, lecture automatique rétablie et absent à
   // Un titre démarre pendant que la lecture automatique est suspendue.
   const queue = [{ queueId: 81, songId: 9, title: 'Natif' }];
   const bridge = { ready: true, connected: true, queue, permissions: {}, status: { state: 'playing', songPlaying: { queueId: 81 } },
-    snapshot: () => ({}), add() {}, remove() {}, next() {}, play() {} };
+    snapshot: () => ({}), add() {}, remove: async () => ({ ok: true }), next() {}, play() {} };
   f.setBridge(bridge);
   f.settings.autoPlayHeld = true;
   f.sync();
