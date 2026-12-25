@@ -880,4 +880,6 @@ test('W12 la vérification de l’image attend les en-têtes de sécurité que l
     .map(([, name, value]) => [name, value.replace(/\\u0027/g, '\'')]));
   assert.deepEqual(Object.keys(expected).sort(), Object.keys(sent).sort(), 'V21 : mêmes en-têtes que le serveur');
   for (const [name, value] of Object.entries(sent)) assert.equal(expected[name], value, `V21 : ${name}`);
+  // La page du bar porte la politique complète de lib/static-files.js, pas celle des autres réponses.
+  assert.match(v21, /\bpagePolicy\(/, 'V21 : politique de la page du bar');
 });
