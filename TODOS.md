@@ -10,7 +10,7 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 - [Bilan de rotation : les attentes avant l'équilibre des passages](#bilan-de-rotation--les-attentes-avant-léquilibre-des-passages) (P2)
 - [Contrôle du protocole KaraFun](#contrôle-du-protocole-karafun) (P3)
 - [Accord au masculin dans d'autres messages de la page participant](#accord-au-masculin-dans-dautres-messages-de-la-page-participant) (P3)
-- [Notifications sur un téléphone verrouillé (Web Push), après un comptage](#notifications-sur-un-téléphone-verrouillé-web-push-après-un-comptage) (P3)
+- [Notifications : proposer l'activation, répondre dans la notification, icône du bar](#notifications--proposer-lactivation-répondre-dans-la-notification-icône-du-bar) (P3)
 - [Demandes d'une personne passée à une autre table](#demandes-dune-personne-passée-à-une-autre-table) (P3)
 - [Étendre l'exclusion d'un appel : nouvelle place, refus « Duo ? » d'avant l'appel](#étendre-lexclusion-dun-appel--nouvelle-place-refus--duo---davant-lappel) (P3)
 - [Mot de l'auteur d'un appel de duo : le couper, l'effacer, le corriger](#mot-de-lauteur-dun-appel-de-duo--le-couper-leffacer-le-corriger) (P3)
@@ -18,7 +18,6 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 - [Découper ou rattacher une soirée à la main dans /stats](#découper-ou-rattacher-une-soirée-à-la-main-dans-stats) (P3)
 - [Mise à jour du kit Windows sans gestes à la main](#mise-à-jour-du-kit-windows-sans-gestes-à-la-main) (P3)
 - [Détail des solos et duos au toucher sur une grande tablette](#détail-des-solos-et-duos-au-toucher-sur-une-grande-tablette) (P3)
-- [Notifications sur iPhone : la page en web app de l'écran d'accueil](#notifications-sur-iphone--la-page-en-web-app-de-lécran-daccueil) (P4)
 - [« Chercher un autre duo » depuis le message de refus](#-chercher-un-autre-duo--depuis-le-message-de-refus) (P4)
 - [Refus motivé des demandes « Duo ? »](#refus-motivé-des-demandes--duo--) (P4)
 
@@ -105,13 +104,13 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 **Priority:** P3
 **Depends on:** Rien.
 
-### Suivre un téléphone après plusieurs déplacements de table
+### Personne déplacée plusieurs fois : garder la liste des tables quittées
 
-**What:** Garder la liste des tables quittées par une personne, pas seulement son dernier déplacement (`movedFrom`), pour qu'un téléphone resté sur la première table la suive aussi après A → B → C.
+**What:** Garder la liste des tables quittées par une personne (numéro et `instance`), pas seulement son dernier déplacement (`movedFrom`), et n'accepter le cookie du téléphone que pour elles (`movedFromTable`, `movedSourceOpen` dans `server.js`).
 
-**Why:** Dans le plan du 8 novembre (C3), ce téléphone oublie la personne et passe par le QR de reprise du bar.
+**Why:** Depuis le 25 décembre 2026, un téléphone resté sur la première table suit la personne après A → B → C : son cookie, en plus du jeton, prouve qu'il la gère. Il reste un cas : la table A est fermée, et une nouvelle table prend son numéro avant le second déplacement. La page dit alors « Lien périmé » et les notifications s'arrêtent ; le QR de sa table la retrouve.
 
-**Context:** Cas accepté par la relecture n° 3 du 9 novembre 2026 (point 1.8) : deux déplacements de la même personne avant que son téléphone ne suive sont rares. `relocated` et `POST /api/table/person/follow` comparent `movedFrom.tableId` à la table présentée ; une liste courte des tables quittées, sauvegardée avec la soirée (`night-state.js`), suffirait. Les règles d'accès ne changent pas : jeton valable, accès de la table présentée tant qu'elle est ouverte, personnes parties ignorées. « En solo » n'est plus concerné depuis le 25 décembre 2026 : le cookie du téléphone prouve d'où il vient. Cette liste relève `FULL_RESTORE_SINCE`, donc bloque en pleine soirée le retour à la version précédente : à faire avec une version qui le relève déjà.
+**Context:** Sans cette liste, le serveur ne distingue pas non plus une table fermée d'un numéro inventé. Sans conséquence : il faut déjà le jeton et le cookie de la personne, qui n'apprend que l'adresse de sa propre table. La liste, sauvegardée avec la soirée (`night-state.js`), relève `FULL_RESTORE_SINCE`, donc bloque en pleine soirée le retour à la version précédente : à faire avec une version qui le relève déjà.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P4
@@ -138,58 +137,21 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 **Priority:** P3
 **Depends on:** Rien.
 
-### Notifications sur un téléphone verrouillé (Web Push), après un comptage
+### Notifications : proposer l'activation, répondre dans la notification, icône du bar
 
-**What:** D'abord, compter par soirée les téléphones qui ont autorisé les notifications, sans prénom ni identifiant dans le journal, et montrer ce nombre dans les statistiques. Ensuite, si ce nombre le justifie, envoyer les demandes et les messages de duo par Web Push (clés du serveur, abonnement par téléphone, envoi par le serveur), pour qu'ils arrivent aussi téléphone verrouillé ou page fermée.
+**What:** Trois compléments aux notifications du téléphone, à choisir séparément :
 
-**Why:** Le service worker du plan du 8 novembre (F2a) n'affiche une notification que tant que la page vit en arrière-plan (Chrome Android, ordinateurs). Un iPhone n'en reçoit aucune : Safari ne les donne qu'aux web apps de l'écran d'accueil, et la page n'en est pas une (entrée « Notifications sur iPhone : la page en web app de l'écran d'accueil ») ; un téléphone verrouillé ne reçoit rien (F2b). Le gérant ne veut rater aucune demande.
+- proposer « Activer les notifications » une fois, juste après la première chanson ajoutée, là où la personne commence à attendre ;
+- mettre « Je suis là » et « Oui / Non » dans la notification même (Android ; l'iPhone n'affiche pas ces boutons) ;
+- donner à l'icône de l'écran d'accueil le nom et le logo du bar.
 
-**Context:** Reporté par la relecture CEO du 9 novembre 2026 (F2c) : infrastructure nouvelle (clés, abonnements, services de push des navigateurs), hors du rayon du plan. Le comptage dit d'abord si l'effort sert : sans téléphones qui autorisent, Web Push n'atteindrait personne. Points de départ : `public/sw.js` (F2a), `systemNotice` (`public/client.html`), et « La page des chanteurs » de `GUIDE-BAR.md`. Mode serveur seulement : en mode PC, la page des chanteurs est en HTTP sur le Wi-Fi du bar, où le navigateur refuse notifications et push ; le dire pour les deux modes (AGENTS.md).
+**Why:** Depuis le 25 décembre 2026, les notifications arrivent page fermée et téléphone verrouillé, mais seulement chez ceux qui touchent le bouton en haut de « Ma table ». Plus de téléphones prévenus, c'est moins de passages sautés faute de « Je suis là ».
 
-**Effort:** L (humain) / M (Claude Code + gstack)
-**Priority:** P3
-**Depends on:** L'accord du gérant, puis le comptage.
-
-### Notifications sur iPhone : la page en web app de l'écran d'accueil
-
-**What:** Rendre la page des chanteurs installable sur l'écran d'accueil d'un iPhone (manifeste en `display: standalone`, icône), et y reprendre les personnes de ce téléphone, pour que les notifications du lot B y arrivent.
-
-**Why:** Après le plan du 8 novembre (B4, B5), un iPhone ne reçoit aucune notification : Safari ne les donne qu'aux web apps de l'écran d'accueil, et la page n'en est pas une (ni manifeste ni `apple-mobile-web-app-capable`, `<head>` de `public/client.html`).
-
-**Context:** Reporté par la relecture ingénierie du 10 novembre 2026. Une web app de l'écran d'accueil a son propre stockage, séparé de Safari : elle n'aurait ni les jetons des personnes (`kfPeople:…`) ni les réglages des notifications, à reprendre par le QR de reprise ou un code. Même installée, une page en arrière-plan s'arrête vite sur iPhone : l'entrée « Notifications sur un téléphone verrouillé (Web Push), après un comptage » décrit l'autre chemin. À vérifier sur un vrai iPhone, au bar.
+**Context:** Proposés avec les notifications du 25 décembre 2026, non construits : ils changent ce que voient les chanteurs. Départs : `renderAlertPreference` et `openHomeScreenSheet` (`public/client.html`) ; `actions` dans `lib/phone-alerts.js` et `public/sw.js`, avec un jeton d'un seul usage, puisque le service worker n'a pas ceux de la page ; un manifeste rendu par `server.js` à la place du fichier.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
-**Priority:** P4
-**Depends on:** Le choix fait pour « Notifications sur un téléphone verrouillé (Web Push) ».
-
-### Une seule alerte par demande quand deux onglets de la même table sont ouverts
-
-**What:** Quand un téléphone a deux onglets ouverts sur la même table (QR scanné deux fois), ne faire sonner qu'une fois une notification que les deux onglets montrent.
-
-**Why:** Chaque notification porte `renotify` (`systemNotice`, `public/client.html`), pour qu'une demande qui revient sonne même quand la précédente est encore dans le volet. Mais les onglets ne partagent ni `announcedActions` ni `sessionStorage` : chacun montre chaque notification, et le téléphone sonne deux fois.
-
-**Context:** Relectures de f33419d et de 0524e65. Réserver `renotify` aux retours vus par l'onglet ne suffit pas : il ne distingue pas un doublon d'un autre onglet d'une notification d'un tour précédent, et une présence ratée finit par retirer le titre (`presenceMaxSkips`) : d'où le choix de toujours alerter. Deux pistes :
-
-- un `BroadcastChannel` par table qui laisse un seul onglet notifier, avec une relève quand Android gèle cet onglet en arrière-plan ;
-- l'heure de la dernière notification de chaque étiquette dans `localStorage`, lue et écrite sous `navigator.locks.request(tag, …)` : deux onglets cachés, dont Chrome aligne les minuteurs, la liraient sinon en même temps.
-
-Firefox et Safari ignorent `renotify` : y fermer la notification précédente avant d'en montrer une nouvelle la ferait sonner aussi.
-
-**Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P4
-**Depends on:** Rien.
-
-### Une seule notification par appel dans le volet de son auteur
-
-**What:** Quand la fenêtre des candidats revient pour un nouveau candidat ou parce que le titre devient le prochain envoyé, remplacer sa notification précédente au lieu d'en ajouter une.
-
-**Why:** Son étiquette suit `ring` (`requestsOf`, `public/client.html`) : l'auteur, le titre, l'heure du candidat le plus récent et `:next`. Chaque nouveau candidat et `:next` donnent donc une nouvelle notification, et les précédentes restent dans le volet tant qu'on ne les touche pas. Un appel de dix à quinze minutes avec cinq candidats peut en laisser six, davantage si un candidat retire sa candidature puis la renvoie (deux envois au plus en dix minutes, `DUET_SENDS_MAX`).
-
-**Context:** Relecture de 0524e65 (audit des cas limites). Une étiquette de notification fixe par appel (`pick:<auteur>:<titre>`), avec `renotify`, remplacerait la notification en sonnant encore à chaque nouveau candidat, ce qui reste voulu. Seule l'étiquette change alors : la clé d'annonce (`announcedActions`) et celle de « Plus tard » (`item.key`), tirées de `ring` comme elle aujourd'hui, gardent le candidat le plus récent et `:next`, sans quoi un nouveau candidat ne serait plus annoncé et ne ferait plus revenir une fenêtre remise à plus tard. Sur Firefox et Safari, qui ignorent `renotify`, il faut d'abord fermer la notification précédente (`registration.getNotifications({ tag })`), sinon elle y est remplacée sans bruit.
-
-**Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P4
-**Depends on:** Rien.
+**Priority:** P3
+**Depends on:** L'accord du gérant, idée par idée.
 
 ## Bar
 

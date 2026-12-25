@@ -41,7 +41,7 @@ La soirée anonymisée est dans le dépôt, et la mesure se refait en une comman
 **Pour les clients**, sans rien installer ni créer de compte :
 
 - scanner le QR de la table, donner son prénom, chercher un titre ;
-- voir son rang et une heure estimée, être prévenu quand c'est bientôt son tour ;
+- voir son rang et une heure estimée, être prévenu quand c'est bientôt son tour, même téléphone verrouillé ;
 - chanter à deux, avec quelqu'un de sa table ou de l'autre bout de la salle ;
 - proposer une Battle KaraFun et la faire voter ;
 - venir seul : un QR personnel donne sa propre place ;

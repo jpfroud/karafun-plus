@@ -175,6 +175,22 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   porter un script, est refusé : la page du bar convertit elle-même celui que le
   bar choisit.
 
+## Notifications des téléphones
+
+- **Où elles vont** (`lib/web-push.js`). Le téléphone donne l'adresse de son
+  service de notifications. Le serveur n'appelle que celles d'Apple, de Google,
+  de Mozilla et de Microsoft, en HTTPS et sans suivre de redirection : cette
+  adresse ne sert jamais à joindre le réseau du bar ni un autre site.
+- **Ce que le service en lit** : ni prénom, ni titre. Chaque message est chiffré
+  pour un seul téléphone (RFC 8291) et signé par la clé du serveur (RFC 8292),
+  avec l'adresse du site pour tout contact.
+- **Qui reçoit quoi** (`lib/phone-alerts.js`). Un téléphone n'est notifié que
+  pour les personnes dont il a présenté le jeton ; retirée, transférée ou
+  partie, une personne n'y est plus suivie. `data/phone-alerts.json` garde
+  l'empreinte de ces jetons, jamais les jetons.
+- **Abus** : cinq téléphones par personne, 2 000 en tout, 60 confirmations par
+  minute, et des essais espacés quand un service refuse.
+
 ## Risques connus et acceptés
 
 - **Socket.IO 2.x** : le client parle le protocole historique de la

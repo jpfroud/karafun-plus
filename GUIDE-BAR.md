@@ -599,7 +599,7 @@ Le message après « Toujours là » nomme la personne (et sa table pour une per
 
 Seul le téléphone qui la gère peut répondre (ou celui de son partenaire, pour un duo) ; si ce téléphone est perdu ou déchargé, un autre téléphone doit d'abord la reprendre : à une table, « Voir toute la table » puis « C'est moi » (voir « Rejoindre une table ») ; pour un soliste, son QR individuel ou un « QR de reprise » de l'Accueil, sur un téléphone où aucun autre soliste n'est inscrit (voir plus haut). Sans réponse, ce titre est sauté puis retiré de la même façon. « Marquer parti » retire ses titres restants et arrête ces annonces. Dans la file, la ligne concernée porte le repère « Absent ×1 », « ×2 »…
 
-La demande s'affiche en grand sur le téléphone, avec son et vibration ; ils exigent que la page reste ouverte. Une notification système dépend d'une page HTTPS et de l'autorisation du téléphone.
+La demande s'affiche en grand sur le téléphone, avec son et vibration, tant que la page est ouverte. Page réduite ou téléphone verrouillé, elle arrive en notification si la personne les a activées (voir « Notifications du téléphone »).
 
 Si une personne doit partir, le bar peut toucher « Priorité » : son titre avance parmi les titres non encore envoyés à KaraFun. Pour un départ réel, « Repères » → « Parti » sur sa ligne retire ses titres restants tout en conservant sa fiche.
 
@@ -675,7 +675,7 @@ Comme pour une Battle, le titre annoncé à la salle est toujours celui du catal
 
 Toutes les personnes présentes et nommées, sauf l'auteur, voient en haut de leur page une carte qui ne bloque rien et qui réunit tous les duos ouverts de la salle : un seul appel s'y lit en entier (« Léa · Table 1 cherche un partenaire pour « … » (artiste) », puis le mot de l'auteur et le nombre de candidats ; l'artiste suit le titre parce que deux titres peuvent porter le même nom) ; plusieurs tiennent chacun sur une ligne courte (prénom, titre et artiste, mot de l'auteur, nombre de candidats) dans une liste qui défile, chacun avec son bouton « Postuler ».
 
-Chaque nouvel appel fait vibrer et sonner le téléphone, avec une notification du navigateur si la page est cachée et les notifications actives (au plus une fois toutes les cinq minutes pour une même personne, et jamais sur le téléphone qui gère aussi l'auteur).
+Chaque nouvel appel fait vibrer et sonner le téléphone, avec une notification si la page n'est pas à l'écran et les notifications actives (au plus une fois toutes les cinq minutes pour une même personne, et jamais sur le téléphone qui gère aussi l'auteur).
 
 La carte passe après ce qui presse pour ce téléphone (son passage imminent, une Battle lancée) puis après ses propres messages (titre retiré, duo formé, invitation expirée…). Deux messages s'affichent au plus (un seul dans une fenêtre de moins de 600 px de haut) : les autres attendent derrière « +N autres messages », que l'on touche pour les afficher, mais la vibration, le son et la notification d'un nouvel appel arrivent quand même.
 
@@ -812,7 +812,7 @@ Dès que la Battle est en tête de la file de KaraFun, une fois le titre d'avant
 
 Seuls les téléphones qui gèrent une personne inscrite avec son prénom, pas marquée partie, reçoivent ce bouton : une page ouverte avec le seul QR de la table (le même d'une soirée à l'autre), sans personne inscrite, ne voit jamais le code. C'est le lien de la télécommande : les droits des invités se vérifient comme pour le QR KaraFun, **avant** la fin du titre d'avant, quand les téléphones reçoivent le bouton (l'étape « Battle prête dans KaraFun » du bar le rappelle). Une coupure de KaraFun pendant la Battle ne retire pas le bouton.
 
-Le bouton disparaît à la fin de la Battle ; un téléphone resté en arrière-plan reçoit alors la notification « Battle terminée » (si les notifications sont activées : elle arrive sur Chrome Android tant que la page vit en arrière-plan, et sur un ordinateur ; sur iPhone, jamais, et le retour se fait par « ← Retour » ; voir « Notifications du navigateur » ci-dessous), qui ramène sur la page, et affiche « Te revoilà ! » au retour. L'arrivée du bouton « Rejoindre la Battle » est notifiée de la même façon : « Karaoké : la Battle commence ». Il n'apparaît jamais avant que la Battle soit dans KaraFun, ni pendant le titre d'avant, ni en démo.
+Le bouton disparaît à la fin de la Battle ; un téléphone resté en arrière-plan reçoit alors la notification « Battle terminée », qui ramène sur la page (s'il a activé les notifications, voir « Notifications du téléphone » ci-dessous ; sinon, le retour se fait par « ← Retour »), et affiche « Te revoilà ! » au retour. L'arrivée du bouton « Rejoindre la Battle » est notifiée de la même façon : « Karaoké : la Battle commence ». Il n'apparaît jamais avant que la Battle soit dans KaraFun, ni pendant le titre d'avant, ni en démo.
 
 Après les résultats, la file reste en pause : félicite les gagnants, puis touche « ▶ Lancer le prochain titre » au bar (un titre lancé directement dans KaraFun reprend aussi la file). Une Battle créée directement dans KaraFun est également reconnue : elle se lance aussi depuis la page du bar et déclenche la même pause.
 
@@ -854,13 +854,22 @@ Une seule demande à la fois, dans cet ordre (une demande de duo sur le titre do
 
 Après la réponse, le client retrouve exactement ce qu'il faisait (catalogue, fiche d'un titre). Le bouton Retour ne ferme pas une demande. Tant qu'une demande attend, le son revient toutes les 20 secondes si la page est affichée ; page cachée, le titre de l'onglet clignote « Réponse attendue », et la page continue de se mettre à jour.
 
-Une pastille sur l'onglet « Ma table » compte les demandes qui attendent, celles remises à plus tard comprises. Le son et la vibration sont **actifs par défaut** ; « 🔔 Son et vibration » en haut de « Ma table » les coupe. Les notifications du navigateur restent un choix (HTTPS et autorisation du téléphone). Un iPhone ne vibre pas ; un téléphone verrouillé ne reçoit rien tant que la page n'est pas rouverte.
+Une pastille sur l'onglet « Ma table » compte les demandes qui attendent, celles remises à plus tard comprises. Le son et la vibration sont **actifs par défaut** ; « 🔔 Son et vibration » en haut de « Ma table » les coupe. Un iPhone ne vibre pas pour une page. Les deux exigent la page à l'écran : le reste du temps, ce sont les notifications qui préviennent.
 
-**Notifications du navigateur.** Une fois activées (« Activer les notifications », en haut de « Ma table »), elles préviennent page cachée : demandes à traiter, les treize messages de duo (refusé, avec sa raison, accepté, annulé, quitté, ajouté, demande acceptée, refusée, manquée ou expirée, invitation expirée ou sans réponse, duo ouvert rejoint ou sans volontaire), l'arrivée de « Rejoindre la Battle » et la fin de la Battle.
+**Notifications du téléphone.** Elles arrivent comme celles d'une application, page fermée et téléphone verrouillé compris. La personne touche « Activer les notifications », en haut de « Ma table », puis les autorise : une première notification, « Notifications activées », le confirme aussitôt. Le téléphone s'en souvient d'une soirée à l'autre.
 
-Elles arrivent sur **Chrome Android** tant que la page vit en arrière-plan, et sur un ordinateur. Sur **iPhone, aucune** : Safari ne les donne qu'aux applications installées sur l'écran d'accueil, et la page n'en est pas une. Sur un téléphone verrouillé, rien. Sur la page ouverte en HTTP par le Wi-Fi du PC du bar, aucune : il faut l'adresse HTTPS publique.
+| Téléphone | Ce qu'il faut |
+|---|---|
+| **Android** (Chrome, Samsung Internet, Firefox…) | le bouton, rien à installer |
+| **iPhone ou iPad**, Safari, iOS 17.2 ou plus récent | poser d'abord la page sur l'écran d'accueil : Apple n'en donne à aucun site ouvert dans un navigateur. Le bouton explique les trois gestes ; l'icône « Karaoké » retrouve le prénom et les chansons, et se supprime après la soirée. |
 
-Les autres messages (présence, durée maximale, fermeture) restent dans la barre en haut de l'écran, pour que les notifications restent rares.
+Elles exigent l'**adresse HTTPS** publique (serveur, ou PC avec un tunnel). Sur une page ouverte en `http://` par le Wi-Fi du PC du bar, aucun navigateur n'en accepte : le bouton n'y est pas.
+
+- **Ce qui est notifié** : « Je suis là », le passage juste après la chanson en cours, les demandes de duo et les candidatures, le vote Battle, « Rejoindre la Battle » et la fin de la Battle, les messages de duo (refusé, accepté, annulé, sans réponse…), un titre retiré de la liste.
+- **Une seule fois.** Tant que la page est à l'écran, elle prévient elle-même et rien ne s'y ajoute. Une demande vue puis laissée sans réponse est rappelée une fois, une minute plus tard. « Plus tard » vaut aussi pour la notification.
+- **Pas après la soirée.** Les appels à toute la salle (duos ouverts, Battle) s'arrêtent une heure après la dernière ouverture de la page : quelqu'un rentré chez lui n'est plus dérangé. La fin de la soirée arrête tout.
+
+Les autres messages (déplacement à une autre table, heure de fermeture) restent dans la barre en haut de l'écran, pour que les notifications restent rares.
 
 **Infos en haut de l'écran.** Une barre de couleur sous l'en-tête, au-dessus des fenêtres, annonce : Battle lancée ou décidée, Battle écartée, « passe juste après la chanson en cours » (avec « Pas prêt » si possible ; plus d'avis une fois sur scène), heure de fermeture, et les messages du serveur : duo refusé (avec sa raison et le petit mot, voir « Refus de duo motivé »), duo accepté, annulé, quitté, ajouté par quelqu'un de la table, demande acceptée, refusée ou expirée, titre retiré faute de présence ou à la fermeture.
 
@@ -1075,7 +1084,7 @@ Coupe-le avant un karaoké qui commence entre minuit et 8 h (événement du mati
 
 « Remettre les options par défaut » le remet comme dans tes options par défaut (allumé d'usine).
 
-**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar.
+**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close, ou qui la rouvre (ancien QR, favori, icône de l'écran d'accueil), lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar.
 
 ### Fin de soirée en retard ou impossible
 
@@ -1282,7 +1291,7 @@ Les déplacements de personnes et les refus de duo motivés restent dans les don
 
 - Les cinq premières minutes, aussi : la fenêtre « Détails » d'une table montre ses personnes et ses compteurs (« 4 titres, dont 1 dans KaraFun »), les tuiles des tables leurs « titres en file », et « Plus » son nouvel ordre ; aucun geste d'essai sur la vraie soirée.
 
-- La première soirée, aussi : un premier refus de duo avec une réponse, un premier déplacement, et une notification sur un téléphone Android (un iPhone ne vibre pas ; un téléphone verrouillé ne reçoit rien).
+- La première soirée, aussi : un premier refus de duo avec une réponse, un premier déplacement, et une notification sur un téléphone verrouillé, Android puis iPhone (page posée sur l'écran d'accueil).
 
 ## Sauvegarde et reprise après incident
 

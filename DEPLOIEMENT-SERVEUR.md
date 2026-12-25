@@ -724,8 +724,8 @@ que la v3.4.0 a mélangé.
   leurs « titres en file », et « Plus » son nouvel ordre ; aucun geste d'essai sur la
   vraie soirée.
 - La première soirée, aussi : un premier refus de duo avec une réponse, un premier
-  déplacement, et une notification sur un téléphone Android (un iPhone ne vibre pas ; un
-  téléphone verrouillé ne reçoit rien).
+  déplacement, et une notification sur un téléphone verrouillé, Android puis iPhone (page
+  posée sur l'écran d'accueil).
 
 ### Procédure manuelle de maintenance
 
@@ -835,6 +835,8 @@ docker compose exec app node server.js --print-staff-url
 ```
 
 Redonne-le ensuite aux gérants (section 13). Une autre ligne `Impossible de démarrer : …` donne sa cause, le plus souvent un réglage de `.env` : corrige-le, puis lance `docker compose up -d`.
+
+**Notifications qui n'arrivent pas.** Le serveur les confie au service du navigateur, en HTTPS sortant : `web.push.apple.com` (iPhone, Safari), `fcm.googleapis.com` (Chrome, Samsung Internet), `updates.push.services.mozilla.com` (Firefox), `*.notify.windows.com` (Edge). Une ligne `Notifications : <service> ne répond pas` ou `refuse (code …)` du journal dit que l'envoi échoue, et la page du téléphone reprend la main tant qu'elle est ouverte. Sans cette ligne, le message est parti : regarde l'autorisation du téléphone et son mode « Ne pas déranger ».
 
 **Journal pour un diagnostic.** Le journal cite des prénoms : n'envoie jamais un fichier entier. Relis-le, par `docker compose logs --no-log-prefix app`, et copie seulement les lignes de connexion à KaraFun, sans aucun prénom. Pour la réparation des soirées, « Envoyer une soirée au développeur » (plus bas) dit quelles lignes envoyer.
 
@@ -1076,6 +1078,8 @@ Les prénoms et les heures de présence sont des données personnelles. Voici o�
 - **chaque archive** de `deploy/sauvegardes/` et ses copies ;
 - **les journaux des conteneurs**, que Docker garde jusqu'à 50 Mo chacun : celui de `app` cite les mêmes prénoms, celui de `caddy` des adresses IP de téléphones. La purge de la section 18 n'y touche pas : ils disparaissent quand le conteneur est recréé, à la mise à jour suivante ou, hors soirée, par `docker compose up -d --force-recreate`. Sur un serveur en retrait, qui ne doit pas démarrer (section 13), retire-les plutôt par `docker compose down` ;
 - **les PC Windows** : `data-avant-serveur-AAAAMMJJ`, les archives `karafun-plus-pc-AAAAMMJJ.tar.gz` et celles copiées par `scp`, l'ancien dossier `journal` du kit, et la clé USB qui a porté une archive entre deux PC (sections 12 et 19). Range-les sur le disque protégé de la section 16, et efface-les quand le retour au kit n'est plus utile.
+
+**Les notifications** passent par Apple, Google, Mozilla ou Microsoft, selon le téléphone. Leur texte (prénoms, titres) est chiffré pour ce seul téléphone : le service voit l'adresse du site, l'heure et la taille d'un message, jamais son contenu. Seuls les téléphones qui les ont activées sont concernés. `data/phone-alerts.json` garde leurs adresses d'envoi le temps de la soirée ; sa fin les efface.
 
 `data/soirees-originales/` garde les originaux des soirées découpées par la réparation (section 18), prénoms compris. Ce dossier est gardé comme `data/soirees`, sans purge automatique, et il part dans les archives des sections 16 et 17. Supprime-le une fois le découpage vérifié : aucune soirée marquée « · à vérifier » dans le menu des statistiques, et chaque nuit seule dans la liste. Sur le serveur, hors soirée, dans `~/karafun-plus/deploy` :
 

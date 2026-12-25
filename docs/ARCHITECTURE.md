@@ -33,6 +33,8 @@ flowchart TB
     serveur <--> file
     serveur <--> pont
     serveur --> nuit
+    serveur -->|"notifications chiffrées"| push["service du navigateur<br>Apple, Google…"]
+    push --> client
     file <-->|"modes par tours"| java["solver/<br>optimiseur Java"]
     pont <-->|"WebSocket"| karafun["KaraFun<br>PC du bar"]
     nuit --> disque[("data/")]
@@ -49,7 +51,7 @@ flowchart TB
 
 1. **Demande.** Le téléphone envoie le titre avec le secret de sa table et le jeton de sa personne. Le serveur vérifie les deux, puis le confie à l'ordonnanceur.
 2. **Ordre.** L'ordonnanceur recalcule tout de suite la file prévue. En « File d'attente », le mode par défaut, la plus ancienne attente passe d'abord (`lib/scheduler/line.js`). Dans les modes par tours, `lib/scheduler/rotation.js` choisit, puis l'optimiseur Java cherche mieux en arrière-plan ; son ordre n'est pris que s'il est strictement meilleur.
-3. **Annonce.** Le prochain passage est réservé : les arrivées ne le déplacent plus. La personne est prévenue sur son téléphone, et peut répondre « Je suis là » ou « Pas prêt ».
+3. **Annonce.** Le prochain passage est réservé : les arrivées ne le déplacent plus. La personne est prévenue sur son téléphone, page fermée comprise, et peut répondre « Je suis là » ou « Pas prêt ».
 4. **Envoi.** Au moment voulu, `sync()` envoie à KaraFun ce seul titre, avec ses réglages (tonalité, tempo, voix), puis attend de le voir dans la file réelle avant de le considérer comme parti.
 5. **Scène.** KaraFun annonce la lecture. Le passage est compté, l'attente de la personne repart, le suivant est réservé.
 6. **Trace.** Chaque étape est une ligne du journal de la soirée, d'où viennent les statistiques et le rejeu d'une soirée réelle.
@@ -66,6 +68,8 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom et logo du bar |
+| `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
+| `public/alerts.js` | ce qui s'annonce à un chanteur, et ses mots : lu par la page des clients et par le serveur |
 | `server-update.js`, `deploy/update-agent.py` | mise à jour depuis la page du bar, en mode serveur |
 
 **La file**
@@ -137,6 +141,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/tables.json` | tables, effectifs et secrets des QR |
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
+| `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |
 
 `journal/` garde les échanges avec KaraFun et le journal du serveur, pour le dépannage.
@@ -147,6 +152,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 
 - Chaque phrase de la page des clients passe par `t()` et a sa traduction dans `public/client-i18n.js` ; un essai échoue s'il en manque une.
 - Tout texte venu d'une personne ou de KaraFun passe par `esc()`. La politique de sécurité de chaque page n'autorise que ses propres scripts, reconnus par leur empreinte.
+- La page des clients se pose sur l'écran d'accueil (`public/manifest.webmanifest`), condition des notifications sur iPhone. Ses icônes PNG viennent de `docs/images/icone.svg`. `public/sw.js` affiche les notifications et ne touche à aucune requête.
 - La page du bar tient sur un téléphone, une tablette et un PC : cinq écrans en bas sur un téléphone, toutes les cartes à la fois sur un grand écran.
 
 ## Les essais
@@ -159,6 +165,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 |---|---|---|
 | l'ordre de passage | `lib/scheduler/line.js` ou `lib/scheduler/rotation.js` | bilan avant/après d'une vraie soirée ; `QueueScore.java` pour les modes par tours |
 | un texte de la page des clients | `public/client.html` | sa traduction dans `public/client-i18n.js` |
+| ce qui est annoncé à un chanteur | `public/alerts.js` | sa traduction ; l'essai qui compare la page et le serveur |
 | une option du bar | `defaultOptions()` dans `server.js`, puis `public/staff.html` | sa valeur par défaut, la sauvegarde, le guide du bar |
 | une route | les tables de routes de `server.js` | le droit exigé (table, personne, bar), un essai par refus |
 | une donnée de la soirée | `night-state.js` | l'ancienne sauvegarde sans ce champ, `FULL_RESTORE_SINCE` |
