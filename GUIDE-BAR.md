@@ -93,7 +93,7 @@ Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR d
 
 Ouvre « Plus » → « Nom et logo du bar » : saisis le nom (40 caractères au plus), choisis un logo, puis touche « Enregistrer ». L'aperçu montre l'en-tête tel que le voit un client.
 
-Les clients les voient sans que l'en-tête de leur page prenne plus de place :
+Les clients les voient sans que l'en-tête de leur page prenne plus de place (seul un nom de table très long passe sur trois lignes, pour rester entier) :
 
 - **en haut de leur page** : le logo remplace le micro 🎤, le nom du bar se place au-dessus de celui de la table ; le nom sert aussi de titre à l'onglet du navigateur ;
 - **à leur arrivée**, dans la fenêtre qui demande leur prénom ;

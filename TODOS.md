@@ -423,7 +423,7 @@ Preuve attendue de chaque PR : la suite entière verte, sans essai modifié hors
 
 **Why:** `app.css` écrit en `system-ui`. Un téléphone la rend en Roboto ou en San Francisco ; Chromium sous Linux prend ce que fontconfig trouve, qui change d'une machine à l'autre. Dans l'image de Playwright, c'est « WenQuanYi Zen Hei », une police chinoise de secours. Des mesures à quelques pixels de leur seuil peuvent donc être vertes ici et rouges là.
 
-**Context:** Reporté le 10 novembre 2026, revu le 24 décembre : la CI et le poste ont maintenant la même version de Playwright, reste la police. Une police fixée change ce qui est mesuré : la comparer d'abord aux vrais téléphones du « Test sur place au bar », puis refaire les valeurs. D'ici là, la CI fait foi.
+**Context:** Reporté le 10 novembre 2026, revu le 24 décembre : la CI et le poste ont maintenant la même version de Playwright, reste la police. Le 25 décembre, un essai vert dans le conteneur a échoué dans la CI, dont la police est plus large d'un quart ; il ramène depuis ses lettres à une largeur fixe (`letters`, `test/client-bar-identity-layout.test.js`), ce que les autres mesures peuvent reprendre sans ajouter de police. Une police fixée change ce qui est mesuré : la comparer d'abord aux vrais téléphones du « Test sur place au bar », puis refaire les valeurs. D'ici là, la CI fait foi.
 
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3

@@ -63,7 +63,7 @@
   .client .alert-help { margin: 0; flex: 1 1 100%; }
   /* Infos à ne pas rater : sous l'en-tête, au-dessus des fenêtres ouvertes. */
   /* Sous les fiches (z-index 20) et la fenêtre des demandes ; dépliés, les messages défilent dans une hauteur bornée. */
-  .client .info-bar { position: sticky; top: 62px; z-index: 6; max-width: 528px; margin: 8px 16px 0; display: grid; gap: 6px; }
+  .client .info-bar { position: sticky; top: var(--top, 62px); z-index: 6; max-width: 528px; margin: 8px 16px 0; display: grid; gap: 6px; }
   .client .info-bar.expanded { max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; }
   .client .info-bar.expanded [data-info-less] { position: sticky; bottom: 0; background: var(--surface-2); }
   @media (min-width: 592px) { .client .info-bar { margin-left: auto; margin-right: auto; } }
@@ -272,7 +272,7 @@
   .client .qlist .queue-open { flex: 1 1 100%; display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
   .client .qlist .queue-open .open-note { flex: 1 1 auto; min-width: 0; font-size: 13px; font-style: italic; color: var(--muted); }
   .client .qlist .queue-open .btn { min-height: 40px; max-width: 100%; padding: 6px 12px; font-size: 13px; }
-  .client .battle-pick { margin: 10px 0 0; position: sticky; top: 62px; z-index: 3; box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+  .client .battle-pick { margin: 10px 0 0; position: sticky; top: var(--top, 62px); z-index: 3; box-shadow: 0 8px 28px rgba(0,0,0,.25); }
   .client .battle-join { margin-top: 12px; }
   .client .battle-join .btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
   .client .battle-join p { margin: 6px 0 0; text-align: center; }
@@ -2064,10 +2064,19 @@
     if (leaving && infoLines.get('__more')) refocus = infoLines.get('__more').node.querySelector('button');
     if (refocus) refocus.focus({ preventScroll: true });
     else if (active && active !== document.activeElement && inside(bar, active)) active.focus?.({ preventScroll: true });
-    // La partie collée en haut (en-tête et barre d'infos) ne cache pas le
-    // champ ou le bouton atteint au clavier.
-    const root = document.documentElement;
-    if (root?.style) root.style.scrollPaddingTop = `${62 + (bar.hidden ? 0 : Number(bar.offsetHeight) || 0) + 12}px`;
+  }
+
+  // Ce qui se colle en haut de l'écran ne cache pas le reste : la barre d'infos
+  // suit la hauteur de l'en-tête (`--top`), plus grande avec un nom de table
+  // long, et le champ ou le bouton atteint au clavier s'arrête sous les deux.
+  if (typeof ResizeObserver === 'function') {
+    const stuck = new ResizeObserver(() => {
+      const root = document.documentElement.style, top = $('topBar').offsetHeight;
+      root.setProperty('--top', `${top}px`);
+      root.scrollPaddingTop = `${top + $('infoBar').offsetHeight + 12}px`;
+    });
+    stuck.observe($('topBar'));
+    stuck.observe($('infoBar'));
   }
 
   // Renvoie vrai si une info à signaler vient d'apparaître.

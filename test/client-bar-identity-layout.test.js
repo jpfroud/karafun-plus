@@ -45,12 +45,13 @@ else {
     await page.waitForFunction(() => [...document.querySelectorAll('#brandMark img, #gateMark img')].every(img => img.complete));
     return { page, context };
   }
+  // `cut` : lignes cachées par la limite, comptées sans elle (les lettres d'une
+  // police dépassent parfois leur ligne d'un pixel sans être coupées).
   const header = page => page.evaluate(() => {
     const box = id => { const node = document.getElementById(id); if (!node?.getClientRects().length) return null; const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-    const table = document.getElementById('tableName');
+    const cut = id => { const node = document.getElementById(id), kept = node.clientHeight; node.style.webkitLineClamp = 'none'; const whole = node.clientHeight; node.style.webkitLineClamp = ''; return whole > kept + 2; };
     return { height: document.getElementById('topBar').getBoundingClientRect().height, wide: document.documentElement.scrollWidth,
-      logo: box('brandMark'), name: box('barName'), table: box('tableName'), lang: box('langSwitch'),
-      cut: table.scrollWidth > table.clientWidth + 1 || table.scrollHeight > table.clientHeight + 1 };
+      logo: box('brandMark'), name: box('barName'), table: box('tableName'), lang: box('langSwitch'), info: box('infoBar'), cut: cut('brand') || cut('tableName') };
   });
 
   test('en-tête : le logo et le nom tiennent dans la hauteur d’avant, sans toucher au nom de la table ni à FR/EN', async () => {
@@ -74,12 +75,55 @@ else {
     }
   });
 
-  test('nom de table long : lisible en entier sous le nom du bar', async () => {
-    const { page, context } = await open(stateOf({ table: { id: '1', name: 'Anniversaire de Marie-Claude', headcount: 4 }, bar: { name: 'Le Bar à Thym', logo: '/logo/haut' } }), 320, 568);
-    const now = await header(page);
-    assert.equal(now.cut, false, JSON.stringify(now));
-    assert.equal(now.wide, 320);
-    await context.close();
+  // Lettres de la même largeur sur toutes les machines, quelle que soit leur
+  // police : 0,50 em en gras, comme sur un iPhone ou un Android, ou 0,60 em, la
+  // police large de la CI, qui a montré un nom coupé seulement à côté du logo.
+  const PHONE = .5, WIDE = .6;
+  const letters = (page, name, em) => page.evaluate(([name, em]) => {
+    const title = document.getElementById('brand'), font = getComputedStyle(title), pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+    title.style.letterSpacing = `${em * parseFloat(font.fontSize) - pen.measureText(name).width / name.length}px`;
+  }, [name, em]);
+
+  test('nom de table long : entier à côté du logo s’il l’était sans lui, même dans une police large', async () => {
+    let compared = 0;
+    for (const width of [320, 390]) for (const em of [PHONE, WIDE]) for (const name of ['Anniversaire de Marie-Claude', 'Famille Vandenbroucke-Lefebvre']) {
+      const measure = async bar => {
+        const { page, context } = await open(stateOf({ table: { id: '1', name, headcount: 4 }, ...(bar ? { bar } : {}) }), width, 568);
+        await letters(page, name, em);
+        const now = await header(page);
+        await context.close();
+        return now;
+      };
+      if ((await measure(null)).cut) continue;
+      for (const logo of ['/logo/haut', '/logo/large']) {
+        const now = await measure({ name: 'Le Bar à Thym', logo }), at = `« ${name} », ${width} px, ${em} em, ${logo} : ${JSON.stringify(now)}`;
+        assert.equal(now.cut, false, at);
+        assert.equal(now.wide, width, at);
+        compared++;
+      }
+    }
+    assert.ok(compared >= 8, `${compared} noms comparés`);
+  });
+
+  // À 62 px en dur, la barre d'infos cachait la fin d'un nom de table long.
+  test('page défilée : la barre d’infos se colle sous l’en-tête, quelle que soit sa hauteur', async () => {
+    const lea = person('lea', 'Léa', { inbox: [{ id: 'm1', at: 1, kind: 'duoAdded', params: { name: 'Max', title: 'Sous le vent' } }] });
+    const heights = [];
+    for (const name of ['Table 12', 'Anniversaire de Marie-Claude']) {
+      const { page, context } = await open(stateOf({ table: { id: '1', name, headcount: 4 }, tablePeople: [lea], bar: { name: 'Le Bar à Thym', logo: '/logo/large' } }), 320, 568);
+      await letters(page, name, WIDE);
+      await page.addStyleTag({ content: 'body { min-height: 2000px; }' });
+      await page.waitForSelector('#infoBar:not([hidden]) .info-item');
+      await page.evaluate(() => new Promise(done => { scrollTo(0, 400); requestAnimationFrame(() => requestAnimationFrame(done)); }));
+      const now = await header(page);
+      heights.push(now.height);
+      assert.ok(Math.abs(now.info.top - now.height) <= 1, `« ${name} » : ${JSON.stringify(now)}`);
+      assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) >= document.getElementById('infoBar').getBoundingClientRect().bottom),
+        `« ${name} » : un champ atteint au clavier s’arrête dessous`);
+      await context.close();
+    }
+    assert.ok(heights[1] > heights[0] + 10, `en-têtes de hauteurs différentes : ${heights}`);
   });
 
   test('fenêtre du prénom : le bar en haut à gauche, sur la ligne de FR/EN, sans pousser le champ hors de l’écran', async () => {
