@@ -861,12 +861,12 @@ test('retrait d’un titre : seules la réponse de KaraFun et sa file donnent le
   const refused = async payload => { removal = bridge.remove('C'); answer('Error', payload); return (await verdict(removal)).message; };
   assert.equal(await refused({ type: 3, message: 'You don\'t have permission manageQueue to remote.RemoveFromQueueRequest' }),
     `KaraFun refuse de retirer ce titre : ${bridge.username} n’a pas le droit « Gérer la file d’attente ». ` +
-    `Dans KaraFun, coupe la « Rotation des chanteurs », ou coche ${bridge.username} dans « Télécommande », « Participants ».`);
+    `Dans KaraFun, désactive la « Rotation des chanteurs », ou coche ${bridge.username} dans « Télécommande », « Participants ».`);
   assert.equal(await refused({ type: 9, message: 'Queue is locked' }), 'KaraFun refuse de retirer ce titre : Queue is locked. Retire-le dans KaraFun.');
   assert.equal(await refused({}), 'KaraFun refuse de retirer ce titre : erreur inconnue. Retire-le dans KaraFun.');
   rights({ ...ADMIN_PERMISSIONS, manageQueue: false });
   preferences({ askOptions: true, singerRotation: true });
-  assert.match(await refused({ type: 3, message: 'x' }), /: la « Rotation des chanteurs » est activée\. Sous le lecteur de KaraFun, choisis « File d’attente »\.$/);
+  assert.match(await refused({ type: 3, message: 'x' }), /: la « Rotation des chanteurs » est activée\. Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs »\.$/);
   // Coupure avant la réponse.
   removal = bridge.remove('C');
   ws.serverClose(1006);

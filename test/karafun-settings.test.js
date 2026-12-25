@@ -81,8 +81,8 @@ async function linked(t, f = null) {
 const issues = bridge => { const list = bridge.settingsIssues(Date.now() + 5000); return list && plain(list); };
 const keys = bridge => issues(bridge)?.map(issue => issue.key);
 
-const REFUSED = 'KaraFun refuse de retirer ce titre : la « Rotation des chanteurs » est activée. ' +
-  'Sous le lecteur de KaraFun, choisis « File d’attente ».';
+const TURN_OFF = 'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs ».';
+const REFUSED = `KaraFun refuse de retirer ce titre : la « Rotation des chanteurs » est activée. ${TURN_OFF}`;
 
 // ---------------------------------------------------------------- ce que la file conclut des réglages
 test('« Rotation des chanteurs » activée : signalée, sans accuser la file ni les invités, dans les deux ordres des messages', async t => {
@@ -150,7 +150,7 @@ test('retrait : confirmé quand le titre est sorti de la file de KaraFun, refus�
   assert.deepEqual(bridge.queue.map(item => item.queueId), [second], 'sorti avant l’annonce');
   assert.deepEqual(await bridge.remove(first), { ok: true }, 'déjà sorti : KaraFun répond pareil');
   await rotation(true);
-  assert.deepEqual(bridge.queueRefusal(), { why: 'la « Rotation des chanteurs » est activée', fix: 'Sous le lecteur de KaraFun, choisis « File d’attente ».' });
+  assert.deepEqual(bridge.queueRefusal(), { why: 'la « Rotation des chanteurs » est activée', fix: TURN_OFF });
   assert.deepEqual(await bridge.remove(second), { ok: false, reason: 'refused',
     why: 'la « Rotation des chanteurs » est activée', message: REFUSED });
   assert.deepEqual(bridge.queue.map(item => item.queueId), [second]);
@@ -243,7 +243,7 @@ test('« Retirer la sélection » : seuls les retraits confirmés sont comptés'
 
 test('gestes qui sortiraient un titre de KaraFun : refusés d’avance pendant la rotation, rien n’est annoncé ni changé', async t => {
   const f = harness();
-  const { bridge, rotation } = await linked(t, f);
+  const { kf, bridge, rotation } = await linked(t, f);
   singers(f, ['Léa', 'Tom', 'Zoé']);
   const stage = await loadNext(f, bridge);
   bridge.play();
@@ -262,15 +262,82 @@ test('gestes qui sortiraient un titre de KaraFun : refusés d’avance pendant l
   assert.throws(() => f.deferTurn(next),
     { message: 'KaraFun refuse de sortir ton titre : ton passage ne peut pas être repoussé pour l’instant. Demande au bar.' });
   assert.equal((await f.call('POST /api/staff/duo-mark', { queueId: stage.queueId, partnerId: next.id })).message,
-    `Duo noté. Le titre suivant de ${next.name} reste dans KaraFun, qui refuse de le retirer : la « Rotation des chanteurs » est activée. ` +
-    'Sous le lecteur de KaraFun, choisis « File d’attente ».');
+    `Duo noté. Le titre suivant de ${next.name} reste dans KaraFun, qui refuse de le retirer : la « Rotation des chanteurs » est activée. ${TURN_OFF}`);
   assert.equal(tr.pulled ?? null, null, 'le titre chargé reste à chanter');
-  const inKaraFun = () => bridge.queue.some(item => item.queueId === tr.queueId);
+  const inKaraFun = () => kf.state().queue.some(item => String(item.queueId) === tr.queueId);
   assert.ok(inKaraFun());
   assert.equal(bridge.lastError, null, 'aucun retrait demandé pour rien');
   await rotation(false);
   f.deferTurn(next);
   await until(() => !inKaraFun(), 'rotation coupée : « Pas prêt » sort le titre');
+});
+
+// Relevé sur KaraFun Stage : la rotation activée sort de la file envoyée les titres qui attendent (« Hors rotation »).
+test('rotation activée pendant une chanson : le titre suivant, « Hors rotation », n’est ni passé ni retiré, et ne retient pas les autres', async t => {
+  const f = harness();
+  const { kf, bridge, rotation } = await linked(t, f);
+  singers(f, ['Léa', 'Tom', 'Zoé']);
+  const stage = await loadNext(f, bridge);
+  bridge.play();
+  await until(() => bridge.status.state === 'playing', 'premier titre lancé');
+  f.sync();
+  const tr = await loadNext(f, bridge);
+  const waiting = `« ${tr.sel.song.title} » (${tr.sel.label}) attend « Hors rotation » dans KaraFun, où la « Rotation des chanteurs » vient d’être activée. Il revient dans la file quand tu la désactives.`;
+  await rotation(true);
+  assert.deepEqual(bridge.queue.map(item => item.queueId), [stage.queueId], 'seule reste la chanson en cours');
+  f.sync(); f.sync();
+  assert.ok(f.tracked().includes(tr), 'toujours suivi');
+  assert.deepEqual(f.events('turn.unsent'), []);
+  assert.equal(f.notes().filter(note => note === waiting).length, 1, f.notes().join(' | '));
+  // La soirée continue : le titre d'après part, et KaraFun le montre.
+  const next = await loadNext(f, bridge);
+  f.settings.auto = true;
+  assert.deepEqual([f.staffState().queue[0].queueId, kf.state().queue.length], [next.queueId, 3]);
+  // Personne partie : KaraFun refuse le retrait, rien ne l'annonce fait, même quand sa file arrive avant sa réponse.
+  const asked = bridge.remove(tr.queueId);
+  kf.manualAdd(70002, 'Bar');
+  assert.equal((await asked).reason, 'refused');
+  await f.call('POST /api/staff/person/leave', { personId: tr.sel.ids[0] });
+  await until(() => !bridge._removals.size, 'refus reçu');
+  f.sync();
+  assert.equal(f.staffState().removalPending, 1);
+  assert.ok(!f.notes().some(note => note.startsWith('Retrait KaraFun confirmé')), f.notes().join(' | '));
+  await rotation(false);
+  assert.ok(bridge.queue.some(item => item.queueId === tr.queueId), 'rotation coupée : de retour dans la file');
+  tr.removeRequestedAt -= 20000;
+  f.sync();
+  await until(() => !kf.state().queue.some(item => String(item.queueId) === tr.queueId), 'retiré pour de vrai');
+  await until(() => !bridge.queue.some(item => item.queueId === tr.queueId), 'sa sortie est reçue');
+  f.sync();
+  assert.equal(f.staffState().removalPending, 0);
+  // Titre que le bar a supprimé dans KaraFun pendant la rotation : passé, une fois la file de nouveau complète.
+  await rotation(true);
+  f.sync();
+  assert.ok(f.tracked().includes(next));
+  kf.drop(next.queueId);
+  await rotation(false);
+  f.sync();
+  assert.equal(f.tracked().includes(next), false);
+  assert.deepEqual(f.events('turn.unsent').map(e => [e.queueId, e.reason]), [[tr.queueId, 'cancelled'], [next.queueId, 'skipped-in-karafun']]);
+});
+
+test('rotation activée entre deux chansons : le titre déjà chargé reste le prochain, et se lance', async t => {
+  const f = harness();
+  const { bridge, rotation } = await linked(t, f);
+  singers(f, ['Léa', 'Tom']);
+  const tr = await loadNext(f, bridge);
+  await rotation(true);
+  f.sync();
+  assert.deepEqual(f.staffState().queue.map(line => line.queueId ?? null), [tr.queueId, null]);
+  assert.ok(!f.notes().some(note => note.includes('Hors rotation')), 'rien ne change pour lui');
+  bridge.play();
+  await until(() => bridge.status.state === 'playing', 'lancé');
+  f.sync();
+  assert.ok(tr.startedAt, 'compté sur scène');
+  bridge.next();
+  await until(() => !bridge.status.current, 'fini');
+  f.sync();
+  assert.deepEqual([f.tracked().length, bridge.queue], [0, []], 'passage clos, rien ne reste');
 });
 
 test('retrait automatique refusé (personne partie) : il attend, avec sa raison, et part une fois le réglage corrigé', async t => {

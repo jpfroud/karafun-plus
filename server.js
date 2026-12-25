@@ -1070,6 +1070,9 @@ function analyze() {
   return analyzeState(bridge.queue, bridge.status);
 }
 
+// Titre « Hors rotation » que KaraFun ne montre plus (KaraFunBridge#_noteHidden).
+const hiddenInKaraFun = tr => !!bridge.hiddenQueueIds?.has(String(tr.queueId));
+
 function isOnStage(tr, current) {
   if (!current) return false;
   if (current.queueId != null && tr.queueId != null) return current.queueId === tr.queueId;
@@ -2726,6 +2729,15 @@ function sync() {
     const gone = !qids.has(tr.queueId) && !onStage && statusId !== tr.queueId;
     if (!gone) delete tr.goneAt;
     else if (blind && (!tr.startedAt || restartCopyPending(tr))) tr.goneAt ??= now;
+    // « Rotation des chanteurs » activée dans KaraFun : le titre y attend « Hors
+    // rotation », ni passé ni retiré. Son verdict attend qu'elle soit désactivée ;
+    // il ne retient pas l'envoi des suivants (staleTracked).
+    else if (hiddenInKaraFun(tr)) {
+      if (!tr.hiddenNoted && !tr.cancelled) {
+        tr.hiddenNoted = true;
+        sched.note(`« ${tr.sel.song.title} » (${shownLabel(tr.sel)}) attend « Hors rotation » dans KaraFun, où la « Rotation des chanteurs » vient d’être activée. Il revient dans la file quand tu la désactives.`, 'error');
+      }
+    }
     // Titre d'une relance ⏮ fini pendant l'alerte, sa copie en chargement à sa
     // fin (`loadWait`, syncRestart) : son passage attend l'état suivant de
     // KaraFun, et se clôt avec la relance ou passe à la copie lancée.
@@ -2834,7 +2846,7 @@ function sync() {
   });
   const closingHold = closingBlocksStart(current, upcoming.length, now);
   if (closingHold && settings.auto && !pending && sched.readyView().some(turn => turn.song)) noteClosingStop();
-  const staleTracked = tracked.some(tr => !qids.has(tr.queueId));
+  const staleTracked = tracked.some(tr => !qids.has(tr.queueId) && !hiddenInKaraFun(tr));
   const emptySettled = emptySince === null || now - emptySince >= 1000;
   // Prochain passage annoncé dont le duo attend une réponse (duo ouvert,
   // invitation, demandes de duo) : pendant la chanson en cours, son envoi
@@ -3356,6 +3368,13 @@ function shownBanner(at, { kind = null, closed, changed }) {
   if (typeof at !== 'number' || at !== banner.at || (kind && banner.kind !== kind)) throw refuse(changed, 'BANNER_CHANGED');
   return banner;
 }
+
+// Rappel du début de soirée : les réglages de KaraFun que la file ne voit pas
+// (« Démarrer en pause », QR code). Rend le début de la soirée tant que le bar
+// n'a pas répondu « C'est fait » (settings.startReminderDone, sauvegardé avec
+// la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
+// Le début, et non l'identifiant : une soirée découpée garde le sien.
+const startReminder = () => settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
 
 // Remise à zéro automatique (A2) : le chemin du bouton, daté de C.
 function runAutoReset({ over }, now) {
@@ -4117,7 +4136,7 @@ function staffState() {
     // Fin de soirée (A2, X1) : alerte lue dans l'état vivant, raison qui
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
-    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(),
+    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(),
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
@@ -8067,6 +8086,15 @@ const handlers = {
   'POST /api/staff/auto-close/ack': async (req, res, body) => {
     shownBanner(body.at, { closed: 'Bandeau déjà fermé.', changed: 'Le bandeau a changé : rien n’a été fermé.' });
     delete settings.autoClose;
+    return { ok: true };
+  },
+  // « C'est fait » du rappel de début de soirée : fermé sur tous les appareils,
+  // seulement pour la soirée que la page affichait.
+  'POST /api/staff/start-reminder/done': async (req, res, body) => {
+    if (body.at !== journal.startedAt) {
+      throw Object.assign(new Error('Nouvelle soirée commencée : le rappel reste affiché.'), { status: 409, code: 'NEW_EVENING' });
+    }
+    settings.startReminderDone = body.at;
     return { ok: true };
   },
   // « Retirer les personnes de la soirée précédente » (A2) : seulement les

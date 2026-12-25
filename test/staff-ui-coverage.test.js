@@ -2417,7 +2417,7 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
 // Fiche de réglages de KaraFun (GUIDE-BAR.md) : ce que la page du bar en dit.
 const SETTINGS = {
   rotation: 'La « Rotation des chanteurs » est activée dans KaraFun : elle entre en conflit avec l’ordre de la file, et KaraFun refuse de retirer un titre. ' +
-    'Sous le lecteur de KaraFun, ouvre la liste « Rotation des chanteurs » et choisis « File d’attente ».',
+    'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs », puis « Confirmer ».',
   admin: 'FileKaraoke-1234 n’est pas administrateur dans KaraFun : il ne peut ni ajouter des titres, ni commander la lecture. ' +
     'Dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche FileKaraoke-1234.',
   guests: 'Les invités de la télécommande KaraFun peuvent encore ajouter des titres et envoyer des photos, sans passer par la file (vu à 21:05). ' +
@@ -2914,7 +2914,7 @@ test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
   assert.deepEqual(await settings({ askSingerName: false }), ['—', '—'], 'non reçus');
   assert.deepEqual(await settings({ askOptions: true, singerRotation: false }), ['coché', 'coupée']);
   assert.deepEqual(await settings({ askOptions: false, singerRotation: true }), ['décoché : dernière ligne du menu « Options » de KaraFun',
-    'activée : choisis « File d’attente » sous le lecteur de KaraFun']);
+    'activée : choisis « Désactiver la rotation des chanteurs » dans KaraFun']);
   assert.match(page.$('kfEvents').textContent, /^21:15:30 ← status \{"state":"playing"\}$/);
   const field = page.$('testQ');
   field.value = 'Q';
@@ -5722,6 +5722,34 @@ test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, 
   assert.deepEqual(bannerButtons(page), ['Voir les statistiques', 'OK']);
   assert.doesNotMatch(bannerText(page), /suspendu/);
   assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
+});
+
+test('rappel du début de soirée : une information, sous les alertes, que « C’est fait » ferme pour la soirée affichée', async () => {
+  const page = await openPage({ world: { ...baseWorld(), autoClose: resetBanner(), startReminder: AT, syncFailing: true } });
+  const line = () => page.in('staffAlerts', '[data-alert="start"]');
+  const button = () => line().querySelector('[data-start-reminder-done]');
+  assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(item => item.dataset.alert), ['x1', 'sync', 'start'], 'le moins grave en dernier');
+  assert.equal(line().querySelector('span').textContent, 'Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). ' +
+    '« Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.');
+  assert.match(line().querySelector('.staff-alert').className, /\binfo\b/, 'une information, pas une alerte');
+  assert.deepEqual(texts(line().querySelectorAll('button')), ['C’est fait'], 'un seul geste, sans ×');
+  // Refus (nouvelle soirée entre-temps) : dit dans le toast, le rappel reste.
+  page.replies['/api/staff/start-reminder/done'] = { status: 409, error: 'Nouvelle soirée commencée : le rappel reste affiché.', code: 'NEW_EVENING' };
+  await page.click(button());
+  assert.deepEqual(page.lastPost('/api/staff/start-reminder/done').body, { at: AT });
+  assert.deepEqual(page.toast(), { text: 'Nouvelle soirée commencée : le rappel reste affiché.', bad: true });
+  assert.ok(line(), 'toujours affiché');
+  page.replies['/api/staff/start-reminder/done'] = () => { page.world.startReminder = null; return { ok: true }; };
+  await page.click(button());
+  assert.equal(line(), null, 'fermé');
+  // Redémarrage du programme : seul le serveur dit s'il revient.
+  await page.update({ bootId: 'boot-2' });
+  assert.equal(line(), null, 'même soirée après un redémarrage');
+  await page.update({ startReminder: AT + 86400000 });
+  assert.ok(line(), 'soirée suivante');
+  // KaraFun absent : le rappel n'en dépend pas.
+  await page.update({ kf: { ...page.world.kf, ready: false, connected: false, settingsIssues: null } });
+  assert.ok(line(), 'KaraFun pas encore ouvert');
 });
 
 test('A2 : « OK » du bandeau : une requête par double toucher, inactif jusqu’au rafraîchissement, 409 et panne dans le toast puis état relu, focus après la fermeture', async () => {

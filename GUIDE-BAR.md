@@ -8,7 +8,8 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 1. Double-clique sur `KaraFun Plus.exe` : la page du bar s'ouvre. Sur un serveur Linux, la file est déjà allumée : ouvre la page du bar par son lien.
 2. Dans KaraFun, active la **Télécommande**. La page du bar doit dire « KaraFun connecté » ; sinon, saisis le code affiché par KaraFun dans « Plus » → « KaraFun ».
-3. Crée les tables dans « Accueil », ou imprime leurs QR depuis « Plus » → « Accès et QR ».
+3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « C’est fait ».
+4. Crée les tables dans « Accueil », ou imprime leurs QR depuis « Plus » → « Accès et QR ».
 
 **Quand les clients arrivent**
 
@@ -96,16 +97,17 @@ Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR d
 
 - **Surveillé par la page du bar** : KaraFun transmet ce réglage à la file. Changé par erreur, il s'affiche en haut de la page, avec l'endroit où cliquer. L'alerte part seule une fois le réglage corrigé.
 - **À vérifier à l'œil** : KaraFun n'en dit rien. Aucune alerte ne peut te prévenir.
+- **Rappelé à chaque soirée** : à vérifier à l'œil aussi, et la page du bar t'y fait penser au début de chaque nouvelle soirée.
 
 **Indispensables**
 
 | Dans KaraFun | Ce qu'il faut | Qui le vérifie |
 | --- | --- | --- |
-| Menu « Lecture », dernière ligne : « Démarrer en pause » | coché | à vérifier à l'œil |
+| Menu « Lecture », dernière ligne : « Démarrer en pause » | coché | rappelé à chaque soirée |
 | Menu « Options », dernière ligne : « Demander les options » | coché | surveillé par la page du bar |
-| Sous le lecteur : la liste « File d'attente » ou « Rotation des chanteurs » | « File d'attente » | surveillé par la page du bar |
+| Au-dessus de la file de KaraFun, dans la liste : la « Rotation des chanteurs » | désactivée : la liste propose « Activer la rotation des chanteurs » | surveillé par la page du bar |
 | « Télécommande », en haut : l'interrupteur | activé | surveillé par la page du bar |
-| « Télécommande », « Lien » : « Afficher le QR Code sur l'écran » | décoché | à vérifier à l'œil |
+| « Télécommande », « Lien » : « Afficher le QR Code sur l'écran » | décoché | rappelé à chaque soirée |
 | « Télécommande », « Participants » : `FileKaraoke-…` (le numéro varie) | coché : il est administrateur | surveillé par la page du bar |
 | « Télécommande », « Permissions » | « Voir la file d'attente » cochée, toutes les autres décochées | surveillé par la page du bar tant que `FileKaraoke-…` n'est pas administrateur, puis à vérifier à l'œil |
 
@@ -119,7 +121,14 @@ Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR d
 
 Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a plusieurs réglages à corriger, la page montre le plus grave et rappelle les suivants dessous (« Ensuite : … »). Fermée avec **×**, une alerte revient si le réglage est corrigé puis changé de nouveau.
 
-**La « Rotation des chanteurs ».** La file décide déjà de l'ordre : les deux se contredisent. Tant que la rotation est activée, KaraFun refuse aussi de retirer un titre de sa file, même demandé par un administrateur. Quand tu la coupes, KaraFun prévient qu'il supprime ses groupes de chanteurs : la file ne s'en sert pas. Pas de liste sous le lecteur ? Ta version de KaraFun n'a pas cette rotation, il n'y a rien à faire.
+**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « C’est fait » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
+
+**La « Rotation des chanteurs ».** La file décide déjà de l'ordre : les deux se contredisent. Tant que la rotation est activée, KaraFun refuse aussi de retirer un titre de sa file, même demandé par un administrateur.
+
+- **Pour la désactiver** : ouvre la liste au-dessus de la file de KaraFun, choisis « Désactiver la rotation des chanteurs », puis « Confirmer ». KaraFun prévient qu'il supprime ses groupes de chanteurs : la file ne s'en sert pas.
+- **« File d'attente », dans la même liste, ne suffit pas** : KaraFun change seulement d'affichage, et la rotation reste activée. Si la liste propose encore « Désactiver la rotation des chanteurs », elle l'est toujours.
+- **Activée en pleine soirée**, elle met les titres qui attendaient dans un groupe « Hors rotation ». La file ne les compte pas comme passés, le journal les nomme, et ils reviennent quand tu la désactives.
+- Le KaraFun ordinaire n'a pas cette rotation : elle n'existe que dans KaraFun Stage.
 
 **Les « Permissions » des invités.** KaraFun ne donne à la file que ses propres droits.
 
@@ -941,7 +950,7 @@ Le nom « Comptoir » est réservé au groupe « En solo » : une nouvelle table
 
 Sur un grand écran (PC), toutes les cartes restent visibles : deux par rangée au-delà de 1100 px de large, l'une sous l'autre de 900 à 1100 px.
 
-Le haut de la page reste visible sur chaque écran : l'état de KaraFun (le toucher ouvre ses réglages) et les alertes urgentes (« Je suis là » attendu, Battle demandée, KaraFun déconnecté avec un bouton « Reconnecter », réglage de KaraFun à corriger, envoi à vérifier).
+Le haut de la page reste visible sur chaque écran : l'état de KaraFun (le toucher ouvre ses réglages) et les alertes urgentes (« Je suis là » attendu, Battle demandée, KaraFun déconnecté avec un bouton « Reconnecter », réglage de KaraFun à corriger, envoi à vérifier). Dessous, au début de la soirée, le rappel des réglages à vérifier à l'œil.
 
 **Accueil.** Toucher une table affiche son QR en grand dans la page, avec son nom et une phrase pour les clients : le montrer à ceux qui arrivent ou qui l'ont perdu. Chaque téléphone montre aussi ce QR juste après sa première inscription (« Fais scanner ta table »), puis garde le lien « Faire scanner ma table », replié en une ligne : les clients se le passent eux-mêmes.
 

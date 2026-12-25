@@ -1718,6 +1718,10 @@
     const text = esc(parts.filter(Boolean).join(' '));
     return button ? `<div class="staff-alert with-actions"><span>${text}</span><span class="alert-actions">${button}</span></div>` : `<div class="staff-alert"><span>${text}</span></div>`;
   }
+  // Rappel du début de soirée : ce que KaraFun ne transmet pas se vérifie à
+  // l'œil. « C'est fait » le ferme pour toute la soirée, côté serveur.
+  const startReminderLine = () => !S.startReminder ? '' :
+    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.</span><span class="alert-actions"><button type="button" class="btn small" data-start-reminder-done>C’est fait</button></span></div>';
   // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
   const phoneChoices = new Map();
   // Réglage de KaraFun à corriger (settingsIssues du pont) : ce qui ne va pas,
@@ -1726,9 +1730,9 @@
   const kfAdminFix = who => `Dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche ${who}.`;
   const KF_VIEW_ONLY = 'Dans KaraFun, clique sur « Télécommande », ouvre « Permissions » et ne laisse coché que « Voir la file d’attente ».';
   function kfSetting(issue, who) {
-    if (issue.key === 'rotation') return { cls: 'rights-alert', todo: 'choisis « File d’attente » sous le lecteur',
+    if (issue.key === 'rotation') return { cls: 'rights-alert', todo: 'désactive la « Rotation des chanteurs »',
       text: 'La « Rotation des chanteurs » est activée dans KaraFun : elle entre en conflit avec l’ordre de la file, et KaraFun refuse de retirer un titre. ' +
-        'Sous le lecteur de KaraFun, ouvre la liste « Rotation des chanteurs » et choisis « File d’attente ».' };
+        'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs », puis « Confirmer ».' };
     if (issue.key === 'admin') return { cls: 'rights-alert', todo: `coche ${who} dans « Participants »`,
       text: `${who} n’est pas administrateur dans KaraFun : il ne peut ${issue.refused.length > 1 ? `ni ${issue.refused.join(', ni ')}` : `pas ${issue.refused[0]}`}. ${kfAdminFix(who)}` };
     if (issue.key === 'guests') return { cls: 'rights-alert', todo: 'ne laisse que « Voir la file d’attente » dans « Permissions »',
@@ -1823,8 +1827,9 @@
       (!key.startsWith('kf:') || key === firstSetting?.key)).map(([key, text, actions, cls, more]) => [key, actions ?
       `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
       `<div class="staff-alert${cls ? ` ${cls}` : ''}"><span>${esc(text)}</span>${more ? `<p class="alert-more">${esc(more)}</p>` : ''}<button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
-    // Ordre fixe : KaraFun, bandeau X1, fin de soirée, puis celles d'aujourd'hui.
-    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown].filter(([, html]) => html));
+    // Ordre fixe : KaraFun, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
+    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
+      ['start', startReminderLine()]].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('input', event => {
     const input = event.target.closest?.('[data-phone-limit]');
@@ -1862,6 +1867,7 @@
       return;
     }
     if (event.target.closest?.('[data-banner-ack]')) { bannerAction('/api/staff/auto-close/ack', {}); return; }
+    if (event.target.closest?.('[data-start-reminder-done]')) { act('/api/staff/start-reminder/done', { at: S.startReminder }); return; }
     const phone = event.target.closest?.('[data-phone-request]');
     if (phone) {
       const id = phone.dataset.phoneRequest;
@@ -3119,7 +3125,7 @@
       ['Serveur', esc(kf.base)], ['Code', esc(kf.code)], ['Connecté', kf.connected ? 'oui' : 'non'], ['Données reçues', kf.ready ? 'oui' : 'non'],
       ['Dernier message', kf.lastEventAt ? hhmm(kf.lastEventAt) : '—'], ['Erreur', esc(kf.lastError || '—')],
       ['Demander les options', p?.askOptions === true ? 'coché' : p?.askOptions === false ? 'décoché : dernière ligne du menu « Options » de KaraFun' : '—'],
-      ['Rotation des chanteurs', p?.singerRotation === true ? 'activée : choisis « File d’attente » sous le lecteur de KaraFun' : p?.singerRotation === false ? 'coupée' : '—'],
+      ['Rotation des chanteurs', p?.singerRotation === true ? 'activée : choisis « Désactiver la rotation des chanteurs » dans KaraFun' : p?.singerRotation === false ? 'coupée' : '—'],
       ['Droits reçus', perm ? esc(JSON.stringify(perm)) : '—'], ['Durée moyenne mesurée', `${String(S.avgSlotMin).replace('.', ',')} min`],
       // Compté après chaque titre dans les heures estimées et à la fermeture.
       ['Temps entre deux titres', S.songGapSec == null ? '—' : `${S.songGapSec} s${S.songGapMeasured ? ' (mesuré)' : ' (par défaut, pas encore mesuré)'}`],

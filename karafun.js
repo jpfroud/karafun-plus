@@ -197,8 +197,9 @@ const ADMIN_RIGHTS = [
 // Droits que le bar retire aux invités : il ne leur laisse que « Voir la file
 // d'attente ».
 const GUEST_RIGHTS = [...ADMIN_RIGHTS.slice(1), ['sendPhotos', 'envoyer des photos']];
-// Droits et préférences arrivent dans deux messages, dans un ordre ou dans
-// l'autre : `manageQueue` refusé seul ne dit rien avant ce délai.
+// Droits et préférences arrivent dans deux messages, les préférences d'abord et
+// les droits moins de 10 ms après (KaraFun Stage, 25 décembre 2026). L'autre ordre
+// reste permis : `manageQueue` refusé seul ne dit rien avant ce délai.
 const SETTINGS_SETTLE_MS = 2000;
 // Retrait demandé à KaraFun : sa réponse et sa file arrivent en moins de 0,1 s
 // (relevé du 25 décembre 2026) ; sans elles, le bar n'attend pas davantage.
@@ -440,6 +441,8 @@ class KaraFunBridge extends EventEmitter {
     this.ready = false;
     this.unreachable = false;
     this.queue = [];
+    this.hiddenQueueIds = new Set(); // titres « Hors rotation » (voir _noteHidden)
+    this._sent = { items: [], rotation: false };
     this.status = this.permissions = this.preferences = null;
     this.raw = {};
     this.protocol = null;
@@ -787,6 +790,8 @@ class KaraFunBridge extends EventEmitter {
     const link = this._link, flag = value => (typeof value === 'boolean' ? value : null);
     link.rotation = flag(preferences?.singerRotation);
     link.askOptions = flag(preferences?.askOptions);
+    // Premières préférences de la connexion : sa file, reçue juste avant, en tenait déjà compte.
+    if (!link.preferences) this._sent.rotation = link.rotation === true;
     link.preferences = true;
     // Droits tout juste reçus quand la rotation s'arrête : envoyés avec elle.
     if (link.rights) link.rights.rotated = link.rotation === true || (link.rights.rotated && now - link.rights.at >= SETTINGS_SETTLE_MS);
@@ -837,12 +842,38 @@ class KaraFunBridge extends EventEmitter {
     ].filter(Boolean);
   }
 
+  // « Rotation des chanteurs » activée en pleine soirée : les titres qui
+  // attendaient passent « Hors rotation » et sortent de la file que KaraFun
+  // envoie, sans être ni joués ni retirés. Ils y reviennent quand elle est
+  // désactivée (KaraFun Stage, 25 décembre 2026 : préférences, puis file). Un
+  // titre ajouté pendant la rotation reste dans la file envoyée.
+  _noteHidden(name, data) {
+    if (name === 'status') {
+      // Le lecteur quitte un de ces titres : joué ou passé, il n'attend plus.
+      const left = String(this.status?.current?.queueId);
+      if (left !== String(data?.current?.queueId)) this.hiddenQueueIds.delete(left);
+      return;
+    }
+    const rotation = this.preferences?.singerRotation === true;
+    const shown = new Set(data.map(item => String(item?.queueId)));
+    const waiting = !rotation ? [] : this._sent.rotation ? [...this.hiddenQueueIds] : this._sent.items.map(item => String(item?.queueId));
+    this.hiddenQueueIds = new Set(waiting.filter(id => !shown.has(id)));
+    this._sent = { items: data, rotation };
+  }
+
+  // File suivie : celle que KaraFun envoie, précédée du titre « Hors rotation »
+  // de son lecteur, qui reste en cours ou le prochain.
+  _queueWithHidden() {
+    const loaded = this.status?.current;
+    return loaded && this.hiddenQueueIds.has(String(loaded.queueId)) ? [loaded, ...this._sent.items] : this._sent.items;
+  }
+
   // KaraFun refuse de toucher à sa file (retirer un titre, le régler, le passer
   // en mode Battle) : pourquoi, et où cliquer. null : il l'accepte, ou n'en dit rien.
   queueRefusal() {
     if (this.permissions?.manageQueue !== false) return null;
     return this.preferences?.singerRotation === true ?
-      { why: 'la « Rotation des chanteurs » est activée', fix: 'Sous le lecteur de KaraFun, choisis « File d’attente ».' } : this._notAdmin();
+      { why: 'la « Rotation des chanteurs » est activée', fix: 'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs ».' } : this._notAdmin();
   }
 
   _notAdmin() {
@@ -1008,6 +1039,8 @@ class KaraFunBridge extends EventEmitter {
     }
     this.code = code;
     this.queue = [];
+    this.hiddenQueueIds.clear();
+    this._sent = { items: [], rotation: false };
     this.status = this.permissions = this.preferences = null;
     this.raw = {};
   }
@@ -1231,7 +1264,10 @@ class KaraFunBridge extends EventEmitter {
   }
 
   _accept(name, data) {
+    const hiding = this.hiddenQueueIds.size > 0;
+    if (name === 'queue' || name === 'status') this._noteHidden(name, data);
     this[name] = data;
+    if (hiding || this.hiddenQueueIds.size) this.queue = this._queueWithHidden();
     if (name === 'status') this.statusSession = this.kcsSession;
     if (name === 'permissions') { this._checkPermissions(data); this._noteRights(data); }
     if (name === 'preferences') this._notePreferences(data);
@@ -2007,15 +2043,17 @@ class KaraFunBridge extends EventEmitter {
     const { type, message: text } = message.payload || {};
     const { why, fix } = this.queueRefusal() || (type === 3 ?
       { why: `${this.username} n’a pas le droit « Gérer la file d’attente »`,
-        fix: `Dans KaraFun, coupe la « Rotation des chanteurs », ou coche ${this.username} dans « Télécommande », « Participants ».` } :
+        fix: `Dans KaraFun, désactive la « Rotation des chanteurs », ou coche ${this.username} dans « Télécommande », « Participants ».` } :
       { why: kcsReason(text) || kcsReason(type) || 'erreur inconnue', fix: 'Retire-le dans KaraFun.' });
     this._endRemoval(removal, 'refused', why, `KaraFun refuse de retirer ce titre : ${why}. ${fix}`);
   }
 
   // Le retrait est fait quand le titre n'est plus dans la file de KaraFun, ni
-  // sur son lecteur : KaraFun sort aussi de sa file le titre qu'il lance.
+  // sur son lecteur : KaraFun sort aussi de sa file le titre qu'il lance. Un
+  // titre « Hors rotation » n'est pas sorti : KaraFun ne le montre plus.
   _checkRemovals() {
     for (const removal of this._removals) {
+      if (this.hiddenQueueIds.has(removal.queueId)) continue;
       if ([...this.queue, this.status?.current].every(item => String(item?.queueId) !== removal.queueId)) this._endRemoval(removal);
     }
   }

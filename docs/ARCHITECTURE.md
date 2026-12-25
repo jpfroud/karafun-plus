@@ -170,5 +170,5 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 | une route | les tables de routes de `server.js` | le droit exigé (table, personne, bar), un essai par refus |
 | une donnée de la soirée | `night-state.js` | l'ancienne sauvegarde sans ce champ, `FULL_RESTORE_SINCE` |
 | le dialogue avec KaraFun | `karafun.js`, `fake-karafun.js` | un essai réel de la télécommande, hors service |
-| une alerte de réglage de KaraFun | `settingsIssues` dans `karafun.js`, `kfSetting` dans `public/staff.html` | la liste « Les réglages de KaraFun » du guide du bar |
+| une alerte de réglage de KaraFun | `settingsIssues` dans `karafun.js`, `kfSetting` dans `public/staff.html` ; ce qu'il ne transmet pas : `startReminder` dans `server.js` | la liste « Les réglages de KaraFun » du guide du bar |
 | le déploiement | `deploy/`, `Dockerfile` | [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md), `test/verifier-image.sh` |

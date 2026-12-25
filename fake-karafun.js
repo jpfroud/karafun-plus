@@ -299,7 +299,10 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
     for (const client of clients) if (client.named) client.ws.send(text);
   };
   const sendStatus = kcsState => toAll('remote.StatusEvent', { status: statusPayload(kcsState) });
-  const broadcast = () => { toAll('remote.QueueEvent', { queue: { items: queue.map(kcsItem) } }); sendStatus(); };
+  // File telle que KaraFun l'envoie : sans les titres « Hors rotation » (`aside`, setPreferences).
+  const shownQueue = () => ({ queue: { items: queue.filter(it => !it.aside).map(kcsItem) } });
+  const sendQueue = () => toAll('remote.QueueEvent', shownQueue());
+  const broadcast = () => { sendQueue(); sendStatus(); };
   const sendPermissions = () => toAll('remote.PermissionsUpdateEvent', { permissions: permissions() });
 
   function playFirst(manual = false) {
@@ -316,7 +319,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
     sendStatus(1);
     queue[0].status = 'playing';
     live = liveFrom(queue[0].options);
-    toAll('remote.QueueEvent', { queue: { items: queue.map(kcsItem) } });
+    sendQueue();
     sendStatus(2);
     sendStatus(3);
     state = 'playing';
@@ -375,7 +378,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
         client.named = true;
         if (first) {
           send(client, 'remote.StatusEvent', { status: statusPayload() });
-          send(client, 'remote.QueueEvent', { queue: { items: queue.map(kcsItem) } });
+          send(client, 'remote.QueueEvent', shownQueue());
           send(client, 'remote.PermissionsUpdateEvent', { permissions: permissions() });
           send(client, 'remote.PreferencesUpdateEvent', { preferences });
           send(client, 'remote.ConfigurationUpdateEvent', { configuration: CONFIGURATION });
@@ -499,17 +502,23 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
       if (autoplay && !wasBattle) playFirst();
       else { state = 'infoscreen'; broadcast(); }
     } },
+    // Titre supprimé à la main dans KaraFun ; « Hors rotation », rien n'est envoyé.
+    drop: queueId => { queue = queue.filter(it => String(it.queueId) !== String(queueId)); if (!preferences.singerRotation) broadcast(); },
     state: () => ({ state, queue: withIds() }),
-    // Réglage changé dans KaraFun, annoncé aux télécommandes. La rotation change aussi
-    // leurs droits ; l'ordre de ces deux messages n'a pas été relevé : `rightsFirst`
-    // envoie les droits d'abord.
+    // Réglage changé dans KaraFun, annoncé aux télécommandes. La rotation, comme dans
+    // KaraFun Stage le 25 décembre 2026 : préférences, file, puis droits en moins de 10 ms.
+    // Activée, elle met les titres qui attendent « Hors rotation » : ils ne sont plus dans la
+    // file envoyée (celui du lecteur reste dans l'état) ; coupée, ils y reviennent.
+    // `rightsFirst` : les droits d'abord, ordre jamais vu.
     setPreferences: (changes, { rightsFirst = false } = {}) => {
       const rotation = preferences.singerRotation;
       preferences = { ...preferences, ...changes };
-      const rightsToo = preferences.singerRotation !== rotation;
-      if (rightsToo && rightsFirst) sendPermissions();
+      const turned = preferences.singerRotation !== rotation;
+      if (turned) for (const it of queue) it.aside = preferences.singerRotation;
+      if (turned && rightsFirst) sendPermissions();
       toAll('remote.PreferencesUpdateEvent', { preferences });
-      if (rightsToo && !rightsFirst) sendPermissions();
+      if (turned) sendQueue();
+      if (turned && !rightsFirst) sendPermissions();
     },
     // Télécommandes cochées ou non dans « Participants » ; `open` : droits laissés aux
     // invités en plus de « Voir la file d'attente ».

@@ -209,7 +209,7 @@ Dans `server.js` (A2 du plan du 8 novembre).
 
 - `checkEveningEnd(now, appel)` tourne au démarrage, avant `connectKaraFun()`, chaque minute et dans `sync()` (hors démo), sous une seule garde (`guardEveningEnd`) ; il demande `eveningEndAction` (`evening-bounds.js`, pure) et fait la remise à zéro (`clearEvening({ by: 'auto' })`), le découpage (`journal.splitAt`), l'attente (`sendStop` « evening-end »), le bandeau d'une coupure du démarrage (`holdPreviousEvening`) ou rien.
 - Son état vivant, `eveningEnd`, n'est jamais sauvegardé ; `staffState` en tire `eveningIssue`.
-- Sauvegardés avec la soirée : `settings.autoClose`, le bandeau X1 de la page du bar (`kind` reset ou split, `at`, `closedAt`, `eveningId`… voir le plan), effacé par « OK » (`/api/staff/auto-close/ack`) ou après 24 h ; `settings.splitHandledAt`, la marque durable d'un découpage traité ; `settings.autoNewEvening`, l'interrupteur « Nouvelle soirée automatique le matin ».
+- Sauvegardés avec la soirée : `settings.autoClose`, le bandeau X1 de la page du bar (`kind` reset ou split, `at`, `closedAt`, `eveningId`… voir le plan), effacé par « OK » (`/api/staff/auto-close/ack`) ou après 24 h ; `settings.startReminderDone`, le début de la soirée dont le rappel est fermé (« Réglages de KaraFun ») ; `settings.splitHandledAt`, la marque durable d'un découpage traité ; `settings.autoNewEvening`, l'interrupteur « Nouvelle soirée automatique le matin ».
 - `settings.auto` ne s'écrit que par `setAuto`, qui remet `autoClose.autoStopped` à faux quand l'envoi revient.
 - Les lignes du journal du serveur de cette fin commencent par « Fin de soirée : », sans prénom.
 - Depuis le 20 décembre 2026 (demande du gérant), la remise à zéro automatique remet aussi toutes les options du bar par défaut ; depuis le 21 décembre, à deux niveaux.
@@ -814,17 +814,28 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 
 **Ce que KaraFun transmet** (relevé du même jour, KaraFun et KaraFun Stage 3.15.0, un réglage basculé à la fois) :
 
-- `remote.PreferencesUpdateEvent` : `askOptions` est « Demander les options », `singerRotation` est « Rotation des chanteurs ». `remote.PermissionsUpdateEvent` : les droits de la file, et d'elle seule.
-- Rien pour « Démarrer en pause », le double-clic, le QR code, la bannière et la musique d'attente : ils restent « à vérifier à l'œil ». « Démarrer en pause » ne se devine pas : un titre que le bar lance dans KaraFun donne les mêmes messages.
+- `remote.PreferencesUpdateEvent` : `askOptions` est « Demander les options », `singerRotation` est « Rotation des chanteurs » (KaraFun Stage seulement : le KaraFun ordinaire ne l'a pas). `remote.PermissionsUpdateEvent` : les droits de la file, et d'elle seule.
+- Rien pour « Démarrer en pause », le double-clic, le QR code et la musique d'attente, dans les deux logiciels, ni pour la bannière défilante de KaraFun Stage : ils restent « à vérifier à l'œil ». « Démarrer en pause » ne se devine pas : un titre que le bar lance dans KaraFun donne les mêmes messages.
 - Rotation activée, même un administrateur reçoit `manageQueue: false`, et KaraFun refuse un retrait (`Error` de type 3). L'ajout, la lecture et « Passer » marchent.
+- Quand la rotation change, KaraFun Stage envoie en moins de 10 ms les préférences, puis sa file, puis les droits. Activée, elle met les titres qui attendent « Hors rotation » : la file reçue est vide, et le titre du lecteur ne reste que dans l'état. Désactivée, ils reviennent dans la file avec le même `queueId`.
+- La liste au-dessus de la file de KaraFun Stage : « File d'attente » change seulement l'affichage, sans message ; seul « Désactiver la rotation des chanteurs », puis « Confirmer », coupe la rotation.
 - Sans abonnement qui règle les permissions, tout participant reçoit tous les droits, comme un administrateur : aucune alerte n'est possible.
 
 **Règles des alertes** (`KaraFunBridge#settingsIssues`, `kfSetting` dans `public/staff.html`) :
 
 - Seulement sur une valeur reçue, strictement `true` ou `false`. Champ absent, KaraFun déconnecté, droits pas encore reçus : `null`, donc aucune alerte ; une alerte fermée le reste après la coupure.
 - Une seule à la fois, la plus grave d'abord : rotation, administrateur, invités, « Demander les options ». Les suivantes sont rappelées dessous. Elle prévient ; elle n'arrête ni l'envoi, ni la soirée.
-- Droits et préférences arrivent dans deux messages, dans un ordre qui n'a pas été relevé quand la rotation change : `manageQueue` refusé seul ne dit rien pendant 2 s (`SETTINGS_SETTLE_MS`). Les droits reçus pendant la rotation (`rotated`) ne disent rien des invités, même une fois coupée, tant que KaraFun n'en a pas renvoyé.
+- Droits et préférences arrivent dans deux messages : `manageQueue` refusé seul ne dit rien pendant 2 s (`SETTINGS_SETTLE_MS`). Les droits reçus pendant la rotation (`rotated`) ne disent rien des invités, même une fois coupée, tant que KaraFun n'en a pas renvoyé.
 - Les textes reprennent les mots de KaraFun et ne disent que des conséquences vérifiées.
+
+**Titres « Hors rotation »** (`KaraFunBridge#_noteHidden`, `hiddenInKaraFun` dans `server.js`) : un titre absent de la file reçue passait pour joué ou passé, et son chanteur perdait sa chanson. Ceux qui attendaient quand la rotation a été activée restent suivis, sans verdict ni retrait annoncé, jusqu'à la première file reçue une fois la rotation désactivée. Ils ne retiennent pas l'envoi des suivants. Celui du lecteur reste le prochain. Limite : après un redémarrage de l'application, rotation toujours activée, un titre « Hors rotation » passe pour passé.
+
+**Rappel de début de soirée** (demande du gérant du même jour) : « Démarrer en pause » et « Afficher le QR Code sur l'écran » sont obligatoires et ne se voient pas dans les messages. Un bandeau gris, sous les alertes, les rappelle à chaque nouvelle soirée.
+
+- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « C'est fait » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
+- La clé est le début de la soirée, pas son identifiant : une soirée découpée le matin garde le sien, et le rappel doit revenir.
+- Ni `bootId`, ni la mémoire du navigateur : fermé sur un appareil, il l'est sur tous, rechargement et redémarrage compris.
+- La page envoie le début qu'elle affichait : si une nouvelle soirée a commencé entre-temps, le serveur refuse (409) et le rappel reste.
 
 ### Battle
 

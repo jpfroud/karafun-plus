@@ -66,6 +66,10 @@ const DAY_MS = 24 * 3600 * 1000;
 // et le repère de la place de chacun (`placeTurn`, aussi dans le reçu d'un
 // envoi et dans une place cédée, `givenWait`) ; une v3.9 les ignore : la
 // soirée y reprend dans le mode par tours réglé avant, sans ces places.
+// Depuis, sans changer cette version, car une v4.0.0 les garde sans s'en
+// servir et n'y perd rien : le rappel du début de soirée fermé
+// (`settings.startReminderDone`) et le titre « Hors rotation » déjà signalé
+// au bar (`tracked[].hiddenNoted`).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js

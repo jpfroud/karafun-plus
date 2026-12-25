@@ -1650,6 +1650,55 @@ test('A2 : « OK » du bandeau (auto-close/ack) : un autre at, mal formé compri
   assert.deepEqual([again.status, again.body.code, again.body.error], [409, 'BANNER_CLOSED', 'Bandeau déjà fermé.']);
 });
 
+// Rappel du début de soirée (demande du 25 décembre 2026) : « Démarrer en pause » et le QR code
+// ne sont pas transmis par KaraFun. La fermeture suit la soirée, pas le démarrage du programme.
+test('rappel du début de soirée : « C’est fait » le ferme pour toute la soirée, redémarrage compris ; chaque nouvelle soirée le ramène', async () => {
+  const reminder = f => f.staffState().startReminder;
+  const done = (f, at) => call(f, 'POST', staff(f, '/api/staff/start-reminder/done'), { body: { at } });
+  const { f } = await firstNight();
+  const id = f.journal.id;
+  const first = f.journal.current.meta.startedAt;
+  assert.equal(reminder(f), first, 'première soirée : rappel affiché, inscriptions comprises');
+  // Page restée ouverte sur une autre soirée, ou demande mal formée : rien n'est fermé.
+  for (const wrong of [first - 1, String(first), null, undefined, [first]]) {
+    const out = await done(f, wrong);
+    assert.deepEqual([out.status, out.body.code, out.body.error], [409, 'NEW_EVENING', 'Nouvelle soirée commencée : le rappel reste affiché.'], String(wrong));
+  }
+  assert.equal(reminder(f), first, 'rien n’est fermé');
+  for (const again of [1, 2]) assert.equal((await done(f, first)).status, 200, `geste ${again}, par exemple depuis un second appareil`);
+  assert.equal(reminder(f), null, 'fermé, page rechargée comprise');
+
+  // Redémarrage en pleine soirée : même soirée, toujours fermé.
+  const g = harness({ persistent: true, memory: f.memory, loaded: plain(f.saves.at(-1)) });
+  g.startNight();
+  assert.equal(g.journal.id, id, 'même soirée');
+  assert.equal(reminder(g), null, 'fermé avant le redémarrage : il le reste');
+
+  // Nouvelle soirée du matin, puis « Supprimer toutes les tables » : il revient chaque fois.
+  assert.equal(g.checkEveningEnd(morningOf(g) + DAY, 'minute').action, 'reset');
+  assert.notEqual(g.journal.id, id);
+  assert.ok(reminder(g) > first, 'nouvelle soirée automatique');
+  assert.equal((await done(g, first)).status, 409, 'page restée sur la soirée d’avant');
+  const second = reminder(g);
+  assert.equal((await done(g, second)).status, 200);
+  assert.equal(reminder(g), null);
+  assert.equal((await call(g, 'POST', staff(g, '/api/staff/tables-clear'), { body: { confirmation: 'SUPPRIMER TOUTES LES TABLES' } })).status, 200);
+  assert.ok(reminder(g) > second, '« Supprimer toutes les tables »');
+
+  // Programme laissé ouvert, soirée découpée à la reprise : c'est une nouvelle
+  // soirée aussi, même si elle garde son identifiant.
+  const { f: h, pA } = await firstNight();
+  assert.equal((await done(h, reminder(h))).status, 200);
+  const cut = morningOf(h);
+  h.journal.append('song.requested', { personId: pA, entryId: 'e-apres', songId: 7, title: 'Après' }, cut + 3600000);
+  assert.equal(h.checkEveningEnd(cut + 2 * 3600000, 'minute').action, 'split');
+  assert.equal(reminder(h), cut, 'soirée découpée');
+  assert.equal((await done(h, cut)).status, 200);
+  const k = harness({ persistent: true, memory: h.memory, loaded: plain(h.saves.at(-1)) });
+  k.startNight();
+  assert.equal(reminder(k), null, 'fermé dans la soirée découpée, puis redémarrage');
+});
+
 test('A2 : previousEvening et « Retirer les personnes de la soirée précédente » : rangées par table puis prénom, liste partielle, personne active depuis gardée, inconnus et partis ignorés, 400 et 409 sans rien au journal, person.left previous-evening, vide sans bandeau du découpage', async () => {
   const { f, pB, pC, pL, cut, banner } = await splitBanner();
   const shown = plain(f.staffState().previousEvening);
