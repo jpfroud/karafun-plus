@@ -1,12 +1,12 @@
 'use strict';
 // Veille des versions (scripts/veille-versions.js), sans réseau : les réponses de
 // endoflife.date, du registre npm et de GitHub sont simulées, sur le modèle de
-// leurs réponses réelles du 6 novembre 2026. Le premier test lit les vrais
-// fichiers du dépôt : un changement de leur forme se voit ici, pas le lundi.
+// leurs réponses réelles du 6 novembre 2026, celles de KaraFun du 26 décembre 2026. Le premier test lit les vrais
+// fichiers du dépôt : un changement de leur forme se voit ici, pas pendant la veille.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { versionsEnService, comparer, alertesCycle, alertesOutil, parutionsNpm, parutionsGithub, cyclesLus, corpsIssue, veille, CYCLES, OUTILS, MARQUE } = require('../scripts/veille-versions');
+const { versionsEnService, comparer, alertesCycle, alertesOutil, parutionsNpm, parutionsGithub, cyclesLus, corpsIssue, versionsDuGuide, versionKarafun, veille, CYCLES, OUTILS, KARAFUN, FICHE, MARQUE } = require('../scripts/veille-versions');
 
 const cycle = id => CYCLES.find(c => c.id === id);
 const outil = id => OUTILS.find(o => o.id === id);
@@ -160,6 +160,14 @@ test('V6 un outil hors Dependabot alerte après 7 jours, comme le délai de Depe
   assert.deepEqual(alertesOutil(outil('trivy'), { ...EN_SERVICE, trivy: '0.76.2' }, github, AUJOURDHUI), [], 'déjà à jour');
 });
 
+const renvoi = (vers, status = 302) => ({ status, vers });
+const TELECHARGEMENTS = {
+  'https://www.karafun.com/download/windows.html': renvoi('https://cdn.exemple.test/sl/1/a/KaraFun-Setup-3.15.0.164-Standalone.exe'),
+  'https://www.karafun.com/download/mac.html': renvoi('https://cdn.exemple.test/sl/1/b/KaraFun_2.19.0.dmg'),
+  'https://business.karafun.com/stage/download/windows': renvoi('https://cdn.exemple.test/sl/1/c/KaraFun-Stage-Setup-3.15.0.164-Standalone.exe'),
+  'https://business.karafun.com/stage/download/mac': renvoi('https://cdn.exemple.test/sl/1/d/KaraFun_Stage_1.1.0.dmg'),
+};
+
 // Réseau simulé : réponses par adresse, écritures notées.
 function reseau({ issues = [], reponses = {}, refus = null, assignees = [{ login: 'proprietaire' }] } = {}) {
   const ecritures = [];
@@ -173,6 +181,7 @@ function reseau({ issues = [], reponses = {}, refus = null, assignees = [{ login
     'https://api.github.com/repos/aquasecurity/trivy/releases?per_page=30': [{ tag_name: 'v0.76.1', published_at: '2026-10-21T00:00:00Z' }],
     'https://api.github.com/repos/zizmorcore/zizmor/releases?per_page=30': [{ tag_name: 'v1.32.0', published_at: '2026-11-02T00:00:00Z' }],
     'https://api.github.com/repos/rhysd/actionlint/releases?per_page=30': [{ tag_name: 'v1.7.12', published_at: '2026-03-30T00:00:00Z' }],
+    ...TELECHARGEMENTS,
     ...reponses,
   };
   const appel = async (url, options = {}) => {
@@ -184,12 +193,22 @@ function reseau({ issues = [], reponses = {}, refus = null, assignees = [{ login
     if (url.includes('/repos/proprietaire/depot/issues?')) return { ok: true, status: 200, json: async () => issues };
     if (!(url in table)) throw new Error(`adresse inattendue : ${url}`);
     const reponse = table[url];
+    if (reponse.vers !== undefined) {
+      assert.equal(options.redirect, 'manual', 'la redirection se lit, le logiciel ne se télécharge pas');
+      return { ok: false, status: reponse.status, headers: new Headers(reponse.vers === null ? {} : { location: reponse.vers }) };
+    }
     if (typeof reponse === 'number') return { ok: false, status: reponse, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => reponse };
   };
   return { appel, ecritures };
 }
+const FICHE_ESSAI = {
+  images: { 'pause.webp': { logiciel: 'karafun', systeme: 'windows', version: '3.15.0.164' }, 'code.webp': { logiciel: 'karafun', systeme: 'windows', version: '3.15.0.164' },
+    'stage-pause.webp': { logiciel: 'stage', systeme: 'windows', version: '3.15.0.164' } },
+  sansImage: { 'karafun-mac': { version: '2.19.0' }, 'stage-mac': { version: '1.1.0' } },
+};
 const FICHIERS = {
+  [FICHE]: JSON.stringify(FICHE_ESSAI),
   Dockerfile: 'FROM maven:3.10-eclipse-temurin-25@sha256:a AS s\nFROM eclipse-temurin:25-jdk@sha256:b AS j\nFROM node:26-trixie-slim@sha256:c\n',
   '.github/workflows/ci.yml': 'runs-on: ubuntu-26.04\nrun: npm install --global playwright@1.64.1\nrhysd/actionlint:1.7.12@sha256:d\n',
   '.github/workflows/securite.yml': `TRIVY_VERSION: v0.76.1\n      - uses: zizmorcore/zizmor-action@${'a'.repeat(40)} # v0.8.1\n        with:\n          # version fixée\n          version: 1.32.0\n`,
@@ -283,16 +302,16 @@ test('V13 une issue ouverte sans assigné fait échouer : personne ne serait pr�
   await assert.rejects(lancer(filet), /issue #7 ouverte sans assigné/);
 });
 
-test('V14 un message refusé laisse l’issue telle quelle : le lundi suivant le renvoie', async () => {
+test('V14 un message refusé laisse l’issue telle quelle : le lendemain le renvoie', async () => {
   const [alerteTrivy] = alertesOutil(outil('trivy'), EN_SERVICE, [{ version: '0.76.2', date: '2026-10-20T00:00:00Z' }], AUJOURDHUI);
   const issue = { number: 3, body: corpsIssue([alerteTrivy]) };
   const reponses = { ...NOUVELLE_TRIVY, ...NOUVEAU_ZIZMOR };
   const panne = reseau({ issues: [issue], reponses, refus: '/issues/3/comments' });
   await assert.rejects(lancer(panne), /HTTP 500/);
   assert.deepEqual(panne.ecritures, [], 'corps inchangé : les clés restent les anciennes');
-  const lundiSuivant = reseau({ issues: [issue], reponses });
-  await lancer(lundiSuivant);
-  assert.deepEqual(lundiSuivant.ecritures.map(e => [e.methode, e.url]), [['POST', '/issues/3/comments'], ['PATCH', '/issues/3']]);
+  const lendemain = reseau({ issues: [issue], reponses });
+  await lancer(lendemain);
+  assert.deepEqual(lendemain.ecritures.map(e => [e.methode, e.url]), [['POST', '/issues/3/comments'], ['PATCH', '/issues/3']]);
 });
 
 test('V15 du texte ajouté au-dessus du marqueur n’ouvre pas une seconde issue', async () => {
@@ -313,4 +332,50 @@ test('V16 un champ renommé par la source ne ferme jamais l’issue', async () =
 test('V17 la version de zizmor se lit sous son action, pas sur un autre « version: »', () => {
   const lues = versionsEnService(fichier => fichier === '.github/workflows/securite.yml' ? `          version: 9.9.9\n${FICHIERS[fichier]}` : FICHIERS[fichier]);
   assert.equal(lues.zizmor, '1.32.0');
+});
+
+test('V18 un nouveau KaraFun alerte le jour même et dit ce que montre le guide', async () => {
+  const windows = 'https://www.karafun.com/download/windows.html', mac = 'https://www.karafun.com/download/mac.html';
+  const filet = reseau({ reponses: { [windows]: renvoi('https://cdn.exemple.test/x/KaraFun-Setup-3.16.0.12-Standalone.exe') } });
+  const { alertes: [alerte, ...reste] } = await lancer(filet);
+  assert.deepEqual(reste, []);
+  assert.equal(alerte.cle, 'karafun-windows:3.16.0.12');
+  assert.equal(alerte.raison, 'le guide montre 3.15.0.164, KaraFun est à 3.16.0.12 : 2 images à vérifier');
+  const [{ corps }] = filet.ecritures;
+  assert.equal(corps.title, 'Veille des versions : KaraFun a changé, guide à vérifier');
+  assert.match(corps.body, /\| \[KaraFun Windows\]\(https:\/\/www\.karafun\.com\/download\/windows\.html\) \| 3\.15\.0\.164 \| 3\.16\.0\.12 \| le guide montre/);
+  assert.match(corps.body, /scripts\/guide-captures\.json/);
+  assert.doesNotMatch(corps.body, /Une montée change/, 'consigne des outils : hors sujet ici');
+
+  // Sur Mac, le guide n'a pas d'image : le dire. Le message de l'issue ne répète pas les versions.
+  const issue = { number: 3, body: corps.body };
+  const plus = reseau({ issues: [issue], reponses: { ...NOUVELLE_TRIVY, [mac]: renvoi('https://cdn.exemple.test/x/KaraFun_2.20.0.dmg') } });
+  await lancer(plus);
+  assert.equal(plus.ecritures[0].corps.body, 'Nouveau :\n\n- Trivy : nouvelle version, 0.76.1 en service, 0.76.2 proposé\n- KaraFun Mac : KaraFun est passé de 2.19.0 à 2.20.0 ; aucune image dans le guide, essai à refaire');
+  assert.equal(plus.ecritures[1].corps.title, 'Veille des versions : KaraFun a changé, guide à vérifier, 1 remontée à faire');
+  assert.match(plus.ecritures[1].corps.body, /Une montée change/);
+});
+
+test('V19 une adresse de KaraFun illisible fait échouer, sans rien écrire', async () => {
+  for (const { id, lien } of KARAFUN) {
+    for (const reponse of [renvoi(null), renvoi(null, 200), renvoi(null, 404), renvoi('https://cdn.exemple.test/accueil'), renvoi('http://['), renvoi('https://cdn.exemple.test/x/KaraFun-derniere.exe')]) {
+      const filet = reseau({ reponses: { ...NOUVELLE_TRIVY, [lien]: reponse } });
+      await assert.rejects(lancer(filet), /redirection attendue|version introuvable dans la redirection/, `${id} ${JSON.stringify(reponse)}`);
+      assert.deepEqual(filet.ecritures, []);
+    }
+  }
+  // Stage servi à la place de KaraFun, ou Windows à la place du Mac : jamais comparé.
+  const [windows, , stage] = KARAFUN;
+  const filet = reseau({ reponses: { [windows.lien]: TELECHARGEMENTS[stage.lien] } });
+  await assert.rejects(versionKarafun(filet.appel, windows), /version introuvable/);
+});
+
+test('V20 la fiche des captures donne la plus ancienne version montrée, et rien d’illisible ne passe', () => {
+  const lire = changer => { const fiche = structuredClone(FICHE_ESSAI); changer(fiche); return versionsDuGuide(JSON.stringify(fiche)); };
+  assert.deepEqual(lire(f => { f.images['code.webp'].version = '3.16.0.12'; })['karafun-windows'], { version: '3.15.0.164', images: 2 }, 'une image pas encore revue suffit');
+  assert.deepEqual(lire(() => {})['karafun-mac'], { version: '2.19.0', images: 0 });
+  assert.throws(() => lire(f => { delete f.sansImage['stage-mac']; }), /stage-mac absent/);
+  assert.throws(() => lire(f => { f.images['code.webp'].version = 'la dernière'; }), /illisible/);
+  assert.throws(() => lire(f => { f.images['code.webp'].systeme = 'linux'; }), /karafun-linux/);
+  assert.throws(() => lire(f => { f.sansImage['karafun-windows'] = { version: '3.15.0.164' }; }), /avec et sans image/);
 });
