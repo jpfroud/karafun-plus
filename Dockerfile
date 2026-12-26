@@ -1,6 +1,6 @@
 # Images de base épinglées par empreinte (index multi-architecture) : même
-# construction partout, sauf les mises à niveau ciblées de paquets Debian de l'étape
-# finale (version du jour de Debian, SECURITY.md) ; Dependabot propose chaque
+# construction partout, sauf les mises à niveau ciblées de paquets Debian que l'étape
+# finale fait parfois (version du jour de Debian, SECURITY.md) ; Dependabot propose chaque
 # nouvelle empreinte en PR. Chaque mise à niveau ciblée ne touche que son paquet
 # (APT::Get::Upgrade-By-Source-Package=false) : sinon apt mettrait aussi à niveau
 # les autres paquets installés de la même source, et leur propre étape, les trouvant
@@ -24,7 +24,7 @@ RUN jlink --add-modules java.base,java.xml,java.logging,java.management,jdk.mana
       --output /solver-runtime \
  && /solver-runtime/bin/java --version
 
-FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS deps
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 ARG VERSION
 ARG COMMIT
 ARG BUILT_AT
@@ -37,7 +37,7 @@ COPY . .
 RUN node scripts/preparer-livrable.js /livrable \
  && cp -R node_modules /livrable/node_modules
 
-FROM node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 ARG VERSION
 ARG COMMIT
 ARG BUILT_AT
@@ -57,124 +57,6 @@ COPY --from=deps /livrable/ ./
 COPY --from=solveur /build/solver/target/karafun-solver.jar solver/karafun-solver.jar
 COPY --from=solveur /build/LICENCES-JAVA/ LICENCES-JAVA/
 COPY --from=jre /solver-runtime/ solver-runtime/
-# Correctif de zlib publié par Debian (CVE-2026-76844, CVE-2026-85091) que
-# l'image node:26-trixie-slim n'embarque pas encore (zlib1g +b1 au 16 novembre
-# 2026). Mise à niveau de ce seul paquet, puis version vérifiée : un miroir de
-# Debian en retard (une architecture à la traîne) laisserait sinon l'ancienne,
-# sans erreur. À retirer dès que l'empreinte de l'image de base contient le
-# correctif : la construction échoue alors en le disant. Le retrait se fait dans
-# la PR d'empreinte de Dependabot elle-même, qui se fusionne ensuite à la main :
-# sans l'étape, l'ancienne empreinte, gardée, serait refusée par Trivy (SECURITY.md).
-RUN corrige=1:1.3.dfsg+really1.3.1-1+deb13u1 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge "$corrige"; then \
-      echo "zlib1g de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade zlib1g \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge "$corrige"; then \
-      echo "zlib1g sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
-# Correctif de la libzstd1 de Debian (CVE-2026-124851, DSA-6657-1) que l'image
-# node:26-trixie-slim n'embarque pas encore (1.5.7+dfsg-1 au 26 novembre 2026).
-# Mise à niveau de ce seul paquet, puis version vérifiée : un miroir de Debian en
-# retard laisserait sinon l'ancienne, sans erreur. À retirer dès que l'empreinte de
-# l'image de base contient le correctif : la construction échoue alors en le disant,
-# et le retrait se fait dans la PR d'empreinte de Dependabot (SECURITY.md).
-RUN corrige=1.5.7+dfsg-1+deb13u1 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge "$corrige"; then \
-      echo "libzstd1 de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libzstd1 \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge "$corrige"; then \
-      echo "libzstd1 sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
-# Correctif d'OpenSSL publié par Debian (CVE-2026-107494, CVE-2026-124709) que
-# l'image node:26-trixie-slim n'embarque pas encore (3.5.7-1~deb13u3 au
-# 6 décembre 2026), pour ses deux paquets installés, libssl3t64 et
-# openssl-provider-legacy : une étape chacun. Mise à niveau de ce seul paquet, puis
-# version vérifiée : un miroir de Debian en retard laisserait sinon l'ancienne,
-# sans erreur. À retirer dès que l'empreinte de l'image de base contient le
-# correctif : la construction échoue alors en le disant, et le retrait se fait
-# dans la PR d'empreinte de Dependabot (SECURITY.md).
-RUN corrige=3.5.10-1~deb13u1 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge "$corrige"; then \
-      echo "libssl3t64 de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libssl3t64 \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssl3t64)" ge "$corrige"; then \
-      echo "libssl3t64 sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
-RUN corrige=3.5.10-1~deb13u1 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge "$corrige"; then \
-      echo "openssl-provider-legacy de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade openssl-provider-legacy \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge "$corrige"; then \
-      echo "openssl-provider-legacy sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
-# Correctif de la glibc publié par Debian (CVE-2026-136270) que l'image
-# node:26-trixie-slim n'embarque pas encore (2.41-12+deb13u4 au 14 décembre 2026),
-# pour ses deux paquets installés, libc6 et libc-bin : une étape chacun (libc-bin
-# accepte toute libc6 2.41, l'une monte sans l'autre). Mise à niveau de ce seul
-# paquet, puis version vérifiée : un miroir de Debian en retard laisserait sinon
-# l'ancienne, sans erreur. À retirer dès que l'empreinte de l'image de base
-# contient le correctif : la construction échoue alors en le disant, et le retrait
-# se fait dans la PR d'empreinte de Dependabot (SECURITY.md).
-RUN corrige=2.41-12+deb13u6 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge "$corrige"; then \
-      echo "libc6 de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libc6 \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge "$corrige"; then \
-      echo "libc6 sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
-RUN corrige=2.41-12+deb13u6 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge "$corrige"; then \
-      echo "libc-bin de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade libc-bin \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge "$corrige"; then \
-      echo "libc-bin sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
-# Correctif de shadow publié par Debian (CVE-2026-150246) que l'image
-# node:26-trixie-slim n'embarque pas encore (1:4.17.4-2 au 18 décembre 2026),
-# pour ses deux paquets installés, login.defs et passwd : une étape chacun
-# (passwd dépend de login.defs sans version, l'un monte sans l'autre). Mise à
-# niveau de ce seul paquet, puis version vérifiée : un miroir de Debian en retard
-# laisserait sinon l'ancienne, sans erreur. À retirer dès que l'empreinte de
-# l'image de base contient le correctif : la construction échoue alors en le
-# disant, et le retrait se fait dans la PR d'empreinte de Dependabot (SECURITY.md).
-RUN corrige=1:4.17.5-0+deb13u1 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge "$corrige"; then \
-      echo "login.defs de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade login.defs \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge "$corrige"; then \
-      echo "login.defs sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
-RUN corrige=1:4.17.5-0+deb13u1 \
- && if dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge "$corrige"; then \
-      echo "passwd de l'image de base déjà corrigé : retirer cette étape dans cette même PR (SECURITY.md)." >&2; exit 1; \
-    fi \
- && apt-get update \
- && apt-get install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false --only-upgrade passwd \
- && rm -rf /var/lib/apt/lists/* \
- && if ! dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge "$corrige"; then \
-      echo "passwd sans le correctif de Debian ($corrige) après la mise à niveau : construction arrêtée." >&2; exit 1; \
-    fi
 # L'application n'utilise que node : npm, npx, corepack et yarn de l'image de
 # base (et leurs propres dépendances, souvent signalées vulnérables) sont retirés.
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \

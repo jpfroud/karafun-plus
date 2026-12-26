@@ -4,6 +4,10 @@
 # quelques jours à l'écosystème pour retirer une version piégée avant qu'elle
 # arrive ici. Fusion automatique des correctifs mineurs : workflow
 # « Dependabot : fusion automatique » ; règles et exceptions dans SECURITY.md.
+# Chaque jour, une heure à chacun : `main` exige une branche à jour, donc deux PR
+# ouvertes ensemble se bloquent (la première fusionne, l'autre reste en retard) ;
+# et une image refaite chaque semaine n'avait jamais 7 jours le lundi. Maven et les
+# actions, toujours relus par une personne, restent au lundi.
 # Aucun label réglé ici : Dependabot crée alors lui-même ses labels par défaut.
 version: 2
 updates:
@@ -11,9 +15,8 @@ updates:
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
+      interval: "daily"
+      time: "02:00"
       timezone: "Europe/Paris"
     cooldown:
       default-days: 7
@@ -42,9 +45,8 @@ updates:
   - package-ecosystem: "npm"
     directory: "/tools/lint"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
+      interval: "daily"
+      time: "03:00"
       timezone: "Europe/Paris"
     cooldown:
       default-days: 7
@@ -94,7 +96,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-      time: "06:00"
+      time: "07:00"
       timezone: "Europe/Paris"
     cooldown:
       default-days: 7
@@ -128,9 +130,8 @@ updates:
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
+      interval: "daily"
+      time: "04:00"
       timezone: "Europe/Paris"
     cooldown:
       default-days: 7
@@ -162,9 +163,8 @@ updates:
   - package-ecosystem: "docker-compose"
     directory: "/deploy"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
+      interval: "daily"
+      time: "05:00"
       timezone: "Europe/Paris"
     cooldown:
       default-days: 7
