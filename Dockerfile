@@ -5,7 +5,7 @@
 # (APT::Get::Upgrade-By-Source-Package=false) : sinon apt mettrait aussi à niveau
 # les autres paquets installés de la même source, et leur propre étape, les trouvant
 # déjà corrigés, arrêterait la construction.
-FROM --platform=$BUILDPLATFORM maven:3.10-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e AS solveur
+FROM --platform=$BUILDPLATFORM maven:3.10-eclipse-temurin-25@sha256:76d19431f9ac48f100fc7b0ba10590c643816dfbe302edc8edeca954c4772cbd AS solveur
 WORKDIR /build
 COPY solver/pom.xml solver/pom.xml
 COPY solver/src solver/src
