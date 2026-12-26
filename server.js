@@ -75,6 +75,7 @@ const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
 const { createReport } = require('./lib/report');
+const { createRemoteWatch, CALM_MS } = require('./lib/remote-watch');
 const { fromError, fromPage, fromSolver, fromKaraFun, isInternal, createPageQuota } = require('./lib/bugs');
 const { eveningIn, eveningRecord } = require('./evening-record');
 const assist = require('./lib/assist');
@@ -855,8 +856,13 @@ const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-p
   fresh: () => !anyCodeAnswered && !CODE && !sched.people.size && [...sched.tables.keys()].every(id => id === '1' || id === 'Comptoir') && !journal.list().some(evening => evening.people > 0),
   trial: { create: createTrialTable, facts: trialFacts, remove: removeTrialTable } });
 trialTableId = () => firstSteps.trialTable();
-// Rapport d'état pour l'hébergeur (lib/report.js) ; null hors mode hébergé.
-const report = hosted.enabled ? createReport({ file: path.join(STORE, 'data', 'suivi.json'), disk: fs, persistent: !DEMO, log: line => appLog(line) }) : null;
+// Rapport d'état (lib/report.js), pour l'hébergeur ou le suivi à distance ; null en
+// mode PC, et en démonstration hors du mode hébergé.
+const report = hosted.enabled || (SERVER && !DEMO) ? createReport({ file: path.join(STORE, 'data', 'suivi.json'), disk: fs, persistent: !DEMO, log: line => appLog(line) }) : null;
+// Suivi à distance (lib/remote-watch.js) : un bar sur son propre serveur, jamais
+// chez un hébergeur ; éteint tant que le bar ne l'a pas accepté.
+const remoteWatch = report && !hosted.enabled ? createRemoteWatch({ kept: report.remote, version: BUILD.version, report: () => staffReport(),
+  update: serverUpdate, blocked: installBlocked, launch: launchUpdate, log: line => appLog(line) }) : null;
 let trialOpened = null; // table d'essai dont un téléphone a ouvert la page
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
@@ -1045,6 +1051,7 @@ function stopHelper(reason = 'stop') {
   shuttingDown = true;
   journalEvent('app.stopped', { reason });
   saveNight();
+  remoteWatch?.stop();
   report?.flush();
   appLog(reason === 'stop' ? 'Arrêt de la file karaoké demandé par le bar.' : `Arrêt de la file karaoké (signal ${reason}).`);
   sched.closeSolver();
@@ -1078,6 +1085,24 @@ function updateBlockedReason() {
     return 'Une action KaraFun ou Spotify est en cours. Réessaie dans un instant.';
   }
   return null;
+}
+
+// Installation demandée par le suivi à distance : seulement au vrai calme. La
+// soirée peut être encore ouverte ; c'est l'activité qui décide, jugée ici, jamais
+// par le service. Une horloge qui a reculé n'est pas un calme.
+function installBlocked() {
+  if (persistenceError !== null) return 'unsaved';
+  if (serverUpdate.isBusy() || updateBlockedReason()) return 'busy';
+  let current;
+  try { ({ current } = analyze()); } catch (_) { return 'busy'; } // KaraFun illisible
+  return current || !(Date.now() - (report.lastAt() ?? STARTED_AT) >= CALM_MS) ? 'activity' : null;
+}
+
+// La file enregistrée, puis la demande à l'agent de l'hôte : le bouton du bar et le
+// suivi à distance passent par ici.
+function launchUpdate({ version = null, id = null, blockedReason = updateBlockedReason() }) {
+  saveNight({ required: true });
+  serverUpdate.request(blockedReason, { version, id });
 }
 
 function updateRequiresConfirmation() {
@@ -4357,13 +4382,17 @@ async function removeTrialTable(id) {
   if (playing && bridge?.ready) bridge.next();
 }
 
-// ------------------------------------------------- rapport pour l'hébergeur
+// ------------------------- rapport pour l'hébergeur et le suivi à distance
 const journalNow = () => journal.current ? { id: journal.id, meta: journal.current.meta, events: journal.current.events } : { id: null, events: [] };
 // Gestes que la page d'un client ou du bar envoie toute seule : pas une activité.
 const AUTOMATIC_POSTS = new Set(['/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
 const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
 let karafunSeen = false; // KaraFun a été connecté depuis le dernier code ou la dernière déconnexion voulue
-// Pépins (lib/bugs.js) : hors mode hébergé, rien. Ne lève jamais.
+// Pépins (lib/bugs.js) : sans rapport, rien. Ne lève jamais.
+function requireRemoteWatch() {
+  if (remoteWatch) return remoteWatch;
+  throw Object.assign(new Error('Le suivi à distance n’existe que pour un bar installé sur son propre serveur.'), { status: 409 });
+}
 function noteBug(bug) { if (report && bug) try { report.bug(bug); } catch (_) { /* un pépin perdu ne gêne pas la soirée */ } }
 let solverFailure = null; // dernier échec de Timefold déjà noté ; il s'efface au calcul réussi
 function watchSolver() {
@@ -4429,8 +4458,10 @@ function staffReport() {
   try { live = reportCounts(current); } catch (_) { /* même cause */ }
   const factory = factoryOptions(), tonight = currentOptions();
   const right = key => bridge.rightsPending ? null : bridge.permissions?.[key];
+  const update = hosted.enabled ? null : serverUpdate.view();
   return report.build({ startedAt: STARTED_AT, version: BUILD.version, mode: state.mode, karafun: state.karafun, persistence: state.persistence,
-    playing, live, journal: journalNow(), closingAt: closingAt(),
+    playing, live, journal: journalNow(), closingAt: closingAt(), assist: hosted.enabled, order: remoteWatch?.order(),
+    update: update && { possible: update.versionChoice === true, phase: update.phase, offers: (update.versions || []).map(item => item.version) },
     options: DEFAULT_OPTION_KEYS.map(key => ({ key, value: tonight[key], factory: factory[key],
       barDefault: Object.hasOwn(barOptions.options, key) ? barOptions.options[key] : factory[key] })),
     tonight: settings, firstSteps: firstSteps.report(), alerts: reportAlerts(),
@@ -4474,6 +4505,8 @@ function staffState(req) {
     bar: barIdentity.view(), barError: barIdentity.error(),
     // Mode hébergé : réservé au bar, absent sinon.
     ...(hosted.enabled ? { hosted: hosted.view() } : {}),
+    // Suivi à distance : absent en mode PC et chez un hébergeur. Jamais son jeton.
+    ...(remoteWatch ? { suivi: remoteWatch.view() } : {}),
     // Soirée unique, sur ce PC ou chez l'hébergeur : rien ne sera gardé.
     ...(ONE_NIGHT || hosted.oneNight() ? { oneNight: true } : {}),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
@@ -4816,7 +4849,7 @@ function withBarName(file, buf) {
 // Page du bar en mode assistance : elle le sait avant son premier affichage.
 const STAFF_BODY = '<body class="staff"';
 const withAssist = (buf, mode) => mode ? Buffer.from(buf.toString('utf8').replace(STAFF_BODY, () => `${STAFF_BODY} data-assist="${mode}"`)) : buf;
-// Mode hébergé : la page dit ses erreurs (public/page-errors.js), chargé avant ses
+// Avec un rapport : la page dit ses erreurs (public/page-errors.js), chargé avant ses
 // autres scripts, sans ligne de plus : celles des erreurs restent celles du fichier.
 // Ailleurs, et en assistance, la page reste telle quelle.
 const PAGE_ERRORS = { 'staff.html': 'bar', 'client.html': 'singer' };
@@ -7944,10 +7977,20 @@ const handlers = {
       error.status = 409;
       throw error;
     }
-    saveNight({ required: true });
-    serverUpdate.request(blockedReason, { version });
+    remoteWatch?.settle(); // le résultat d'une installation du suivi, avant que celle-ci le remplace
+    launchUpdate({ version, blockedReason });
     res.nightAlreadySaved = true;
     return { ok: true, update: updateState() };
+  },
+  // Suivi à distance : répond aussitôt, la page lit la suite dans son état.
+  'POST /api/staff/suivi/link': async (req, res, body) => {
+    requireRemoteWatch().link(body?.code);
+    return { ok: true, suivi: remoteWatch.view() };
+  },
+  'POST /api/staff/suivi/unlink': async () => {
+    const { saved } = requireRemoteWatch().unlink();
+    return { ok: true, suivi: remoteWatch.view(),
+      ...(saved ? {} : { message: 'Le suivi est arrêté, mais ce choix n’a pas pu être enregistré : il reprendrait si l’application redémarrait maintenant.' }) };
   },
   'POST /api/staff/connect': async (req, res, body) => {
     const code = String(body.code || '').replace(/\D/g, '');
@@ -9360,10 +9403,16 @@ const server = http.createServer(async (req, res) => {
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
-      // Réglages et état du bar pour l'hébergeur ; route absente ailleurs.
+      // Réglages et état du bar ; route absente en mode PC.
       if (p === '/api/staff/report' && report) return isStaff(req, u) ? send(res, 200, staffReport()) : send(res, 403, { error: 'Réservé au bar' });
+      // « Voir ce qui part » : le dernier rapport envoyé par le suivi à distance, mot pour mot.
+      if (p === '/api/staff/suivi/dernier' && remoteWatch) {
+        if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
+        const sent = remoteWatch.lastSent();
+        return sent ? send(res, 200, sent, 'application/json; charset=utf-8') : send(res, 404, { error: 'Rien n’est encore parti.' });
+      }
       // Une soirée sans nom ni titre, pour l'hébergeur ; route absente ailleurs.
-      if (p === '/api/staff/evening-record' && report) {
+      if (p === '/api/staff/evening-record' && hosted.enabled) {
         if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
         const record = staffEveningRecord(u.searchParams.get('id') || '');
         return record ? send(res, 200, record) : send(res, 404, { error: 'Soirée introuvable' });
@@ -10003,6 +10052,7 @@ function clientsListening() {
     // Fin de soirée (A2) : chaque minute, KaraFun absent compris ; jamais en démo.
     if (!DEMO) setInterval(() => checkEveningEnd(Date.now(), 'minute'), 60000);
     if (report) setInterval(watchFailures, 2000);
+    remoteWatch?.start();
     setInterval(() => { if (!serverUpdate.isBusy()) spotifyTick().catch(() => {}); }, 3000);
     setImmediate(repairClosedEvenings);
   } catch (error) { failStart(error); }
