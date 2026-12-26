@@ -28,7 +28,8 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "open": false,
     "until": null,
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
-  }
+  },
+  "oneNight": false
 }
 ```
 
@@ -46,8 +47,9 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `clientAccess.open` | `true` ou `false` | accès toujours ouvert |
 | `clientAccess.until` | date ISO 8601 avec fuseau | aucune heure de fin |
 | `clientAccess.link` | `text` (40 caractères) et `url` | aucun lien |
+| `oneNight` | `true` ou `false` | soirée ordinaire |
 
-Une `url` commence par `https://`, tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
+Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton propre poste), tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
 
 ## Ce que voit le bar
 
@@ -56,6 +58,7 @@ Une `url` commence par `https://`, tient en 500 caractères et ne contient ni no
 - **Lien de retour** : à côté du nom de l'application.
 - **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier.
 - **Fin de service** : annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
+- **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
 - **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
 Les clients ne reçoivent que le nom du bar.
@@ -78,9 +81,13 @@ Chaque problème est écrit une fois au journal du serveur, à une ligne qui com
 
 Sur une installation neuve, la page du bar ouvre seule un guide en six étapes, jusqu'à la première chanson lancée. Il reprend où il en était, même sur un autre appareil. L'hébergeur peut y conduire et suivre l'avancement.
 
-**Y conduire.** L'adresse de la page du bar, suivie de `#premiers-pas`, ouvre le guide à l'étape en cours.
+**Y conduire.** L'adresse de la page du bar, suivie de `#premiers-pas`, ouvre le guide à l'étape en cours. Pendant une soirée unique (`oneNight`), c'est le seul moyen, avec « Plus » : il ne s'ouvre pas seul.
 
 **Annoncer l'accès des téléphones.** L'étape 4 demande de scanner un QR. Avec `clientAccess.open` à `false`, l'écran dit « Accès du téléphone en cours d'ouverture… », et montre `clientAccess.link` après 15 secondes. Le QR paraît dès que `open` passe à `true`. `clientAccess` renseigne le guide ; il n'ouvre ni ne ferme rien.
+
+**Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide fait de ce lien son bouton principal, et la page du bar affiche « Soirée pas encore ouverte » avec le lien. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
+
+**Imprimer les QR.** L'hébergeur répond de leur adresse : la page d'impression ne demande aucune vérification.
 
 **Suivre l'avancement.** `GET /api/staff/first-steps`, avec la clé du bar dans l'en-tête `x-staff-key` :
 

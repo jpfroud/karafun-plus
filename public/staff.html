@@ -11,6 +11,8 @@
   <div class="staff-brand"><h1 id="appName">File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span><a id="hostLink" class="btn small" rel="noreferrer" hidden></a></div>
   <button type="button" id="kfPill" class="pill" title="Connexion à KaraFun : toucher pour les réglages">…</button>
 </header>
+<p id="oneNight" class="one-night" hidden>Soirée unique : rien ne sera gardé.</p>
+<p id="eveningLine" class="one-night" hidden></p>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
 <main class="staff-layout">
@@ -1820,7 +1822,18 @@
   // Mode hébergé : textes et adresses déposés par l'hébergeur, déjà bornés par
   // le serveur. Absents ailleurs (S.hosted).
   const appName = () => S?.hosted?.appName || 'File karaoké';
+  // Hébergeur qui ouvre l'accès des clients soirée par soirée (clientAccess).
+  let eveningShown = '';
+  function renderEveningLine() {
+    const { clientAccess: access, openUntil } = S.hosted || {};
+    const html = !access ? '' : openUntil ? `Soirée ouverte jusqu’à ${hhmm(openUntil)}.` :
+      access.link ? `Soirée pas encore ouverte. <a href="${esc(access.link.url)}" rel="noreferrer">${esc(access.link.text)}</a>` : '';
+    $('eveningLine').hidden = !html;
+    if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;
+  }
   function renderHosted() {
+    $('oneNight').hidden = !S.oneNight;
+    renderEveningLine();
     if ($('appName').textContent !== appName()) $('appName').textContent = appName();
     const back = S.hosted?.backLink || null;
     $('hostLink').hidden = !back;

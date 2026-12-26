@@ -10,6 +10,7 @@
   .notice { padding: 12px 16px; border: 2px solid #bd6900; border-radius: 10px; background: #fff5e6; margin-bottom: 12px; }
   .notice.public { border-color: #24734e; background: #ecf8f1; }
   .check { display: block; margin: 12px 0 20px; font-weight: 600; }
+  .check[hidden] { display: none; }
   .check input { margin-right: 6px; }
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .card { border: 2px dashed #bbb; border-radius: 14px; padding: 16px; text-align: center; break-inside: avoid; }
@@ -33,9 +34,9 @@
 </style>
 </head>
 <body>
-<div class="bar"><button id="printBtn" disabled>Imprimer</button> <span id="info"></span></div>
+<div class="bar"><a id="back" href="/staff">← Page du bar</a> <button id="printBtn" disabled>Imprimer</button> <span id="info"></span></div>
 <div class="notice" id="accessNotice" role="status">Vérification du type d'accès des QR codes…</div>
-<label class="check"><input type="checkbox" id="confirmAccess" disabled> <span id="confirmLabel">Je vérifie l'accès des clients avant d'imprimer.</span></label>
+<label class="check" id="confirmBox"><input type="checkbox" id="confirmAccess" disabled> <span id="confirmLabel">Je vérifie l'accès des clients avant d'imprimer.</span></label>
 <div class="grid" id="grid"></div>
 <script>
 (async () => {
@@ -64,6 +65,7 @@
   const confirmLabel = document.getElementById('confirmLabel');
   const printBtn = document.getElementById('printBtn');
   printBtn.onclick = () => print();
+  if (key) document.getElementById('back').href = '/staff?key=' + encodeURIComponent(key);
   try {
     const r = await fetch('/api/staff/state' + (key ? `?key=${encodeURIComponent(key)}` : ''), { cache: 'no-store', headers: { 'x-staff-key': key } });
     const S = await r.json();
@@ -80,9 +82,13 @@
     }
     const missing = tables.filter(t => !t.url || !t.qrUrl);
     const publicHttps = isPublicHttps(S.phoneBase || '');
-    const localOnly = !publicHttps;
-    notice.classList.toggle('public', publicHttps);
-    notice.innerHTML = publicHttps
+    // L'hébergeur répond de l'adresse : rien à vérifier ni à confirmer ici.
+    const hosted = !!S.hosted, localOnly = !publicHttps && !hosted;
+    const access = hosted ? 'Avec le Wi-Fi ou Internet du téléphone' : localOnly ? 'Connexion au Wi-Fi du lieu requise' : 'Accès HTTPS par Internet';
+    notice.classList.toggle('public', !localOnly);
+    notice.innerHTML = hosted
+      ? '<b>QR prêts à imprimer.</b> Ils s’ouvrent avec le Wi-Fi ou Internet du téléphone, pendant la soirée.'
+      : publicHttps
       ? '<b>QR configurés pour une adresse publique HTTPS.</b> Un téléphone en données mobiles peut les ouvrir uniquement si cette adresse mène bien à la page du karaoké et reste active pendant la soirée. Teste un QR en coupant le Wi-Fi du téléphone.'
       : '<b>QR réservés au Wi-Fi local.</b> Les téléphones en données mobiles ou sans accès au Wi-Fi du lieu ne pourront pas les ouvrir. Pour eux, configure d’abord une adresse publique HTTPS stable sur la page du bar, puis réimprime les QR.';
     confirmLabel.textContent = publicHttps
@@ -92,6 +98,11 @@
       ? 'Lien ou QR manquant pour certaines tables : vérifie la page du bar.'
       : event && !tables.length ? 'Vérifie l’accès ci-dessous avant d’imprimer le QR de l’événement privé.'
       : 'Vérifie l’accès ci-dessous avant d’imprimer : chaque QR contient le lien unique de sa table.';
+    if (hosted) {
+      document.getElementById('confirmBox').hidden = true;
+      if (!missing.length) info.textContent = 'Chaque QR contient le lien unique de sa table.';
+      printBtn.disabled = missing.length > 0;
+    }
     confirmAccess.disabled = missing.length > 0;
     confirmAccess.onchange = () => { printBtn.disabled = missing.length > 0 || !confirmAccess.checked; };
     const bar = S.bar ? `<div class="bar-id">${S.bar.logo ? `<img src="${esc(S.bar.logo)}" alt="">` : ''}${S.bar.name ? `<span>${esc(S.bar.name)}</span>` : ''}</div>` : '';
@@ -100,14 +111,14 @@
       <p><b>Scanne avec ton propre téléphone pour choisir tes chansons 🎤</b></p>
       <img src="${esc(qrSrc(event))}" alt="QR de l’événement privé">
       <p>Chacun scanne une fois avec son téléphone et gère ses chansons. Page perdue : rescanne ce QR.</p>
-      <p><b>${localOnly ? 'Connexion au Wi-Fi du lieu requise' : 'Accès HTTPS par Internet'}</b></p>
+      <p><b>${access}</b></p>
       <p class="url">${esc(event.url)}</p></div>` : '';
     grid.innerHTML = eventCard + tables.map(t => `<div class="card">${bar}
       <h2>${esc(t.name)}</h2>
       <p><b>Scanne pour chanter 🎤</b></p>
       ${t.url && t.qrUrl ? `<img src="${esc(qrSrc(t))}" alt="QR de ${esc(t.name)}">` : '<p>QR indisponible</p>'}
       <p>Un téléphone peut inscrire tous les chanteurs de la table. Un seul scan suffit.</p>
-      <p><b>${localOnly ? 'Connexion au Wi-Fi du lieu requise' : 'Accès HTTPS par Internet'}</b></p>
+      <p><b>${access}</b></p>
       <p>1 ticket par personne · l'ordre s'affiche sur ton téléphone</p>
       <p class="url">${t.url ? esc(t.url) : 'Lien indisponible'}</p></div>`).join('');
   } catch (e) {

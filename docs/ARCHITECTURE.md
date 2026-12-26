@@ -107,7 +107,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `evening-journal.js`, `evening-stats.js` | journal en ajout seul ; statistiques |
 | `evening-bounds.js`, `evening-split.js` | où finit une soirée ; journal qui mêle plusieurs nuits |
 
-`start-evening.js`, `stop.js` et `launcher/` ne servent qu'au kit Windows.
+`start-evening.js`, `stop.js` et `launcher/` ne servent qu'au kit Windows. `start-one-night.js` lance une [soirée unique](../CONTRIBUTING.md#soirée-unique) depuis une copie du dépôt : le même serveur, dont `data/` et `journal/` sont dans un dossier temporaire effacé à la sortie.
 
 ## Les règles qui tiennent le tout
 

@@ -72,12 +72,12 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.getByText('✓ KaraFun est relié.').first().waitFor();
   await press(page, 'Continuer');
 
-  await title(page, 'Cocher « Démarrer en pause »');
+  await title(page, 'Vérifier que « Démarrer en pause » est coché');
   assert.ok(await fits(page));
   assert.deepEqual(await page.locator('#firstSteps .fs-picture img').evaluateAll(all => all.map(img => [img.complete && img.naturalWidth > 0, !!img.alt])), [[true, true]]);
   assert.equal(await page.locator('.fs-mark').count(), 2);
   await press(page, 'C’est fait');
-  await title(page, 'Décocher « Afficher le QR Code sur l’écran »');
+  await title(page, 'Vérifier que « Afficher le QR Code sur l’écran » est décoché');
   assert.equal(await page.locator('.fs-ticks li.done').count(), 3, 'options et rotation lues dans KaraFun');
   await press(page, 'C’est fait');
   await title(page, 'Régler KaraFun');
@@ -146,7 +146,7 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   if (!loadPlaywright()) return skipped('Premiers pas sur une installation neuve');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  const put = open => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify({ clientAccess: { open, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/espace' } } }));
+  const put = (open, { url = 'https://exemple.fr/espace', ...more } = {}) => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify({ ...more, clientAccess: { open, link: { text: 'Ouvrir la soirée', url } } }));
   put(false);
   const { base, key, call, state } = await start(t, { demo: false, env: { KARAOKE_HOST_DIR: dir } });
   const { page, problems } = await open(t, { width: 375, height: 740 });
@@ -188,7 +188,7 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   await page.reload();
   await page.locator('.fs-note', { hasText: 'Accès du téléphone en cours d’ouverture' }).waitFor();
   assert.equal(await page.locator('.fs-qr').count(), 0);
-  await page.getByRole('link', { name: 'Ouvrir la soirée' }).waitFor({ timeout: 25000 });
+  await page.locator('#firstSteps').getByRole('link', { name: 'Ouvrir la soirée' }).waitFor({ timeout: 25000 });
   put(true);
   await page.locator('.fs-qr').waitFor();
 
@@ -198,6 +198,24 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   await page.reload();
   await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
   assert.equal(await page.locator('#firstSteps').isVisible(), false);
+
+  // Dernier écran, chez un hébergeur qui ouvre soirée par soirée : son lien
+  // d'abord, même pendant un essai ; soirée ouverte, il n'y a plus qu'à finir.
+  const evening = page.locator('#eveningLine');
+  assert.equal(await evening.textContent(), 'Soirée pas encore ouverte. Ouvrir la soirée');
+  await page.goto('about:blank');
+  await page.goto(`${base}/staff?key=${key}#premiers-pas`);
+  await title(page, 'Où est KaraFun ?');
+  await call('/api/staff/first-steps', { action: 'step', step: 'ready' });
+  await title(page, 'C’est prêt');
+  assert.equal(await page.locator('#firstSteps .btn.primary').textContent(), 'Ouvrir la soirée');
+  put(true, { serviceEndsAt: new Date(Date.now() + 5 * 3600000).toISOString() });
+  await page.locator('#firstSteps .btn.primary', { hasText: 'Terminer' }).waitFor();
+  assert.match(await evening.textContent(), /^Soirée ouverte jusqu’à \d/);
+  put(true, { url: `http://localhost:${new URL(base).port}/print` });
+  await press(page, 'Ouvrir la soirée');
+  await page.waitForURL(/localhost:\d+\/print$/);
+  assert.equal((await call('/api/staff/first-steps')).body.done, true);
   assert.deepEqual(problems, []);
 });
 
@@ -208,7 +226,7 @@ test('« Voir où » : le rappel de début de soirée ouvre les bonnes images', 
   await page.goto(`${base}/staff?key=${key}`);
   await page.locator('[data-alert="start"]').getByRole('button', { name: 'Voir où' }).click();
   await title(page, 'Où régler KaraFun');
-  assert.deepEqual(await page.locator('.fs-help h3').allTextContents(), ['Cocher «\u00a0Démarrer en pause\u00a0»', 'Décocher «\u00a0Afficher le QR Code sur l’écran\u00a0»']);
+  assert.deepEqual(await page.locator('.fs-help h3').allTextContents(), ['Vérifier que «\u00a0Démarrer en pause\u00a0» est coché', 'Vérifier que «\u00a0Afficher le QR Code sur l’écran\u00a0» est décoché']);
   await page.locator('#firstSteps').getByRole('button', { name: 'KaraFun Stage' }).click();
   assert.ok((await page.locator('.fs-picture img').first().getAttribute('src')).includes('stage-pause'));
   assert.ok(await fits(page));

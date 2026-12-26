@@ -40,13 +40,13 @@
   const GESTURES = {
     remote: { title: 'Allumer la Télécommande', shots: ['remote', 'code'],
       steps: ['Cliquer sur le bouton rond « Télécommande », en haut de KaraFun.', 'Mettre l’interrupteur sur « On ».', 'Lire le code : les six derniers chiffres de l’adresse, sous le QR code.'] },
-    pause: { title: 'Cocher « Démarrer en pause »', shots: ['pause'], why: 'Une chanson attend alors que le chanteur soit prêt.',
-      steps: ['Ouvrir le menu « Lecture », en haut de KaraFun.', 'Cocher la dernière ligne, « Démarrer en pause ».'] },
-    options: { title: 'Cocher « Demander les options »', shots: ['options'], why: 'KaraFun demande alors le nom du chanteur quand le bar ajoute un titre.',
-      steps: ['Ouvrir le menu « Options », en haut de KaraFun.', 'Cocher la dernière ligne, « Demander les options ».'],
+    pause: { title: 'Vérifier que « Démarrer en pause » est coché', shots: ['pause'], why: 'Une chanson attend alors que le chanteur soit prêt.',
+      steps: ['Ouvrir le menu « Lecture », en haut de KaraFun.', 'Regarder la dernière ligne, « Démarrer en pause ». Déjà cochée : ne rien toucher. Sinon, la cocher.'] },
+    options: { title: 'Vérifier que « Demander les options » est coché', shots: ['options'], why: 'KaraFun demande alors le nom du chanteur quand le bar ajoute un titre.',
+      steps: ['Ouvrir le menu « Options », en haut de KaraFun.', 'Regarder la dernière ligne, « Demander les options ». Déjà cochée : ne rien toucher. Sinon, la cocher.'],
       read: S => { const value = preference(S, 'askOptions'); return typeof value === 'boolean' ? value : null; } },
-    qr: { title: 'Décocher « Afficher le QR Code sur l’écran »', shots: ['remote', 'qr'], why: 'Sinon, les clients scannent le QR de KaraFun et passent à côté de la file.',
-      steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', 'Plus bas, décocher « Afficher le QR Code sur l’écran ».'] },
+    qr: { title: 'Vérifier que « Afficher le QR Code sur l’écran » est décoché', shots: ['remote', 'qr'], why: 'Sinon, les clients scannent le QR de KaraFun et passent à côté de la file.',
+      steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', 'Plus bas, regarder « Afficher le QR Code sur l’écran ». Déjà décoché : ne rien toucher. Sinon, le décocher.'] },
     rotation: { title: 'Couper la rotation des chanteurs', shots: ['rotation'], why: 'La file décide déjà de l’ordre : les deux se contredisent.', stageOnly: true,
       steps: ['Ouvrir la liste au-dessus de la file de KaraFun Stage.', '« Activer la rotation des chanteurs » : rien à faire, elle est coupée. « Désactiver la rotation des chanteurs » : cliquer dessus, puis « Confirmer ».'],
       read: S => { const value = preference(S, 'singerRotation'); return typeof value === 'boolean' ? !value : null; } },
@@ -118,6 +118,8 @@
       <button class="btn primary"${busy || state.pending ? ' disabled' : ''}>${state.pending ? 'Connexion…' : 'Relier KaraFun'}</button></div></form>${note(message || state.text, state.pending ? '' : 'bad')}`, main: '' };
   }
 
+  // Sous 900 px, la page du bar a des écrans ; au-delà, tout tient sur une page.
+  const at = (tab, card) => window.matchMedia('(min-width: 900px)').matches ? `plus bas sur cette page, « ${card} »` : `écran « ${tab} », « ${card} »`;
   const settingDone = key => { const read = GESTURES[key].read?.(S); return read === null || read === undefined ? !!guide().checks?.[key] || (['admin', 'guests'].includes(key) && !flagged(S, key)) : read; };
   function settingKeys() {
     for (const key of ['admin', 'guests']) if (flagged(S, key)) seen.add(key);
@@ -126,10 +128,10 @@
   function settingsScreen() {
     const keys = settingKeys(), key = keys.find(k => !settingDone(k) && !later.has(k));
     const list = `<ul class="fs-ticks">${keys.map(k => tick(settingDone(k), GESTURES[k].title)).join('')}</ul>`;
-    if (!key) return { title: 'Régler KaraFun', body: `${note(keys.every(settingDone) ? '✓ KaraFun est réglé.' : 'Le reste peut attendre : ces réglages se retrouvent dans « Plus ».', 'ok')}${list}`,
+    if (!key) return { title: 'Régler KaraFun', body: `${note(keys.every(settingDone) ? '✓ KaraFun est réglé.' : 'Le reste peut attendre : la page du bar les rappellera.', 'ok')}${list}`,
       main: button('step', 'Continuer', { primary: true, value: 'try' }) };
-    const read = GESTURES[key].read?.(S);
-    return { title: GESTURES[key].title, body: `<p class="small muted">Réglage ${keys.indexOf(key) + 1} sur ${keys.length}, dans ${APPS[app()]}</p>${gesture(key)}${read === false ? note('Pas encore bon. Cet écran avance tout seul dès que c’est fait.') : ''}${list}`,
+    const read = GESTURES[key].read?.(S), left = keys.filter(k => !settingDone(k) && !later.has(k)).length;
+    return { title: GESTURES[key].title, body: `<p class="small muted">${left > 1 ? `Encore ${left} réglages` : 'Dernier réglage'}, dans ${APPS[app()]}</p>${gesture(key)}${read === false ? note('Pas encore bon. Cet écran avance tout seul dès que c’est fait.') : ''}${list}`,
       main: `${read === false ? '' : button('check', 'C’est fait', { primary: true, value: key })}${button('later', 'Plus tard', { value: key })}` };
   }
 
@@ -143,7 +145,7 @@
       if (!loadedAt) playedAt = null;
       // KaraFun oublie une lecture demandée à l'instant où le titre arrive.
       const canPlay = !!loadedAt && Date.now() - loadedAt >= 1000 && !!S.kf?.ready;
-      return { title, body: `${playedAt && Date.now() - playedAt >= 6000 ? note(`${APPS[app()]} n’a pas lancé la chanson. Toucher encore « Lecture ». Si rien ne part, fermer ${APPS[app()]}, puis le rouvrir.`, 'bad') : ''}${ticks}<p>${canPlay ? 'La chanson attend dans KaraFun. La lancer :' : S.settings?.auto === false ? 'L’envoi automatique est coupé : le remettre dans « Plus », « KaraFun ».' : 'La chanson part vers KaraFun…'}</p>`,
+      return { title, body: `${playedAt && Date.now() - playedAt >= 6000 ? note(`${APPS[app()]} n’a pas lancé la chanson. Toucher encore « Lecture ». Si rien ne part, fermer ${APPS[app()]}, puis le rouvrir.`, 'bad') : ''}${ticks}<p>${canPlay ? 'La chanson attend dans KaraFun. La lancer :' : S.settings?.auto === false ? `L’envoi automatique est coupé. Le remettre : ${at('Plus', 'KaraFun')}.` : 'La chanson part vers KaraFun…'}</p>`,
         main: button('play', '▶ Lecture', { primary: true, off: !canPlay }) + skip };
     }
     const access = S.hosted?.clientAccess;
@@ -154,7 +156,7 @@
     }
     closedSince = null;
     const wifi = S.app?.mode !== 'server' && t.url.startsWith('http:') ? '<p class="small muted">Le téléphone doit être sur le même Wi-Fi que cet ordinateur.</p>' : '';
-    return { title, body: t.arrived ? `<p>Sur le téléphone : écrire un prénom, toucher « + Chanson », puis choisir un titre.</p>${ticks}`
+    return { title, body: t.arrived ? `<p>Sur le téléphone : écrire un prénom, toucher « + Chanson » (plus bas sur l’écran), puis choisir un titre.</p>${ticks}`
       : `<p>Ouvrir l’appareil photo du téléphone et viser ce QR code.</p><img class="fs-qr" src="${esc(host.qr(t.table, t.url))}" alt="QR code de la table d’essai" width="240" height="240">${wifi}
         <p class="small">Pas de téléphone ? <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page des chanteurs ici</a></p>${ticks}`, main: skip };
   }
@@ -168,24 +170,29 @@
       <form id="fsTables" class="fs-code"><label for="fsCount">Nombre de tables, de 1 à 59</label><input id="fsCount" type="number" inputmode="numeric" min="1" max="59" required value="${esc(tables)}">
       <label for="fsSeats">Places par table, au plus</label><div class="row"><input id="fsSeats" type="number" inputmode="numeric" min="1" max="40" required value="${esc(seats)}"><button class="btn${count ? '' : ' primary'}"${busy ? ' disabled' : ''}>Créer</button></div></form>`;
     },
-    solo: () => invite ? `<img class="fs-qr" src="${esc(invite)}" alt="QR code pour une personne seule" width="240" height="240"><p>Un QR par personne. Le suivant : écran « Accueil », « Personne seule : QR individuel ».</p>`
+    solo: () => invite ? `<img class="fs-qr" src="${esc(invite)}" alt="QR code pour une personne seule" width="240" height="240"><p>Un QR par personne. Le suivant : ${at('Accueil', 'Personne seule : QR individuel')}.</p>`
       : `<p>Chaque personne seule reçoit son propre QR, à montrer depuis cette page.</p>${button('solo', 'Montrer un QR', { primary: true })}`,
     party: () => S.privateEvent?.enabled ? `<img class="fs-qr" src="${esc(host.link('/qr-evenement.svg'))}" alt="QR code de la soirée privée" width="240" height="240"><p><a class="btn" href="${esc(host.link('/print'))}" target="_blank" rel="noopener">Imprimer</a></p>`
       : `<p>Un seul QR pour tout le monde : anniversaire, soirée d’entreprise…</p>${button('party', 'Préparer le QR', { primary: true })}`,
   };
   function welcomeScreen() {
     const ready = { tables: tableCount() > 0, solo: !!invite, party: !!S.privateEvent?.enabled };
+    // Au retour, ce qui est déjà prêt reste montré.
+    welcome = welcome || (ready.party ? 'party' : ready.tables ? 'tables' : null);
     const cards = [['tables', 'Des tables'], ['solo', 'Des personnes seules'], ['party', 'Une soirée privée']].map(([key, label]) =>
       `<label class="fs-choice"><input type="radio" name="fs-welcome" id="fs-welcome-${key}" value="${key}"${welcome === key ? ' checked' : ''}> <span>${label}</span></label>`).join('');
     const done = !!welcome && ready[welcome];
     return { title: 'Accueillir les clients', body: `<fieldset><legend>Ce soir, le bar accueille :</legend>${cards}</fieldset>${welcome ? `<div class="fs-panel">${PANELS[welcome]()}</div>` : ''}
       <p class="small muted">Un QR sert pour une soirée. Le lendemain, il en faut de nouveaux.</p>`, main: button('step', done ? 'Continuer' : 'Plus tard', { primary: done, value: 'ready' }) };
   }
-  const readyScreen = () => ({ title: 'C’est prêt', body: `<p>Chaque soir :</p><ol class="fs-memo">
+  // L'hébergeur ouvre l'accès des clients soirée par soirée : son lien d'abord.
+  const eveningLink = () => S.hosted && !S.hosted.openUntil && S.hosted.clientAccess?.link || null;
+  const readyScreen = () => ({ title: 'C’est prêt', body: `${eveningLink() ? note(`Ce soir, avant l’arrivée des clients : « ${eveningLink().text} ».`) : ''}<p>Chaque soir :</p><ol class="fs-memo">
       <li>Ouvrir KaraFun. En haut de la page du bar, lire « KaraFun connecté ». Sinon, toucher « Reconnecter ».</li>
-      <li>Montrer les QR du soir, depuis l’écran « Accueil ».</li>
+      <li>Montrer les QR du soir, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
       <li>Toucher « Lecture » entre deux chansons, ou cocher « Lecture automatique ».</li>
-      <li>En cas de doute : « Plus », « Premiers pas ».</li></ol>`, main: button('finish', 'Terminer', { primary: true }) });
+      <li>En cas de doute : ${at('Plus', 'Premiers pas')}.</li></ol>`,
+  main: `${eveningLink() ? button('evening', eveningLink().text, { primary: true }) : ''}${button('finish', 'Terminer', { primary: !eveningLink() })}` });
   const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, welcome: welcomeScreen, ready: readyScreen };
 
   function screen() {
@@ -251,6 +258,7 @@
     play: () => run(async () => { await host.post('/api/staff/kf', { action: 'play' }); playedAt = Date.now(); }),
     solo: () => run(async () => { invite = (await host.post('/api/staff/solo-invite', { tableId: 'Comptoir' })).qr; }),
     party: () => run(() => host.post('/api/staff/private-event', { enabled: true })),
+    evening: () => run(async () => { const { url } = eveningLink(); await act({ action: 'finish' }); window.location.assign(url); }),
     finish: () => run(async () => { await act({ action: 'finish' }); dialog.close(); }),
   };
 

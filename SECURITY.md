@@ -176,7 +176,8 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   bar choisit.
 - **Réglages de l'hébergeur** (`lib/hosted.js`, éteints par défaut). Le fichier
   déposé par l'hébergeur est une donnée : 16 Ko au plus, textes bornés et
-  échappés, adresses en `https://` sans identifiants. Seule la page du bar les
+  échappés, adresses en `https://` sans identifiants (`http://localhost` admis,
+  pour les essais de l'hébergeur). Seule la page du bar les
   reçoit ; les clients n'en voient que le nom du bar.
 
 ## Notifications des téléphones

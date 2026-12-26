@@ -61,6 +61,16 @@ test('événement privé sans table ordinaire : sa carte seule ; mode coupé ou 
   assert.equal(tablesOnly.fetches[0].url, '/api/staff/state');
 });
 
+test('chez un hébergeur : rien à cocher, impression prête ; retour vers la page du bar partout', async () => {
+  const page = await openPrint({ tables: [TABLE], privateEvent: { enabled: false }, phoneBase: 'https://chant.exemple.fr', hosted: {} });
+  assert.deepEqual([page.el('printBtn').disabled, page.el('confirmBox').hidden, page.el('back').href], [false, true, '/staff?key=k1']);
+  assert.doesNotMatch(page.el('accessNotice').innerHTML + page.el('grid').innerHTML, /HTTPS|Wi-Fi du lieu/);
+  const missing = await openPrint({ tables: [{ ...TABLE, url: null }], phoneBase: 'https://chant.exemple.fr', hosted: {} });
+  assert.equal(missing.el('printBtn').disabled, true);
+  const own = await openPrint({ tables: [TABLE], phoneBase: 'https://chant.exemple.fr', hosted: null });
+  assert.deepEqual([own.el('printBtn').disabled, own.el('confirmBox').hidden], [true, undefined]);
+});
+
 // Regression: constat QA Q6 (8 octobre) — à 390 px, le QR de l'événement
 // privé (340 px fixes) dépassait de sa carte et couvrait sa bordure.
 // Pas de navigateur dans les tests : les règles CSS sont vérifiées.
