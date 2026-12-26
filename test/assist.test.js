@@ -112,7 +112,7 @@ test('chaque route : regarder n’ouvre que sa liste, agir que la sienne, et auc
       quiet(answer, secrets, where);
       if (route === '/staff' && suffix) assert.deepEqual([answer.status, answer.headers.location], [303, '/staff'], where);
       else if (open.has(route)) assert.equal(answer.status, 200, where);
-      else if (route.startsWith('/logo/')) assert.equal(answer.status, 404, where);
+      else if (route.startsWith('/logo/') || route.startsWith('/bar-icon/')) assert.equal(answer.status, 404, where);
       else {
         assert.equal(answer.status, 403, where);
         if (method === 'GET') assert.equal(answer.json.code, refusal, where);
@@ -288,6 +288,9 @@ test('en navigateur : la page le dit, cache ce qui est refusé et n’envoie rie
   if (!chromium) return skipped('Mode assistance en navigateur');
   const app = await start(t);
   await fill(app);
+  // Logo sans ses icônes : la page du bar les dessinerait, celle-ci n'envoie rien.
+  assert.equal((await app.staff('/api/staff/bar', { logo: `data:image/png;base64,${fs.readFileSync(path.join(root, 'public', 'icon-180.png')).toString('base64')}` })).status, 200);
+  assert.equal((await app.state()).barIconMissing, true);
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const shown = page => page.evaluate(() => [...document.querySelectorAll('button, a.btn')].filter(node => node.checkVisibility({ visibilityProperty: true })).map(node => node.id || node.textContent.trim().slice(0, 30)));

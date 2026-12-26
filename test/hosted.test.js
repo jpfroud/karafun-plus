@@ -230,6 +230,16 @@ test('vrai serveur hébergé : le bar reçoit tout, le client seulement le nom d
   const text = JSON.stringify(phone);
   for (const secret of ['hosted', FULL.message.text, FULL.backLink.url, 'serviceEndsAt']) assert.ok(!text.includes(secret), secret);
 
+  // L'écran d'accueil du client : le nom du bar, sinon celui de l'application.
+  const icon = async () => [(await fetch(`${phones}/manifest.webmanifest`).then(r => r.json())).name,
+    /apple-mobile-web-app-title" content="([^"]*)"/.exec(await fetch(`${phones}/t/${table}/${access}`).then(r => r.text()))[1]];
+  assert.deepEqual(await icon(), ['Le Petit Bar', 'Le Petit Bar']);
+  put(dir, { ...FULL, barName: undefined });
+  await eventually(state, s => s.bar === null);
+  assert.deepEqual(await icon(), [FULL.appName, FULL.appName]);
+  put(dir, FULL);
+  await eventually(state, s => s.bar?.name === 'Le Petit Bar');
+
   assert.equal(Object.hasOwn(seen, 'oneNight'), false);
   const { bootId, people } = await state();
   put(dir, { message: { text: 'Autre message' }, oneNight: true });

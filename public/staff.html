@@ -3269,6 +3269,7 @@
     $('customBase').readOnly = S.app?.mode === 'server';
     $('saveBase').hidden = S.app?.mode === 'server';
     renderBarPanel();
+    drawBarIcons();
 
     $('qn').textContent = S.queue.length;
     $('queueEmpty').hidden = S.queue.length > 0;
@@ -4015,6 +4016,20 @@
     $('barStatus').textContent = barSaving ? 'Enregistrement…' : dirty ? 'Pas encore enregistré' : '';
     $('barStatus').className = `save-status${dirty && !barSaving ? ' warn' : ''}`;
   }
+  // Icônes de l'écran d'accueil : le serveur les demande pour un logo qui n'en a
+  // pas (tout juste enregistré, ou d'avant elles). Dessinées ici, sans rien dire :
+  // en cas d'échec, l'icône reste le micro, et on réessaie une minute plus tard.
+  let barIconsAt = -Infinity, barIconsFor = null, barChosen = null;
+  async function drawBarIcons() {
+    const logo = S?.bar?.logo;
+    if (!S?.barIconMissing || !logo || barSaving || (logo === barIconsFor && Date.now() - barIconsAt < 60000)) return;
+    [barIconsFor, barIconsAt] = [logo, Date.now()];
+    try {
+      // Choisi dans cette page : l'image d'origine, plus nette que celle gardée.
+      const { source, tone } = barChosen?.logo === logo ? barChosen : { source: await prepareLogo(await (await fetch(logo)).blob()) };
+      await post('/api/staff/bar/icons', { logo, images: source.icons(tone) });
+    } catch (_) { /* le micro */ }
+  }
   const changeBar = change => { barDraft = { ...barDraft, ...change }; renderBarPanel(); };
   $('barName').addEventListener('input', () => changeBar({ name: $('barName').value }));
   $('barLogoPick').onclick = () => $('barLogoFile').click();
@@ -4037,7 +4052,7 @@
   });
   $('saveBar').onclick = async () => {
     if (!barDraft || barSaving) return;
-    const sent = barDraft;
+    const sent = barDraft, chosen = sent.logo ? { source: barLogo, tone: barTone } : null;
     barSaving = true;
     renderBarPanel();
     try {
@@ -4045,6 +4060,7 @@
       // Saisie reprise pendant l'envoi : elle reste à enregistrer.
       if (barDraft === sent) barDraft = null;
       if (S) S.bar = result.bar;
+      if (chosen) barChosen = { ...chosen, logo: result.bar?.logo };
       toast('Nom et logo enregistrés : les clients les voient dans quelques secondes.');
     } catch (error) { toast(error.message, true); }
     barSaving = false;
