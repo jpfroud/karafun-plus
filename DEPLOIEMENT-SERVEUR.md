@@ -470,6 +470,8 @@ docker compose restart app
 
 La file reprend sa soirée en quelques secondes. Redonne ensuite le nouveau lien, obtenu par la première commande de cette section : l'ancien répond « Réservé au bar ». Pour un mot de passe divulgué, refais aussi l'empreinte par la seule commande `docker run --rm -it caddy:2 caddy hash-password --bcrypt-cost 10` (section 10), jamais par tout le bloc de la section 10 : son `cp .env.example .env` écraserait `.env`. Remplace ensuite `BAR_PASSWORD_HASH` dans `.env`, par `nano .env`, puis lance `docker compose up -d`.
 
+**À la première ouverture**, sur un serveur qui n'a encore servi à personne, le guide « Premiers pas » s'ouvre seul. Avant la bascule, touche « Passer le guide » : il demanderait le code KaraFun. Après une bascule, il ne s'ouvre pas. Son avancement est gardé dans `data/premiers-pas.json`, sauvegardé avec le reste ; « Plus » → « Premiers pas » le rouvre.
+
 **Contrôle** : le lien ouvre la page du bar après le mot de passe ; après un renouvellement, l'ancien lien affiche « Réservé au bar ».
 
 ## 14. Ouverture du bar chaque soir
