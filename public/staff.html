@@ -927,14 +927,14 @@
       await window.FirstSteps.open({ dialog: $('firstSteps'), post, reload: load, link: path => path + kq,
         qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps'), onPhone, asApp,
         copy: input => copyText(input, 'Adresse copiée.', 'Copie refusée : l’adresse est sélectionnée, copie-la à la main.', true),
-        keepKey(given) { phoneKey = given; keepAddress(); store.set('bar-phone-icon', 'yes'); } }, S, keys, phone);
+        phoneKey: () => phoneKey, keepKey(given) { phoneKey = given; keepAddress(); store.set('bar-phone-icon', 'yes'); } }, S, keys, phone);
       if (phone && onPhone) store.set('bar-phone-icon', 'yes');
     } catch (error) { toast(error.message, true); }
   }
   $('guideBtn').onclick = () => openGuide();
   $('phoneBtn').onclick = () => openGuide(null, true);
   $('forgetPhones').onclick = () => {
-    if (confirm('Oublier les téléphones du bar ? Leur icône ne marchera plus après le prochain démarrage : ils devront scanner le QR de nouveau.')) act('/api/staff/phone-forget', {}, 'Téléphones oubliés');
+    if (confirm('Oublier les téléphones du bar ? Leur icône ne marche plus : ils devront scanner le QR de nouveau. Une page déjà ouverte peut marcher jusqu’au prochain démarrage de la file.')) act('/api/staff/phone-forget', {}, 'Téléphones oubliés');
   };
   // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf
   // (jamais pour une soirée unique, S.oneNight).

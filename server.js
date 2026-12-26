@@ -8324,10 +8324,11 @@ const handlers = {
   },
   // Icône de la page du bar sur un téléphone : une clé qui marche encore après
   // un redémarrage. Mode serveur : celle du bar, qui reste la même.
-  'POST /api/staff/phone-keep': async req => {
+  'POST /api/staff/phone-keep': async (req, res, body) => {
     if (!staffPhones) return { ok: true, key: STAFF_KEY };
-    const known = staffPhones.count(), key = staffPhones.keep(req.headers['x-staff-key']);
-    if (staffPhones.count() !== known) sched.note('Un téléphone garde l’accès à la page du bar.', 'staff');
+    // Page ouverte avec la clé du jour, icône redemandée : la clé déjà donnée.
+    const before = staffPhones.count(), key = staffPhones.keep(staffPhones.has(body.known) ? body.known : req.headers['x-staff-key']);
+    if (staffPhones.count() !== before) sched.note('Un téléphone garde l’accès à la page du bar.', 'staff');
     return { ok: true, key };
   },
   'POST /api/staff/phone-forget': async () => {

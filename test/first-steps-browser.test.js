@@ -364,6 +364,11 @@ test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore 
   await page.locator('.fs-foot .btn').click();
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
   await page.waitForFunction(wanted => !history.state?.dialog && new URL(location.href).searchParams.get('key') === wanted, phoneKey);
+  // L'icône redemandée sur la même page : toujours la même clé.
+  await page.evaluate(() => document.getElementById('phoneBtn').click());
+  await press(page, 'Mettre l’icône');
+  await page.getByText('Sur l’écran d’accueil').waitFor();
+  assert.deepEqual([kept(), (await first.state()).staffPhones], [phoneKey, 1]);
   await page.goto('about:blank');
   await page.goto(`${first.base}/staff?key=${first.key}#telephone`);
   await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');

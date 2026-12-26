@@ -343,7 +343,7 @@
     later: value => { later.add(value); draw(); },
     play: () => run(async () => { await host.post('/api/staff/kf', { action: 'play' }); playedAt = Date.now(); }),
     // Le téléphone reçoit d'abord une adresse qui marche encore demain.
-    icon: () => run(async () => { host.keepKey((await host.post('/api/staff/phone-keep')).key); icon = true; }),
+    icon: () => run(async () => { host.keepKey((await host.post('/api/staff/phone-keep', { known: host.phoneKey() })).key); icon = true; }),
     copy: () => host.copy(dialog.querySelector('#fsAddress')),
     solo: () => run(async () => { invite = (await host.post('/api/staff/solo-invite', { tableId: 'Comptoir' })).qr; }),
     party: () => run(() => host.post('/api/staff/private-event', { enabled: true })),
