@@ -196,4 +196,4 @@ Un geste répond `{ "ok": true }`, ou `{ "ok": false, "message": "…", "code": 
 
 **L'état envoyé** ne contient ni code, ni compte KaraFun ou Spotify, ni clé, ni adresse, ni note privée, ni photo, ni journal. Les prénoms, les noms de tables et les titres de la file y sont : l'accord demandé au bar doit le dire.
 
-**La page** dit « Vous regardez » ou « Vous agissez à la place du bar », et cache ce qui est refusé.
+**La page** dit « Vous regardez » ou « Vous agissez à la place du bar », et cache ce qui est refusé. Le message « Tout est prêt : lance … » n'y paraît que pour qui peut agir, sans sa croix.

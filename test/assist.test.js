@@ -269,6 +269,9 @@ test('état : un champ ou un objet ajouté demain n’y entre pas, à aucune pro
     stage: { name: 'A', viaEvent: 1, song: { title: 'T', secret: CODE, img: '/api/staff/photo/1' } }, queue: [{ name: { piege: CODE }, title: 'T', demain: CODE }], tables: [{ id: '1', url: CODE }],
     people: [{ id: 'p', name: 'A', privateNote: CODE }], persistenceError: `EACCES /data/${CODE}`, settings: { pushDelaySec: 3, baseUrl: CODE, demain: CODE } };
   const seen = assist.stateFor(state, 'view');
+  const ready = { ...state, launchReminder: { at: 1, name: 'A', title: 'T', held: false, demain: CODE } };
+  assert.equal(Object.hasOwn(assist.stateFor(ready, 'view'), 'launchReminder'), false);
+  assert.deepEqual(assist.stateFor(ready, 'act').launchReminder, { name: 'A', title: 'T', held: false });
   assert.ok(!JSON.stringify(seen).includes(CODE) && !JSON.stringify(seen).includes('demain'));
   assert.deepEqual([seen.settings, seen.queue, seen.stage, seen.persistenceError], [{ pushDelaySec: 3 }, [{ title: 'T' }], { name: 'A', song: { title: 'T', img: null } }, 'écriture refusée']);
 });
@@ -289,6 +292,7 @@ test('en navigateur : la page le dit, cache ce qui est refusé et n’envoie rie
   const shown = page => page.evaluate(() => [...document.querySelectorAll('button, a.btn')].filter(node => node.checkVisibility({ visibilityProperty: true })).map(node => node.id || node.textContent.trim().slice(0, 30)));
   for (const mode of ['view', 'act']) for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 900 }]) {
     const context = await browser.newContext({ viewport }), page = await context.newPage(), problems = [], calls = [];
+    let launchReminder = null;
     page.on('pageerror', error => problems.push(error.message));
     page.on('console', line => { if (line.type() === 'error') problems.push(line.text()); });
     // Le relais de l'hébergeur : l'hôte du bar et l'en-tête, ajoutés à chaque requête.
@@ -297,6 +301,7 @@ test('en navigateur : la page le dit, cache ce qui est refusé et n’envoie rie
       const answer = await app.ask(url.pathname + url.search, { method: request.method(), mode, headers: { Origin: ORIGIN }, ...(request.postData() ? { body: JSON.parse(request.postData()) } : {}) });
       calls.push([request.method(), url.pathname, answer.status]);
       delete answer.headers['content-encoding'];
+      if (url.pathname === '/api/staff/state' && launchReminder) answer.text = JSON.stringify({ ...JSON.parse(answer.text), launchReminder });
       await route.fulfill({ status: answer.status, headers: answer.headers, body: answer.text });
     });
     await page.goto(`${ORIGIN}/staff`);
@@ -326,6 +331,15 @@ test('en navigateur : la page le dit, cache ce qui est refusé et n’envoie rie
     assert.deepEqual(problems, []);
     assert.deepEqual(calls.filter(([method, , status]) => method !== 'GET' || status >= 400), [], `${mode} : aucun geste seul, rien de refusé`);
     assert.deepEqual(await page.evaluate(() => [sessionStorage.length, location.search]), [0, '']);
+    if (mode === 'act') {
+      launchReminder = { name: 'Prénom visible', title: 'Un titre', held: false };
+      const ready = page.locator('.launch-alert');
+      await ready.waitFor();
+      assert.deepEqual([await ready.locator('[data-launch-play]').isVisible(), await ready.locator('.switch').isVisible(), await ready.locator('[data-launch-close]').isVisible()], [true, true, false]);
+      await ready.locator('[data-launch-play]').click();
+      await page.waitForFunction(() => !document.querySelector('[data-launch-play]').disabled);
+      assert.deepEqual(calls.filter(([method]) => method !== 'GET').map(([method, route]) => [method, route]), [['POST', '/api/staff/kf']]);
+    }
     await context.close();
   }
   // Chez le bar : le bandeau, sans croix, tant que l'heure n'est pas passée.

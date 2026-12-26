@@ -171,7 +171,7 @@ body[data-assist] :is(#phoneBtn, #spotifyChip, #spotifyPanel, #serverUpdatePanel
   .evening-switch, #autoCloseHint, #defaultsHint, [data-soloist-share], #clearStageHistory, .stage-history-actions, [data-history-change], [data-history-unmark], [data-identity-share], [data-alert-goto],
   [data-alert-reconnect], [data-alert-rename], [data-alert-stop-clear], [data-see], [data-gone-present], [data-gone-leave], [data-start-reminder-done], [data-launch-close]) { display: none !important; }
 body[data-assist="view"] :is(main, dialog, .staff-alerts) button:not(.clear-input, .alert-close, .person, .table-tile, #autoWarn, #duoOnlyChip, #tableSheetClose, #songSheetClose, [data-table-more]) { display: none !important; }
-body[data-assist="view"] :is(#queueHint, .bulk-bar, .row-pick, .launch-alert .switch) { visibility: hidden; }
+body[data-assist="view"] :is(#queueHint, .bulk-bar, .row-pick) { visibility: hidden; }
 body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main select:not(#identityTable)) { pointer-events: none; opacity: .75; }
 .staff-alert { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 17px; border: 2px solid var(--accent); border-radius: 12px; background: rgba(255,79,163,.15); font-weight: 750; }
 .staff-alert > span:first-child { flex: 1; min-width: 0; }
