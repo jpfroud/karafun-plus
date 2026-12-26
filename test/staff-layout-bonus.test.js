@@ -95,7 +95,7 @@ const measure = page => page.evaluate(() => {
       assert.match(rows.max.help.title, /^\+3, avec le bonus de la table \(\+1\) : passe comme après 30 minutes d’attente de plus/);
       // La phrase du bonus de la table, une seule fois, sous son nom.
       assert.deepEqual(box.tables, [{ name: 'Table 12', help: [] }, { name: 'Table 4', help: [
-        'Bonus de la table +1 : chaque personne de la table passe un peu plus souvent (environ 5 passages pour 4) ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.'] }]);
+        'Bonus de la table +1 : chaque personne de la table passe comme après 10 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.'] }]);
       assert.equal(box.repeated, 1, `${at} : phrase de la table écrite une fois (${JSON.stringify(box)})`);
       assert.ok(box.scroll <= width, `${at} : pas de défilement horizontal (${box.scroll} px)`);
       await context.close();
@@ -217,8 +217,7 @@ function moveWorld(count) {
 // plus ; à 360×640 (écran utile jusqu'à 569 px) : le QR individuel, « Nouvelle
 // table » et #battleStatus à 569 px au plus. À 390 et 360 px, chaque titre de
 // repli visible fait 44 px au moins, en display: list-item. Dans la File, à
-// 390 px : l'aide de glisser cachée sans poignée armée, #solverText caché sauf
-// « Optimisation indisponible ».
+// 390 px : l'aide de glisser cachée sans poignée armée, #solverText aussi.
 (async () => {
   const chromium = loadPlaywright();
   if (!chromium) { skipped('Disposition du lot D de la page du bar en navigateur'); return; }
@@ -231,7 +230,6 @@ function moveWorld(count) {
       url: `http://192.168.1.20:3000/t/${n}/abc`, qrUrl: `/qr/${n}.svg` }));
     base.tables.push({ id: 'Comptoir', name: 'En solo', individual: true, headcount: 40, activeCount: 1, count: 1, songCount: 0, sentCount: 0 });
     base.nextTableId = '5';
-    base.solver = { configured: true, available: false, fallbackLastError: '' };
     return base;
   };
   const measure = (page, id) => page.evaluate(sel => Math.round(document.querySelector(sel).getBoundingClientRect().bottom), id);
@@ -265,7 +263,7 @@ function moveWorld(count) {
         if (tab === 'file' && width === 390) {
           const hints = await page.evaluate(() => ({ drag: getComputedStyle(document.getElementById('queueHint')).display,
             solver: getComputedStyle(document.getElementById('solverText')).display }));
-          assert.ok(hints.drag === 'none' && hints.solver !== 'none', `${at} : aide de glisser cachée, phrase du solveur indisponible montrée (${JSON.stringify(hints)})`);
+          assert.ok(hints.drag === 'none' && hints.solver === 'none', `${at} : aide de glisser et règle de la file cachées (${JSON.stringify(hints)})`);
         }
       }
       await context.close();

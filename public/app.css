@@ -806,7 +806,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
    solveur seulement quand l'optimisation est indisponible. */
 @media (max-width: 649px) {
   .staff #queueHint:not(.armed) { display: none; }
-  .staff #solverText:not(.unavailable) { display: none; }
+  .staff #solverText { display: none; }
 }
 /* Replis des « Règles de la soirée » (D2) : la marge de leur dernier bloc
    reste dans le repli ouvert, le même écart entre blocs (14 px) jusqu'à son bas. */
