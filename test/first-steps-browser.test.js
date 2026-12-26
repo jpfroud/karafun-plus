@@ -100,20 +100,28 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.route('**/api/staff/kf*', route => { played.push(route.request().postDataJSON()); return route.continue(); });
   await page.route('**/api/staff/state*', async route => {
     const response = await route.fetch(), json = await response.json();
-    if (json.firstSteps.trial && !played.length) json.firstSteps.trial.started = false;
+    if (json.firstSteps.trial && played.length < 2) json.firstSteps.trial.started = false;
     return route.fulfill({ response, json });
   });
   const person = await phone('/api/table/person', { table, access, name: 'S01' });
   await page.locator('.fs-ticks li.done', { hasText: 'Téléphone arrivé' }).waitFor();
   await phone('/api/table/song', { table, access, personId: person.id, token: person.token, song: { songId: 2001, title: 'Essai', artist: 'Démo' } });
   await press(page, '▶ Lecture');
-  assert.deepEqual(played, [{ action: 'play' }]);
+  await page.locator('.fs-note.bad', { hasText: 'KaraFun Stage n’a pas lancé la chanson' }).waitFor();
+  await press(page, '▶ Lecture');
+  assert.deepEqual(played, [{ action: 'play' }, { action: 'play' }]);
   await page.getByText('✓ Ça chante !').first().waitFor();
   await press(page, 'Continuer');
 
   await title(page, 'Accueillir les clients');
   const after = await state();
   assert.deepEqual([after.tables.some(x => x.id === table), after.queue.length], [false, 0], 'table d’essai et chanson parties');
+  // Retour refait une table d'essai du même nom : aucune coche de la précédente.
+  await press(page, 'Retour');
+  await page.locator('.fs-qr').waitFor();
+  assert.equal(await page.locator('.fs-ticks li.done').count(), 0);
+  await press(page, 'Plus tard');
+  await title(page, 'Accueillir les clients');
   await page.locator('#fs-welcome-tables').check();
   await page.locator('#fsCount').fill('3');
   await page.locator('#fsSeats').fill('5');
@@ -187,7 +195,7 @@ test('« Voir où » : le rappel de début de soirée ouvre les bonnes images', 
   await page.goto(`${base}/staff?key=${key}`);
   await page.locator('[data-alert="start"]').getByRole('button', { name: 'Voir où' }).click();
   await title(page, 'Où régler KaraFun');
-  assert.deepEqual(await page.locator('.fs-help h3').allTextContents(), ['Cocher « Démarrer en pause »', 'Décocher « Afficher le QR Code sur l’écran »']);
+  assert.deepEqual(await page.locator('.fs-help h3').allTextContents(), ['Cocher «\u00a0Démarrer en pause\u00a0»', 'Décocher «\u00a0Afficher le QR Code sur l’écran\u00a0»']);
   await page.locator('#firstSteps').getByRole('button', { name: 'KaraFun Stage' }).click();
   assert.ok((await page.locator('.fs-picture img').first().getAttribute('src')).includes('stage-pause'));
   assert.ok(await fits(page));

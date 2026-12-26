@@ -28,6 +28,8 @@
       alt: 'En bas de la Télécommande, « Afficher le QR Code sur l’écran » est décoché.' },
     rotation: { stage: { file: 'stage-rotation', size: [293, 186], marks: [[6, 63, 254, 36], [12, 140, 276, 36]], spot: [57, 12, 15, 11] },
       alt: 'Liste au-dessus de la file, ouverte : elle propose « Activer la rotation des chanteurs », donc la rotation est coupée.' },
+    participants: { stage: { file: 'stage-participants', size: [360, 160], marks: [[73, 5, 124, 40], [12, 116, 160, 32]], spot: [48, 16, 25, 15] },
+      alt: 'Onglet « Participants » : le nom de la file, FileKaraoke suivi de chiffres, est coché.' },
     guests: { stage: { file: 'stage-permissions', size: [360, 280], marks: [[14, 46, 164, 32]], spot: [48, 21, 25, 26] },
       alt: 'Onglet « Permissions » : seule « Voir la file d’attente » est cochée.' },
   };
@@ -48,8 +50,8 @@
     rotation: { title: 'Couper la rotation des chanteurs', shots: ['rotation'], why: 'La file décide déjà de l’ordre : les deux se contredisent.', stageOnly: true,
       steps: ['Ouvrir la liste au-dessus de la file de KaraFun Stage.', '« Activer la rotation des chanteurs » : rien à faire, elle est coupée. « Désactiver la rotation des chanteurs » : cliquer dessus, puis « Confirmer ».'],
       read: S => { const value = preference(S, 'singerRotation'); return typeof value === 'boolean' ? !value : null; } },
-    admin: { title: 'Rendre la file administratrice', shots: ['remote'], why: 'KaraFun lui laisse alors ajouter et retirer des titres.',
-      steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', S => `Ouvrir « Participants », puis cocher ${S.kf?.username || 'FileKaraoke'}.`],
+    admin: { title: 'Rendre la file administratrice', shots: ['remote', 'participants'], why: 'KaraFun lui laisse alors ajouter et retirer des titres.',
+      steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', 'Ouvrir « Participants ».', S => `Cocher ${S.kf?.username || 'le nom qui commence par FileKaraoke'}.`],
       read: S => flagged(S, 'admin') ? false : null },
     guests: { title: 'Limiter les invités de KaraFun', shots: ['remote', 'guests'], why: 'Un invité ne peut alors plus ajouter de titre sans passer par la file.',
       steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', 'Ouvrir « Permissions », puis ne laisser coché que « Voir la file d’attente ».'],
@@ -61,7 +63,7 @@
 
   let host = null, dialog = null, S = null, mode = null, shown = '', busy = false, message = null;
   let helpKeys = [], helpApp = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, tables = '10', seats = '6';
-  let closedSince = null, loadedAt = null, lastScreen = '';
+  let closedSince = null, loadedAt = null, playedAt = null, lastScreen = '';
   const guide = () => S.firstSteps || {};
   const app = () => (mode === 'help' ? helpApp : null) || guide().app || 'karafun';
 
@@ -138,9 +140,10 @@
     if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'welcome' }) };
     if (t.chosen) {
       loadedAt = t.loaded ? loadedAt || Date.now() : null;
+      if (!loadedAt) playedAt = null;
       // KaraFun oublie une lecture demandée à l'instant où le titre arrive.
       const canPlay = !!loadedAt && Date.now() - loadedAt >= 1000 && !!S.kf?.ready;
-      return { title, body: `${ticks}<p>${canPlay ? 'La chanson attend dans KaraFun. La lancer :' : S.settings?.auto === false ? 'L’envoi automatique est coupé : le remettre dans « Plus », « KaraFun ».' : 'La chanson part vers KaraFun…'}</p>`,
+      return { title, body: `${playedAt && Date.now() - playedAt >= 6000 ? note(`${APPS[app()]} n’a pas lancé la chanson. Toucher encore « Lecture ». Si rien ne part, fermer ${APPS[app()]}, puis le rouvrir.`, 'bad') : ''}${ticks}<p>${canPlay ? 'La chanson attend dans KaraFun. La lancer :' : S.settings?.auto === false ? 'L’envoi automatique est coupé : le remettre dans « Plus », « KaraFun ».' : 'La chanson part vers KaraFun…'}</p>`,
         main: button('play', '▶ Lecture', { primary: true, off: !canPlay }) + skip };
     }
     const access = S.hosted?.clientAccess;
@@ -207,7 +210,8 @@
   // restent. Un nouvel écran commence en haut, son titre annoncé.
   function draw() {
     if (!mode || !S) return;
-    const html = screen();
+    // Ponctuation française : jamais seule en début de ligne.
+    const html = screen().replace(/« /g, '«\u00a0').replace(/ ([»:?!])/g, '\u00a0$1');
     if (html === shown) return;
     shown = html;
     const active = dialog.contains(document.activeElement) ? document.activeElement : null;
@@ -244,7 +248,7 @@
     step: value => run(() => act({ action: 'step', step: value })),
     check: value => run(() => act({ action: 'check', key: value })),
     later: value => { later.add(value); draw(); },
-    play: () => run(() => host.post('/api/staff/kf', { action: 'play' })),
+    play: () => run(async () => { await host.post('/api/staff/kf', { action: 'play' }); playedAt = Date.now(); }),
     solo: () => run(async () => { invite = (await host.post('/api/staff/solo-invite', { tableId: 'Comptoir' })).qr; }),
     party: () => run(() => host.post('/api/staff/private-event', { enabled: true })),
     finish: () => run(async () => { await act({ action: 'finish' }); dialog.close(); }),
@@ -287,7 +291,7 @@
         helpApp = guide().app || (keys.includes('rotation') || keys.includes('guests') ? 'stage' : null);
         mode = 'help';
       } else {
-        choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = null;
+        choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = playedAt = null;
         try { await act({ action: 'open' }); await host.reload(); }
         catch (error) { message = error.message; }
         mode = 'guide';

@@ -4188,6 +4188,7 @@ function createTrialTable() {
   }
   sched.setHeadcount(id, 4, 'staff'); // sans places, un téléphone ne peut rien inscrire
   access.issue(id);
+  trialOpened = null; // même nom que la précédente, autre QR
   saveTables();
   return id;
 }
@@ -4546,7 +4547,7 @@ const send = (res, code, body, type = 'application/json; charset=utf-8', extra =
 // du logo de la page du bar.
 const JAVASCRIPT = 'text/javascript; charset=utf-8';
 const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'telecommande', 'stage-code', 'stage-fenetre', 'stage-options',
-  'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
+  'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
 const OPEN_FILES = { '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
   '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',
   ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),

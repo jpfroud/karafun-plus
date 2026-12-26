@@ -79,8 +79,8 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 1. **Où est KaraFun ?** Sur cet ordinateur ou un autre, KaraFun ou KaraFun Stage.
 2. **Allumer la Télécommande**, puis recopier son code.
 3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul ; le reste se confirme par « C’est fait ».
-4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite.
-5. **Accueillir les clients** : tables, personnes seules ou soirée privée, avec leurs QR.
+4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
+5. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules ou soirée privée, avec leurs QR.
 6. **C'est prêt** : ce qu'il faut faire chaque soir.
 
 La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
