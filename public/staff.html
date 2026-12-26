@@ -908,12 +908,13 @@
     } catch (error) { toast(error.message, true); }
   }
   $('guideBtn').onclick = () => openGuide();
-  // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf.
+  // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf
+  // (jamais pour une soirée unique, S.oneNight).
   let guideOffered = false;
   function offerGuide() {
     if (!guideOffered) {
       guideOffered = true;
-      if (guideWanted || S.firstSteps?.auto) openGuide();
+      if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
     }
     window.FirstSteps?.update(S);
   }

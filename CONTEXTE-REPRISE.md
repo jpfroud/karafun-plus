@@ -1096,6 +1096,16 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 
+### Guide « Premiers pas » (26 décembre 2026)
+
+Six écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
+
+- il s'ouvre seul quand rien n'a jamais servi : aucun code KaraFun, aucune personne, aucune soirée, seulement les tables de l'installation. Jamais ailleurs, ni pendant une soirée unique (`S.oneNight`) ;
+- il ne relance jamais la connexion à KaraFun de lui-même : KaraFun limite les lectures par heure ;
+- la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape ;
+- une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
+- les images viennent de Windows ; rien n'est affirmé sur le Mac.
+
 ### Essais du mode serveur
 
 `test/server-mode.test.js` et `test/server-mode-startup.test.js` (mode serveur, en bac à sable et en vrai processus), `test/health-routes.test.js`, `test/deploy-config.test.js` (`Dockerfile` et `deploy/`), `test/documentation.test.js` (guide et documents) ; hors de la suite, `test/verifier-image.sh` et `test/verifier-deploiement.sh` (job `image` de la CI).

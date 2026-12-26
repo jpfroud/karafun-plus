@@ -150,6 +150,19 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   put(false);
   const { base, key, call, state } = await start(t, { demo: false, env: { KARAOKE_HOST_DIR: dir } });
   const { page, problems } = await open(t, { width: 375, height: 740 });
+  // Soirée unique : rien ne s'ouvre seul, « Plus » l'ouvre encore.
+  await page.route('**/api/staff/state*', async route => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), oneNight: true } });
+  });
+  await page.goto(`${base}/staff?key=${key}#plus`);
+  await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#firstSteps').isVisible(), false);
+  await page.locator('#guideBtn').click();
+  await title(page, 'Où est KaraFun ?');
+  await page.unroute('**/api/staff/state*');
+  await page.goto('about:blank');
   await page.goto(`${base}/staff?key=${key}`);
   await title(page, 'Où est KaraFun ?');
   assert.deepEqual((await call('/api/staff/first-steps')).body, { done: false, step: 'where', karafun: 'never' });
