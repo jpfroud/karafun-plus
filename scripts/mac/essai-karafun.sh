@@ -18,7 +18,7 @@ essayer() {
   echo "== $cle"
   curl -fsSL --retry 2 -o "/tmp/$cle.dmg" "$adresse" || { echo "Téléchargement impossible"; return 1; }
   mkdir -p "/tmp/$cle"
-  yes | hdiutil attach -nobrowse -readonly -mountpoint "/tmp/$cle" "/tmp/$cle.dmg" > /dev/null || { echo "Image disque illisible"; return 1; }
+  hdiutil attach -nobrowse -readonly -mountpoint "/tmp/$cle" "/tmp/$cle.dmg" < <(yes) > /dev/null || { echo "Image disque illisible"; return 1; }
   app=$(find "/tmp/$cle" -maxdepth 2 -name '*.app' | head -1)
   [ -n "$app" ] || { echo "Aucune application dans l'image"; ls -la "/tmp/$cle"; return 1; }
   # Signée et validée par Apple, sinon on n'ouvre pas.
@@ -36,7 +36,7 @@ essayer() {
   pgrep -lx "$nom" || echo "Le programme ne tourne plus"
   outil voir | tee "$dossier/fenetre.txt"
   outil menus | tee "$dossier/menus.txt"
-  outil toucher '^(plus tard|ignorer|passer|fermer|continuer sans|not now|later|skip|close|ok|autoriser)' ; photo apres-accueil
+  outil toucher '^(plus tard|ignorer|passer|continuer sans|not now|later|skip|ok|autoriser)' ; photo apres-accueil
   outil voir > "$dossier/apres-accueil.txt"
   outil toucher 't[ée]l[ée]commande|remote' ; photo telecommande
   outil voir | tee "$dossier/telecommande.txt" | head -150
