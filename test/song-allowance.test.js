@@ -200,6 +200,15 @@ test('Battle : elle prend une place, et attend quand il n’y en a plus', () => 
   assert.deepEqual(none.kf.sent, [900]);
 });
 
+test('Battle approuvée pendant la dernière chanson permise : elle ne prend pas la place du titre qui démarre', () => {
+  const f = harness(limitOf(1));
+  f.singers(1);
+  f.load();
+  f.battleVote.staffLaunch({ song: { songId: 900, title: 'Tube collectif', artist: 'Groupe' } });
+  f.start(); f.load();
+  assert.deepEqual([f.kf.sent.length, f.kf.sent.includes(900), f.staffState(null).songAllowance.left], [1, false, 0]);
+});
+
 test('Battle ajoutée à la main dans KaraFun : elle n’est pas de l’application, elle ne compte pas', () => {
   const f = harness(limitOf(3));
   f.kf.queue.push({ queueId: 70, songId: 900, singer: '', title: 'x', options: { mod: BATTLE_MOD } });
@@ -239,6 +248,14 @@ test('« Priorité » avant le dernier titre chargé : il rend sa place, le retr
   f.singers(3);
   f.load();
   assert.equal(f.priorityPullCheck(f.kf.queue[0].queueId).refusal, null);
+});
+
+test('« Priorité » quand la limite est déjà atteinte : le titre chargé reste, rien ne pourrait le remplacer', () => {
+  const f = harness(null);
+  f.singers(3);
+  f.load();
+  f.limit = limitOf(1, { used: 1 });
+  assert.match(f.priorityPullCheck(f.kf.queue[0].queueId).refusal, /attend l’ouverture de la soirée/);
 });
 
 test('heures : seulement pour les chansons qui peuvent encore passer', () => {

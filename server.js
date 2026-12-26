@@ -1474,7 +1474,7 @@ function sendStop(reserved = !!sched.reservedNext, freed = 0) {
   if (restartOp) return 'restart';
   if (settings.queueClearPending) return 'clear';
   if (recoveredPending) return 'unconfirmed';
-  if (songRoom() + freed <= 0) return 'allowance';
+  if (songRoom(freed) <= 0) return 'allowance';
   if (battleHoldsQueue(reserved)) return 'battle';
   if (bridge.permissions?.addToQueue === false) return 'refused';
   if (!settings.auto) return persistenceError !== null ? 'save' : 'auto';
@@ -1483,15 +1483,17 @@ function sendStop(reserved = !!sched.reservedNext, freed = 0) {
 
 // ---- chansons permises par l'hébergeur (lib/song-allowance.js)
 // Chansons que l'application peut encore envoyer ; Infinity sans limite. Celles
-// envoyées et pas commencées gardent leur place jusqu'à leur départ ou leur retrait.
-const songRoom = () => songAllowance.limited() ? songAllowance.room(songsSent()) : Infinity;
+// envoyées et pas commencées gardent leur place jusqu'à leur départ ou leur retrait
+// (`freed` : celles qu'un retrait va rendre).
+const songRoom = (freed = 0) => songAllowance.limited() ? songAllowance.room(songsSent() - freed) : Infinity;
 let testsSent = []; // heure des titres d'essai du bar que KaraFun n'a pas encore montrés
 let testsSeen = new Set();
 function songsSent() {
   const { current, q } = analyze(), battle = battleVote.automation, now = Date.now();
+  const counted = stageKey(current) === curKey; // titre sur scène déjà passé par countSongStarted
   const battleSent = !!battle && battle.sentAt != null && ['sending', 'queued', 'failed'].includes(battle.status);
   return tracked.filter(tr => !tr.startedAt).length + (pending ? 1 : 0) + (battleSent ? 1 : 0) +
-    q.filter(item => item.singer === TEST_SINGER && item !== current && String(item.queueId) !== String(current?.queueId)).length +
+    q.filter(item => item.singer === TEST_SINGER && !(counted && (item === current || String(item.queueId) === String(current?.queueId)))).length +
     testsSent.filter(at => now - at < 15000).length;
 }
 function noteTestsSeen(q) {
@@ -3013,6 +3015,9 @@ function sync() {
   // Le même événement QueueEvent peut confirmer un solo promis puis libérer
   // immédiatement la place pour la Battle, ou confirmer le premier titre
   // après Battle. Éviter d'attendre le prochain balayage de deux secondes.
+  // Le titre qui démarre compte d'abord : une Battle ne prend pas sa place.
+  // Une relance n'est pas un nouveau passage du titre.
+  if (current && stageKey(current) !== curKey && String(current.queueId) !== lastRestartCopy) countSongStarted(current);
   syncBattle({ current, upcoming, q }, now);
 
   if (settings.queueClearPending && !upcoming.length && !pending && !bridge.queueUnreadable &&
@@ -3037,7 +3042,6 @@ function sync() {
         sched.recordPlayed(current, curSince);
       }
       journalStageStarted(current);
-      countSongStarted(current);
     } else if (current) journalEvent('stage.restarted', { queueId: current.queueId ?? null });
   }
   syncStageClock(current, key, now);
