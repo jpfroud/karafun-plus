@@ -1387,6 +1387,7 @@ test('code KaraFun : retenu comme ayant marché à la première connexion prête
   const told = f => ({ ...f.staffState().kfCode });
   assert.deepEqual(told(open({})), { answered: false, ever: false }, 'première ouverture');
   assert.deepEqual(told(open({ [file]: { code: '123456' } })), { answered: true, ever: true }, 'fichier d’avant : comme avant');
+  assert.deepEqual(told(open({ [file]: '{' })), { answered: false, ever: true }, 'fichier abîmé : le bar était déjà installé');
   const f = open({});
   const bridge = Object.assign(new EventEmitter(), { code: '000000', ready: false, connect(code) { this.code = code; return 'started'; },
     connectionState: () => ({}), snapshot: () => ({}) });

@@ -340,7 +340,7 @@ function rememberedCode() {
   try {
     const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
     return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false };
-  } catch { return { code: '', answered: false, ever: false }; }
+  } catch (error) { return { code: '', answered: false, ever: error.code !== 'ENOENT' }; } // abîmé : un code avait été saisi
 }
 const REMEMBERED = rememberedCode();
 let CODE = String(arg('code', '') || REMEMBERED.code).replace(/\D/g, '');

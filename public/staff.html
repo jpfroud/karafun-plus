@@ -1567,7 +1567,6 @@
     return `<span class="badge repeat" title="Titre en double : ${esc(parts.join(' ; '))}">⚠ ${esc(label)}</span>`;
   }
 
-  // État de KaraFun : phrase du pont KaraFun si elle existe, sinon déduite.
   // Code jamais relié qui ne répond pas : sans doute mal recopié.
   const codeSilent = () => !!S.kf?.connection?.remoteOff && S.kfCode?.answered === false;
   // Aucun code n'a encore marché : le bar s'installe, rien n'est en panne.
@@ -1579,6 +1578,7 @@
       box.hidden = false;
     } else if (S.kfCode?.answered !== false || !['discovering', 'opening'].includes(phase)) box.hidden = true;
   }
+  // État de KaraFun : phrase du pont KaraFun si elle existe, sinon déduite.
   function kfStatus() {
     const kf = S.kf;
     const connection = kf?.connection;
