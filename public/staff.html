@@ -916,6 +916,9 @@
   // Clé qui remplace celle du jour dans l'adresse, donc dans l'icône. Chaque
   // étape de l'historique a la sienne : elle est remise à chaque retour.
   let phoneKey = null;
+  // Icône proposée une seule fois par clé : un nouveau QR, scanné parce que
+  // l'icône ne marche plus, la propose de nouveau.
+  const iconTold = () => store.set('bar-phone-icon', [key, phoneKey].filter(Boolean).map(given => given.slice(0, 6)).join(' '));
   const keepAddress = () => {
     if (!phoneKey) return;
     try { window.history.replaceState(window.history.state, '', `${location.pathname}?key=${encodeURIComponent(phoneKey)}${location.hash}`); } catch (_) { /* historique indisponible */ }
@@ -927,14 +930,14 @@
       await window.FirstSteps.open({ dialog: $('firstSteps'), post, reload: load, link: path => path + kq,
         qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps'), onPhone, asApp,
         copy: input => copyText(input, 'Adresse copiée.', 'Copie refusée : l’adresse est sélectionnée, copie-la à la main.', true),
-        phoneKey: () => phoneKey, keepKey(given) { phoneKey = given; keepAddress(); store.set('bar-phone-icon', 'yes'); } }, S, keys, phone);
-      if (phone && onPhone) store.set('bar-phone-icon', 'yes');
+        phoneKey: () => phoneKey, keepKey(given) { phoneKey = given; keepAddress(); iconTold(); } }, S, keys, phone);
+      if (phone && onPhone) iconTold();
     } catch (error) { toast(error.message, true); }
   }
   $('guideBtn').onclick = () => openGuide();
   $('phoneBtn').onclick = () => openGuide(null, true);
   $('forgetPhones').onclick = () => {
-    if (confirm('Oublier les téléphones du bar ? Leur icône ne marche plus : ils devront scanner le QR de nouveau. Une page déjà ouverte peut marcher jusqu’au prochain démarrage de la file.')) act('/api/staff/phone-forget', {}, 'Téléphones oubliés');
+    if (confirm('Oublier les téléphones du bar ? Leur icône ne marchera plus. Redémarre ensuite la file : une page restée ouverte s’arrête alors aussi, et un téléphone peut reposer son icône avec le nouveau QR.')) act('/api/staff/phone-forget', {}, 'Téléphones oubliés');
   };
   // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf
   // (jamais pour une soirée unique, S.oneNight).
@@ -943,7 +946,7 @@
     if (!guideOffered) {
       guideOffered = true;
       // Téléphone qui vient de scanner le QR du bar : son icône, une seule fois.
-      const icon = onPhone && !asApp && (phoneWanted || S.firstSteps?.step === 'phone') && !store.get('bar-phone-icon');
+      const icon = onPhone && !asApp && (phoneWanted || S.firstSteps?.step === 'phone') && !(store.get('bar-phone-icon') || '').split(' ').includes(key.slice(0, 6));
       if (!guideWanted && icon) openGuide(null, true);
       else if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
     }

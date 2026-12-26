@@ -390,6 +390,11 @@ test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore 
   await page.locator('.fs-foot .btn').click();
   assert.equal((await second.call('/api/staff/phone-forget', {})).status, 200);
   assert.deepEqual([await status(phoneKey), (await second.state()).staffPhones], [403, 0]);
+  assert.equal((await second.call('/api/staff/phone-keep', {})).status, 409, 'oublié jusqu’au redémarrage, même avec la clé du jour');
+  // Le QR d'un nouveau démarrage, scanné par le même téléphone : l'icône est proposée de nouveau.
+  await page.goto('about:blank');
+  await page.goto(`${second.base}/staff?key=${second.key}#telephone`);
+  await title(page, 'La page du bar sur votre téléphone');
   assert.deepEqual(problems, []);
 });
 
@@ -441,5 +446,11 @@ test('« Voir où » : le rappel de début de soirée ouvre les bonnes images', 
   assert.ok(await fits(page));
   await page.keyboard.press('Escape');
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !history.state?.dialog);
+  // Les autres « Voir où » de la page (code absent, administrateur, invités) : aucun trou dans les phrases.
+  await page.evaluate(() => { const see = document.querySelector('[data-see]'); see.dataset.see = 'remote,admin,guests'; see.click(); });
+  await title(page, 'Où régler KaraFun');
+  assert.equal(await page.locator('.fs-help').count(), 3);
+  assert.doesNotMatch(await page.locator('#firstSteps').textContent(), /undefined/);
   assert.deepEqual(problems, []);
 });

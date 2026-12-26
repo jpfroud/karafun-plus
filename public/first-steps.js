@@ -267,7 +267,7 @@
     if (mode === 'help') {
       const stageOnly = helpKeys.every(key => GESTURES[key].shots.every(name => !SHOTS[name].karafun));
       return `<div class="fs-head"><div><h2 id="fsTitle" tabindex="-1">Où régler KaraFun</h2></div><button type="button" class="alert-close" data-fs="close" aria-label="Fermer">×</button></div>
-        ${stageOnly ? '' : appSwitch()}${helpKeys.map(key => `<section class="fs-help"><h3>${esc(GESTURES[key].title)}</h3>${gesture(key)}${GESTURES[key].read ? '' : `<p class="fs-ask">KaraFun ne nous dit pas si ${GESTURES[key].answer} : c’est à vérifier à l’œil.</p>`}</section>`).join('')}
+        ${stageOnly ? '' : appSwitch()}${helpKeys.map(key => `<section class="fs-help"><h3>${esc(GESTURES[key].title)}</h3>${gesture(key)}${GESTURES[key].read || !GESTURES[key].answer ? '' : `<p class="fs-ask">KaraFun ne nous dit pas si ${GESTURES[key].answer} : c’est à vérifier à l’œil.</p>`}</section>`).join('')}
         <div class="fs-foot">${button('close', 'Fermer', { primary: true })}</div>`;
     }
     // Hors du guide, depuis « Plus » ou au premier passage d'un téléphone.

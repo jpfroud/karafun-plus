@@ -23,6 +23,10 @@ test('une clé par téléphone, jamais écrite en clair, qui survit au redémarr
   assert.deepEqual([again.count(), again.has(key), again.has(`${key}x`), again.has(''), again.has(undefined), again.has([key])], [1, true, false, false, false, false]);
   again.forget();
   assert.deepEqual([again.has(key), f.open().has(key), f.open().count()], [false, false, 0]);
+  // Une page restée ouverte avec la clé du jour ne se redonne pas d'accès avant le redémarrage.
+  assert.throws(() => again.keep('clé du jour'), error => error.status === 409 && /Redémarre/.test(error.message));
+  assert.equal(f.open().count(), 0);
+  assert.match(f.open().keep('clé du lendemain'), /^[A-Za-z0-9_-]{32}$/);
 });
 
 test('au-delà de la limite, le plus ancien est oublié', t => {
