@@ -89,7 +89,7 @@ Une PR se fusionne quand « Tests OK » et « Sécurité OK » sont verts sur un
 
 ## Dépendances et workflows
 
-Une nouvelle dépendance se justifie dans la PR : l'application n'en a que deux. Une action GitHub s'ajoute épinglée par SHA complet, avec sa version en commentaire, dans un workflow aux droits les plus étroits ; `node test/workflows.test.js` le vérifie. Détail et réglages du dépôt : [SECURITY.md](SECURITY.md).
+Une nouvelle dépendance se justifie dans la PR : l'application n'en a que trois. Une action GitHub s'ajoute épinglée par SHA complet, avec sa version en commentaire, dans un workflow aux droits les plus étroits ; `node test/workflows.test.js` le vérifie. Détail et réglages du dépôt : [SECURITY.md](SECURITY.md).
 
 ## Ce qui ne va jamais dans le dépôt
 
