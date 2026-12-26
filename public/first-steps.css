@@ -33,6 +33,7 @@
 .first-steps .fs-code label { display: block; margin-bottom: 6px; font-weight: 700; }
 .first-steps .fs-code .row { flex-wrap: wrap; }
 .first-steps .fs-code input { flex: 1 1 130px; width: auto; min-width: 0; font-size: 20px; }
+.first-steps .fs-code > input { width: 100%; margin-bottom: 12px; }
 .first-steps .fs-note { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
 .first-steps .fs-note p { margin: 0 0 8px; }
 .first-steps .fs-note.ok { border-color: var(--ok); }

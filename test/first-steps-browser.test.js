@@ -58,8 +58,8 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
   assert.equal(await page.locator('#firstSteps').isVisible(), false, 'bar installé : rien ne s’ouvre seul');
   assert.equal(asked.includes('/first-steps.js'), false, 'le guide n’est chargé que quand il s’ouvre');
+  await page.goto('about:blank');
   await page.goto(`${base}/staff?key=${key}#premiers-pas`);
-  await page.reload();
 
   await title(page, 'Où est KaraFun ?');
   assert.equal(await page.locator('#firstSteps').getByRole('button', { name: 'Continuer' }).isDisabled(), true);
@@ -94,10 +94,20 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
     assert.equal(r.status, 200, await r.clone().text());
     return r.json();
   };
+  // Le faux KaraFun lance le titre dès qu'il arrive ; le vrai, réglé « Démarrer
+  // en pause », attend « Lecture » : la page voit donc la chanson lancée ensuite.
+  const played = [];
+  await page.route('**/api/staff/kf*', route => { played.push(route.request().postDataJSON()); return route.continue(); });
+  await page.route('**/api/staff/state*', async route => {
+    const response = await route.fetch(), json = await response.json();
+    if (json.firstSteps.trial && !played.length) json.firstSteps.trial.started = false;
+    return route.fulfill({ response, json });
+  });
   const person = await phone('/api/table/person', { table, access, name: 'S01' });
   await page.locator('.fs-ticks li.done', { hasText: 'Téléphone arrivé' }).waitFor();
-  await phone('/api/table/song', { table, access, personId: person.id, song: { songId: 2001, title: 'Essai', artist: 'Démo' } });
+  await phone('/api/table/song', { table, access, personId: person.id, token: person.token, song: { songId: 2001, title: 'Essai', artist: 'Démo' } });
   await press(page, '▶ Lecture');
+  assert.deepEqual(played, [{ action: 'play' }]);
   await page.getByText('✓ Ça chante !').first().waitFor();
   await press(page, 'Continuer');
 
@@ -106,8 +116,10 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   assert.deepEqual([after.tables.some(x => x.id === table), after.queue.length], [false, 0], 'table d’essai et chanson parties');
   await page.locator('#fs-welcome-tables').check();
   await page.locator('#fsCount').fill('3');
+  await page.locator('#fsSeats').fill('5');
   await page.locator('#fsTables button').click();
   await page.getByText('✓ 3 tables prêtes.').first().waitFor();
+  assert.deepEqual((await state()).tables.filter(x => x.id !== 'Comptoir').map(x => x.headcount), [5, 5, 5], 'des places, sinon aucun chanteur ne s’inscrit');
   await page.locator('#fs-welcome-solo').check();
   await press(page, 'Montrer un QR');
   await page.locator('.fs-qr').waitFor();

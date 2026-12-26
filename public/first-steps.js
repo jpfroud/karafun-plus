@@ -60,7 +60,7 @@
   const BASE_SETTINGS = ['pause', 'options', 'qr', 'rotation'];
 
   let host = null, dialog = null, S = null, mode = null, shown = '', busy = false, message = null;
-  let helpKeys = [], helpApp = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, tables = '10';
+  let helpKeys = [], helpApp = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, tables = '10', seats = '6';
   let closedSince = null, loadedAt = null, lastScreen = '';
   const guide = () => S.firstSteps || {};
   const app = () => (mode === 'help' ? helpApp : null) || guide().app || 'karafun';
@@ -156,11 +156,14 @@
         <p class="small">Pas de téléphone ? <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page des chanteurs ici</a></p>${ticks}`, main: skip };
   }
 
+  // Sans nombre de places, une table n'inscrit personne : la table 1 de l'installation n'en a pas.
+  const tableCount = () => (S.tables || []).filter(table => table.id !== 'Comptoir' && table.headcount).length;
   const PANELS = {
     tables: () => {
-      const count = (S.tables || []).filter(table => table.id !== 'Comptoir').length;
+      const count = tableCount();
       return `${count ? `${note(`✓ ${count} table${count > 1 ? 's prêtes' : ' prête'}.`, 'ok')}<p><a class="btn" href="${esc(host.link('/print'))}" target="_blank" rel="noopener">Voir et imprimer les QR</a></p>` : ''}
-      <form id="fsTables" class="fs-code"><label for="fsCount">Nombre de tables, de 1 à 59</label><div class="row"><input id="fsCount" type="number" inputmode="numeric" min="1" max="59" value="${esc(tables)}"><button class="btn${count ? '' : ' primary'}"${busy ? ' disabled' : ''}>Créer</button></div></form>`;
+      <form id="fsTables" class="fs-code"><label for="fsCount">Nombre de tables, de 1 à 59</label><input id="fsCount" type="number" inputmode="numeric" min="1" max="59" required value="${esc(tables)}">
+      <label for="fsSeats">Places par table, au plus</label><div class="row"><input id="fsSeats" type="number" inputmode="numeric" min="1" max="40" required value="${esc(seats)}"><button class="btn${count ? '' : ' primary'}"${busy ? ' disabled' : ''}>Créer</button></div></form>`;
     },
     solo: () => invite ? `<img class="fs-qr" src="${esc(invite)}" alt="QR code pour une personne seule" width="240" height="240"><p>Un QR par personne. Le suivant : écran « Accueil », « Personne seule : QR individuel ».</p>`
       : `<p>Chaque personne seule reçoit son propre QR, à montrer depuis cette page.</p>${button('solo', 'Montrer un QR', { primary: true })}`,
@@ -168,7 +171,7 @@
       : `<p>Un seul QR pour tout le monde : anniversaire, soirée d’entreprise…</p>${button('party', 'Préparer le QR', { primary: true })}`,
   };
   function welcomeScreen() {
-    const ready = { tables: (S.tables || []).some(table => table.id !== 'Comptoir'), solo: !!invite, party: !!S.privateEvent?.enabled };
+    const ready = { tables: tableCount() > 0, solo: !!invite, party: !!S.privateEvent?.enabled };
     const cards = [['tables', 'Des tables'], ['solo', 'Des personnes seules'], ['party', 'Une soirée privée']].map(([key, label]) =>
       `<label class="fs-choice"><input type="radio" name="fs-welcome" id="fs-welcome-${key}" value="${key}"${welcome === key ? ' checked' : ''}> <span>${label}</span></label>`).join('');
     const done = !!welcome && ready[welcome];
@@ -263,10 +266,10 @@
       else return;
       draw();
     });
-    dialog.addEventListener('input', event => { if (event.target.id === 'fsCount') tables = event.target.value; });
+    dialog.addEventListener('input', event => { if (event.target.id === 'fsCount') tables = event.target.value; if (event.target.id === 'fsSeats') seats = event.target.value; });
     dialog.addEventListener('submit', event => {
       event.preventDefault();
-      if (event.target.id === 'fsTables') { const count = Number(tables); run(() => host.post('/api/staff/tables-create', { count })); return; }
+      if (event.target.id === 'fsTables') { run(() => host.post('/api/staff/tables-create', { count: Number(tables), headcount: Number(seats) })); return; }
       const code = dialog.querySelector('#fsCode').value.replace(/\D/g, '');
       if (!code) { message = 'Recopier d’abord les chiffres affichés par KaraFun.'; draw(); return; }
       if (!link().pending) run(() => host.post('/api/staff/connect', { code }));
