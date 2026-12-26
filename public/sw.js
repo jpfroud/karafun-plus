@@ -36,11 +36,14 @@ async function focusOrOpen(target) {
 self.addEventListener('push', event => {
   let notice = null;
   try { notice = event.data.json().notification; } catch (_) { /* texte neutre ci-dessous */ }
-  const { title, body, lang, tag, navigate } = notice || {};
+  const { title, body, lang, tag, navigate, icon } = notice || {};
   let url = null;
   try { url = new URL(navigate).pathname; } catch (_) { /* sans adresse : rien à ouvrir */ }
+  // Le logo du bar, pris sur ce serveur seulement ; sinon le micro.
+  let logo = null;
+  try { [logo] = /^\/bar-icon\/[a-f0-9]{16}-192\.png$/.exec(new URL(icon).pathname); } catch (_) { /* pas de logo */ }
   event.waitUntil(show(title || 'Karaoké', { body: body || 'Du nouveau sur ta page karaoké.',
-    lang: lang || 'fr', tag: tag || 'karaoke', renotify: true, icon: '/icon-192.png', badge: '/badge.png', data: { url } }));
+    lang: lang || 'fr', tag: tag || 'karaoke', renotify: true, icon: logo || '/icon-192.png', badge: '/badge.png', data: { url } }));
 });
 // La dernière de chaque étiquette, en sonnant. Un navigateur qui ignore
 // `renotify` (Firefox, Safari) la remplacerait sans bruit : l'ancienne est

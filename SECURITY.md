@@ -227,12 +227,13 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   change, avec sa clé. Le serveur n'accepte qu'une image PNG, JPEG ou WebP de
   200 Ko au plus, reconnue à son contenu et jamais à son nom. Un SVG, qui peut
   porter un script, est refusé : la page du bar convertit elle-même celui que le
-  bar choisit.
+  bar choisit. Les icônes de l'écran d'accueil, qu'elle dessine aussi, sont des
+  PNG de 600 Ko au plus, à la taille attendue, liés au logo enregistré.
 - **Réglages de l'hébergeur** (`lib/hosted.js`, éteints par défaut). Le fichier
   déposé par l'hébergeur est une donnée : 16 Ko au plus, textes bornés et
   échappés, adresses en `https://` sans identifiants (`http://localhost` admis,
   pour les essais de l'hébergeur). Seule la page du bar les
-  reçoit ; les clients n'en voient que le nom du bar.
+  reçoit ; les clients n'en voient que le nom du bar, sinon celui de l'application.
 - **Assistance de l'hébergeur** (`lib/assist.js`, mode hébergé seulement).
   L'en-tête `X-Karaoke-Assist` n'a d'effet que sur le port du bar, avec l'hôte du
   bar, depuis un relais de confiance : ailleurs il est ignoré. Il remplace la clé

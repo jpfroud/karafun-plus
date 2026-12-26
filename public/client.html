@@ -1259,6 +1259,8 @@
     (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
   // Son nom sous l'icône : celui du bar, posé dans la page par le serveur.
   const appName = () => document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content || 'Karaoké';
+  // Et son icône : le logo du bar, ou le micro.
+  const appIcon = () => document.querySelector('link[rel="icon"]')?.getAttribute('href') || '/icon-192.png';
   // Sur Android, l'application partage la mémoire du navigateur : chacun sa fiche.
   const offerKey = inApp ? 'kfOfferApp' : 'kfOffer';
   const OFFER_MS = 2500;    // le temps de voir son titre dans la liste
@@ -1308,7 +1310,7 @@
       alerts: { title: inApp ? t('Dernière étape : les notifications') : call, actions: alerts,
         body: say(t('Ton téléphone te prévient quand c’est ton tour ou qu’on te propose un duo, même verrouillé.')) },
     }[step];
-    openSheet(`<div class="row" id="appSheet" data-step="${step}"><img class="app-icon" src="/icon-192.png" alt="" width="40" height="40"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+    openSheet(`<div class="row" id="appSheet" data-step="${step}"><img class="app-icon" src="${esc(appIcon())}" alt="" width="40" height="40"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       ${body}${actions ? `<div class="sheet-actions">${actions}</div>` : ''}`);
     // Lien pris : au retour sur cette page, il a servi (visibilitychange).
     const took = () => { if ($('appSheet')) $('appSheet').dataset.took = 'yes'; };

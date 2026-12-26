@@ -79,6 +79,14 @@ test('message du serveur : affiché tel quel, avec l’icône ; touché, il ouvr
   for (const icon of [shown.icon, shown.badge]) assert.ok(fs.existsSync(path.join(__dirname, '..', 'public', icon)), icon);
 });
 
+test('icône : le logo du bar, de ce serveur seulement ; sinon le micro', async () => {
+  const own = `/bar-icon/${'ab12'.repeat(4)}-192.png`;
+  for (const [icon, shown] of [[`https://autre.test${own}`, own], ['https://autre.test/x.png', '/icon-192.png'], ['data:image/png,x', '/icon-192.png'], [7, '/icon-192.png']]) {
+    const [notice] = await worker().push({ json: () => ({ notification: { title: 'A', body: 'B', icon } }) });
+    assert.equal(notice.icon, shown, String(icon));
+  }
+});
+
 test('même étiquette : la nouvelle remplace l’ancienne en sonnant, aussi là où `renotify` est ignoré', async () => {
   for (const [renotify, closed] of [[true, []], [false, ['pick:alice:e1-1']]]) {
     const sw = worker({ renotify });
