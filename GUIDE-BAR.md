@@ -4,13 +4,13 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 ## L'essentiel en une page
 
-**La toute première fois**, la page du bar ouvre seule « Premiers pas » : six étapes, avec les images de KaraFun, jusqu'à la première chanson lancée. Ensuite, il se retrouve dans « Plus ».
+**La toute première fois**, la page du bar ouvre seule « Premiers pas » : sept étapes, avec les images de KaraFun, jusqu'à la première chanson lancée. Ensuite, il se retrouve dans « Plus ».
 
 **Avant l'ouverture**
 
 1. Double-clique sur `KaraFun Plus.exe` : la page du bar s'ouvre. Sur un serveur Linux, la file est déjà allumée : ouvre la page du bar par son lien.
 2. Dans KaraFun, active la **Télécommande**. La page du bar doit dire « KaraFun connecté » ; sinon, saisis le code affiché par KaraFun dans « Plus » → « KaraFun ».
-3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « C’est fait ».
+3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « Oui, c’est vérifié ».
 4. Crée les tables dans « Accueil », ou imprime leurs QR depuis « Plus » → « Accès et QR ».
 
 **Quand les clients arrivent**
@@ -79,12 +79,23 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 
 1. **Où est KaraFun ?** Sur cet ordinateur ou un autre, KaraFun ou KaraFun Stage.
 2. **Allumer la Télécommande**, puis recopier son code.
-3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul ; le reste se confirme par « C’est fait ».
+3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul (« vu dans KaraFun ») ; le reste, KaraFun ne le dit pas : tu le confirmes toi-même (« Oui, c’est coché »).
 4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
-5. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
-6. **C'est prêt** : ce qu'il faut faire chaque soir.
+5. **La page du bar sur votre téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
+6. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
+7. **C'est prêt** : ce qu'il faut faire chaque soir.
 
 La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
+
+### La page du bar sur un téléphone
+
+« Plus » → « Premiers pas » → « La page du bar sur un téléphone » montre un QR privé : scanne-le avec le téléphone du bar, jamais devant les clients. Avec la file sur un PC, le téléphone doit être sur le même Wi-Fi que lui.
+
+Le téléphone propose alors, une seule fois par QR, « Mettre l'icône » : la page du bar s'ouvre ensuite d'un toucher, les soirs suivants aussi. Le même bouton de « Plus », touché sur le téléphone, montre de nouveau les gestes.
+
+- Sur un PC, le QR change à chaque démarrage. Seul un téléphone où tu as touché « Mettre l'icône » garde son accès.
+- Téléphone perdu, ou employé parti : « Plus » → « Accès et QR » → « Accès du bar depuis un téléphone » → « Les oublier », puis redémarre la file. Tant qu'elle n'a pas redémarré, une page restée ouverte marche encore et aucune icône ne peut être posée.
+- L'icône n'ouvre plus rien ? L'adresse du PC sur le Wi-Fi a changé : retire l'icône, scanne le QR de nouveau et repose-la.
 
 ### Lancer la file
 
@@ -142,7 +153,7 @@ Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a 
 
 **« Voir où ».** Chaque alerte qui demande un geste dans KaraFun, et le rappel de début de soirée, ont ce bouton. Il montre l'endroit exact sur une image de KaraFun, ou de KaraFun Stage. Les images viennent de Windows.
 
-**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « C’est fait » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
+**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « Oui, c’est vérifié » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
 
 **La « Rotation des chanteurs ».** La file décide déjà de l'ordre : les deux se contredisent. Tant que la rotation est activée, KaraFun refuse aussi de retirer un titre de sa file, même demandé par un administrateur.
 
@@ -1057,7 +1068,15 @@ Elle lit d'abord l'état réel de Spotify : elle ne relance pas une musique déj
 
 Spotify est piloté par Internet (Spotify Connect) : il peut jouer sur ce PC, sur celui de KaraFun ou sur une enceinte. Il faut un compte **Spotify Premium**.
 
-Mise en place, une seule fois, **depuis le PC qui fait tourner l'application** : sur [developer.spotify.com](https://developer.spotify.com/dashboard), crée une application avec le compte Spotify du bar (« Web API »), ajoute l'adresse de retour affichée dans le panneau (`http://127.0.0.1:3000/spotify/callback` pour le port habituel), copie son « Client ID » dans le panneau, puis « Se connecter à Spotify ». Choisis ensuite l'appareil qui joue la musique (ouvre Spotify dessus, puis « Vérifier Spotify » pour le voir dans la liste). L'identifiant et le jeton restent dans `data\spotify.json`, jamais dans la page. Sur un serveur Linux, voir DEPLOIEMENT-SERVEUR.md, section Spotify.
+**Le connecter, une seule fois.** « Plus », « Spotify pendant les silences », « Connecter Spotify » :
+
+1. Ouvre [la page « Create app » de Spotify](https://developer.spotify.com/dashboard/create) et connecte-toi avec le compte Spotify Premium du bar. Écris un nom et une description, puis coche « Web API ».
+2. Colle dans « Redirect URIs » l'adresse affichée par la page du bar (bouton « Copier »), puis « Add » et « Save ».
+3. Copie le « Client ID » que Spotify affiche, colle-le dans la page du bar, puis « Se connecter à Spotify ».
+
+Choisis ensuite l'appareil qui joue la musique (ouvre Spotify dessus, puis « Vérifier Spotify » pour le voir dans la liste). Avec le kit Windows, fais-le sur le PC qui fait tourner l'application : ailleurs, la page le demande. Sur un serveur, n'importe quel appareil convient, depuis la page du bar en `https://`. L'identifiant et le jeton restent dans `data\spotify.json` ; le jeton n'est jamais envoyé à la page.
+
+**Avant de t'en servir**, sache que [le règlement de Spotify](https://developer.spotify.com/policy) réserve ses comptes à un usage personnel : il n'autorise ni la diffusion dans un lieu public comme un bar, ni les outils destinés aux entreprises. L'application le permet techniquement ; le choix et ses suites sont les tiens.
 
 **Spotify connecté : la pastille.** L'application vérifie Spotify toutes les minutes (liste des appareils et lecteur), après la connexion, après un choix d'appareil et sur « Vérifier Spotify ». La pastille du panneau, la même sur l'écran Scène dès que Spotify est configuré (la toucher ouvre le panneau), dit où on en est en quelques mots :
 
@@ -1065,7 +1084,7 @@ Mise en place, une seule fois, **depuis le PC qui fait tourner l'application** :
 - « Spotify : aucun appareil » (orange, « Spotify connecté, aucun appareil : ouvre Spotify sur PC du bar ») ;
 - « Spotify injoignable » (rouge, « Spotify injoignable, nouvel essai à 23:42 » : réseau ou Spotify en panne, l'application réessaie seule, 30 secondes puis de plus en plus longtemps, jusqu'à 5 minutes) ;
 - « Spotify refuse la demande » (rouge : Spotify a répondu mais refuse, par exemple compte sans Premium ; la phrase donne sa raison, sans promesse de nouvel essai) ;
-- « Spotify non connecté » (rouge : Spotify a refusé le jeton, touche « Reconnecter Spotify » **depuis le PC du bar** ; sur un serveur Linux, depuis un PC relié au serveur par le tunnel SSH, DEPLOIEMENT-SERVEUR.md, section 15).
+- « Spotify non connecté » (rouge : Spotify a refusé le jeton, touche « Reconnecter Spotify » ; avec le kit Windows, sur le PC du bar).
 
 Une vérification réussie efface l'ancienne erreur.
 
@@ -1327,7 +1346,7 @@ Sur un serveur Linux, la clé reste la même jusqu'à son renouvellement (DEPLOI
 
 ### Sur un serveur Linux (VPS)
 
-Sur un serveur Linux, Caddy est la seule voie depuis Internet : le nom des clients mène au port 3001, le nom de la page du bar au port 3000, derrière un mot de passe en plus de la clé du bar. Les gérants n'ont ni tunnel ni VPN à installer. Le port 3000 n'est publié que sur la boucle locale du serveur, pour le tunnel SSH de l'administrateur : reconnexion à Spotify, secours si Caddy tombe.
+Sur un serveur Linux, Caddy est la seule voie depuis Internet : le nom des clients mène au port 3001, le nom de la page du bar au port 3000, derrière un mot de passe en plus de la clé du bar. Les gérants n'ont ni tunnel ni VPN à installer. Le port 3000 n'est publié que sur la boucle locale du serveur, pour le tunnel SSH de l'administrateur : secours si Caddy tombe.
 
 La clé du bar est stable ; le lien s'obtient sur le serveur par `docker compose exec app node server.js --print-staff-url`. Tout le détail est dans [DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md).
 
@@ -1397,6 +1416,7 @@ Tout est dans le dossier `data`, enregistré au fil de la soirée :
 | `data/battle-vote.json` | le vote Battle |
 | `data/default-options.json` | tes options par défaut, s'il y en a |
 | `data/bar.json` | le nom et le logo du bar, s'il y en a |
+| `data/staff-phones.json` | les téléphones qui ont posé l'icône de la page du bar, sous forme d'empreintes |
 | `data/last-karafun-code.json` | le dernier code de télécommande saisi, et si KaraFun a été déconnecté exprès |
 | `data/karafun-login.json` | le nom de la file dans KaraFun, et ce qui l'y fait reconnaître après un redémarrage |
 | `data/soirees/` | le journal et les statistiques de chaque soirée |

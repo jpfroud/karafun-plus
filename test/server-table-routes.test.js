@@ -1280,7 +1280,7 @@ test('retour de connexion Spotify : réservé au PC du bar, message lisible et �
   };
   r = await get(f, '/spotify/callback?error=access_denied');
   page(r, 'refus dans Spotify');
-  assert.ok(r.text.includes('<p>Connexion Spotify annulée.</p>'));
+  assert.ok(r.text.includes('<p>Connexion Spotify annulée : relance-la depuis la page du bar.</p>'));
   r = await get(f, '/spotify/callback?code=c&state=s');
   page(r, 'state inconnu');
   assert.ok(r.text.includes('Connexion Spotify expirée : relance-la depuis la page du bar.'), 'connexion jamais demandée');

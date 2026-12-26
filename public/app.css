@@ -714,7 +714,8 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .closing-panel { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .closing-panel input[type=time] { min-height: 36px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; color: inherit; }
 .queue-closing { padding: 8px 10px; margin: 6px 0; border-radius: 10px; background: rgba(255,176,32,.12); color: var(--warn); font-size: 13px; font-weight: 700; text-align: center; }
-.spotify-panel code { font-size: 12px; overflow-wrap: anywhere; }
+.spotify-panel li { margin: 0 0 10px; }
+.spotify-panel li .row { margin-top: 6px; }
 .spotify-panel p, .spotify-panel ol { max-width: 75ch; }
 .spotify-panel .spotify-delay { display: block; margin: 12px 0; }
 .notice-line { margin: 8px 0 0; color: var(--warn); }

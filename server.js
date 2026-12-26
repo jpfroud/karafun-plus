@@ -74,6 +74,7 @@ const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
 const { createFirstSteps } = require('./lib/first-steps');
+const { createStaffPhones } = require('./lib/staff-phones');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -815,6 +816,8 @@ const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase });
+// Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
+const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 // Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
 const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-pas.json'), disk: fs, persistent: !DEMO, log: appLog,
   // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
@@ -3457,7 +3460,7 @@ function shownBanner(at, { kind = null, closed, changed }) {
 
 // Rappel du début de soirée : les réglages de KaraFun que la file ne voit pas
 // (« Démarrer en pause », QR code). Rend le début de la soirée tant que le bar
-// n'a pas répondu « C'est fait » (settings.startReminderDone, sauvegardé avec
+// n'a pas répondu « Oui, c'est vérifié » (settings.startReminderDone, sauvegardé avec
 // la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
 // Le début, et non l'identifiant : une soirée découpée garde le sien.
 const startReminder = () => settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
@@ -4232,7 +4235,7 @@ async function removeTrialTable(id) {
   if (playing && bridge?.ready) bridge.next();
 }
 
-function staffState() {
+function staffState(req) {
   const pub = publicState(null, null);
   const presence = presenceCandidate();
   const presenceIds = new Set(presenceMissing(presence));
@@ -4260,7 +4263,7 @@ function staffState() {
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
     autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(),
-    firstSteps: firstSteps.view({ busy: guestsHere() }),
+    firstSteps: firstSteps.view({ busy: guestsHere() }), staffPhones: staffPhones?.count() ?? null,
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
@@ -4389,7 +4392,7 @@ function staffState() {
     app: { ...BUILD, mode: SERVER ? 'server' : 'pc' }, bootId: BOOT_ID,
     update: updateState(),
     stageHistory: stageHistoryView(),
-    spotify: spotify.view(spotifyRedirect()),
+    spotify: spotify.view(spotifyRedirect(req)),
     restarting: !!restartOp,
     // Alerte d'un message illisible, KaraFun connecté : ⏮ est refusé avec son
     // remède (startRestart), sans compte à rebours figé sur le bouton.
@@ -4502,6 +4505,14 @@ function phoneBase() {
   if (settings.baseUrl) return settings.baseUrl.replace(/\/$/, '');
   const ip = (lanAddresses()[0] || {}).address || 'localhost';
   return `http://${ip}:${PORT}`;
+}
+
+// Adresse de la page du bar pour un téléphone. Mode PC : toujours celle du
+// Wi-Fi, car l'adresse publique mène au port des clients, fermé au bar.
+function staffBase() {
+  if (SERVER) return SERVER.staffUrl;
+  const base = phoneBase(), own = lanAddresses().map(({ address }) => `http://${address}:${PORT}`);
+  return own.length && !own.includes(base) ? own[0] : base;
 }
 
 // Appelée aussi pendant le chargement du module, par readServerConfig (section
@@ -4653,7 +4664,7 @@ function isStaff(req, u) {
   const supplied = u.searchParams.get('key') || req.headers['x-staff-key'];
   if (typeof supplied !== 'string') return false;
   const actual = Buffer.from(STAFF_KEY), candidate = Buffer.from(supplied);
-  return candidate.length === actual.length && crypto.timingSafeEqual(candidate, actual);
+  return (candidate.length === actual.length && crypto.timingSafeEqual(candidate, actual)) || !!staffPhones?.has(supplied);
 }
 
 // Caddy pose ce marqueur uniquement après le mot de passe des gérants et
@@ -6721,7 +6732,14 @@ function tooLongEntries() {
 }
 
 // ------------------------------------------------------------------ Spotify
-const spotifyRedirect = () => `http://127.0.0.1:${PORT}/spotify/callback`;
+// Adresse de retour de la connexion. Mode PC : ce PC. Mode serveur : la page du
+// bar (KARAOKE_STAFF_URL), sauf page ouverte par la boucle locale (tunnel de
+// l'administrateur) : l'adresse d'avant, qu'un bar peut avoir déclarée seule.
+// L'en-tête Host choisit entre ces deux adresses ; il n'en fournit jamais une.
+function spotifyRedirect(req) {
+  const local = `127.0.0.1:${PORT}`;
+  return `${SERVER && req?.headers?.host !== local ? SERVER.staffUrl : `http://${local}`}/spotify/callback`;
+}
 // spotifyBusy : passages de l'automate et pauses d'avant-titre en cours ;
 // spotifyWork : passage de l'automate en cours, qu'une pause d'avant-titre attend.
 let spotifyBusy = 0;
@@ -8348,7 +8366,21 @@ const handlers = {
     if (body.action === 'check' && checks.pause && checks.qr) settings.startReminderDone = journal.startedAt;
     return { ok: true };
   },
-  // « C'est fait » du rappel de début de soirée : fermé sur tous les appareils,
+  // Icône de la page du bar sur un téléphone : une clé qui marche encore après
+  // un redémarrage. Mode serveur : celle du bar, qui reste la même.
+  'POST /api/staff/phone-keep': async (req, res, body) => {
+    if (!staffPhones) return { ok: true, key: STAFF_KEY };
+    // Page ouverte avec la clé du jour, icône redemandée : la clé déjà donnée.
+    const before = staffPhones.count(), key = staffPhones.keep(staffPhones.has(body.known) ? body.known : req.headers['x-staff-key']);
+    if (staffPhones.count() !== before) sched.note('Un téléphone garde l’accès à la page du bar.', 'staff');
+    return { ok: true, key };
+  },
+  'POST /api/staff/phone-forget': async () => {
+    staffPhones?.forget();
+    sched.note('Les téléphones du bar sont oubliés : ils devront scanner le QR de nouveau.', 'staff');
+    return { ok: true };
+  },
+  // « Oui, c'est vérifié » du rappel de début de soirée : fermé sur tous les appareils,
   // seulement pour la soirée que la page affichait.
   'POST /api/staff/start-reminder/done': async (req, res, body) => {
     if (body.at !== journal.startedAt) {
@@ -8454,10 +8486,11 @@ const handlers = {
     sched.version++;
     return { ok: true, closingAt: settings.closingAt };
   },
+  // Adresse de connexion à Spotify : sa propre route, jamais choisie par un champ de la demande.
+  'POST /api/staff/spotify/login': async req => ({ ok: true, url: spotify.authUrl(spotifyRedirect(req)) }),
   'POST /api/staff/spotify': async (req, res, body) => {
     const action = String(body.action || '');
     if (action === 'client') spotify.setClientId(body.clientId);
-    else if (action === 'auth-url') return { ok: true, url: spotify.authUrl(spotifyRedirect()) };
     else if (action === 'disconnect') spotify.disconnect();
     else if (action === 'device') { spotify.setDevice(body.deviceId, body.deviceName); await spotifyCheck(); }
     else if (action === 'options') spotify.setOptions({
@@ -8889,7 +8922,7 @@ const server = http.createServer(async (req, res) => {
       if (['/stats', '/api/staff/stats', '/api/staff/stats/evenings', '/api/staff/stats/songs', '/api/staff/stats/export'].includes(p)) {
         return statsRoute(p, u, req, res);
       }
-      if (p === '/api/staff/state') { if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' }); return send(res, 200, staffState()); }
+      if (p === '/api/staff/state') { if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' }); return send(res, 200, staffState(req)); }
       if (p === '/api/song/notice') {
         const table = tableByAccess(u.searchParams.get('table'), u.searchParams.get('access'));
         const song = { songId: Number(u.searchParams.get('songId')) || null,
@@ -8908,7 +8941,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { lines: found.lines, url: found.url, exact: found.exact, unavailable: !!found.unavailable });
       }
       if (p === '/spotify/callback') {
-        // Retour de la connexion Spotify, sur http://127.0.0.1:<port>/spotify/callback dans les deux modes. Mode PC : navigateur de ce PC seulement. Mode serveur : port du bar, atteint par un tunnel SSH ; protégé par le seul state PKCE (usage unique, 10 min).
+        // Retour de la connexion Spotify (spotifyRedirect). Mode PC : navigateur de ce PC seulement. Mode serveur : port du bar, par le relais HTTPS ou un tunnel SSH ; protégé par le seul state PKCE (usage unique, 10 min).
         if (SERVER) { if (req.socket.localPort === PUBLIC_PORT) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); }
         else if (!isLocal(req)) return send(res, 403, 'Connecte Spotify depuis le PC du bar.', 'text/plain; charset=utf-8');
         if (serverUpdate.isBusy()) return send(res, 503, 'Mise à jour en cours. Actualise cette page dans quelques instants pour terminer la connexion Spotify.',
@@ -8917,7 +8950,7 @@ const server = http.createServer(async (req, res) => {
         try {
         let message = 'Spotify est connecté. Choisis l’appareil qui joue la musique dans la page du bar.';
         try {
-          if (u.searchParams.get('error')) throw new Error('Connexion Spotify annulée.');
+          if (u.searchParams.get('error')) throw new Error('Connexion Spotify annulée : relance-la depuis la page du bar.');
           await spotify.finishAuth({ code: u.searchParams.get('code'), state: u.searchParams.get('state') });
           sched.note('Spotify connecté à la file karaoké.', 'staff');
         } catch (error) { message = error.message; }
@@ -8977,8 +9010,8 @@ const server = http.createServer(async (req, res) => {
       if (m) { const pp = sched.people.get(m[1]); if (!pp || !pp.photo) return send(res, 404, ''); return send(res, 200, pp.photo.buf, pp.photo.type, { 'Cache-Control': 'max-age=60' }); }
       if (p === '/qr/staff.svg') {
         if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
-        // Mode serveur : le QR des gérants vise l'adresse HTTPS de la page du bar.
-        const target = `${SERVER ? SERVER.staffUrl : phoneBase()}/staff?key=${STAFF_KEY}`;
+        // « #telephone » : la page y propose son icône, une fois.
+        const target = `${staffBase()}/staff?key=${STAFF_KEY}#telephone`;
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
