@@ -13,11 +13,12 @@ const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test')
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const MIN = 60000;
-const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null };
-const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null, openUntil: null };
+const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null, closeEveningLink: null };
+const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null, closeEveningLink: null, openUntil: null };
 const FULL = { appName: 'Mon karaoké', barName: 'Le Petit Bar', backLink: { text: 'Mon espace', url: 'https://exemple.fr/espace?bar=1' },
   message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } },
-  clientAccess: { open: false, until: null, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/espace' } } };
+  clientAccess: { open: false, until: null, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/espace' } },
+  closeEveningLink: { text: 'Fermer la soirée', url: 'https://exemple.fr/fermer' } };
 
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
@@ -70,6 +71,7 @@ test('valeur abîmée : elle seule est écartée, et le journal le dit une fois'
       '//exemple.fr', 'data:text/html,x', 'https://', 'https://moi:secret@exemple.fr', 'http://localhost.exemple.fr/', 'http://localhost:80@exemple.fr/', 'http://127.0.0.1/', `https://exemple.fr/${'x'.repeat(500)}`, 5].map(url => ({ text: 'x', url }))],
     message: ['texte', [], {}, { text: 3 }, { level: 'info' }],
     clientAccess: [true, 'oui', [], {}, { open: 'false' }, { open: null }, { open: 0 }],
+    closeEveningLink: [{ text: 'x' }, { text: 'x', url: 'javascript:alert(1)' }],
     serviceEndsAt: [0, 'demain', '2026-12-26', '2026-12-26T02:00:00', '2026-13-40T02:00:00Z', {}],
   };
   for (const [key, values] of Object.entries(bad)) for (const value of values) {
@@ -95,6 +97,18 @@ test('accès des clients : ouvert, fermé, et une partie abîmée écartée seul
   assert.deepEqual(read({ clientAccess: { open: false, until: 'tard', link: { text: 'x', url: 'http://exemple.fr' } } }).clientAccess,
     { open: false, until: null, link: null });
   assert.match(log[0], /clientAccess\.until .*clientAccess\.link /);
+});
+
+test('soirée chez l’hébergeur : ouverte avec une fin de service à venir, jamais pour un essai du téléphone', t => {
+  const { read, hosted, clock } = reader(t), end = '2026-12-26T01:30:00Z';
+  const access = content => { read(content); return hosted.access(); };
+  assert.deepEqual(hosted.access(), { open: null, evening: false }, 'pas encore de fichier');
+  assert.deepEqual(access({ clientAccess: { open: true }, serviceEndsAt: end }), { open: true, evening: true });
+  assert.deepEqual(access({ clientAccess: { open: true } }), { open: true, evening: false });
+  assert.deepEqual(access({ clientAccess: { open: false }, serviceEndsAt: end }), { open: false, evening: false });
+  assert.deepEqual(access({ clientAccess: 'fermé', serviceEndsAt: end }), { open: null, evening: false }, 'valeur abîmée : il n’en dit rien');
+  clock.at = Date.parse(end);
+  assert.deepEqual(access({ clientAccess: { open: true }, serviceEndsAt: end }), { open: true, evening: false }, 'heure passée');
 });
 
 test('soirée unique : seul un vrai true compte', t => {
