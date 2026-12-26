@@ -24,7 +24,7 @@ FICHE = RACINE / 'scripts' / 'guide-captures.json'
 
 # Écran photographié où chercher chaque image. `ignorer` : ce qui change d'un poste à
 # l'autre sans que KaraFun ait changé (gauche, haut, largeur, hauteur dans l'image).
-CODE = {'qr': (85, 12, 112, 113), 'adresse': (60, 140, 162, 24)}
+CODE = {'qr': (85, 12, 112, 113), 'adresse': (52, 137, 176, 28)}
 IMAGES = {
     'karafun': {'fenetre': 'fenetre', 'pause': 'pause', 'options': 'options', 'telecommande': 'telecommande',
                 'code': 'telecommande', 'qr-ecran': 'telecommande'},
@@ -32,7 +32,11 @@ IMAGES = {
               'stage-code': 'telecommande', 'stage-qr-ecran': 'telecommande', 'stage-participants': 'participants',
               'stage-permissions': 'permissions', 'stage-rotation': 'rotation'},
 }
-IGNORER = {'code': list(CODE.values()), 'stage-code': list(CODE.values()), 'stage-participants': [(125, 118, 60, 28)]}
+IGNORER = {'code': list(CODE.values()), 'stage-code': list(CODE.values()), 'stage-participants': [(125, 118, 60, 28), (18, 120, 22, 24), (72, 0, 126, 46)],
+           # Participants : les quatre chiffres du nom, la coche, qui dépend de l'accès donné,
+           # et l'onglet, entouré ou non selon que le curseur est dessus.
+           # À droite du panneau : l'image animée du lecteur.
+           'telecommande': [(322, 50, 18, 52)], 'stage-telecommande': [(322, 50, 22, 52)]}
 # Un pixel compte comme changé au-delà de cet écart (la compression WebP en crée un peu).
 # Une image a changé au-delà de cette part, rapportée aux pixels écrits ou dessinés : le
 # fond sombre, presque toute l'image, ressemblerait sinon à n'importe quel écran.
@@ -108,9 +112,9 @@ def webp(image):
 def planche(paires, fichier):
     largeur = max(2 * avant.width + 24 for _, avant, _ in paires) + 16
     page = Image.new('RGB', (largeur, sum(avant.height + 34 for _, avant, _ in paires)), 'white')
-    dessin, y = ImageDraw.Draw(page), 0
+    dessin, police, y = ImageDraw.Draw(page), ImageFont.truetype('segoeui.ttf', 13), 0
     for nom, avant, apres in paires:
-        dessin.text((8, y + 8), f'{nom} : avant, après', fill='black')
+        dessin.text((8, y + 8), f'{nom} : avant, après', fill='black', font=police)
         page.paste(avant.convert('RGB'), (8, y + 26))
         page.paste(apres, (avant.width + 24, y + 26))
         y += avant.height + 34

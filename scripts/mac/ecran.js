@@ -34,7 +34,9 @@ function run([nom, action, motif, role]) {
     const fenetres = app.windows();
     lignes.push(`${nom} : ${fenetres.length} fenêtre(s)`);
     for (const fenetre of fenetres) {
-      lignes.push(`FENÊTRE ${masquer(fenetre.name())} ${JSON.stringify(fenetre.position())} ${JSON.stringify(fenetre.size())}`);
+      // Le panneau de la Télécommande est une fenêtre sans nom : la lire rend une erreur.
+      const lire = champ => { try { return fenetre[champ](); } catch { return null; } };
+      lignes.push(`FENÊTRE ${masquer(lire('name') ?? 'sans nom')} ${JSON.stringify(lire('position'))} ${JSON.stringify(lire('size'))}`);
       parcourir(fenetre, (_, lu, chemin) => { lignes.push(`${'  '.repeat(chemin.length + 1)}${lu.role} ${libelle(lu)}${lu.enabled === false ? ' (grisé)' : ''} ${JSON.stringify(lu.position)} ${JSON.stringify(lu.size)}`); });
     }
   } else if (action === 'menus') {
