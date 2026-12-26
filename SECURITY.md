@@ -50,9 +50,13 @@ Le guide « Premiers pas » montre des écrans de KaraFun, qui se met à jour so
 - **La fiche.** Une ligne par image de `public/guide` : logiciel, système, version, date
   et empreinte. `test/guide-captures.test.js` refuse une image sans fiche, ou changée sans
   elle.
-- **À une alerte.** Comparer chaque image au nouveau KaraFun et refaire celles qui ont
-  changé. Mettre ensuite la version, la date et l'empreinte à jour dans la fiche : une image
-  revue sans changement prend aussi la nouvelle version.
+- **À une alerte.** Sur un PC Windows où KaraFun et KaraFun Stage sont ouverts et à jour,
+  `python scripts/captures/karafun.py` photographie les bons écrans, dit quelles images ont
+  changé et montre une planche avant/après. Avec `--enregistrer`, il refait ces images, le
+  code et le QR masqués, et met la fiche à jour ; une image revue sans changement prend
+  aussi la nouvelle version. Il ne prend ni la souris ni l'écran et remet KaraFun comme il
+  l'a trouvé. Regarder la planche avant d'envoyer, et vérifier les zones entourées
+  (`marks` de `public/first-steps.js`) des images changées.
 - **Ce qu'elle ne voit pas.** Un changement fait par KaraFun sur ses serveurs, sans nouvelle
   version du logiciel.
 

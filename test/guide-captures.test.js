@@ -27,5 +27,10 @@ test('la fiche dit logiciel, système, version, date, et suit l’image au fichi
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(DOSSIER, nom))).digest('hex'), sha256,
       `${nom} a changé : mettre sa version, sa date et son empreinte à jour dans ${FICHE}`);
   }
+  // L'outil qui refait les captures les connaît toutes : aucune oubliée à la prochaine alerte.
+  const outil = fs.readFileSync(path.join(ROOT, 'scripts', 'captures', 'karafun.py'), 'utf8');
+  for (const [nom, { systeme }] of Object.entries(images)) {
+    if (systeme === 'windows') assert.ok(outil.includes(`'${nom.replace('.webp', '')}': '`), `${nom} : absent de scripts/captures/karafun.py`);
+  }
   assert.ok(versionsDuGuide(texte)['karafun-windows'].images > 0, 'versions lisibles par la veille');
 });
