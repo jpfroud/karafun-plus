@@ -11,7 +11,7 @@ const globals = require('globals');
 const html = require('eslint-plugin-html');
 
 module.exports = [
-  { ignores: ['**/node_modules/', '.claude/worktrees/', '.gstack/', 'coverage/', 'solver/target/', 'karaoke-bar/'] },
+  { ignores: ['**/node_modules/', '.claude/worktrees/', '.gstack/', 'coverage/', 'karaoke-bar/'] },
   js.configs.recommended,
   {
     linterOptions: { reportUnusedDisableDirectives: 'error' },

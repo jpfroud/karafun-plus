@@ -10,7 +10,7 @@ const { test } = require('node:test');
 const { eveningIn, eveningRecord, LINES } = require('../evening-record');
 const { exportEvening } = require('../evening-stats');
 const { eveningsOf, createReport } = require('../lib/report');
-const { fromError, fromPage, fromSolver, fromKaraFun, isInternal, createPageQuota, PAGE_PER_HOUR } = require('../lib/bugs');
+const { fromError, fromPage, fromKaraFun, isInternal, createPageQuota, PAGE_PER_HOUR } = require('../lib/bugs');
 const { loadEvening, runForced, runFree } = require('./rejeu-soiree');
 const { choosePorts } = require('./ports');
 const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test');
@@ -132,7 +132,6 @@ test('pépins : la signature seule, jamais le texte ; bornés, gardés, les page
     `    at x (${path.join(root, 'lib', 'report.js')}:12:3)`].join('\n');
   assert.deepEqual(fromError(caught), { where: 'server', kind: 'TypeError', at: 'lib/report.js:12', system: null });
   assert.deepEqual([isInternal(caught), isInternal(new Error(WORD)), isInternal(Object.assign(new Error(WORD), { code: 'ENOSPC' }))], [true, false, true]);
-  assert.deepEqual([fromSolver('Délai de l’optimiseur dépassé.').kind, fromSolver('Plan remplacé par un état plus récent.'), fromSolver(WORD).kind, fromSolver(null)], ['Timeout', null, 'Failed', null]);
   assert.deepEqual([fromKaraFun('remote.AddToQueueRequest').kind, fromKaraFun(null).kind], ['AddToQueue', 'Unknown']);
   const good = { page: 'singer', kind: 'TypeError', file: 'client.html', line: 12 };
   assert.deepEqual(fromPage(good, 'Mozilla/5.0 (iPhone)'), { where: 'singer', kind: 'TypeError', at: 'client.html:12', system: 'ios' });

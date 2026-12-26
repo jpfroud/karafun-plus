@@ -7,7 +7,7 @@
 //                                                 (GITHUB_REPOSITORY, GITHUB_TOKEN)
 //   node scripts/veille-versions.js --simulation  affiche seulement les alertes
 //
-// Sources : API de endoflife.date (Node, Temurin, Ubuntu, Debian, Maven), registre
+// Sources : API de endoflife.date (Node, Ubuntu, Debian), registre
 // npm (Playwright), releases GitHub (Trivy, zizmor, actionlint), adresses officielles
 // de téléchargement de KaraFun (numéro porté par la redirection, rien n'est
 // téléchargé), comparées aux captures du guide « Premiers pas ». Une source
@@ -28,14 +28,12 @@ const VERSION = /^\d+(?:\.\d+)*$/;
 // AAAA-MM-JJ, avec ou sans heure : une vraie date, jamais un texte qui commence comme une date.
 const dateLisible = valeur => typeof valeur === 'string' && /^\d{4}-\d{2}-\d{2}(?:T\S*)?$/.test(valeur) && !Number.isNaN(Date.parse(valeur.slice(0, 10)));
 
-// Dernière LTS pour Node, Temurin et Ubuntu ; dernière version stable pour
-// Debian et Maven, qui n'ont pas de LTS.
+// Dernière LTS pour Node et Ubuntu ; dernière version stable pour Debian, qui
+// n'a pas de LTS.
 const CYCLES = [
   { id: 'node', nom: 'Node.js', produit: 'nodejs', lts: true },
-  { id: 'java', nom: 'Java (Temurin)', produit: 'eclipse-temurin', lts: true },
   { id: 'ubuntu', nom: 'Ubuntu (CI)', produit: 'ubuntu', lts: true },
   { id: 'debian', nom: 'Debian (images)', produit: 'debian', lts: false },
-  { id: 'maven', nom: 'Maven (image)', produit: 'apache-maven', lts: false },
 ];
 // Outils épinglés dans les workflows, que Dependabot ne voit pas.
 const OUTILS = [
@@ -68,8 +66,6 @@ function versionsEnService(lire = lireDepot) {
   return {
     node: lu('Dockerfile', /\bnode:(\d+)-\w+-slim@/, lire),
     debian: lu('Dockerfile', /\bnode:\d+-(\w+)-slim@/, lire),
-    java: lu('Dockerfile', /\beclipse-temurin:(\d+)-jdk@/, lire),
-    maven: lu('Dockerfile', /\bmaven:(\d+\.\d+)-eclipse-temurin-\d+@/, lire),
     ubuntu: lu('.github/workflows/ci.yml', /runs-on: ubuntu-(\d+\.\d+)\b/, lire),
     playwright: lu('.github/workflows/ci.yml', /playwright@(\d+\.\d+\.\d+)/, lire),
     actionlint: lu('.github/workflows/ci.yml', /rhysd\/actionlint:(\d+\.\d+\.\d+)@/, lire),
@@ -211,7 +207,7 @@ function corpsIssue(alertes) {
     ...alertes.map(a => `| [${a.outil}](${a.lien}) | ${a.enService} | ${a.propose} | ${a.raison} |`),
     '',
     ...(karafun ? ['KaraFun : comparer les images de `public/guide` au nouveau KaraFun, refaire celles qui ont changé, puis mettre à jour `scripts/guide-captures.json`.', ''] : []),
-    ...(outils ? ['Une montée change d\'un seul tenant le `Dockerfile`, la CI, les tests et les documents : le test W11 de `test/workflows.test.js` refuse une montée partielle. Pour Java et Node, joindre le bilan avant/après ; pour Node, essayer aussi la télécommande KaraFun.', ''] : []),
+    ...(outils ? ['Une montée change d\'un seul tenant le `Dockerfile`, la CI, les tests et les documents : le test W11 de `test/workflows.test.js` refuse une montée partielle. Pour Node, joindre le bilan avant/après et essayer la télécommande KaraFun.', ''] : []),
     'Cette issue se met à jour chaque jour et se ferme seule quand tout est à jour. Les notes vont en commentaire : ce texte est réécrit.',
   ].join('\n');
 }

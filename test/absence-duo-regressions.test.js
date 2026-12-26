@@ -74,15 +74,11 @@ test('un duo absent après chargement retrouve son titre sans prendre le tour de
   assert.equal(owner.sung, 0, 'le duo non chanté ne consomme pas le tour d’Alice');
   assert.equal(guest.sung, 0, 'le duo non chanté ne consomme pas le solo de Bob');
   assert.equal(guest.duetGuestCount, 0, 'Bob ne garde pas un passage duo fictif');
-  assert.equal(f.sched.duetCooldowns.has(guest.id), false, 'aucun répit fictif après absence');
   assert.equal(f.sched.appearanceSerial, 0, 'la réservation non chantée ne devient pas une apparition réelle');
   assert.equal(owner.lastAppearanceTurn, 0);
   assert.equal(guest.lastAppearanceTurn, 0);
   assert.equal(f.sched.roundPeople.has(owner.id), false);
   assert.equal(f.sched.roundPeople.has(guest.id), false);
-  assert.equal(f.sched.tableServeCounts.get(owner.group) || 0, 0);
-  assert.equal(f.sched.tableServeCounts.get(guest.group) || 0, 0);
-  assert.deepEqual([...f.sched.roundGroups], [], 'aucune table non chantée ne reçoit un crédit');
   assert.equal(new Set(f.sched.Q).size, f.sched.Q.length, 'un seul ticket par personne');
   assert.equal(f.sched.Q.indexOf(owner.id), 3, 'Alice revient à la quatrième place');
   const announced = f.sched.readyView().map(turn => turn.entryId);

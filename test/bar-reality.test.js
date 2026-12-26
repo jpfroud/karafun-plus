@@ -11,7 +11,7 @@ const song = n => ({ songId: n, title: `Chanson ${n}`, artist: 'Simulation bar' 
 const play = s => { const chosen = s.select(); assert.ok(chosen); s.commit(chosen); s.songEnded(chosen.ids); return chosen; };
 
 test('soirée type du bar : 6 tables, 16 chanteurs, arrivées et départs', () => {
-  const s = new Scheduler({ tableRotation: true, cap: 5 });
+  const s = new Scheduler({ cap: 5 });
   const groups = layout.map((x, i) => {
     const tableId = String(i + 1);
     s.setHeadcount(tableId, x.seats);
@@ -73,7 +73,7 @@ test('50 variantes du même plan de salle : aucun double passage ni ticket perdu
   for (let seed = 1; seed <= 50; seed++) {
     let randomState = seed >>> 0;
     const rand = () => { randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0; return randomState / 2 ** 32; };
-    const s = new Scheduler({ tableRotation: seed % 2 === 0, weightedTables: seed % 4 === 0, cap: 5 });
+    const s = new Scheduler({ lineTableTurn: seed % 2 === 0, cap: 5 });
     const groups = layout.map((x, i) => {
       const tableId = String(i + 1); s.setHeadcount(tableId, x.seats);
       return { tableId, people: [] };

@@ -36,8 +36,7 @@
  *   --reference <export>   BILAN DES DÉPLACEMENTS : rejoue librement l'export de référence, puis
  *                          l'export donné, avec la version de travail des deux côtés et les
  *                          mêmes options ; colonnes « référence » et « avec gestes ». Les deux
- *                          exports ont les mêmes personnes et les mêmes titres (exports de
- *                          node test/bilan-deplacements.js --ecrire <dossier>).
+ *                         exports ont les mêmes personnes et les mêmes titres.
  *   --gestes               refait aussi les déplacements et « Priorité » du bar (staff.move),
  *                          les déplacements de table (person.moved) et leurs annulations
  *                          à leurs heures réelles, à la même place de la file rejouée
@@ -2005,7 +2004,7 @@ async function runCompare(evening, opts = {}) {
 function sameEvening(gestes, reference, files) {
   const people = ev => new Set([...ev.people.keys()]);
   const titles = ev => new Set(ev.events.filter(e => e.ev === 'song.requested').map(e => `${e.personId}\u0000${e.title ?? ''}`));
-  const redo = 'refais les deux exports avec node test/bilan-deplacements.js --ecrire <dossier>.';
+  const redo = 'il faut deux exports des mêmes personnes et des mêmes titres.';
   for (const [one, other, file] of [[gestes, reference, files[0]], [reference, gestes, files[1]]]) {
     const extra = [...people(one)].find(key => !people(other).has(key));
     if (extra) throw new UsageError(`--reference : personnes différentes (${extra} seulement dans ${file}) : ${redo}`);

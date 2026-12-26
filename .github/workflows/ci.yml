@@ -23,16 +23,8 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-          cache-dependency-path: solver/pom.xml
       # Aucune dépendance n'a besoin de ses scripts d'installation.
       - run: npm ci --ignore-scripts
-      - name: Construire Timefold et les notices des dependances
-        run: mvn -B -ntp -f solver/pom.xml verify org.codehaus.mojo:license-maven-plugin:add-third-party org.codehaus.mojo:license-maven-plugin:download-licenses
       # Même suite que node test/run-offline.js, avec la mesure de couverture
       # des lignes : la CI échoue si un test échoue ou si la couverture baisse
       # sous le seuil.
@@ -89,12 +81,6 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-          cache-dependency-path: solver/pom.xml
       # Nom inconnu, code mort, condition impossible : tools/lint, avec son propre
       # fichier de verrouillage (rien de plus dans le kit ni dans l'image).
       - name: Analyser le JavaScript
@@ -102,8 +88,6 @@ jobs:
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           npm run lint
       - run: npm ci --ignore-scripts
-      - name: Construire Timefold et les notices des dependances
-        run: mvn -B -ntp -f solver/pom.xml verify org.codehaus.mojo:license-maven-plugin:add-third-party org.codehaus.mojo:license-maven-plugin:download-licenses
       # Playwright n'est pas une dépendance du projet : installation globale
       # (second chemin de test/playwright-browser.js), version épinglée.
       - name: Installer Playwright et Chromium
@@ -147,11 +131,6 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      # Java de référence du rejeu Timefold (V36), comparé au runtime de l'image.
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Version et date de construction
         id: version

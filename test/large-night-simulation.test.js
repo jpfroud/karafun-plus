@@ -12,9 +12,8 @@ const tables = [
   { places: 3, singers: 3 }, { places: 2, singers: 1 },
 ];
 const modes = [
-  { name: 'personnes', opts: { tableRotation: false } },
-  { name: 'tables', opts: { tableRotation: true } },
-  { name: 'tables selon leur taille', opts: { tableRotation: true, weightedTables: true } },
+  { name: 'sans alternance des tables', opts: { lineTableTurn: false } },
+  { name: 'tables alternées', opts: { lineTableTurn: true } },
 ];
 
 function simulate(mode, seed) {
@@ -145,7 +144,7 @@ for (const mode of modes) {
 }
 
 test('une personne partie avant son passage ne bloque ni sa table ni la soirée', () => {
-  const s = new Scheduler({ requirePresence: true, tableRotation: true });
+  const s = new Scheduler({ requirePresence: true });
   const people = [];
   for (let i = 1; i <= 6; i++) {
     const p = s.join({ tableId: String(i), name: `Chanteur ${i}`, headcount: 1 });

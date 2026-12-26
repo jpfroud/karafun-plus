@@ -10,18 +10,13 @@ const { spawnSync } = require('node:child_process');
 const { plan, runJobs, conclusion, missingTools, OUTSIDE, LAST_LINE } = require('./run-offline');
 
 const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, 'run-offline.js'), ...args], { encoding: 'utf8', timeout: 60000 });
-const jobsOf = ({ chains, alone }) => [...chains.flat(), ...alone];
+const jobsOf = ({ chains }) => chains.flat();
 
-test('plan : chaque essai du dossier une fois, le vrai Timefold seul, les démos l’une après l’autre', () => {
-  const whole = plan(), files = jobsOf(whole).filter(job => !job.classic).flatMap(job => job.files);
+test('plan : chaque essai du dossier une fois, les démos l’une après l’autre', () => {
+  const whole = plan(), files = jobsOf(whole).flatMap(job => job.files);
   const tests = fs.readdirSync(__dirname).filter(name => name.endsWith('.test.js') && !OUTSIDE.includes(name));
   assert.deepEqual(files.filter(name => name.endsWith('.test.js')).sort(), tests.sort());
-  assert.deepEqual(whole.alone.flatMap(job => job.files), ['timefold-integration.test.js']);
   assert.equal(whole.chains.filter(chain => chain.some(job => job.port)).length, 1, 'une démo prend aussi le port de la suivante');
-  // Un fichier joué deux fois garde ses ports : jamais deux fois en même temps.
-  for (const chain of whole.chains.filter(chain => chain.some(job => job.classic))) {
-    assert.deepEqual(chain.map(job => [job.files[0], !!job.classic]), [[chain[0].files[0], false], [chain[0].files[0], true]]);
-  }
   const chosen = jobsOf(plan(['battle-titles', 'wait-line.test']));
   assert.deepEqual(chosen.map(job => [job.port || null, job.files]), [[3110, ['battle-titles-api.test.js']], [null, ['wait-line.test.js']]], 'un essai choisi garde sa démo');
 });
@@ -44,13 +39,12 @@ test('fichiers lancés ensemble : sorties entières, échec et fichier bloqué s
   const shown = [], started = performance.now();
   const chains = ['a', 'b', 'echec', 'bloque', 'sans-navigateur', 'deux-ignores', 'orphelin', 'temporaire', 'temporaire'].map(name => [{ files: [`${name}.js`] }]);
   // 5 s : une machine Windows chargée met parfois plus d'une seconde à lancer node.
-  const results = await runJobs({ chains, alone: [{ files: ['a.js'] }] }, { dir, workers: 3, limitMs: 5000, show: result => shown.push(result) });
-  assert.equal(results.length, 10);
+  const results = await runJobs({ chains }, { dir, workers: 3, limitMs: 5000, show: result => shown.push(result) });
+  assert.equal(results.length, 9);
   assert.deepEqual(shown, results, 'chacun affiché à sa fin');
   const of = name => results.find(result => result.label === `${name}.js`);
   assert.equal(of('a').output, 'a 1\na 2\na 3\na 4\na 5\n');
   assert.equal(of('b').output, 'b 1\nb 2\nb 3\nb 4\nb 5\n');
-  assert.equal(results.at(-1).label, 'a.js', 'le fichier à lancer seul passe après les autres');
   assert.deepEqual([of('a').problem, of('echec').problem, of('orphelin').problem], [null, 'code 3', null]);
   assert.match(of('echec').output, /avant[\s\S]*raison/);
   assert.match(of('bloque').problem, /^arrêté après 5 s sans finir$/);
@@ -75,18 +69,15 @@ test('fichiers lancés ensemble : sorties entières, échec et fichier bloqué s
 });
 
 test('poste : chaque manque avec sa commande, rien à dire quand tout y est', () => {
-  const ready = { node: '26.1.0', dependencies: true, java: 25, jar: true, browser: true, jq: true };
+  const ready = { node: '26.1.0', dependencies: true, browser: true, jq: true };
   assert.deepEqual(missingTools(ready), []);
   const playwright = /playwright@(\d+\.\d+\.\d+)/.exec(fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8'))[1];
   const missing = change => missingTools({ ...ready, ...change });
   assert.deepEqual(missing({ node: '22.4.0' }), [{ blocking: true, text: 'Node 22.4.0 : il faut Node 26 ou plus récent (https://nodejs.org).' }]);
   assert.deepEqual(missing({ dependencies: false }), [{ blocking: true, text: 'Dépendances absentes : npm ci --ignore-scripts' }]);
-  assert.equal(missing({ java: 21 })[0].text, 'Java 21 : il faut Java 25 pour l’optimiseur (https://adoptium.net).');
-  assert.equal(missing({ java: null })[0].text, 'Java absent : il faut Java 25 pour l’optimiseur (https://adoptium.net).');
-  assert.equal(missing({ jar: false })[0].text, 'Optimiseur pas encore construit : mvn -B -f solver/pom.xml verify');
   assert.equal(missing({ browser: false })[0].text, `Playwright ou Chromium absent : npm install --global playwright@${playwright}, puis playwright install chromium`);
   assert.match(missing({ jq: false })[0].text, /^jq absent/);
-  assert.ok([{ java: null }, { jar: false }, { browser: false }, { jq: false }].every(change => !missing(change)[0].blocking), 'la suite tourne quand même, en le disant');
+  assert.ok([{ browser: false }, { jq: false }].every(change => !missing(change)[0].blocking), 'la suite tourne quand même, en le disant');
 });
 
 test('ligne de commande : option inconnue ou nom sans essai refusés, une partie de la suite le dit', () => {

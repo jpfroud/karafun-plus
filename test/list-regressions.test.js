@@ -43,7 +43,7 @@ test('le Comptoir garde des groupes individuels, sans nombre de places', () => {
 });
 
 test('les solistes du Comptoir et une table ordinaire obtiennent chacun un premier passage', () => {
-  const s = new Scheduler({ tableRotation: true });
+  const s = new Scheduler();
   const solos = [
     s.join({ tableId: 'Comptoir', name: 'Alice', headcount: 2 }),
     s.join({ tableId: 'Comptoir', name: 'Bob' }),

@@ -213,16 +213,15 @@ test('P4 manifeste invalide', t => {
   refuse({ commun: ['dossier/b.js'], windows: ['dossier'] }, invalid('dossier'));
   refuse({ commun: [], windows: ['../x'] }, invalid('../x'));
   // Dossiers privés, de test ou de construction, et produits de la construction.
-  for (const entry of ['data', 'data/staff-key', 'journal', 'test/x.js', 'node', 'node_modules/qrcode', 'solver-runtime',
-    'LICENCES-JAVA', 'deploy/.env', 'scripts/preparer-livrable.js', '.github', 'KaraFun Plus.exe', 'build-info.json',
-    'solver/karafun-solver.jar', 'solver']) {
+  for (const entry of ['data', 'data/staff-key', 'journal', 'test/x.js', 'node', 'node_modules/qrcode',
+    'deploy/.env', 'scripts/preparer-livrable.js', '.github', 'KaraFun Plus.exe', 'build-info.json']) {
     refuse({ commun: [entry], windows: [] }, invalid(entry));
   }
   refuse({ commun: [], windows: ['data'] }, invalid('data'));
   // Sans casse (disque Windows ou macOS : « Data » désigne data/), et segments
   // que Windows lit autrement : point ou espace final retiré, « : » de flux
   // NTFS ou de lecteur.
-  for (const entry of ['Data', 'DATA/x', 'Node_Modules', 'licences-java', 'Build-Info.json', 'Solver', 'data.', 'data ',
+  for (const entry of ['Data', 'DATA/x', 'Node_Modules', 'Build-Info.json', 'data.', 'data ',
     'a.js.', 'dossier /b.js', 'C:data', 'a.js:flux']) {
     refuse({ commun: [entry], windows: [] }, invalid(entry));
   }

@@ -232,13 +232,13 @@ test('titre retiré faute de présence en cours de soirée : pas renvoyée en fi
   assert.equal(s.reservePresenceNext().ids[0], alice.id, 'pas renvoyée en fin de tour : nouvelle demande aussitôt');
   assert.deepEqual(names(s.presenceView()).slice(0, 2), ['Alice', 'Emma'], 'Emma, arrivée après le retrait, passe après elle');
   const view = JSON.stringify(s.presenceView().map(v => v.ids));
-  const state = JSON.stringify([s.Q, s.reservedNext.personId, s.manualContextFingerprint(), s.solverContextFingerprint()]);
+  const state = JSON.stringify([s.Q, s.reservedNext.personId, s.manualContextFingerprint(), s.queueFingerprint()]);
   assert.equal(s.dismissMaybeGone(alice),
     `Alerte fermée pour Alice (Table 1). Prochain passage : « ${s.songsOf(alice)[0].title} ». Ce passage redemandera « Je suis là ».`);
   assert.equal(alice.maybeGone, null);
   assert.equal(s.select(), null, '« Toujours là » ne confirme pas la présence');
   assert.equal(JSON.stringify(s.presenceView().map(v => v.ids)), view, 'ni ne change la file');
-  assert.equal(JSON.stringify([s.Q, s.reservedNext.personId, s.manualContextFingerprint(), s.solverContextFingerprint()]), state,
+  assert.equal(JSON.stringify([s.Q, s.reservedNext.personId, s.manualContextFingerprint(), s.queueFingerprint()]), state,
     'ni sa place dans le tour');
   assert.equal(s.dismissMaybeGone(alice), null, 'alerte déjà fermée');
   s.leave(alice, 'staff');

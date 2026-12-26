@@ -18,8 +18,7 @@ data/              créé au premier démarrage : la soirée et les réglages.
                    jamais : il contient des accès privés
 journal/           journaux techniques, à lire en cas de souci
 
-Node.js, Java 25 et toutes les dépendances sont inclus : ni npm ni Java à
-installer. KaraFun s'installe séparément.
+Node.js et toutes les dépendances sont inclus : rien d'autre à installer. KaraFun s'installe séparément.
 
 RÉSEAU
 ------
@@ -33,7 +32,6 @@ chiffrer leurs accès.
 
 LICENCES
 --------
-La file : LICENSE. L'optimiseur Java et ses dépendances : LICENCES-JAVA/.
-Le Java embarqué : solver-runtime/legal/. Le Node.js embarqué : node/LICENSE.
+La file : LICENSE. Le Node.js embarqué : node/LICENSE.
 
 Ce ZIP ne contient aucun code KaraFun, lien QR personnel ni donnée de soirée.

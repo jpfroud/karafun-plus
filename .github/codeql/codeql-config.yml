@@ -7,4 +7,3 @@ paths-ignore:
   - test
   - coverage
   - node_modules
-  - solver/target

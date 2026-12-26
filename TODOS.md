@@ -333,25 +333,13 @@ Tout changement de cette partie se juge sur une vraie soirée, avec un bilan ava
 
 ### File d'attente : plafond pour l'invité de plusieurs duos, prévision avec bonus
 
-**What:** borner les montées sur scène d'une personne invitée dans plusieurs duos (les modes par tours la bornent à deux par tour, `roundAppearanceCap`) ; rendre la prévision lointaine indépendante de la durée estimée des passages quand quelqu'un a un bonus ou un malus.
+**What:** borner les montées sur scène d'une personne invitée dans plusieurs duos (`roundAppearanceCap` ne joue que pour un duo ouvert ou noté par le bar) ; rendre la prévision lointaine indépendante de la durée estimée des passages quand quelqu'un a un bonus ou un malus.
 
 **Why:** dans la file d'attente, seul l'espacement de trois chansons retient une invitée très demandée : elle peut chanter une chanson sur quatre. Les fins des passages à venir sont estimées à une durée de passage par tour ; avec un bonus ou un malus, le rang prévu d'une personne peut changer d'une place quand les chansons durent plus ou moins que prévu. L'ordre chanté, lui, suit toujours la règle.
 
 **Context:** `lib/scheduler/line.js`, `_lineChoose` et `_lineEnd`. Mesurer d'abord sur une soirée rejouée combien de fois cela arrive.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
-**Priority:** P3
-**Depends on:** Rien.
-
-### Timefold : suivre la règle du duo invité et le réglage des nouveaux de suite
-
-**What:** `QueueScore.java` et `FairSeed.java` reçoivent `physicalCount` (titres et duos confondus) : leur donner aussi les titres de chacun (un duo où l'on n'est qu'invité ne compte pas) et le réglage `firstRunMax`.
-
-**Why:** dans les modes par tours, un duo où l'on n'est qu'invité ne fait plus perdre son premier passage, et « Nouveaux de suite au plus » est un réglage du bar. L'ordonnanceur (`rotation.js#_pick`) impose les deux règles et le plan Timefold ne départage que ce qu'elles permettent ; mais Timefold optimise encore l'ordre d'avant, son plan sert donc moins là où elles jouent.
-
-**Context:** requête dans `lib/scheduler/solver.js` ; `solver/src/main/java/fr/karafun/plus/solver/QueueScore.java` et `FairSeed.java`. Bilan avant/après exigé (`bilan-timefold.yml`).
-
-**Effort:** M (humain) / M (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Rien.
 
@@ -398,18 +386,6 @@ Preuve attendue de chaque PR : la suite entière verte, sans essai modifié hors
 **Effort:** S (humain) / S (Claude Code + gstack)
 **Priority:** P3
 **Depends on:** Un autre changement de l'agent, pour ne demander qu'une réinstallation.
-
-### Bilan C6 partiel pour chercher la cause d'un refus
-
-**What:** Deux options de `test/bilan-deplacements.js`, `--cas <n>[,<n>]` et `--reglage chacun|tables|compromis[,…]`, qui ne refont qu'une partie du bilan C6. Leur récapitulatif commence par « Bilan partiel : ne vaut pas bilan C6. », et le bilan entier reprend ces résultats s'ils ont la même empreinte de reprise.
-
-**Why:** Après la correction d'un défaut trouvé par un cas refusé, tout le bilan se refait : environ 40 min, 63 rejeux Timefold par soirée. Un bilan partiel donnerait en quelques minutes les tableaux du seul cas en cause, avant le bilan entier.
-
-**Context:** Proposé par la relecture DX du 10 novembre 2026 (N12, M4) et reporté par sa critique : aucune étape acceptée du plan du 8 novembre n'en a besoin. La cause d'un refus se cherche avec `node test/rejeu-soiree.js <cas>-gestes.json --libre --solveur --gestes --cles --trace HH:MM` ; un tableau se refait à la main après `--ecrire <dossier>` ; un défaut corrigé fait refaire tout le bilan (C6, « Seuils et classement »), et l'empreinte de reprise ne garde que les cas dont rien n'a changé.
-
-**Effort:** S (humain) / S (Claude Code + gstack)
-**Priority:** P3
-**Depends on:** Rien.
 
 ## Écarté par le gérant
 

@@ -83,7 +83,6 @@ test('4 chanteurs : 256 choix solo/duo × 24 ordres, prévision et envoi', () =>
       }
       s.Q = order.map(i => people[i].id);
       s.roundPeople = new Set(s.Q); // tour historique terminé
-      s.roundGroups = new Set(['1', '2']);
       s.lastGroup = ['2'];
       const context = `combinaison ${combination}, ordre ${order.join('')}`;
       const forecast = s.readyView();
@@ -108,10 +107,7 @@ test('4 chanteurs : 256 choix solo/duo × 24 ordres, prévision et envoi', () =>
 });
 
 test('le glisser-déposer du bar atteint la deuxième place et tient après un nouveau choix', () => {
-  for (const options of [
-    { tableRotation: false }, { tableRotation: true },
-    { tableRotation: true, weightedTables: true },
-  ]) {
+  for (const options of [{ lineTableTurn: false }, { lineTableTurn: true }]) {
     const s = new Scheduler(options);
     for (let i = 1; i <= 4; i++) {
       const p = person(s, String(i), `Personne ${i}`);
@@ -524,7 +520,7 @@ const restScene = (options, setup) => {
     const sel = s.select();
     if (!sel) return null;
     s.commit(sel);
-    played.push(sel.ids.map(name).join('+') + (sel.borrowedIds?.length ? '*' : ''));
+    played.push(sel.ids.map(name).join('+'));
     return sel;
   };
   setup({ s, tune, step });
@@ -562,7 +558,7 @@ test('duo avec une invitée déjà montée sur scène : pas devant ceux qui n’
     const sel = s.select();
     if (!sel) return null;
     s.commit(sel); s.songEnded(sel.ids);
-    seq.push(sel.ids.map(name).join('+') + (sel.borrowedIds?.length ? '*' : '') + (sel.newPersonRound ? '|' : ''));
+    seq.push(sel.ids.map(name).join('+') + (sel.newPersonRound ? '|' : ''));
     return sel;
   };
   const R1 = s.join({ tableId: 'A', name: 'R1', headcount: 1 });

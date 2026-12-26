@@ -93,4 +93,3 @@ test('passage annulé, duo noté par le bar et sauvegarde : le compteur du tour 
   assert.equal(restored.readyView().map(item => item.entryId).join(), s.readyView().map(item => item.entryId).join(),
     'après une reprise, la même file est prévue');
 });
-

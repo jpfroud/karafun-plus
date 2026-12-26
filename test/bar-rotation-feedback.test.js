@@ -3,7 +3,7 @@
 // seule, une chanson chacun et quelques duos. On mesure factuellement :
 //  - une personne qui rechante avant qu'une autre, prête, ait chanté une fois ;
 //  - une table qui garde le micro deux ou trois fois de suite ;
-//  - l'effet réel des modes de rotation et des bonus/malus.
+//  - l'effet réel des bonus/malus.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');

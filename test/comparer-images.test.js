@@ -13,7 +13,10 @@ const { lignesFrom, references, empreintesChangees, dockerfileAncien, versionsAt
   require('./comparer-images');
 
 const root = path.join(__dirname, '..');
-const actuel = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8').replace(/\r\n/g, '\n');
+// Le Dockerfile du dépôt, précédé d'une étape sur une autre image : l'outil suit
+// chaque ligne FROM, pas seulement celles de Node.
+const autreLigne = `FROM autre-image:25-jdk@sha256:${'ab'.repeat(32)} AS outil`;
+const actuel = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8').replace(/\r\n/g, '\n').replace(/^FROM /m, `${autreLigne}\n\nFROM `);
 const EMPREINTE = /sha256:[0-9a-f]{64}/;
 const empreinte = chiffre => `sha256:${String(chiffre).repeat(64)}`;
 // Le Dockerfile avec une empreinte propre à chaque ligne FROM choisie (depart, depart + 1…).
@@ -24,22 +27,20 @@ const changer = (texte, choisir, depart = 1) => {
 const node = ligne => / node:/.test(ligne);
 // Le même Dockerfile avec une autre étiquette de Node (une montée, ou son retour).
 const nodeDecale = (texte, ecart) => texte.replace(/ node:(\d+)-/g, (_, version) => ` node:${Number(version) + ecart}-`);
-const temurinLigne = actuel.split('\n').find(ligne => /^FROM eclipse-temurin:/.test(ligne));
 const avant = changees => changees.map(c => [c.image.split(':')[0], c.avant]);
 
 test('C1 seules les empreintes changées comptent, ligne FROM par ligne FROM', () => {
   const from = lignesFrom(actuel);
-  assert.ok(from.some(f => f.image === 'node') && from.some(f => f.image === 'maven') && from.some(f => f.image === 'eclipse-temurin'),
-    'Node, Maven et Temurin dans le Dockerfile');
+  assert.ok(from.some(f => f.image === 'node') && from.some(f => f.image === 'autre-image'), 'Node et l’autre image');
   assert.ok(from.every(f => !/^sha256:(\d)\1{63}$/.test(f.empreinte)), 'empreintes de test distinctes des vraies');
   assert.deepEqual(empreintesChangees(references([actuel], actuel), actuel), [], 'même Dockerfile : rien à comparer');
   assert.deepEqual(avant(empreintesChangees(references([changer(actuel, node)], actuel), actuel)), [['node', empreinte(1)], ['node', empreinte(2)]]);
-  assert.equal(empreintesChangees(references([changer(actuel, () => true)], actuel), actuel).length, from.length, 'Maven compris');
+  assert.equal(empreintesChangees(references([changer(actuel, () => true)], actuel), actuel).length, from.length, 'toutes les images');
   assert.equal(empreintesChangees(references([actuel.replace(/\n/g, '\r\n')], actuel), actuel).length, 0, 'fins de ligne Windows');
   // Docker lit aussi « from » ou un FROM décalé : une telle ligne arrête tout, sinon son
   // empreinte sortirait de la comparaison sans rien dire.
-  for (const autre of [temurinLigne.replace(/^FROM/, 'from'), ` ${temurinLigne}`]) {
-    assert.throws(() => lignesFrom(actuel.replace(temurinLigne, autre)), Arret, autre);
+  for (const autre of [autreLigne.replace(/^FROM/, 'from'), ` ${autreLigne}`]) {
+    assert.throws(() => lignesFrom(actuel.replace(autreLigne, autre)), Arret, autre);
   }
 });
 
@@ -50,34 +51,34 @@ test('C2 une ligne montée se compare depuis l’état de main où elle a pris s
   assert.deepEqual(refs.map(r => r.montee), lignesFrom(actuel).map(f => (f.image === 'node' ? 1 : 0)));
   assert.deepEqual(avant(empreintesChangees(refs, actuel)), [['node', empreinte(1)], ['node', empreinte(2)]]);
   assert.deepEqual(empreintesChangees(references([nodeDecale(actuel, -4), actuel], actuel), actuel), [], 'montée sans autre empreinte');
-  // Une empreinte de Node fusionnée seule avant une montée de Java reste comparée depuis la révision.
-  const javaAvant = texte => texte.replace(temurinLigne, temurinLigne.replace(/:(\d+)-jdk/, (_, version) => `:${Number(version) - 4}-jdk`));
-  const suite = references([javaAvant(changer(actuel, node, 3)), javaAvant(actuel), actuel], actuel);
-  assert.deepEqual(suite.map(r => r.montee), lignesFrom(actuel).map(f => (f.image === 'eclipse-temurin' ? 2 : 0)));
+  // Une empreinte de Node fusionnée seule avant une montée d’une autre image reste comparée depuis la révision.
+  const autreAvant = texte => texte.replace(autreLigne, autreLigne.replace(/:(\d+)-jdk/, (_, version) => `:${Number(version) - 4}-jdk`));
+  const suite = references([autreAvant(changer(actuel, node, 3)), autreAvant(actuel), actuel], actuel);
+  assert.deepEqual(suite.map(r => r.montee), lignesFrom(actuel).map(f => (f.image === 'autre-image' ? 2 : 0)));
   assert.deepEqual(avant(empreintesChangees(suite, actuel)), [['node', empreinte(3)], ['node', empreinte(4)]]);
   // Une montée annulée ensuite (retour à l'étiquette de la révision) : comparée depuis la révision.
   const retour = references([changer(actuel, node, 5), actuel, nodeDecale(changer(actuel, node, 7), 2), actuel], actuel);
   assert.deepEqual(avant(empreintesChangees(retour, actuel)), [['node', empreinte(5)], ['node', empreinte(6)]]);
   // Une autre plateforme n'est pas une montée.
-  const plateforme = actuel.replace(temurinLigne, temurinLigne.replace(/^FROM /, 'FROM --platform=linux/amd64 '));
-  assert.deepEqual(avant(empreintesChangees(references([changer(actuel, ligne => /^FROM eclipse-temurin:/.test(ligne), 7), actuel, plateforme], plateforme), plateforme)),
-    [['eclipse-temurin', empreinte(7)]], 'autre plateforme');
+  const plateforme = actuel.replace(autreLigne, autreLigne.replace(/^FROM /, 'FROM --platform=linux/amd64 '));
+  assert.deepEqual(avant(empreintesChangees(references([changer(actuel, ligne => /^FROM autre-image:/.test(ligne), 7), actuel, plateforme], plateforme), plateforme)),
+    [['autre-image', empreinte(7)]], 'autre plateforme');
   // Les lignes se suivent par leur place : des étapes changées en chemin (renommée, déplacée,
   // ajoutée ou retirée) ou un Dockerfile illisible arrêtent tout, montée comprise, plutôt que
   // de laisser hors de la comparaison une empreinte changée avant.
-  const [, jre, deps] = actuel.split('\n').filter(ligne => /^FROM /.test(ligne));
-  const deplace = actuel.replace(jre, '§').replace(deps, jre).replace('§', deps);
-  const renomme = actuel.replace(temurinLigne, temurinLigne.replace(/ AS \S+$/, ' AS autre'));
-  const sansTemurin = actuel.split('\n').filter(ligne => ligne !== temurinLigne).join('\n');
-  const illisible = texte => texte.replace(temurinLigne, temurinLigne.replace(/@sha256:[0-9a-f]{64}/, ''));
+  const [premiere, deps] = actuel.split('\n').filter(ligne => /^FROM /.test(ligne));
+  const deplace = actuel.replace(premiere, '§').replace(deps, premiere).replace('§', deps);
+  const renomme = actuel.replace(autreLigne, autreLigne.replace(/ AS \S+$/, ' AS autre'));
+  const sansAutre = actuel.split('\n').filter(ligne => ligne !== autreLigne).join('\n');
+  const illisible = texte => texte.replace(autreLigne, autreLigne.replace(/@sha256:[0-9a-f]{64}/, ''));
   const m = changer(actuel, node, 5);
   for (const [cas, versions, apres] of [
     ['étapes déplacées après une empreinte fusionnée seule', [changer(actuel, () => true), actuel, deplace], deplace],
     ['étape renommée', [changer(actuel, () => true), renomme], renomme],
-    ['une étape de moins depuis la révision', [actuel], sansTemurin],
-    ['une étape retirée puis remise, en chemin', [changer(actuel, node), sansTemurin, actuel], actuel],
+    ['une étape de moins depuis la révision', [actuel], sansAutre],
+    ['une étape retirée puis remise, en chemin', [changer(actuel, node), sansAutre, actuel], actuel],
     ['un Dockerfile illisible en chemin', [changer(actuel, node), illisible(actuel), actuel], actuel],
-    ['une étape de moins en chemin, après une montée', [nodeDecale(m, -4), m, m.replace(`${temurinLigne}\n`, ''), actuel], actuel],
+    ['une étape de moins en chemin, après une montée', [nodeDecale(m, -4), m, m.replace(`${autreLigne}\n`, ''), actuel], actuel],
     ['un Dockerfile illisible en chemin, après une montée', [nodeDecale(m, -4), m, illisible(m), actuel], actuel],
     ['révision sans empreinte', [illisible(actuel)], actuel],
     ['étiquette changée sans commit', [actuel], nodeDecale(actuel, 2)],
@@ -88,58 +89,42 @@ test('C2 une ligne montée se compare depuis l’état de main où elle a pris s
 });
 
 test('C3 l’ancienne image : le Dockerfile actuel avec les empreintes de référence, chacune sur sa ligne', () => {
-  // Une empreinte propre à chaque ligne, Maven laissé tel quel.
-  const ancien = changer(actuel, ligne => !/ maven:/.test(ligne)).replace('# Images de base', '# Commentaire de la révision');
+  // Une empreinte propre à chaque ligne de Node, l'autre image laissée telle quelle.
+  const ancien = changer(actuel, node).replace('# Images de base', '# Commentaire de la révision');
   const construit = dockerfileAncien(references([ancien], actuel), actuel);
   assert.deepEqual(lignesFrom(construit).map(f => f.empreinte), lignesFrom(ancien).map(f => f.empreinte), 'chaque empreinte sur sa ligne');
-  assert.equal(lignesFrom(construit).find(f => f.image === 'maven').empreinte, lignesFrom(actuel).find(f => f.image === 'maven').empreinte);
+  assert.equal(lignesFrom(construit).find(f => f.image === 'autre-image').empreinte, lignesFrom(actuel).find(f => f.image === 'autre-image').empreinte);
   const sans = texte => texte.replace(new RegExp(EMPREINTE.source, 'g'), '');
   assert.equal(sans(construit), sans(actuel), 'tout le reste vient du Dockerfile actuel');
 });
 
-test('C4 un rejeu ne prouve rien sans tous ses plans Timefold, faits par le jar de l’image, comme V37', () => {
-  const timefold = { asked: 37, ok: 37, failed: 0, ceiling: 0, moves: 20000 };
-  const bon = { timefold, jar: '/app/solver/karafun-solver.jar' };
-  assert.deepEqual(problemesRejeu(bon), []);
-  for (const [cas, rejeu] of [['sans Timefold', {}], ['aucune demande', { ...bon, timefold: { ...timefold, asked: 0, ok: 0 } }],
-    ['un plan manquant', { ...bon, timefold: { ...timefold, ok: 36 } }], ['un échec', { ...bon, timefold: { ...timefold, failed: 1 } }],
-    ['plafond de temps', { ...bon, timefold: { ...timefold, ceiling: 1 } }], ['autre effort', { ...bon, timefold: { ...timefold, moves: 0 } }],
-    ['autre jar', { ...bon, jar: '/tmp/karafun-solver.jar' }], ['jar absent', { timefold }]]) {
-    assert.ok(problemesRejeu(rejeu).length, cas);
-  }
-  // Les conditions de verifier_rejeu de test/verifier-image.sh, dans les deux sens : un contrôle
-  // ajouté d'un seul côté échoue ici. V37 lui passe le jar attendu, l'outil le connaît.
+test('C4 un rejeu ne prouve rien sans décision, comme V34', () => {
+  assert.deepEqual(problemesRejeu({ decisions: [1] }), []);
+  for (const [cas, rejeu] of [['rejeu vide', {}], ['aucune décision', { decisions: [] }], ['pas de JSON', null]]) assert.ok(problemesRejeu(rejeu).length, cas);
+  // La même condition que verifier_rejeu de test/verifier-image.sh.
   const verifier = /verifier_rejeu\(\) \{([\s\S]*?)\n\}/.exec(fs.readFileSync(path.join(root, 'test', 'verifier-image.sh'), 'utf8'));
   assert.ok(verifier, 'verifier_rejeu absent de test/verifier-image.sh');
-  const v37 = [...verifier[1].matchAll(/if \((.+?)\) faute/g)].map(m => m[1].replace('process.argv[2] && r.jar !== process.argv[2]', 'rejeu.jar !== JAR'));
-  const controles = [...problemesRejeu.toString().matchAll(/if \((.+?)\) (?:return|problemes\.push)/g)].map(m => m[1]);
-  assert.deepEqual(controles.sort(), v37.sort());
+  assert.match(verifier[1], /if \(!Array\.isArray\(r\.decisions\) \|\| !r\.decisions\.length\) faute/);
 });
 
-test('C5 les décisions se comparent comme V38 : tout sauf le jar et les avertissements', () => {
-  const a = { decisions: [1, 2], waits: { moyenne: 24.5 }, jar: '/app/solver/karafun-solver.jar', warnings: ['avertissement'] };
-  assert.deepEqual(differences(a, { ...a, jar: '/autre.jar', warnings: [] }), []);
-  assert.deepEqual(differences(a, { decisions: [1, 2], waits: { moyenne: 24.5 } }), [], 'jar et avertissements absents');
+test('C5 les décisions se comparent comme V35 : tout sauf les avertissements', () => {
+  const a = { decisions: [1, 2], waits: { moyenne: 24.5 }, warnings: ['avertissement'] };
+  assert.deepEqual(differences(a, { ...a, warnings: [] }), []);
+  assert.deepEqual(differences(a, { decisions: [1, 2], waits: { moyenne: 24.5 } }), [], 'avertissements absents');
   assert.deepEqual(differences(a, { ...a, decisions: [2, 1] }), ['decisions']);
   assert.deepEqual(differences(a, { ...a, nouveau: 1 }), ['nouveau'], 'champ en plus');
-  // Les champs écartés sont ceux du filtre de V38 dans test/verifier-image.sh : un champ écarté
+  // Les champs écartés sont ceux du filtre de V35 dans test/verifier-image.sh : un champ écarté
   // d'un seul côté échoue ici.
-  const v38 = /controle V38[\s\S]*?\.filter\(k => (.+?)\)\.sort\(\)/.exec(fs.readFileSync(path.join(root, 'test', 'verifier-image.sh'), 'utf8'));
-  assert.ok(v38, 'filtre de V38 absent de test/verifier-image.sh');
-  assert.deepEqual([...differences.toString().matchAll(/champ !== '(\w+)'/g)].map(m => m[1]).sort(), [...v38[1].matchAll(/k !== "(\w+)"/g)].map(m => m[1]).sort());
+  const v35 = /controle V35[\s\S]*?\.filter\(k => (.+?)\)\.sort\(\)/.exec(fs.readFileSync(path.join(root, 'test', 'verifier-image.sh'), 'utf8'));
+  assert.ok(v35, 'filtre de V35 absent de test/verifier-image.sh');
+  assert.deepEqual([...differences.toString().matchAll(/champ !== '(\w+)'/g)].map(m => m[1]).sort(), [...v35[1].matchAll(/k !== "(\w+)"/g)].map(m => m[1]).sort());
 });
 
-test('C6 les versions de Node et de Java de chaque image suivent les étiquettes du Dockerfile', () => {
-  const attendues = versionsAttendues(actuel);
-  const n = Number(attendues.node), j = Number(attendues.java);
-  assert.ok(n > 0 && j > 0, JSON.stringify(attendues));
-  const bonnes = { node: `v${n}.13.0`, java: `openjdk ${j}.0.5 2026-10-20 LTS ; OpenJDK Runtime Environment Temurin-${j}.0.5+8 (build ${j}.0.5+8-LTS)` };
-  assert.deepEqual(problemesVersions(bonnes, attendues), []);
-  assert.deepEqual(problemesVersions({ ...bonnes, java: `openjdk ${j} 2026-09-16 LTS` }, attendues), [], 'Java d’une première version');
-  for (const [cas, versions] of [['autre Node', { ...bonnes, node: `v${n + 2}.0.0` }], ['Node voisin', { ...bonnes, node: `v${n}0.1.0` }],
-    ['autre Java', { ...bonnes, java: `openjdk ${j + 1}.0.1 2027-01-20` }], ['Java muet', { ...bonnes, java: '' }]]) {
-    assert.equal(problemesVersions(versions, attendues).length, 1, cas);
-  }
+test('C6 la version de Node de chaque image suit l’étiquette du Dockerfile', () => {
+  const attendues = versionsAttendues(actuel), n = Number(attendues.node);
+  assert.ok(n > 0, JSON.stringify(attendues));
+  assert.deepEqual(problemesVersions({ node: `v${n}.13.0` }, attendues), []);
+  for (const node of [`v${n + 2}.0.0`, `v${n}0.1.0`]) assert.equal(problemesVersions({ node }, attendues).length, 1, node);
 });
 
 const git = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: root }).status === 0;
@@ -182,7 +167,7 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
       '  merge-base) [ "$*" = "merge-base --is-ancestor reference HEAD" ] || exit 2; exit "${FAUX_ANCETRE:-0}" ;;',
       '  ls-remote) [ "$*" = "ls-remote --exit-code origin refs/heads/main" ] || exit 2; printf "%s\\trefs/heads/main\\n" "${FAUX_MAIN:-tete}" ;;',
       '  status) [ "$*" = "status --porcelain --untracked-files=all" ] || exit 2',
-      '    if [ "$FAUX_BOUGE" = statut ] && [ -e "$FAUX/bouge" ]; then echo "?? solver/src/main/java/Nouveau.java"; else printf "%s" "$FAUX_STATUS"; fi ;;',
+      '    if [ "$FAUX_BOUGE" = statut ] && [ -e "$FAUX/bouge" ]; then echo "?? public/nouveau.html"; else printf "%s" "$FAUX_STATUS"; fi ;;',
       '  log) [ "$*" = "log --first-parent --reverse --format=%H reference..HEAD -- Dockerfile" ] || exit 2; printf "%s" "$FAUX_LOG"',
       '    [ -z "$FAUX_BOUGE" ] || touch "$FAUX/bouge" ;;',
       '  show) cat "$FAUX/${2%%:*}" ;;', '  *) exit 2 ;;', 'esac'].join('\n') + '\n');
@@ -199,19 +184,17 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
       '    for a; do [ "$prec" = --iidfile ] && [ -z "$FAUX_SANS_IID" ] && echo "id-${FAUX_MEME_ID:-$nom}" > "$a"; prec=$a; done ;;',
       '  run) nom=$(image "$@"); case "$*" in',
       '      *"node --version") v=FAUX_NODE_$nom; echo "${!v:-$FAUX_NODE_nouvelle}" ;;',
-      '      *"java --version") printf "%s\\n" "$FAUX_JAVA" ;;',
       '      *) case "$*" in *" --network none "*) ;; *) exit 3 ;; esac',
       '         for a; do case "$a" in *:/sortie) s=${a%:/sortie};; /sortie/*.json) f=${a#/sortie/};; esac; done',
       '         v=FAUX_REJEU_$nom; printf "%s" "${!v}" > "$s/$f" ;;',
       '    esac ;;', '  *) exit 2 ;;', 'esac'].join('\n') + '\n');
     ecrire('reference', changer(actuel, node), 0o644);
-    const rejeu = decisions => JSON.stringify({ timefold: { asked: 1, ok: 1, failed: 0, ceiling: 0, moves: 20000 }, jar: '/app/solver/karafun-solver.jar', decisions });
+    const rejeu = decisions => JSON.stringify({ decisions });
     // Versions des images d'après les étiquettes du Dockerfile, quelle que soit la LTS en service.
-    const { node: n, java: j } = versionsAttendues(actuel);
+    const { node: n } = versionsAttendues(actuel);
     const lancer = (env = {}, args = ['v0.0.0']) => spawnSync(process.execPath, [path.join(depot, 'test', 'comparer-images.js'), ...args], { cwd: depot, encoding: 'utf8',
       env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, FAUX: dir,
-        FAUX_STATUS: '', FAUX_LOG: '', FAUX_REJEU_ancienne: rejeu([1]), FAUX_REJEU_nouvelle: rejeu([1]), FAUX_NODE_ancienne: `v${n}.12.0`, FAUX_NODE_nouvelle: `v${n}.13.0`,
-        FAUX_JAVA: `openjdk ${j}.0.5 2026-10-20 LTS\nOpenJDK Runtime Environment Temurin-${j}.0.5+8 (build ${j}.0.5+8-LTS)`, ...env } });
+        FAUX_STATUS: '', FAUX_LOG: '', FAUX_REJEU_ancienne: rejeu([1]), FAUX_REJEU_nouvelle: rejeu([1]), FAUX_NODE_ancienne: `v${n}.12.0`, FAUX_NODE_nouvelle: `v${n}.13.0`, ...env } });
     const memes = lancer();
     assert.equal(memes.status, 0, memes.stderr);
     assert.match(memes.stdout, /Commit comparé : tete \(main du serveur\)/);
@@ -234,15 +217,14 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
     assert.match(path.basename(garde), /^comparer-images-/);
     fs.rmSync(garde, { recursive: true, force: true, maxRetries: 3 });
     // Rien n'est prouvé (code 2) ; un rejeu déjà fait reste, avec son chemin, pour en voir la raison.
-    for (const [cas, env, motif, garde] of [['rejeu sans Timefold', { FAUX_REJEU_nouvelle: '{}' }, /rejeu sans Timefold/, true],
+    for (const [cas, env, motif, garde] of [['rejeu sans décision', { FAUX_REJEU_nouvelle: '{}' }, /rejeu sans décision/, true],
       ['sortie illisible', { FAUX_REJEU_ancienne: 'pas du JSON' }, /sortie JSON illisible/, true],
-      ['autre jar', { FAUX_REJEU_ancienne: JSON.stringify({ ...JSON.parse(rejeu([1])), jar: '/tmp/autre.jar' }) }, /jar = \/tmp\/autre\.jar/, true],
       ['construction ratée', { FAUX_BUILD: '1' }, /Construction de l'image ancienne/, false],
       ['autre Node majeur', { FAUX_NODE_nouvelle: `v${Number(n) + 2}.0.0` }, new RegExp(`Node v${Number(n) + 2}\\.0\\.0, attendu ${n}`), true],
       ['révision hors de l’historique', { FAUX_ANCETRE: '1' }, /n'est pas dans l'historique de HEAD/, false],
       ['hors de main', { FAUX_MAIN: 'autre' }, /n'est pas le main du serveur/, false],
       ['copie de travail modifiée', { FAUX_STATUS: ' M server.js\n' }, /Copie de travail modifiée/, false],
-      ['fichier non suivi', { FAUX_STATUS: '?? solver/src/main/java/Nouveau.java\n' }, /Copie de travail modifiée.*Nouveau\.java/, false],
+      ['fichier non suivi', { FAUX_STATUS: '?? public/nouveau.html\n' }, /Copie de travail modifiée.*nouveau\.html/, false],
       ['HEAD changé pendant la comparaison', { FAUX_BOUGE: 'head' }, /HEAD a changé pendant la comparaison/, true],
       ['fichier non suivi ajouté pendant la comparaison', { FAUX_BOUGE: 'statut' }, /La copie de travail a changé pendant la comparaison/, true],
       ['Dockerfile changé pendant la comparaison', { FAUX_BOUGE: 'dockerfile' }, /Le Dockerfile a changé pendant la comparaison/, true],
@@ -344,19 +326,18 @@ test('C9 sur un vrai dépôt git : montée seule, essai rappelé ; puis une empr
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
-test('C10 montée de Java seule, Maven compris : rien à comparer, le bilan de la montée rappelé en fin de sortie (git seul, sans bash ni Docker)', { skip: gitPresent ? false : 'git absent' }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comparer-java-'));
+test('C10 montée d’une autre image seule : rien à comparer, le bilan de la montée rappelé en fin de sortie (git seul, sans bash ni Docker)', { skip: gitPresent ? false : 'git absent' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'comparer-autre-'));
   try {
     const { g, ecrire, comparer } = depotGit(dir);
-    // Version publiée sur un Java plus ancien, dans les étiquettes de Maven et de Temurin.
-    ecrire(actuel.replace(/eclipse-temurin([:-])(\d+)/g, (_, signe, version) => `eclipse-temurin${signe}${Number(version) - 4}`));
+    ecrire(actuel.replace('autre-image:25-', 'autre-image:21-'));
     g('add', 'Dockerfile'); g('commit', '-qm', 'version publiée'); g('tag', 'v0.0.0');
-    ecrire(actuel); g('commit', '-qam', 'montée de Java');
+    ecrire(actuel); g('commit', '-qam', 'montée de l’autre image');
     const r = comparer();
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /maven:\S+ : montée en [0-9a-f]{7}, comparée depuis\.\neclipse-temurin:\S+ : montée en [0-9a-f]{7}, comparée depuis\./);
+    assert.match(r.stdout, /autre-image:\S+ : montée en [0-9a-f]{7}, comparée depuis\./);
     assert.match(r.stdout, /rien à comparer/);
-    assert.match(r.stdout, /À faire avant de publier :\n- Montée depuis v0\.0\.0 de maven:\S+ et eclipse-temurin:\S+ : sa PR doit avoir fait le bilan d'une vraie soirée et la comparaison --json \(AGENTS\.md\)\.\n$/);
+    assert.match(r.stdout, /À faire avant de publier :\n- Montée depuis v0\.0\.0 de autre-image:\S+ : sa PR doit avoir fait le bilan d'une vraie soirée et la comparaison --json \(AGENTS\.md\)\.\n$/);
     assert.doesNotMatch(r.stdout, /Node est monté|Node a changé/, 'Node n’est pas monté');
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });

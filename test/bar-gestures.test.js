@@ -335,7 +335,7 @@ test('annulation recalculée : personne ne repasse juste après avoir chanté, i
 // en gardant son titre passé : les téléphones l'annonçaient, la demande
 // « Je suis là » et l'envoi allaient à quelqu'un d'autre.
 test('annulation recalculée après un titre passé faute de « Je suis là » : l’annonce d’avant le geste n’est pas rendue', () => {
-  const s = new Scheduler({ requirePresence: true, solverEnabled: false });
+  const s = new Scheduler({ requirePresence: true });
   const [ana, bob, cid, dan] = ['Ana', 'Bob', 'Cid', 'Dan'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   [ana, bob, cid, dan].forEach(p => s.chooseSong(p, song()));
   s.reservePresenceNext([]);
@@ -358,7 +358,7 @@ test('annulation recalculée après un titre passé faute de « Je suis là » :
 // le faisait de nouveau annoncer, titre passé gardé ; son report revient à
 // 0 et le prochain envoi le libère.
 test('annulation recalculée d’une priorité, titre passé deux fois faute de « Je suis là » : la file et l’annonce s’accordent', () => {
-  const s = new Scheduler({ requirePresence: true, solverEnabled: false });
+  const s = new Scheduler({ requirePresence: true });
   const [ana, bob, cid] = ['Ana', 'Bob', 'Cid'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   [ana, bob, cid].forEach(p => s.chooseSong(p, song()));
   s.deferPassage(cid.id, s.presenceView().find(v => !v.future && v.ids[0] === cid.id), 1);
@@ -386,7 +386,7 @@ test('annulation recalculée d’une priorité, titre passé deux fois faute de 
 // KaraFun pour cette priorité attendait derrière elle, et le journal le
 // disait, jusqu'au balayage suivant qui la libérait.
 test('annulation recalculée après le « Pas prêt » de la personne de la priorité : la priorité ne lui revient pas', () => {
-  const s = new Scheduler({ solverEnabled: false });
+  const s = new Scheduler();
   const [ana, bob, cid, dan] = ['Ana', 'Bob', 'Cid', 'Dan'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   [ana, bob, cid, dan].forEach(p => s.chooseSong(p, song()));
   gesture(s, dan, 0);
@@ -402,7 +402,7 @@ test('annulation recalculée après le « Pas prêt » de la personne de la prio
 // Hors priorité du bar, même règle pour un duo dont l'invitée a son propre
 // « Pas prêt » (_announcedGuestHeld).
 test('annulation recalculée : l’annonce d’avant le geste ne revient pas à un duo dont l’invitée n’est pas prête', () => {
-  const s = new Scheduler({ solverEnabled: false }); s._event = () => {};
+  const s = new Scheduler(); s._event = () => {};
   const [ana, bob, cid, dan] = ['Ana', 'Bob', 'Cid', 'Dan'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   [ana, bob, cid, dan].forEach(p => s.chooseSong(p, song()));
   const stage = s.select(); s.commit(stage);
@@ -419,7 +419,7 @@ test('annulation recalculée : l’annonce d’avant le geste ne revient pas à 
 // outre le « Pas prêt » de l'invitée (_heldFor) ; l'annulation recalculée la
 // rend au duo.
 test('annulation recalculée : la priorité du bar d’avant le geste revient à un duo dont l’invitée n’est pas prête', () => {
-  const s = new Scheduler({ solverEnabled: false }); s._event = () => {};
+  const s = new Scheduler(); s._event = () => {};
   const [ana, bob, cid, dan, eve] = ['Ana', 'Bob', 'Cid', 'Dan', 'Eve'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   [ana, bob, cid, dan, eve].forEach(p => s.chooseSong(p, song()));
   const duo = s.inviteDuet(bob, cid.id, song()); s.answerDuet(cid, true, duo.entryId);
@@ -437,7 +437,7 @@ test('annulation recalculée : la priorité du bar d’avant le geste revient à
 // entre-temps la prochaine annoncée ; l'annonce est libérée, comme pour un
 // « Pas prêt » (deferPassage), au lieu de rester affichée jusqu'à l'envoi.
 test('annulation recalculée qui rend un « Pas prêt » à la personne annoncée depuis : l’annonce est libérée', () => {
-  const s = new Scheduler({ solverEnabled: false });
+  const s = new Scheduler();
   const [ana, bob, cid, dan] = ['Ana', 'Bob', 'Cid', 'Dan'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   [ana, bob, cid, dan].forEach(p => s.chooseSong(p, song()));
   s.deferPassage(cid.id, s.presenceView().find(v => !v.future && v.ids[0] === cid.id), 2);
@@ -503,7 +503,7 @@ test('annulation recalculée d’une priorité qui avait levé un « Pas prêt �
 });
 
 test('ligne fixée annoncée dont le titre en cours redevient celui de son « Pas prêt » : l’annonce est libérée, la ligne garde sa place', () => {
-  const s = new Scheduler({ solverEnabled: false });
+  const s = new Scheduler();
   const [ana, bob, cid, dan] = ['Ana', 'Bob', 'Cid', 'Dan'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   [ana, bob, cid, dan].forEach(p => s.chooseSong(p, song()));
   s.chooseSong(bob, song(), 'append');
@@ -558,22 +558,20 @@ test('redémarrage : la ligne placée et son geste survivent et tiennent encore'
   assert.deepEqual(resumed.manualOrder, []);
 });
 
-test('mode de rotation, duo, « Pas prêt » d’un autre et titre retiré : la ligne placée tient', () => {
-  for (const options of [{ tableRotation: false }, { tableRotation: true }, { tableRotation: true, weightedTables: true }]) {
-    const { s, people } = evening(options);
-    gesture(s, people.Elsa, 3);
-    const at = () => names(s).indexOf('Elsa');
-    s.opts.tableRotation = !s.opts.tableRotation;
-    assert.equal(at(), 3, 'changer de mode de rotation');
-    const duo = s.inviteDuet(people.Karim, people.Jade.id, song());
-    s.answerDuet(people.Jade, true, duo.entryId);
-    assert.equal(at(), 3, 'un duo accepté');
-    const head = s.presenceView().find(v => !v.future);
-    s.deferPassage(head.ids[0], head, 1);
-    assert.equal(at(), 3, '« Pas prêt » de la première personne');
-    s.removeSong(people.Gil, people.Gil.song.entryId);
-    assert.equal(at(), 2, 'une ligne au-dessus disparaît : Elsa avance');
-  }
+test('alternance des tables, duo, « Pas prêt » d’un autre et titre retiré : la ligne placée tient', () => {
+  const { s, people } = evening();
+  gesture(s, people.Elsa, 3);
+  const at = () => names(s).indexOf('Elsa');
+  s.opts.lineTableTurn = !s.opts.lineTableTurn;
+  assert.equal(at(), 3, 'changer l’alternance des tables');
+  const duo = s.inviteDuet(people.Karim, people.Jade.id, song());
+  s.answerDuet(people.Jade, true, duo.entryId);
+  assert.equal(at(), 3, 'un duo accepté');
+  const head = s.presenceView().find(v => !v.future);
+  s.deferPassage(head.ids[0], head, 1);
+  assert.equal(at(), 3, '« Pas prêt » de la première personne');
+  s.removeSong(people.Gil, people.Gil.song.entryId);
+  assert.equal(at(), 2, 'une ligne au-dessus disparaît : Elsa avance');
 });
 
 test('duo ouvert proposé puis rejoint : la ligne placée tient, en « Duos uniquement » aussi', () => {
@@ -1019,8 +1017,8 @@ test('ligne placée invitée dans un duo chargé qu’elle ne chante plus : sa p
 
 // Invitée marquée partie par le bar (keepSentDuosOfLeavers, avant son
 // départ) : elle quitte la soirée, sa place ne revient pas. Avant, le journal
-// du bar annonçait son retour juste avant son départ et le plan Timefold
-// était abandonné pour rien.
+// du bar annonçait son retour juste avant son départ et l'ordre
+// gardé était abandonné pour rien.
 test('ligne placée invitée dans un duo chargé, invitée marquée partie : sa place ne revient pas', () => {
   const { s, people } = evening();
   gesture(s, people.Elsa, 3);
@@ -2332,7 +2330,7 @@ test('duo en priorité malgré le « Pas prêt » de l’invitée : autre ligne 
 });
 
 test('duo parti hors priorité du bar, « Pas prêt » de l’invité rendu pendant l’envoi et fini par l’accusé, duo ressorti : le report revient', () => {
-  const s = new Scheduler({ solverEnabled: false });
+  const s = new Scheduler();
   const [cid, ana, bob, dan] = ['Cid', 'Ana', 'Bob', 'Dan'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   s.chooseSong(cid, song());
   const duo = s.inviteDuet(ana, bob.id, song()); s.answerDuet(bob, true, duo.entryId);

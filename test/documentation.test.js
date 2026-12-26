@@ -31,7 +31,7 @@ const DOCS = ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'docs/MODE-
 // KARAOKE_REPAIR, qui coupe la réparation des soirées dans les deux modes
 // (plan du 8 novembre, A6).
 const CONTRAT = ['KARAOKE_MODE', 'KARAOKE_BIND', 'KARAOKE_PUBLIC_BIND', 'KARAOKE_PUBLIC_URL', 'KARAOKE_STAFF_URL',
-  'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_SOLVER_JVM_ARGS', 'KARAOKE_UPDATE_DIR',
+  'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_UPDATE_DIR',
   'KARAOKE_REPAIR', 'KARAOKE_HOST_DIR'];
 const TITRE = '# Déployer la file karaoké sur un serveur Linux';
 const PLAN = [
@@ -176,11 +176,11 @@ const EXTENSIONS = new Set(['md', 'js', 'sh', 'py', 'gz', 'conf', 'exe', 'bat', 
 // suivi de « ( ».
 const MOT_POINTE = /(?<![\p{L}\p{N}_./\\$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}_(-])/gu;
 // Chemins du dépôt repérés dans une commande citée entre accents graves.
-const CHEMIN_DEPOT = /^(?:test|tools|scripts|deploy|solver|public|launcher|\.claude|\.github)\/[\w./-]+$/;
+const CHEMIN_DEPOT = /^(?:test|tools|scripts|deploy|public|launcher|\.claude|\.github)\/[\w./-]+$/;
 // Premiers segments qui ne sont pas des chemins du dépôt : données, journaux,
 // produits de construction, état local.
-const HORS_DEPOT = new Set(['data', 'journal', 'node_modules', 'coverage', '.git', '.gstack', 'node', 'solver-runtime',
-  'LICENCES-JAVA', 'karaoke-bar', 'sauvegardes']);
+const HORS_DEPOT = new Set(['data', 'journal', 'node_modules', 'coverage', '.git', '.gstack', 'node',
+  'karaoke-bar', 'sauvegardes']);
 const chemin_exempte = target => target === 'deploy/.env' || /^deploy\/sauvegardes(\/|$)/.test(target);
 // Textes avec « / » qui ne sont pas des chemins : ports du pare-feu, fuseau,
 // image d'un registre (premier segment en forme d'hôte), branche git.
@@ -230,9 +230,8 @@ test('J2 guide livré dans l\'image et le kit', () => {
 });
 
 test('J3 noms du contrat', () => {
-  // Contrat encore lu par le code : une variable renommée dans server.js (ou
-  // solver/bridge.js) sort du contrat des documents qui la citent.
-  const code = read('server.js') + read('solver/bridge.js');
+  // Contrat encore lu par le code : une variable renommée dans server.js sort du contrat des documents qui la citent.
+  const code = read('server.js');
   const lue = CONTRAT.filter(name => new RegExp(`\\b${name}\\b`).test(code));
   for (const file of DOCS) {
     for (const [name] of read(file).matchAll(/\bKARAOKE_[A-Z0-9_]*[A-Z0-9]\b/g)) {

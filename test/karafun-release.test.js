@@ -63,7 +63,7 @@ function computer({ hosted = false } = {}) {
     const overrides = {
       './karafun': { ...fromServer('./karafun'), KaraFunBridge: Bridge },
       './night-state': { ...real.state, NightStateStore: class { load() { return null; } save() { return true; } } },
-      './scheduler': { ...real.scheduler, Scheduler: class extends real.scheduler.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } },
+      './scheduler': { ...real.scheduler, Scheduler: real.scheduler.Scheduler },
       './spotify': { ...real.spotify, SpotifyLink: class extends real.spotify.SpotifyLink { constructor(o) { super({ ...o, file: null }); } } },
       ...(hosted ? { './lib/hosted': { createHosted: () => ({ enabled: true, barName: () => '', songAllowance: () => null, oneNight: () => false, view: () => ({}),
         access: () => ({ open: host.settings.clientAccess?.open ?? null, evening: host.settings.clientAccess?.open === true && Date.parse(host.settings.serviceEndsAt) > Date.now() }) }) } } : {}),

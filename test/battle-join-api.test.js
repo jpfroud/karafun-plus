@@ -55,7 +55,7 @@ function harness({ demo = false, server = false } = {}) {
     './night-state': { ...fromServer('./night-state'), NightStateStore: class { load() { return null; } save() { return true; } } },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');

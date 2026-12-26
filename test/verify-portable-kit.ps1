@@ -36,11 +36,10 @@ try {
   }
   $admis = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
   foreach ($nom in $livres) { [void]$admis.Add("karaoke-bar/$nom") }
-  foreach ($produit in @('karaoke-bar/KaraFun Plus.exe', 'karaoke-bar/build-info.json',
-      'karaoke-bar/solver/karafun-solver.jar')) { [void]$admis.Add($produit) }
+  foreach ($produit in @('karaoke-bar/KaraFun Plus.exe', 'karaoke-bar/build-info.json')) { [void]$admis.Add($produit) }
   foreach ($name in $names) {
     if (-not $admis.Contains($name) -and
-        $name -cnotmatch '^karaoke-bar/(node|node_modules|solver-runtime|LICENCES-JAVA)/') {
+        $name -cnotmatch '^karaoke-bar/(node|node_modules)/') {
       throw "Entrée du kit hors de livrable.json : $name"
     }
   }
@@ -52,17 +51,10 @@ try {
   foreach ($required in @('karaoke-bar/node/node.exe', 'karaoke-bar/node/LICENSE', 'karaoke-bar/server.js',
       'karaoke-bar/build-info.json',
       'karaoke-bar/public/client.html', 'karaoke-bar/public/client-i18n.js', 'karaoke-bar/DEMARRER.bat',
-      'karaoke-bar/KaraFun Plus.exe', 'karaoke-bar/solver/bridge.js', 'karaoke-bar/lib/scheduler/rotation.js',
+      'karaoke-bar/KaraFun Plus.exe', 'karaoke-bar/lib/scheduler/rotation.js',
       'karaoke-bar/lyrics.js', 'karaoke-bar/spotify.js', 'karaoke-bar/stage-progress.js', 'karaoke-bar/private-event.js',
-      'karaoke-bar/evening-journal.js', 'karaoke-bar/evening-stats.js', 'karaoke-bar/public/stats.html',
-      'karaoke-bar/solver/karafun-solver.jar',
-      'karaoke-bar/solver-runtime/bin/java.exe',
-      'karaoke-bar/LICENCES-JAVA/THIRD-PARTY.txt',
-      'karaoke-bar/LICENCES-JAVA/licenses.xml')) {
+      'karaoke-bar/evening-journal.js', 'karaoke-bar/evening-stats.js', 'karaoke-bar/public/stats.html')) {
     if ($required -notin $names) { throw "Fichier absent du kit : $required" }
-  }
-  if (-not ($names | Where-Object { $_ -like 'karaoke-bar/LICENCES-JAVA/textes/*' })) {
-    throw 'Les textes des licences Java sont absents du kit.'
   }
 } finally { $archive.Dispose() }
 
@@ -75,16 +67,6 @@ try {
   $node = Join-Path $app 'node\node.exe'
   $version = & $node --version
   if ($LASTEXITCODE -ne 0 -or -not $version) { throw 'Node intégré ne démarre pas.' }
-  $java = Join-Path $app 'solver-runtime\bin\java.exe'
-  $javaOutput = & $java --version
-  $javaExit = $LASTEXITCODE
-  $javaVersion = @($javaOutput)[0]
-  if ($javaExit -ne 0 -or $javaVersion -notmatch '^(openjdk|java) 25') {
-    throw "Java 25 intégré ne démarre pas : $javaVersion"
-  }
-  & $node (Join-Path $PSScriptRoot 'portable-solver-smoke.js') $java `
-    (Join-Path $app 'solver\karafun-solver.jar')
-  if ($LASTEXITCODE -ne 0) { throw 'Le solveur Java embarqué ne calcule pas la file.' }
   # Commandes PowerShell du §18 de DEPLOIEMENT-SERVEUR.md (réparation des
   # soirées), tapées telles quelles dans le kit extrait, avant la démo, sur le
   # dossier d'essai de test/dossier-reparation.js : le même journal et le même
@@ -220,7 +202,7 @@ try {
   if (-not $ready) { throw 'Le bar du kit ne répond pas sur le port 3290.' }
   $public = $client.GetAsync('http://127.0.0.1:3291/').GetAwaiter().GetResult()
   if ([int]$public.StatusCode -ne 403) { throw 'Le port clients du kit expose le bar.' }
-  Write-Host "Kit vérifié : $($names.Count) entrées, Node intégré $version, Java 25, commandes de la section 18, bar 302, port clients 403."
+  Write-Host "Kit vérifié : $($names.Count) entrées, Node intégré $version, commandes de la section 18, bar 302, port clients 403."
 } finally {
   if ($process -and -not $process.HasExited) {
     Stop-Process -Id $process.Id -ErrorAction SilentlyContinue

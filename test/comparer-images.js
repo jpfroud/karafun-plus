@@ -1,15 +1,15 @@
 'use strict';
 // Avant une publication (.github/RELEASE.md, « Avant de publier ») : l'image de main et
 // la même construite avec les empreintes des images de base de la dernière version
-// publiée. Même code des deux côtés : seules les images de base diffèrent, Maven
-// compris. Une ligne FROM dont l'image ou l'étiquette a changé depuis (une montée) se
+// publiée. Même code des deux côtés : seules les images de base diffèrent.
+// Une ligne FROM dont l'image ou l'étiquette a changé depuis (une montée) se
 // compare depuis le commit de main où elle a pris son étiquette actuelle : la montée
 // elle-même s'essaie dans sa PR (AGENTS.md). Les lignes FROM se suivent par leur place :
 // les étapes du Dockerfile (noms et ordre) doivent rester les mêmes depuis la révision, et
 // chaque ligne que Docker lit comme un FROM doit avoir la forme épinglée ci-dessous.
-// L'outil contrôle les versions de Node et de Java de chaque image, rejoue la soirée de
-// référence dans chacune (Timefold, sans réseau, contrôles de V37 de test/verifier-image.sh)
-// et compare leurs décisions comme V38 : c'est la comparaison --json de AGENTS.md entre
+// L'outil contrôle la version de Node de chaque image, rejoue la soirée de
+// référence dans chacune (sans réseau, contrôles de V34 de test/verifier-image.sh)
+// et compare leurs décisions comme V35 : c'est la comparaison --json de AGENTS.md entre
 // l'ancien et le nouvel outil. Ce qui reste à faire à la main (essai de la télécommande,
 // essais d'une montée) est redit en fin de sortie, sous « À faire avant de publier ».
 //   node test/comparer-images.js <dernier tag> [--essai]
@@ -22,7 +22,7 @@
 // l'historique, copie de travail qui n'est pas main ou qui a changé pendant la comparaison,
 // étapes du Dockerfile changées, ligne FROM hors de la forme épinglée ou Dockerfile
 // illisible depuis la révision, construction ou rejeu en échec, version inattendue,
-// Timefold qui n'a pas rendu tous ses plans, erreur imprévue ; un rejeu déjà fait est
+// rejeu sans décision, erreur imprévue ; un rejeu déjà fait est
 // gardé). Il faut git et Docker ; les deux images restent, sans étiquette, sous les
 // identifiants affichés.
 const fs = require('node:fs');
@@ -38,10 +38,8 @@ const FROM = /^FROM( --platform=\S+)? (\S+?):(\S+?)@(sha256:[0-9a-f]{64})( AS \S
 // Toute ligne que Docker lit comme un FROM : casse indifférente, retrait permis.
 const LIGNE_FROM = /^\s*FROM\s/i;
 const EMPREINTE = /sha256:[0-9a-f]{64}/;
-// Le jar de l'image, celui que V37 exige du rejeu.
-const JAR = '/app/solver/karafun-solver.jar';
 // Modifications et fichiers non suivis de la copie de travail, tous, quel que soit le réglage
-// status.showUntrackedFiles : un fichier non suivi de solver/src/ entre aussi dans les images.
+// status.showUntrackedFiles : un fichier non suivi de public/ entre aussi dans les images.
 const ETAT = ['status', '--porcelain', '--untracked-files=all'];
 const MINUTE = 60 * 1000;
 
@@ -107,7 +105,7 @@ function dockerfileAncien(refs, actuel) {
     .map(ligne => LIGNE_FROM.test(ligne) ? ligne.replace(EMPREINTE, refs[i++].empreinte) : ligne).join('\n');
 }
 
-// Versions attendues d'après les étiquettes : node:<n>-… et eclipse-temurin:<n>-….
+// Version attendue d'après les étiquettes : node:<n>-….
 function versionsAttendues(actuel) {
   const etiquettes = lignesFrom(actuel);
   const majeure = (image, motif) => {
@@ -115,35 +113,25 @@ function versionsAttendues(actuel) {
     if (trouvees.length !== 1 || !trouvees[0]) throw new Arret(`Version majeure de ${image} illisible dans le Dockerfile.`);
     return trouvees[0];
   };
-  return { node: majeure('node', /^(\d+)-/), java: majeure('eclipse-temurin', /^(\d+)-/) };
+  return { node: majeure('node', /^(\d+)-/) };
 }
 
 // Écarts entre les versions lues dans une image et celles des étiquettes.
 function problemesVersions(versions, attendues) {
   const problemes = [];
   if (!versions.node.startsWith(`v${attendues.node}.`)) problemes.push(`Node ${versions.node}, attendu ${attendues.node}.x`);
-  if (!new RegExp(`^(openjdk|java) ${attendues.java}([. ]|$)`).test(versions.java)) problemes.push(`Java « ${versions.java} », attendu ${attendues.java}`);
   return problemes;
 }
 
-// Contrôles de V37 (verifier_rejeu de test/verifier-image.sh) : Timefold a rendu chaque plan,
-// avec le jar de l'image.
-function problemesRejeu(rejeu) {
-  const t = rejeu && rejeu.timefold;
-  if (!t) return ['rejeu sans Timefold'];
-  const problemes = [];
-  if (!(t.asked > 0)) problemes.push(`timefold.asked = ${t.asked}, attendu au moins 1`);
-  if (t.ok !== t.asked) problemes.push(`timefold.ok = ${t.ok} pour ${t.asked} demandes`);
-  if (t.failed !== 0) problemes.push(`timefold.failed = ${t.failed}`);
-  if (t.ceiling !== 0) problemes.push(`timefold.ceiling = ${t.ceiling} (plafond de temps atteint)`);
-  if (t.moves !== 20000) problemes.push(`timefold.moves = ${t.moves}, attendu 20000`);
-  if (rejeu.jar !== JAR) problemes.push(`jar = ${rejeu.jar}, attendu ${JAR}`);
-  return problemes;
+// Contrôle de V34 (verifier_rejeu de test/verifier-image.sh) : le rejeu a pris des décisions.
+function problemesRejeu(r) {
+  if (!r || !Array.isArray(r.decisions) || !r.decisions.length) return ['rejeu sans décision'];
+  return [];
 }
 
-// Champs qui diffèrent, comme V38 : tout sauf le jar et les avertissements.
+// Champs qui diffèrent, comme V35 : tout sauf les avertissements.
 function differences(a, b) {
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(champ => champ !== 'jar' && champ !== 'warnings').sort()
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(champ => champ !== 'warnings').sort()
     .filter(champ => JSON.stringify(a[champ]) !== JSON.stringify(b[champ]));
 }
 
@@ -267,21 +255,20 @@ function main(argv) {
       // Seule l'autre architecture a changé : rien ne change ici, et les décisions non plus.
       inchangee();
       console.log('Même image pour cette architecture : les empreintes changées n\'y changent rien. Pour l\'autre architecture, rien ne '
-        + 'compare l\'ancienne et la nouvelle image : la publication la vérifie seulement contre le Java et le Node du runner (V36 à V38).');
+        + 'compare l\'ancienne et la nouvelle image : la publication la vérifie seulement contre le Node du runner (V33 à V35).');
       aFaire({ tag, montees, image: ids.nouvelle });
       return 0;
     }
     const rejeux = {}, versions = {};
     for (const nom of NOMS) {
       const run = (quoi, extra, commande) => exiger(lancer('docker', ['run', '--rm', '--init', ...extra, ids[nom], ...commande]), `${quoi} dans l'image ${nom}`);
-      versions[nom] = { node: run('node --version', [], ['node', '--version']).trim(),
-        java: run('java --version', [], ['/app/solver-runtime/bin/java', '--version']).trim().split('\n').slice(0, 2).join(' ; ') };
-      console.log(`${nom} : Node ${versions[nom].node} ; ${versions[nom].java}`);
+      versions[nom] = { node: run('node --version', [], ['node', '--version']).trim() };
+      console.log(`${nom} : Node ${versions[nom].node}`);
       const ecarts = problemesVersions(versions[nom], attendues);
       if (ecarts.length) throw new Arret(`Image ${nom} : ${ecarts.join(' ; ')}.`);
       const texte = run('Rejeu', ['--network', 'none', '-v', `${path.join(root, 'test')}:/app/test:ro`,
-        '-v', `${path.join(root, 'solver', 'src')}:/app/solver/src:ro`, '-v', `${sortie}:/sortie`],
-      ['node', 'test/rejeu-soiree.js', SOIREE, '--libre', '--solveur', '--cles', '--court', '--json', `/sortie/${nom}.json`]);
+        '-v', `${sortie}:/sortie`],
+      ['node', 'test/rejeu-soiree.js', SOIREE, '--libre', '--cles', '--court', '--json', `/sortie/${nom}.json`]);
       console.log(texte.trim().split('\n').slice(0, 2).map(ligne => `  ${ligne}`).join('\n'));
       let rejeu;
       try { rejeu = JSON.parse(fs.readFileSync(path.join(sortie, `${nom}.json`), 'utf8')); }
@@ -300,7 +287,7 @@ function main(argv) {
       console.log(`Rejeux gardés : ${path.join(sortie, 'ancienne.json')} et ${path.join(sortie, 'nouvelle.json')}.`);
       return 1;
     }
-    console.log(`Mêmes décisions dans les deux images (${rejeux.nouvelle.timefold.asked} plans Timefold chacune).`);
+    console.log(`Mêmes décisions dans les deux images (${rejeux.nouvelle.decisions.length} chacune).`);
     // L'essai de la télécommande vise cette image-là, par son identifiant (.github/RELEASE.md).
     const node = versions.ancienne.node !== versions.nouvelle.node ? `${versions.ancienne.node} puis ${versions.nouvelle.node}` : null;
     if (!node && changees.some(c => c.image.startsWith('node:'))) {

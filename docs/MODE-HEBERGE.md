@@ -198,9 +198,9 @@ Un pépin est une erreur du programme, reconnue à sa signature : `{ "id", "wher
 
 | Champ | Sens |
 |---|---|
-| `where` | `server` (arrêt imprévu, demande finie en erreur interne, panne de la mise à jour avec KaraFun), `bar` ou `singer` (la page), `solver` (Timefold), `karafun` (demande refusée) |
-| `kind` | nom de l'erreur, sorte d'échec de Timefold ou de demande à KaraFun ; lettres et chiffres seulement |
-| `at` | fichier de l'application et ligne, ou `null` : Timefold et KaraFun n'en ont pas |
+| `where` | `server` (arrêt imprévu, demande finie en erreur interne, panne de la mise à jour avec KaraFun), `bar` ou `singer` (la page), `karafun` (demande refusée) |
+| `kind` | nom de l'erreur, sorte de demande refusée par KaraFun ; lettres et chiffres seulement |
+| `at` | fichier de l'application et ligne, ou `null` : KaraFun n'en a pas |
 | `system` | téléphone ou ordinateur de la page : `ios`, `android`, `windows`, `mac`, `other` ; sinon `null` |
 | `id` | empreinte de `where`, `kind` et `at` |
 

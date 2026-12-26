@@ -15,7 +15,6 @@
 // sauf le faux KaraFun (fake-karafun.js) sur un port libre.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -2403,7 +2402,7 @@ test('choix d’office, ligne placée par le bar envoyée scène libre sans anno
 });
 
 // Quand la file ne prendrait pas d'elle-même le solo de l'auteur annoncé
-// (une arrivée depuis l'annonce, un plan Timefold que le duo d'essai faisait
+// (une arrivée depuis l'annonce, un ordre gardé que le duo d'essai faisait
 // perdre), l'essai refusait tous les candidats : l'auteur chantait seul à la
 // même place et apprenait qu'aucun candidat ne pouvait chanter.
 test('choix d’office : une arrivée depuis l’annonce ne fait pas refuser un candidat qui peut chanter', () => {

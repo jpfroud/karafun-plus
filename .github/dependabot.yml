@@ -6,8 +6,8 @@
 # « Dependabot : fusion automatique » ; règles et exceptions dans SECURITY.md.
 # Chaque jour, une heure à chacun : `main` exige une branche à jour, donc deux PR
 # ouvertes ensemble se bloquent (la première fusionne, l'autre reste en retard) ;
-# et une image refaite chaque semaine n'avait jamais 7 jours le lundi. Maven et les
-# actions, toujours relus par une personne, restent au lundi.
+# et une image refaite chaque semaine n'avait jamais 7 jours le lundi. Les
+# actions, toujours relues par une personne, restent au lundi.
 # Aucun label réglé ici : Dependabot crée alors lui-même ses labels par défaut.
 version: 2
 updates:
@@ -60,35 +60,6 @@ updates:
           - "minor"
           - "patch"
 
-  # Optimiseur de file Java (Timefold) et extensions Maven.
-  - package-ecosystem: "maven"
-    directory: "/solver"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
-      timezone: "Europe/Paris"
-    cooldown:
-      default-days: 7
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "maven"
-      include: "scope"
-    groups:
-      # L'optimiseur calcule la rotation : aucune de ses PR ne fusionne sans
-      # le bilan avant/après d'une vraie soirée (AGENTS.md, workflow « Bilan
-      # Timefold »). Timefold à part, le reste (Jackson, journalisation,
-      # extensions Maven) groupé.
-      timefold:
-        patterns:
-          - "ai.timefold.solver:*"
-      maven-correctifs:
-        exclude-patterns:
-          - "ai.timefold.solver:*"
-        update-types:
-          - "minor"
-          - "patch"
-
   # Actions GitHub, épinglées par SHA : Dependabot met à jour le SHA et le
   # commentaire de version ensemble.
   - package-ecosystem: "github-actions"
@@ -122,9 +93,9 @@ updates:
           - "patch"
 
   # Images de base du Dockerfile, épinglées par empreinte : chaque correctif
-  # de Debian, de Node.js ou de Java arrive par une PR vérifiée par la CI, une
+  # de Debian ou de Node.js arrive par une PR vérifiée par la CI, une
   # fois l'empreinte publiée depuis 7 jours (délai ci-dessous). Dependabot ne
-  # reconnaît pas les LTS : il proposait Node 25 et Java 26 (#48 à #50). Les
+  # reconnaît pas les LTS : il proposait Node 25 (#50). Les
   # montées se font d'un seul tenant, annoncées par le workflow « Veille des
   # versions » (SECURITY.md, « Règle de la dernière LTS »).
   - package-ecosystem: "docker"
@@ -142,21 +113,6 @@ updates:
     ignore:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "eclipse-temurin"
-        update-types: ["version-update:semver-major"]
-      # Dependabot lit 3.10-eclipse-temurin-25 comme la version 3.10.25 : un autre
-      # Java lui paraît un correctif, une autre ligne de Maven une version mineure.
-      # Toutes écartées ; les nouvelles empreintes de cette étiquette restent proposées.
-      - dependency-name: "maven"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
-    groups:
-      # Même Java pour construire l'optimiseur et pour l'exécuter : une seule PR si
-      # les deux images ont passé le délai de 7 jours, sinon deux (mêmes étiquettes).
-      # Sans update-types : Dependabot sortirait du groupe une empreinte seule.
-      java:
-        patterns:
-          - "maven"
-          - "eclipse-temurin"
 
   # Caddy du VPS (deploy/compose.yaml), seule entrée exposée à Internet :
   # épinglé par empreinte, il suit les releases de l'application.

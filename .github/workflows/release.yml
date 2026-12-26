@@ -63,20 +63,12 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
       - run: npm ci --ignore-scripts
-      - name: Construire Timefold et les notices des dependances
-        run: mvn -B -ntp -f solver/pom.xml verify org.codehaus.mojo:license-maven-plugin:add-third-party org.codehaus.mojo:license-maven-plugin:download-licenses
       # Inventaire des dépendances livrées (kit et image), joint à la release.
-      - name: SBOM CycloneDX (npm de production et optimiseur Java)
+      - name: SBOM CycloneDX (npm de production)
         run: |
           mkdir -p sbom
           npm sbom --omit dev --sbom-format cyclonedx --package-lock-only > "sbom/karafun-plus-$RELEASE_VERSION-npm.cdx.json"
-          mvn -B -ntp -f solver/pom.xml org.cyclonedx:cyclonedx-maven-plugin:makeBom -DoutputFormat=json -DoutputName=sbom-solveur.cdx
-          cp solver/target/sbom-solveur.cdx.json "sbom/karafun-plus-$RELEASE_VERSION-solveur.cdx.json"
           for fichier in sbom/*.cdx.json; do
             node -e "const s = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); if (s.bomFormat !== 'CycloneDX' || !s.components?.length) process.exit(1);" "$fichier"
           done
@@ -116,13 +108,7 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
       - run: npm ci --ignore-scripts
-      - name: Construire Timefold et les notices des dependances
-        run: mvn -B -ntp -f solver/pom.xml verify org.codehaus.mojo:license-maven-plugin:add-third-party org.codehaus.mojo:license-maven-plugin:download-licenses
       - name: Tests automatiques hors ligne
         run: node test/run-offline.js
       - name: Tester le hook gstack
@@ -165,7 +151,7 @@ jobs:
 
   image:
     needs: tests
-    # Runners natifs, sans QEMU : émulé, le rejeu toucherait le plafond de 30 s par décision.
+    # Runners natifs, sans QEMU : émulée, la vérification serait trop lente.
     strategy:
       matrix:
         include:
@@ -176,7 +162,7 @@ jobs:
             runner: ubuntu-26.04-arm
             suffixe: arm64
     runs-on: ${{ matrix.runner }}
-    # Image construite sans cache, puis vérifiée (rejeu Timefold compris).
+    # Image construite sans cache, puis vérifiée (rejeu de la soirée de référence compris).
     timeout-minutes: 75
     permissions:
       contents: read
@@ -189,10 +175,6 @@ jobs:
         with:
           node-version: '26'
           package-manager-cache: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -237,37 +219,32 @@ jobs:
       - name: Verifier le deploiement
         if: matrix.suffixe == 'amd64'
         run: bash test/verifier-deploiement.sh karafun-plus:verif
-      # Versions de Node et de Java de l'image vérifiée, pour les notes de la
+      # Version de Node de l'image vérifiée, pour les notes de la
       # release : une nouvelle empreinte d'image de base n'y montre sinon que
-      # « from `abc` to `def` » (.github/RELEASE.md). Leur version majeure doit
-      # être celle des étiquettes du Dockerfile (node:<n>-…, eclipse-temurin:<n>-…) :
-      # test/verifier-image.sh contrôle Java dans l'image, mais Node sur le runner.
-      - name: Noter les versions de Node et de Java
+      # « from `abc` to `def` » (.github/RELEASE.md). Sa version majeure doit
+      # être celle de l'étiquette du Dockerfile (node:<n>-…).
+      - name: Noter la version de Node
         shell: bash
         env:
           SUFFIXE: ${{ matrix.suffixe }}
         run: |
           NODE_IMAGE=$(docker run --rm karafun-plus:verif node --version)
-          # Deuxième ligne : « OpenJDK Runtime Environment Temurin-<v> (build <v>-LTS) », on garde <v>-LTS.
-          JAVA_IMAGE=$(docker run --rm karafun-plus:verif /app/solver-runtime/bin/java --version | sed -n '2s/.*(build \([^)]*\)).*/\1/p')
-          if ! [[ $NODE_IMAGE =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $JAVA_IMAGE =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
-            echo "Versions de l'image illisibles : Node « $NODE_IMAGE », Java « $JAVA_IMAGE »." >&2
+          if ! [[ $NODE_IMAGE =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version de l'image illisible : Node « $NODE_IMAGE »." >&2
             exit 1
           fi
-          # Une seule version majeure par image dans le Dockerfile.
+          # Une seule version majeure dans le Dockerfile.
           NODE_DOCKERFILE=$(sed -nE 's/^FROM( --platform=[^ ]+)? node:([0-9]+)-.*/\2/p' Dockerfile | sort -u)
-          JAVA_DOCKERFILE=$(sed -nE 's/^FROM( --platform=[^ ]+)? eclipse-temurin:([0-9]+)-.*/\2/p' Dockerfile | sort -u)
-          if ! [[ $NODE_DOCKERFILE =~ ^[0-9]+$ && $JAVA_DOCKERFILE =~ ^[0-9]+$ ]]; then
-            echo "Versions majeures de Node et de Java illisibles dans le Dockerfile : « $NODE_DOCKERFILE », « $JAVA_DOCKERFILE »." >&2
+          if ! [[ $NODE_DOCKERFILE =~ ^[0-9]+$ ]]; then
+            echo "Version majeure de Node illisible dans le Dockerfile : « $NODE_DOCKERFILE »." >&2
             exit 1
           fi
-          # Java écrit la première version d'une LTS sans « .0.0 » : <n>+36-LTS, puis <n>.0.1+8-LTS.
-          if ! [[ $NODE_IMAGE == "v$NODE_DOCKERFILE".* && ( $JAVA_IMAGE == "$JAVA_DOCKERFILE" || $JAVA_IMAGE == "$JAVA_DOCKERFILE"[.+-]* ) ]]; then
-            echo "Image : Node $NODE_IMAGE et Java $JAVA_IMAGE, le Dockerfile annonce Node $NODE_DOCKERFILE et Java $JAVA_DOCKERFILE." >&2
+          if ! [[ $NODE_IMAGE == "v$NODE_DOCKERFILE".* ]]; then
+            echo "Image : Node $NODE_IMAGE, le Dockerfile annonce Node $NODE_DOCKERFILE." >&2
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/versions"
-          echo "$NODE_IMAGE $JAVA_IMAGE" > "$RUNNER_TEMP/versions/$SUFFIXE"
+          echo "$NODE_IMAGE" > "$RUNNER_TEMP/versions/$SUFFIXE"
       - name: Garder les versions pour la publication
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -329,26 +306,26 @@ jobs:
           pattern: digest-linux-*
           merge-multiple: true
           path: ${{ runner.temp }}/empreintes
-      - name: Recuperer les versions de Node et de Java
+      - name: Recuperer la version de Node
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: versions-linux-*
           merge-multiple: true
           path: ${{ runner.temp }}/versions
-      # Avant le tag : sans les versions des deux plateformes, rien n'est publié.
+      # Avant le tag : sans la version des deux plateformes, rien n'est publié.
       # Les mêmes en principe (même index d'image de base) ; sinon, les deux.
-      - name: Lire les versions de Node et de Java
+      - name: Lire la version de Node
         id: versions
         shell: bash
         run: |
           VERSIONS=''
           for plateforme in amd64 arm64; do
-            if ! read -r NODE JAVA < "$RUNNER_TEMP/versions/$plateforme" \
-              || ! [[ $NODE =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $JAVA =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
-              echo "Versions de Node et de Java de l'image linux/$plateforme absentes ou illisibles." >&2
+            if ! read -r NODE < "$RUNNER_TEMP/versions/$plateforme" \
+              || ! [[ $NODE =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Version de Node de l'image linux/$plateforme absente ou illisible." >&2
               exit 1
             fi
-            LIGNE="Node.js \`$NODE\`, Java \`$JAVA\`"
+            LIGNE="Node.js \`$NODE\`"
             if [ -z "$VERSIONS" ]; then
               VERSIONS=$LIGNE
             elif [ "$LIGNE" != "$VERSIONS" ]; then

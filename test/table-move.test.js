@@ -416,11 +416,11 @@ test('Garde : chaque champ de l’ordonnanceur est rangé, avec ou sans groupe',
 
 const UNGROUPED_RECEIPT_KEYS = {
   sel: ['ids', 'consumedIds', 'song', 'kind', 'label', 'names', 'at', 'turn', 'departures', 'pickedAt',
-    'newPersonRound', 'roundResets', 'newGroupRound', 'owed', 'borrowedIds', 'borrowable', 'presenceConfirmed',
+    'newPersonRound', 'roundResets', 'presenceConfirmed',
     'presenceRetryOf', 'staffSent', 'deferralUndo', 'deferralReleasedTo', 'staleBack', 'waitedFor', 'dueHeld',
     'placedUndo', 'ownBack'],
   turnCredit: ['rolledBack', 'roundCharged', 'emptied'],
-  state: ['appearanceSerial', 'roundPeople', 'roundUse', 'roundApps', 'roundOwed', 'departures', 'duetCooldowns', 'qIndex', 'people'],
+  state: ['appearanceSerial', 'roundPeople', 'roundUse', 'roundApps', 'departures', 'qIndex', 'people'],
   row: ['id', 'sung', 'duetGuestCount', 'lastAppearanceTurn', 'lastSungAt', 'waitingSince', 'confirmedAt', 'over', 'held',
     'readySerial', 'readySince', 'firstAskedAt', 'placeTurn'],
   staffDuo: ['ownerId', 'partnerId', 'at', 'entryId', 'serialBefore', 'before', 'after', 'serialAfter', 'placed', 'kindBefore'],

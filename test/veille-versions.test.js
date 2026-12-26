@@ -11,27 +11,19 @@ const { versionsEnService, comparer, alertesCycle, alertesOutil, parutionsNpm, p
 const cycle = id => CYCLES.find(c => c.id === id);
 const outil = id => OUTILS.find(o => o.id === id);
 const AUJOURDHUI = '2026-11-06';
-const EN_SERVICE = { node: '26', debian: 'trixie', java: '25', maven: '3.10', ubuntu: '26.04', playwright: '1.64.1', actionlint: '1.7.12', trivy: '0.76.1', zizmor: '1.32.0' };
+const EN_SERVICE = { node: '26', debian: 'trixie', ubuntu: '26.04', playwright: '1.64.1', actionlint: '1.7.12', trivy: '0.76.1', zizmor: '1.32.0' };
 // Une ligne LTS dont la phase LTS commence plus tard a, chez endoflife.date, isLts à
 // vrai et ltsFrom à cette date. ltsFrom est vide quand isLts est faux, quand la phase
-// LTS commence dès la sortie (Temurin, Ubuntu) ou quand la date n'est pas connue
+// LTS commence dès la sortie (Ubuntu) ou quand la date n'est pas connue
 // (documentation de l'API v1).
 const NODE = [
   { name: '27', releaseDate: '2027-04-22', isLts: true, ltsFrom: '2027-10-20', isEol: false, eolFrom: '2030-04-30', isMaintained: false },
   { name: '26', releaseDate: '2026-05-05', isLts: true, ltsFrom: '2026-10-28', isEol: false, eolFrom: '2029-04-30', isMaintained: true },
   { name: '25', releaseDate: '2025-10-15', isLts: false, ltsFrom: null, isEol: true, eolFrom: '2026-06-01', isMaintained: false },
 ];
-const TEMURIN = [
-  { name: '27', releaseDate: '2026-09-22', isLts: false, ltsFrom: null, isEol: false, eolFrom: '2027-03-23', isMaintained: true },
-  { name: '25', releaseDate: '2025-09-22', isLts: true, ltsFrom: null, isEol: false, eolFrom: '2031-09-30', isMaintained: true },
-];
 const DEBIAN = [
   { name: '13', codename: 'Trixie', releaseDate: '2025-08-09', isLts: false, isEol: false, eolFrom: '2030-06-30', isMaintained: true },
   { name: '12', codename: 'Bookworm', releaseDate: '2023-06-10', isLts: false, isEol: false, eolFrom: '2028-06-30', isMaintained: true },
-];
-const MAVEN = [
-  { name: '3.10', codename: null, releaseDate: '2026-09-27', isLts: false, isEol: false, eolFrom: null, isMaintained: true },
-  { name: '3.9', codename: null, releaseDate: '2023-01-31', isLts: false, isEol: false, eolFrom: null, isMaintained: true },
 ];
 const UBUNTU = [
   { name: '26.10', releaseDate: '2026-10-15', isLts: false, isEol: false, eolFrom: '2027-07-01', isMaintained: true },
@@ -42,9 +34,8 @@ const alertes = (id, sorties, enService = EN_SERVICE, jour = AUJOURDHUI) => aler
 test('V1 les versions en service se lisent dans les vrais fichiers du dépôt', () => {
   const lues = versionsEnService();
   assert.deepEqual(Object.keys(lues).sort(), Object.keys(EN_SERVICE).sort());
-  for (const nom of ['node', 'java']) assert.match(lues[nom], /^\d+$/, nom);
+  assert.match(lues.node, /^\d+$/);
   assert.match(lues.debian, /^[a-z]+$/);
-  assert.match(lues.maven, /^\d+\.\d+$/);
   assert.match(lues.ubuntu, /^\d+\.\d+$/);
   for (const nom of ['playwright', 'actionlint', 'trivy', 'zizmor']) assert.match(lues[nom], /^\d+\.\d+\.\d+$/, nom);
   assert.throws(() => versionsEnService(() => 'rien ici'), /Dockerfile : version introuvable/);
@@ -52,7 +43,6 @@ test('V1 les versions en service se lisent dans les vrais fichiers du dépôt', 
 
 test('V2 une nouvelle LTS alerte ; une version non LTS, même plus récente, jamais', () => {
   assert.deepEqual(alertes('node', NODE), [], 'Node 27 pas encore LTS');
-  assert.deepEqual(alertes('java', TEMURIN), [], 'Temurin 27 non LTS');
   assert.deepEqual(alertes('ubuntu', UBUNTU), [], 'Ubuntu 26.10 non LTS');
   const devenue = [{ ...NODE[0], releaseDate: '2027-04-22', isLts: true, ltsFrom: '2027-10-20' }, ...NODE.slice(1)];
   const [alerte, ...reste] = alertes('node', devenue, EN_SERVICE, '2027-10-25');
@@ -73,12 +63,10 @@ test('V2 une nouvelle LTS alerte ; une version non LTS, même plus récente, jam
     [['node:hors-lts:27', '27', '26', 'pas une LTS']]);
 });
 
-test('V3 Debian se reconnaît à son nom de code, Maven compare 3.10 à 3.9 comme des nombres', () => {
+test('V3 Debian se reconnaît à son nom de code, 3.10 se compare à 3.9 comme des nombres', () => {
   assert.deepEqual(alertes('debian', DEBIAN), []);
   const suivante = [{ name: '14', codename: 'Forky', releaseDate: '2026-11-01', isLts: false, isEol: false, eolFrom: '2032-06-30', isMaintained: true }, ...DEBIAN];
   assert.deepEqual(alertes('debian', suivante).map(a => [a.cle, a.enService, a.propose, a.raison]), [['debian:14', '13', '14', 'nouvelle version stable']]);
-  assert.deepEqual(alertes('maven', MAVEN), [], '3.10 est plus récente que 3.9');
-  assert.deepEqual(alertes('maven', MAVEN, { ...EN_SERVICE, maven: '3.9' }).map(a => a.cle), ['maven:3.10']);
   assert.ok(comparer('3.10', '3.9') > 0);
   assert.ok(comparer('1.7.12', '1.7.9') > 0);
   assert.equal(comparer('26.04', '26.04'), 0);
@@ -94,13 +82,13 @@ test('V4 une fin de support proche alerte, la version sans remplaçant compris',
   const [finie] = alertes('node', [{ ...NODE[1], isEol: true }]);
   assert.equal(finie.raison, 'plus maintenue');
   assert.notEqual(finie.cle, fin.cle, 'autre clé : la fin effective prévient de nouveau');
-  assert.deepEqual(alertes('maven', [{ ...MAVEN[0], isMaintained: false }]).map(a => a.raison), ['plus maintenue']);
-  assert.deepEqual(alertes('maven', MAVEN), [], 'sans date de fin connue : pas d’alerte');
+  assert.deepEqual(alertes('debian', [{ ...DEBIAN[0], isMaintained: false }]).map(a => a.raison), ['plus maintenue']);
+  assert.deepEqual(alertes('debian', [{ ...DEBIAN[0], eolFrom: null }]), [], 'sans date de fin connue : pas d’alerte');
 });
 
 test('V5 une version en service inconnue ou une réponse illisible fait échouer, jamais taire', () => {
   assert.throws(() => alertes('node', NODE.slice(2)), /version en service 26 inconnue/);
-  assert.throws(() => alertes('debian', MAVEN), /version en service trixie inconnue/);
+  assert.throws(() => alertes('debian', UBUNTU), /version en service trixie inconnue/);
   for (const reponse of [null, {}, { result: {} }, { result: { releases: [] } }, { result: { releases: 'x' } }]) {
     assert.throws(() => cyclesLus(reponse, 'nodejs'), /réponse inattendue/, JSON.stringify(reponse));
   }
@@ -173,10 +161,8 @@ function reseau({ issues = [], reponses = {}, refus = null, assignees = [{ login
   const ecritures = [];
   const table = {
     'https://endoflife.date/api/v1/products/nodejs/': { result: { releases: NODE } },
-    'https://endoflife.date/api/v1/products/eclipse-temurin/': { result: { releases: TEMURIN } },
     'https://endoflife.date/api/v1/products/ubuntu/': { result: { releases: UBUNTU } },
     'https://endoflife.date/api/v1/products/debian/': { result: { releases: DEBIAN } },
-    'https://endoflife.date/api/v1/products/apache-maven/': { result: { releases: MAVEN } },
     'https://registry.npmjs.org/playwright': { time: { '1.64.1': '2026-10-14T00:00:00Z' }, versions: { '1.64.1': {} } },
     'https://api.github.com/repos/aquasecurity/trivy/releases?per_page=30': [{ tag_name: 'v0.76.1', published_at: '2026-10-21T00:00:00Z' }],
     'https://api.github.com/repos/zizmorcore/zizmor/releases?per_page=30': [{ tag_name: 'v1.32.0', published_at: '2026-11-02T00:00:00Z' }],
@@ -209,7 +195,7 @@ const FICHE_ESSAI = {
 };
 const FICHIERS = {
   [FICHE]: JSON.stringify(FICHE_ESSAI),
-  Dockerfile: 'FROM maven:3.10-eclipse-temurin-25@sha256:a AS s\nFROM eclipse-temurin:25-jdk@sha256:b AS j\nFROM node:26-trixie-slim@sha256:c\n',
+  Dockerfile: 'FROM node:26-trixie-slim@sha256:c\n',
   '.github/workflows/ci.yml': 'runs-on: ubuntu-26.04\nrun: npm install --global playwright@1.64.1\nrhysd/actionlint:1.7.12@sha256:d\n',
   '.github/workflows/securite.yml': `TRIVY_VERSION: v0.76.1\n      - uses: zizmorcore/zizmor-action@${'a'.repeat(40)} # v0.8.1\n        with:\n          # version fixée\n          version: 1.32.0\n`,
 };

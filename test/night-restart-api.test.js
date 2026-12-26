@@ -33,10 +33,6 @@ async function main() {
   }
   // Parties du planificateur (scheduler.js les charge depuis lib/scheduler/).
   fs.cpSync(path.join(root, 'lib'), path.join(sandbox, 'lib'), { recursive: true });
-  // La copie de crash teste le repli sans JAR, tout en chargeant le même
-  // module que le serveur du bar.
-  fs.mkdirSync(path.join(sandbox, 'solver'));
-  fs.copyFileSync(path.join(root, 'solver', 'bridge.js'), path.join(sandbox, 'solver', 'bridge.js'));
   // Injection limitée à cette copie : le prochain instantané demandé après
   // création du marqueur échoue comme lors d'un disque plein.
   const failMarker = path.join(sandbox, 'fail-next-save');

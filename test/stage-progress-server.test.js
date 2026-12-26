@@ -45,7 +45,7 @@ function harness({ persistent = false } = {}) {
     } },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');
@@ -246,7 +246,7 @@ test('redémarrage : l’horloge est sauvegardée et un titre natif ne repart pa
   const saved = f.saves.at(-1);
   assert.deepEqual(saved.stageClock, { key: 'n-1', segAt: T0 + 60_000, mediaMs: 60_000, rate: 1, paused: true, position: null });
   // Reprise dans un nouveau serveur (main() restaure le résultat de restoreNight).
-  const restored = restoreNight(saved, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings: {} });
+  const restored = restoreNight(saved, { scheduler: new Scheduler(), access: new TableAccess(), settings: {} });
   assert.deepEqual(restored.stageClock, saved.stageClock);
   const g = harness();
   g.setStageClock(restored.stageClock);
@@ -258,7 +258,7 @@ test('redémarrage : l’horloge est sauvegardée et un titre natif ne repart pa
 });
 
 test('sauvegarde : horloge abîmée ou absente ignorée sans bloquer la soirée', () => {
-  const scheduler = new Scheduler({ solverEnabled: false });
+  const scheduler = new Scheduler();
   const access = new TableAccess();
   const settings = { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8 };
   const snapshot = plain(snapshotNight({ scheduler, access, settings, stageClock: { key: 'x', segAt: 'hier' } }));
@@ -272,7 +272,7 @@ test('sauvegarde : horloge abîmée ou absente ignorée sans bloquer la soirée'
 // soirée sauvegardée : reprise après la mise à jour, elle repartait vers
 // chaque téléphone (200 000 caractères). La reprise la borne aussi.
 test('reprise d’une soirée sauvegardée avant la borne : durées des titres bornées', () => {
-  const scheduler = new Scheduler({ solverEnabled: false });
+  const scheduler = new Scheduler();
   const access = new TableAccess();
   scheduler.table('1').headcount = 4;
   access.issue('1');
@@ -287,7 +287,7 @@ test('reprise d’une soirée sauvegardée avant la borne : durées des titres b
   const snapshot = plain(snapshotNight({ scheduler, access, settings,
     tracked: [{ queueId: 'q1', sel: { ...sel, song: { ...sel.song, duration: 5 } }, addedAt: T0, startedAt: null }],
     pending: { sel: { ...sel, song: { ...sel.song, duration: 'y'.repeat(1000) } }, before: [], at: T0, attempts: 1 } }));
-  const target = new Scheduler({ solverEnabled: false });
+  const target = new Scheduler();
   const restored = restoreNight(snapshot, { scheduler: target, access: new TableAccess(), settings: {} });
   const people = [...target.people.values()];
   const a = people.find(p => p.name === 'Ana'), b = people.find(p => p.name === 'Bob');
@@ -439,13 +439,13 @@ test('écart entre deux titres : la liste des causes nomme celles qui laissent m
 });
 
 test('sauvegarde : écarts entre deux titres repris, bornés, absents d’une version précédente', () => {
-  const scheduler = new Scheduler({ solverEnabled: false });
+  const scheduler = new Scheduler();
   const access = new TableAccess();
   const settings = { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8 };
   for (const seconds of [8, 9, 30]) scheduler.recordSongGap(seconds);
   const snapshot = plain(snapshotNight({ scheduler, access, settings }));
   assert.deepEqual(snapshot.scheduler.songGapSamples, [8, 9, 30]);
-  const target = new Scheduler({ solverEnabled: false });
+  const target = new Scheduler();
   restoreNight(snapshot, { scheduler: target, access: new TableAccess(), settings: {} });
   assert.deepEqual(target.songGapSamples, [8, 9, 30]);
   assert.equal(target.songGapSec(), 9);

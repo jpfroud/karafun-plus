@@ -108,11 +108,25 @@ if (process.argv.includes('--ecrire')) {
   }
 }
 
+// Champs des modes par tours et de leur optimiseur, retirés après la v4.4.0
+// sans relever FULL_RESTORE_SINCE : de la v4.0.0 à la v4.4.0, la file d'attente
+// ne s'en sert pas et prend leur valeur d'origine (reprise, titre retiré et
+// suite de la soirée essayés dans les deux). Fixes : un autre champ retiré
+// échoue ici.
+const RETIRED = new Set([
+  ...['departureSerial', 'firstCycle', 'groupDepartures', 'recentGroups', 'roundOwed'].map(key => `.scheduler.${key}`),
+  ...['continuousSolver', 'firstRunMax', 'guestIsTurn', 'interleaveArrivals', 'solverEnabled', 'solverRefinePauseMs', 'solverSettleMs',
+    'tableRotation', 'waitLine', 'weightedTables'].map(key => `.scheduler.opts.${key}`),
+  ...['.pending.sel', '.tracked[].sel'].flatMap(sel => ['cycleClosing', 'departures', 'firstCycle', 'newGroupRound', 'pickedAt'].map(key => `${sel}.${key}`)),
+  ...['before', 'after'].flatMap(state => ['departures', 'duetCooldowns', 'firstCycle', 'recentGroups', 'roundGroups', 'roundOwed', 'tableServeCounts']
+    .map(key => `.tracked[].sel.turnCredit.${state}.${key}`)),
+]);
+
 test('chaque champ sauvegardé d’une soirée remplie est repris depuis FULL_RESTORE_SINCE', () => {
   assert.match(FULL_RESTORE_SINCE, /^v\d+\.\d+\.\d+$/);
   assert.ok(fs.existsSync(fixture), `${path.basename(fixture)} absent : enregistrer les chemins de ${FULL_RESTORE_SINCE}`);
   const expected = JSON.parse(fs.readFileSync(fixture, 'utf8'));
-  assert.deepEqual([...savedPaths(populatedNight())].sort(), expected,
+  assert.deepEqual([...savedPaths(populatedNight())].sort(), expected.filter(item => !RETIRED.has(item)),
     'champ sauvegardé ajouté ou retiré : mettre FULL_RESTORE_SINCE (night-state.js) à la version qui le publiera, puis enregistrer ses chemins (--ecrire)');
   for (const known of ['.scheduler.firstCycle', '.scheduler.reservedNext.then.personId', '.scheduler.reservedNext.pulledBack',
     '.scheduler.stageHistory[].turn', '.scheduler.people[].deferral.afterPriority',

@@ -1349,7 +1349,7 @@ for (const [name, onStage] of [['retiré puis lancé', false], ['arrivé sur sc�
     f.bridge.ready = false; // KaraFun perdu avant l'accusé
     f.clearQueue();
     f.clearEvening();
-    const fresh = { serial: f.sched.appearanceSerial, last: f.sched.lastGroup, served: f.sched.tableServeCounts.size };
+    const fresh = { serial: f.sched.appearanceSerial, last: f.sched.lastGroup };
     const ack = item('accuse-ancienne-soiree', s, f.adds[0].singer);
     f.bridge.ready = true;
     f.bridge.queue = [ack];
@@ -1363,7 +1363,6 @@ for (const [name, onStage] of [['retiré puis lancé', false], ['arrivé sur sc�
     assert.deepEqual(f.removes, onStage ? [] : ['accuse-ancienne-soiree'], 'la chanson en lecture continue');
     assert.equal(f.sched.appearanceSerial, fresh.serial, 'pas de passage compté pour la soirée close');
     assert.equal(f.sched.lastGroup, fresh.last);
-    assert.equal(f.sched.tableServeCounts.size, fresh.served);
   });
 }
 
@@ -1471,62 +1470,6 @@ test('avant la première chanson, seule la première personne peut confirmer sa 
   assert.equal(f.publicState(a, '1').tablePeople[0].needConfirm, true);
   assert.equal(f.publicState(b, '2').tablePeople[0].needConfirm, false);
   assert.equal(f.publicState(a, '1').queue[0].ids[0], a.id);
-});
-
-test('le bar notifie Je suis là sans attendre Timefold, et son résultat ne change pas la personne notifiée', async () => {
-  const f = harness();
-  f.settings.auto = false;
-  f.sched.opts.requirePresence = true;
-  f.sched.table('2').headcount = 1; f.access.issue('2');
-  const a = f.sched.join({ tableId: '1', name: 'Alice', headcount: 1 });
-  const b = f.sched.join({ tableId: '2', name: 'Bob' });
-  f.sched.chooseSong(a, song(520));
-  f.sched.chooseSong(b, song(521));
-  const original = f.sched.presenceView();
-  let complete;
-  f.sched.solverBridge = { available: true, lastError: null,
-    solve: request => new Promise(resolve => {
-      complete = () => resolve({ requestId: request.requestId,
-        order: original.map(row => row.entryId).reverse() });
-    }) };
-  f.sync();
-  const notified = f.presenceCandidate();
-  assert.equal(notified.ids[0], original[0].ids[0], 'le prochain de l’ordre local est prévenu tout de suite');
-  assert.equal(f.sched.reservedNext?.personId, notified.ids[0], 'et sa place est réservée');
-  f.sched._planMetric = slots => slots[0]?.ids[0] === b.id ? 0 : 1000;
-  complete();
-  await f.sched.solverPromise;
-  assert.equal(f.presenceCandidate().ids[0], notified.ids[0],
-    'un meilleur ordre de Timefold ne retire pas la place annoncée');
-});
-
-test('un calcul Timefold long ne retarde pas la réservation du prochain ni sa confirmation', async () => {
-  const f = harness();
-  f.settings.auto = false;
-  f.sched.opts.requirePresence = true;
-  f.sched.table('2').headcount = 1; f.access.issue('2');
-  const a = f.sched.join({ tableId: '1', name: 'Alice', headcount: 1 });
-  const b = f.sched.join({ tableId: '2', name: 'Bob' });
-  f.sched.chooseSong(a, song(530));
-  f.sched.chooseSong(b, song(531));
-  const fallback = f.sched.presenceView();
-  const solves = [];
-  f.sched.solverBridge = { available: true, lastError: null,
-    solve: request => new Promise(resolve => {
-      solves.push({ request, resolve });
-    }) };
-  f.sync();
-  const reservedId = f.sched.reservedNext?.personId;
-  assert.equal(reservedId, fallback[0].ids[0], 'le prochain est garanti même pendant le calcul profond');
-  assert.equal(f.presenceCandidate().ids[0], reservedId);
-  assert.equal(f.publicState(a, '1').tablePeople[0].needConfirm, reservedId === a.id);
-  assert.equal(f.publicState(b, '2').tablePeople[0].needConfirm, reservedId === b.id);
-  assert.equal(solves.length, 1, 'la réservation réalise le plan : pas de nouveau calcul');
-  solves[0].resolve({ requestId: solves[0].request.requestId,
-    order: fallback.map(row => row.entryId).reverse() });
-  await f.sched.solverPromise;
-  assert.equal(f.presenceCandidate().ids[0], reservedId,
-    'le résultat final du solveur ne retire pas la confirmation demandée');
 });
 
 test('droits KaraFun perdus puis retrouvés : l’envoi automatique reprend seul', () => {

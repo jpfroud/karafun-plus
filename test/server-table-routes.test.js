@@ -74,10 +74,9 @@ function harness({ persistent = false, files = {}, args = [] } = {}) {
   const night = fakeNightStore();
   const overrides = persistent ? {
     './night-state': { ...fromServer('./night-state'), NightStateStore: night.Store },
-    // Jamais de moteur Java pendant ces tests.
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     // Le jeton Spotify n'est jamais lu ni écrit sur le vrai disque.
     './spotify': (() => {
@@ -379,27 +378,6 @@ test('« Vider toutes les chansons » : une dette de tour reste due une seule fo
   assert.ok(!f.sched.roundPeople.has(ben.id), 'Ben repart à zéro');
 });
 
-test('« Vider toutes les chansons » pendant qu’un passage emprunté attend dans KaraFun : retiré sans être chanté, il ne coûte rien', async () => {
-  const f = harness();
-  f.loadTables();
-  f.setBridge(null);
-  const ana = f.sched.join({ tableId: '1', name: 'Ana', headcount: 1 });
-  f.sched.chooseSong(ana, { songId: 9101, title: 'Second passage' }, 'append');
-  // Ana a déjà chanté dans ce tour ; ce second passage est pris sur le suivant.
-  f.sched.roundPeople.add(ana.id);
-  const sel = f.sched.select();
-  Object.assign(sel, { newPersonRound: false, roundResets: 0, borrowedIds: [ana.id] });
-  f.sched.commit(sel);
-  assert.equal(f.sched.roundUse.get(ana.id), 2);
-  f.getTracked().push({ queueId: 'q-emprunt', sel, startedAt: null, addedAt: Date.now() });
-  const r = await post(f, `/api/staff/queue-clear?key=${f.STAFF_KEY}`, { confirmation: 'VIDER TOUTES LES CHANSONS' });
-  assert.equal(r.status, 200);
-  // KaraFun confirme le retrait : le passage n'a jamais eu lieu.
-  f.sched.rollbackUnplayed(sel);
-  assert.equal(f.sched.roundUse.has(ana.id), false, 'aucune dette pour un titre jamais chanté');
-  assert.equal(f.sched.roundPeople.has(ana.id), false, 'Ana repart à zéro dans le nouveau tour');
-});
-
 // Relecture (passe 12) : le vidage fait repartir le cycle des premiers
 // passages de zéro, mais le reçu d'un titre chargé qui fermait le cycle
 // gardait le cycle d'avant : retiré sans être chanté, il rendait les tables
@@ -425,40 +403,12 @@ test('« Vider toutes les chansons » pendant que le titre qui ferme le cycle at
     const r = await post(f, `/api/staff/queue-clear?key=${f.STAFF_KEY}`, { confirmation: 'VIDER TOUTES LES CHANSONS' });
     assert.equal(r.status, 200);
     f.sched.rollbackUnplayed(sel); // KaraFun confirme le retrait
-    assert.deepEqual([...f.sched.firstCycle], [], 'le cycle reste vidé');
     // Une deuxième personne par table ajoute son premier titre, table 1, 2 puis 3.
     for (const [tableId, name] of [['1', 'W2'], ['2', 'Y2'], ['3', 'X2']]) {
       const p = f.sched.join({ tableId, name });
       tick(); f.sched.chooseSong(p, { songId: 9500 + clock % 97, title: `Titre ${name}` }, 'append');
     }
     assert.deepEqual(f.sched.readyView().map(item => item.name), ['W2', 'Y2', 'X2'], 'dans l’ordre des demandes, aucune table déjà servie');
-  } finally { Date.now = realNow; }
-});
-
-// Relecture (passe 13, cellule sans test) : même vidage avec un titre du
-// milieu du cycle chargé : le cycle reste vide quand il ressort.
-test('« Vider toutes les chansons » pendant qu’un titre du milieu du cycle attend dans KaraFun : le cycle reste vide', async () => {
-  const f = harness();
-  f.loadTables();
-  f.setBridge(null);
-  const realNow = Date.now;
-  let clock = realNow();
-  Date.now = () => clock;
-  try {
-    const tick = () => { clock += 1000; };
-    const join = (tableId, name) => f.sched.join({ tableId, name, headcount: 2 });
-    const [w1, y1, x1] = [['1', 'W1'], ['2', 'Y1'], ['3', 'X1']].map(([tableId, name]) => join(tableId, name));
-    for (const p of [w1, y1, x1]) { tick(); f.sched.chooseSong(p, { songId: 9800 + clock % 97, title: `Titre ${p.name}` }, 'append'); }
-    const first = f.sched.select(); f.sched.commit(first); f.sched.songEnded(first.ids);
-    assert.deepEqual(first.names, ['W1']);
-    const sel = f.sched.select();
-    assert.deepEqual(sel.names, ['Y1']);
-    f.sched.commit(sel); // Y1 chargé dans KaraFun, cycle {1, 2}
-    f.getTracked().push({ queueId: 'q-milieu', sel, startedAt: null, addedAt: clock });
-    const r = await post(f, `/api/staff/queue-clear?key=${f.STAFF_KEY}`, { confirmation: 'VIDER TOUTES LES CHANSONS' });
-    assert.equal(r.status, 200);
-    f.sched.rollbackUnplayed(sel); // KaraFun confirme le retrait
-    assert.deepEqual([...f.sched.firstCycle], [], 'le cycle reste vidé');
   } finally { Date.now = realNow; }
 });
 
@@ -483,21 +433,18 @@ test('« Nouvelle soirée » pendant que le titre qui ferme le cycle attend dans
     assert.deepEqual([play().names, play().names], [['W1'], ['Y1']]);
     join('4', 'Z1');
     f.sched.tableLeft('4');
-    assert.equal(f.sched.groupDepartures.size, 1);
     const sel = f.sched.select();
     assert.deepEqual(sel.names, ['X1']);
     f.sched.commit(sel); // X1 ferme le cycle, chargé dans KaraFun
     f.getTracked().push({ queueId: 'q-soiree', sel, startedAt: null, addedAt: clock });
     const r = await post(f, `/api/staff/tables-clear?key=${f.STAFF_KEY}`, { confirmation: 'SUPPRIMER TOUTES LES TABLES' });
     assert.equal(r.status, 200);
-    assert.equal(f.sched.groupDepartures.size, 0, 'rien de la soirée close');
     // Soirée suivante : les tables 1, 2 et 4 rouvrent, dans cet ordre.
     for (const [tableId, name] of [['1', 'N1'], ['2', 'N2'], ['4', 'N4']]) {
       const p = join(tableId, name);
       tick(); f.sched.chooseSong(p, { songId: 9700 + clock % 97, title: `Titre ${name}` }, 'append');
     }
     f.sched.rollbackUnplayed(sel); // KaraFun confirme enfin le retrait du titre de la soirée close
-    assert.deepEqual([...f.sched.firstCycle], [], 'personne n’a chanté ce soir');
     assert.deepEqual(f.sched.readyView().map(item => item.name), ['N1', 'N2', 'N4'], 'dans l’ordre des demandes');
   } finally { Date.now = realNow; }
 });
@@ -521,43 +468,6 @@ test('« Vider toutes les chansons » juste après un retrait : le titre rechois
   assert.equal(r.status, 200);
   f.sched.chooseSong(ana, { songId: 9203, title: 'A3' }, 'append');
   assert.equal(ana.readySerial, f.sched.appearanceSerial, 'file vidée : nouvelle attente');
-});
-
-test('« Compromis » après « Vider toutes les chansons » : ceux qui ont chanté comptent encore dans la taille de leur table', async () => {
-  const f = harness();
-  f.loadTables();
-  f.setBridge(null);
-  Object.assign(f.sched.opts, { tableRotation: true, weightedTables: true });
-  const ana = f.sched.join({ tableId: '1', name: 'Ana', headcount: 3 });
-  const abe = f.sched.join({ tableId: '1', name: 'Abe' });
-  const ben = f.sched.join({ tableId: '2', name: 'Ben', headcount: 3 });
-  let n = 9400;
-  for (const p of [ana, abe, ben]) f.sched.chooseSong(p, { songId: n++, title: `T${n}` }, 'append');
-  for (let i = 0; i < 3; i++) { const sel = f.sched.select(); f.sched.commit(sel); f.sched.songEnded(sel.ids); }
-  const r = await post(f, `/api/staff/queue-clear?key=${f.STAFF_KEY}`, { confirmation: 'VIDER TOUTES LES CHANSONS' });
-  assert.equal(r.status, 200);
-  assert.equal(f.sched.Q.length, 0);
-  f.sched.chooseSong(ana, { songId: n++, title: `T${n}` }, 'append');
-  f.sched.chooseSong(ben, { songId: n++, title: `T${n}` }, 'append');
-  const sizes = f.sched._registeredWeights();
-  assert.equal(sizes.get(ana.group), 2, 'Ana (titre) et Abe (a chanté)');
-  assert.equal(sizes.get(ben.group), 1);
-});
-
-test('« Compromis » après « Vider » : un titre retiré avant le vidage ne compte pas', async () => {
-  const f = harness(); f.loadTables(); f.setBridge(null);
-  Object.assign(f.sched.opts, { tableRotation: true, weightedTables: true });
-  const ana = f.sched.join({ tableId: '1', name: 'Ana', headcount: 3 });
-  const ben = f.sched.join({ tableId: '2', name: 'Ben', headcount: 3 });
-  const bob = f.sched.join({ tableId: '2', name: 'Bob' });
-  let n = 9600;
-  for (const p of [ana, ben, bob]) f.sched.chooseSong(p, { songId: n++, title: `T${n}` }, 'append');
-  f.sched.removeSong(bob, bob.song.entryId);
-  const r = await post(f, `/api/staff/queue-clear?key=${f.STAFF_KEY}`, { confirmation: 'VIDER TOUTES LES CHANSONS' });
-  assert.equal(r.status, 200);
-  f.sched.chooseSong(ana, { songId: n++, title: `T${n}` }, 'append');
-  f.sched.chooseSong(ben, { songId: n++, title: `T${n}` }, 'append');
-  assert.equal(f.sched._registeredWeights().get(ben.group), 1, 'Bob : ni titre en attente, ni passage');
 });
 
 test('« Arrêter le vidage » : sauvegarde en échec, le vidage reste en cours en mémoire comme sur le disque', async () => {

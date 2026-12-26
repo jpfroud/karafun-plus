@@ -53,6 +53,8 @@ const STARTED_AT = Date.now();
 const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const { Scheduler, DEFER_MAX, SONG_GAP_MIN_SAMPLES, DEFAULTS: SCHED_DEFAULTS } = require('./scheduler');
 const { duetLevel, LINE_HEAD_START_MAX, RETIRED_OPTIONS } = require('./lib/scheduler/common');
+// Réglages que le bar ne choisit plus ; `gap` et `cap` servent encore à la file, à leur valeur d'origine.
+const CLOSED_SETTINGS = Object.freeze([...RETIRED_OPTIONS, 'gap', 'cap']);
 const { KaraFunBridge, BATTLE_MOD, isBattleItem, maskCode, nameRefusal, unknownSettingsSupport } = require('./karafun');
 const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
@@ -93,7 +95,7 @@ const OPTIONS = {
   code: ['<chiffres>', 'code de la télécommande KaraFun (gardé d’un démarrage à l’autre)'],
   demo: ['', 'faux KaraFun intégré, pour essayer ; rien n’est écrit dans data/'],
   'song-seconds': ['<secondes>', 'durée des chansons de la démo (45)'],
-  solver: ['', 'sans effet depuis la v4.4.0, accepté pour les anciens lanceurs'],
+  solver: ['', 'sans effet, accepté pour les anciens lanceurs'],
   port: ['<port>', 'page du bar (3000, ou la variable PORT)'],
   'public-port': ['<port>', 'pages des clients (le port du bar + 1)'],
   'no-open': ['', 'n’ouvre pas la page du bar dans le navigateur'],
@@ -826,7 +828,7 @@ function loadBarOptions() {
   }
   const options = {};
   for (const [key, value] of Object.entries(data.options)) {
-    if (RETIRED_OPTIONS.includes(key) || key === 'gap' || key === 'cap') continue;
+    if (CLOSED_SETTINGS.includes(key)) continue;
     if (Object.hasOwn(DEFAULT_OPTION_CHECKS, key) && DEFAULT_OPTION_CHECKS[key](value)) options[key] = value;
     else appLog(`Options par défaut : « ${key.slice(0, 40)} » écarté (${shownOption(value)}), réglage d’usine utilisé.`);
   }
@@ -8054,7 +8056,7 @@ const handlers = {
     // retiré n'est jamais appliqué. Demandé seul, il est refusé avec la marche
     // à suivre ; envoyé avec d'autres, il est ignoré.
     const asked = Object.keys(body);
-    if (asked.length && asked.every(key => RETIRED_OPTIONS.includes(key)) && asked.some(key => !(key === 'waitLine' && body[key] === true))) {
+    if (asked.length && asked.every(key => CLOSED_SETTINGS.includes(key)) && asked.some(key => !(key === 'waitLine' && body[key] === true))) {
       throw Object.assign(new Error('Ce réglage n’existe plus : la file suit toujours la plus ancienne attente. Recharge cette page.'),
         { status: 409, code: 'RETIRED_OPTION' });
     }

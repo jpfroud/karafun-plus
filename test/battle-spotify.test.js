@@ -643,9 +643,6 @@ test('file des téléphones : « 1re fois » sur un premier passage envoyé à K
   // passage, pour la file comme pour les téléphones ; plus après l'un des siens.
   bob.duetGuestCount = 1;
   assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, true);
-  f.sched.opts.guestIsTurn = true; // case du bar décochée : le duo compte, comme avant
-  assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
-  f.sched.opts.guestIsTurn = false;
   bob.sung = 1;
   assert.equal(f.publicState().queue.find(line => line.name === 'Bob').isNew, false);
 });
@@ -786,8 +783,6 @@ test('file des téléphones : « 1re fois » sur un duo de deux nouveaux déjà 
   f.sync();
   const line = () => f.publicState().queue.find(item => item.source === 'karafun');
   assert.equal(line().isNew, true);
-  f.sched.opts.guestIsTurn = true;
-  assert.equal(line().isNew, true, 'case décochée : envoyé, le duo compte déjà pour chacun');
 });
 
 // Relecture du 1er décembre 2026 (passe 3) : KaraFun nomme aussi la Battle

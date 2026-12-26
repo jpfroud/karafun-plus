@@ -12,7 +12,7 @@ cd karafun-plus
 node test/run-offline.js --verifier-poste
 ```
 
-La dernière commande nomme ce qui manque et comment l'installer : Node.js 26, les dépendances, Java 25 et l'optimiseur, Playwright et Chromium. Sans eux, la suite d'essais reste verte en sautant des essais : elle ne prouve plus grand-chose.
+La dernière commande nomme ce qui manque et comment l'installer : Node.js 26, les dépendances, Playwright et Chromium. Sans eux, la suite d'essais reste verte en sautant des essais : elle ne prouve plus grand-chose.
 
 `npm run demo` lance une soirée simulée, sans KaraFun : la page du bar sur `http://localhost:3000`, celle des chanteurs sur `http://localhost:3001`. **La session KaraFun d'un vrai bar ne sert jamais aux essais.**
 
@@ -38,8 +38,8 @@ Une nouvelle fonction ou un changement visible par le bar ou les chanteurs se di
 
 ### Trois règles qui surprennent
 
-- **La rotation se juge sur une vraie soirée.** Tout changement du choix du passage, des tours, des duos, des présences, de l'optimiseur ou des statistiques d'attente joint le bilan avant/après :
-  `node test/rejeu-soiree.js test/fixtures/soiree-2026-10-15-anonyme.json --avant <commit de départ> --solveur --cles`.
+- **La rotation se juge sur une vraie soirée.** Tout changement du choix du passage, des duos, des présences ou des statistiques d'attente joint le bilan avant/après :
+  `node test/rejeu-soiree.js test/fixtures/soiree-2026-10-15-anonyme.json --avant <commit de départ> --cles`.
   S'il déséquilibre les passages, il ne se fusionne pas sans accord explicite.
 - **Deux modes, un seul code.** L'application tourne sur le PC du bar (kit Windows) et sur un serveur Linux (Docker). Un texte qui parle du PC, du Wi-Fi local ou d'une clé qui change a sa variante serveur, avec un essai dans chaque mode. Un changement de `deploy/`, du `Dockerfile`, d'une option de `server.js` ou d'une variable `KARAOKE_*` met à jour [DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md).
 - **La page des chanteurs est bilingue.** Un nouveau texte passe par `t()` et reçoit sa traduction dans `public/client-i18n.js` ; `test/client-i18n.test.js` échoue sinon.
@@ -51,7 +51,7 @@ Une nouvelle fonction ou un changement visible par le bar ou les chanteurs se di
 - Tout s'écrit dans un dossier temporaire, effacé à la fermeture de la fenêtre. Après une coupure, le reste s'efface au lancement suivant.
 - Les `data/` et `journal/` habituels ne sont ni lus ni écrits. Le code KaraFun est donc à retaper à chaque fois.
 - Une file déjà ouverte n'est pas dérangée : la soirée unique prend les ports libres suivants.
-- Dans une copie neuve, le premier lancement installe les bibliothèques (Internet nécessaire). Sans l'optimiseur construit, les modes par tours utilisent l'ordre local.
+- Dans une copie neuve, le premier lancement installe les bibliothèques (Internet nécessaire).
 - Écrit pour Windows et Mac, essayé sur Windows seulement.
 
 Ce lanceur n'est pas dans le kit du bar : ouvert par erreur un soir de service, il perdrait la soirée.

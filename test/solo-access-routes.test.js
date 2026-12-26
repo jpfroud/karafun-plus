@@ -68,7 +68,7 @@ function harness({ persistent = false, clock = false, modules = {} } = {}) {
     './night-state': { ...fromServer('./night-state'), NightStateStore: night.Store },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');
@@ -1465,7 +1465,7 @@ test('sauvegarde de la soirée : événement privé et champs des personnes repr
   const { SoloInvitations } = require('../solo-invitations');
   const { PrivateEvent } = require('../private-event');
   const { snapshotNight, restoreNight } = require('../night-state');
-  const sched = new Scheduler({ solverEnabled: false });
+  const sched = new Scheduler();
   const access = new TableAccess();
   const comptoir = sched.table('Comptoir');
   access.issue(comptoir.id);
@@ -1479,7 +1479,7 @@ test('sauvegarde de la soirée : événement privé et champs des personnes repr
   const snapshot = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings(),
     soloInvitations: new SoloInvitations(), privateEvent })));
   const restore = snap => {
-    const target = new Scheduler({ solverEnabled: false });
+    const target = new Scheduler();
     const result = restoreNight(snap, { scheduler: target, access: new TableAccess(), settings: settings() });
     return { result, person: target.people.get(p.id) };
   };
