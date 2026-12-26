@@ -174,6 +174,10 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   200 Ko au plus, reconnue à son contenu et jamais à son nom. Un SVG, qui peut
   porter un script, est refusé : la page du bar convertit elle-même celui que le
   bar choisit.
+- **Réglages de l'hébergeur** (`lib/hosted.js`, éteints par défaut). Le fichier
+  déposé par l'hébergeur est une donnée : 16 Ko au plus, textes bornés et
+  échappés, adresses en `https://` sans identifiants. Seule la page du bar les
+  reçoit ; les clients n'en voient que le nom du bar.
 
 ## Notifications des téléphones
 

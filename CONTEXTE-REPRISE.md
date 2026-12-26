@@ -1085,6 +1085,17 @@ Le port du bar n'est publié que sur `127.0.0.1:3000` du VPS. L'administrateur y
 - La carte « Mise à jour » installe la dernière version ou une version de cette liste, avec la même sauvegarde, le même contrôle de démarrage et le même retour automatique ; une release marquée « Pre-release » n'est plus proposée.
 - Conteneurs sans capacité Linux ni élévation de privilèges, Caddy épinglé par empreinte, image sans npm ni yarn.
 
+### Mode hébergé (25 décembre 2026)
+
+Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/hosted.js`, [docs/MODE-HEBERGE.md](docs/MODE-HEBERGE.md)). Décisions à garder :
+
+- éteint sans `KARAOKE_HOST_DIR` : un bar qui a son propre serveur ne voit aucun changement ;
+- un seul fichier, déposé par l'hébergeur et relu en marche, plutôt que des variables : un message ou une heure de fin change sans redémarrage ;
+- le nom du bar proposé cède la place au premier enregistrement du bar ;
+- l'annonce de fin de service informe seulement : elle ne ferme ni ne vide la file ;
+- message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
+- l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
+
 ### Essais du mode serveur
 
 `test/server-mode.test.js` et `test/server-mode-startup.test.js` (mode serveur, en bac à sable et en vrai processus), `test/health-routes.test.js`, `test/deploy-config.test.js` (`Dockerfile` et `deploy/`), `test/documentation.test.js` (guide et documents) ; hors de la suite, `test/verifier-image.sh` et `test/verifier-deploiement.sh` (job `image` de la CI).

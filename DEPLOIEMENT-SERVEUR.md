@@ -286,6 +286,8 @@ Remplis tous les réglages de `.env` avant le premier démarrage :
 | `BAR_USER` | le nom que le navigateur demande avant la page du bar, `bar` par défaut ; si tu en changes, remplace `bar` dans `curl.exe -u bar` (section 11) |
 | `BAR_PASSWORD_HASH` | l'empreinte de `caddy hash-password`, entre apostrophes (elle contient des `$`) |
 
+Si un hébergeur fait tourner l'application pour le bar, il ajoute `KARAOKE_HOST_DIR` au conteneur (`docs/MODE-HEBERGE.md` du dépôt). Laisse-la absente sur ton propre serveur : elle retire la carte « Mise à jour » de la page du bar.
+
 Vérifie ensuite que les quatre noms concordent, par cette commande tapée telle quelle :
 
 ```bash

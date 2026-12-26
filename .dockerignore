@@ -33,6 +33,7 @@
 !table-access.js
 !lib/bar-identity.js
 !lib/durable-write.js
+!lib/hosted.js
 !lib/phone-alerts.js
 !lib/static-files.js
 !lib/web-push.js
