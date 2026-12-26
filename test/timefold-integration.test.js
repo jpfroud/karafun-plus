@@ -1449,6 +1449,7 @@ test('B3 ter pont Timefold : le ramasse-miettes et la mémoire de l’exploitant
   assert.equal(javaToolOptions('', ['-XX:+UseZGC']), nous);
   assert.equal(javaToolOptions('-XX:MaxRAMPercentage=50'),
     `${LOG_OPTION} -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -XX:MaxRAMPercentage=50`, '-Xmx annulerait ce pourcentage');
+  assert.doesNotMatch(javaToolOptions('', ['-Xms256m']), /-Xmx/, 'Java refuse un départ au-dessus du plafond');
   // Un -Xmx écrit après le nôtre l'emporte : rien à retirer.
   assert.equal(javaToolOptions('-Xmx512m'), `${OPTIONS} -Xmx512m`);
 });

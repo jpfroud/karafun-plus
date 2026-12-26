@@ -33,12 +33,13 @@ function jvmArgsFrom(value) {
 
 // JAVA_TOOL_OPTIONS de l'enfant : nos options, puis celles déjà fixées par
 // l'exploitant (complétées, jamais écrasées). Java refuse deux ramasse-miettes
-// et -Xmx annule un plafond en pourcentage : les nôtres s'effacent alors.
+// et une mémoire de départ (-Xms) au-dessus du plafond, et -Xmx annule un
+// plafond en pourcentage : les nôtres s'effacent alors.
 function javaToolOptions(existing, jvmArgs = []) {
   const text = String(existing || '').trim();
   const theirs = `${text} ${jvmArgs.join(' ')}`;
   return [LOG_OPTION, /-XX:[+-]Use\w+GC\b/.test(theirs) ? '' : COLLECTOR,
-    /-XX:MaxRAM/.test(theirs) ? '' : HEAP, OUT_OF_MEMORY, text].filter(Boolean).join(' ');
+    /-XX:MaxRAM|-Xms|-XX:InitialHeapSize/.test(theirs) ? '' : HEAP, OUT_OF_MEMORY, text].filter(Boolean).join(' ');
 }
 
 class TimefoldBridge {
