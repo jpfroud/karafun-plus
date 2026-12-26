@@ -133,7 +133,7 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   assert.deepEqual((await state()).tables.filter(x => x.id !== 'Comptoir').map(x => x.headcount), [5, 5, 5], 'des places, sinon aucun chanteur ne s’inscrit');
   // Des tables et des personnes seules, le même soir.
   await page.locator('#fs-welcome-solo').check();
-  await page.getByText('Personne seule : QR individuel').first().waitFor();
+  await page.locator('.fs-panel', { hasText: 'QR individuel' }).waitFor();
   assert.deepEqual([await page.locator('#fs-welcome-tables').isChecked(), await page.locator('#firstSteps').getByRole('button', { name: 'Continuer' }).count()], [true, 1]);
   await press(page, 'Montrer un QR maintenant');
   await page.locator('.fs-qr').waitFor();
