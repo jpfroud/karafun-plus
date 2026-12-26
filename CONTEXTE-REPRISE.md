@@ -844,7 +844,7 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 
 **Rappel de début de soirée** (demande du gérant du même jour) : « Démarrer en pause » et « Afficher le QR Code sur l'écran » sont obligatoires et ne se voient pas dans les messages. Un bandeau gris, sous les alertes, les rappelle à chaque nouvelle soirée.
 
-- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « C'est fait » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
+- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « Oui, c'est vérifié » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
 - La clé est le début de la soirée, pas son identifiant : une soirée découpée le matin garde le sien, et le rappel doit revenir.
 - Ni `bootId`, ni la mémoire du navigateur : fermé sur un appareil, il l'est sur tous, rechargement et redémarrage compris.
 - La page envoie le début qu'elle affichait : si une nouvelle soirée a commencé entre-temps, le serveur refuse (409) et le rappel reste.
@@ -1103,6 +1103,7 @@ Six écrans, de la première ouverture à la première chanson (`lib/first-steps
 - il s'ouvre seul quand rien n'a jamais servi : aucun code KaraFun, aucune personne, aucune soirée, seulement les tables de l'installation. Jamais ailleurs, ni pendant une soirée unique (`S.oneNight`) ;
 - il ne relance jamais la connexion à KaraFun de lui-même : KaraFun limite les lectures par heure ;
 - la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape ;
+- un réglage que KaraFun ne transmet pas n'est jamais présenté comme une détection en attente : l'écran dit que c'est au bar de le confirmer, et le bouton affirme ce qui est vrai (« Oui, c'est coché »). Les réglages que KaraFun montre passent d'abord ;
 - une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
 - les images viennent de Windows ; rien n'est affirmé sur le Mac.
 

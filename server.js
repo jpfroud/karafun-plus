@@ -3447,7 +3447,7 @@ function shownBanner(at, { kind = null, closed, changed }) {
 
 // Rappel du début de soirée : les réglages de KaraFun que la file ne voit pas
 // (« Démarrer en pause », QR code). Rend le début de la soirée tant que le bar
-// n'a pas répondu « C'est fait » (settings.startReminderDone, sauvegardé avec
+// n'a pas répondu « Oui, c'est vérifié » (settings.startReminderDone, sauvegardé avec
 // la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
 // Le début, et non l'identifiant : une soirée découpée garde le sien.
 const startReminder = () => settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
@@ -8311,7 +8311,7 @@ const handlers = {
     if (body.action === 'check' && checks.pause && checks.qr) settings.startReminderDone = journal.startedAt;
     return { ok: true };
   },
-  // « C'est fait » du rappel de début de soirée : fermé sur tous les appareils,
+  // « Oui, c'est vérifié » du rappel de début de soirée : fermé sur tous les appareils,
   // seulement pour la soirée que la page affichait.
   'POST /api/staff/start-reminder/done': async (req, res, body) => {
     if (body.at !== journal.startedAt) {

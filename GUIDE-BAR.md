@@ -10,7 +10,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 1. Double-clique sur `KaraFun Plus.exe` : la page du bar s'ouvre. Sur un serveur Linux, la file est déjà allumée : ouvre la page du bar par son lien.
 2. Dans KaraFun, active la **Télécommande**. La page du bar doit dire « KaraFun connecté » ; sinon, saisis le code affiché par KaraFun dans « Plus » → « KaraFun ».
-3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « C’est fait ».
+3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « Oui, c’est vérifié ».
 4. Crée les tables dans « Accueil », ou imprime leurs QR depuis « Plus » → « Accès et QR ».
 
 **Quand les clients arrivent**
@@ -78,7 +78,7 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 
 1. **Où est KaraFun ?** Sur cet ordinateur ou un autre, KaraFun ou KaraFun Stage.
 2. **Allumer la Télécommande**, puis recopier son code.
-3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul ; le reste se confirme par « C’est fait ».
+3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul (« vu dans KaraFun ») ; le reste, KaraFun ne le dit pas : tu le confirmes toi-même (« Oui, c’est coché »).
 4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
 5. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
 6. **C'est prêt** : ce qu'il faut faire chaque soir.
@@ -141,7 +141,7 @@ Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a 
 
 **« Voir où ».** Chaque alerte qui demande un geste dans KaraFun, et le rappel de début de soirée, ont ce bouton. Il montre l'endroit exact sur une image de KaraFun, ou de KaraFun Stage. Les images viennent de Windows.
 
-**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « C’est fait » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
+**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « Oui, c’est vérifié » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
 
 **La « Rotation des chanteurs ».** La file décide déjà de l'ordre : les deux se contredisent. Tant que la rotation est activée, KaraFun refuse aussi de retirer un titre de sa file, même demandé par un administrateur.
 

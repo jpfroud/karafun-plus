@@ -1652,7 +1652,7 @@ test('A2 : « OK » du bandeau (auto-close/ack) : un autre at, mal formé compri
 
 // Rappel du début de soirée (demande du 25 décembre 2026) : « Démarrer en pause » et le QR code
 // ne sont pas transmis par KaraFun. La fermeture suit la soirée, pas le démarrage du programme.
-test('rappel du début de soirée : « C’est fait » le ferme pour toute la soirée, redémarrage compris ; chaque nouvelle soirée le ramène', async () => {
+test('rappel du début de soirée : « Oui, c’est vérifié » le ferme pour toute la soirée, redémarrage compris ; chaque nouvelle soirée le ramène', async () => {
   const reminder = f => f.staffState().startReminder;
   const done = (f, at) => call(f, 'POST', staff(f, '/api/staff/start-reminder/done'), { body: { at } });
   const { f } = await firstNight();

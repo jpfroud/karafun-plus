@@ -1794,10 +1794,10 @@
   // « Voir où » : les images du geste à faire dans KaraFun (public/first-steps.js).
   const seeButton = keys => `<button type="button" class="btn small" data-see="${keys}">Voir où</button>`;
   // Rappel du début de soirée : ce que KaraFun ne transmet pas se vérifie à
-  // l'œil. « C'est fait » le ferme pour toute la soirée, côté serveur.
+  // l'œil. « Oui, c'est vérifié » le ferme pour toute la soirée, côté serveur.
   const startReminderLine = () => !S.startReminder ? '' :
-    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.</span><span class="alert-actions">' +
-    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>C’est fait</button></span></div>`;
+    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.</span><span class="alert-actions">' +
+    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>Oui, c’est vérifié</button></span></div>`;
   // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
   const phoneChoices = new Map();
   // Réglage de KaraFun à corriger (settingsIssues du pont) : ce qui ne va pas,
