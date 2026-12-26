@@ -1257,7 +1257,7 @@
   const inApp = navigator.standalone === true ||
     (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
   // Son nom sous l'icône : celui du bar, posé dans la page par le serveur.
-  const appName = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content || 'Karaoké';
+  const appName = () => document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content || 'Karaoké';
   // Sur Android, l'application partage la mémoire du navigateur : chacun sa fiche.
   const offerKey = inApp ? 'kfOfferApp' : 'kfOffer';
   const OFFER_MS = 2500;    // le temps de voir son titre dans la liste
@@ -1287,18 +1287,18 @@
     const alerts = button('data-app="alerts"', t('Activer les notifications'), 'primary') + later;
     const { title, body, actions } = {
       install: { title: call,
-        body: say(t('Installe l’application {app} : elle ouvre directement ta place, et ton téléphone te prévient quand c’est ton tour, même verrouillé.', { app: appName })) + free,
+        body: say(t('Installe l’application {app} : elle ouvre directement ta place, et ton téléphone te prévient quand c’est ton tour, même verrouillé.', { app: appName() })) + free,
         actions: button('data-app="install"', t('Installer l’application'), 'primary') + button('data-app="alerts"', t('Juste les notifications')) + later },
-      wait: { title: t('Installation en cours…'), body: say(t('Encore quelques secondes : l’icône « {app} » arrive sur ton téléphone.', { app: appName })) },
-      done: { title: t('{app} est installé !', { app: appName }), actions: alerts,
+      wait: { title: t('Installation en cours…'), body: say(t('Encore quelques secondes : l’icône « {app} » arrive sur ton téléphone.', { app: appName() })) },
+      done: { title: t('{app} est installé !', { app: appName() }), actions: alerts,
         body: say(t('C’est maintenant une application de ton téléphone. Touche son icône, sur ton écran d’accueil ou parmi tes applications : elle ouvre directement ta place.')) +
           say(t('Dernière étape : laisse-la te prévenir quand c’est à toi.')) },
       guide: { title: call, actions: button('data-close-sheet', t('J’ai compris'), 'primary'),
-        body: `${say(t('Installe l’application {app} en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.', { app: appName }))}
+        body: `${say(t('Installe l’application {app} en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.', { app: appName() }))}
           <ol class="transfer-steps">
             <li>${esc(t('Touche Partager'))} <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg><br><span class="muted">${esc(/\b(?:CriOS|FxiOS|EdgiOS)\//.test(navigator.userAgent) ? t('Tu ne le vois pas ? Il est dans le menu du navigateur.') : t('Tu ne le vois pas ? Il est dans le menu à côté de l’adresse.'))}</span></li>
             <li>${esc(t('Choisis « Sur l’écran d’accueil », plus bas dans la liste, puis touche « Ajouter »'))}</li>
-            <li>${esc(t('Ouvre l’icône « {app} » : tes chansons t’y attendent, et elle te proposera les notifications', { app: appName }))}</li>
+            <li>${esc(t('Ouvre l’icône « {app} » : tes chansons t’y attendent, et elle te proposera les notifications', { app: appName() }))}</li>
           </ol>${say(t('Déjà installée ? Ouvre-la, elle retrouve ta place.'))}${free}` },
       // `x-safari-` devant l'adresse : iOS (17 et suivants) l'ouvre dans Safari.
       safari: { title: call, body: say(t('Ce navigateur ne peut pas te prévenir. Safari, oui : ta place et tes chansons t’y suivent.')),
