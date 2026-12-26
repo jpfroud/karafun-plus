@@ -44,20 +44,18 @@ essayer() {
   sleep 1
   outil toucher '^Télécommande' AXButton ; photo telecommande
   outil voir > "$dossier/telecommande.txt"; cat "$dossier/telecommande.txt" | grep -v 'AXRow\|AXCell\|AXColumn' | cut -c1-200
-  # L'interrupteur de la Télécommande, s'il est à part.
-  outil toucher '.*' AXSwitch ; sleep 6 ; photo telecommande-allumee
-  outil voir > "$dossier/telecommande-allumee.txt"
-  diff "$dossier/telecommande.txt" "$dossier/telecommande-allumee.txt" | cut -c1-200
+  # Comme le guide le demande : le QR décoché, puis les deux lignes du menu « Lecture » cochées.
+  outil toucher 'Afficher le QR' AXCheckBox ; sleep 1 ; photo telecommande-sans-qr
+  outil voir | sed -n '/Télécommande/,$p' | cut -c1-200 > "$dossier/telecommande-sans-qr.txt"
+  for onglet in Participants Permissions; do outil toucher "^$onglet" ; photo "$onglet" ; done
   osascript -e 'tell application "System Events" to key code 53'
-  # Les réglages que montre le guide.
-  for menu in Lecture Fenêtre; do
-    osascript -e "tell application \"System Events\" to tell process \"$nom\" to click menu bar item \"$menu\" of menu bar 1" > /dev/null 2>&1 || continue
-    sleep 1; photo "menu-$menu"
-    osascript -e 'tell application "System Events" to key code 53'
+  for ligne in 'Démarrer en pause' 'Demander les options'; do
+    osascript -e "tell application \"System Events\" to tell process \"$nom\" to click menu item \"$ligne\" of menu 1 of menu bar item \"Lecture\" of menu bar 1" ; sleep 1
   done
-  osascript -e "tell application \"System Events\" to tell process \"$nom\" to keystroke \",\" using command down"
-  sleep 2
-  for page in 'Affichage' "File d'attente"; do outil toucher "^$page" AXButton ; photo "reglages-${page%% *}" ; done
+  osascript -e "tell application \"System Events\" to tell process \"$nom\" to click menu bar item \"Lecture\" of menu bar 1" > /dev/null
+  sleep 1; photo menu-lecture
+  osascript -e 'tell application "System Events" to key code 53'
+  outil menus | grep 'Démarrer en pause\|Demander les options'
   pkill -x "$nom"; sleep 2
   hdiutil detach "/tmp/$cle" -quiet
 }
