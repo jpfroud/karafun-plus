@@ -108,6 +108,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `table-access.js`, `solo-invitations.js`, `private-event.js` | secrets des QR : table, personne seule, événement privé |
 | `night-state.js` | sauvegarde et reprise de la soirée |
 | `evening-journal.js`, `evening-stats.js` | journal en ajout seul ; statistiques |
+| `evening-record.js` | mode hébergé : une soirée sans nom ni titre, et son bilan en nombres |
 | `evening-bounds.js`, `evening-split.js` | où finit une soirée ; journal qui mêle plusieurs nuits |
 
 `start-evening.js`, `stop.js` et `launcher/` ne servent qu'au kit Windows. `start-one-night.js` lance une [soirée unique](../CONTRIBUTING.md#soirée-unique) depuis une copie du dépôt : le même serveur, dont `data/` et `journal/` sont dans un dossier temporaire effacé à la sortie.
@@ -149,7 +150,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
 | `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
-| `data/suivi.json` | mode hébergé : dernière activité, dix dernières soirées en nombres, dates des pannes |
+| `data/suivi.json` | mode hébergé : dernière activité, dix dernières soirées en nombres, dates des pannes, pépins |
 | `data/staff-phones.json` | mode PC : empreintes des clés des téléphones du bar |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |

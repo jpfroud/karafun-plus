@@ -75,6 +75,8 @@ const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
 const { createReport } = require('./lib/report');
+const { fromError, fromPage, fromSolver, fromKaraFun, isInternal, createPageQuota } = require('./lib/bugs');
+const { eveningIn, eveningRecord } = require('./evening-record');
 const assist = require('./lib/assist');
 const { createFirstSteps } = require('./lib/first-steps');
 const { createStaffPhones } = require('./lib/staff-phones');
@@ -574,6 +576,8 @@ function journalEvent(type, fields = {}) {
   if (type === 'person.joined' && isTrialTable(fields.tableId)) trialPeople.add(fields.personId);
   if (trialEvent(type, fields)) fields = { ...fields, trial: true };
   else try { journalNames(fields, type); } catch (_) { /* noms au mieux */ }
+  if (type === 'defer.requested') deferNoted?.set(fields.ownerId, fields.entryId);
+  else if (type === 'defer.ended') deferNoted?.delete(fields.ownerId);
   return journal.append(type, fields);
 }
 sched.onEvent = journalEvent;
@@ -1514,6 +1518,7 @@ function battleModeAnswer(answer) {
 // Événements du pont KaraFun que la file suit. Ils tournent hors de
 // l'écouteur du WebSocket (setImmediate) : chacun a son filet.
 function wireBridge(b) {
+  if (report) b.on('refused', type => noteBug(fromKaraFun(type)));
   // État illisible : sync(), juste après, le dit au bar.
   b.on('change', () => { try { noteSeenKaraFun(b); } catch (_) { /* la dernière file lue reste */ } });
   b.on('change', () => setImmediate(safeSync));
@@ -1568,6 +1573,7 @@ function noteSyncFailure(error) {
   const reason = errorReason(error), now = Date.now();
   if (!syncFailure) {
     syncFailure = { count: 1, loggedAt: now };
+    noteBug(fromError(error));
     const lines = typeof error?.stack === 'string' ? error.stack.split('\n') : [];
     const where = lines.map(line => /^\s+at .*?([\w.-]+\.js:\d+)/.exec(line)?.[1]).find(Boolean);
     appLog(`Synchronisation avec KaraFun interrompue : ${reason}${where ? ` (${where})` : ''}`);
@@ -2577,6 +2583,7 @@ function sync() {
     if (songGap) songGap.clean = false;
     return;
   }
+  noteDeferrals();
   if (!bridge || !bridge.ready) {
     if (alertReconnect && reconnectLost()) alertReconnect = false;
     // KaraFun perdu pendant l'alerte d'un message illisible : la pause des
@@ -3157,6 +3164,38 @@ function notePhase(phase, blocker = null) {
   if (key === phaseKey) return;
   phaseKey = key;
   journalEvent('karaoke.phase', { phase, blocker });
+}
+
+// « Pas prêt » en cours, d'après l'état de la file. `defer.requested` et
+// `defer.ended` disent le geste ; le reste changeait sans une ligne : report
+// rendu par un passage non chanté ou un geste annulé (`resumed`), effacé par un
+// autre geste (`dropped`), arrivé au bout de son temps (`expired`). Sans elles,
+// personne ne peut refaire la soirée. Lit la file, n'y change rien.
+let deferNoted = null; // chanteur → titre reporté, selon le journal ; null avant la première lecture
+function noteDeferrals(now = Date.now()) {
+  const running = new Map();
+  for (const p of sched.people.values()) {
+    if (p.deferral && !p.deferral.afterPriority && !p.withdrawnAt && now < p.deferral.until) running.set(p.id, p.deferral);
+  }
+  // Au démarrage : les reports relus dans la sauvegarde ont déjà leur ligne.
+  if (!deferNoted) { deferNoted = new Map([...running].map(([id, d]) => [id, d.entryId])); return; }
+  for (const [ownerId, entryId] of [...deferNoted]) {
+    if (running.get(ownerId)?.entryId === entryId) continue;
+    const p = sched.people.get(ownerId);
+    // Titre parti, retiré ou personne partie : sa propre ligne le dit déjà.
+    if (!p || p.withdrawnAt || !sched.songsOf(p).some(song => song.entryId === entryId)) { deferNoted.delete(ownerId); continue; }
+    journalEvent('defer.ended', { ownerId, entryId, how: p.deferral?.entryId === entryId ? 'expired' : 'dropped' });
+  }
+  for (const [ownerId, d] of running) {
+    if (deferNoted.has(ownerId)) continue;
+    journalEvent('defer.requested', { ownerId, personIds: [...(d.ids || [ownerId])], entryId: d.entryId, songs: 0, total: d.total, remaining: d.remaining, until: d.until, resumed: true });
+  }
+}
+
+// Le bar retire un titre déjà chez KaraFun : sans cette ligne, sa sortie
+// (`turn.unsent`) ressemblait à un titre perdu.
+function journalPulled(tr) {
+  journalEvent('staff.pulled', { queueId: tr.queueId, entryId: tr.sel.song.entryId || null, ids: tr.sel.ids });
 }
 
 function readyTurns() {
@@ -4324,7 +4363,44 @@ const journalNow = () => journal.current ? { id: journal.id, meta: journal.curre
 const AUTOMATIC_POSTS = new Set(['/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
 const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
 let karafunSeen = false; // KaraFun a été connecté depuis le dernier code ou la dernière déconnexion voulue
+// Pépins (lib/bugs.js) : hors mode hébergé, rien. Ne lève jamais.
+function noteBug(bug) { if (report && bug) try { report.bug(bug); } catch (_) { /* un pépin perdu ne gêne pas la soirée */ } }
+let solverFailure = null; // dernier échec de Timefold déjà noté ; il s'efface au calcul réussi
+function watchSolver() {
+  const message = sched.solverLastError || null;
+  if (message !== solverFailure) noteBug(fromSolver(message));
+  solverFailure = message;
+}
+const pageQuota = createPageQuota();
+// Erreur d'une page du bar ou des clients : ni clé, ni jeton, ni geste. Une
+// demande de trop est refusée avant d'être lue.
+async function pageError(req, res) {
+  const page = req.socket.localPort === PUBLIC_PORT ? 'singer' : 'bar';
+  if (!pageQuota(page)) { req.resume(); return send(res, 429, { error: 'Trop de demandes.' }); }
+  const body = await readBody(req, 1024);
+  const bug = body?.page === page ? fromPage(body, req.headers['user-agent']) : null;
+  noteBug(bug);
+  return send(res, bug ? 200 : 400, bug ? { ok: true } : { error: 'Demande refusée.' });
+}
+// Relevé d'une soirée (evening-record.js), ou null : soirée partie, démonstration,
+// ou espace d'un seul soir, dont rien n'est gardé.
+function staffEveningRecord(id) {
+  if (DEMO || ONE_NIGHT || hosted.oneNight() || !/^[0-9a-f]{16}$/.test(id)) return null;
+  const now = journalNow(), open = report.evening(now), startedAt = report.startOf(id);
+  const make = (evening, complete) => evening && eveningRecord(evening, { id, complete, app: BUILD });
+  const live = now.id && eveningIn(now, { id, startedAt });
+  if (live) return make(live, open?.id !== id);
+  if (startedAt === null) return null;
+  // Rangée depuis : le journal clos qui couvre son début.
+  for (const row of journal.list()) {
+    if (row.current || !(row.startedAt <= startedAt) || !(row.endedAt === null || row.endedAt >= startedAt)) continue;
+    const saved = journal.read(row.id), found = saved && eveningIn({ id: row.id, meta: saved.meta, events: saved.events }, { id, startedAt });
+    if (found) return make(found, true);
+  }
+  return null;
+}
 function watchFailures() {
+  watchSolver();
   if (bridge?.ready) karafunSeen = true;
   else if (!bridge || karafunReleased) karafunSeen = false;
   report.watch({ 'karafun-lost': karafunSeen && !bridge.ready, 'sync-failed': !!syncFailure, 'save-failed': persistenceError !== null,
@@ -4740,9 +4816,14 @@ function withBarName(file, buf) {
 // Page du bar en mode assistance : elle le sait avant son premier affichage.
 const STAFF_BODY = '<body class="staff"';
 const withAssist = (buf, mode) => mode ? Buffer.from(buf.toString('utf8').replace(STAFF_BODY, () => `${STAFF_BODY} data-assist="${mode}"`)) : buf;
+// Mode hébergé : la page dit ses erreurs (public/page-errors.js), chargé avant ses
+// autres scripts. Ailleurs, et en assistance, la page reste telle quelle.
+const PAGE_ERRORS = { 'staff.html': 'bar', 'client.html': 'singer' };
+const withPageErrors = (file, buf, mode) => !report || mode || !PAGE_ERRORS[file] ? buf :
+  Buffer.from(buf.toString('utf8').replace('<title>', () => `<script src="/page-errors.js" data-page="${PAGE_ERRORS[file]}"></script>\n<title>`));
 const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => fs.readFile(path.resolve(PUB, file), (err, buf) => {
   if (err) return send(res, 404, 'Introuvable', 'text/plain');
-  const { raw, gzip, policy } = staticFile(mode ? `${mode}-${file}` : file, withAssist(withBarName(file, buf), mode)), zipped = acceptsGzip(res.req);
+  const { raw, gzip, policy } = staticFile(mode ? `${mode}-${file}` : file, withPageErrors(file, withAssist(withBarName(file, buf), mode), mode)), zipped = acceptsGzip(res.req);
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
   res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
@@ -8366,7 +8447,7 @@ const handlers = {
       sched.note(`Le bar fait passer ${name} avant « ${pull.sel.song.title} » (${shownLabel(pull.sel)}) : ce titre sort de KaraFun et repasse juste après, sans perdre son tour`, 'staff');
     }
     syncAfterChange();
-    journalEvent('staff.move', { personId, kind: priority ? 'priority' : 'move', from: from + 1, to: placed + 1,
+    journalEvent('staff.move', { personId, kind: priority ? 'priority' : 'move', from: from + 1, to: placed + 1, queue: visible.length,
       ...(pull ? { pulledEntryId: pull.sel.song.entryId || null } : {}) });
     if (pull) {
       return { ok: true, firstFreePosition: 1, pulled: { queueId: pull.queueId, title: pull.sel.song.title },
@@ -8440,7 +8521,7 @@ const handlers = {
       if (!view) { skipped.push('état de KaraFun illisible : retire-le dans KaraFun'); continue; }
       if (!tr || isOnStage(tr, view.current)) { skipped.push('titre déjà sur scène ou absent de KaraFun'); continue; }
       if (!bridge) { skipped.push('KaraFun non connecté'); continue; }
-      try { asked.push(bridge.remove(tr.queueId)); }
+      try { asked.push(bridge.remove(tr.queueId).then(answer => { if (answer.ok) journalPulled(tr); return answer; })); }
       catch (error) { skipped.push(error.message); }
     }
     syncAfterChange();
@@ -8483,8 +8564,10 @@ const handlers = {
   // Sinon les deux « Annuler » du bar laissaient la file dans des états
   // différents (relecture, passe 8).
   'POST /api/staff/queue-optimize': async () => {
-    if (sched.manualChanges.length) sched.undoAllManualChanges(priorityNativeFingerprint(), { excludeIds: sendingIds(), busyIds: sendingSingers() });
+    const undone = sched.manualChanges.length;
+    if (undone) sched.undoAllManualChanges(priorityNativeFingerprint(), { excludeIds: sendingIds(), busyIds: sendingSingers() });
     const started = sched.forceReplan(30000);
+    journalEvent('staff.replan', { undone });
     syncAfterChange();
     return { ok: true, started, message: started ?
       'Calcul complet lancé : 30 secondes au plus, puis la recherche continue tant que la file ne change pas. La file affichée reste utilisable pendant ce temps.' :
@@ -8894,6 +8977,7 @@ const handlers = {
       setAuto(true);
       sched.note('Envoi interrompu vérifié par le bar ; envoi automatique repris.', 'staff');
     } else sched.note(`Envoi interrompu vérifié par le bar ; envoi automatique laissé coupé : ${blocked}.`, 'staff');
+    journalEvent('staff.reconciled', { auto: !blocked });
     syncAfterChange();
     return { ok: true };
   },
@@ -8993,8 +9077,10 @@ const handlers = {
       } else journalEvent('staff.absent', { queueId: tr.queueId, entryId: tr.sel.song.entryId || null, ids: tr.sel.ids });
       if (!answer.ok) throw new Error(answer.message);
     } else if (body.action === 'remove') {
+      const tr = tracked.find(x => String(x.queueId) === String(body.queueId) && !x.startedAt && !x.cancelled);
       const answer = await bridge.remove(body.queueId);
       if (!answer.ok) throw new Error(answer.message);
+      if (tr) journalPulled(tr);
     }
     else if (body.action === 'test-add') bridge.add(body.songId, TEST_SINGER);
     else if (['pitch', 'tempo', 'track'].includes(body.action)) return liveSongSetting(body);
@@ -9082,6 +9168,7 @@ const server = http.createServer(async (req, res) => {
         return sendFile(res, 'staff.html', 'text/html; charset=utf-8');
       }
       if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
+      if (p === '/page-errors.js' && report) return sendFile(res, 'page-errors.js', JAVASCRIPT);
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);
       // Logo du bar, public comme la page : son adresse change avec lui.
@@ -9274,6 +9361,12 @@ const server = http.createServer(async (req, res) => {
       }
       // Réglages et état du bar pour l'hébergeur ; route absente ailleurs.
       if (p === '/api/staff/report' && report) return isStaff(req, u) ? send(res, 200, staffReport()) : send(res, 403, { error: 'Réservé au bar' });
+      // Une soirée sans nom ni titre, pour l'hébergeur ; route absente ailleurs.
+      if (p === '/api/staff/evening-record' && report) {
+        if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
+        const record = staffEveningRecord(u.searchParams.get('id') || '');
+        return record ? send(res, 200, record) : send(res, 404, { error: 'Soirée introuvable' });
+      }
       // Où en est le guide « Premiers pas », pour l'hébergeur (docs/MODE-HEBERGE.md).
       if (p === '/api/staff/first-steps') {
         if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
@@ -9291,6 +9384,7 @@ const server = http.createServer(async (req, res) => {
         if (!isLocal(req) || req.socket.localPort === PUBLIC_PORT || req.headers['x-helper-stop'] !== STOP_KEY) return send(res, 403, { error: 'Arrêt réservé à ce PC.' });
         send(res, 200, { ok: true }); setTimeout(() => stopHelper('stop'), 150); return;
       }
+      if (p === '/api/page-error' && report) return await pageError(req, res);
       const key = `POST ${p}`;
       const h = handlers[key];
       if (!h) return send(res, 404, { error: 'Introuvable' });
@@ -9334,6 +9428,7 @@ const server = http.createServer(async (req, res) => {
     }
     send(res, 405, 'Méthode non gérée', 'text/plain');
   } catch (e) {
+    if (isInternal(e)) noteBug(fromError(e));
     // Trop d'inscriptions dans la minute : 429 et le délai avant un essai utile.
     if (e.code === 'PRIVATE_EVENT_BUSY') {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
@@ -9809,6 +9904,8 @@ function failStart(error) {
 function crash(error) {
   const trace = errorTrace(error);
   appLog(`Arrêt imprévu : ${trace.name}${trace.code ? `, code ${trace.code}` : ''}. Pile : ${trace.stack || '(pile vide)'}`);
+  noteBug(fromError(error));
+  try { report?.flush(); } catch (_) { /* l'arrêt continue */ }
   removeOwnRuntime();
   process.exit(1);
 }

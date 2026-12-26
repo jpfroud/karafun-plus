@@ -1537,6 +1537,7 @@ class KaraFunBridge extends EventEmitter {
           this._nameUsed(askName);
           return;
         }
+        this.emit('refused', socket.requestType(m.id));
         // Réglage de titre refusé : traité avec sa demande (événement 'reply').
         if (m.id !== undefined && (SETTING_REQUESTS[socket.requestType(m.id)] || this._optionAdds.has(m.id) ||
           this._battleModes.has(m.id))) return;
