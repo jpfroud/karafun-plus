@@ -866,7 +866,7 @@ function fakeSpotify(f, player = { is_playing: false }) {
 
 test('Spotify : identifiant, adresse de connexion, appareils et options depuis le bar', async () => {
   const f = harness();
-  await assert.rejects(f.call('POST /api/staff/spotify', { action: 'auth-url' }),
+  await assert.rejects(f.call('POST /api/staff/spotify/login', {}),
     { message: 'Indique d’abord le Client ID de l’application Spotify du bar.' });
   await assert.rejects(f.call('POST /api/staff/spotify', { action: 'client', clientId: 'trop-court' }),
     { message: 'Identifiant Spotify invalide : copie le « Client ID » de ton application Spotify.' });
@@ -876,7 +876,7 @@ test('Spotify : identifiant, adresse de connexion, appareils et options depuis l
   assert.equal(view.connected, false);
   assert.equal(view.clientId, '0123456789abcdef0123456789abcdef');
 
-  const { url } = plain(await f.call('POST /api/staff/spotify', { action: 'auth-url' }));
+  const { url } = plain(await f.call('POST /api/staff/spotify/login', {}));
   const auth = new URL(url);
   assert.equal(auth.origin + auth.pathname, 'https://accounts.spotify.com/authorize');
   assert.equal(auth.searchParams.get('client_id'), '0123456789abcdef0123456789abcdef');

@@ -185,6 +185,12 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   c'est le port 80). Une page dont le nom de domaine pointe vers 127.0.0.1
   (rebinding DNS) reçoit « Adresse refusée », sans la clé, et n'a pas le
   catalogue de la boucle locale.
+- **Téléphones du bar, sur un PC** (`lib/staff-phones.js`). La clé du bar change
+  à chaque démarrage. Un téléphone qui touche « Mettre l'icône » en reçoit une à
+  lui, de 192 bits, qui reste bonne après ; `data/staff-phones.json` n'en garde
+  que l'empreinte, 20 au plus. « Les oublier » les refuse toutes aussitôt, et
+  aucune n'est redonnée avant le redémarrage, qui arrête aussi les pages restées
+  ouvertes. Le port des clients refuse ces clés comme celle du bar.
 - **Requêtes d'un autre site.** Une page d'un autre site ouverte sur le PC du
   bar envoie, elle, un `Host` de la boucle locale. Le catalogue KaraFun de la
   boucle locale ne répond donc qu'à la page du bar elle-même
@@ -238,6 +244,19 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   serveur n'en garde que l'empreinte, en mémoire. La page l'ouvre directement
   dans Safari, et ne propose de le copier que si Safari ne vient pas. Un QR de
   reprise du bar retire la personne à tous les deux.
+
+## QR scanné dans l'application
+
+- **Ce qu'un QR peut ouvrir** (`karaokePage`, `public/client.html`). Seule une
+  page de table de cette même adresse s'ouvre d'elle-même, comme si l'appareil
+  photo l'avait lue. Une page de table d'une autre adresse, en HTTPS seulement,
+  est montrée avec son nom d'hôte et attend un geste. Tout autre contenu est
+  refusé, adresse maquillée comprise (`bar@ailleurs`).
+- **L'image** de la caméra ou de la photo est lue dans le téléphone et n'en sort
+  pas. La caméra s'éteint dès que le lecteur se ferme ou que la page passe
+  derrière.
+- **Le lecteur** (paquet npm `qr`, version figée) est servi par la file, pas par
+  un site tiers : la politique de contenu ne change pas.
 
 ## Risques connus et acceptés
 

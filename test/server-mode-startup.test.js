@@ -399,10 +399,10 @@ if (require.main === module) {
     try {
       await waitLine(child, 'Adresse des téléphones');
       const base = `http://127.0.0.1:${port}`;
-      const spotify = body => fetch(`${base}/api/staff/spotify?key=${encodeURIComponent(key)}`, { method: 'POST',
+      const spotify = (body, path = '') => fetch(`${base}/api/staff/spotify${path}?key=${encodeURIComponent(key)}`, { method: 'POST',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       assert.equal((await spotify({ action: 'client', clientId: '0123456789abcdef0123456789abcdef' })).status, 200);
-      const auth = await spotify({ action: 'auth-url' });
+      const auth = await spotify({}, '/login');
       assert.equal(auth.status, 200);
       assert.equal(new URL((await auth.json()).url).searchParams.get('redirect_uri'), `http://127.0.0.1:${port}/spotify/callback`);
 

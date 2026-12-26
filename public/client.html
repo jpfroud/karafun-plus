@@ -227,6 +227,11 @@
   .client .transfer-steps li { margin: 5px 0; }
   .client .transfer-steps svg { vertical-align: -3px; }
   .client .app-icon { flex: none; border-radius: 10px; }
+  /* Scanner un QR : l'image de la caméra, coupée au carré ; le lecteur la voit entière. */
+  .client .scan-view { width: 100%; max-height: 50vh; aspect-ratio: 1; object-fit: cover; border-radius: 14px; background: #000; display: block; margin-top: 12px; }
+  .client .scan-address { font-weight: 800; overflow-wrap: anywhere; }
+  .client #fatalScan { margin-top: 12px; }
+  .client .scan-link { display: block; min-height: 44px; }
   /* Carré avant même l'arrivée du QR : rien ne descend sous le doigt. */
   .client .transfer-qr { width: min(232px, 68vw); aspect-ratio: 1; margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
   .client .transfer-qr img { display: block; width: 100%; height: auto; }
@@ -458,7 +463,9 @@
   <div id="fatalBox" class="card notice warn" hidden>
     <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span id="fatalHint" data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
   </div>
+  <button type="button" class="btn primary wide" id="fatalScan" data-scan hidden data-i18n>Scanner un QR</button>
 
+  <div id="pausedBox" class="card notice closing-box" role="status" hidden><b data-i18n>Le karaoké est en pause</b><span class="small" data-i18n>Les chansons et les places sont gardées. La file reprendra quand le bar la relancera.</span></div>
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
 
   <section id="tab-table" role="tabpanel" aria-labelledby="nav-table">
@@ -552,6 +559,7 @@
         <p class="small muted" id="battleHelpText"></p>
       </details>
     </div>
+    <button type="button" class="link-btn scan-link" id="scanLink" data-scan hidden data-i18n>Scanner un QR</button>
   </section>
 
   <section id="tab-queue" role="tabpanel" aria-labelledby="nav-queue" hidden>
@@ -1248,6 +1256,8 @@
   // sans un geste de la personne.
   const inApp = navigator.standalone === true ||
     (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
+  // Son nom sous l'icône : celui du bar, posé dans la page par le serveur.
+  const appName = () => document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content || 'Karaoké';
   // Sur Android, l'application partage la mémoire du navigateur : chacun sa fiche.
   const offerKey = inApp ? 'kfOfferApp' : 'kfOffer';
   const OFFER_MS = 2500;    // le temps de voir son titre dans la liste
@@ -1277,18 +1287,18 @@
     const alerts = button('data-app="alerts"', t('Activer les notifications'), 'primary') + later;
     const { title, body, actions } = {
       install: { title: call,
-        body: say(t('Installe l’application Karaoké : elle ouvre directement ta place, et ton téléphone te prévient quand c’est ton tour, même verrouillé.')) + free,
+        body: say(t('Installe l’application {app} : elle ouvre directement ta place, et ton téléphone te prévient quand c’est ton tour, même verrouillé.', { app: appName() })) + free,
         actions: button('data-app="install"', t('Installer l’application'), 'primary') + button('data-app="alerts"', t('Juste les notifications')) + later },
-      wait: { title: t('Installation en cours…'), body: say(t('Encore quelques secondes : l’icône « Karaoké » arrive sur ton téléphone.')) },
-      done: { title: t('Karaoké est installé !'), actions: alerts,
+      wait: { title: t('Installation en cours…'), body: say(t('Encore quelques secondes : l’icône « {app} » arrive sur ton téléphone.', { app: appName() })) },
+      done: { title: t('{app} est installé !', { app: appName() }), actions: alerts,
         body: say(t('C’est maintenant une application de ton téléphone. Touche son icône, sur ton écran d’accueil ou parmi tes applications : elle ouvre directement ta place.')) +
           say(t('Dernière étape : laisse-la te prévenir quand c’est à toi.')) },
       guide: { title: call, actions: button('data-close-sheet', t('J’ai compris'), 'primary'),
-        body: `${say(t('Installe l’application Karaoké en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.'))}
+        body: `${say(t('Installe l’application {app} en trois gestes : elle ouvre directement ta place, et te prévient quand c’est ton tour, même téléphone verrouillé.', { app: appName() }))}
           <ol class="transfer-steps">
             <li>${esc(t('Touche Partager'))} <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg><br><span class="muted">${esc(/\b(?:CriOS|FxiOS|EdgiOS)\//.test(navigator.userAgent) ? t('Tu ne le vois pas ? Il est dans le menu du navigateur.') : t('Tu ne le vois pas ? Il est dans le menu à côté de l’adresse.'))}</span></li>
             <li>${esc(t('Choisis « Sur l’écran d’accueil », plus bas dans la liste, puis touche « Ajouter »'))}</li>
-            <li>${esc(t('Ouvre l’icône « Karaoké » : tes chansons t’y attendent, et elle te proposera les notifications'))}</li>
+            <li>${esc(t('Ouvre l’icône « {app} » : tes chansons t’y attendent, et elle te proposera les notifications', { app: appName() }))}</li>
           </ol>${say(t('Déjà installée ? Ouvre-la, elle retrouve ta place.'))}${free}` },
       // `x-safari-` devant l'adresse : iOS (17 et suivants) l'ouvre dans Safari.
       safari: { title: call, body: say(t('Ce navigateur ne peut pas te prévenir. Safari, oui : ta place et tes chansons t’y suivent.')),
@@ -1401,6 +1411,203 @@
     const sent = await within(subscribePhone(true), SUBSCRIBE_WAIT_MS);
     toast(sent ? t('Notifications activées, même téléphone verrouillé.') : t('Notifications activées tant que la page reste ouverte.'));
   }
+
+  // ------------------------------------------------ scanner un QR dans l'application
+  // L'icône garde l'adresse du premier soir : à la soirée suivante, le QR de la
+  // table se scanne ici, et la place s'ouvre dans l'application, avec ses
+  // notifications (demande du 26 décembre 2026). L'image reste dans le téléphone.
+  let camera = null;   // caméra demandée ou ouverte : { stream }
+  let qrReader = null; // lecteur, chargé au premier scan
+  const SCAN_MS = 120;
+  const SCAN_SIDES = [720, 1280]; // de près, puis de plus loin
+
+  function stopCamera() {
+    const stream = camera?.stream;
+    camera = null;
+    for (const track of stream?.getTracks() || []) track.stop();
+  }
+
+  // Page d'un karaoké, ou null. Tout autre QR est refusé, une adresse maquillée
+  // aussi (« bar@ailleurs »).
+  function karaokePage(text) {
+    let url;
+    try { url = new URL(String(text).trim()); } catch (_) { return null; }
+    const here = url.origin === new URL(location.href).origin;
+    if ((!here && url.protocol !== 'https:') || url.username || url.password ||
+      !/^\/t\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname)) return null;
+    return { here, href: url.href.split('#')[0], host: url.host };
+  }
+
+  // Le lecteur du téléphone (Android), sinon le nôtre (iPhone). Rend les textes
+  // des QR de l'image ; `sides` : tailles essayées, l'une après l'autre.
+  async function loadReader() {
+    let native = null;
+    try {
+      if ((await window.BarcodeDetector?.getSupportedFormats())?.includes('qr_code')) native = new window.BarcodeDetector({ formats: ['qr_code'] });
+    } catch (_) { /* Le nôtre. */ }
+    let ours = native ? null : await import('/qr/decode.js');
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    return async (image, width, height, sides) => {
+      for (const side of sides) {
+        const scale = Math.min(1, side / Math.max(width, height));
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        if (native) {
+          try {
+            const codes = await native.detect(canvas);
+            if (codes.length) return codes.map(code => code.rawValue);
+          } catch (_) { native = null; } // annoncé, mais en panne (services Google absents) : le nôtre
+        }
+        if (!native) {
+          ours ||= await import('/qr/decode.js');
+          try { return [ours.decodeQR(context.getImageData(0, 0, canvas.width, canvas.height))]; } catch (_) { /* Aucun QR à cette taille. */ }
+        }
+      }
+      return [];
+    };
+  }
+  function reader() {
+    qrReader ||= loadReader().catch(error => { qrReader = null; throw error; });
+    return qrReader;
+  }
+
+  function openScanner() {
+    openSheet(`<div class="row" id="scanSheet"><h3 class="grow">${esc(t('Scanner un QR'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      <p class="small" id="scanText" role="status"></p>
+      <video class="scan-view" id="scanView" playsinline muted hidden></video>
+      <div class="sheet-actions">
+        <button type="button" class="btn primary" id="scanAgain" hidden>${esc(t('Rouvrir la caméra'))}</button>
+        <button type="button" class="btn" id="scanPhoto">${esc(t('Prendre le QR en photo'))}</button>
+        <input type="file" id="scanFile" accept="image/*" hidden>
+      </div>`);
+    $('scanAgain').addEventListener('click', startCamera);
+    $('scanPhoto').addEventListener('click', () => { if (camera) scanPaused(); $('scanFile').click(); });
+    $('scanFile').addEventListener('change', event => {
+      const [photo] = event.target.files;
+      event.target.value = ''; // la même photo peut se reprendre
+      if (photo) readPhoto(photo);
+    });
+    return startCamera();
+  }
+  // Caméra arrêtée, avec sa raison ; elle se rouvre d'un geste.
+  function scanPaused(why = t('La caméra est arrêtée.')) {
+    stopCamera();
+    if (!$('scanSheet')) return;
+    $('scanText').textContent = why;
+    $('scanView').hidden = true;
+    $('scanAgain').hidden = false;
+  }
+
+  async function startCamera() {
+    stopCamera();
+    const mine = camera = { stream: null };
+    const gone = () => camera !== mine;
+    $('scanAgain').hidden = true;
+    $('scanText').textContent = t('Ouverture de la caméra…');
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('caméra absente'), { name: 'NotFoundError' });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
+      // Fermée pendant la question du téléphone : rien ne reste allumé.
+      if (gone()) { for (const track of stream.getTracks()) track.stop(); return; }
+      mine.stream = stream;
+      for (const track of stream.getTracks()) track.addEventListener('ended', () => { if (!gone()) scanPaused(); });
+      const view = $('scanView');
+      view.srcObject = stream;
+      view.hidden = false;
+      await view.play();
+    } catch (error) {
+      if (gone()) return;
+      scanPaused(['NotAllowedError', 'SecurityError'].includes(error.name) ? t('La caméra est refusée. Prends le QR en photo, ou scanne-le avec l’appareil photo de ton téléphone.')
+        : ['NotFoundError', 'OverconstrainedError'].includes(error.name) ? t('Aucune caméra ici. Prends le QR en photo, ou scanne-le avec l’appareil photo de ton téléphone.')
+          : t('La caméra ne répond pas, une autre application s’en sert peut-être. Prends le QR en photo, ou scanne-le avec l’appareil photo de ton téléphone.'));
+      return;
+    }
+    if (gone()) return;
+    $('scanText').textContent = t('Vise le QR de ta table.');
+    try {
+      const read = await reader();
+      while (!gone()) {
+        const view = $('scanView');
+        const texts = view.videoWidth ? await read(view, view.videoWidth, view.videoHeight, SCAN_SIDES) : [];
+        if (gone() || scanned(texts)) return;
+        await new Promise(resolve => { setTimeout(resolve, SCAN_MS); });
+      }
+    } catch (_) {
+      if (!gone()) scanPaused(t('Le lecteur de QR ne s’est pas chargé. Vérifie ta connexion et réessaie, ou scanne le QR avec l’appareil photo de ton téléphone.'));
+    }
+  }
+
+  async function readPhoto(photo) {
+    const sheet = $('scanSheet');
+    let read;
+    try { read = await reader(); }
+    catch (_) {
+      if (sheet === $('scanSheet')) scanPaused(t('Le lecteur de QR ne s’est pas chargé. Vérifie ta connexion et réessaie, ou scanne le QR avec l’appareil photo de ton téléphone.'));
+      return;
+    }
+    let texts = [];
+    try {
+      const image = await createImageBitmap(photo);
+      texts = await read(image, image.width, image.height, [1600, ...SCAN_SIDES]);
+      image.close();
+    } catch (_) { /* Pas une image : aucun QR. */ }
+    if (sheet !== $('scanSheet') || scanned(texts)) return;
+    if (!texts.length) $('scanText').textContent = t('Aucun QR lisible sur cette photo. Rapproche-toi et recommence.');
+  }
+
+  // Textes lus : la place s'ouvre ici, un autre bar se propose, le reste se dit.
+  // Rend vrai quand la lecture est finie.
+  function scanned(texts) {
+    const pages = texts.map(karaokePage).filter(Boolean);
+    const page = pages.find(({ here }) => here) || pages[0];
+    if (!page) {
+      if (texts.length) $('scanText').textContent = t('Ce n’est pas le QR d’un karaoké.');
+      return false;
+    }
+    if (page.here) {
+      stopCamera();
+      $('scanView').hidden = true;
+      $('scanText').textContent = t('QR lu, un instant…');
+      openPlace(page.href);
+    } else openOtherBar(page);
+    return true;
+  }
+
+  // L'étape d'historique de la fiche part d'abord : la place remplace la page
+  // quittée. Sans cela, Retour (Android) ramènerait à un lien mort, qui mène à
+  // la place, sans fin (enterNav).
+  async function openPlace(href) {
+    if (browserHistory?.state?.sheet) {
+      const left = new Promise(resolve => { window.addEventListener('popstate', resolve, { once: true }); });
+      leaveSheetStep();
+      await within(left, 1000);
+    }
+    location.replace(href);
+  }
+
+  // Autre adresse : montrée, jamais ouverte d'office. Dans l'icône d'un iPhone,
+  // un lien ordinaire resterait dans l'application, sans pouvoir poser la
+  // sienne : `x-safari-` ouvre Safari (openAppSheet).
+  function openOtherBar({ href, host }) {
+    const link = navigator.standalone === true ? `href="x-safari-${esc(href)}"` : `href="${esc(href)}" target="_blank" rel="noopener noreferrer"`;
+    openSheet(`<div class="row"><h3 class="grow">${esc(t('Un autre bar ?'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      <p class="small">${esc(t('Ce QR mène à une autre adresse :'))}</p><p class="scan-address" id="scanAddress">${esc(host)}</p>
+      <p class="small">${esc(t('Sa page s’ouvre dans ton navigateur, avec sa propre application à installer si tu veux.'))}</p>
+      <div class="sheet-actions"><a class="btn primary" id="scanOpen" ${link}>${esc(t('Ouvrir la page de ce bar'))}</a>
+        <div id="scanStuck" hidden><p class="small">${esc(t('Rien ne s’ouvre ? Copie le lien, puis colle-le dans ton navigateur.'))}</p><button type="button" class="btn" id="scanCopy">${esc(t('Copier le lien'))}</button></div>
+        <button type="button" class="btn ghost" id="scanOther">${esc(t('Scanner un autre QR'))}</button></div>`);
+    $('scanOpen').addEventListener('click', () => { setTimeout(() => { if ($('scanStuck')) $('scanStuck').hidden = false; }, SAFARI_MS); });
+    $('scanCopy').addEventListener('click', async () => {
+      const copied = await copyLink(href);
+      toast(copied ? t('Lien copié : colle-le dans ton navigateur.') : t('Ce navigateur refuse la copie.'), !copied);
+    });
+    $('scanOther').addEventListener('click', openScanner);
+  }
+
+  for (const button of document.querySelectorAll('[data-scan]')) button.addEventListener('click', openScanner);
+  $('scanLink').hidden = !inApp;
 
   function soundAlert() {
     try {
@@ -2628,15 +2835,17 @@
 
   function showInvalidLink() {
     if (!$('attention').hidden) closeAttention();
-    // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le message.
-    if (!$('sheet').hidden) closeSheet();
+    // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le
+    // message. Déjà affiché (table fermée, relue toutes les 4 s) : la fiche est le lecteur de QR.
+    if ($('fatalBox').hidden && !$('sheet').hidden) closeSheet();
     if (!$('nameGate').hidden) {
       $('nameGate').hidden = true;
       $('mainContent').hidden = false;
       syncBackground();
     }
     $('fatalBox').hidden = false;
-    if (inApp) $('fatalHint').textContent = t('Nouvelle soirée ? Scanne le QR de ta table avec l’appareil photo et inscris-toi, puis reviens ici : l’application retrouvera ta place.');
+    if (inApp) $('fatalHint').textContent = t('Nouvelle soirée ? Scanne le QR de ta table : elle s’ouvre ici. Dans un autre bar, son QR ouvre sa propre page.');
+    $('fatalScan').hidden = !inApp;
     $('tab-table').hidden = true;
     $('tab-queue').hidden = true;
     $('tab-catalog').hidden = true;
@@ -2872,7 +3081,7 @@
       && !$('searchInput').value.trim()) {
       showCategories(catalogDeferred);
     } else if (state.catalogAvailable === false && activeTab === 'catalog' && catalogMode === 'categories' && !categories.length) {
-      showCatalogView(catalogMessage(() => t('Le catalogue est momentanément indisponible. Réessaie dans un instant.')));
+      showCatalogView(catalogMessage(catalogOffText));
     }
     const freshInfo = renderInfos();
     signalAttention(renderAttention(), freshInfo);
@@ -2883,7 +3092,10 @@
   // Simple information tant qu'il reste de la place, alerte une fois la file
   // complète. Le texte n'est réécrit que s'il change (zone lue à voix haute).
   let closingShown = '';
+  const catalogOffText = () => state?.karafun?.released ? t('Le catalogue reviendra quand le bar relancera la file.')
+    : t('Le catalogue est momentanément indisponible. Réessaie dans un instant.');
   function renderClosing() {
+    $('pausedBox').hidden = !state?.karafun?.released; // KaraFun déconnecté exprès par le bar
     const closing = state?.closing;
     const box = $('closingBox');
     box.hidden = !closing;
@@ -3183,7 +3395,7 @@
     const stageCover = stage ? cover({ title: stage.title, img: stage.img }, 'sm') : '<span class="avatar">🎤</span>';
     if (stageCover !== stageCoverShown) { $('stageCover').innerHTML = stageCover; stageCoverShown = stageCover; }
     $('stageWho').textContent = stage ? singerLabel(stage) : t('Personne sur scène');
-    $('stageWhat').textContent = stage ? fullSong(stage) : t('La prochaine chanson arrive bientôt.');
+    $('stageWhat').textContent = stage ? fullSong(stage) : state?.karafun?.released ? t('Le karaoké est en pause') : t('La prochaine chanson arrive bientôt.');
     const next = state.next || queue[0];
     $('nextBox').hidden = !next;
     if (next) {
@@ -4841,7 +5053,12 @@
     window.addEventListener('popstate', event => {
       if (awaitingBack) { finishBack(); return; }
       if (Date.now() < lateBackUntil) { lateBackUntil = 0; return; }
-      // Lien mort : aucun écran à retrouver, Retour quitte la page.
+      // Lien mort : aucun écran à retrouver, Retour ferme le lecteur de QR ou quitte la page.
+      if ((invalidAccess || closedSource) && !$('sheet').hidden) {
+        restoringNav = true;
+        try { closeSheet(); } finally { restoringNav = false; }
+        return;
+      }
       if (invalidAccess || closedSource) { try { browserHistory.back(); } catch (_) { /* */ } return; }
       // Retour ne ferme pas une demande en attente : l'étape est remise.
       if (!$('attention').hidden) { try { browserHistory.pushState(navState(), ''); } catch (_) { /* */ } return; }
@@ -5085,7 +5302,7 @@
     if (state?.catalogAvailable === false) {
       catalogMode = highlights ? 'highlights' : 'categories';
       catalogDeferred = type;
-      showCatalogView(catalogMessage(() => t('Le catalogue est momentanément indisponible. Réessaie dans un instant.')));
+      showCatalogView(catalogMessage(catalogOffText));
       return;
     }
     catalogDeferred = null;
@@ -5265,6 +5482,7 @@
   });
 
   function openSheet(html) {
+    stopCamera();
     transferSheetFor = null;
     // Une autre fiche remplace celle des réglages : ce qui attend part tout de suite.
     if (tuneSheet) { dropUnsentTune(tuneSheet.entryId); flushTune(tuneSheet.entryId); tuneSheet = null; }
@@ -5283,6 +5501,7 @@
 
   function closeSheet({ keepPending = false } = {}) {
     const wasOpen = !$('sheet').hidden;
+    stopCamera();
     transferSheetFor = null;
     $('sheet').hidden = true;
     syncBackground();
@@ -5587,6 +5806,7 @@
   // serveur apprend qu'il notifie désormais à sa place.
   document.addEventListener('visibilitychange', () => {
     updateTitle();
+    if (document.hidden && camera) scanPaused();
     if (document.hidden) { flushTunes(); if (alertsId && !invalidAccess) refresh({ leaving: true }); return; }
     if ($('appSheet')?.dataset.took) closeSheet(); // revenue de Safari : son lien a servi
     if (!invalidAccess) refresh(); else if (inApp && access) seekPlace();

@@ -115,7 +115,7 @@ test('téléphone d’Alice, page fermée : l’invitation de Zoé s’affiche q
   // autre table ; l'icône retrouve sa place, restée ouverte comme rouverte.
   await staff('/api/staff/tables-clear', { confirmation: 'SUPPRIMER TOUTES LES TABLES' });
   await opened.waitForSelector('#fatalBox');
-  assert.match(await opened.textContent('#fatalHint'), /reviens ici : l’application retrouvera ta place/);
+  assert.match(await opened.textContent('#fatalHint'), /Scanne le QR de ta table : elle s’ouvre ici/);
   await staff('/api/staff/tables-create', { count: 2, headcount: 6 });
   const tonight = await tablePath('2');
   await again.goto(`${origin}${tonight}`);

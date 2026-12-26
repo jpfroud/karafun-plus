@@ -815,9 +815,15 @@ Demande du gérant du 25 décembre 2026 : « un install en un clic en mode PWA e
 - **L'installation d'abord, les notifications ensuite.** Une fois l'application posée, Android lui confie les notifications du site, et les perd si elle n'a pas sa propre autorisation. La page attend donc la fin de l'installation : Chrome envoie `appinstalled` une première fois dès l'accord, une seconde quand l'icône est là (30 secondes au plus). Si l'autorisation repart quand même à zéro, la page et l'application la redemandent.
 - **Jamais « par défaut »** : tout navigateur exige un geste et un accord pour notifier. La fiche s'ouvre donc d'elle-même, 2,5 secondes après un relevé, une fois par lien de table, chez qui a un titre ou un duo à chanter. Elle attend que la personne ait les mains libres (onglet « Ma table », ni champ, ni fenêtre, ni avertissement) et que ce ne soit pas à elle juste après. Jamais chez qui les a déjà, ou les a coupées. Dans l'application, elle vient dès l'inscription, pour les seules notifications. Ouverte, elle ne retient pas une page qui suit une personne déplacée, sauf pendant l'installation.
 - **D'une soirée à l'autre**, l'icône garde l'adresse du premier soir, morte depuis. Le refus (403) porte alors `place`, l'adresse de ce soir, si un témoin de ce téléphone (cookie) y désigne déjà une personne présente : même règle que `devicePeople`, un autre téléphone n'apprend rien (`devicePlace`). L'iPhone ne recopie les témoins qu'à l'installation : chaque inscription pose donc les deux, celui des tables et celui d'« En solo », qui gardent leur valeur d'une soirée à l'autre et repartent pour 90 jours (`setPhoneCookies`). L'application restée ouverte redemande quand elle revient à l'écran. Un lien mort ne laisse aucune étape dans l'historique (`enterNav`) : Retour y ramènerait, donc à la place, sans jamais quitter. Limite connue : une personne que le bar fait passer d'une table à « En solo » n'y retrouve son téléphone que lorsqu'une de ses pages l'y suit ; une icône ouverte pour la première fois avant cela ne la trouve pas.
+- **Scanner un QR dans l'application** (demande du gérant du 26 décembre 2026 : « est-ce que j'ai la possibilité de rescanner un nouveau lien de table ou solo ? »). Avant, il fallait passer par l'appareil photo, Safari, puis revenir à l'icône. « Scanner un QR » est le bouton de « Lien périmé » et un lien en bas de « Ma table », dans l'application seulement : ailleurs, l'appareil photo suffit.
+  - **Le lecteur** : celui du téléphone quand il existe (`BarcodeDetector`, Chrome sur Android), sinon le paquet npm [`qr`](https://github.com/paulmillr/qr), que l'iPhone utilise toujours. Choisi le 26 décembre 2026 : sans dépendance, licence MIT ou Apache 2.0, entretenu (dernière version en septembre 2026), 51 Ko compressés, chargés au premier scan seulement. `jsQR`, plus connu, n'a pas eu de version depuis 2021 ; sur les mêmes images il lit un peu mieux un QR très incliné, mais met 0,2 s par image contre 3 ms. Le `qr-scanner` de Nimiq repose sur lui ; `zxing-wasm` demanderait d'ouvrir la politique de contenu au WebAssembly.
+  - **Ce qui s'ouvre** (`karaokePage`) : une page `/t/<table>/<secret>`, de cette adresse, directement ; d'une autre adresse, en `https` seulement, montrée avec un bouton, jamais d'office. Tout le reste, « Ce n'est pas le QR d'un karaoké. »
+  - **La caméra** s'éteint dès que la fiche se ferme ou change, ou que la page passe derrière ; elle se rouvre d'un geste. Refusée, absente ou prise, la page le dit et propose la photo du QR.
+- **Un autre bar** a une autre adresse : l'icône n'y trouvera jamais rien, et « Lien périmé » ne le promet plus. Sur iPhone, `x-safari-https://` ouvre la page dans Safari, où elle propose sa propre icône ; un lien ordinaire resterait dans l'application, sans pouvoir la poser.
+- **L'icône porte le nom du bar** (`withBarName` dans `server.js`) : titre de la page pour l'iPhone, `name` et `short_name` du manifeste pour Android. Plus de 12 lettres : sans son article, le téléphone coupe le reste. Ni `id` ni `start_url` dans le manifeste : ils changeraient l'identité des applications déjà posées sur Android. Les icônes déjà posées gardent leur nom. Le logo reste le micro (`TODOS.md`).
 - **Le même soir, personne changée de table** : l'icône ouvre toujours la première, où elle ne gère plus personne. Le relevé porte alors `place` aussi, et la page dit « Ta place et tes chansons de ce soir sont ailleurs. », avec « Ouvrir ma place ». Dans l'application seulement, et sans y aller d'office : sur Android, un QR scanné ouvre aussi l'application, peut-être pour inscrire quelqu'un à cette table.
 - **Lien périmé rouvert** sans place ce soir (icône, ancien QR, favori) : la même page dit « Lien périmé », ou suit la personne que le bar a déplacée. Avant, le téléphone affichait la réponse technique du serveur. Rien n'y reste de la dernière lecture, ni chanson en cours, ni Battle, ni message (vu à la fin d'une soirée jouée sur KaraFun, le 25 décembre 2026).
-- **À vérifier au bar** : l'installation sur un vrai Android (les essais jouent l'invite de Chrome, que Chromium n'envoie pas sur un ordinateur) ; sur un vrai iPhone, le passage de Brave à Safari et l'icône posée depuis Chrome. Celle posée depuis Safari marche sur l'iPhone du gérant (25 décembre 2026).
+- **À vérifier au bar** : « Scanner un QR » dans l'icône d'un vrai iPhone et d'un vrai Android (les essais filment un vrai QR avec la fausse caméra de Chromium, `test/qr-scan-browser.test.js`) ; l'installation sur un vrai Android (les essais jouent l'invite de Chrome, que Chromium n'envoie pas sur un ordinateur) ; sur un vrai iPhone, le passage de Brave à Safari et l'icône posée depuis Chrome. Celle posée depuis Safari marche sur l'iPhone du gérant (25 décembre 2026).
 
 ### Alertes et version affichées au bar
 
@@ -848,7 +854,7 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 
 **Rappel de début de soirée** (demande du gérant du même jour) : « Démarrer en pause » et « Afficher le QR Code sur l'écran » sont obligatoires et ne se voient pas dans les messages. Un bandeau gris, sous les alertes, les rappelle à chaque nouvelle soirée.
 
-- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « C'est fait » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
+- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « Oui, c'est vérifié » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
 - La clé est le début de la soirée, pas son identifiant : une soirée découpée le matin garde le sien, et le rappel doit revenir.
 - Ni `bootId`, ni la mémoire du navigateur : fermé sur un appareil, il l'est sur tous, rechargement et redémarrage compris.
 - La page envoie le début qu'elle affichait : si une nouvelle soirée a commencé entre-temps, le serveur refuse (409) et le rappel reste.
@@ -1081,7 +1087,7 @@ Toute consigne sur le PC, les `.bat`, le Wi-Fi local ou une clé qui change a sa
 
 ### Tunnel SSH
 
-Le port du bar n'est publié que sur `127.0.0.1:3000` du VPS. L'administrateur y passe par un tunnel SSH pour reconnecter Spotify (adresse de retour `http://127.0.0.1:3000/spotify/callback`, inchangée) ou quand Caddy tombe.
+Le port du bar n'est publié que sur `127.0.0.1:3000` du VPS. L'administrateur y passe par un tunnel SSH quand Caddy tombe. Spotify se connecte depuis la page du bar en `https://` (demande du 26 décembre 2026) : `spotifyRedirect(req)` rend `KARAOKE_STAFF_URL`, ou l'ancienne `http://127.0.0.1:3000/spotify/callback` pour une page ouverte par le tunnel ; `Host` choisit entre les deux, sans jamais fournir une adresse.
 
 ### Mise à jour du serveur
 
@@ -1100,13 +1106,25 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 
+### Déconnecter KaraFun (26 décembre 2026)
+
+Demande du propriétaire : il avait fini sa soirée et ne savait pas comment libérer son KaraFun. Décisions à garder :
+
+- « Déconnecter KaraFun » est un choix, pas une panne : gardé avec le code (`data/last-karafun-code.json`), aucune reconnexion automatique, ni alerte ni rappel. Seuls « Reconnecter », « Connecter » ou un autre code donné au lancement le lèvent ;
+- la file n'est ni vidée ni fermée, et rien n'est retiré de KaraFun ;
+- chez un hébergeur, la fin d'une vraie soirée lâche KaraFun, sa réouverture le reprend. Un essai du téléphone n'est pas une soirée : le guide garde KaraFun ;
+- le choix du bar l'emporte sur l'hébergeur, dans les deux sens ;
+- une version plus ancienne ignore ce choix et se reconnecte.
+
 ### Guide « Premiers pas » (26 décembre 2026)
 
-Six écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
+Sept écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
 
 - il s'ouvre seul quand rien n'a jamais servi : aucun code KaraFun, aucune personne, aucune soirée, seulement les tables de l'installation. Jamais ailleurs, ni pendant une soirée unique (`S.oneNight`) ;
 - il ne relance jamais la connexion à KaraFun de lui-même : KaraFun limite les lectures par heure ;
 - la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape ;
+- un réglage que KaraFun ne transmet pas n'est jamais présenté comme une détection en attente : l'écran dit que c'est au bar de le confirmer, et le bouton affirme ce qui est vrai (« Oui, c'est coché »). Les réglages que KaraFun montre passent d'abord ;
+- mode PC : la clé du bar change à chaque démarrage. Un téléphone n'a une clé durable que s'il touche « Mettre l'icône » (`lib/staff-phones.js`) ; un simple scan expire comme avant. Le QR du bar vise toujours l'adresse du Wi-Fi : l'adresse publique mène au port des clients, fermé au bar ;
 - une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
 - les images viennent de Windows ; rien n'est affirmé sur le Mac.
 

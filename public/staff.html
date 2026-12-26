@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>File karaoké — page du bar</title>
 <link rel="stylesheet" href="/app.css">
+<!-- Page posée sur l'écran d'accueil d'un téléphone (« Premiers pas »). -->
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Page du bar">
 </head>
 <body class="staff" data-tab="scene">
 <header class="topbar staff-topbar">
@@ -165,7 +170,8 @@
   <section class="card guide-panel" data-tab="plus">
     <div class="section-heading"><div><div class="eyebrow">Aide</div><h2>Premiers pas</h2></div></div>
     <p class="small">De l’ouverture de KaraFun à la première chanson, avec des images.</p>
-    <button type="button" class="btn small" id="guideBtn">Ouvrir le guide</button>
+    <div class="row wrap"><button type="button" class="btn small" id="guideBtn">Ouvrir le guide</button>
+      <button type="button" class="btn small" id="phoneBtn">La page du bar sur un téléphone</button></div>
   </section>
 
   <section class="card diagnostics-panel" data-tab="plus" id="kfPanel">
@@ -175,7 +181,9 @@
       <input id="code" type="text" inputmode="numeric" autocomplete="off" placeholder="Code actuel">
       <button class="btn small primary" id="connectBtn">Connecter</button>
       <button class="btn small" id="reconnectBtn">Reconnecter</button>
+      <button type="button" class="btn small" id="disconnectBtn" hidden>Déconnecter KaraFun</button>
     </div>
+    <p class="small muted" id="kfReleased" role="status" hidden></p>
     <p class="small code-problem" id="codeProblem" role="status" hidden></p>
     <h3>Envoi automatique</h3>
     <div class="control-stack">
@@ -193,14 +201,17 @@
   <section class="card spotify-panel" data-tab="plus" id="spotifyPanel">
     <div class="section-heading"><div><div class="eyebrow">Musique d’ambiance</div><h2>Spotify pendant les silences</h2></div><span class="pill" id="spotifyPill">Non connecté</span></div>
     <p class="small" id="spotifyText" role="status"></p>
-    <div class="row wrap" id="spotifyReconnectRow" hidden><button class="btn small primary" id="spotifyReconnect">Reconnecter Spotify</button><span class="small muted" id="spotifyReconnectHint">depuis ce PC : Spotify revient sur son adresse locale.</span></div>
+    <p class="small" id="spotifyElsewhere" hidden>Pour connecter Spotify, ouvre la page du bar sur l’ordinateur où tourne l’application.</p>
+    <div class="row wrap" id="spotifyReconnectRow" hidden><button class="btn small primary" id="spotifyReconnect">Reconnecter Spotify</button><span class="small muted">Si Spotify refuse l’adresse de retour, ouvre <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">ton application Spotify</a>, « Settings », et ajoute l’adresse de l’étape 2 ci-dessous.</span></div>
     <details class="disclosure" id="spotifySetup"><summary>Connecter Spotify (une seule fois)</summary>
       <ol class="small">
-        <li>Sur <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a>, connecte-toi avec le compte Spotify du bar et crée une application (cocher « Web API »).</li>
-        <li>Dans ses réglages, ajoute l’adresse de retour : <code id="spotifyRedirect">http://127.0.0.1:3000/spotify/callback</code></li>
-        <li>Colle son « Client ID » ici (il s’enregistre en quittant le champ), puis clique sur « Se connecter à Spotify » <b id="spotifyLoginWhere">depuis ce PC</b>.</li>
+        <li>Ouvre <a href="https://developer.spotify.com/dashboard/create" target="_blank" rel="noopener">la page « Create app » de Spotify</a> et connecte-toi avec le compte Spotify Premium du bar. Écris un nom et une description, par exemple « Musique du bar », et coche « Web API ».</li>
+        <li>Sur cette même page, colle cette adresse dans « Redirect URIs », puis touche « Add » et « Save » :
+          <span class="row wrap"><input id="spotifyRedirect" class="grow" type="text" readonly aria-label="Adresse à donner à Spotify"><button type="button" class="btn small" id="spotifyRedirectCopy">Copier</button></span></li>
+        <li>Copie le « Client ID » que Spotify affiche alors, colle-le ici, puis touche « Se connecter à Spotify » et accepte.
+          <span class="row wrap"><input id="spotifyClientId" class="grow" type="text" autocomplete="off" placeholder="Client ID" aria-label="Client ID Spotify"><span class="save-status" data-save-status="spotifyClientId" aria-live="polite"></span><button type="button" class="btn small primary" id="spotifyLogin">Se connecter à Spotify</button></span></li>
       </ol>
-      <div class="row wrap"><input id="spotifyClientId" type="text" autocomplete="off" placeholder="Client ID de l’application Spotify" aria-label="Client ID Spotify"><span class="save-status" data-save-status="spotifyClientId" aria-live="polite"></span><button class="btn small primary" id="spotifyLogin">Se connecter à Spotify</button></div>
+      <p class="small muted">Spotify réserve ses comptes à un usage personnel : ses règles n’autorisent pas la diffusion dans un lieu public comme un bar. À toi de voir si tu l’utilises.</p>
     </details>
     <div id="spotifyConnected" hidden>
       <div class="row wrap"><label class="small" for="spotifyDevice">Appareil qui joue la musique</label><select id="spotifyDevice"><option value="">Appareil actif de Spotify</option></select><button class="btn small" id="spotifyCheck">Vérifier Spotify</button></div>
@@ -298,10 +309,11 @@
       <div class="row wrap"><input id="customBase" type="url" inputmode="url" autocomplete="url" placeholder="https://chant.exemple.fr"><button class="btn small" id="saveBase">Utiliser</button></div>
       <p class="tiny muted" id="customBaseHint">Cette adresse doit déjà ouvrir l’espace clients de cette application. Teste un QR en 4G/5G avant impression.</p>
     </details>
-    <details class="disclosure staff-access"><summary>Accès du bar depuis un téléphone</summary>
+    <details class="disclosure staff-access" id="staffAccess"><summary>Accès du bar depuis un téléphone</summary>
       <p class="small muted" id="staffQrIntro">Réservé aux gérants. Sur le Wi-Fi du bar, scanne ce QR depuis ton téléphone. Ne le montre pas aux clients&nbsp;: il donne accès aux commandes de la soirée.</p>
       <div class="staff-access-inner"><div class="staff-qr"><img id="staffQr" alt="QR code privé pour ouvrir la page du bar sur un téléphone" width="192" height="192"><span id="staffQrError" class="staff-qr-error" hidden>QR indisponible. Redémarre la file karaoké, puis rouvre cette page.</span></div>
-        <div class="small muted" id="staffQrHint">Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application.</div></div>
+        <div class="small muted" id="staffQrHint">Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application. Un téléphone qui a posé l’icône (« Premiers pas ») garde son accès.</div></div>
+      <p class="small" id="staffPhones" hidden><span id="staffPhonesCount"></span> <button type="button" class="btn small" id="forgetPhones">Les oublier</button></p>
     </details>
   </section>
 
@@ -348,6 +360,7 @@
   <section class="card end-panel" data-tab="plus" id="endPanel">
     <div class="section-heading"><div><div class="eyebrow">Attention</div><h2 tabindex="-1">Fin de soirée</h2></div></div>
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
+    <div class="table-reset" id="closeEvening" hidden><a class="btn small" id="closeEveningLink" rel="noreferrer"></a><span class="small muted">Sur la page de l’hébergeur. KaraFun est déconnecté à la fermeture de la soirée ; la file est gardée.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
     <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.</p>
@@ -431,7 +444,6 @@
   let keptKey = ''; try { keptKey = sessionStore()?.getItem('bar-key') || ''; } catch (_) { /* onglet sans mémoire */ }
   const key = urlKey || keptKey;
   const kq = key ? `?key=${encodeURIComponent(key)}` : '';
-  const SPOTIFY_TUNNEL = 'depuis un PC relié au serveur par un tunnel SSH (voir DEPLOIEMENT-SERVEUR.md)';
   // Vrai si l'onglet garde cette clé : le retour de Spotify la retrouvera.
   const keyKept = () => { try { return sessionStore()?.getItem('bar-key') === key; } catch (_) { return false; } };
   let S = null; let dragging = null; let moveArmed = null; let renderedOnce = false;
@@ -853,6 +865,7 @@
   // Adresse #premiers-pas (hébergeur, favori) : ouvre le guide.
   const guideAsked = () => location.hash === '#premiers-pas';
   let guideWanted = guideAsked();
+  const phoneWanted = location.hash === '#telephone'; // QR du bar
   let activeTab = fromHash() || (TABS.includes(store.get('bar-tab')) ? store.get('bar-tab') : 'scene');
   function setTab(tab, push = true) {
     if (!TABS.includes(tab)) return;
@@ -901,22 +914,51 @@
       const node = Object.assign(document.createElement(tag), attributes, { onload: resolve, onerror: () => { node.remove(); reject(new Error('Guide non chargé : réessaie dans un instant.')); } });
       document.head.append(node);
     }))).catch(error => { guideFiles = null; throw error; });
-  async function openGuide(keys = null) {
+  // Ce téléphone : Android, iPhone, iPad (qui se dit Mac), ou l'icône déjà posée.
+  const agent = String(window.navigator?.userAgent || '');
+  const onPhone = /\b(?:Android|iPhone|iPod|iPad)\b/.test(agent) || (/\bMacintosh\b/.test(agent) && window.navigator.maxTouchPoints > 1);
+  const asApp = window.navigator?.standalone === true || !!window.matchMedia?.('(display-mode: standalone)')?.matches;
+  // Clé qui remplace celle du jour dans l'adresse, donc dans l'icône. Chaque
+  // étape de l'historique a la sienne : elle est remise à chaque retour.
+  let phoneKey = null;
+  // Icône proposée une seule fois par clé : un nouveau QR, scanné parce que
+  // l'icône ne marche plus, la propose de nouveau.
+  const iconTold = () => store.set('bar-phone-icon', [key, phoneKey].filter(Boolean).map(given => given.slice(0, 6)).join(' '));
+  const keepAddress = () => {
+    if (!phoneKey) return;
+    try { window.history.replaceState(window.history.state, '', `${location.pathname}?key=${encodeURIComponent(phoneKey)}${location.hash}`); } catch (_) { /* historique indisponible */ }
+  };
+  async function openGuide(keys = null, phone = false) {
     if (!S || $('firstSteps').open) return;
     try {
       await loadGuide();
       await window.FirstSteps.open({ dialog: $('firstSteps'), post, reload: load, link: path => path + kq,
-        qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps') }, S, keys);
+        qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps'), onPhone, asApp,
+        copy: input => copyText(input, 'Adresse copiée.', 'Copie refusée : l’adresse est sélectionnée, copie-la à la main.', true),
+        phoneKey: () => phoneKey, keepKey(given) { phoneKey = given; keepAddress(); iconTold(); } }, S, keys, phone);
+      if (phone && onPhone) iconTold();
     } catch (error) { toast(error.message, true); }
   }
   $('guideBtn').onclick = () => openGuide();
+  $('phoneBtn').onclick = () => openGuide(null, true);
+  $('forgetPhones').onclick = () => {
+    if (confirm('Oublier les téléphones du bar ? Leur icône ne marchera plus. Redémarre ensuite la file : une page restée ouverte s’arrête alors aussi, et un téléphone peut reposer son icône avec le nouveau QR.')) act('/api/staff/phone-forget', {}, 'Téléphones oubliés');
+  };
   // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf
   // (jamais pour une soirée unique, S.oneNight).
-  let guideOffered = false;
+  let guideOffered = false, phoneTold = false;
   function offerGuide() {
     if (!guideOffered) {
       guideOffered = true;
-      if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
+      // Téléphone qui vient de scanner le QR du bar : son icône, une seule fois.
+      const icon = onPhone && !asApp && (phoneWanted || S.firstSteps?.step === 'phone') && !(store.get('bar-phone-icon') || '').split(' ').includes(key.slice(0, 6));
+      if (!guideWanted && icon) openGuide(null, true);
+      else if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
+    }
+    // L'étape « La page du bar sur votre téléphone » se coche seule.
+    if (onPhone && !phoneTold && S.firstSteps?.step === 'phone' && !S.firstSteps.phone) {
+      phoneTold = true;
+      post('/api/staff/first-steps', { action: 'phone' }).catch(() => { phoneTold = false; });
     }
     window.FirstSteps?.update(S);
   }
@@ -936,6 +978,7 @@
   let keepMenuStep = false;
   document.addEventListener?.('keydown', event => { if (event.key === 'Escape' && openRowMenu) setRowMenu(null); });
   window.addEventListener?.('popstate', event => {
+    keepAddress();
     if (guideAsked()) {
       try { window.history.replaceState({ barTab: activeTab }, '', tabUrl()); } catch (_) { /* */ }
       openGuide();
@@ -1022,7 +1065,7 @@
     spotifyClientId: { text: true, delay: null,
       validate: value => /^[A-Za-z0-9]{16,64}$/.test(value) ? null : 'colle le « Client ID » de ton application Spotify (16 à 64 lettres et chiffres)',
       confirm: value => !S.spotify?.connected || value === S.spotify.clientId ||
-        confirm(`Changer le Client ID déconnecte Spotify : il faudra se reconnecter ${S.app?.mode === 'server' ? SPOTIFY_TUNNEL : 'depuis ce PC'}. Continuer ?`),
+        confirm('Changer le Client ID déconnecte Spotify : il faudra se reconnecter. Continuer ?'),
       send: value => post('/api/staff/spotify', { action: 'client', clientId: value }), server: () => S.spotify?.clientId || '' },
     note: { text: true, delay: 1000, validate: value => value.length > 140 ? 'au plus 140 caractères' : null,
       send: (value, id) => post('/api/staff/person/identify', { personId: id, note: value }), server: id => personOf(id)?.privateNote || '' },
@@ -1629,6 +1672,8 @@
   function kfStatus() {
     const kf = S.kf;
     const connection = kf?.connection;
+    // Lâché exprès : un état calme, ni panne ni alerte.
+    if (S.kfReleased) return { text: S.kfReleased === 'host' ? 'KaraFun déconnecté : soirée fermée' : 'KaraFun déconnecté par toi', cls: '', down: false };
     if (!kf && firstCode()) return { text: 'KaraFun à relier', cls: '', down: false };
     if (codeSilent()) return { text: 'Code KaraFun sans réponse', cls: firstCode() ? 'warn' : 'bad', down: true };
     if (connection?.label) {
@@ -1794,10 +1839,10 @@
   // « Voir où » : les images du geste à faire dans KaraFun (public/first-steps.js).
   const seeButton = keys => `<button type="button" class="btn small" data-see="${keys}">Voir où</button>`;
   // Rappel du début de soirée : ce que KaraFun ne transmet pas se vérifie à
-  // l'œil. « C'est fait » le ferme pour toute la soirée, côté serveur.
+  // l'œil. « Oui, c'est vérifié » le ferme pour toute la soirée, côté serveur.
   const startReminderLine = () => !S.startReminder ? '' :
-    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.</span><span class="alert-actions">' +
-    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>C’est fait</button></span></div>`;
+    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.</span><span class="alert-actions">' +
+    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>Oui, c’est vérifié</button></span></div>`;
   // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
   const phoneChoices = new Map();
   // Réglage de KaraFun à corriger (settingsIssues du pont) : ce qui ne va pas,
@@ -1839,6 +1884,19 @@
     $('hostLink').hidden = !back;
     if (back && $('hostLink').textContent !== back.text) $('hostLink').textContent = back.text;
     if (back && $('hostLink').href !== back.url) $('hostLink').href = back.url;
+    const close = S.hosted?.closeEveningLink || null;
+    $('closeEvening').hidden = !close;
+    if (close && $('closeEveningLink').textContent !== close.text) $('closeEveningLink').textContent = close.text;
+    if (close && $('closeEveningLink').href !== close.url) $('closeEveningLink').href = close.url;
+  }
+  function renderReleased() {
+    const by = S.kfReleased;
+    $('disconnectBtn').hidden = !S.code || !!by;
+    $('reconnectBtn').className = `btn small${by ? ' primary' : ''}`;
+    $('connectBtn').className = `btn small${by ? '' : ' primary'}`;
+    $('kfReleased').hidden = !by;
+    const text = !by ? '' : `${by === 'host' ? 'La soirée est fermée : KaraFun est déconnecté, et reprendra seul à la prochaine soirée.' : 'Tu as déconnecté KaraFun.'} La file est gardée, aucun titre ne part. « Reconnecter » reprend avec le même code.`;
+    if ($('kfReleased').textContent !== text) $('kfReleased').textContent = text;
   }
   // Application injoignable : l'hébergeur l'a sans doute arrêtée, la page le dit
   // et propose son lien de retour, seul endroit où continuer.
@@ -1924,7 +1982,7 @@
     // tout de suite).
     const connection = S.kf?.connection;
     const enterCode = primary => `<button type="button" class="btn small${primary ? ' primary' : ''}" data-alert-goto="kfPanel">Saisir le code</button>`;
-    const kfAlert = !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
+    const kfAlert = S.kfReleased ? '' : !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
       !S.kf ? `<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions">${enterCode()}${seeButton('remote')}</span></div>` :
       connection?.alert && !connection.nameConflict && !connection.canRename ? `<div class="staff-alert kf-alert${connection.canReconnect ? ' with-actions' : ''}"><span>${esc(connection.alert)}</span>${connection.canReconnect ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span>' : ''}</div>` :
       codeSilent() ? `<div class="staff-alert kf-alert kf-stopped${firstCode() ? ' info' : ''}"><span>Ce code KaraFun ne répond pas : aucun titre ne part. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.</span><span class="alert-actions">${enterCode(true)}<button type="button" class="btn small" data-alert-reconnect>Reconnecter</button>${seeButton('remote')}</span></div>` :
@@ -2270,14 +2328,14 @@
   function renderSpotify() {
     const sp = S.spotify;
     $('spotifyChip').hidden = !sp?.configured;
-    // Mode serveur : Spotify se reconnecte par un tunnel SSH, pas depuis « ce PC ».
-    if (S.app?.mode === 'server') {
-      $('spotifyDevicesHint').textContent = 'le PC de KaraFun, un téléphone, une enceinte';
-      $('spotifyReconnectHint').textContent = `${SPOTIFY_TUNNEL}.`;
-      $('spotifyLoginWhere').textContent = SPOTIFY_TUNNEL;
-    }
+    if (S.app?.mode === 'server') $('spotifyDevicesHint').textContent = 'le PC de KaraFun, un téléphone, une enceinte';
     if (!sp) return;
-    $('spotifyRedirect').textContent = sp.redirectUri || '';
+    // Mode PC : Spotify revient sur 127.0.0.1, donc sur l'appareil qui se connecte.
+    const here = S.app?.mode === 'server' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    $('spotifyElsewhere').hidden = here || sp.connected;
+    $('spotifySetup').hidden = !here;
+    const redirect = here ? sp.redirectUri || '' : '';
+    if ($('spotifyRedirect').value !== redirect) $('spotifyRedirect').value = redirect;
     syncField($('spotifyClientId'));
     $('spotifyConnected').hidden = !sp.connected;
     $('spotifySetup').open = !sp.connected && !!$('spotifySetup').open;
@@ -2287,7 +2345,7 @@
     $('spotifyPill').className = 'pill' + (sp.configured && health.cls ? ` ${health.cls}` : '');
     $('spotifyChip').textContent = health.chip;
     $('spotifyChip').className = 'pill' + (health.cls ? ` ${health.cls}` : '');
-    $('spotifyReconnectRow').hidden = !sp.configured || sp.connected;
+    $('spotifyReconnectRow').hidden = !here || !sp.configured || sp.connected;
     const last = sp.lastAction;
     const lastText = last ? `Dernière action à ${hhmm(last.at)} : ${last.kind === 'resume' ? 'relance' : 'pause'}${last.result === 'already' ? ' (rien à faire)' : last.ok ? '' : ' en échec'}.` : '';
     const checked = sp.connected && sp.health?.checkedAt ? `Vérifié à ${hhmm(sp.health.checkedAt)}.` : '';
@@ -2875,6 +2933,7 @@
     $('kfPill').className = 'pill ' + status.cls;
     $('connectBtn').textContent = kf && kf.ready ? 'Changer le code' : 'Connecter';
     renderHosted();
+    renderReleased();
     renderCodeProblem();
     renderAlerts();
     const app = S.app || {};
@@ -2980,6 +3039,10 @@
     $('accessMode').style.color = publicHttps ? 'var(--ok, #167348)' : 'var(--warn, #a35b00)';
     const staffQrSource = '/qr/staff.svg' + kq;
     if ($('staffQr').getAttribute('src') !== staffQrSource) $('staffQr').src = staffQrSource;
+    // L'hébergeur a sa propre connexion : ce QR n'y suffit pas.
+    $('staffAccess').hidden = !!S.hosted?.staffPhoneLink;
+    $('staffPhones').hidden = !S.staffPhones;
+    $('staffPhonesCount').textContent = S.staffPhones > 1 ? `${S.staffPhones} téléphones gardent l’accès d’un soir à l’autre.` : 'Un téléphone garde l’accès d’un soir à l’autre.';
     $('printLink').href = '/print' + kq;
     $('statsLink').href = '/stats' + kq;
     const opts = S.ips.map(ip => `http://${ip.address}:${S.port}`);
@@ -3278,6 +3341,11 @@
 
   $('connectBtn').onclick = () => { $('codeProblem').hidden = true; act('/api/staff/connect', { code: $('code').value }, 'Connexion…'); };
   $('reconnectBtn').onclick = () => act('/api/staff/kf', { action: 'reconnect' }, 'Reconnexion…');
+  $('disconnectBtn').onclick = () => {
+    if (confirm('Déconnecter KaraFun ? La file est gardée, mais plus aucun titre ne partira. Ce qui est déjà dans KaraFun y reste. « Reconnecter » reprendra avec le même code.')) {
+      act('/api/staff/disconnect', {}, 'KaraFun déconnecté : la file est gardée');
+    }
+  };
   $('reconcilePending').onclick = () => act('/api/staff/reconcile-pending', {}, 'File KaraFun vérifiée ; envoi repris');
   $('clearTables').onclick = async () => {
     if (!S?.tables.length) return toast('Aucune table à supprimer.');
@@ -3541,34 +3609,18 @@
     if (clear) clear.hidden = !input.value;
   });
   const spotifyAction = (body, message) => act('/api/staff/spotify', body, message);
-  // Mode serveur : Spotify revient sur http://127.0.0.1:<port>, par le tunnel SSH. La
-  // connexion part seulement de cette origine, et dans le même onglet : la page de
-  // retour mène à /staff, qui relit la clé gardée par l'onglet.
-  async function connectSpotifyServer() {
-    let returnOrigin = '';
-    try { returnOrigin = new URL(S.spotify.redirectUri).origin; } catch (_) { /* adresse illisible */ }
-    if (returnOrigin !== location.origin) {
-      toast(returnOrigin ? `Connecte Spotify ${SPOTIFY_TUNNEL} : ouvre la page du bar par ${returnOrigin}.` : `Connecte Spotify ${SPOTIFY_TUNNEL}.`, true);
-      return;
-    }
-    try {
-      const { url } = await post('/api/staff/spotify', { action: 'auth-url' });
-      if (keyKept()) location.assign(url);
-      else {
-        window.open(url, '_blank', 'noopener');
-        toast('Spotify s’ouvre dans un nouvel onglet : une fois connecté, ferme-le et reviens sur cette page.');
-      }
-    } catch (e) { toast(e.message, true); }
-  }
+  // Mode serveur : même onglet quand Spotify revient sur cette page et que
+  // l'onglet garde la clé du bar (/staff la relit). Sinon, un nouvel onglet.
   $('spotifyLogin').onclick = $('spotifyReconnect').onclick = async () => {
-    if (S?.app?.mode === 'server') return connectSpotifyServer();
     try {
-      const { url } = await post('/api/staff/spotify', { action: 'auth-url' });
-      // Spotify revient sur 127.0.0.1 : la connexion doit se faire sur ce PC.
-      if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) toast('Fais cette connexion depuis le PC du bar : Spotify revient sur son adresse locale.', true);
+      const { url } = await post('/api/staff/spotify/login', {});
+      if (S?.app?.mode !== 'server') { window.open(url, '_blank', 'noopener'); return; }
+      if (keyKept() && String(S.spotify?.redirectUri || '').startsWith(`${location.origin}/`)) { location.assign(url); return; }
       window.open(url, '_blank', 'noopener');
+      toast('Spotify s’ouvre dans un nouvel onglet : une fois connecté, ferme-le et reviens sur cette page.');
     } catch (e) { toast(e.message, true); }
   };
+  $('spotifyRedirectCopy').onclick = () => copyText($('spotifyRedirect'), 'Adresse copiée', 'Sélectionne l’adresse pour la copier.', true);
   // « Vérifier Spotify » : le serveur relit les appareils, reprend l'appareil
   // choisi s'il a changé d'identifiant et dit où on en est.
   $('spotifyCheck').onclick = async () => {

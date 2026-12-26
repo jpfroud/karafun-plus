@@ -68,9 +68,9 @@ async function eraseLeftovers(root = os.tmpdir()) {
   return erased;
 }
 
-// Copie de travail neuve : les deux bibliothèques du serveur n'y sont pas encore.
+// Copie de travail neuve : les bibliothèques du serveur n'y sont pas encore.
 function installLibraries() {
-  try { for (const name of ['qrcode', 'socket.io-client']) require.resolve(name); return; } catch (_) { /* à installer */ }
+  try { for (const name of ['qrcode', 'qr', 'socket.io-client']) require.resolve(name); return; } catch (_) { /* à installer */ }
   console.log('Première fois dans ce dossier : installation des bibliothèques…');
   const { status, error } = spawnSync('npm ci --omit=dev --ignore-scripts --no-audit --no-fund', { cwd: path.join(__dirname), shell: true, stdio: 'inherit' });
   if (error || status !== 0) throw new Error('bibliothèques pas installées (npm ci). Vérifie la connexion Internet');
