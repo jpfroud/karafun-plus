@@ -174,6 +174,10 @@
     <p class="small">De l’ouverture de KaraFun à la première chanson, avec des images.</p>
     <div class="row wrap"><button type="button" class="btn small" id="guideBtn">Ouvrir le guide</button>
       <button type="button" class="btn small" id="phoneBtn">La page du bar sur un téléphone</button></div>
+    <h3>Fiche KaraFun à imprimer</h3>
+    <p class="small">Tous les réglages de KaraFun sur une feuille, recto verso.</p>
+    <div class="row wrap" id="settingsSheets"><a class="btn small" id="sheetKaraFun" href="/fiche-karafun.pdf" target="_blank" rel="noopener">Fiche KaraFun</a>
+      <a class="btn small" id="sheetStage" href="/fiche-karafun-stage.pdf" target="_blank" rel="noopener">Fiche KaraFun Stage</a></div>
   </section>
 
   <section class="card diagnostics-panel" data-tab="plus" id="kfPanel">
@@ -3152,6 +3156,9 @@
     $('appVersion').title = app.builtAt ? `Version installée, construite le ${new Date(app.builtAt).toLocaleString('fr-FR')}` :
       app.mode === 'server' ? SERVER_VERSION_TITLE : 'Version installée sur ce PC';
     renderModeTexts();
+    // La fiche du KaraFun choisi dans le guide passe devant l'autre.
+    const sheet = $(S.firstSteps?.app === 'stage' ? 'sheetStage' : 'sheetKaraFun');
+    if (sheet.previousElementSibling) sheet.parentElement.insertBefore(sheet, sheet.previousElementSibling);
     renderServerUpdate();
     renderRemote();
     $('recoveryBox').hidden = !S.recoveredPending;

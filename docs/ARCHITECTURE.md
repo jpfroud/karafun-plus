@@ -178,6 +178,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 - Dans l'application installée, « Scanner un QR » lit le QR d'une table avec la caméra. Sans lecteur dans le navigateur (iPhone), la page charge celui du paquet npm `qr`, servi sous `/qr/`, au premier scan seulement. L'image reste dans le téléphone.
 - Une page de client ouverte avant une mise à jour se recharge seule quand l'empreinte de la page (`page`, dans `/api/state`) change, jamais pendant une saisie, une recherche ou une fiche ouverte (`renewPage`).
 - Le guide « Premiers pas » et l'aide « Voir où » (`public/first-steps.js`, `.css`, images dans `public/guide/`) ne se chargent qu'à leur ouverture. La page du bar leur passe l'état qu'elle vient de lire ; ils n'interrogent pas KaraFun. Les images sont de vrais écrans de KaraFun, sans code, prénom ni chanson ; l'entourage est dessiné par la page.
+- La fiche des réglages à imprimer (`public/fiche-karafun.pdf` et `-stage.pdf`) est fabriquée par `node scripts/fiche-karafun.js` avec ces mêmes images. `test/fiche-karafun.test.js` compare ses mots au guide et à `GUIDE-BAR.md`, et dit quand la refaire.
 - La page du bar tient sur un téléphone, une tablette et un PC : cinq écrans en bas sur un téléphone, toutes les cartes à la fois sur un grand écran.
 
 ## Les essais
@@ -195,5 +196,5 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 | une route | les tables de routes de `server.js` | le droit exigé (table, personne, bar), un essai par refus |
 | une donnée de la soirée | `night-state.js` | l'ancienne sauvegarde sans ce champ, `FULL_RESTORE_SINCE` |
 | le dialogue avec KaraFun | `karafun.js`, `fake-karafun.js` | un essai réel de la télécommande, hors service |
-| une alerte de réglage de KaraFun | `settingsIssues` dans `karafun.js`, `kfSetting` dans `public/staff.html` ; ce qu'il ne transmet pas : `startReminder` dans `server.js` | son image et ses gestes dans `public/first-steps.js` (« Voir où ») ; la liste « Les réglages de KaraFun » du guide du bar |
+| une alerte de réglage de KaraFun | `settingsIssues` dans `karafun.js`, `kfSetting` dans `public/staff.html` ; ce qu'il ne transmet pas : `startReminder` dans `server.js` | son image et ses gestes dans `public/first-steps.js` (« Voir où ») ; la liste « Les réglages de KaraFun » du guide du bar ; la fiche à imprimer (`scripts/fiche-karafun.js`) |
 | le déploiement | `deploy/`, `Dockerfile` | [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md), `test/verifier-image.sh` |

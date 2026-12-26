@@ -837,7 +837,7 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 
 **Ce que KaraFun transmet** (relevé du même jour, KaraFun et KaraFun Stage 3.15.0, un réglage basculé à la fois) :
 
-- `remote.PreferencesUpdateEvent` : `askOptions` est « Demander les options », `singerRotation` est « Rotation des chanteurs » (KaraFun Stage seulement : le KaraFun ordinaire ne l'a pas). `remote.PermissionsUpdateEvent` : les droits de la file, et d'elle seule.
+- `remote.PreferencesUpdateEvent` : `askOptions` est « Demander les options », `singerRotation` est « Rotation des chanteurs » (KaraFun Stage, et KaraFun avec KaraFun Pro : la liste se voit sur la fiche du gérant, jamais essayée ici faute de Pro ; un KaraFun sans Pro ne l'a pas). `remote.PermissionsUpdateEvent` : les droits de la file, et d'elle seule.
 - Rien pour « Démarrer en pause », le double-clic, le QR code et la musique d'attente, dans les deux logiciels, ni pour la bannière défilante de KaraFun Stage : ils restent « à vérifier à l'œil ». « Démarrer en pause » ne se devine pas : un titre que le bar lance dans KaraFun donne les mêmes messages.
 - Rotation activée, même un administrateur reçoit `manageQueue: false`, et KaraFun refuse un retrait (`Error` de type 3). L'ajout, la lecture et « Passer » marchent.
 - Quand la rotation change, KaraFun Stage envoie en moins de 10 ms les préférences, puis sa file, puis les droits. Activée, elle met les titres qui attendent « Hors rotation » : la file reçue est vide, et le titre du lecteur ne reste que dans l'état. Désactivée, ils reviennent dans la file avec le même `queueId`.
