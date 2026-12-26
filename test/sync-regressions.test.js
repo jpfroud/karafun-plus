@@ -1559,30 +1559,6 @@ test('droits KaraFun perdus puis retrouvés : l’envoi automatique reprend seul
   assert.equal(f.settings.auto, false, 'une coupure décidée par le bar est respectée');
 });
 
-classicTest('changer de mode de rotation au bar garde le tour des personnes en cours', async () => {
-  const f = harness();
-  f.settings.auto = false;
-  for (const id of ['2', '3']) { f.sched.table(id).headcount = 2; f.access.issue(id); }
-  f.sched.table('1').headcount = 2;
-  const people = [];
-  for (const [tableId, names] of [['1', ['A1', 'A2']], ['2', ['B1', 'B2']], ['3', ['C1', 'C2']]]) {
-    for (const name of names) {
-      const p = f.sched.join({ tableId, name });
-      f.sched.chooseSong(p, song(600 + people.length));
-      f.sched.chooseSong(p, song(700 + people.length), 'append');
-      people.push(p);
-    }
-  }
-  for (let i = 0; i < 3; i++) { const sel = f.sched.select(); f.sched.commit(sel); f.sched.songEnded(sel.ids); }
-  const round = new Set(f.sched.roundPeople);
-  assert.equal(round.size, 3);
-  await f.handle('POST /api/staff/settings', { tableRotation: true, weightedTables: false });
-  assert.deepEqual(new Set(f.sched.roundPeople), round, 'le tour n’est plus effacé par un changement de mode');
-  const next = f.sched.readyView().slice(0, 3);
-  assert.ok(next.every(item => !round.has(item.ids[0])),
-    `les trois personnes pas encore passées chantent d’abord : ${next.map(item => item.name)}`);
-});
-
 test('une file composée de tickets sans chanson ne promet ni rang ni heure', () => {
   const f = harness();
   f.settings.auto = false;

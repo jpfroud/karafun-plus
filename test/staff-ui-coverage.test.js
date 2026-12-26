@@ -731,8 +731,8 @@ test('repères chanteurs : recherche, filtre de table, bonus, départ et retour'
     '+1, avec le bonus de la table (+2) : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
   assert.equal(help('alice'), null, 'bonus de la table seul : rien de plus sur la ligne');
   assert.equal(row('alice').querySelector('[data-person-bonus]').title,
-    'Bonus ou malus, réservé au bar. Aucun, avec le bonus de la table (+2) : passe environ une fois et demie plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.');
-  assert.deepEqual(tableHelp(), ['Bonus de la table +2 : chaque personne de la table passe environ une fois et demie plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.']);
+    'Bonus ou malus, réservé au bar. Aucun, avec le bonus de la table (+2) : passe comme après 20 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
+  assert.deepEqual(tableHelp(), ['Bonus de la table +2 : chaque personne de la table passe comme après 20 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.']);
   delete page.world.tables[0].bonus;
   page.world.people[1].bonus = -2;
   await page.poll();
@@ -1746,7 +1746,7 @@ test('changements manuels : annuler le dernier ou tous', async () => {
   assert.equal(page.confirms.at(-1), 'Annuler le changement manuel ? Sa ligne retrouve le calcul ; les titres déjà dans KaraFun ne bougent pas.',
     'singulier pour un seul changement');
   assert.equal(recalcs(), 1);
-  await page.update({ manualChanges: [] });
+  await page.update({ manualChanges: [], solver: { line: true, plan: 'local' } });
   assert.equal(page.$('recalculateQueue').disabled, true, 'rien à annuler');
 });
 
@@ -1870,7 +1870,7 @@ test('tables : tuiles, QR en grand, création, détails enregistrés seuls, bonu
     '−1 : chaque personne de la table passe comme après 10 minutes d’attente de moins.');
   await page.change(page.$('tableSheetBonus'), '2');
   assert.equal(page.$('tableSheetBonusHelp').textContent,
-    '+2 : chaque personne de la table passe environ une fois et demie plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.');
+    '+2 : chaque personne de la table passe comme après 20 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
   await page.change(page.$('tableSheetBonus'), '0');
   assert.equal(page.toast().text, 'Bonus de table retiré');
   assert.equal(page.$('tableSheetBonusHelp').textContent, 'Aucun : passe à sa place dans la file, comme les autres.');
@@ -2022,7 +2022,7 @@ test('« Refaire l’ordre » : état affiché et recalcul', async () => {
   await page.click(page.$('optimizeQueue'));
   assert.equal(page.confirms.at(-1), 'Refaire tout l’ordre de la file ? Ton changement manuel sera annulé (déplacement d’Ali) : cette ligne retrouve le calcul. Les titres déjà dans KaraFun ne bougent pas.');
   page.confirmAnswer = true;
-  await page.update({ manualChanges: [] });
+  await page.update({ manualChanges: [], solver: { line: true, plan: 'local' } });
   const asked = page.confirms.length;
   await page.click(page.$('optimizeQueue'));
   assert.equal(page.confirms.length, asked, 'sans choix manuel, pas de question');

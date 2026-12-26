@@ -42,12 +42,12 @@ const DEMOS = [
   [3118, 10, 'stage-progress-api.test.js'],
   [3127, 10, 'battle-late-joiner-api.test.js'],
 ];
-// La file d'attente est le mode par défaut (v4.0.0) : la suite s'y joue. Les modes par
-// tours restent livrés : les fichiers écrits pour eux s'y épinglent eux-mêmes
+// La file d'attente est le seul mode de l'application (v4.4.0) : la suite s'y joue. Les
+// modes par tours restent dans l'ordonnanceur : les fichiers écrits pour eux s'y épinglent eux-mêmes
 // (test/rotation-classique.js), et ceux qui mêlent les deux (gestes du bar, duos,
 // listes, tables) y sont rejoués en entier.
-const CLASSIC_TOO = ['bar-gestures.test.js', 'sync-regressions.test.js', 'list-regressions.test.js', 'forecast-cache.test.js',
-  'duo-withdraw.test.js', 'duo-open.test.js', 'table-move.test.js', 'priority-undo-api.test.js'];
+const CLASSIC_TOO = ['bar-gestures.test.js', 'list-regressions.test.js', 'forecast-cache.test.js',
+  'duo-withdraw.test.js', 'duo-open.test.js', 'table-move.test.js'];
 const SCRIPTS = ['check-inline.js', 'sim-night.js']; // essais sans « .test.js » dans leur nom
 const ALONE = ['timefold-integration.test.js']; // vrai Timefold à budget de temps : seul, après les autres
 const OUTSIDE = ['gstack-gate.test.js']; // lancé à part par la CI (ci.yml, jobs linux et Windows)

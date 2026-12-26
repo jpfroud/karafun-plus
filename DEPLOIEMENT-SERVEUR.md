@@ -547,13 +547,13 @@ déclarer les clients partis. La confirmation ne permet pas de passer outre une
 sauvegarde en erreur ou une action KaraFun/Spotify encore en cours : attendre la
 fin de cette action puis réessayer.
 
-Une fois la demande acceptée, les nouvelles actions et l'adoption de nouveaux
-plans du solveur sont suspendues jusqu'à la fin de la vérification. La sauvegarde
-conserve tables, accès, listes de chansons, duos, déplacements manuels, prochain
-annoncé et ordre optimisé déjà adopté. L'application candidate ne se connecte
+Une fois la demande acceptée, les nouvelles actions sont suspendues jusqu'à la fin
+de la vérification. La sauvegarde
+conserve tables, accès, listes de chansons, duos, déplacements manuels et prochain
+annoncé. L'application candidate ne se connecte
 pas à KaraFun avant sa validation. KaraFun peut continuer le titre en cours ; à
 la reconnexion, sa situation réelle est rapprochée de la sauvegarde. Ensuite,
-les automatismes et l'optimisation habituels reprennent selon les réglages gardés.
+les automatismes habituels reprennent selon les réglages gardés.
 Préférer une pause entre les titres pour limiter la gêne des clients.
 
 Une panne après remplacement déclenche le retour à l'ancienne image, configuration et

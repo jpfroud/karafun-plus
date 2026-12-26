@@ -2395,7 +2395,7 @@ test('soirée sauvegardée en mode par tours : reprise dans la file d’attente,
   const diane = await joinWithSong(f, '2', 'Diane', 104);
   await post(f, '/api/staff/move', { personId: diane.personId, toIndex: 0, priority: true });
   const loaded = plain(f.saves.at(-1));
-  const songsOf = state => state.scheduler.people.map(p => [p.name, p.songs.map(song => song.entryId)]);
+  const songsOf = state => state.scheduler.people.map(p => [p.name, p.song?.entryId, (p.backlog || []).map(song => song.entryId)]);
   const resume = opts => {
     const saved = structuredClone(loaded);
     Object.assign(saved.scheduler.opts, opts);
@@ -2424,7 +2424,6 @@ test('soirée sauvegardée en mode par tours : reprise dans la file d’attente,
     assert.equal(notesOf(h).filter(note => /les modes par tours n’existent plus/.test(note)).length, 1, 'une seule note');
     await post(h, '/api/staff/turns-notice/done', {});
     assert.equal(h.staffState().turnsNotice, false);
-    h.saveNight({ required: true });
     const k = harness({ persistent: true, memory: h.memory, loaded: plain(h.saves.at(-1)) });
     k.startNight();
     assert.equal(k.staffState().turnsNotice, false);

@@ -1165,15 +1165,15 @@ test('T10 adresse des QR non modifiable depuis la page du bar, autres réglages 
   const f = harness();
   const message = 'L’adresse des QR vient de KARAOKE_PUBLIC_URL sur ce serveur : elle ne se change pas depuis la page du bar.';
   const settingsUrl = withKey('/api/staff/settings', FILE_KEY);
-  const gap = f.sched.opts.gap;
-  assert.notEqual(gap, 9);
+  const lead = f.sched.opts.lineHeadStartMin;
+  assert.notEqual(lead, 9);
   for (const baseUrl of ['https://autre.exemple.fr', null, '', 'http://clients.exemple.fr', '   ', 'https://clients.exemple.fr/x', 42]) {
     const label = JSON.stringify(baseUrl);
-    const r = await post(f, settingsUrl, { baseUrl, gap: 9 });
+    const r = await post(f, settingsUrl, { baseUrl, lineHeadStartMin: 9 });
     assert.equal(r.status, 400, label);
     assert.deepEqual(r.body, { error: message, code: null }, label);
     assert.equal(f.settings.baseUrl, 'https://clients.exemple.fr', `${label} : adresse inchangée`);
-    assert.equal(f.sched.opts.gap, gap, `${label} : gap: 9 non appliqué`);
+    assert.equal(f.sched.opts.lineHeadStartMin, lead, `${label} : avance de 9 min non appliqué`);
   }
   // La même adresse est acceptée et ne change rien ; le reste de la requête s'applique.
   for (const baseUrl of ['https://clients.exemple.fr', 'https://clients.exemple.fr/', ' HTTPS://Clients.Exemple.fr ']) {
@@ -1181,10 +1181,10 @@ test('T10 adresse des QR non modifiable depuis la page du bar, autres réglages 
     assert.equal(r.status, 200, `${baseUrl} : ${r.text}`);
     assert.equal(f.settings.baseUrl, 'https://clients.exemple.fr');
   }
-  assert.equal((await post(f, settingsUrl, { baseUrl: 'https://clients.exemple.fr', gap: 9 })).status, 200);
-  assert.equal(f.sched.opts.gap, 9);
-  assert.equal((await post(f, settingsUrl, { gap: 5 })).status, 200, 'réglage sans adresse');
-  assert.equal(f.sched.opts.gap, 5);
+  assert.equal((await post(f, settingsUrl, { baseUrl: 'https://clients.exemple.fr', lineHeadStartMin: 9 })).status, 200);
+  assert.equal(f.sched.opts.lineHeadStartMin, 9);
+  assert.equal((await post(f, settingsUrl, { lineHeadStartMin: 5 })).status, 200, 'réglage sans adresse');
+  assert.equal(f.sched.opts.lineHeadStartMin, 5);
   // Options par défaut : l'adresse des QR reste celle du serveur.
   const reset = await post(f, withKey('/api/staff/settings-reset', FILE_KEY), { confirmation: 'OPTIONS PAR DÉFAUT' });
   assert.equal(reset.status, 200, reset.text);

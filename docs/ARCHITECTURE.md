@@ -35,7 +35,6 @@ flowchart TB
     serveur --> nuit
     serveur -->|"notifications chiffrées"| push["service du navigateur<br>Apple, Google…"]
     push --> client
-    file <-->|"modes par tours"| java["solver/<br>optimiseur Java"]
     pont <-->|"WebSocket"| karafun["KaraFun<br>PC du bar"]
     nuit --> disque[("data/")]
 ```
@@ -50,7 +49,7 @@ flowchart TB
 ## Le trajet d'une chanson
 
 1. **Demande.** Le téléphone envoie le titre avec le secret de sa table et le jeton de sa personne. Le serveur vérifie les deux, puis le confie à l'ordonnanceur.
-2. **Ordre.** L'ordonnanceur recalcule tout de suite la file prévue. En « File d'attente », le mode par défaut, la plus ancienne attente passe d'abord (`lib/scheduler/line.js`). Dans les modes par tours, `lib/scheduler/rotation.js` choisit, puis l'optimiseur Java cherche mieux en arrière-plan ; son ordre n'est pris que s'il est strictement meilleur.
+2. **Ordre.** L'ordonnanceur recalcule tout de suite la file prévue. La plus ancienne attente passe d'abord (`lib/scheduler/line.js`).
 3. **Annonce.** Le prochain passage est réservé : les arrivées ne le déplacent plus. La personne est prévenue sur son téléphone, page fermée comprise, et peut répondre « Je suis là » ou « Pas prêt ».
 4. **Envoi.** Au moment voulu, `sync()` envoie à KaraFun ce seul titre, avec ses réglages (tonalité, tempo, voix), puis attend de le voir dans la file réelle avant de le considérer comme parti.
 5. **Scène.** KaraFun annonce la lecture. Le passage est compté, l'attente de la personne repart, le suivant est réservé.
@@ -84,12 +83,12 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | Fichier | Rôle |
 |---|---|
 | `scheduler.js` | la classe `Scheduler` : personnes, tables, titres et vue ; ses méthodes sont rangées par thème dans `lib/scheduler/` |
-| `lib/scheduler/line.js` | mode « File d'attente » |
-| `lib/scheduler/rotation.js` | modes par tours, réservation, prévision |
+| `lib/scheduler/line.js` | la file d'attente : la place de chacun |
+| `lib/scheduler/rotation.js` | choix du prochain, réservation, prévision ; modes par tours retirés de l'application en v4.4.0 |
 | `lib/scheduler/duets.js`, `lib/scheduler/presence.js` | duos ; « Je suis là » et « Pas prêt » |
 | `lib/scheduler/staff.js`, `lib/scheduler/tables.js` | gestes du bar ; déplacer, regrouper et scinder des tables |
 | `lib/scheduler/passages.js` | envoi, scène, crédit rendu quand un titre n'est pas chanté |
-| `lib/scheduler/solver.js`, `solver/bridge.js`, `solver/` | dialogue avec l'optimiseur Java (Timefold) |
+| `lib/scheduler/solver.js`, `solver/bridge.js`, `solver/` | optimiseur Java (Timefold) des modes par tours, plus jamais lancé depuis la v4.4.0 ; ordre gardé après un geste du bar |
 | `song-repeats.js`, `song-settings.js` | titre déjà chanté ; tonalité, tempo et voix |
 
 **KaraFun et le son**
@@ -189,7 +188,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 
 | … | Commencer par | Ne pas oublier |
 |---|---|---|
-| l'ordre de passage | `lib/scheduler/line.js` ou `lib/scheduler/rotation.js` | bilan avant/après d'une vraie soirée ; `QueueScore.java` pour les modes par tours |
+| l'ordre de passage | `lib/scheduler/line.js` | bilan avant/après d'une vraie soirée |
 | un texte de la page des clients | `public/client.html` | sa traduction dans `public/client-i18n.js` |
 | ce qui est annoncé à un chanteur | `public/alerts.js` | sa traduction ; l'essai qui compare la page et le serveur |
 | une option du bar | `defaultOptions()` dans `server.js`, puis `public/staff.html` | sa valeur par défaut, la sauvegarde, le guide du bar |

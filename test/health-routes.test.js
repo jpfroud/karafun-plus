@@ -214,22 +214,18 @@ test('H3 /readyz KaraFun : sans pont no-code, phases rangées, prêt = connected
   assert.equal(r.status, 200);
 });
 
-test('H4 /readyz solveur : lu sans demander de calcul, sans effet sur ok', async () => {
-  const f = harness();
+// deploy/update-agent.py, déjà installé sur les serveurs, refuse une mise à jour
+// dont /readyz ne répond pas `solver: 'available'` : la réponse reste, sans
+// optimiseur (retiré en v4.4.0).
+test('H4 /readyz : `solver` garde la réponse qu’attend l’agent de mise à jour', async () => {
+  const f = harness({ persistent: true });
   f.setBridge(fakeBridge(true));
-  let asked = 0;
-  f.sched._maybeRequestSolver = () => { asked++; return false; };
-  const cases = [[null, 'off'], [{ available: true }, 'available'], [{ available: false }, 'unavailable']];
-  for (const [solverBridge, expected] of cases) {
-    f.sched.solverBridge = solverBridge;
-    const r = await readyz(f);
-    assert.equal(r.body.solver, expected);
-    assert.equal(r.body.ok, true, `solveur ${expected} : la rotation locale prend le relais`);
-    assert.equal(r.status, 200);
-  }
-  f.readiness();
-  f.readiness();
-  assert.equal(asked, 0, 'cinq lectures sans aucune demande de plan');
+  const r = await readyz(f);
+  assert.equal(r.body.solver, 'available');
+  assert.equal(r.body.ok, true);
+  assert.equal(f.sched.solverBridge, null, 'aucun optimiseur derrière');
+  assert.ok(fs.readFileSync(path.join(root, 'deploy', 'update-agent.py'), 'utf8').includes("r.solver!=='available'"), 'ce que l’agent vérifie');
+  assert.equal((await readyz(harness())).body.solver, 'off', 'démo');
 });
 
 test('H5 /readyz sauvegarde : panne signalée sans son message, puis rétablie', async () => {

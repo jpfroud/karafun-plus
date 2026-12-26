@@ -914,7 +914,7 @@ test('duo : partenaires de la table et des autres tables, invitation ou ajout di
   assert.equal(page.node('duoConsent').textContent, 'Son téléphone devra accepter l’invitation. Sans réponse avant son tour, Alice chantera seul.',
     'repère : sans réponse, le titre part en solo');
   assert.equal(page.node('duoPartnerHint').hidden, false);
-  assert.match(page.node('duoPartnerHint').textContent, /^Zoé a déjà 2 duos prévus\. Personne ne monte sur scène plus de deux fois par tour/);
+  assert.match(page.node('duoPartnerHint').textContent, /^Zoé a déjà 2 duos prévus\. Trois autres chansons passent entre deux montées sur scène/);
   await page.change('duoPartner', 'sam');
   assert.match(page.node('duoPartnerHint').textContent, /^Sam a déjà 1 duo prévu\./, 'singulier');
 
@@ -6965,7 +6965,7 @@ test('duo ouvert : un seul signal par auteur en cinq minutes, aucun sur le tél�
 // invitée d'autres duos, ce duo pourra attendre le tour suivant) n'arrivait
 // qu'après, dans un toast neutre de 4 s. Elle s'affiche dans la fiche du
 // niveau, avant que la candidature parte, pour la personne qui postule.
-test('duo ouvert : un candidat déjà invité d’un duo lit dans la fiche du niveau que celui-ci pourra attendre le tour suivant', async () => {
+test('duo ouvert : un candidat déjà invité d’un duo lit dans la fiche du niveau que celui-ci pourra attendre', async () => {
   const planned = [{ entryId: 'g1', ownerId: 'gil', fromName: 'Gil', song: { entryId: 'g1', title: 'Hit' } },
     { entryId: 'g2', ownerId: 'max', fromName: 'Max', song: { entryId: 'g2', title: 'Rock' } }];
   const stateWith = guestDuos => {
@@ -6978,7 +6978,7 @@ test('duo ouvert : un candidat déjà invité d’un duo lit dans la fiche du ni
   await page.tap('infoBar', '[data-open-join="o1"]');
   assert.deepEqual(applications(page), [], 'rien n’est envoyé avant le niveau');
   assert.equal(page.find('sheetPanel', '.notice.warn').textContent,
-    'Alice a déjà 2 duos prévus. Personne ne monte sur scène plus de deux fois par tour : ce duo pourra attendre le tour suivant.');
+    'Alice a déjà 2 duos prévus. Trois autres chansons passent entre deux montées sur scène, quand c’est possible : ce duo pourra attendre.');
   // Fermée sans choisir : rien n'est envoyé.
   await page.tap('sheetPanel', '[data-close-sheet]');
   assert.equal(page.sheetOpen(), false);
@@ -7002,7 +7002,7 @@ test('duo ouvert : un candidat déjà invité d’un duo lit dans la fiche du ni
   const table = await open({ state: several() });
   await table.tap('infoBar', '[data-open-join="o1"]');
   await table.tap('sheetPanel', '[data-open-as="bob"]');
-  assert.match(table.sheetHtml(), /Bob a déjà 2 duos prévus\. Personne ne monte sur scène plus de deux fois par tour : ce duo pourra attendre le tour suivant\./);
+  assert.match(table.sheetHtml(), /Bob a déjà 2 duos prévus\. Trois autres chansons passent entre deux montées sur scène, quand c’est possible : ce duo pourra attendre\./);
   const alice = await open({ state: several() });
   await alice.tap('infoBar', '[data-open-join="o1"]');
   await alice.tap('sheetPanel', '[data-open-as="alice"]');
@@ -7012,7 +7012,7 @@ test('duo ouvert : un candidat déjà invité d’un duo lit dans la fiche du ni
   await english.tap('infoBar', '[data-open-join="o1"]');
   assert.deepEqual(applications(english), []);
   assert.equal(english.find('sheetPanel', '.notice.warn').textContent,
-    'Alice already has 1 duet planned. Nobody goes on stage more than twice per round: this duet may wait for the next round.');
+    'Alice already has 1 duet planned. Three other songs go between two turns on stage when possible: this duet may have to wait.');
 });
 
 // Regression: relecture (passe 4) — « Chercher un duo » et « Fermer la
