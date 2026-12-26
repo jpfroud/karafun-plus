@@ -25,9 +25,10 @@ plus et refuse de l'installer.
 
 | Domaine | Mise en place | Où |
 |---|---|---|
-| Dépendances npm (application et `tools/lint`), Maven, actions, images Docker | Dependabot chaque lundi, alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
+| Dépendances npm (application et `tools/lint`), Maven, actions, images Docker | Dependabot chaque jour, une heure par écosystème (Maven et actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
 | Nouvelles LTS, fins de support, outils hors Dependabot | Veille chaque lundi : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
 | Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, l'optimiseur (Timefold et ses autres dépendances Maven : bilan avant/après exigé), Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
+| Entretien | Toutes les trois heures : une analyse ou une suite d'essais en échec est relancée une fois ; ce qui attend une personne tient dans une seule issue ([ci-dessous](#ce-qui-attend-une-personne)) | `.github/workflows/entretien.yml` |
 | Code | CodeQL (JavaScript, Java, Python, workflows), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
 | JavaScript | ESLint, règles de correction seulement (`npm run lint`), à chaque PR | `.github/workflows/ci.yml`, `tools/lint/eslint.config.js` |
 | Dépendances ajoutées par une PR | Revue des dépendances : refus d'une version vulnérable (gravité moyenne ou plus) | `.github/workflows/securite.yml` |
@@ -65,8 +66,9 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
   mêmes étiquettes. Ces PR fusionnent seules une fois la CI verte, si le diff lu par
   l'API ne change que des empreintes dans les lignes `FROM` du `Dockerfile` : leur
   message, lui, ne montre pas l'étiquette (« from `abc` to `def` »). `main` exige une
-  branche à jour : après la première fusion, une autre PR ouverte reste en attente, et
-  `@dependabot rebase` la relance. Dependabot ne reconnaît pas les LTS (il proposait
+  branche à jour : après la première fusion, une autre PR ouverte reste en attente.
+  Chaque écosystème a donc son heure ; une PR restée en retard plus de trois jours est
+  signalée, et `@dependabot rebase` la relance. Dependabot ne reconnaît pas les LTS (il proposait
   Node 25 et Java 26, #48 à #50) : ses montées de Node, de Temurin et de Maven sont
   écartées (`ignore`), et la fusion automatique refuse toute autre étiquette de ces
   images.
@@ -89,6 +91,22 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
   WebSocket de Node (`kcs-transport.js:59`), qu'aucun essai automatique n'ouvre vers
   le vrai KaraFun. Laisser passer le délai de 7 jours, sauf faille à corriger.
 - **Exception.** Socket.IO reste en 2.x (ci-dessous). Une migration se traite à part.
+
+## Ce qui attend une personne
+
+Le workflow « Entretien » (`scripts/entretien.js`) passe toutes les trois heures.
+
+- **Il relance une fois** les contrôles en échec d'une PR de Dependabot ou de `main` :
+  une coupure du réseau suffit à en faire échouer un. Un second échec est signalé,
+  jamais relancé. Aucun contrôle n'est sauté : la fusion attend toujours qu'ils
+  soient tous verts. Il ne fusionne rien et ne relance jamais une publication.
+- **Une seule issue**, « Entretien », assignée au propriétaire du dépôt : une PR de
+  Dependabot qui échoue deux fois, une PR à relire (version majeure, action GitHub,
+  optimiseur, Socket.IO) ouverte depuis un jour, une PR restée en retard depuis trois
+  jours, ou `main` et l'image publiée en échec. Un message seulement pour une
+  nouveauté ; elle se ferme seule. La « Veille des versions » garde la sienne.
+- **S'il ne peut pas lire GitHub**, après trois essais, son exécution échoue : le
+  silence ne veut jamais dire « tout va bien ».
 
 ## Chaîne d'approvisionnement
 
@@ -280,15 +298,11 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 
 Quand Debian publie un correctif que l'empreinte de l'image de base n'embarque
 pas encore, et que Trivy le refuse, l'étape finale du `Dockerfile` met à niveau
-ce seul paquet. Chacun a sa propre étape :
+ce seul paquet. Chacun a sa propre étape.
 
-| Paquets | Failles | Version corrigée | Depuis |
-|---|---|---|---|
-| zlib1g | CVE-2026-76844, CVE-2026-85091 | `1:1.3.dfsg+really1.3.1-1+deb13u1` | novembre 2026 |
-| libzstd1 | CVE-2026-124851 | `1.5.7+dfsg-1+deb13u1` | novembre 2026 |
-| libssl3t64, openssl-provider-legacy | CVE-2026-107494, CVE-2026-124709 | `3.5.10-1~deb13u1` | décembre 2026 |
-| libc6, libc-bin | CVE-2026-136270 | `2.41-12+deb13u6` | décembre 2026 |
-| login.defs, passwd | CVE-2026-150246 | `1:4.17.5-0+deb13u1` | décembre 2026 |
+Aucun en ce moment : l'image du 19 décembre 2026 contient les huit correctifs
+posés en novembre et en décembre. Pour chaque étape ajoutée, noter ici le paquet,
+les failles, la version corrigée et le mois.
 
 - **La commande** est `apt-get install --only-upgrade`, avec
   `-o APT::Get::Upgrade-By-Source-Package=false` : sans cette option, apt

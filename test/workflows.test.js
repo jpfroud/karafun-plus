@@ -107,6 +107,8 @@ test('W2 jetons au moindre droit', () => {
     'codeql.yml/analyze/security-events',
     'dependabot-auto-merge.yml/fusion/contents',
     'dependabot-auto-merge.yml/fusion/pull-requests',
+    'entretien.yml/entretien/actions',
+    'entretien.yml/entretien/issues',
     'release.yml/image/packages',
     'release.yml/publier/attestations',
     'release.yml/publier/contents',
@@ -224,6 +226,10 @@ test('W6 Dependabot suit chaque écosystème avec un délai', () => {
     assert.match(block, /schedule:\n\s+interval: "(daily|weekly)"/, `${ecosystem} : calendrier`);
     return `${ecosystem} ${directory}`;
   }).sort();
+  // Une branche en retard ne fusionne pas : jamais deux écosystèmes à la même heure.
+  const heures = updates.map(block => /interval: "daily"/.test(block) && /time: "([\d:]+)"/.exec(block)[1]).filter(Boolean);
+  assert.equal(heures.length, 4, 'npm, lint, images et Caddy chaque jour');
+  assert.equal(new Set(updates.map(block => /time: "([\d:]+)"/.exec(block)[1])).size, updates.length, 'une heure par écosystème');
   assert.deepEqual(covered, ['docker /', 'docker-compose /deploy', 'github-actions /', 'maven /solver', 'npm /', 'npm /tools/lint']);
   // Chaque manifeste du dépôt est suivi.
   for (const manifest of ['package-lock.json', 'tools/lint/package-lock.json', 'solver/pom.xml', 'Dockerfile', 'deploy/compose.yaml']) {
