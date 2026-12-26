@@ -169,6 +169,7 @@
       <button class="btn small primary" id="connectBtn">Connecter</button>
       <button class="btn small" id="reconnectBtn">Reconnecter</button>
     </div>
+    <p class="small code-problem" id="codeProblem" role="status" hidden></p>
     <h3>Envoi automatique</h3>
     <div class="control-stack">
       <label class="switch"><input type="checkbox" id="auto"> Envoi automatique à KaraFun</label>
@@ -542,6 +543,13 @@
     staffQrHint: 'Ce QR reste le même d’un démarrage à l’autre. Il change seulement si la clé du bar est renouvelée sur le serveur.',
     stopHint: 'Sur le serveur, la file reste allumée : rien à arrêter en fin de soirée, la soirée est enregistrée en continu.',
   };
+  // Mode hébergé : le bar n'a ni serveur ni variable à régler.
+  const HOSTED_TEXTS = {
+    customBaseHint: 'Adresse fixée par l’hébergeur : elle ne se change pas ici. Teste un QR en 4G/5G avant impression.',
+    staffQrHint: 'Ce QR reste le même d’un démarrage à l’autre.',
+    stopHint: 'Rien à arrêter en fin de soirée : la soirée est enregistrée en continu.',
+  };
+  const HOSTED_ACCESS_OK = 'Accès Internet actif. Vérifie-le en données mobiles.';
   // Clôture seule de la soirée (sous « Supprimer toutes les tables ») : le
   // texte du mode PC est celui du balisage.
   const PC_AUTO_CLOSE = $('autoCloseHint').textContent;
@@ -554,7 +562,7 @@
     $('localBaseLabel').hidden = server;
     $('localBaseRow').hidden = server;
     if (!server) return;
-    for (const [id, text] of Object.entries(SERVER_TEXTS)) if ($(id).textContent !== text) $(id).textContent = text;
+    for (const [id, text] of Object.entries(S.hosted ? { ...SERVER_TEXTS, ...HOSTED_TEXTS } : SERVER_TEXTS)) if ($(id).textContent !== text) $(id).textContent = text;
   }
   function isPublicHttps(value) {
     let url;
@@ -1461,6 +1469,7 @@
       if (!r.ok) throw new Error(r.status === 403 ? 'Accès réservé aux gérants.' : 'Serveur indisponible');
       const previousBattle = S?.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
       S = await r.json();
+      missedLoads = 0;
       // Mode serveur seulement : la clé de l'adresse est gardée pour cet onglet.
       if (urlKey && S.app?.mode === 'server') { try { sessionStore()?.setItem('bar-key', urlKey); } catch (_) { /* onglet sans mémoire */ } }
       // Écart entre l'horloge du serveur et celle de cet appareil (barre de lecture).
@@ -1483,9 +1492,11 @@
       }
     } catch (e) {
       const updating = updateSending || !!S?.update?.busy;
-      $('kfPill').textContent = updating ? 'Mise à jour…' : key ? 'Programme arrêté ?' : 'Clé du bar manquante';
+      $('kfPill').textContent = updating ? 'Mise à jour…' : key && S?.hosted ? serviceEnded() ? 'Service terminé' : 'Service injoignable' :
+        key ? 'Programme arrêté ?' : 'Clé du bar manquante';
       $('kfPill').className = updating ? 'pill warn' : 'pill bad';
       if (updating) $('serverUpdateStatus').textContent = 'Mise à jour en cours : reconnexion automatique…';
+      if (S?.hosted && ++missedLoads > 1) renderAlerts();
     }
   }
 
@@ -1557,10 +1568,23 @@
     return `<span class="badge repeat" title="Titre en double : ${esc(parts.join(' ; '))}">⚠ ${esc(label)}</span>`;
   }
 
+  // Code jamais relié qui ne répond pas : sans doute mal recopié.
+  const codeSilent = () => !!S.kf?.connection?.remoteOff && S.kfCode?.answered === false;
+  // Aucun code n'a encore marché : le bar s'installe, rien n'est en panne.
+  const firstCode = () => S.kfCode?.ever === false;
+  function renderCodeProblem() {
+    const box = $('codeProblem'), phase = S.kf?.connection?.phase;
+    if (codeSilent()) {
+      box.textContent = 'Ce code ne répond pas. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.';
+      box.hidden = false;
+    } else if (S.kfCode?.answered !== false || !['discovering', 'opening'].includes(phase)) box.hidden = true;
+  }
   // État de KaraFun : phrase du pont KaraFun si elle existe, sinon déduite.
   function kfStatus() {
     const kf = S.kf;
     const connection = kf?.connection;
+    if (!kf && firstCode()) return { text: 'KaraFun à relier', cls: '', down: false };
+    if (codeSilent()) return { text: 'Code KaraFun sans réponse', cls: firstCode() ? 'warn' : 'bad', down: true };
     if (connection?.label) {
       const level = connection.level === 'ok' ? 'ok' : connection.level === 'wait' ? 'warn' : 'bad';
       return { text: connection.label, cls: level, down: connection.level === 'error' };
@@ -1757,6 +1781,16 @@
     if (back && $('hostLink').textContent !== back.text) $('hostLink').textContent = back.text;
     if (back && $('hostLink').href !== back.url) $('hostLink').href = back.url;
   }
+  // Application injoignable : l'hébergeur l'a sans doute arrêtée, la page le dit
+  // et propose son lien de retour, seul endroit où continuer.
+  let missedLoads = 0;
+  const serviceEnded = () => !!S?.hosted?.serviceEndsAt && Date.now() + clockSkew >= S.hosted.serviceEndsAt;
+  function offlineLine() {
+    if (missedLoads < 2 || !S.hosted) return '';
+    const back = S.hosted.backLink;
+    return `<div class="staff-alert offline-alert with-actions"><span>${serviceEnded() ? 'Le service est terminé : cette page ne se met plus à jour.' :
+      'L’application ne répond plus. Cette page se remettra à jour seule à son retour.'}</span>${back ? `<span class="alert-actions"><a class="btn small primary" href="${esc(back.url)}" rel="noreferrer">${esc(back.text)}</a></span>` : ''}</div>`;
+  }
   // Message de l'hébergeur (une alerte ne se ferme pas), puis fin de service.
   function hostAlerts() {
     const { message, serviceEndsAt: end } = S.hosted || {};
@@ -1764,7 +1798,7 @@
     return [
       ...(message ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
         cls: message.level === 'alert' ? ' rights-alert' : ' info' }] : []),
-      ...(!end ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
+      ...(!end || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
         : left <= 15 * 60000 ? [{ key: 'service', cls: '', text: `Fin de service dans moins de 15 minutes, à ${hhmm(end)}. La file n’est pas modifiée.` }]
           : [{ key: 'service', cls: ' info', text: `Fin de service à ${hhmm(end)}, annoncée par l’hébergeur. La file n’est pas modifiée.` }]),
     ];
@@ -1830,8 +1864,11 @@
     // par l'ancienne connexion (la file réessaie seule, ou prend un autre nom
     // tout de suite).
     const connection = S.kf?.connection;
-    const kfAlert = !S.kf ? '<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions"><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button></span></div>' :
+    const enterCode = primary => `<button type="button" class="btn small${primary ? ' primary' : ''}" data-alert-goto="kfPanel">Saisir le code</button>`;
+    const kfAlert = !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}</span></div>` :
+      !S.kf ? '<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions"><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button></span></div>' :
       connection?.alert && !connection.nameConflict && !connection.canRename ? `<div class="staff-alert kf-alert${connection.canReconnect ? ' with-actions' : ''}"><span>${esc(connection.alert)}</span>${connection.canReconnect ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span>' : ''}</div>` :
+      codeSilent() ? `<div class="staff-alert kf-alert kf-stopped${firstCode() ? ' info' : ''}"><span>Ce code KaraFun ne répond pas : aucun titre ne part. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.</span><span class="alert-actions">${enterCode(true)}<button type="button" class="btn small" data-alert-reconnect>Reconnecter</button></span></div>` :
       connection?.phase === 'stopped' ? '<div class="staff-alert kf-alert kf-stopped"><span>KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Ouvre KaraFun et clique sur « Télécommande », en haut : l’interrupteur doit être activé. Puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button></span></div>' :
       kf.down ? `<div class="staff-alert kf-alert"><span>${esc(kf.text)} : les titres ne partent plus.${connection?.remoteOff ? ' Si KaraFun est ouvert, clique sur « Télécommande », en haut : l’interrupteur doit être activé.' : ''}</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span></div>` :
       connection?.alert ? `<div class="staff-alert kf-alert"><span>${esc(connection.alert)}</span>${connection.canRename ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-rename>Prendre un autre nom maintenant</button></span>' : ''}</div>` : '';
@@ -1858,8 +1895,8 @@
       `<div class="staff-alert${cls ? ` ${cls}` : ''}"><span>${esc(text)}</span>${more ? `<p class="alert-more">${esc(more)}</p>` : ''}<button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
     const hostShown = host.filter(({ key, text, keep }) => keep || dismissedAlerts[key] !== text).map(({ key, text, cls, link, keep }) => [key,
       `<div class="staff-alert${cls}${link ? ' with-actions' : ''}"><span>${esc(text)}</span>${link ? `<span class="alert-actions"><a class="btn small" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.text)}</a></span>` : ''}${keep ? '' : `<button type="button" class="alert-close" data-dismiss-alert="${key}" aria-label="Fermer ce message" title="Fermer ce message">×</button>`}</div>`]);
-    // Ordre fixe : KaraFun, hébergeur, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
-    renderBand([['kf', kfAlert], ...hostShown, ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
+    // Ordre fixe : application injoignable, KaraFun, hébergeur, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
+    renderBand([['offline', offlineLine()], ['kf', kfAlert], ...hostShown, ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
       ['start', startReminderLine()]].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('input', event => {
@@ -2772,6 +2809,7 @@
     $('kfPill').className = 'pill ' + status.cls;
     $('connectBtn').textContent = kf && kf.ready ? 'Changer le code' : 'Connecter';
     renderHosted();
+    renderCodeProblem();
     renderAlerts();
     const app = S.app || {};
     $('appVersion').textContent = app.version ? `${app.version}${app.commit ? ` · ${app.commit}` : ''}` : '';
@@ -2871,7 +2909,7 @@
     $('phoneLabel').textContent = readyQrCount ? `${readyQrCount} QR code${readyQrCount > 1 ? 's' : ''} disponible${readyQrCount > 1 ? 's' : ''} · adresse utilisée` : 'Adresse utilisée pour les QR codes';
     $('phoneBase').textContent = readyQrCount ? S.phoneBase : 'Ajoute une table pour créer son QR code.';
     $('accessMode').textContent = publicHttps
-      ? app.mode === 'server' ? SERVER_ACCESS_OK : 'Accès Internet actif si cette adresse redirige bien vers ce PC. Vérifie-la en données mobiles.'
+      ? S.hosted ? HOSTED_ACCESS_OK : app.mode === 'server' ? SERVER_ACCESS_OK : 'Accès Internet actif si cette adresse redirige bien vers ce PC. Vérifie-la en données mobiles.'
       : 'Mode Wi-Fi local : les QR codes ne fonctionneront que sur le réseau local du PC. Les téléphones sans Wi-Fi ne pourront pas les ouvrir.';
     $('accessMode').style.color = publicHttps ? 'var(--ok, #167348)' : 'var(--warn, #a35b00)';
     const staffQrSource = '/qr/staff.svg' + kq;
@@ -3172,7 +3210,7 @@
     $('log').innerHTML = S.log.slice(0, 60).map(l => `<li><b>${hhmm(l.t)}</b> ${esc(l.msg)}</li>`).join('');
   }
 
-  $('connectBtn').onclick = () => act('/api/staff/connect', { code: $('code').value }, 'Connexion…');
+  $('connectBtn').onclick = () => { $('codeProblem').hidden = true; act('/api/staff/connect', { code: $('code').value }, 'Connexion…'); };
   $('reconnectBtn').onclick = () => act('/api/staff/kf', { action: 'reconnect' }, 'Reconnexion…');
   $('reconcilePending').onclick = () => act('/api/staff/reconcile-pending', {}, 'File KaraFun vérifiée ; envoi repris');
   $('clearTables').onclick = async () => {
