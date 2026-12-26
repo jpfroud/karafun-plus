@@ -1,0 +1,8 @@
+{
+  "aide": "Écrit par scripts/fiche-karafun.js : ce qui a fait les PDF, et leur empreinte. Vérifié par test/fiche-karafun.test.js.",
+  "sources": "19fb70e773fc5bfb553335da5d7d1d117c64c3e824326243e918847103881c94",
+  "pdf": {
+    "fiche-karafun.pdf": "ee66dcd6551122c229a72998314116804e3a4d87543390a86e97853c188fe037",
+    "fiche-karafun-stage.pdf": "913d69ad4f45da73ea3294647c4c7d385df90200b9e476100b8cecbc15700cb1"
+  }
+}

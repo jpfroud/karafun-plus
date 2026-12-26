@@ -57,8 +57,12 @@ Le guide « Premiers pas » montre des écrans de KaraFun, qui se met à jour so
   code et le QR masqués, et met la fiche à jour ; une image revue sans changement prend
   aussi la nouvelle version. Il ne prend pas la souris, ne change aucun réglage et referme
   ce qu'il ouvre ; KaraFun passe devant quelques secondes. L'écran « Participants » demande
-  File karaoké relié à KaraFun Stage, sa case cochée. Regarder la planche avant d'envoyer,
+  File karaoké relié à KaraFun Stage, sa case cochée ; « Permissions », une seule case
+  cochée dans Stage. Regarder la planche avant d'envoyer,
   et vérifier les zones entourées (`marks` de `public/first-steps.js`) des images changées.
+- **La fiche à imprimer.** Les PDF de `public/` montrent les mêmes images : après une image
+  refaite, `node scripts/fiche-karafun.js <dossier>` les refait ; relire les pages écrites
+  dans ce dossier. `test/fiche-karafun.test.js` échoue tant que ce n'est pas fait.
 - **KaraFun sur Mac.** Lancer à la main le workflow « Essai KaraFun Mac » : il ouvre KaraFun sur un
   Mac de GitHub, sans compte, et le photographie. `scripts/captures/mac.py` recadre ces photos,
   masque le code et met la fiche à jour. KaraFun Stage y exige un compte : le guide n'a pas

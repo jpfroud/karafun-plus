@@ -27,10 +27,12 @@ FICHE = RACINE / 'scripts' / 'guide-captures.json'
 CODE = {'qr': (85, 12, 112, 113), 'adresse': (52, 137, 176, 28)}
 IMAGES = {
     'karafun': {'fenetre': 'fenetre', 'pause': 'pause', 'options': 'options', 'telecommande': 'telecommande',
-                'code': 'telecommande', 'qr-ecran': 'telecommande'},
+                'code': 'telecommande', 'qr-ecran': 'telecommande', 'telecommande-permissions': 'permissions',
+                'reglages-file': 'reglages-file', 'reglages-banniere': 'reglages-banniere', 'reglages-musique': 'reglages-musique'},
     'stage': {'stage-fenetre': 'fenetre', 'stage-pause': 'pause', 'stage-options': 'options', 'stage-telecommande': 'telecommande',
               'stage-code': 'telecommande', 'stage-qr-ecran': 'telecommande', 'stage-participants': 'participants',
-              'stage-permissions': 'permissions', 'stage-rotation': 'rotation'},
+              'stage-permissions': 'permissions', 'stage-rotation': 'rotation', 'stage-telecommande-permissions': 'permissions',
+              'stage-reglages-file': 'reglages-file', 'stage-reglages-banniere': 'reglages-banniere', 'stage-musique': 'musique'},
 }
 IGNORER = {'code': list(CODE.values()), 'stage-code': list(CODE.values()), 'stage-participants': [(125, 118, 60, 28), (18, 120, 22, 24), (72, 0, 126, 46)],
            # Participants : les quatre chiffres du nom, la coche, qui dépend de l'accès donné,
