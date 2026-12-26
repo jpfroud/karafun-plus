@@ -83,6 +83,16 @@ def masquer(image, zones):
     return image
 
 
+def code_couvert(place, codes):
+    """Vrai si KaraFun a situé une seule adresse, et sous le masque : sinon le code resterait lisible."""
+    if len(codes) != 1:
+        return False
+    x, y, l, h = codes[0]
+    gauche, haut, largeur, hauteur = CODE['adresse']
+    gauche, haut = gauche + place[0], haut + place[1]
+    return gauche <= x and haut <= y and x + l <= gauche + largeur and y + h <= haut + hauteur
+
+
 def refaire(photo, place, nom, taille):
     x, y = place
     image = photo.convert('RGB').crop((x, y, x + taille[0], y + taille[1]))
@@ -142,6 +152,7 @@ def main():
             print(f'{logiciel} {ecrans["version"]}')
             for absent in ecrans['absents']:
                 print(f'  pas vu : {absent}')
+            codes = {ecran['nom']: ecran['code'] for ecran in ecrans['ecrans']}
             vues, nouvelles = [], {}
             for nom, ecran in IMAGES[logiciel].items():
                 fichier = Path(photos, f'{ecran}.png')
@@ -156,6 +167,9 @@ def main():
                     vues.append(nom)
                 elif part >= PERDUE:
                     print(f'  {nom} : INTROUVABLE ({part:.0%}), à recadrer à la main')
+                    echec = True
+                elif nom.endswith('code') and not code_couvert(place, codes.get(ecran, [])):
+                    print(f'  {nom} : A CHANGÉ ({part:.2%}), le code n\'est plus sous le masque : à refaire à la main')
                     echec = True
                 else:
                     apres = refaire(photo, place, nom, avant.size)
