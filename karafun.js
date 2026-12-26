@@ -316,6 +316,29 @@ const PAGE_AUTO_LIMIT = 9;
 const DISCOVERY_STEPS_MS = [5000, 15000, 30000, 60000, 120000];
 const DISCOVERY_SPREAD_MIN_MS = 300000;
 const DISCOVERY_COVER_MS = 420000;
+// Chez un hébergeur qui compte les lectures (`karafunPages`, lib/hosted.js), les
+// bars d'une même adresse se partagent celles que KaraFun accepte : le nombre
+// permis dans l'heure vient de lui, et une heure qu'il n'a pas encore écrite en
+// permet deux. Une lecture reste pour un clic du bar dès que deux sont permises.
+// KaraFun fermé : deux relances, puis l'arrêt et le clic du bar ; une autre
+// panne : les mêmes délais, puis 5 min. Une relance sans lecture permise attend
+// l'heure pleine, ou que l'hébergeur en donne une de plus (followPages), à qui
+// le rapport du bar la demande (pagesReport).
+const HOST_UNKNOWN_HOUR_PAGES = 2;
+const HOST_STEPS_MS = [30000, 120000];
+const HOST_WAIT_REASON = 'KaraFun n’est pas encore relié';
+// Un autre code essayé pendant une connexion qui marche, sans lecture permise :
+// la demande faite à l'hébergeur tient une minute.
+const HOST_CLICK_MS = 60000;
+// Même mode seulement : l'URL KCS est aussi gardée sur le disque du bar, à côté
+// de l'identité, pour qu'une file relancée rejoigne la session de KaraFun sans
+// relire la page. Elle contient un jeton : jamais dans un journal, un rapport ni
+// une page. Vieille de plus de 24 h, elle ne sert plus. Reprise du disque, ou de
+// la soirée d'avant, elle n'a encore rien prouvé (`unproven`) : une session vide
+// l'efface tout de suite, et 3 échecs du réseau (au lieu de 20) suffisent à
+// relire la page.
+const LINK_MAX_AGE_MS = 24 * HOUR_MS;
+const LINK_FAIL_REDISCOVER = 3;
 // URL KCS gardée en échec 20 fois de suite sans refus de KaraFun (erreur,
 // coupure 1006, délai dépassé : le réseau plutôt que l'URL), soit environ
 // 9 min : la page est relue une fois pour la vérifier, si le budget le
@@ -457,13 +480,25 @@ function readPages(file) {
   } catch { return null; }
 }
 
+// URL KCS gardée sur le disque pour ce code, ou null.
+function readLink(file, code, now = Date.now()) {
+  if (!file) return null;
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')), age = now - saved.at;
+    if (saved.code !== code || !(age >= 0 && age < LINK_MAX_AGE_MS) || typeof saved.url !== 'string') return null;
+    return new URL(saved.url).protocol === 'wss:' && !saved.url.includes('#') ?
+      { code, url: saved.url, at: saved.at, unproven: true, saved: true } : null;
+  } catch { return null; }
+}
+
 const limitMessage = (until, appMode = 'pc') => appMode === 'server' ?
   `KaraFun limite les essais depuis le serveur de la file jusqu’à ${clock(until, true)} : inutile de cliquer, la file réessaiera seule. Un téléphone, en Wi-Fi ou en 4G/5G, n’est pas concerné.` :
   `KaraFun limite les essais depuis cette connexion jusqu’à ${clock(until, true)} : inutile de cliquer, la file réessaiera seule. Un téléphone sur un autre réseau (4G/5G) n’est pas concerné.`;
 const BUSY_REASON = 'Trop d’essais auprès de KaraFun cette heure-ci';
 
 class KaraFunBridge extends EventEmitter {
-  constructor({ logDir, bases, identityFile = null, log = null, lockOwner = null, budgetFile = null, appMode = 'pc' } = {}) {
+  constructor({ logDir, bases, identityFile = null, log = null, lockOwner = null, budgetFile = null, appMode = 'pc',
+    hostPages = null, linkFile = null } = {}) {
     super();
     this.bases = bases || ['https://www.karafun.com', 'https://www.karafun.fr'];
     this.baseIdx = 0;
@@ -498,6 +533,7 @@ class KaraFunBridge extends EventEmitter {
       const { port } = this.identityLock.holder;
       this.identityNotice = `Une autre File karaoké tourne déjà depuis ce dossier${port ? ` (port ${port})` : ''} : celle-ci prend un nom KaraFun provisoire pour ne pas lui voler le sien. Ferme l’une des deux.`;
       identityFile = null;
+      linkFile = null;
     }
     this.identityFile = identityFile;
     const identity = loadIdentity(identityFile);
@@ -551,9 +587,21 @@ class KaraFunBridge extends EventEmitter {
     // Découverte : pages lues pendant l'heure pleine en cours (toutes, et
     // celles des essais automatiques), limite posée par un refus de KaraFun,
     // URL KCS de la dernière découverte réussie. Cette URL contient un jeton :
-    // elle reste en mémoire, jamais écrite. Le compteur et la limite, sans
-    // secret, sont gardés dans `budgetFile` pour survivre à un redémarrage.
+    // elle reste en mémoire ; seul le mode hébergé l'écrit, dans `linkFile`
+    // (LINK_MAX_AGE_MS). Le compteur et la limite, sans secret, sont gardés
+    // dans `budgetFile` pour survivre à un redémarrage.
     this.budgetFile = budgetFile;
+    this.linkFile = linkFile;
+    // Lectures permises par l'hébergeur : fonction qui rend { hour, max, until }
+    // ou null (il ne compte pas : 12 et 9).
+    this._hostPages = typeof hostPages === 'function' ? hostPages : () => null;
+    this._hostSeen = null;     // dernier nombre permis vu, { hour, max }
+    this._pageGranted = false; // une lecture de plus donnée à une file qui attendait
+    this._pageWait = false;    // le prochain essai lit la page…
+    this._pageDue = 0;         // …et se ferait à ce moment si une lecture était permise
+    this._checkWanted = false; // l'URL gardée serait vérifiée si une lecture était permise
+    this._asked = null;        // connexion demandée ('click' du bar, 'start'), pas encore obtenue
+    this._codeClickAt = null;  // autre code refusé faute de lecture permise
     this._pages = { hour: null, used: 0, auto: 0 };
     this._limit = null;
     this._window = null;
@@ -589,9 +637,9 @@ class KaraFunBridge extends EventEmitter {
       this._limit = { until: saved.limitUntil, retryAt: Math.max(saved.limitRetryAt ?? 0, saved.limitUntil) };
     }
     if (!this._pages.used && !this._limit) return;
-    this._record('info', 'budget-repris', { pages: { used: this._pages.used, limit: PAGE_LIMIT },
+    this._record('info', 'budget-repris', { pages: { used: this._pages.used, limit: this._pageRules(now).max },
       ...(this._limit ? { limitedUntil: new Date(this._limit.until).toISOString() } : {}) });
-    this._log(`KaraFun : page déjà lue ${this._pages.used}/${PAGE_LIMIT} fois cette heure avant le redémarrage${this._limit ? ` ; KaraFun limite les essais jusqu’à ${clock(this._limit.until, true)}` : ''}${this._stoppedHour != null ? ' ; essais déjà arrêtés cette heure (KaraFun fermé)' : ''}.`);
+    this._log(`KaraFun : page déjà lue ${this._pages.used}/${this._pageRules(now).max} fois cette heure avant le redémarrage${this._limit ? ` ; KaraFun limite les essais jusqu’à ${clock(this._limit.until, true)}` : ''}${this._stoppedHour != null ? ' ; essais déjà arrêtés cette heure (KaraFun fermé)' : ''}.`);
   }
 
   _savePages(now = Date.now()) {
@@ -612,24 +660,116 @@ class KaraFunBridge extends EventEmitter {
     return this._pages;
   }
 
+  // Pages permises dans l'heure : toutes, et celles des essais automatiques.
+  _pageRules(now = Date.now()) {
+    const host = this._hostPages();
+    if (!host) return { max: PAGE_LIMIT, auto: PAGE_AUTO_LIMIT };
+    const max = host.hour === Math.floor(now / HOUR_MS) * HOUR_MS ? host.max : HOST_UNKNOWN_HOUR_PAGES;
+    return { max, auto: max >= 2 && !this._pageGranted ? max - 1 : max };
+  }
+
   // Essais automatiques encore permis cette heure : 9 au plus, sans jamais
   // dépasser les 12 pages au total. Les clics du bar, le démarrage et un
-  // nouveau code prennent d'abord les 3 pages gardées pour eux.
+  // nouveau code prennent d'abord les 3 pages gardées pour eux. Chez un
+  // hébergeur, voir HOST_UNKNOWN_HOUR_PAGES ; une lecture donnée à une file
+  // qui attendait sert à son essai automatique.
   _autoLeft(now = Date.now()) {
-    const pages = this._pageBudget(now);
-    return Math.max(0, Math.min(PAGE_AUTO_LIMIT - pages.auto, PAGE_LIMIT - pages.used));
+    const pages = this._pageBudget(now), { max, auto } = this._pageRules(now);
+    return Math.max(0, Math.min(this._pageGranted ? max : auto - pages.auto, max - pages.used));
   }
 
   _canReadPage(byBar, now = Date.now()) {
-    return byBar ? this._pageBudget(now).used < PAGE_LIMIT : this._autoLeft(now) > 0;
+    return byBar ? this._pageBudget(now).used < this._pageRules(now).max : this._autoLeft(now) > 0;
   }
 
   // Vérification automatique de l'URL gardée par la page : jamais avant
   // l'essai prévu après une limite de KaraFun (l'URL reste réessayée), et
-  // `reserve` pages automatiques de l'heure laissées aux autres relances.
+  // `reserve` pages automatiques de l'heure laissées aux autres relances (chez
+  // un hébergeur, aucune : il en donne une de plus à qui en demande).
   _canCheckPage(reserve = 0, now = Date.now()) {
-    return !this._limitPending(now) && this._autoLeft(now) > reserve;
+    const host = !!this._hostPages();
+    const allowed = !this._limitPending(now) && this._autoLeft(now) > (host ? 0 : reserve);
+    this._checkWanted = host && !allowed && !this._limitPending(now);
+    return allowed;
   }
+
+  // ---------------------------------------------------------------- hébergeur
+  // Refus de KaraFun reçu par un autre bar de la même adresse : comme un refus
+  // reçu ici. Essai 5 à 60 s après, pas tous les bars à la fois.
+  _followHostLimit(now = Date.now()) {
+    const until = this._hostPages()?.until;
+    if (!until || until <= now || until - now > RETRY_AFTER_MAX_MS || this._limit?.until >= until) return;
+    this._limit = { until, retryAt: until + HOUR_JITTER_MIN_MS + Math.round(HOUR_JITTER_SPAN_MS * this.random()) };
+    this._savePages(now);
+    this._log(`KaraFun : essais limités jusqu’à ${clock(until, true)}, dit l’hébergeur.`);
+  }
+
+  // Appelé toutes les 2 s (server.js) : le nombre permis a pu changer. Une
+  // lecture de plus alors que la file en attendait une : elle lit tout de
+  // suite, ou à la fin du délai normal de sa relance.
+  followPages(now = Date.now()) {
+    if (!this._hostPages()) { this._hostSeen = null; this._pageGranted = false; return; }
+    if (this.ready) this._keepLink();
+    this._followHostLimit(now);
+    const hour = Math.floor(now / HOUR_MS), seen = this._hostSeen;
+    // Tout début d'heure : le compte de KaraFun n'est peut-être pas remis à zéro.
+    if (now - hour * HOUR_MS < HOUR_JITTER_MIN_MS) return;
+    if (seen?.hour !== hour) this._pageGranted = false;
+    this._hostSeen = { hour, max: this._pageRules(now).max };
+    if (seen?.hour === hour && this._hostSeen.max > seen.max && (this._pageHeld() || this._checkHeld(now))) this._pageGranted = true;
+    if (this._phase !== 'retry') return;
+    const limit = this._limitActive(now);
+    if (limit) {
+      if (this._pageWait && this.retryAt < limit.until) this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' });
+    } else if (this._pageGranted && this._autoLeft(now) > 0) {
+      // Vérification de l'URL gardée : la connexion est refaite d'abord, et lit
+      // la page si la session est toujours vide.
+      if (this._checkWanted) { this._checkWanted = false; this._open(); }
+      else if (this._pageHeld()) {
+        this._schedule(Math.max(now, this._pageDue), now);
+        this.emit('change');
+      }
+    }
+  }
+
+  // La file voudrait lire la page et n'en a plus le droit (hors refus de KaraFun).
+  _pageBlocked(now = Date.now()) {
+    if (this._limitActive(now) || this._canReadPage(false, now)) return false;
+    return (this._phase === 'retry' && this._pageWait) || this._checkHeld(now) || this._codeAsked(now);
+  }
+  // Prochain essai repoussé faute de lecture permise.
+  _pageHeld() { return this._phase === 'retry' && this._pageWait && this.retryAt > this._pageDue; }
+  // Vérification de l'URL gardée due, sans connexion revenue d'elle-même.
+  _checkHeld(now) {
+    return this._checkWanted && !(this.connected && this._link.provenAt != null && now - this._link.provenAt >= LINK_STABLE_MS);
+  }
+  _codeAsked(now) { return this._codeClickAt != null && now - this._codeClickAt < HOST_CLICK_MS; }
+
+  // Pour le rapport à l'hébergeur (docs/MODE-HEBERGE.md). `evening` : une soirée
+  // est ouverte chez lui. Ni code ni URL.
+  pagesReport({ evening = false, now = Date.now() } = {}) {
+    const pages = this._pageBudget(now), limit = this._limitActive(now);
+    const first = this._asked === 'click' || this._codeAsked(now) || (evening && this._asked === 'start');
+    return { hour: pages.hour * HOUR_MS, used: pages.used, refusedUntil: limit ? limit.until : null,
+      wants: !this._pageBlocked(now) ? null : first ? 'first' : 'retry' };
+  }
+
+  // URL KCS de la connexion en cours, gardée sur le disque.
+  _keepLink() {
+    const kcs = this._kcs;
+    if (!this.linkFile || !kcs || kcs.saved || kcs.code !== this.code || !this._hostPages()) return;
+    kcs.saved = true; // disque plein : la page sera relue au prochain démarrage
+    writeJson(this.linkFile, { code: kcs.code, url: kcs.url, at: kcs.at });
+  }
+
+  // Elle ne sert plus : refusée, autre code, ou KaraFun déconnecté par le bar.
+  forgetLink() {
+    if (this._kcs) this._kcs.saved = false;
+    if (!this.linkFile) return;
+    try { fs.unlinkSync(this.linkFile); } catch { /* aucune gardée */ }
+  }
+
+  _storedLink(code) { return this.code == null && this._hostPages() ? readLink(this.linkFile, code) : null; }
 
   // Une page de plus. Le fichier est relu d'abord : une autre File karaoké
   // du même dossier (même connexion Internet) a pu en lire aussi.
@@ -638,6 +778,8 @@ class KaraFunBridge extends EventEmitter {
     if (saved?.hour === pages.hour) { pages.used = Math.max(pages.used, saved.used); pages.auto = Math.max(pages.auto, saved.auto); }
     pages.used++;
     if (!byBar) pages.auto++;
+    this._pageGranted = this._checkWanted = false;
+    this._codeClickAt = null;
     this._savePages(now);
   }
 
@@ -677,6 +819,7 @@ class KaraFunBridge extends EventEmitter {
   _pageGate(at, now = Date.now()) {
     const limit = this._limitActive(now);
     if (limit) at = Math.max(at, limit.retryAt);
+    this._pageDue = at;
     if (Math.floor(at / HOUR_MS) === this._pageBudget(now).hour && this._autoLeft(now) <= 0) at = this._nextWindow(now);
     return at;
   }
@@ -691,6 +834,12 @@ class KaraFunBridge extends EventEmitter {
   _discoveryAt(now, closed = false) {
     const step = this._discoveryFailures;
     const left = this._autoLeft(now);
+    if (this._hostPages()) {
+      if (closed && (step >= HOST_STEPS_MS.length || this._limitActive(now) ||
+        (!step && this._stoppedHour === Math.floor(now / HOUR_MS)))) return null;
+      const delay = HOST_STEPS_MS[step] ?? DISCOVERY_SPREAD_MIN_MS;
+      return this._pageGate(now + Math.round(delay * (0.95 + 0.1 * this.random())), now);
+    }
     if (closed && (step >= DISCOVERY_STEPS_MS.length || left <= 0 || this._limitActive(now) ||
       (!step && this._stoppedHour === Math.floor(now / HOUR_MS)))) return null;
     if (left <= 0) return this._pageGate(now, now);
@@ -706,6 +855,7 @@ class KaraFunBridge extends EventEmitter {
   // `code` : code de fermeture du WebSocket ; `cause` : raison de l'oubli.
   _forgetKcs(code = null, cause = code == null ? 'erreur ou délai dépassé' : 'fermeture') {
     if (!this._kcs) return;
+    this.forgetLink();
     this._kcs = null;
     this._record('info', 'url-kcs-oubliee', { code, cause });
   }
@@ -1042,12 +1192,17 @@ class KaraFunBridge extends EventEmitter {
   // ou pour un nouveau code.
   // Rend 'kept', 'started' ou { ok: false, reason, message } pour le bar ;
   // `this.code` dit ensuite quel code le pont garde.
-  connect(code) {
+  // `byBar` : clic du bar. Chez un hébergeur, une connexion que personne n'a
+  // demandée (démarrage, soirée qui rouvre) ne prend pas la lecture gardée pour
+  // un clic ; ailleurs, elle compte comme un clic.
+  connect(code, { byBar = true } = {}) {
     code = String(code || '').replace(/\D/g, '');
     if (!code) throw new Error('Code KaraFun manquant');
     if (this.code === code && !this._unreadableAlert() && this._keepCurrent()) return 'kept';
-    const sameCode = this.code === code;
-    if (!this._isLocal() && !(sameCode && this._kcs?.code === code)) {
+    const sameCode = this.code === code, host = !!this._hostPages(), asked = byBar ? 'click' : 'start';
+    if (!host) byBar = true;
+    if (!this._isLocal() && !(sameCode && this._kcs?.code === code) && !this._storedLink(code)) {
+      this._followHostLimit();
       const now = Date.now(), limit = this._limitActive(now);
       // Même code, ou code retenu au démarrage pendant une limite reprise du
       // fichier : KaraFun refuserait, rien n'est relu. Sans essai prévu
@@ -1059,13 +1214,19 @@ class KaraFunBridge extends EventEmitter {
           if (!sameCode) this._restart(code, false);
           this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' });
         }
+        this._asked = asked;
         return { ok: false, reason: 'limited', message: limitMessage(limit.until, this.appMode) };
       }
-      if (!this._canReadPage(true, now)) {
+      if (!this._canReadPage(byBar, now)) {
         // Budget épuisé : un autre code (faute de frappe probable) ne coupe
         // pas une connexion ouverte, prête ou en cours ; le code actuel reste
         // en place. Une simple recherche de page en cours ne compte pas.
         if (!sameCode && this.code && this.connected && this._keepCurrent()) {
+          if (host) {
+            this._codeClickAt = now;
+            return { ok: false, reason: 'budget', message: 'KaraFun n’accepte que quelques essais par heure : la connexion actuelle est gardée. ' +
+              `Réessaie l’autre code dans une minute, sinon à partir de ${clock((Math.floor(now / HOUR_MS) + 1) * HOUR_MS)}.` };
+          }
           return { ok: false, reason: 'budget',
             message: `${BUSY_REASON} : la connexion actuelle est gardée ; un autre code pourra être essayé à partir de ${clock((Math.floor(now / HOUR_MS) + 1) * HOUR_MS)}.` };
         }
@@ -1073,7 +1234,13 @@ class KaraFunBridge extends EventEmitter {
         // essai attend l'heure pleine.
         if (!sameCode || this._phase !== 'retry') {
           this._restart(code, sameCode);
-          this._retry(BUSY_REASON, { mode: 'page', detail: `${BUSY_REASON}.` });
+          this._retry(host ? HOST_WAIT_REASON : BUSY_REASON, { mode: 'page', detail: `${host ? HOST_WAIT_REASON : BUSY_REASON}.` });
+        }
+        this._asked = asked;
+        if (host) {
+          if (this._pageWait) this._pageDue = now; // une lecture donnée sert tout de suite
+          return { ok: false, reason: 'budget',
+            message: `KaraFun n’accepte que quelques essais par heure. Le prochain se fait tout seul, à ${clock(this.retryAt, true)} au plus tard.` };
         }
         return { ok: false, reason: 'budget', message: `${BUSY_REASON} : prochain essai automatique à ${clock(this.retryAt)}.` };
       }
@@ -1083,7 +1250,9 @@ class KaraFunBridge extends EventEmitter {
     // la dernière attente arrêterait les essais).
     if (sameCode && this._phase === 'retry' && this._retryKind === 'closed' && this._discoveryFailures > 0) this._discoveryFailures--;
     this._restart(code, sameCode);
-    this._open({ byBar: true });
+    this._asked = asked;
+    if (host && asked === 'start' && this._kcs) this._kcs.unproven = true;
+    this._open({ byBar });
     return 'started';
   }
 
@@ -1092,6 +1261,7 @@ class KaraFunBridge extends EventEmitter {
   hold(code) { if (this.code == null) this._restart(String(code).replace(/\D/g, ''), false); }
 
   _restart(code, sameCode) {
+    const stored = this._storedLink(code);
     // Autre installation : chœurs par défaut à relever de nouveau. Le même
     // KaraFun peut continuer sous un nouveau code avec des chœurs réglés en
     // direct : chaîne inconnue, et des chœurs déjà changés (même avant une
@@ -1106,7 +1276,8 @@ class KaraFunBridge extends EventEmitter {
       // Nouveau code : l'URL de l'ancien est oubliée, pas le budget de l'heure ;
       // un arrêt des essais de l'ancien ne prive pas celui-ci de relances
       // rapides (au démarrage, l'arrêt repris du fichier est gardé).
-      this._kcs = null;
+      if (!stored) this.forgetLink();
+      this._kcs = stored;
       if (this.code != null) this._stoppedHour = null;
       this._socketFailures = 0; this._discoveryFailures = 0; this._urlFailures = 0; this._appLeftStreak = 0;
     }
@@ -1166,7 +1337,15 @@ class KaraFunBridge extends EventEmitter {
       return;
     }
     // Filet de sécurité : les relances sont déjà prévues dans le budget.
-    if (!this._canReadPage(byBar)) { this._retry(BUSY_REASON, { mode: 'page', detail: `${BUSY_REASON}.` }); return; }
+    this._followHostLimit();
+    const host = !!this._hostPages();
+    if (host && this._limitActive()) { this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' }); return; }
+    if (!this._canReadPage(byBar)) {
+      const reason = host ? HOST_WAIT_REASON : BUSY_REASON;
+      // Hébergeur : la série de « KaraFun fermé » continue après l'attente, sans repartir.
+      this._retry(reason, { mode: 'page', detail: `${reason}.`, kind: host && this._retryKind === 'closed' ? 'closed' : null });
+      return;
+    }
     this._countPage(byBar);
     this._record('info', 'connexion', opening);
     this._setPhase('discovering');
@@ -1199,7 +1378,7 @@ class KaraFunBridge extends EventEmitter {
     if (!found.settings) { this._discoveryFailed({ ...found, sentAt }); return; }
     this._record('info', 'discovery', { host: found.host, status: found.status, keys: found.keys });
     if (!found.settings.kcs_url) { this._openLegacy(base, active); return; }
-    this._kcs = { code: this.code, url: found.settings.kcs_url };
+    this._kcs = { code: this.code, url: found.settings.kcs_url, at: Date.now() };
     this._urlFailures = 0;
     // Page lue pour une autre raison (clic, nouveau code, URL refusée,
     // relecture des 20 connexions) : plus de vérification avant la prochaine
@@ -1265,7 +1444,7 @@ class KaraFunBridge extends EventEmitter {
     // `nextAt` null : essais arrêtés.
     const limit = this._limitActive();
     this._record('info', 'discovery-error', { kind, status, host, finalHost, keys, message: this.lastError,
-      pages: { used: this._pageBudget().used, limit: PAGE_LIMIT }, nextAt: this.retryAt == null ? null : new Date(this.retryAt).toISOString(),
+      pages: { used: this._pageBudget().used, limit: this._pageRules().max }, nextAt: this.retryAt == null ? null : new Date(this.retryAt).toISOString(),
       ...(limit ? { limitedUntil: new Date(limit.until).toISOString() } : {}) });
   }
 
@@ -1292,11 +1471,15 @@ class KaraFunBridge extends EventEmitter {
       this._appLeftChecked = false;
       this._appLeftStreak = 1;
       this._emptyCheck = { step: 0, at: now };
+      this._checkWanted = false;
+      this._asked = null;
+      if (this._kcs) this._kcs.unproven = false;
     }
     // Premier « KaraFun fermé » après une autre panne (réseau coupé au
     // démarrage…), y compris l'URL gardée refusée : la série de relances
     // rapides repart de 5 s.
     if (kind === 'closed' && this._retryKind !== 'closed') this._discoveryFailures = 0;
+    this._pageWait = mode !== 'socket';
     if (mode === 'stop') { this._stop(reason, kind); return; }
     let at;
     if (mode === 'socket') {
@@ -1311,20 +1494,25 @@ class KaraFunBridge extends EventEmitter {
     } else at = this._pageGate(now, now);
     const delay = at - now;
     this._failures++;
-    this.retryAt = at;
+    this._schedule(at, now);
     this._retryReason = reason;
     this._retryKind = kind;
     this._setPhase('retry');
     // Une même panne n'écrit qu'une ligne, puis une toutes les 10 relances.
     if (same !== this._lastLoggedRetry || this._failures % 10 === 0) {
       this._lastLoggedRetry = same;
-      const pages = mode === 'socket' ? '' : ` Page KaraFun : ${this._pageBudget(now).used}/${PAGE_LIMIT} cette heure.`;
+      const pages = mode === 'socket' ? '' : ` Page KaraFun : ${this._pageBudget(now).used}/${this._pageRules(now).max} cette heure.`;
       const when = delay > 120000 ? `Nouvel essai à ${clock(at)} (dans ${duration(delay)})` : `Nouvel essai dans ${duration(delay)}`;
       this._log(`KaraFun : ${detail || reason}${pages} ${when} (essai ${this._tries + 1}).`);
     }
-    const generation = this._generation;
-    this.retryTimer = setTimeout(() => { if (generation === this._generation) this._open(); }, delay);
     this.emit('change');
+  }
+
+  _schedule(at, now) {
+    clearTimeout(this.retryTimer);
+    this.retryAt = at;
+    const generation = this._generation;
+    this.retryTimer = setTimeout(() => { if (generation === this._generation) this._open(); }, at - now);
   }
 
   // KaraFun fermé ou code changé, relances rapides finies (depuis _retry,
@@ -1334,6 +1522,7 @@ class KaraFunBridge extends EventEmitter {
   // en … » comptés depuis le clic.
   _stop(reason, kind) {
     this.retryTimer = this.retryAt = null;
+    this._pageWait = this._checkWanted = false;
     this._retryReason = reason;
     this._retryKind = kind;
     this._discoveryFailures = 0;
@@ -1344,8 +1533,8 @@ class KaraFunBridge extends EventEmitter {
     this._lastLoggedRetry = null;
     this._startedAt = null;
     this._setPhase('stopped');
-    const pages = { used: this._pageBudget().used, limit: PAGE_LIMIT };
-    this._log(`KaraFun : ${reason}. Plus d’essai automatique : clique sur « Reconnecter » une fois KaraFun ouvert. Page KaraFun : ${pages.used}/${PAGE_LIMIT} cette heure.`);
+    const pages = { used: this._pageBudget().used, limit: this._pageRules().max };
+    this._log(`KaraFun : ${reason}. Plus d’essai automatique : clique sur « Reconnecter » une fois KaraFun ouvert. Page KaraFun : ${pages.used}/${pages.limit} cette heure.`);
     this._record('info', 'essais-arretes', { reason, pages });
     this.emit('change');
   }
@@ -1366,6 +1555,7 @@ class KaraFunBridge extends EventEmitter {
       if (this.ready) {
         this.unreachable = false; this.lastError = null;
         if (this.nameConflictSince == null) this._setPhase('ready');
+        this._keepLink();
       }
       this.emit(name, data);
     }
@@ -1506,6 +1696,13 @@ class KaraFunBridge extends EventEmitter {
           this._retry(LEFT_REASON, { mode: 'stop', kind: 'closed' });
           return;
         }
+        // URL d'avant l'arrêt de la file, ou de la soirée d'hier, et session
+        // vide : KaraFun a fini cette session entre-temps.
+        if (brief && this._kcs?.unproven) {
+          this._forgetKcs(null, 'session vide au démarrage');
+          this._retry(LEFT_REASON, { mode: 'page' });
+          return;
+        }
         // Vérifications de l'URL gardée, trois au plus par coupure : elle
         // n'est remplacée que par celle que donne la page (_open) ; sinon,
         // réessayée comme avant. Aucune à partir des 20 reconnexions : leur
@@ -1595,7 +1792,7 @@ class KaraFunBridge extends EventEmitter {
           { mode: kept ? 'page' : 'closed', kind: limited ? 'limited' : 'closed' });
         return;
       }
-      if (++this._urlFailures < URL_FAIL_REDISCOVER || !this._kcs || !this._canCheckPage()) { this._retry(reason); return; }
+      if (++this._urlFailures < (this._kcs?.unproven ? LINK_FAIL_REDISCOVER : URL_FAIL_REDISCOVER) || !this._kcs || !this._canCheckPage()) { this._retry(reason); return; }
       this._urlFailures = 0;
       this._kcs.check = true;
       this._retry(reason, { mode: 'page' });
@@ -1720,6 +1917,8 @@ class KaraFunBridge extends EventEmitter {
   }
 
   disconnect() {
+    this._pageWait = this._checkWanted = this._pageGranted = false;
+    this._asked = this._codeClickAt = null;
     this._forgetSession();
     this._generation++;
     clearTimeout(this.retryTimer);
@@ -1743,7 +1942,10 @@ class KaraFunBridge extends EventEmitter {
     const limit = this._limitActive(now), pages = this._pageBudget(now);
     const wait = (this.retryAt ?? now) - now;
     const limited = phase === 'retry' && this._retryKind === 'limited' && limit;
+    // Hébergeur : plus de lecture permise. L'heure est la plus tardive possible.
+    const held = this._pageHeld() && !!this._hostPages();
     const retry = limited ? `KaraFun limite les essais jusqu’à ${clock(limit.until, true)}` :
+      held ? `${HOST_WAIT_REASON} : prochain essai à ${clock(this.retryAt, true)} au plus tard` :
       this._retryKind === 'closed' ? `${CLOSED_REASON} : prochain essai à ${clock(this.retryAt ?? now)}` :
       wait > 120000 ? `${this._retryReason} : prochain essai à ${clock(this.retryAt)}` :
       `${this._retryReason} : nouvel essai dans ${duration(wait)}${this._tries > 1 ? ` (essai ${this._tries + 1})` : ''}`;
@@ -1796,7 +1998,7 @@ class KaraFunBridge extends EventEmitter {
       alert: phase !== 'stopped' && conflict ? `KaraFun garde encore l’ancienne connexion de ${conflict.holder} (première connexion depuis une mise à jour, ou autre File karaoké avec le même nom). La file redemande ce nom toutes les 4 s pour garder ses droits d’administrateur et en prendra un autre ${later}. D’ici là, KaraFun refuse les commandes de la file : elle garde les titres et les enverra ensuite. Lance ou passe un titre dans KaraFun. Tu peux aussi prendre un autre nom maintenant, puis lui redonner les droits dans KaraFun.` :
         limited ? limitMessage(limit.until, this.appMode) : unreadable,
       // Pages de découverte de l'heure pleine en cours (sans secret).
-      discovery: { used: pages.used, limit: PAGE_LIMIT, hourEndsAt: (pages.hour + 1) * HOUR_MS, limitedUntil: limit ? limit.until : null },
+      discovery: { used: pages.used, limit: this._pageRules(now).max, hourEndsAt: (pages.hour + 1) * HOUR_MS, limitedUntil: limit ? limit.until : null },
     };
   }
 

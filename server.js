@@ -4508,6 +4508,7 @@ function staffReport() {
       barDefault: Object.hasOwn(barOptions.options, key) ? barOptions.options[key] : factory[key] })),
     tonight: settings, firstSteps: firstSteps.report(), alerts: reportAlerts(),
     songAllowance: songAllowance.report(),
+    ...(hosted.enabled ? { karafunPages: bridge?.pagesReport?.({ evening: hosted.access().evening }) } : {}),
     tells: ready ? { askOptions: bridge.preferences?.askOptions, singerRotation: bridge.preferences?.singerRotation,
       rights: Object.fromEntries(['viewQueue', 'addToQueue', 'manageQueue', 'managePlayback', 'manageVolumes'].map(key => [key, right(key)])) } : null });
 }
@@ -5191,6 +5192,10 @@ function runCatalogWork(load) {
     }
   });
 }
+// Hébergeur qui compte les lectures de KaraFun : ses bars partagent une adresse.
+// Une liste sert alors une heure, une recherche dix minutes.
+const LIST_SHARED_MS = 60 * 60 * 1000, SEARCH_SHARED_MS = 10 * 60 * 1000;
+const catalogTtl = (alone, shared) => hosted.karafunPages?.() ? shared : alone;
 async function readCatalog(reader, key, ttlMs, load) {
   // Le bar garde toujours sa recherche même si les clients remplissent la file.
   if (reader.kind === 'staff' || reader.kind === 'pc-local') return load();
@@ -8030,7 +8035,7 @@ const handlers = {
   'POST /api/staff/connect': async (req, res, body) => {
     const code = String(body.code || '').replace(/\D/g, '');
     if (!code) throw new Error('Code KaraFun manquant : recopie les chiffres affichés dans la télécommande de KaraFun.');
-    return connectionAnswer(connectKaraFun(code));
+    return connectionAnswer(connectKaraFun(code, { byBar: true }));
   },
   // « Déconnecter KaraFun » : la file reste, plus rien ne part, KaraFun garde ce
   // qu'il a. Disque plein : c'est fait, mais un redémarrage reconnecterait.
@@ -9097,7 +9102,7 @@ const handlers = {
     else if (body.action === 'restart') startRestart();
     else if (body.action === 'reconnect') {
       if (!CODE) throw new Error('Pas de code KaraFun : saisis d’abord le code affiché dans KaraFun.');
-      return connectionAnswer(connectKaraFun());
+      return connectionAnswer(connectKaraFun(CODE, { byBar: true }));
     }
     else if (body.action === 'new-name') { bridge.forceNewName(); sched._event?.('karafun.renamed', {}); }
     else if (body.action === 'dismiss-notice') bridge.dismissIdentityNotice?.();
@@ -9348,7 +9353,7 @@ const server = http.createServer(async (req, res) => {
         const q = String(u.searchParams.get('q') || '').trim();
         if (q.length < 2) return send(res, 200, []);
         if (!bridge) return send(res, 503, { error: 'KaraFun non connecté' });
-        try { return send(res, 200, await readCatalog(reader, `search:${q.toLowerCase()}`, 15000,
+        try { return send(res, 200, await readCatalog(reader, `search:${q.toLowerCase()}`, catalogTtl(15000, SEARCH_SHARED_MS),
           () => bridge.search(q).then(rememberBattleSongs))); }
         catch (e) { if (catalogBusy(res, e)) return; return send(res, 502, { error: `Recherche KaraFun impossible : ${e.message}` }); }
       }
@@ -9358,17 +9363,17 @@ const server = http.createServer(async (req, res) => {
           const c = catalog();
           if (p.endsWith('/categories')) {
             const type = u.searchParams.get('type');
-            const categories = await readCatalog(reader, `categories:${type}`, 120000, () => c.categories(type));
+            const categories = await readCatalog(reader, `categories:${type}`, catalogTtl(120000, LIST_SHARED_MS), () => c.categories(type));
             return send(res, 200, (Array.isArray(categories) ? categories : []).map(cat => ({ ...cat, img: coverUrl(cat?.img) })));
           }
           if (p.endsWith('/highlights')) {
             const type = u.searchParams.get('type');
-            return send(res, 200, await readCatalog(reader, `highlights:${type}`, 60000,
+            return send(res, 200, await readCatalog(reader, `highlights:${type}`, catalogTtl(60000, LIST_SHARED_MS),
               () => c.highlights(type).then(rememberBattleSongs)));
           }
           const filter = u.searchParams.get('filter');
           const offset = Number(u.searchParams.get('offset') || 0);
-          const page = await readCatalog(reader, `songs:${filter}:${offset}`, 60000, () => c.songs(filter, offset));
+          const page = await readCatalog(reader, `songs:${filter}:${offset}`, catalogTtl(60000, LIST_SHARED_MS), () => c.songs(filter, offset));
           rememberBattleSongs(page.songs);
           return send(res, 200, page);
         } catch (e) { if (catalogBusy(res, e)) return; return send(res, 502, { error: catalogPhoneError(e) }); }
@@ -9507,6 +9512,8 @@ function karafunBridgeOptions() {
   return { logDir: LOG_DIR, bases: DEMO ? [fake.base] : undefined, log: appLog,
     identityFile: DEMO ? null : path.join(STORE, 'data', 'karafun-login.json'),
     budgetFile: DEMO ? null : path.join(STORE, 'data', 'karafun-pages.json'),
+    // Hébergeur : lectures permises à ce bar, et lien de la session gardé pour un redémarrage.
+    ...(hosted.enabled && !DEMO ? { hostPages: () => hosted.karafunPages(), linkFile: path.join(STORE, 'data', 'karafun-link.json') } : {}),
     lockOwner: DEMO ? null : { port: PORT }, appMode: SERVER ? 'server' : 'pc' };
 }
 
@@ -9539,6 +9546,7 @@ function releaseKaraFun(by) {
   seenQueueIds = null;
   forgetSeenKaraFun();
   bridge?.disconnect();
+  if (by === 'bar') bridge?.forgetLink?.();
   journalEvent('karafun.released', { by });
   sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
   appLog(`KaraFun déconnecté (${by === 'host' ? 'soirée fermée chez l’hébergeur' : 'par le bar'}).`);
@@ -9567,7 +9575,8 @@ function startKaraFun() {
   appLog('KaraFun reste déconnecté, comme avant le redémarrage : « Reconnecter » sur la page du bar le reprend.');
 }
 
-function connectKaraFun(code = CODE) {
+// `byBar` : le bar vient de cliquer (KaraFunBridge#connect).
+function connectKaraFun(code = CODE, { byBar = false } = {}) {
   if (!code) { appLog('Pas de code KaraFun : saisis-le sur la page du bar.'); return 'no-code'; }
   // Fin de soirée vérifiée avant toute connexion (A2) : la file de la veille
   // ne repart pas vers KaraFun ; une exception est rattrapée par sa garde.
@@ -9580,7 +9589,7 @@ function connectKaraFun(code = CODE) {
   // KaraFun, déconnecté d'ici là.
   const sameCode = bridge.code === String(code).replace(/\D/g, '');
   const fromAlert = sameCode && !!bridge.connectionState?.().canReconnect;
-  const result = bridge.connect(code);
+  const result = bridge.connect(code, { byBar });
   if (!sameCode) alertReconnect = false;
   else if (fromAlert && result === 'started') alertReconnect = true;
   // Budget de l'heure épuisé et connexion prête : le pont garde son code
@@ -10063,6 +10072,7 @@ function clientsListening() {
       // La version candidate attend le contrôle de santé de l'agent hôte
       // avant de retrouver la télécommande et ses automatismes.
       if (SERVER && !serverUpdate.isBusy()) startKaraFun();
+      if (hosted.enabled) shielded('Lectures de KaraFun non suivies', () => bridge?.followPages?.());
       safeSync();
     }, 2000);
     setInterval(() => { if (!serverUpdate.isBusy()) battleVote.tick(); }, 2000);

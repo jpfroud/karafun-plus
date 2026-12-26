@@ -339,7 +339,7 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 
   | Règle | Où | Pourquoi |
   |---|---|---|
-  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. |
+  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. Chez un hébergeur, cette adresse `wss:` est aussi gardée (`data/karafun-link.json`), et ne sert qu'à s'y reconnecter. |
   | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
   | `xss-through-exception` | `public/client.html` | L'adresse de la place de ce soir accompagne le refus du serveur, qui l'écrit lui-même (`devicePlace`) : aucun texte d'erreur n'y entre. |
   | `http-to-file-access` | `karafun.js` (`_record`), `server.js` (`appLog`) | Journaux : une ligne par message (JSON, ou texte nettoyé par `logText`), dans un fichier nommé par la date et jamais exécuté. |

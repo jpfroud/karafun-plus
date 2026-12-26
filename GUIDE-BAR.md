@@ -1365,6 +1365,7 @@ Tout est dans le dossier `data`, enregistré au fil de la soirée :
 | `data/staff-phones.json` | les téléphones qui ont posé l'icône de la page du bar, sous forme d'empreintes |
 | `data/last-karafun-code.json` | le dernier code de télécommande saisi, et si KaraFun a été déconnecté exprès |
 | `data/karafun-login.json` | le nom de la file dans KaraFun, et ce qui l'y fait reconnaître après un redémarrage |
+| `data/karafun-link.json` | chez un hébergeur seulement : le lien avec le KaraFun de ce soir, pour s'y reconnecter après un redémarrage |
 | `data/soirees/` | le journal et les statistiques de chaque soirée |
 
 Ces fichiers contiennent des accès privés : protège leurs copies. Pour une sauvegarde manuelle cohérente ou un transfert vers un autre PC, arrête la file avec `ARRETER.bat`, copie le dossier `data` entier, puis relance-la. Sur l'autre PC, restaure cette copie avant le premier démarrage ; conserve le même domaine HTTPS si tu veux garder les QR imprimés.
@@ -1427,6 +1428,12 @@ Le 2 octobre, la file réessayait toutes les 5 s pendant que KaraFun était ferm
 - Si KaraFun refuse quand même, la page du bar affiche « KaraFun limite les essais jusqu'à 20:00 ». Les clics sont alors refusés sans rien envoyer : la file réessaie seule à l'heure pile.
 
 - **Relancer la file ne sert à rien.** Le compte des lectures de l'heure, la limite de KaraFun et l'arrêt des essais sont gardés sur l'ordinateur qui fait tourner la file, dans `data/karafun-pages.json` (sans le code ni l'adresse de connexion). Après une relance, la file reprend ce compte ; relancée dans l'heure d'un arrêt des essais, elle lit la page une fois et s'arrête aussitôt : clique sur « Reconnecter » quand KaraFun est prêt.
+
+**Chez un hébergeur**, plusieurs bars peuvent partager la même connexion Internet. L'hébergeur dit alors à chaque file combien de lectures elle peut faire, et la file en fait moins :
+
+- KaraFun fermé : elle réessaie deux fois, après environ 30 secondes puis 2 minutes, et s'arrête. Clique sur « Reconnecter » quand KaraFun est ouvert.
+- « KaraFun n'est pas encore relié : prochain essai à 21:01 au plus tard » : l'essai se fait seul, souvent plus tôt. Tu peux aussi cliquer une fois sur « Reconnecter ». La file est gardée.
+- Relancée pendant la soirée, elle retrouve KaraFun sans relire la page.
 
 - Un téléphone en 4G/5G n'est pas concerné : il passe par une autre connexion Internet. La télécommande KaraFun du téléphone peut donc servir en attendant. Sur un serveur Linux, un téléphone sur le Wi-Fi du bar n'est pas concerné non plus : la limite porte sur la connexion du serveur.
 
