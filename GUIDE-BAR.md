@@ -1135,13 +1135,13 @@ Pour un essai destructif, utilise la simulation locale plutôt que la session Ka
 
 ### Fin de soirée automatique, le matin
 
-Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis trois heures, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. Une soirée dont le dernier titre a commencé avant 5 h est donc close à 8 h. La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés.
+Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis trois heures, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. Une soirée dont le dernier titre a commencé avant 5 h est donc close à 8 h. Un événement en journée, commencé à partir de 4 h du matin, garde sa file toute la journée : il est clos le lendemain matin (« Événement en journée », plus bas). La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés.
 
 **Toutes les options reviennent aussi aux options par défaut**, comme avec « Remettre les options par défaut » : délais, ordre de passage, Battle, « Je suis là », durée et réglages des titres, « Un prénom par téléphone », automatismes Spotify ; « Duos uniquement » est coupé et l'heure de fermeture retirée. Un réglage changé un soir ne vaut donc que pour ce soir-là, sauf si tu l'enregistres comme option par défaut (« Options par défaut », plus haut).
 
 La lecture automatique est coupée. L'envoi automatique est rallumé, sauf dans deux cas : il reste des titres de la soirée close dans KaraFun ou en route (il est suspendu, le bandeau le dit) ; quelque chose l'interdit encore (sauvegarde impossible, envoi interrompu à vérifier dans KaraFun, KaraFun qui refuse l'ajout de titres), il reste alors coupé, les notes du bar en donnent la raison, et il reprend seul quand KaraFun redonne le droit d'ajouter des titres.
 
-Un PC éteint à la fermeture clôt la soirée à son démarrage suivant ; resté allumé, il la clôt dès 8 h, après trois heures sans titre. La veille du PC, même toute la nuit, ne gêne pas la fin de soirée. Les anciennes soirées mélangées sont réparées au démarrage (« Soirées mélangées », plus bas).
+Un PC éteint à la fermeture clôt la soirée à son premier démarrage après ce matin-là ; resté allumé, il la clôt dès 8 h, après trois heures sans titre. La veille du PC, même toute la nuit, ne gêne pas la fin de soirée. Les anciennes soirées mélangées sont réparées au démarrage (« Soirées mélangées », plus bas).
 
 Elle attend quand la file ne peut pas encore la faire sans risque : une mise à jour en cours (mode serveur), un message de KaraFun illisible, un titre envoyé que KaraFun n'a pas encore confirmé, une relance de titre en cours, ou une sauvegarde impossible. Elle a lieu dès la fin de l'empêchement ; au-delà de 2 h, une alerte le dit (« Fin de soirée en retard ou impossible », plus bas).
 

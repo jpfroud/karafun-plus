@@ -476,7 +476,7 @@ La file reprend sa soirée en quelques secondes. Redonne ensuite le nouveau lien
 
 ## 14. Ouverture du bar chaque soir
 
-Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. Rien à faire non plus à la fermeture : la soirée se clôt seule le matin, à partir de 8 h, après trois heures sans titre (GUIDE-BAR.md, « Fin de soirée automatique, le matin »). La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
+Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. Rien à faire non plus à la fermeture : la soirée se clôt seule le matin, à partir de 8 h, après trois heures sans titre ; un événement en journée, commencé à partir de 4 h du matin, est clos le lendemain matin (GUIDE-BAR.md, « Fin de soirée automatique, le matin »). La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
 
 1. Sur le PC du bar, lance KaraFun lui-même, jamais `KaraFun Plus.exe`, qui ouvrirait une seconde file. Active ensuite sa Télécommande.
 2. Ouvre la page du bar par son lien (section 13).
@@ -699,7 +699,7 @@ la ligne `image: caddy:` du `deploy/compose.yaml` de la nouvelle version (lisibl
 précédente, avec ses données. Sinon, choisis `v3.4.0` puis **Installer cette version**,
 possible même avec une ligne `KARAOKE_REPAIR` dans `deploy/.env`. C'est refusé tant
 qu'une soirée est en mémoire, titres à retirer de KaraFun compris : possible après
-« Supprimer toutes les tables » ou la remise à zéro de 8 h, une fois ces titres retirés.
+« Supprimer toutes les tables » ou la remise à zéro du matin, une fois ces titres retirés.
 Une version d'avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes
 reportées comme des inscriptions, des ouvertures de table et des bonus, et garde les
 champs nouveaux sans s'en servir. Une réparation inachevée (soirée marquée « · à
