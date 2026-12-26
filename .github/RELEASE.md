@@ -2,13 +2,36 @@
 
 Une publication fabrique, à partir d'un même commit de `main`, le kit Windows du bar et l'image Docker du serveur. Elle se lance à la main ; le workflow **Release** fait le reste.
 
+## Quand publier
+
+Une seule application, un seul numéro, pour tous les bars : ceux qui ont leur PC ou leur serveur, et ceux d'un hébergeur. Personne n'installe un commit de `main` : une nouveauté arrive chez un bar par une version publiée, jamais avant.
+
+**Ce qui déclenche une publication** :
+
+- un changement visible au bar ou chez les chanteurs est dans `main` et va être mis en service quelque part, hébergeur compris : la version se publie d'abord ;
+- un correctif de sécurité de l'image ou d'une dépendance livrée : sans attendre le reste.
+
+Un changement des seuls documents, essais ou workflows attend la version suivante.
+
+**Ce qui la bloque** :
+
+| Blocage | Contrôlé par |
+| --- | --- |
+| notes de version absentes, ou bilan de rotation fait sur un autre code | workflow, dès le début |
+| un essai rouge (suite complète, kit, image) | workflow |
+| bilan qui déséquilibre les passages, sans accord explicite du mainteneur | relecture de la PR des notes |
+| décisions différentes entre les images de base | `test/comparer-images.js`, à la main |
+| mise à jour ou retour non essayés quand la sauvegarde, `deploy/` ou l'agent ont changé | relecture de la PR des notes |
+
+Rien ne publie tout seul : le workflow se lance à la main, avec l'accord du mainteneur.
+
 ## En bref
 
-1. Sur `main` à jour, avec Docker, comparer l'image à celle de la dernière version ([Avant de publier](#avant-de-publier)). Continuer sur le code 0 seulement.
-2. Si l'outil le demande en fin de sortie, essayer la télécommande ([Essayer la télécommande KaraFun](#essayer-la-télécommande-karafun)).
-3. Choisir le numéro ([Choisir le numéro](#choisir-le-numéro)). Rien n'est à relever dans le code : la version affichée au bar vient du tag.
+1. Choisir le numéro ([Choisir le numéro](#choisir-le-numéro)). Rien n'est à relever dans le code : la version affichée au bar vient du tag.
+2. Écrire les notes et le bilan dans `docs/versions/`, par une PR ([Écrire les notes et le bilan](#écrire-les-notes-et-le-bilan)).
+3. Sur `main` à jour, avec Docker, comparer l'image à celle de la dernière version ([Avant de publier](#avant-de-publier)). Continuer sur le code 0 seulement. Si l'outil le demande en fin de sortie, essayer la télécommande ([Essayer la télécommande KaraFun](#essayer-la-télécommande-karafun)).
 4. **Actions → Release → Run workflow**, branche `main`, numéro neuf comme `v0.1.0` ([Publier](#publier)).
-5. Vérifier que l'exécution porte le commit comparé à l'étape 1, puis qu'elle finit au vert.
+5. Vérifier que l'exécution porte le commit comparé à l'étape 3, puis qu'elle finit au vert.
 6. Faire installer la version ([Installer la version](#installer-la-version)).
 
 ## Avant de publier
@@ -75,13 +98,24 @@ Causes d'un code 1 :
 
 Au moins `FULL_RESTORE_SINCE` (`night-state.js`) : pendant une soirée, la page du bar refuse tout retour vers une version plus ancienne. Publiée sous un numéro plus petit, cette version et ses correctifs de la même ligne y seraient refusés.
 
+Sinon, l'usage du dépôt : le deuxième nombre monte pour une nouveauté, le troisième pour une version de seuls correctifs, le premier quand la façon de tenir une soirée change (la « File d'attente » par défaut, en v4.0.0).
+
+### Écrire les notes et le bilan
+
+Un fichier par version dans `docs/versions/`, nommé d'après elle, sur le modèle de [v4.1.0](../docs/versions/v4.1.0.md) :
+
+- **Avant « ## Bilan de rotation »**, les notes publiées, pour un patron de bar : ce qui change pour ses clients, pour lui, et comment l'installer. Mots simples, rien d'interne au dépôt.
+- **Après**, le bilan, gardé dans le dépôt : `node test/rejeu-soiree.js <soirée> --avant <dernier tag> --solveur` (`AGENTS.md`, « Juger la rotation sur une vraie soirée »), le tableau, la ligne « Verdict : … », puis l'empreinte du code jugé, donnée par `node scripts/notes-version.js --empreinte`.
+
+`node scripts/notes-version.js vX.Y.Z` dit si tout y est ; le workflow le refait avant tout autre travail. Un changement de la rotation fusionné après le bilan change l'empreinte : la publication est refusée jusqu'au bilan suivant.
+
 ## Publier
 
 **Actions → Release → Run workflow**, branche `main`, numéro neuf. Vérifier que l'exécution porte le commit que l'outil a affiché. Si `main` a bougé entre-temps (une PR de Dependabot fusionnée seule), relancer l'outil avant de publier.
 
 | Job | Ce qu'il fait |
 | --- | --- |
-| `tests` | la suite hors ligne et les SBOM |
+| `tests` | les notes et le bilan de rotation, la suite hors ligne et les SBOM |
 | `kit-windows` | le ZIP du kit, testé, et son empreinte SHA-256 |
 | `image` | l'image pour linux/amd64 et linux/arm64, vérifiée par `test/verifier-image.sh` ; elle échoue si Node ou Java n'y est pas de la version majeure des étiquettes du `Dockerfile` |
 | `publier` | le tag, les étiquettes, la release, l'empreinte de l'image et les versions de Node et de Java dans les notes, puis les SBOM et les attestations de provenance |
@@ -98,7 +132,7 @@ Un échec ne publie rien, sauf une attestation, faite en dernier : la release re
 
 - **Kit Windows** : `KIT-BAR-KARAFUN.zip`, son empreinte et son attestation (`KIT-BAR-KARAFUN.zip.sigstore.json`). Le JAR Timefold, Node.js et Java 25 sont inclus ; les notices sont sous `LICENCES-JAVA/`, `node/LICENSE` et `solver-runtime/legal/`.
 - **Image Docker** : `ghcr.io/jpfroud/karafun-plus:vX.Y.Z`. `latest` suit la plus haute version sans suffixe.
-- **Notes de version** : une ligne par PR fusionnée, avec son titre. Celles de Dependabot (étiquette `dependencies`) sont à part, sous « Composants mis à jour » (`.github/release.yml`).
+- **Notes de version** : celles du fichier de cette version dans `docs/versions/`, sans le bilan de rotation.
 - **SBOM** au format CycloneDX : `karafun-plus-vX.Y.Z-npm.cdx.json` (dépendances npm de production) et `karafun-plus-vX.Y.Z-solveur.cdx.json` (optimiseur Java).
 
 Vérifier que le kit et l'image sortent bien de ce workflow, avec GitHub CLI :

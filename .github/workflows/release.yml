@@ -54,6 +54,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Sans notes pour le bar, ou sans bilan du code de rotation de ce commit : rien n'est publié.
+      - name: Verifier les notes de version et le bilan de rotation
+        run: node scripts/notes-version.js "$RELEASE_VERSION"
       - name: Verifier les workflows
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -497,7 +500,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           gh release view "$env:RELEASE_TAG" --json tagName --jq '.tagName' 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create "$env:RELEASE_TAG" KIT-BAR-KARAFUN.zip KIT-BAR-KARAFUN.zip.sha256 --title "$env:RELEASE_TAG" --generate-notes --verify-tag
+            $notes = Join-Path $env:RUNNER_TEMP 'notes-du-bar.md'
+            node scripts/notes-version.js "$env:RELEASE_TAG" $notes
+            if ($LASTEXITCODE -ne 0) { throw 'Notes de version refusées.' }
+            gh release create "$env:RELEASE_TAG" KIT-BAR-KARAFUN.zip KIT-BAR-KARAFUN.zip.sha256 --title "$env:RELEASE_TAG" --notes-file $notes --verify-tag
             if ($LASTEXITCODE -ne 0) { throw 'Création de la release impossible.' }
           } else {
             gh release upload "$env:RELEASE_TAG" KIT-BAR-KARAFUN.zip KIT-BAR-KARAFUN.zip.sha256 --clobber
