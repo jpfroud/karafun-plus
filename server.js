@@ -1508,11 +1508,12 @@ function countSongStarted(current) {
     (battle?.sentAt != null && [battle.queueId, battle.plainId, battle.modeTarget].some(sent => sent != null && String(sent) === id));
   if (ours) songAllowance.started(tr?.sel.song.entryId || `${id}:${current.songId}`);
 }
-// Même phrase que le bloc de la page du bar (staff.html, songsPassed).
+// Même phrase que le bloc de la page du bar (staff.html, allowanceEnd).
 function allowanceRefusal() {
   const { max, left } = songAllowance.view();
   if (left > 0) return 'La dernière chanson d’essai est déjà dans KaraFun. La file est gardée, elle reprend dès que la soirée est ouverte.';
-  return `${max === 0 ? 'La soirée n’est pas encore ouverte.' : max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
+  if (max === 0) return 'La file est gardée. Elle repart dès que la soirée est ouverte.';
+  return `${max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
 }
 
 // Attente de la fin de soirée (A2, « Rien vers KaraFun tant qu'elle attend ») :

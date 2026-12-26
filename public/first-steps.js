@@ -196,8 +196,10 @@
   function songsPassed() {
     const { max, room, link } = S.songAllowance || {};
     if (room !== 0) return '';
-    const said = max === 0 ? 'La soirée n’est pas encore ouverte.' : max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`;
-    return `${note(`${said} La file est gardée, elle reprend dès que la soirée est ouverte.`)}${link ? `<p>${outside(link, ' primary')}</p>` : ''}`;
+    const message = max === 0 ? S.hosted?.message : null, next = link || message?.link;
+    const said = message?.text || (max === 0 ? 'La file est gardée. Elle repart dès que la soirée est ouverte.' :
+      `${max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`);
+    return `${note(said)}${next ? `<p>${outside(next, ' primary')}</p>` : ''}`;
   }
   function tryScreen() {
     const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'launch' });

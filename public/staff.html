@@ -1947,14 +1947,23 @@
   // Hébergeur qui ouvre l'accès des clients soirée par soirée (clientAccess).
   let eveningShown = '';
   function renderEveningLine() {
-    const { clientAccess: access, openUntil } = S.hosted || {};
-    const html = !access ? '' : openUntil ? `Soirée ouverte jusqu’à ${dayAndTime(openUntil)}.` :
+    const { clientAccess: access, openUntil } = S.hosted || {}, ended = S.songAllowance?.left === 0 && allowanceEnd();
+    // Le bloc des chansons permises a déjà son bouton : pas un second ici.
+    const html = !access || ended?.link ? '' : openUntil ? `Soirée ouverte jusqu’à ${dayAndTime(openUntil)}.` :
       access.link ? `Soirée pas encore ouverte. <a href="${esc(access.link.url)}" rel="noreferrer">${esc(access.link.text)}</a>` : '';
     $('eveningLine').hidden = !html;
     if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;
   }
   // Chansons permises par l'hébergeur : le compte tant qu'il en reste, puis un bloc.
-  const songsPassed = max => `${max === 0 ? 'La soirée n’est pas encore ouverte.' : max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
+  // Aucune permise (`max` à 0) : l'accès n'est pas ouvert, ou vient de finir. Le
+  // texte de l'hébergeur, s'il en envoie un, prend la place de la phrase, avec un
+  // seul bouton. Même phrase dans le guide (first-steps.js) et server.js.
+  function allowanceEnd() {
+    const { max, link } = S.songAllowance, message = max === 0 ? S.hosted?.message : null;
+    return { alert: message?.level === 'alert', link: link || message?.link,
+      text: message?.text || (max === 0 ? 'La file est gardée. Elle repart dès que la soirée est ouverte.' :
+        `${max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`) };
+  }
   let allowanceShown = '';
   function renderAllowanceLine() {
     const { left, link } = S.songAllowance || {};
@@ -1963,9 +1972,9 @@
     if (html !== allowanceShown) $('allowanceLine').innerHTML = allowanceShown = html;
   }
   function allowanceAlert() {
-    const { max, left, link } = S.songAllowance || {};
-    if (left !== 0) return '';
-    return `<div class="staff-alert info${link ? ' with-actions' : ''}"><span>${songsPassed(max)}</span>${link ? `<span class="alert-actions"><a class="btn primary" href="${esc(link.url)}" rel="noreferrer">${esc(link.text)}</a></span>` : ''}</div>`;
+    if (S.songAllowance?.left !== 0) return '';
+    const { text, link, alert } = allowanceEnd();
+    return `<div class="staff-alert ${alert ? 'rights-alert' : 'info'}${link ? ' with-actions' : ''}"><span>${esc(text)}</span>${link ? `<span class="alert-actions"><a class="btn primary" href="${esc(link.url)}" rel="noreferrer">${esc(link.text)}</a></span>` : ''}</div>`;
   }
   function renderHosted() {
     $('oneNight').hidden = !S.oneNight;
@@ -2027,14 +2036,16 @@
     if (assistBand.shown !== html) assistBand.innerHTML = assistBand.shown = html;
     placeAssistBand();
   }
-  // Message de l'hébergeur (une alerte ne se ferme pas), puis fin de service.
+  // Message de l'hébergeur (une alerte ne se ferme pas), sinon la fin de service :
+  // celui qui prévient lui-même connaît la suite. Aucune chanson permise : son
+  // message est déjà dans le bloc (allowanceEnd).
   function hostAlerts() {
     const { message, serviceEndsAt: end } = S.hosted || {};
     const left = end ? end - S.now : 0;
     return [
-      ...(message ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
+      ...(message && S.songAllowance?.max !== 0 ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
         cls: message.level === 'alert' ? ' rights-alert' : ' info' }] : []),
-      ...(!end || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
+      ...(!end || message || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
         : left <= 15 * 60000 ? [{ key: 'service', cls: '', text: `Fin de service dans moins de 15 minutes, à ${hhmm(end)}. La file n’est pas modifiée.` }]
           : [{ key: 'service', cls: ' info', text: `Fin de service à ${hhmm(end)}, annoncée par l’hébergeur. La file n’est pas modifiée.` }]),
     ];
