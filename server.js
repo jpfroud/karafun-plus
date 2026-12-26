@@ -9124,6 +9124,9 @@ function karafunBridge() {
 function releaseKaraFun(by) {
   if (karafunReleased !== 'bar') karafunReleased = by; // le choix du bar l'emporte
   alertReconnect = false;
+  // Le bar a pu se servir de KaraFun entre-temps : ses titres, vus au retour,
+  // ne sont pas des ajouts d'invités (noteForeignSongs).
+  seenQueueIds = null;
   bridge?.disconnect();
   journalEvent('karafun.released', { by });
   sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');

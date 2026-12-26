@@ -10,6 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { createRequire } = require('node:module');
+const { KaraFunBridge } = require('../karafun');
 const { HOSTED_FILE } = require('../lib/hosted');
 const { choosePorts } = require('./ports');
 const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test');
@@ -208,7 +209,7 @@ async function start(t, settings) {
     for (let i = 0; i < 150; i++) { const s = await state(); if (wanted(s)) return s; await new Promise(resolve => setTimeout(resolve, 100)); }
     assert.fail(`${what} : jamais arrivé`);
   };
-  return { base, phones, key, put, staff, state, until };
+  return { port, base, phones, key, put, staff, state, until };
 }
 async function sing(app, table, name, songId) {
   const [, , id, access] = new URL((await app.state()).tables.find(x => String(x.id) === table).url).pathname.split('/');
@@ -235,6 +236,20 @@ test('vrai serveur : le bouton garde la file et plus rien ne part, puis « Recon
   assert.deepEqual(off.queue.map(q => q.source), ['helper'], 'la chanson attend dans la file');
   assert.equal((await app.staff('/api/staff/kf', { action: 'reconnect' })).status, 200);
   await app.until(s => s.kf.ready && s.kf.queue.some(item => Number(item.songId) === 11), 'envoi après « Reconnecter »');
+
+  // Le bar se sert de KaraFun sans la file : ses titres ne sont pas ceux d'un invité.
+  await app.staff('/api/staff/disconnect', {});
+  const other = new KaraFunBridge({ bases: [`http://127.0.0.1:${app.port + 1001}`] });
+  t.after(() => other.disconnect());
+  other.connect('123456');
+  const has77 = queue => queue.some(item => Number(item.songId) === 77);
+  for (let i = 0; i < 100 && (!other.ready || other.awaitingName); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  other.add(77, 'Le bar');
+  for (let i = 0; i < 100 && !has77(other.queue); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  await app.staff('/api/staff/kf', { action: 'reconnect' });
+  await app.until(s => s.kf.ready && has77(s.kf.queue), 'titre du bar vu au retour');
+  await new Promise(resolve => setTimeout(resolve, 2500)); // une passe de la minuterie
+  assert.deepEqual((await app.state()).foreignSongs, [], 'aucune fausse alerte « invités »');
 });
 
 test('vrai serveur hébergé : fermer la soirée lâche KaraFun, la rouvrir le reprend', async t => {
