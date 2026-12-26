@@ -34,6 +34,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 | La page du bar dit | Fais ceci |
 | --- | --- |
+| « Ce code KaraFun ne répond pas » | Recopie les chiffres affichés par KaraFun, et vérifie que sa Télécommande est activée. |
 | « KaraFun fermé ou code changé » | Lance KaraFun, active sa Télécommande, puis clique **une fois** sur « Reconnecter ». |
 | « KaraFun limite les essais jusqu'à 20:00 » | Attends l'heure affichée et pilote depuis KaraFun d'ici là. Relancer la file ne sert à rien. |
 | « Message de KaraFun illisible » | Pilote depuis KaraFun, puis touche le « Reconnecter » de l'alerte. |
@@ -1388,6 +1389,8 @@ Une action reçue juste au moment d'une panne de disque peut être présente en 
 
 La page du bar dit où en est la connexion, en une phrase : recherche de la télécommande, connexion ouverte, KaraFun vérifie le code, réception du nom, réception de la file, puis « KaraFun connecté (FileKaraoke-…) ». Que faire selon le message :
 
+- **« KaraFun à relier »** : aucun code n'a encore été saisi. Clique sur « Saisir le code ».
+- **« Code KaraFun sans réponse »** : ce code n'a jamais relié KaraFun, il est sans doute mal recopié. Vérifie les chiffres, et que la Télécommande est activée. La même phrase s'affiche sous le champ du code.
 - **« KaraFun fermé ou code changé : prochain essai à 20:07 »** : KaraFun est fermé, sa Télécommande est désactivée, ou le code a changé (il peut changer après un redémarrage de KaraFun). Recopie le code affiché dans la Télécommande de KaraFun et vérifie qu'elle est activée. Un code vide est refusé, l'ancien code reste en place.
 - **« KaraFun fermé ou code changé : essais arrêtés »** : après environ 4 minutes d'essais, la file n'essaie plus seule (bar fermé, PC de KaraFun éteint). Une alerte rouge le rappelle, avec « Reconnecter » et « Saisir le code ». À l'ouverture, lance KaraFun, active sa Télécommande, puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».
 - **« KaraFun limite les essais jusqu'à 20:00 »** : le site de KaraFun a refusé la recherche de la télécommande (voir « Limite horaire de KaraFun » ci-dessous). Une alerte rouge, impossible à fermer, le rappelle. **Inutile de cliquer** : la file réessaie seule juste après l'heure indiquée.

@@ -95,7 +95,7 @@ function harness({ persistent = false, files = {}, args = [] } = {}) {
     globalThis.fixture = { sched, getTracked: () => tracked, settings, access, soloInvitations, spotify, lyrics, staffState,
       normalizeBaseUrl, lyricsAllowed, transferSnapshot, restoreTransfers, personShareCodes, saveNight,
       saveTables, loadTables, ensureSoloGroup, presenceCandidate, STAFF_KEY, PORT, PUBLIC_PORT,
-      handle: server.listeners('request')[0], setPending: p => { pending = p; }, setBridge: b => { bridge = b; } };
+      handle: server.listeners('request')[0], setPending: p => { pending = p; }, setBridge: b => { bridge = b; }, wireBridge, connectKaraFun };
   `, context, { filename: 'server.js' });
   const f = context.fixture;
   f.settings.auto = false;
@@ -1378,6 +1378,35 @@ test('« Pas prêt » sur un titre déjà chargé dans KaraFun : KaraFun le reti
   assert.equal(f.sched.deferralFor(owner.personId), null, 'le titre reviendra sans report');
   assert.ok(f.sched.log.some(l => l.msg === `${name} est prêt : son titre reprend sa place dès son retrait de KaraFun`));
   assert.deepEqual(sent, [['remove', 5]], 'rien d’autre n’est envoyé à KaraFun');
+});
+
+// ---------------------------------------------------------------- code KaraFun : a-t-il déjà marché ?
+test('code KaraFun : retenu comme ayant marché à la première connexion prête, oublié avec un autre code', () => {
+  const file = 'data/last-karafun-code.json';
+  const open = files => harness({ persistent: true, files });
+  const told = f => ({ ...f.staffState().kfCode });
+  assert.deepEqual(told(open({})), { answered: false, ever: false }, 'première ouverture');
+  assert.deepEqual(told(open({ [file]: { code: '123456' } })), { answered: true, ever: true }, 'fichier d’avant : comme avant');
+  const f = open({});
+  const bridge = Object.assign(new EventEmitter(), { code: '000000', ready: false, connect(code) { this.code = code; return 'started'; },
+    connectionState: () => ({}), snapshot: () => ({}) });
+  f.setBridge(bridge);
+  f.wireBridge(bridge);
+  f.connectKaraFun('000000');
+  bridge.emit('change');
+  assert.deepEqual(told(f), { answered: false, ever: false }, 'code faux');
+  assert.deepEqual(JSON.parse(f.memory.read(file)), { code: '000000', answered: false, ever: false });
+  f.connectKaraFun('123456');
+  bridge.ready = true;
+  bridge.emit('change');
+  assert.deepEqual(told(f), { answered: true, ever: true });
+  assert.deepEqual(JSON.parse(f.memory.read(file)), { code: '123456', answered: true, ever: true });
+  bridge.ready = false;
+  f.connectKaraFun('123456');
+  assert.deepEqual(told(f), { answered: true, ever: true }, 'même code');
+  f.connectKaraFun('654321');
+  assert.deepEqual(told(f), { answered: false, ever: true }, 'autre code, jamais vu');
+  assert.deepEqual(told(open({ [file]: { code: '654321', answered: false, ever: true } })), { answered: false, ever: true }, 'après un redémarrage');
 });
 
 // ---------------------------------------------------------------- catalogue KaraFun (serveur réel, réseau simulé)
