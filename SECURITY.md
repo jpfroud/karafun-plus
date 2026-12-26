@@ -150,6 +150,12 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   c'est le port 80). Une page dont le nom de domaine pointe vers 127.0.0.1
   (rebinding DNS) reçoit « Adresse refusée », sans la clé, et n'a pas le
   catalogue de la boucle locale.
+- **Téléphones du bar, sur un PC** (`lib/staff-phones.js`). La clé du bar change
+  à chaque démarrage. Un téléphone qui touche « Mettre l'icône » en reçoit une à
+  lui, de 192 bits, qui reste bonne après ; `data/staff-phones.json` n'en garde
+  que l'empreinte, 20 au plus. « Les oublier » les refuse toutes aussitôt, et
+  aucune n'est redonnée avant le redémarrage, qui arrête aussi les pages restées
+  ouvertes. Le port des clients refuse ces clés comme celle du bar.
 - **Requêtes d'un autre site.** Une page d'un autre site ouverte sur le PC du
   bar envoie, elle, un `Host` de la boucle locale. Le catalogue KaraFun de la
   boucle locale ne répond donc qu'à la page du bar elle-même
