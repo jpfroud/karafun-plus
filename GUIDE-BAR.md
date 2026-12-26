@@ -4,13 +4,13 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 ## L'essentiel en une page
 
-**La toute première fois**, la page du bar ouvre seule « Premiers pas » : six étapes, avec les images de KaraFun, jusqu'à la première chanson lancée. Ensuite, il se retrouve dans « Plus ».
+**La toute première fois**, la page du bar ouvre seule « Premiers pas » : sept étapes, avec les images de KaraFun, jusqu'à la première chanson lancée. Ensuite, il se retrouve dans « Plus ».
 
 **Avant l'ouverture**
 
 1. Double-clique sur `KaraFun Plus.exe` : la page du bar s'ouvre. Sur un serveur Linux, la file est déjà allumée : ouvre la page du bar par son lien.
 2. Dans KaraFun, active la **Télécommande**. La page du bar doit dire « KaraFun connecté » ; sinon, saisis le code affiché par KaraFun dans « Plus » → « KaraFun ».
-3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « C’est fait ».
+3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « Oui, c’est vérifié ».
 4. Crée les tables dans « Accueil », ou imprime leurs QR depuis « Plus » → « Accès et QR ».
 
 **Quand les clients arrivent**
@@ -39,6 +39,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 | « Ce code KaraFun ne répond pas » | Recopie les chiffres affichés par KaraFun, et vérifie que sa Télécommande est activée. |
 | « KaraFun fermé ou code changé » | Lance KaraFun, active sa Télécommande, puis clique **une fois** sur « Reconnecter ». |
 | « KaraFun limite les essais jusqu'à 20:00 » | Attends l'heure affichée et pilote depuis KaraFun d'ici là. Relancer la file ne sert à rien. |
+| « KaraFun déconnecté par toi » | Rien d'anormal : quelqu'un a touché « Déconnecter KaraFun ». « Plus » → « KaraFun » → « Reconnecter » reprend, sans retaper le code. |
 | « Message de KaraFun illisible » | Pilote depuis KaraFun, puis touche le « Reconnecter » de l'alerte. |
 | Un réglage de KaraFun à corriger (« Rotation des chanteurs », administrateur, invités, « Demander les options ») | Clique dans KaraFun là où l'alerte le dit : elle part seule. Tous les réglages : [Les réglages de KaraFun](#les-réglages-de-karafun). |
 | « Sauvegarde impossible » | Garde le programme ouvert et libère de la place sur le disque. |
@@ -78,12 +79,23 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 
 1. **Où est KaraFun ?** Sur cet ordinateur ou un autre, KaraFun ou KaraFun Stage.
 2. **Allumer la Télécommande**, puis recopier son code.
-3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul ; le reste se confirme par « C’est fait ».
+3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul (« vu dans KaraFun ») ; le reste, KaraFun ne le dit pas : tu le confirmes toi-même (« Oui, c’est coché »).
 4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
-5. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
-6. **C'est prêt** : ce qu'il faut faire chaque soir.
+5. **La page du bar sur votre téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
+6. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
+7. **C'est prêt** : ce qu'il faut faire chaque soir.
 
 La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
+
+### La page du bar sur un téléphone
+
+« Plus » → « Premiers pas » → « La page du bar sur un téléphone » montre un QR privé : scanne-le avec le téléphone du bar, jamais devant les clients. Avec la file sur un PC, le téléphone doit être sur le même Wi-Fi que lui.
+
+Le téléphone propose alors, une seule fois par QR, « Mettre l'icône » : la page du bar s'ouvre ensuite d'un toucher, les soirs suivants aussi. Le même bouton de « Plus », touché sur le téléphone, montre de nouveau les gestes.
+
+- Sur un PC, le QR change à chaque démarrage. Seul un téléphone où tu as touché « Mettre l'icône » garde son accès.
+- Téléphone perdu, ou employé parti : « Plus » → « Accès et QR » → « Accès du bar depuis un téléphone » → « Les oublier », puis redémarre la file. Tant qu'elle n'a pas redémarré, une page restée ouverte marche encore et aucune icône ne peut être posée.
+- L'icône n'ouvre plus rien ? L'adresse du PC sur le Wi-Fi a changé : retire l'icône, scanne le QR de nouveau et repose-la.
 
 ### Lancer la file
 
@@ -141,7 +153,7 @@ Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a 
 
 **« Voir où ».** Chaque alerte qui demande un geste dans KaraFun, et le rappel de début de soirée, ont ce bouton. Il montre l'endroit exact sur une image de KaraFun, ou de KaraFun Stage. Les images viennent de Windows.
 
-**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « C’est fait » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
+**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « Oui, c’est vérifié » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
 
 **La « Rotation des chanteurs ».** La file décide déjà de l'ordre : les deux se contredisent. Tant que la rotation est activée, KaraFun refuse aussi de retirer un titre de sa file, même demandé par un administrateur.
 
@@ -1135,13 +1147,13 @@ Pour un essai destructif, utilise la simulation locale plutôt que la session Ka
 
 ### Fin de soirée automatique, le matin
 
-Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis une heure, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés.
+Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis trois heures, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. Une soirée dont le dernier titre a commencé avant 5 h est donc close à 8 h. Un événement en journée, commencé à partir de 4 h du matin, garde sa file toute la journée : il est clos le lendemain matin (« Événement en journée », plus bas). La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés.
 
 **Toutes les options reviennent aussi aux options par défaut**, comme avec « Remettre les options par défaut » : délais, ordre de passage, Battle, « Je suis là », durée et réglages des titres, « Un prénom par téléphone », automatismes Spotify ; « Duos uniquement » est coupé et l'heure de fermeture retirée. Un réglage changé un soir ne vaut donc que pour ce soir-là, sauf si tu l'enregistres comme option par défaut (« Options par défaut », plus haut).
 
 La lecture automatique est coupée. L'envoi automatique est rallumé, sauf dans deux cas : il reste des titres de la soirée close dans KaraFun ou en route (il est suspendu, le bandeau le dit) ; quelque chose l'interdit encore (sauvegarde impossible, envoi interrompu à vérifier dans KaraFun, KaraFun qui refuse l'ajout de titres), il reste alors coupé, les notes du bar en donnent la raison, et il reprend seul quand KaraFun redonne le droit d'ajouter des titres.
 
-Un PC éteint à la fermeture clôt la soirée à son démarrage suivant ; resté allumé, il la clôt dès 8 h, après une heure sans titre. La veille du PC, même toute la nuit, ne gêne pas la fin de soirée. Les anciennes soirées mélangées sont réparées au démarrage (« Soirées mélangées », plus bas).
+Un PC éteint à la fermeture clôt la soirée à son premier démarrage après ce matin-là ; resté allumé, il la clôt dès 8 h, après trois heures sans titre. La veille du PC, même toute la nuit, ne gêne pas la fin de soirée. Les anciennes soirées mélangées sont réparées au démarrage (« Soirées mélangées », plus bas).
 
 Elle attend quand la file ne peut pas encore la faire sans risque : une mise à jour en cours (mode serveur), un message de KaraFun illisible, un titre envoyé que KaraFun n'a pas encore confirmé, une relance de titre en cours, ou une sauvegarde impossible. Elle a lieu dès la fin de l'empêchement ; au-delà de 2 h, une alerte le dit (« Fin de soirée en retard ou impossible », plus bas).
 
@@ -1160,7 +1172,12 @@ Tant que des personnes d'avant la coupure ont des titres, l'envoi automatique re
 
 **L'interrupteur « Nouvelle soirée automatique le matin »** (« Plus » → « Fin de soirée ») est allumé par défaut. Coupé, rien ne se clôt seul : fais « Supprimer toutes les tables » à la fermeture, comme avant ; la phrase sous ce bouton le rappelle.
 
-Coupe-le avant un karaoké qui commence entre minuit et 8 h (événement du matin, tables préparées tôt), car sa soirée se clôturerait dès 8 h, après une heure sans titre, et quand le karaoké continue après 8 h alors que KaraFun est déconnecté de la file (alerte KaraFun) ou qu'un message de KaraFun reste illisible (alerte « Message de KaraFun illisible ») : la file ne voit pas les titres lancés dans KaraFun pendant ce temps. La fin de soirée attend la fin de l'alerte d'un message illisible, puis ne compte que les titres vus.
+**Événement en journée ou de plus d'une nuit.** Rien à régler dans ces deux cas :
+
+- un événement commencé à partir de 4 h du matin (première table ouverte, première inscription ou première chanson), par exemple de 6 h à 14 h, n'est clos que le lendemain matin, pauses comprises ;
+- un événement qui passe la nuit, par exemple du samedi 14 h au dimanche 14 h, n'est pas clos par une pause de deux heures : il faut trois heures sans titre après 8 h, ou juste avant.
+
+Coupe l'interrupteur avant un karaoké commencé avant 4 h du matin, ou la veille, et qui reprend après une pause de trois heures ou plus passé 8 h (une nuit de sommeil, des tables préparées la veille), car il se clôturerait pendant cette pause, et quand le karaoké continue après 8 h alors que KaraFun est déconnecté de la file (alerte KaraFun) ou qu'un message de KaraFun reste illisible (alerte « Message de KaraFun illisible ») : la file ne voit pas les titres lancés dans KaraFun pendant ce temps. La fin de soirée attend la fin de l'alerte d'un message illisible, puis ne compte que les titres vus.
 
 « Remettre les options par défaut » le remet comme dans tes options par défaut (allumé d'usine).
 
@@ -1223,7 +1240,7 @@ Les prénoms et heures de présence sont des données personnelles : garde ce do
 
 ### Soirées mélangées : la réparation au démarrage
 
-Quand « Supprimer toutes les tables » a été oublié, une soirée peut mêler plusieurs nuits, le vendredi et le samedi par exemple, et ses statistiques avec. À chaque démarrage, la file répare ces soirées : elle découpe chacune en une soirée par nuit, coupée le matin, au premier instant à partir de 8 h où aucun titre n'a commencé depuis une heure.
+Quand « Supprimer toutes les tables » a été oublié, une soirée peut mêler plusieurs nuits, le vendredi et le samedi par exemple, et ses statistiques avec. À chaque démarrage, la file répare ces soirées : elle découpe chacune en une soirée par nuit, coupée le matin, au premier instant à partir de 8 h où aucun titre n'a commencé depuis trois heures ; une journée commencée à partir de 4 h du matin est coupée le lendemain.
 
 Elle revoit d'abord la soirée en cours, avant d'ouvrir la page du bar, puis, une à une, les soirées closes qu'elle n'a pas encore vérifiées ; une soirée vérifiée n'est plus relue. Le premier démarrage peut donc durer un peu plus : un second lancement pendant ce temps ne crée pas de seconde file (`DEMARRER.bat` affiche « La file karaoké démarre déjà : la page du bar s’ouvrira dans un instant. »). `ARRETER.bat` l'arrête comme d'habitude, et les soirées pas encore revues le sont au démarrage suivant.
 
@@ -1237,7 +1254,7 @@ Si c'est la soirée en cours, elle s'ouvre telle quelle, l'envoi automatique est
 
 L'original de chaque soirée découpée reste dans `data/soirees-originales/`, avec ses prénoms : sur le PC aussi, rien ne l'efface tout seul. Garde ce dossier privé comme le reste de `data`. Une fois le découpage vérifié dans les statistiques, aucune soirée marquée « · à vérifier » dans le menu et chaque nuit seule dans la liste, supprime-le, file arrêtée (`ARRETER.bat`). Sur un serveur Linux, la section 20 de DEPLOIEMENT-SERVEUR.md dit comment le supprimer.
 
-La réparation ne sert pas qu'une fois : elle revoit chaque soirée close ensuite. Un karaoké tenu exprès sur deux jours, avec, après 8 h, une heure sans titre, puis de nouveau des titres ou des inscriptions, est donc découpé au démarrage qui suit sa clôture, ou dès un démarrage pendant l'événement (PC rallumé, mise à jour du serveur). Pour le remettre entier, le mainteneur fait « Revenir à l'original d'une soirée découpée » (DEPLOIEMENT-SERVEUR.md, section 18), qui le note `'ok'` : la réparation ne le recoupe plus. Ce retour ne vaut que pour une soirée close quand sa copie a été prise : découpé pendant l'événement, le karaoké reste découpé.
+La réparation ne sert pas qu'une fois : elle revoit chaque soirée close ensuite. Un karaoké tenu exprès sur deux jours, avec, après 8 h, trois heures sans titre, puis de nouveau des titres ou des inscriptions, est donc découpé au démarrage qui suit sa clôture, ou dès un démarrage pendant l'événement (PC rallumé, mise à jour du serveur). Pour le remettre entier, le mainteneur fait « Revenir à l'original d'une soirée découpée » (DEPLOIEMENT-SERVEUR.md, section 18), qui le note `'ok'` : la réparation ne le recoupe plus. Ce retour ne vaut que pour une soirée close quand sa copie a été prise : découpé pendant l'événement, le karaoké reste découpé.
 
 **Couper la réparation sur le PC** (dépannage, seulement à la demande du mainteneur) :
 
@@ -1366,7 +1383,7 @@ Les déplacements de personnes et les refus de duo motivés restent dans les don
 
   La page du bar s'ouvre sans erreur ; le menu des statistiques nomme les soirées comme « ven. 6 nov. · 20:40 » ; une soirée découpée y porte « · séparée » et, une fois choisie, « séparée automatiquement (original conservé) » sous le titre de la page.
 
-- La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes les tables ». Le lendemain, la page montre « Nouvelle soirée automatique à HH:MM… » (au démarrage suivant du PC, à son réveil s'il a passé la nuit en veille, ou, s'il reste allumé, dès 8 h, après une heure sans titre ; après une nuit de veille ou PC éteint, c'est le bandeau de la remise à zéro, jamais celui du découpage), et la soirée de la veille est seule dans les statistiques.
+- La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes les tables ». Le lendemain, la page montre « Nouvelle soirée automatique à HH:MM… » (au démarrage suivant du PC, à son réveil s'il a passé la nuit en veille, ou, s'il reste allumé, dès 8 h, après trois heures sans titre ; après une nuit de veille ou PC éteint, c'est le bandeau de la remise à zéro, jamais celui du découpage), et la soirée de la veille est seule dans les statistiques.
 
   Sinon, fais « Supprimer toutes les tables » et préviens le mainteneur. Un bandeau du découpage au matin d'une nuit de veille ou PC éteint : préviens aussi le mainteneur, et coupe « Nouvelle soirée automatique le matin ».
 
@@ -1386,7 +1403,8 @@ Tout est dans le dossier `data`, enregistré au fil de la soirée :
 | `data/battle-vote.json` | le vote Battle |
 | `data/default-options.json` | tes options par défaut, s'il y en a |
 | `data/bar.json` | le nom et le logo du bar, s'il y en a |
-| `data/last-karafun-code.json` | le dernier code de télécommande saisi |
+| `data/staff-phones.json` | les téléphones qui ont posé l'icône de la page du bar, sous forme d'empreintes |
+| `data/last-karafun-code.json` | le dernier code de télécommande saisi, et si KaraFun a été déconnecté exprès |
 | `data/karafun-login.json` | le nom de la file dans KaraFun, et ce qui l'y fait reconnaître après un redémarrage |
 | `data/soirees/` | le journal et les statistiques de chaque soirée |
 
@@ -1416,6 +1434,16 @@ La page du bar dit où en est la connexion, en une phrase : recherche de la tél
 - **« Réseau coupé » / « KaraFun trop lent »** : vérifie la connexion Internet de l'ordinateur qui fait tourner la file. Sur un serveur Linux, vérifie aussi celle du PC du bar, où tourne KaraFun.
 - **« KaraFun garde encore l'ancienne connexion de FileKaraoke-… »** : première connexion depuis la mise à jour qui garde ce nom (voir « Avant de montrer le QR KaraFun à la salle »), ou autre File karaoké avec le même nom. La file redemande son nom toutes les 4 s pendant **deux minutes au total**, même si la connexion se coupe entre-temps, puis prend un autre nom. D'ici là, KaraFun refuse ses commandes : elle garde les titres et les envoie ensuite ; « Lecture » et « Suivant » se font dans KaraFun. Un réglage fait entre-temps sur un titre déjà dans KaraFun affiche « pas encore envoyé » : il part ensuite si le titre n'a pas commencé, sinon règle-le dans KaraFun. Le message affiche le temps restant ; « Prendre un autre nom maintenant » le fait tout de suite. Dans les deux cas, redonne les droits d'administrateur au nouveau nom dans les Participants de KaraFun.
 - **« Une autre File karaoké est connectée à KaraFun avec le même nom … »** : le dossier de la file a été copié (autre PC, kit d'essai), et les deux copies se sont connectées au même KaraFun. Celle qui tournait déjà garde son nom et ses droits ; la nouvelle venue, qui affiche l'alerte, en prend un autre, sinon les deux se couperaient l'une l'autre. Ferme celle qui ne sert pas.
+
+### Déconnecter KaraFun
+
+Pour te servir de KaraFun sans la file, ou le laisser à un autre appareil : « Plus » → « KaraFun » → « Déconnecter KaraFun ».
+
+- La file est gardée, et les clients peuvent encore choisir par la recherche ; plus aucun titre ne part. Ce qui est déjà dans KaraFun y reste.
+- La page du bar indique « KaraFun déconnecté par toi », sans alerte. Les téléphones lisent « Le karaoké est en pause ».
+- La file ne se reconnecte pas seule, même après un redémarrage ou le lendemain. « Reconnecter », au même endroit, reprend avec le même code.
+
+Chez un hébergeur, fermer la soirée déconnecte aussi KaraFun ; la soirée suivante le reprend seule, sauf si tu l'avais déconnecté toi-même.
 
 ### Limite horaire de KaraFun
 

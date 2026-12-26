@@ -24,9 +24,10 @@ function atEnd(t, stop) {
   }
   ends.get(t).push(stop);
 }
-async function start(t, { demo = true, env = {} } = {}) {
-  const port = await choosePorts(3460), settings = serverEnv(env);
-  const child = launch([...(demo ? ['--demo'] : []), '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
+async function start(t, { demo = true, env = {}, cwd = sandboxCopy(), port = null } = {}) {
+  port ||= await choosePorts(3460);
+  const settings = serverEnv(env);
+  const child = launch([...(demo ? ['--demo'] : []), '--no-open', '--port', String(port)], { env: settings, cwd });
   atEnd(t, () => child.stop());
   const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
   for (let i = 0; ; i++) {
@@ -34,7 +35,9 @@ async function start(t, { demo = true, env = {} } = {}) {
     assert.ok(i < 200 && child.exitCode === null, child.stdoutText + child.stderrText);
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  const key = fs.readFileSync(settings.KARAOKE_STAFF_KEY_FILE, 'utf8').trim();
+  // Mode PC : la clé change à chaque démarrage, le PC la donne à sa boucle locale.
+  const key = settings.KARAOKE_STAFF_KEY_FILE ? fs.readFileSync(settings.KARAOKE_STAFF_KEY_FILE, 'utf8').trim()
+    : new URL((await fetch(`${base}/`, { redirect: 'manual' })).headers.get('location'), base).searchParams.get('key');
   const call = async (route, body, headers = { 'x-staff-key': key }) => {
     const r = await fetch(base + route, { headers: { ...headers, 'Content-Type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
     return { status: r.status, body: await r.json().catch(() => null) };
@@ -45,12 +48,14 @@ async function start(t, { demo = true, env = {} } = {}) {
     assert.ok(i < 200 && child.exitCode === null, `faux KaraFun relié\n${child.stdoutText}${child.stderrText}`);
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  return { base, phones, key, call, state };
+  return { base, phones, key, call, state, port, stop: () => child.stop() };
 }
-async function open(t, viewport = { width: 1280, height: 860 }) {
+const ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1';
+async function open(t, viewport = { width: 1280, height: 860 }, more = {}) {
   const browser = await loadPlaywright().launch();
   atEnd(t, () => browser.close());
-  const page = await browser.newPage({ viewport }), problems = [];
+  const page = await browser.newPage({ viewport, ...more }), problems = [];
   // Une interception encore en route finit en silence.
   atEnd(t, () => page.unrouteAll({ behavior: 'ignoreErrors' }));
   page.setDefaultTimeout(15000);
@@ -58,6 +63,7 @@ async function open(t, viewport = { width: 1280, height: 860 }) {
   return { page, problems };
 }
 const title = (page, text) => page.locator('#fsTitle', { hasText: text }).waitFor();
+const plain = text => text.replace(/\u00a0/g, ' ');
 const press = (page, name) => page.locator('#firstSteps').getByRole('button', { name, exact: true }).click();
 const fits = page => page.evaluate(() => { const d = document.getElementById('firstSteps'); return d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth; });
 
@@ -98,14 +104,37 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   assert.ok(await fits(page));
   assert.deepEqual(await page.locator('#firstSteps .fs-picture img').evaluateAll(all => all.map(img => [img.complete && img.naturalWidth > 0, !!img.alt])), [[true, true]]);
   assert.equal(await page.locator('.fs-mark').count(), 2);
-  assert.match(await page.locator('#firstSteps').textContent(), /KaraFun Stage, 4 réglages\u00a0: 2 à voir, 2 déjà bons\./);
+  // Qui coche quoi : KaraFun montre deux réglages, le bar confirme les deux autres.
+  const ticks = () => page.locator('.fs-ticks li').evaluateAll(all => all.map(li => [li.querySelector('.fs-state').textContent, li.classList.contains('done')]));
+  const count = text => page.locator('.fs-count', { hasText: text }).waitFor();
+  await count('Réglage 3 sur 4');
+  assert.deepEqual(await ticks(), [['vu dans KaraFun', true], ['vu dans KaraFun', true], ['à confirmer', false], ['ensuite', false]]);
+  assert.equal(plain(await page.locator('.fs-ask').textContent()), 'KaraFun ne nous dit pas si c’est coché : c’est vous qui le confirmez.');
+  // Phrase et bouton visibles sans défiler, et rien ne prend le curseur.
+  const yes = page.locator('.fs-foot .btn.primary');
+  const inView = target => target.evaluate(node => { const { top, bottom } = node.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; });
+  assert.deepEqual([await inView(page.locator('.fs-ask')), await inView(yes)], [true, true]);
+  // De retour de KaraFun : le bouton s'éclaire, sans curseur ni défilement.
+  const lit = () => page.locator('#firstSteps').evaluate(d => [d.classList.contains('fs-back'), d.scrollTop, document.activeElement.id]);
+  assert.deepEqual(await lit(), [false, 0, 'fsTitle']);
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+  assert.deepEqual(await lit(), [true, 0, 'fsTitle']);
+  assert.notEqual(await yes.evaluate(b => getComputedStyle(b).animationName), 'none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.deepEqual(await yes.evaluate(b => [getComputedStyle(b).animationName, getComputedStyle(b).boxShadow !== 'none']), ['none', true], 'mouvement réduit : le halo seul');
+  await page.emulateMedia({ reducedMotion: null });
   // À quoi sert le geste : lu avant l'image, sans défiler.
   assert.ok(await page.getByText('Une chanson attend alors que le chanteur soit prêt.').evaluate(p => p.getBoundingClientRect().bottom < document.querySelector('.fs-foot').getBoundingClientRect().top));
-  await press(page, 'C’est fait');
+  await press(page, 'Oui, c’est coché');
   await title(page, 'Vérifier que « Afficher le QR Code sur l’écran » est décoché');
-  assert.equal(await page.locator('.fs-ticks li.done').count(), 3, 'options et rotation lues dans KaraFun');
-  await press(page, 'C’est fait');
+  await count('Réglage 4 sur 4');
+  assert.equal(plain(await page.locator('.fs-just').textContent()), '✓ « Démarrer en pause » coché : confirmé ici');
+  assert.deepEqual((await ticks()).slice(2), [['confirmé ici', true], ['à confirmer', false]]);
+  assert.equal((await lit())[0], false, 'nouvel écran : plus de halo');
+  assert.ok(await inView(yes));
+  await press(page, 'Oui, c’est décoché');
   await title(page, 'Régler KaraFun');
+  assert.deepEqual((await ticks()).map(row => row[0]), ['vu dans KaraFun', 'vu dans KaraFun', 'confirmé ici', 'confirmé ici']);
   assert.equal((await state()).startReminder, null, 'rappel de début de soirée déjà fait');
   await press(page, 'Continuer');
 
@@ -138,14 +167,34 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.getByText('✓ Ça chante !').first().waitFor();
   await press(page, 'Continuer');
 
+  // La page du bar sur un téléphone : son QR privé, puis l'étape se coche seule.
+  await title(page, 'La page du bar sur votre téléphone');
+  assert.equal(await page.locator('.fs-qr').evaluate(img => img.decode().then(() => img.getAttribute('src').startsWith('/qr/staff.svg?key='))), true);
+  await page.getByText('À ne pas montrer aux clients').waitFor();
+  assert.deepEqual(await page.locator('.fs-foot .btn').allTextContents(), ['Plus tard']);
+  assert.ok(await fits(page));
+  const barPhone = await page.context().browser().newContext({ viewport: { width: 390, height: 740 }, userAgent: ANDROID, hasTouch: true });
+  const inHand = await barPhone.newPage();
+  await inHand.goto(`${base}/staff?key=${key}#telephone`);
+  await title(inHand, 'La page du bar sur votre téléphone');
+  await page.locator('.fs-note.ok', { hasText: 'est ouverte sur un téléphone' }).waitFor();
+  assert.equal(await page.locator('.fs-qr').count(), 0);
+  await barPhone.close();
+  await press(page, 'Continuer');
+
   await title(page, 'Accueillir les clients');
   const after = await state();
   assert.deepEqual([after.tables.some(x => x.id === table), after.queue.length], [false, 0], 'table d’essai et chanson parties');
   // Retour refait une table d'essai du même nom : aucune coche de la précédente.
   await press(page, 'Retour');
+  await title(page, 'La page du bar sur votre téléphone');
+  await press(page, 'Retour');
+  await title(page, 'Essayer avec un téléphone');
   await page.locator('.fs-qr').waitFor();
   assert.equal(await page.locator('.fs-ticks li.done').count(), 0);
   await press(page, 'Plus tard');
+  await title(page, 'La page du bar sur votre téléphone');
+  await press(page, 'Continuer');
   await title(page, 'Accueillir les clients');
   await page.locator('#fs-welcome-tables').check();
   await page.locator('#fsCount').fill('3');
@@ -171,6 +220,47 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await title(page, 'C’est prêt');
   await press(page, 'Terminer');
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
+  assert.deepEqual(problems, []);
+});
+
+test('réglages selon ce que KaraFun dit : faux, muet, puis liaison coupée', async t => {
+  if (!loadPlaywright()) return skipped('Réglages de KaraFun en navigateur');
+  const { base, key, call } = await start(t);
+  const { page, problems } = await open(t, { width: 360, height: 740 });
+  const world = { ready: true, askOptions: false, singerRotation: false };
+  await page.route('**/api/staff/state*', async route => {
+    const response = await route.fetch(), json = await response.json();
+    json.kf = { ...json.kf, ready: world.ready, preferences: { askOptions: world.askOptions, singerRotation: world.singerRotation } };
+    return route.fulfill({ response, json });
+  });
+  await call('/api/staff/first-steps', { action: 'where', place: 'here', app: 'stage' });
+  await call('/api/staff/first-steps', { action: 'step', step: 'settings' });
+  await page.goto(`${base}/staff?key=${key}#premiers-pas`);
+  const ask = text => page.locator('.fs-ask', { hasText: text }).waitFor(), labels = () => page.locator('.fs-foot .btn').allTextContents();
+  // Faux : KaraFun le dira lui-même, il n'y a rien à confirmer.
+  await title(page, 'Vérifier que « Demander les options » est coché');
+  await ask('Cet écran avance tout seul');
+  assert.deepEqual(await labels(), ['Plus tard']);
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); });
+  assert.equal(await page.locator('#firstSteps').evaluate(d => d.classList.contains('fs-back')), false, 'rien à toucher : rien ne s’éclaire');
+  // Muet : le même réglage redevient une confirmation.
+  world.askOptions = null;
+  await ask('KaraFun ne nous dit pas si c’est coché');
+  assert.deepEqual(await labels(), ['Oui, c’est coché', 'Plus tard']);
+  world.askOptions = true; world.singerRotation = null;
+  await title(page, 'Couper la rotation des chanteurs');
+  assert.match(plain(await page.locator('.fs-just').textContent()), /« Demander les options » coché : vu dans KaraFun$/);
+  await ask('KaraFun ne nous dit pas si elle est coupée');
+  await press(page, 'Oui, elle est coupée');
+  await title(page, 'Vérifier que « Démarrer en pause » est coché');
+  // Liaison coupée un instant : ce que KaraFun a déjà dit reste vu, l'écran ne recule pas.
+  world.ready = false; world.askOptions = null;
+  await page.locator('.fs-note.bad', { hasText: 'KaraFun n’est plus relié' }).waitFor();
+  await title(page, 'Vérifier que « Démarrer en pause » est coché');
+  await press(page, 'Plus tard');
+  await title(page, 'Vérifier que « Afficher le QR Code sur l’écran » est décoché');
+  assert.deepEqual(await page.locator('.fs-state').allTextContents(), ['vu dans KaraFun', 'confirmé ici', 'plus tard', 'à confirmer']);
+  assert.ok(await fits(page));
   assert.deepEqual(problems, []);
 });
 
@@ -227,6 +317,8 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   await press(page, 'Passer le guide');
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
   assert.deepEqual([(await call('/api/staff/first-steps')).body, (await state()).tables.some(x => x.id === 'Essai')], [{ done: true, step: 'ready', karafun: 'never' }, false]);
+  // La fermeture recule d'une étape : finie, avant de recharger.
+  await page.waitForFunction(() => !history.state?.dialog);
   await page.reload();
   await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
   assert.equal(await page.locator('#firstSteps').isVisible(), false);
@@ -252,6 +344,96 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   assert.deepEqual(problems, []);
 });
 
+const PC = { KARAOKE_MODE: undefined, KARAOKE_PUBLIC_URL: undefined, KARAOKE_STAFF_URL: undefined, KARAOKE_STAFF_KEY_FILE: undefined };
+test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore la page du bar après un redémarrage, jusqu’à « Les oublier »', async t => {
+  if (!loadPlaywright()) return skipped('Icône de la page du bar en navigateur');
+  const cwd = sandboxCopy(), first = await start(t, { demo: false, env: PC, cwd });
+  await first.call('/api/staff/first-steps', { action: 'finish' });
+  const { page, problems } = await open(t, { width: 390, height: 740 }, { userAgent: IPHONE, hasTouch: true });
+  await page.goto(`${first.base}/staff?key=${first.key}#telephone`);
+  await title(page, 'La page du bar sur votre téléphone');
+  assert.equal(await page.locator('.fs-qr').count(), 0, 'déjà sur un téléphone : pas de QR');
+  assert.equal((await first.state()).staffPhones, 0, 'rien n’est gardé sans le demander');
+  await press(page, 'Mettre l’icône');
+  await page.locator('.fs-steps', { hasText: 'Sur l’écran d’accueil' }).waitFor();
+  assert.ok(await fits(page));
+  const kept = () => new URL(page.url()).searchParams.get('key');
+  const phoneKey = kept();
+  assert.notEqual(phoneKey, first.key);
+  assert.equal((await first.state()).staffPhones, 1);
+  assert.equal(fs.readFileSync(path.join(cwd, 'data', 'staff-phones.json'), 'utf8').includes(phoneKey), false, 'seule son empreinte est gardée');
+  // Fermée, la fenêtre recule d'une étape : l'adresse, donc l'icône, garde la clé.
+  await page.locator('.fs-foot .btn').click();
+  await page.locator('#firstSteps').waitFor({ state: 'hidden' });
+  await page.waitForFunction(wanted => !history.state?.dialog && new URL(location.href).searchParams.get('key') === wanted, phoneKey);
+  // L'icône redemandée sur la même page : toujours la même clé.
+  await page.evaluate(() => document.getElementById('phoneBtn').click());
+  await press(page, 'Mettre l’icône');
+  await page.locator('.fs-steps', { hasText: 'Sur l’écran d’accueil' }).waitFor();
+  assert.deepEqual([kept(), (await first.state()).staffPhones], [phoneKey, 1]);
+  await page.goto('about:blank');
+  await page.goto(`${first.base}/staff?key=${first.key}#telephone`);
+  await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('#firstSteps').isVisible(), false, 'proposée une seule fois');
+  await first.stop();
+
+  const second = await start(t, { demo: false, env: PC, cwd, port: first.port });
+  assert.notEqual(second.key, first.key);
+  const status = async key => (await second.call('/api/staff/state', undefined, { 'x-staff-key': key })).status;
+  assert.deepEqual([await status(first.key), await status(phoneKey), await status('x'.repeat(32))], [403, 200, 403]);
+  assert.equal((await fetch(`${second.phones}/staff?key=${phoneKey}`)).status, 403, 'jamais sur le port des clients');
+  await page.goto(`${second.base}/staff?key=${phoneKey}#plus`);
+  await page.locator('#phoneBtn').click();
+  await title(page, 'La page du bar sur votre téléphone');
+  await press(page, 'Mettre l’icône');
+  await page.locator('.fs-steps', { hasText: 'Sur l’écran d’accueil' }).waitFor();
+  assert.deepEqual([kept(), (await second.state()).staffPhones], [phoneKey, 1], 'le même téléphone garde sa clé');
+  await page.locator('.fs-foot .btn').click();
+  assert.equal((await second.call('/api/staff/phone-forget', {})).status, 200);
+  assert.deepEqual([await status(phoneKey), (await second.state()).staffPhones], [403, 0]);
+  assert.equal((await second.call('/api/staff/phone-keep', {})).status, 409, 'oublié jusqu’au redémarrage, même avec la clé du jour');
+  // Le QR d'un nouveau démarrage, scanné par le même téléphone : l'icône est proposée de nouveau.
+  await page.goto('about:blank');
+  await page.goto(`${second.base}/staff?key=${second.key}#telephone`);
+  await title(page, 'La page du bar sur votre téléphone');
+  assert.deepEqual(problems, []);
+});
+
+test('téléphone chez un hébergeur : son lien, sinon son espace, sinon le QR ; Android et navigateurs sans icône', async t => {
+  if (!loadPlaywright()) return skipped('Page du bar sur un téléphone, mode hébergé');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
+  atEnd(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const put = settings => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify(settings));
+  const backLink = { text: 'Mon espace', url: 'https://exemple.fr/espace' };
+  put({ backLink, staffPhoneLink: { text: 'Ouvrir sur mon téléphone', url: 'https://exemple.fr/telephone' } });
+  const { base, key, call } = await start(t, { demo: false, env: { KARAOKE_HOST_DIR: dir } });
+  await call('/api/staff/first-steps', { action: 'step', step: 'phone' });
+  const { page, problems } = await open(t);
+  await page.goto(`${base}/staff?key=${key}#premiers-pas`);
+  assert.equal(await page.locator('#firstSteps').getByRole('link', { name: 'Ouvrir sur mon téléphone' }).getAttribute('href'), 'https://exemple.fr/telephone');
+  assert.equal(await page.locator('.fs-qr').count(), 0);
+  put({ backLink });
+  await page.locator('.fs-address', { hasText: 'https://exemple.fr/espace' }).waitFor();
+  assert.equal(await page.locator('.fs-qr').count(), 0);
+  put({});
+  await page.locator('.fs-qr').waitFor();
+
+  for (const [userAgent, text] of [[ANDROID, 'Ajouter à l’écran d’accueil'], [`${ANDROID} Instagram 400`, 'dans Chrome'], [`${IPHONE} DuckDuckGo/7`, 'Continuer dans Safari']]) {
+    const phone = await open(t, { width: 320, height: 640 }, { userAgent, hasTouch: true });
+    await phone.page.goto(`${base}/staff?key=${key}`);
+    await title(phone.page, 'La page du bar sur votre téléphone');
+    await press(phone.page, 'Mettre l’icône');
+    await phone.page.locator('#firstSteps').getByText(text).first().waitFor();
+    assert.ok(await fits(phone.page));
+    const link = phone.page.locator('a[href^="x-safari-"]');
+    if (await link.count()) assert.equal(await link.getAttribute('href'), `x-safari-${base}/staff?key=${key}#telephone`);
+    assert.deepEqual(phone.problems, []);
+  }
+  assert.equal((await call('/api/staff/state')).body.staffPhones, null, 'la clé du serveur ne change pas');
+  assert.deepEqual(problems, []);
+});
+
 test('« Voir où » : le rappel de début de soirée ouvre les bonnes images', async t => {
   if (!loadPlaywright()) return skipped('Voir où en navigateur');
   const { base, key } = await start(t);
@@ -260,10 +442,17 @@ test('« Voir où » : le rappel de début de soirée ouvre les bonnes images', 
   await page.locator('[data-alert="start"]').getByRole('button', { name: 'Voir où' }).click();
   await title(page, 'Où régler KaraFun');
   assert.deepEqual(await page.locator('.fs-help h3').allTextContents(), ['Vérifier que «\u00a0Démarrer en pause\u00a0» est coché', 'Vérifier que «\u00a0Afficher le QR Code sur l’écran\u00a0» est décoché']);
+  assert.deepEqual((await page.locator('.fs-help .fs-ask').allTextContents()).map(plain), ['KaraFun ne nous dit pas si c’est coché : c’est à vérifier à l’œil.', 'KaraFun ne nous dit pas si c’est décoché : c’est à vérifier à l’œil.']);
   await page.locator('#firstSteps').getByRole('button', { name: 'KaraFun Stage' }).click();
   assert.ok((await page.locator('.fs-picture img').first().getAttribute('src')).includes('stage-pause'));
   assert.ok(await fits(page));
   await page.keyboard.press('Escape');
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !history.state?.dialog);
+  // Les autres « Voir où » de la page (code absent, administrateur, invités) : aucun trou dans les phrases.
+  await page.evaluate(() => { const see = document.querySelector('[data-see]'); see.dataset.see = 'remote,admin,guests'; see.click(); });
+  await title(page, 'Où régler KaraFun');
+  assert.equal(await page.locator('.fs-help').count(), 3);
+  assert.doesNotMatch(await page.locator('#firstSteps').textContent(), /undefined/);
   assert.deepEqual(problems, []);
 });

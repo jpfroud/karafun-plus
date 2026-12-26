@@ -64,7 +64,7 @@ const { DEFAULT_REPEAT_MIN, songNotice, queueRepeats } = require('./song-repeats
 const { Lyrics } = require('./lyrics');
 const { SpotifyLink, SpotifyAutomation, OPTION_DEFAULTS: SPOTIFY_DEFAULTS } = require('./spotify');
 const { EveningJournal, validEveningId, exportFileName, errorTrace, openingLabel } = require('./evening-journal');
-const { eveningOver, eveningEndAction, firstActivityOf, morningAfter, safeTimeZone, lastSignsOf } = require('./evening-bounds');
+const { eveningOver, eveningEndAction, firstActivityOf, closingMorning, safeTimeZone, lastSignsOf } = require('./evening-bounds');
 const { computeStats, insights, exportEvening, citedIds, playedTitles, songTotals } = require('./evening-stats');
 const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateField, songTracksOf, guideVoicesOf, liveFromStatus,
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
@@ -74,6 +74,7 @@ const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
 const { createFirstSteps } = require('./lib/first-steps');
+const { createStaffPhones } = require('./lib/staff-phones');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -349,7 +350,8 @@ const CODE_FILE = path.join(STORE, 'data', 'last-karafun-code.json');
 function rememberedCode() {
   try {
     const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
-    return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false };
+    return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false,
+      released: ['bar', 'host'].includes(saved.released) ? saved.released : null, hostEvening: saved.hostEvening === true };
   } catch (error) { return { code: '', answered: false, ever: error.code !== 'ENOENT' }; } // abîmé : un code avait été saisi
 }
 const REMEMBERED = rememberedCode();
@@ -359,6 +361,14 @@ let CODE = String(arg('code', '') || REMEMBERED.code).replace(/\D/g, '');
 // Fichier d'une version d'avant, sans ces champs : oui, donc rien ne change.
 let codeAnswered = !!CODE && CODE === REMEMBERED.code && REMEMBERED.answered;
 let anyCodeAnswered = REMEMBERED.ever;
+// KaraFun lâché : 'bar' (« Déconnecter KaraFun », respecté jusqu'à
+// « Reconnecter » ou « Connecter ») ou 'host' (soirée fermée chez l'hébergeur,
+// repris quand elle rouvre) ; null sinon. Gardé avec le code : un redémarrage ne
+// reconnecte pas. Un autre code donné au lancement est un nouveau choix.
+let karafunReleased = CODE === REMEMBERED.code && (REMEMBERED.released !== 'host' || hosted.enabled) ? REMEMBERED.released || null : null;
+// Une soirée est ouverte chez l'hébergeur ; gardé aussi, pour voir au démarrage
+// une fermeture faite pendant que l'application était arrêtée.
+let hostEvening = REMEMBERED.hostEvening === true;
 const LOG_DIR = path.join(STORE, 'journal');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 // Mode serveur : clé persistante (lien du bar stable). Mode PC : tirée à chaque démarrage.
@@ -806,6 +816,8 @@ const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase });
+// Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
+const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 // Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
 const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-pas.json'), disk: fs, persistent: !DEMO, log: appLog,
   // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
@@ -967,7 +979,8 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
 
 function rememberCode() {
   if (DEMO || !CODE) return;
-  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered }), { disk: fs });
+  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered,
+    ...(karafunReleased ? { released: karafunReleased } : {}), ...(hostEvening ? { hostEvening } : {}) }), { disk: fs });
 }
 function noteCodeAnswered() {
   if (codeAnswered || !CODE || !bridge?.ready || bridge.code !== CODE) return;
@@ -3231,7 +3244,7 @@ function eveningEndDecision(now, { withMorning = false } = {}) {
   const over = eveningOver({ events, state, startedAt: meta.startedAt, split: meta.split, now, timeZone: meta.timezone });
   if (withMorning) {
     const first = over ? over.firstActivityAt : firstActivityOf({ events, state, startedAt: meta.startedAt, split: meta.split });
-    eveningEnd.morning = first == null ? null : morningAfter(first, safeTimeZone(meta.timezone).zone);
+    eveningEnd.morning = first == null ? null : closingMorning(first, safeTimeZone(meta.timezone).zone);
   }
   const connected = !!bridge?.ready;
   const clockBehind = clockBehindOf(events, now); // avant clockJump : un recul de plus de 24 h en est un
@@ -3447,7 +3460,7 @@ function shownBanner(at, { kind = null, closed, changed }) {
 
 // Rappel du début de soirée : les réglages de KaraFun que la file ne voit pas
 // (« Démarrer en pause », QR code). Rend le début de la soirée tant que le bar
-// n'a pas répondu « C'est fait » (settings.startReminderDone, sauvegardé avec
+// n'a pas répondu « Oui, c'est vérifié » (settings.startReminderDone, sauvegardé avec
 // la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
 // Le début, et non l'identifiant : une soirée découpée garde le sien.
 const startReminder = () => settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
@@ -4009,7 +4022,8 @@ function publicState(person, tableId, managed = null) {
   const out = {
     now: Date.now(),
     ...(bar ? { bar } : {}),
-    karafun: { connected: !!(bridge && bridge.connected), ready: !!(bridge && bridge.ready), demo: DEMO },
+    karafun: { connected: !!(bridge && bridge.connected), ready: !!(bridge && bridge.ready), demo: DEMO,
+      ...(karafunReleased ? { released: true } : {}) },
     stage, next, nextEta, queue, waiting, internalCount: sched.Q.length, closing,
     catalogAvailable: !!(CODE && bridge?.ready && !DEMO),
     guaranteed: sched.reservedNext ? 1 : 0,
@@ -4249,7 +4263,7 @@ function staffState() {
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
     autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(),
-    firstSteps: firstSteps.view({ busy: guestsHere() }),
+    firstSteps: firstSteps.view({ busy: guestsHere() }), staffPhones: staffPhones?.count() ?? null,
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
@@ -4424,7 +4438,7 @@ function staffState() {
       ...(tr.awaitingPlay && notYetPlayed(tr) ? { awaitingPlay: true } : {}) })),
     kf: bridge ? bridge.snapshot() : null,
     foreignSongs,
-    code: CODE, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
+    code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
 }
 
@@ -4491,6 +4505,14 @@ function phoneBase() {
   if (settings.baseUrl) return settings.baseUrl.replace(/\/$/, '');
   const ip = (lanAddresses()[0] || {}).address || 'localhost';
   return `http://${ip}:${PORT}`;
+}
+
+// Adresse de la page du bar pour un téléphone. Mode PC : toujours celle du
+// Wi-Fi, car l'adresse publique mène au port des clients, fermé au bar.
+function staffBase() {
+  if (SERVER) return SERVER.staffUrl;
+  const base = phoneBase(), own = lanAddresses().map(({ address }) => `http://${address}:${PORT}`);
+  return own.length && !own.includes(base) ? own[0] : base;
 }
 
 // Appelée aussi pendant le chargement du module, par readServerConfig (section
@@ -4627,7 +4649,7 @@ function isStaff(req, u) {
   const supplied = u.searchParams.get('key') || req.headers['x-staff-key'];
   if (typeof supplied !== 'string') return false;
   const actual = Buffer.from(STAFF_KEY), candidate = Buffer.from(supplied);
-  return candidate.length === actual.length && crypto.timingSafeEqual(candidate, actual);
+  return (candidate.length === actual.length && crypto.timingSafeEqual(candidate, actual)) || !!staffPhones?.has(supplied);
 }
 
 // Caddy pose ce marqueur uniquement après le mot de passe des gérants et
@@ -7627,6 +7649,17 @@ const handlers = {
     if (!code) throw new Error('Code KaraFun manquant : recopie les chiffres affichés dans la télécommande de KaraFun.');
     return connectionAnswer(connectKaraFun(code));
   },
+  // « Déconnecter KaraFun » : la file reste, plus rien ne part, KaraFun garde ce
+  // qu'il a. Disque plein : c'est fait, mais un redémarrage reconnecterait.
+  'POST /api/staff/disconnect': async () => {
+    if (!CODE) throw new Error('Aucun KaraFun à déconnecter : aucun code n’est enregistré.');
+    try { releaseKaraFun('bar'); }
+    catch (error) {
+      appLog(`Déconnexion de KaraFun non enregistrée : ${error.message}`);
+      return { ok: true, message: 'KaraFun est déconnecté, mais ce choix n’a pas pu être enregistré : il se reconnectera si l’application redémarre.' };
+    }
+    return { ok: true };
+  },
   'POST /api/staff/settings': async (req, res, body) => {
     // Mode serveur : l'adresse des QR vient de l'environnement. Seule la même
     // adresse est acceptée (sans effet) ; sinon rien de la requête n'est appliqué.
@@ -8311,7 +8344,21 @@ const handlers = {
     if (body.action === 'check' && checks.pause && checks.qr) settings.startReminderDone = journal.startedAt;
     return { ok: true };
   },
-  // « C'est fait » du rappel de début de soirée : fermé sur tous les appareils,
+  // Icône de la page du bar sur un téléphone : une clé qui marche encore après
+  // un redémarrage. Mode serveur : celle du bar, qui reste la même.
+  'POST /api/staff/phone-keep': async (req, res, body) => {
+    if (!staffPhones) return { ok: true, key: STAFF_KEY };
+    // Page ouverte avec la clé du jour, icône redemandée : la clé déjà donnée.
+    const before = staffPhones.count(), key = staffPhones.keep(staffPhones.has(body.known) ? body.known : req.headers['x-staff-key']);
+    if (staffPhones.count() !== before) sched.note('Un téléphone garde l’accès à la page du bar.', 'staff');
+    return { ok: true, key };
+  },
+  'POST /api/staff/phone-forget': async () => {
+    staffPhones?.forget();
+    sched.note('Les téléphones du bar sont oubliés : ils devront scanner le QR de nouveau.', 'staff');
+    return { ok: true };
+  },
+  // « Oui, c'est vérifié » du rappel de début de soirée : fermé sur tous les appareils,
   // seulement pour la soirée que la page affichait.
   'POST /api/staff/start-reminder/done': async (req, res, body) => {
     if (body.at !== journal.startedAt) {
@@ -8939,8 +8986,8 @@ const server = http.createServer(async (req, res) => {
       if (m) { const pp = sched.people.get(m[1]); if (!pp || !pp.photo) return send(res, 404, ''); return send(res, 200, pp.photo.buf, pp.photo.type, { 'Cache-Control': 'max-age=60' }); }
       if (p === '/qr/staff.svg') {
         if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
-        // Mode serveur : le QR des gérants vise l'adresse HTTPS de la page du bar.
-        const target = `${SERVER ? SERVER.staffUrl : phoneBase()}/staff?key=${STAFF_KEY}`;
+        // « #telephone » : la page y propose son icône, une fois.
+        const target = `${staffBase()}/staff?key=${STAFF_KEY}#telephone`;
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
@@ -9090,15 +9137,57 @@ function logPortInUse(port) {
   if (DEMO && !BUILD.builtAt) appLog('Pour une démo de plus : node server.js --demo --port <port>.');
 }
 
+function karafunBridge() {
+  if (!bridge) {
+    bridge = new KaraFunBridge(karafunBridgeOptions());
+    wireBridge(bridge);
+  }
+  return bridge;
+}
+
+// Lâche KaraFun, sans toucher à la file : `by` vaut 'bar' ou 'host'.
+function releaseKaraFun(by) {
+  if (karafunReleased !== 'bar') karafunReleased = by; // le choix du bar l'emporte
+  alertReconnect = false;
+  // Le bar a pu se servir de KaraFun entre-temps : ses titres, vus au retour,
+  // ne sont pas des ajouts d'invités (noteForeignSongs).
+  seenQueueIds = null;
+  bridge?.disconnect();
+  journalEvent('karafun.released', { by });
+  sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
+  appLog(`KaraFun déconnecté (${by === 'host' ? 'soirée fermée chez l’hébergeur' : 'par le bar'}).`);
+  rememberCode();
+}
+
+// Mode hébergé : la soirée qui se ferme lâche KaraFun, l'accès qui rouvre le
+// reprend. Sans soirée ouverte avant (premiers pas, préparation), rien ne change.
+function followHostEvening() {
+  if (!hosted.enabled) return;
+  const { open, evening } = hosted.access();
+  if (evening && !hostEvening) { hostEvening = true; rememberCode(); }
+  if (open === false && hostEvening) {
+    hostEvening = false;
+    if (CODE && !karafunReleased) releaseKaraFun('host');
+    else rememberCode();
+  } else if (open === true && karafunReleased === 'host') connectKaraFun();
+}
+
+// Au démarrage : KaraFun repris avec le code retenu, sauf s'il a été lâché.
+function startKaraFun() {
+  shielded('Soirée de l’hébergeur non suivie', followHostEvening);
+  if (!CODE || bridge?.code) return;
+  if (!karafunReleased) { connectKaraFun(); return; }
+  karafunBridge().hold(CODE);
+  appLog('KaraFun reste déconnecté, comme avant le redémarrage : « Reconnecter » sur la page du bar le reprend.');
+}
+
 function connectKaraFun(code = CODE) {
   if (!code) { appLog('Pas de code KaraFun : saisis-le sur la page du bar.'); return 'no-code'; }
   // Fin de soirée vérifiée avant toute connexion (A2) : la file de la veille
   // ne repart pas vers KaraFun ; une exception est rattrapée par sa garde.
   if (!DEMO) checkEveningEnd(Date.now(), 'connectKaraFun');
-  if (!bridge) {
-    bridge = new KaraFunBridge(karafunBridgeOptions());
-    wireBridge(bridge);
-  }
+  karafunBridge();
+  karafunReleased = null;
   // Pendant l'alerte d'un message de KaraFun illisible, le même code rouvre
   // la connexion (KaraFunBridge#connect) : l'alerte continue pour Spotify
   // jusqu'à la vue de KaraFun (alertReconnect). Un autre code : un autre
@@ -9556,14 +9645,14 @@ function clientsListening() {
       appLog('Laisse cette fenêtre ouverte pendant la soirée. Ctrl+C pour arrêter.');
       appLog('');
     }
-    if (CODE && !serverUpdate.isBusy()) connectKaraFun();
+    if (!serverUpdate.isBusy()) startKaraFun();
     if (!SERVER && !NO_OPEN && process.platform === 'win32') spawn('cmd', ['/c', 'start', '', staffUrl], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     // Soirée unique sur Mac (jamais essayé) : un échec laisse l'adresse affichée plus haut.
     if (ONE_NIGHT && !NO_OPEN && process.platform === 'darwin') spawn('open', [staffUrl], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     setInterval(() => {
       // La version candidate attend le contrôle de santé de l'agent hôte
       // avant de retrouver la télécommande et ses automatismes.
-      if (SERVER && !serverUpdate.isBusy() && CODE && !bridge) connectKaraFun();
+      if (SERVER && !serverUpdate.isBusy()) startKaraFun();
       safeSync();
     }, 2000);
     setInterval(() => { if (!serverUpdate.isBusy()) battleVote.tick(); }, 2000);

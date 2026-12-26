@@ -1335,10 +1335,10 @@ test('A4 : index .bornage.json impossible à lire (EIO) pendant la passe des soi
 // à checkEveningEnd, comme le veut « Même horloge »).
 const bornes = require('../evening-bounds');
 // Première activité du morceau en cours, et son C quand aucun titre n'a
-// commencé sur scène : le prochain 8 h (A1).
+// commencé sur scène : son matin de clôture (A1).
 function morningOf(f) {
   const first = bornes.firstActivityOf({ events: f.journal.current.events });
-  return bornes.morningAfter(first, bornes.safeTimeZone(f.journal.current.meta.timezone).zone);
+  return bornes.closingMorning(first, bornes.safeTimeZone(f.journal.current.meta.timezone).zone);
 }
 
 test('A2 : remise à zéro du matin : soirée close par « auto » datée de C, soirée neuve, bandeau reset, note, état vivant à neuf', async () => {
@@ -1652,7 +1652,7 @@ test('A2 : « OK » du bandeau (auto-close/ack) : un autre at, mal formé compri
 
 // Rappel du début de soirée (demande du 25 décembre 2026) : « Démarrer en pause » et le QR code
 // ne sont pas transmis par KaraFun. La fermeture suit la soirée, pas le démarrage du programme.
-test('rappel du début de soirée : « C’est fait » le ferme pour toute la soirée, redémarrage compris ; chaque nouvelle soirée le ramène', async () => {
+test('rappel du début de soirée : « Oui, c’est vérifié » le ferme pour toute la soirée, redémarrage compris ; chaque nouvelle soirée le ramène', async () => {
   const reminder = f => f.staffState().startReminder;
   const done = (f, at) => call(f, 'POST', staff(f, '/api/staff/start-reminder/done'), { body: { at } });
   const { f } = await firstNight();

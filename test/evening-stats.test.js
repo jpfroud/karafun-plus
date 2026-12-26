@@ -2147,7 +2147,7 @@ const NOT_CITING_TYPES = new Map([
     'person.moved'].map(type => [type, 'passif']),
   ...['app.started', 'app.stopped', 'autoplay.held', 'autoplay.released', 'battle.automation', 'battle.cooldownLifted',
     'battle.decided', 'battle.external', 'battle.resolved', 'battle.staffLaunch', 'closing.cleared', 'closing.reached', 'closing.set',
-    'defer.requested', 'duo.left', 'duo.openExpired', 'evening.closed', 'evening.started', 'karafun.foreignSong', 'karafun.renamed',
+    'defer.requested', 'duo.left', 'duo.openExpired', 'evening.closed', 'evening.started', 'karafun.foreignSong', 'karafun.released', 'karafun.renamed',
     'karaoke.phase', 'queue.sample', 'send.unconfirmed', 'settings.changed', 'song.settingsCaughtUp', 'song.settingsReset',
     'songLength.removed', 'spotify', 'stage.ended', 'stage.restarted',
     // Un prénom par téléphone (18 décembre 2026) : demande d'un téléphone et
@@ -2163,7 +2163,7 @@ const NOT_ACTIVITY_TYPES = [
   'duo.improvised', 'duo.improvisedCancelled', 'duo.improvisedReplaced', 'duo.inviteExpired', 'duo.invited',
   'duo.joinAnswered', 'duo.joinCancelled', 'duo.joinExpired', 'duo.joinRequested', 'duo.left', 'duo.openAccepted',
   'duo.openClosed', 'duo.openExpired', 'duo.openReopened', 'duo.openRequested', 'evening.closed', 'evening.started', 'karafun.foreignSong',
-  'karafun.renamed',
+  'karafun.released', 'karafun.renamed',
   'karaoke.phase', 'notice.sent', 'person.bonus', 'person.gaveSpot', 'person.left', 'person.reactivated', 'person.renamed',
   'person.seen', 'person.transferred', 'phone.granted', 'phone.refused', 'phone.requested', 'presence.asked', 'presence.confirmed', 'presence.skipped', 'presence.stillHere',
   'queue.entered', 'queue.sample', 'send.unconfirmed', 'settings.changed', 'song.removed', 'song.reordered', 'song.settings',
