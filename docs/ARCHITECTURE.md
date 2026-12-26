@@ -71,6 +71,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
 | `lib/assist.js` | mode hébergé : ce que l'assistance peut lire et faire, en listes fermées, et l'état construit pour elle |
 | `lib/report.js` | mode serveur : rapport d'état pour l'hébergeur ou le suivi à distance, sans nom ni secret |
+| `lib/song-allowance.js` | mode hébergé : compte des chansons permises pendant un essai |
 | `lib/remote-watch.js` | mode serveur, si le bar l'accepte : envoi du rapport à un service de suivi, installation demandée par lui au vrai calme |
 | `lib/staff-phones.js` | mode PC : clés des téléphones du bar, valables après un redémarrage |
 | `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
@@ -160,6 +161,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
 | `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
 | `data/suivi.json` | mode serveur : dernière activité, dix dernières soirées en nombres, dates des pannes, pépins ; lien du suivi à distance et son jeton |
+| `data/chansons-permises.json` | mode hébergé : chansons déjà comptées pendant un essai |
 | `data/staff-phones.json` | mode PC : empreintes des clés des téléphones du bar |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |

@@ -146,6 +146,7 @@
   // Passage juste après la chanson en cours : clé de son annonce, ou ''. Une
   // personne déjà sur scène n'est plus prévenue : elle le sait (retour du bar).
   function nextKey(state, person) {
+    if (state?.paused) return ''; // rien ne part pour l'instant
     const has = item => !!item?.ours && list(item.ids).some(id => String(id) === String(person.id));
     const next = state?.next || list(state?.queue)[0];
     return has(next) && !has(state?.stage) ? `next:${person.id}:${next.song?.entryId || next.queueId || next.title}` : '';
