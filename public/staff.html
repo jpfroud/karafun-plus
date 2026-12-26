@@ -12,6 +12,7 @@
   <button type="button" id="kfPill" class="pill" title="Connexion à KaraFun : toucher pour les réglages">…</button>
 </header>
 <p id="oneNight" class="one-night" hidden>Soirée unique : rien ne sera gardé.</p>
+<p id="eveningLine" class="one-night" hidden></p>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
 <main class="staff-layout">
@@ -159,6 +160,12 @@
     <details class="disclosure"><summary>Comment ça marche ?</summary>
     <p class="small muted">Annoncée aux clients avec les titres qui passeront encore. Les clients peuvent toujours ajouter des titres : la rotation décide lesquels passent avant l’heure (quelqu’un qui n’a pas encore chanté peut passer devant). À l’heure, un titre qui ne passerait plus à moitié n’est ni envoyé ni lancé, et Spotify reprend.</p>
     </details>
+  </section>
+
+  <section class="card guide-panel" data-tab="plus">
+    <div class="section-heading"><div><div class="eyebrow">Aide</div><h2>Premiers pas</h2></div></div>
+    <p class="small">De l’ouverture de KaraFun à la première chanson, avec des images.</p>
+    <button type="button" class="btn small" id="guideBtn">Ouvrir le guide</button>
   </section>
 
   <section class="card diagnostics-panel" data-tab="plus" id="kfPanel">
@@ -409,6 +416,9 @@
   <p class="small muted">Une personne décochée reste inscrite, avec ses titres.</p>
   <p class="small" id="previousTitles"></p>
   <div class="row wrap sheet-actions dialog-footer" id="previousFooter"><button type="button" class="btn small danger" id="previousConfirm">Retirer ces personnes</button><button type="button" class="btn small" id="previousCancel">Annuler</button></div></dialog>
+
+<!-- Guide « Premiers pas » et « Voir où » : rempli par first-steps.js, chargé à la première ouverture (openGuide). -->
+<dialog id="firstSteps" class="staff-dialog first-steps" aria-labelledby="fsTitle"></dialog>
 
 <script src="/bar-logo.js"></script>
 <script>
@@ -840,6 +850,9 @@
   // l'onglet précédent. Le rafraîchissement ne change jamais d'onglet.
   const TABS = ['scene', 'file', 'accueil', 'reperes', 'plus'];
   const fromHash = () => { const tab = String(location.hash || '').replace(/^#/, ''); return TABS.includes(tab) ? tab : null; };
+  // Adresse #premiers-pas (hébergeur, favori) : ouvre le guide.
+  const guideAsked = () => location.hash === '#premiers-pas';
+  let guideWanted = guideAsked();
   let activeTab = fromHash() || (TABS.includes(store.get('bar-tab')) ? store.get('bar-tab') : 'scene');
   function setTab(tab, push = true) {
     if (!TABS.includes(tab)) return;
@@ -861,7 +874,7 @@
   try { window.history?.replaceState?.({ barTab: activeTab }, '', `${location.pathname || ''}${location.search || ''}#${activeTab}`); } catch (_) { /* */ }
   // Une fenêtre ouverte (QR, détails d'une table, transfert, question « Priorité ») a sa
   // propre étape : Retour la ferme sans changer d'onglet. Fermée d'un bouton, son étape est retirée.
-  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog'];
+  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog', 'firstSteps'];
   let poppingDialog = false, keepStep = false;
   const tabUrl = () => `${location.pathname || ''}${location.search || ''}#${activeTab}`;
   function openDialog(id) {
@@ -880,6 +893,33 @@
       try { window.history.back(); } catch (_) { /* */ }
     });
   }
+  // Guide « Premiers pas », ou l'aide de quelques gestes (« Voir où ») : son
+  // style et son code ne se chargent qu'à la première ouverture.
+  let guideFiles = null;
+  const loadGuide = () => guideFiles ||= Promise.all([['link', { rel: 'stylesheet', href: '/first-steps.css' }], ['script', { src: '/first-steps.js' }]]
+    .map(([tag, attributes]) => new Promise((resolve, reject) => {
+      const node = Object.assign(document.createElement(tag), attributes, { onload: resolve, onerror: () => { node.remove(); reject(new Error('Guide non chargé : réessaie dans un instant.')); } });
+      document.head.append(node);
+    }))).catch(error => { guideFiles = null; throw error; });
+  async function openGuide(keys = null) {
+    if (!S || $('firstSteps').open) return;
+    try {
+      await loadGuide();
+      await window.FirstSteps.open({ dialog: $('firstSteps'), post, reload: load, link: path => path + kq,
+        qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps') }, S, keys);
+    } catch (error) { toast(error.message, true); }
+  }
+  $('guideBtn').onclick = () => openGuide();
+  // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf
+  // (jamais pour une soirée unique, S.oneNight).
+  let guideOffered = false;
+  function offerGuide() {
+    if (!guideOffered) {
+      guideOffered = true;
+      if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
+    }
+    window.FirstSteps?.update(S);
+  }
   // Menu ⋯ d'une ligne de la file : comme une fenêtre, il a sa propre étape
   // dans l'historique. Retour ou Échap le ferment sans changer d'onglet.
   function setRowMenu(menuKey, fromHistory = false) {
@@ -896,6 +936,11 @@
   let keepMenuStep = false;
   document.addEventListener?.('keydown', event => { if (event.key === 'Escape' && openRowMenu) setRowMenu(null); });
   window.addEventListener?.('popstate', event => {
+    if (guideAsked()) {
+      try { window.history.replaceState({ barTab: activeTab }, '', tabUrl()); } catch (_) { /* */ }
+      openGuide();
+      return;
+    }
     if (keepMenuStep) { keepMenuStep = false; return; }
     if (openRowMenu && !event.state?.rowMenu) setRowMenu(null, true);
     poppingDialog = true;
@@ -1479,6 +1524,7 @@
       // sinon une alerte suivante les ressortirait à sa réouverture.
       for (const [saved, keep] of savedKeep) if (!keep()) { savedKeep.delete(saved); savedAt.delete(saved); }
       if (!dragging) render();
+      offerGuide();
       const currentBattle = S.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
       document.title = S.battle?.phase === 'requested' ? `🎤 Battle demandée — ${appName()}` : `${appName()} — page du bar`;
       if (S.battle?.phase === 'requested' && previousBattle !== currentBattle) {
@@ -1745,10 +1791,13 @@
     const text = esc(parts.filter(Boolean).join(' '));
     return button ? `<div class="staff-alert with-actions"><span>${text}</span><span class="alert-actions">${button}</span></div>` : `<div class="staff-alert"><span>${text}</span></div>`;
   }
+  // « Voir où » : les images du geste à faire dans KaraFun (public/first-steps.js).
+  const seeButton = keys => `<button type="button" class="btn small" data-see="${keys}">Voir où</button>`;
   // Rappel du début de soirée : ce que KaraFun ne transmet pas se vérifie à
   // l'œil. « C'est fait » le ferme pour toute la soirée, côté serveur.
   const startReminderLine = () => !S.startReminder ? '' :
-    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.</span><span class="alert-actions"><button type="button" class="btn small" data-start-reminder-done>C’est fait</button></span></div>';
+    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.</span><span class="alert-actions">' +
+    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>C’est fait</button></span></div>`;
   // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
   const phoneChoices = new Map();
   // Réglage de KaraFun à corriger (settingsIssues du pont) : ce qui ne va pas,
@@ -1773,8 +1822,18 @@
   // Mode hébergé : textes et adresses déposés par l'hébergeur, déjà bornés par
   // le serveur. Absents ailleurs (S.hosted).
   const appName = () => S?.hosted?.appName || 'File karaoké';
+  // Hébergeur qui ouvre l'accès des clients soirée par soirée (clientAccess).
+  let eveningShown = '';
+  function renderEveningLine() {
+    const { clientAccess: access, openUntil } = S.hosted || {};
+    const html = !access ? '' : openUntil ? `Soirée ouverte jusqu’à ${hhmm(openUntil)}.` :
+      access.link ? `Soirée pas encore ouverte. <a href="${esc(access.link.url)}" rel="noreferrer">${esc(access.link.text)}</a>` : '';
+    $('eveningLine').hidden = !html;
+    if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;
+  }
   function renderHosted() {
     $('oneNight').hidden = !S.oneNight;
+    renderEveningLine();
     if ($('appName').textContent !== appName()) $('appName').textContent = appName();
     const back = S.hosted?.backLink || null;
     $('hostLink').hidden = !back;
@@ -1865,12 +1924,12 @@
     // tout de suite).
     const connection = S.kf?.connection;
     const enterCode = primary => `<button type="button" class="btn small${primary ? ' primary' : ''}" data-alert-goto="kfPanel">Saisir le code</button>`;
-    const kfAlert = !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}</span></div>` :
-      !S.kf ? '<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions"><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button></span></div>' :
+    const kfAlert = !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
+      !S.kf ? `<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions">${enterCode()}${seeButton('remote')}</span></div>` :
       connection?.alert && !connection.nameConflict && !connection.canRename ? `<div class="staff-alert kf-alert${connection.canReconnect ? ' with-actions' : ''}"><span>${esc(connection.alert)}</span>${connection.canReconnect ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span>' : ''}</div>` :
-      codeSilent() ? `<div class="staff-alert kf-alert kf-stopped${firstCode() ? ' info' : ''}"><span>Ce code KaraFun ne répond pas : aucun titre ne part. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.</span><span class="alert-actions">${enterCode(true)}<button type="button" class="btn small" data-alert-reconnect>Reconnecter</button></span></div>` :
-      connection?.phase === 'stopped' ? '<div class="staff-alert kf-alert kf-stopped"><span>KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Ouvre KaraFun et clique sur « Télécommande », en haut : l’interrupteur doit être activé. Puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button></span></div>' :
-      kf.down ? `<div class="staff-alert kf-alert"><span>${esc(kf.text)} : les titres ne partent plus.${connection?.remoteOff ? ' Si KaraFun est ouvert, clique sur « Télécommande », en haut : l’interrupteur doit être activé.' : ''}</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span></div>` :
+      codeSilent() ? `<div class="staff-alert kf-alert kf-stopped${firstCode() ? ' info' : ''}"><span>Ce code KaraFun ne répond pas : aucun titre ne part. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.</span><span class="alert-actions">${enterCode(true)}<button type="button" class="btn small" data-alert-reconnect>Reconnecter</button>${seeButton('remote')}</span></div>` :
+      connection?.phase === 'stopped' ? `<div class="staff-alert kf-alert kf-stopped"><span>KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Ouvre KaraFun et clique sur « Télécommande », en haut : l’interrupteur doit être activé. Puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button>${seeButton('remote')}</span></div>` :
+      kf.down ? `<div class="staff-alert kf-alert"><span>${esc(kf.text)} : les titres ne partent plus.${connection?.remoteOff ? ' Si KaraFun est ouvert, clique sur « Télécommande », en haut : l’interrupteur doit être activé.' : ''}</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button>${connection?.remoteOff ? seeButton('remote') : ''}</span></div>` :
       connection?.alert ? `<div class="staff-alert kf-alert"><span>${esc(connection.alert)}</span>${connection.canRename ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-rename>Prendre un autre nom maintenant</button></span>' : ''}</div>` : '';
     // Solo : sa dernière activité aide à décider s'il est encore là.
     const goneActivity = p => { const activity = activityHtml(activityOf(personOf(p.id))); return activity ? ` ${activity}` : ''; };
@@ -1887,12 +1946,17 @@
         : `demande à inscrire aussi <b>${esc(r.name)}</b>, sans téléphone`;
       return [`phone:${r.id}`, `<div class="staff-alert phone-alert with-actions" data-phone-request="${esc(r.id)}"><span>📱 ${esc(r.table)} (${esc(hhmm(r.at))}) : ${holder} ${what}.</span><span class="alert-actions"><label class="phone-limit">Jusqu’à <input type="number" data-phone-limit min="${least}" max="20" step="1" value="${chosen}" aria-label="Personnes au plus sur ce téléphone"> personnes</label><button type="button" class="btn small primary" data-phone-grant>Accepter</button><button type="button" class="btn small" data-phone-refuse>Refuser</button></span></div>`];
     });
+    // Alertes dont le remède est un geste dans KaraFun.
+    const blocked = refusal && (/Rotation/.test(refusal.why) ? 'rotation' : 'admin');
+    const see = { 'kf:rotation': 'rotation', 'kf:admin': 'admin', 'kf:guests': 'guests', 'kf:askOptions': 'options', foreign: 'guests',
+      clear: S.queueClearPending && blocked, removal: S.removalPending && blocked, permission: 'admin',
+      identity: /administrateur/.test(S.kf?.identityNotice || '') && 'admin' };
     // Une alerte qui porte sa propre sortie (« Arrêter le vidage ») ne se
     // ferme pas : la croix masquerait le seul moyen d'en sortir.
     const shown = alerts.filter(([key, text, actions]) => !host.some(line => line.key === key) && (actions || dismissedAlerts[key] !== text) &&
       (!key.startsWith('kf:') || key === firstSetting?.key)).map(([key, text, actions, cls, more]) => [key, actions ?
-      `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
-      `<div class="staff-alert${cls ? ` ${cls}` : ''}"><span>${esc(text)}</span>${more ? `<p class="alert-more">${esc(more)}</p>` : ''}<button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
+      `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${see[key] ? seeButton(see[key]) : ''}${actions}</span></div>` :
+      `<div class="staff-alert${cls ? ` ${cls}` : ''}${see[key] ? ' with-actions' : ''}"><span>${esc(text)}</span>${see[key] ? `<span class="alert-actions">${seeButton(see[key])}</span>` : ''}${more ? `<p class="alert-more">${esc(more)}</p>` : ''}<button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
     const hostShown = host.filter(({ key, text, keep }) => keep || dismissedAlerts[key] !== text).map(({ key, text, cls, link, keep }) => [key,
       `<div class="staff-alert${cls}${link ? ' with-actions' : ''}"><span>${esc(text)}</span>${link ? `<span class="alert-actions"><a class="btn small" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.text)}</a></span>` : ''}${keep ? '' : `<button type="button" class="alert-close" data-dismiss-alert="${key}" aria-label="Fermer ce message" title="Fermer ce message">×</button>`}</div>`]);
     // Ordre fixe : application injoignable, KaraFun, hébergeur, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
@@ -1916,6 +1980,8 @@
       renderAlerts();
       return;
     }
+    const see = event.target.closest?.('[data-see]');
+    if (see) { openGuide(see.dataset.see.split(',')); return; }
     if (event.target.closest?.('[data-alert-reconnect]')) { act('/api/staff/kf', { action: 'reconnect' }, 'Reconnexion…'); return; }
     if (event.target.closest?.('[data-alert-stop-clear]')) {
       if (!confirm('Arrêter le vidage ? La file ne retirera plus les titres ajoutés directement dans KaraFun : lance-les ou retire-les toi-même dans KaraFun. Les titres envoyés par la file en seront quand même retirés.')) return;

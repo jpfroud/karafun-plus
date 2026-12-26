@@ -13,10 +13,11 @@ const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test')
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const MIN = 60000;
-const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null };
-const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null };
+const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null };
+const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null, openUntil: null };
 const FULL = { appName: 'Mon karaoké', barName: 'Le Petit Bar', backLink: { text: 'Mon espace', url: 'https://exemple.fr/espace?bar=1' },
-  message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } } };
+  message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } },
+  clientAccess: { open: false, until: null, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/espace' } } };
 
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
@@ -34,7 +35,8 @@ function reader(t) {
   const read = content => {
     if (content !== undefined) put(dir, content);
     clock.at += 1000;
-    return { ...hosted.view(), barName: hosted.barName() || null };
+    const { openUntil: _, ...view } = hosted.view();
+    return { ...view, barName: hosted.barName() || null };
   };
   return { dir, log, clock, hosted, read };
 }
@@ -65,8 +67,9 @@ test('valeur abîmée : elle seule est écartée, et le journal le dit une fois'
     appName: [7, '', ' \n ', {}, []],
     barName: [false, '', ['x']],
     backLink: ['https://exemple.fr', { text: 'x' }, { url: 'https://exemple.fr' }, ...['http://exemple.fr', 'javascript:alert(1)', ' https://exemple.fr',
-      '//exemple.fr', 'data:text/html,x', 'https://', 'https://moi:secret@exemple.fr', `https://exemple.fr/${'x'.repeat(500)}`, 5].map(url => ({ text: 'x', url }))],
+      '//exemple.fr', 'data:text/html,x', 'https://', 'https://moi:secret@exemple.fr', 'http://localhost.exemple.fr/', 'http://localhost:80@exemple.fr/', 'http://127.0.0.1/', `https://exemple.fr/${'x'.repeat(500)}`, 5].map(url => ({ text: 'x', url }))],
     message: ['texte', [], {}, { text: 3 }, { level: 'info' }],
+    clientAccess: [true, 'oui', [], {}, { open: 'false' }, { open: null }, { open: 0 }],
     serviceEndsAt: [0, 'demain', '2026-12-26', '2026-12-26T02:00:00', '2026-13-40T02:00:00Z', {}],
   };
   for (const [key, values] of Object.entries(bad)) for (const value of values) {
@@ -82,6 +85,16 @@ test('valeur abîmée : elle seule est écartée, et le journal le dit une fois'
   assert.deepEqual(read({ message: { level: 'rouge', text: 'Bonjour', link: { text: 'x', url: 'http://exemple.fr' } } }).message,
     { level: 'info', text: 'Bonjour', link: null }, 'le texte reste, sans son lien');
   assert.match(log[0], /message\.level .*message\.link /);
+});
+
+test('accès des clients : ouvert, fermé, et une partie abîmée écartée seule', t => {
+  const { read, log } = reader(t);
+  assert.equal(read({ backLink: { text: 'x', url: 'http://localhost:4000/espace' } }).backLink.url, 'http://localhost:4000/espace', 'essais de l’hébergeur sur son poste');
+  const until = '2026-12-26T01:30:00+01:00';
+  assert.deepEqual(read({ clientAccess: { open: true, until } }).clientAccess, { open: true, until: Date.parse(until), link: null });
+  assert.deepEqual(read({ clientAccess: { open: false, until: 'tard', link: { text: 'x', url: 'http://exemple.fr' } } }).clientAccess,
+    { open: false, until: null, link: null });
+  assert.match(log[0], /clientAccess\.until .*clientAccess\.link /);
 });
 
 test('soirée unique : seul un vrai true compte', t => {
@@ -122,9 +135,10 @@ test('fin de service : annoncée une heure avant, retirée douze heures après',
   const { clock, read, hosted } = reader(t);
   const end = clock.at + 61 * MIN;
   assert.equal(read({ serviceEndsAt: new Date(end).toISOString() }).serviceEndsAt, null, 'trop tôt');
-  for (const [at, shown] of [[end - 60 * MIN, end], [end - MIN, end], [end + 12 * 60 * MIN, end], [end + 12 * 60 * MIN + 1, null]]) {
+  assert.equal(hosted.view().openUntil, end, 'soirée ouverte : son heure de fin, dès le début');
+  for (const [at, shown, openUntil] of [[end - 60 * MIN, end, end], [end - MIN, end, end], [end, end, null], [end + 12 * 60 * MIN, end, null], [end + 12 * 60 * MIN + 1, null, null]]) {
     clock.at = at;
-    assert.equal(hosted.view().serviceEndsAt, shown);
+    assert.deepEqual([hosted.view().serviceEndsAt, hosted.view().openUntil], [shown, openUntil]);
   }
 });
 

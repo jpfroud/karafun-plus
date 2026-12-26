@@ -204,7 +204,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .spotify-panel { grid-column: span 5; }
 .rules-panel { grid-column: span 7; }
 .access-panel { grid-column: span 5; }
-.bar-panel { grid-column: span 12; }
+.bar-panel, .guide-panel { grid-column: span 12; }
 .journal-panel, .update-panel, .end-panel { grid-column: span 6; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .count { display: inline-block; min-width: 32px; padding: 1px 8px; border-radius: 99px; text-align: center; font-size: 15px; color: var(--accent); background: rgba(255,79,163,.13); vertical-align: middle; }
@@ -663,7 +663,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 }
 
 @media (max-width: 1100px) {
-  .live-panel, .queue-panel, .tables-panel, .access-panel, .bar-panel, .rules-panel, .identity-panel, .battle-panel, .spotify-panel, .diagnostics-panel, .journal-panel,
+  .live-panel, .queue-panel, .tables-panel, .access-panel, .bar-panel, .guide-panel, .rules-panel, .identity-panel, .battle-panel, .spotify-panel, .diagnostics-panel, .journal-panel,
   .evening-panel, .update-panel, .end-panel { grid-column: span 12; }
   .table-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .identity-row { grid-template-columns: 28px minmax(90px,.8fr) minmax(140px,1.5fr); }

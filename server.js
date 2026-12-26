@@ -73,6 +73,7 @@ const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
+const { createFirstSteps } = require('./lib/first-steps');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -805,6 +806,12 @@ const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase });
+// Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
+const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-pas.json'), disk: fs, persistent: !DEMO, log: appLog,
+  // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
+  fresh: () => !anyCodeAnswered && !CODE && !sched.people.size && [...sched.tables.keys()].every(id => id === '1' || id === 'Comptoir') && !journal.list().some(evening => evening.people > 0),
+  trial: { create: createTrialTable, facts: trialFacts, remove: removeTrialTable } });
+let trialOpened = null; // table d'essai dont un téléphone a ouvert la page
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
   const defaults = { ...defaultOptions(), spotify: { ...SPOTIFY_DEFAULTS } };
@@ -4178,6 +4185,42 @@ function publicState(person, tableId, managed = null) {
   return out;
 }
 
+// Quelqu'un est inscrit, hors table d'essai : le guide ne s'ouvre pas seul.
+const guestsHere = () => [...sched.people.values()].some(p => !p.withdrawnAt && !p.nameRequired && p.tableId !== firstSteps.trialTable());
+// Table d'essai du guide « Premiers pas » : une table ordinaire, retirée avec
+// sa chanson à la fin de l'étape.
+function createTrialTable() {
+  let id = 'Essai';
+  for (let n = 2; sched.table(id, false) || sched.tableNamed(Scheduler.tableName(id)); n++) id = `Essai ${n}`;
+  if (sched.tables.size >= Scheduler.TABLE_LIMIT) {
+    throw Object.assign(new Error('Toutes les tables sont prises : touche « Plus tard », ou marque partie une table vide.'), { status: 409, code: 'TABLE_LIMIT' });
+  }
+  sched.setHeadcount(id, 4, 'staff'); // sans places, un téléphone ne peut rien inscrire
+  access.issue(id);
+  trialOpened = null; // même nom que la précédente, autre QR
+  saveTables();
+  return id;
+}
+function trialStage(id) {
+  const { current } = analyze();
+  const tr = current && tracked.find(item => isOnStage(item, current));
+  return !!tr && tr.sel.ids.some(pid => sched.people.get(pid)?.tableId === id);
+}
+function trialFacts(id) {
+  if (!sched.table(id, false) || !access.get(id)) return null;
+  const people = sched.tableSingers(id).filter(p => !p.nameRequired), ids = new Set(people.map(p => p.id));
+  const ours = tr => !!tr && !tr.cancelled && tr.sel.ids.some(pid => ids.has(pid));
+  const sent = tracked.filter(ours), started = trialStage(id);
+  return { url: access.url(phoneBase(), id), arrived: trialOpened === id || people.length > 0, started,
+    loaded: started || sent.some(tr => tr.queueId != null),
+    chosen: started || sent.length > 0 || ours(pending) || people.some(p => sched.songsOf(p).length > 0) };
+}
+async function removeTrialTable(id) {
+  const playing = trialStage(id);
+  await handlers['POST /api/staff/table-left'](null, null, { id });
+  if (playing && bridge?.ready) bridge.next();
+}
+
 function staffState() {
   const pub = publicState(null, null);
   const presence = presenceCandidate();
@@ -4206,6 +4249,7 @@ function staffState() {
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
     autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(),
+    firstSteps: firstSteps.view({ busy: guestsHere() }),
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
@@ -4513,7 +4557,11 @@ const send = (res, code, body, type = 'application/json; charset=utf-8', extra =
 // Service-Worker-Allowed), son icône sur l'écran d'accueil ; et la préparation
 // du logo de la page du bar.
 const JAVASCRIPT = 'text/javascript; charset=utf-8';
+const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'telecommande', 'stage-code', 'stage-fenetre', 'stage-options',
+  'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
 const OPEN_FILES = { '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
+  '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',
+  ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),
   '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',
   '/icon-180.png': 'image/png', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/badge.png': 'image/png' };
 const staticFile = createStaticFiles();
@@ -8255,6 +8303,14 @@ const handlers = {
     delete settings.autoClose;
     return { ok: true };
   },
+  // Guide « Premiers pas » : les deux réglages que KaraFun ne transmet pas,
+  // confirmés dans le guide, valent la réponse au rappel de début de soirée.
+  'POST /api/staff/first-steps': async (req, res, body) => {
+    await firstSteps.act(body);
+    const { checks } = firstSteps.view();
+    if (body.action === 'check' && checks.pause && checks.qr) settings.startReminderDone = journal.startedAt;
+    return { ok: true };
+  },
   // « C'est fait » du rappel de début de soirée : fermé sur tous les appareils,
   // seulement pour la soirée que la page affichait.
   'POST /api/staff/start-reminder/done': async (req, res, body) => {
@@ -8751,6 +8807,7 @@ const server = http.createServer(async (req, res) => {
         let t;
         try { t = tableByAccess(tableParam, u.searchParams.get('access')); }
         catch (error) { error.place = devicePlace(req, res); throw error; }
+        if (t.id === firstSteps.trialTable()) trialOpened = t.id;
         // Lien venu d'un autre navigateur de ce téléphone : avant de lire qui
         // est géré d'ici, en plus de ceux que cette page présente déjà.
         const linked = u.searchParams.has('suite') ? openPhoneLink(req, res, u.searchParams.get('suite')) : null;
@@ -8904,6 +8961,11 @@ const server = http.createServer(async (req, res) => {
         const target = access.url(phoneBase(), id);
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
+      }
+      // Où en est le guide « Premiers pas », pour l'hébergeur (docs/MODE-HEBERGE.md).
+      if (p === '/api/staff/first-steps') {
+        if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
+        return send(res, 200, { ...firstSteps.progress(), karafun: bridge?.ready ? 'connected' : anyCodeAnswered ? 'lost' : 'never' });
       }
       // Routes GET des téléphones déclarées avec les autres (traductions vérifiées).
       const tableGet = p.startsWith('/api/table/') && handlers[`GET ${p}`];
