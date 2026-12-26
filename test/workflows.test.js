@@ -704,7 +704,7 @@ test('W7 analyses de sécurité en place', () => {
   assert.match(securite, /cron: '\d+ \d+ \* \* 1'/, 'veille hebdomadaire');
   assert.match(workflow('scorecard.yml'), /publish_results: true/);
   const veille = workflow('veille-versions.yml');
-  assert.match(veille, /cron: '\d+ \d+ \* \* 1'/, 'veille des versions chaque lundi');
+  assert.match(veille, /cron: '\d+ \d+ \* \* \*'/, 'veille des versions chaque jour : KaraFun change sans prévenir');
   assert.match(veille, /GITHUB_TOKEN: \$\{\{ github\.token \}\}\n\s+run: node scripts\/veille-versions\.js\n/, 'jeton dans la seule étape du script');
   assert.match(veille, /concurrency:\n\s+group: veille-versions\n/, 'une seule exécution à la fois : une seule issue');
   assert.match(veille, /if: github\.ref == 'refs\/heads\/main'\n/, 'une autre branche fermerait l’issue à tort');
