@@ -802,8 +802,8 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
    reste en display: list-item, son triangle dit qu'il se déplie. */
 .client summary { min-height: 44px; padding: 11px 0; }
 @media (max-width: 899px) { .staff summary { min-height: 44px; padding: 11px 0; } }
-/* D4 : sous 650 px, l'aide de glisser seulement une poignée armée, la phrase du
-   solveur seulement quand l'optimisation est indisponible. */
+/* D4 : sous 650 px, l'aide de glisser seulement une poignée armée, et la
+   pastille sans la phrase qui rappelle la règle de la file. */
 @media (max-width: 649px) {
   .staff #queueHint:not(.armed) { display: none; }
   .staff #solverText { display: none; }
