@@ -191,8 +191,18 @@
         wrong ? '' : button('check', `Oui, ${answer}`, { primary: true, value: key })}${button('later', 'Plus tard', { value: key })}` };
   }
 
+  // Chansons permises par l'hébergeur toutes prises : rien ne partirait, l'écran
+  // le dit avec son lien au lieu d'attendre.
+  function songsPassed() {
+    const { max, room, link } = S.songAllowance || {};
+    if (room !== 0) return '';
+    const said = max === 0 ? 'La soirée n’est pas encore ouverte.' : max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`;
+    return `${note(`${said} La file est gardée, elle reprend dès que la soirée est ouverte.`)}${link ? `<p>${outside(link, ' primary')}</p>` : ''}`;
+  }
   function tryScreen() {
     const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'launch' });
+    const passed = t?.started || t?.loaded ? '' : songsPassed();
+    if (passed) return { title, body: passed, main: skip };
     if (!t) return { title, body: '<p>La table d’essai n’est plus là.</p>', main: button('step', 'Préparer l’essai', { primary: true, value: 'try' }) + skip };
     const ticks = `<ul class="fs-ticks" >${tick(t.arrived, 'Téléphone arrivé')}${tick(t.chosen, 'Chanson choisie')}${tick(t.started, 'Chanson lancée')}</ul>`;
     if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'launch' }) };
@@ -224,7 +234,7 @@
   function launchScreen() {
     const picked = automatic() ? 'auto' : launchChosen ? 'hand' : null;
     const card = (value, name, text) => `<label class="fs-choice"><input type="radio" name="fs-launch" id="fs-launch-${value}" value="${value}"${picked === value ? ' checked' : ''}> <span><b>${name}</b><br>${text}</span></label>`;
-    return { title: 'Lancer la soirée', body: `<p>« Démarrer en pause » fait attendre KaraFun : c’est la file qui donne le départ, et le chanteur a le temps de monter sur scène.</p>${guide().checks?.pause ? '' : note('« Démarrer en pause » reste à cocher dans KaraFun : sans lui, KaraFun enchaîne sans attendre personne.', 'bad')}
+    return { title: 'Lancer la soirée', body: `${songsPassed()}<p>« Démarrer en pause » fait attendre KaraFun : c’est la file qui donne le départ, et le chanteur a le temps de monter sur scène.</p>${guide().checks?.pause ? '' : note('« Démarrer en pause » reste à cocher dans KaraFun : sans lui, KaraFun enchaîne sans attendre personne.', 'bad')}
       <fieldset><legend>Entre deux chansons :</legend>${card('auto', 'Ça s’enchaîne tout seul (conseillé)', `${pauseBefore()}. La première de la soirée aussi.`)}${card('hand', 'Je lance chaque chanson', 'Toucher « Lecture » quand le chanteur a le micro.')}</fieldset>
       <p>Ça se change à tout moment : ${at('Scène', 'Lecture automatique')}.</p>
       <p class="small muted">Ce choix vaut pour cette soirée. À la suivante, quand la première chanson attend, la page du bar affiche « Tout est prêt », avec le bouton et la case.</p>`,

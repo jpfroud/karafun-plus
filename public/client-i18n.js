@@ -683,6 +683,9 @@
 
       'Connexion perdue : réessaie dans un instant.': 'Connection lost: try again in a moment.',
 
+      // File en attente de l'hébergeur
+      'Petite pause.': 'Short break.',
+      'La file est gardée, elle reprend bientôt.': 'The queue is saved and will resume soon.',
       // Heure de fermeture
       'Fermeture du bar à {time}': 'The bar closes at {time}',
       'Fermeture du bar atteinte : plus de titre lancé, sauf si le bar décale l’heure.': 'Closing time reached: no more songs will start unless the bar moves the time.',

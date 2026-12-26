@@ -90,9 +90,10 @@ const CAUSES = {
   offline: 'KaraFun ou application déconnectés',
   empty: 'File vide',
   closing: 'Fermeture du bar',
+  'song-allowance': 'Chansons d’essai passées',
   unknown: 'Cause inconnue',
 };
-const NOT_DEAD = new Set(['empty', 'closing']);
+const NOT_DEAD = new Set(['empty', 'closing', 'song-allowance']);
 
 const DEFINITIONS = {
   presence: 'De l’inscription (ou du retour) au départ signalé. Sans départ signalé : jusqu’au dernier signe d’activité + 30 min. Comptée seulement pendant le karaoké, de la connexion de la télécommande KaraFun (celle qui suit le dernier arrêt du PC ou de KaraFun d’au moins 30 min survenu alors qu’aucun titre n’attendait, avant le premier titre ; au plus tard le premier titre) à la fermeture. Fermeture : heure de fermeture en vigueur au début du dernier titre, avec les changements faits avant qu’elle passe (une heure réglée alors qu’elle était déjà passée compte depuis son réglage) ; une fois passée, seule une prolongation faite dans les 30 min la repousse ; le retrait d’« Options par défaut » fait après le début du dernier titre ne compte pas ; sans heure de fermeture, la clôture de la soirée dans l’application. Si le dernier passage finit plus tard, sa fin. Plus tôt : déconnexion de KaraFun pendant ou après le dernier titre, sauf retour dans les 30 min, ou application arrêtée pendant au moins 30 min à partir du début du dernier titre. Les arrêts de l’application sont retirés.',

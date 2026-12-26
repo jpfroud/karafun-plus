@@ -18,6 +18,7 @@
 </header>
 <p id="oneNight" class="one-night" hidden>Soirée unique : rien ne sera gardé.</p>
 <p id="eveningLine" class="one-night" hidden></p>
+<p id="allowanceLine" class="one-night" hidden></p>
 <p id="assistLine" class="assist-line" role="status" hidden></p>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
@@ -2037,9 +2038,24 @@
     $('eveningLine').hidden = !html;
     if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;
   }
+  // Chansons permises par l'hébergeur : le compte tant qu'il en reste, puis un bloc.
+  const songsPassed = max => `${max === 0 ? 'La soirée n’est pas encore ouverte.' : max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
+  let allowanceShown = '';
+  function renderAllowanceLine() {
+    const { left, link } = S.songAllowance || {};
+    const html = !left ? '' : `Essai : encore ${left} chanson${left > 1 ? 's' : ''}.${link ? ` <a href="${esc(link.url)}" rel="noreferrer">${esc(link.text)}</a>` : ''}`;
+    $('allowanceLine').hidden = !html;
+    if (html !== allowanceShown) $('allowanceLine').innerHTML = allowanceShown = html;
+  }
+  function allowanceAlert() {
+    const { max, left, link } = S.songAllowance || {};
+    if (left !== 0) return '';
+    return `<div class="staff-alert info${link ? ' with-actions' : ''}"><span>${songsPassed(max)}</span>${link ? `<span class="alert-actions"><a class="btn primary" href="${esc(link.url)}" rel="noreferrer">${esc(link.text)}</a></span>` : ''}</div>`;
+  }
   function renderHosted() {
     $('oneNight').hidden = !S.oneNight;
     renderEveningLine();
+    renderAllowanceLine();
     if ($('appName').textContent !== appName()) $('appName').textContent = appName();
     const back = S.hosted?.backLink || null;
     $('hostLink').hidden = !back;
@@ -2207,7 +2223,7 @@
     const hostShown = host.filter(({ key, text, keep }) => keep || dismissedAlerts[key] !== text).map(({ key, text, cls, link, keep }) => [key,
       `<div class="staff-alert${cls}${link ? ' with-actions' : ''}"><span>${esc(text)}</span>${link ? `<span class="alert-actions"><a class="btn small" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.text)}</a></span>` : ''}${keep ? '' : `<button type="button" class="alert-close" data-dismiss-alert="${key}" aria-label="Fermer ce message" title="Fermer ce message">×</button>`}</div>`]);
     // Ordre fixe : application injoignable, KaraFun, hébergeur, premier titre à lancer, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
-    renderBand([['offline', offlineLine()], ['kf', kfAlert], ...hostShown, ['launch', launchLine()], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
+    renderBand([['offline', offlineLine()], ['kf', kfAlert], ['allowance', allowanceAlert()], ...hostShown, ['launch', launchLine()], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
       ['start', startReminderLine()]].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('input', event => {

@@ -466,6 +466,7 @@
   <button type="button" class="btn primary wide" id="fatalScan" data-scan hidden data-i18n>Scanner un QR</button>
 
   <div id="pausedBox" class="card notice closing-box" role="status" hidden><b data-i18n>Le karaoké est en pause</b><span class="small" data-i18n>Les chansons et les places sont gardées. La file reprendra quand le bar la relancera.</span></div>
+  <div id="breakBox" class="card notice closing-box" role="status" hidden><b data-i18n>Petite pause.</b><span class="small" data-i18n>La file est gardée, elle reprend bientôt.</span></div>
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
 
   <section id="tab-table" role="tabpanel" aria-labelledby="nav-table">
@@ -3111,6 +3112,8 @@
     : t('Le catalogue est momentanément indisponible. Réessaie dans un instant.');
   function renderClosing() {
     $('pausedBox').hidden = !state?.karafun?.released; // KaraFun déconnecté exprès par le bar
+    // La file attend, plus rien sur scène ; la dernière chanson se chante sans ce mot.
+    $('breakBox').hidden = !state?.paused || !!state.stage || !!state?.karafun?.released;
     const closing = state?.closing;
     const box = $('closingBox');
     box.hidden = !closing;
@@ -3410,7 +3413,7 @@
     const stageCover = stage ? cover({ title: stage.title, img: stage.img }, 'sm') : '<span class="avatar">🎤</span>';
     if (stageCover !== stageCoverShown) { $('stageCover').innerHTML = stageCover; stageCoverShown = stageCover; }
     $('stageWho').textContent = stage ? singerLabel(stage) : t('Personne sur scène');
-    $('stageWhat').textContent = stage ? fullSong(stage) : state?.karafun?.released ? t('Le karaoké est en pause') : t('La prochaine chanson arrive bientôt.');
+    $('stageWhat').textContent = stage ? fullSong(stage) : state?.karafun?.released ? t('Le karaoké est en pause') : state?.paused ? t('Petite pause.') : t('La prochaine chanson arrive bientôt.');
     const next = state.next || queue[0];
     $('nextBox').hidden = !next;
     if (next) {

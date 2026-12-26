@@ -36,6 +36,12 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "mode": "view",
     "until": "2026-12-26T00:15:00+01:00",
     "link": { "text": "Arrêter", "url": "https://exemple.fr/espace" }
+  },
+  "songAllowance": {
+    "ref": "d-42",
+    "max": 5,
+    "used": 2,
+    "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
   }
 }
 ```
@@ -60,6 +66,10 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `assistance.mode` | `view` ou `act` | aucun bandeau |
 | `assistance.until` | date ISO 8601 avec fuseau | aucun bandeau |
 | `assistance.link` | `text` (40 caractères) et `url` | bandeau sans lien |
+| `songAllowance.ref` | 1 à 64 lettres sans accent, chiffres, `-` ou `_` | aucune limite |
+| `songAllowance.max` | nombre entier, 0 à 99 | aucune limite |
+| `songAllowance.used` | nombre entier | l'application compte seule |
+| `songAllowance.link` | `text` (40 caractères) et `url` | aucun lien |
 
 Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton propre poste), tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
 
@@ -93,6 +103,22 @@ Une soirée est ouverte quand `clientAccess.open` est à `true` avec un `service
 | `serviceEndsAt` dépassé, `open` toujours à `true` | il est gardé |
 
 Le choix du bar l'emporte : après « Déconnecter KaraFun », une soirée qui rouvre ne le reprend pas ; après « Reconnecter », soirée fermée, il est gardé.
+
+## Un nombre de chansons pour un essai
+
+Avec `songAllowance`, l'application ne lance que `max` chansons en tout. Ensuite la file attend, sans rien perdre. Sans ce réglage, ou s'il est abîmé, aucune limite. Il est ignoré tant qu'une soirée est ouverte, c'est-à-dire tant que `serviceEndsAt` est à venir.
+
+| Situation | Effet |
+|---|---|
+| une chanson envoyée par l'application commence | elle compte, celles de la table d'essai du guide et la Battle aussi |
+| une chanson est envoyée et n'a pas commencé | elle retient une place, rendue si elle est retirée |
+| « Relancer depuis le début », ou un titre ajouté dans KaraFun lui-même | rien ne compte |
+| redémarrage, « Nouvelle soirée », fin de soirée, tables supprimées | le compte reste (`data/chansons-permises.json`) |
+| nouveau `ref` | le compte repart de 0 |
+| `used` plus grand que le compte de l'application | c'est lui qui vaut |
+| `serviceEndsAt` à venir, `max` plus grand ou réglage retiré | la file repart seule en quelques secondes, dans le même ordre |
+
+Le bar lit « Essai : encore 3 chansons », avec le lien. À zéro, un bandeau dit que les chansons d'essai sont passées et que la file est gardée, avec le lien en bouton ; les boutons qui envoient un titre donnent la même raison. Les clients voient seulement « Petite pause. La file est gardée, elle reprend bientôt. », sans heure de passage.
 
 ## Changer un réglage en marche
 
@@ -159,6 +185,7 @@ Il ne contient que des nombres, des dates, des états et des réglages. Jamais u
 | `errors` | pannes des sept derniers jours : `code`, `at` (la dernière), `count` |
 | `bugs` | erreurs du programme des sept derniers jours, vingt au plus : [les pépins](#les-pépins) |
 | `assist` | `1` : cette version connaît l'assistance ; absent hors du mode hébergé |
+| `songAllowance` | `{ "ref", "used" }` : chansons comptées pour ce `ref` ; `null` si aucune limite n'a jamais été lue. La clé est toujours là |
 
 - Une valeur que l'application ne connaît pas vaut `null`, jamais 0. Une clé inconnue s'ignore.
 - Une soirée commence à la première personne inscrite ou au premier titre, pas quand le bar prépare ses tables. Elle finit le matin, comme la fin automatique.

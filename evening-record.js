@@ -27,7 +27,7 @@ const WORDS = new Set([
   // refus d'un duo
   'unfamiliar', 'tooHard', 'notNow',
   // scène et attente
-  'singing', 'silent', 'between', 'unknown', 'offline', 'evening-end', 'queue-clear', 'restart', 'closing', 'recovered-pending', 'permission',
+  'singing', 'silent', 'between', 'unknown', 'offline', 'evening-end', 'queue-clear', 'restart', 'closing', 'recovered-pending', 'permission', 'song-allowance',
   'battle-hold', 'battle-after', 'autoplay-held', 'autoplay-off', 'awaiting-presence', 'loading', 'sending', 'push-delay', 'auto-off', 'empty',
   // Battle
   'approved', 'quorum', 'rejected', 'done', 'dismissed', 'mode', 'queued', 'playing', 'after', 'resuming', 'failed', 'manual', 'yes', 'no',
