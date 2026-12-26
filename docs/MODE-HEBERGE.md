@@ -30,6 +30,7 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "until": null,
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
   },
+  "closeEveningLink": { "text": "Fermer la soirée", "url": "https://exemple.fr/espace" },
   "oneNight": false
 }
 ```
@@ -49,6 +50,7 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `clientAccess.open` | `true` ou `false` | accès toujours ouvert |
 | `clientAccess.until` | date ISO 8601 avec fuseau | aucune heure de fin |
 | `clientAccess.link` | `text` (40 caractères) et `url` | aucun lien |
+| `closeEveningLink` | `text` (40 caractères) et `url` | aucun lien |
 | `oneNight` | `true` ou `false` | soirée ordinaire |
 
 Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton propre poste), tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
@@ -61,10 +63,27 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Page du bar sur un téléphone** : `staffPhoneLink` mène à la page de l'hébergeur qui connecte le téléphone du bar. Il remplace le QR de l'application, qui ne suffit pas quand l'hébergeur a sa propre connexion.
 - **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier.
 - **Fin de service** : annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
+- **Fermer la soirée** : `closeEveningLink` paraît dans « Plus » → « Fin de soirée ». L'application ne ferme rien elle-même : le lien mène à la page de l'hébergeur. Retire-le du fichier quand aucune soirée n'est ouverte.
 - **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
 - **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
 Les clients ne reçoivent que le nom du bar.
+
+## KaraFun lâché à la fermeture de la soirée
+
+Une soirée est ouverte quand `clientAccess.open` est à `true` avec un `serviceEndsAt` à venir. Quand `open` passe ensuite à `false`, l'application se déconnecte de KaraFun en quelques secondes : un autre appareil peut s'en servir. La file est gardée, et ce qui est déjà dans KaraFun y reste.
+
+| Situation | Effet sur KaraFun |
+|---|---|
+| `open` repasse à `true` | il est repris, avec le même code |
+| soirée fermée pendant que l'application est arrêtée | il n'est pas repris au démarrage |
+| application relancée, soirée toujours fermée | il reste déconnecté ; « Reconnecter » le reprend |
+| `open` à `true` sans `serviceEndsAt` (essai du téléphone), puis à `false` | il est gardé |
+| aucune soirée ouverte jusque-là (premiers pas, préparation) | il est gardé |
+| `clientAccess` absent ou abîmé | rien ne change |
+| `serviceEndsAt` dépassé, `open` toujours à `true` | il est gardé |
+
+Le choix du bar l'emporte : après « Déconnecter KaraFun », une soirée qui rouvre ne le reprend pas ; après « Reconnecter », soirée fermée, il est gardé.
 
 ## Changer un réglage en marche
 
@@ -86,7 +105,7 @@ Sur une installation neuve, la page du bar ouvre seule un guide en sept étapes,
 
 **Y conduire.** L'adresse de la page du bar, suivie de `#premiers-pas`, ouvre le guide à l'étape en cours. Pendant une soirée unique (`oneNight`), c'est le seul moyen, avec « Plus » : il ne s'ouvre pas seul.
 
-**Annoncer l'accès des téléphones.** L'étape 4 demande de scanner un QR. Avec `clientAccess.open` à `false`, l'écran dit « Accès du téléphone en cours d'ouverture… », et montre `clientAccess.link` après 15 secondes. Le QR paraît dès que `open` passe à `true`. `clientAccess` renseigne le guide ; il n'ouvre ni ne ferme rien.
+**Annoncer l'accès des téléphones.** L'étape 4 demande de scanner un QR. Avec `clientAccess.open` à `false`, l'écran dit « Accès du téléphone en cours d'ouverture… », et montre `clientAccess.link` après 15 secondes. Le QR paraît dès que `open` passe à `true`. `clientAccess` n'ouvre ni ne ferme l'accès lui-même.
 
 **Mettre la page du bar sur un téléphone.** L'étape 5 montre `staffPhoneLink`. Sans lui, elle dit d'ouvrir `backLink` depuis le téléphone ; sans aucun des deux, elle montre le QR de l'application. Elle se coche seule dès que la page du bar s'ouvre sur un téléphone, où elle propose alors une icône pour l'écran d'accueil. L'icône reprend l'adresse de la page, avec la clé du bar : ta connexion reste demandée.
 
@@ -104,6 +123,6 @@ Sur une installation neuve, la page du bar ouvre seule un guide en sept étapes,
 |---|---|
 | `done` | `true` quand le guide est terminé ou passé, et pour un bar qui servait déjà avant lui |
 | `step` | `where` (où est KaraFun), `remote` (Télécommande), `settings` (réglages), `try` (essai au téléphone), `phone` (page du bar sur un téléphone), `welcome` (accueil des clients), `ready` (c'est prêt) |
-| `karafun` | `never` (aucun code n'a jamais marché), `connected` ou `lost` |
+| `karafun` | `never` (aucun code n'a jamais marché), `connected` ou `lost` (coupé, ou déconnecté exprès) |
 
 La réponse ne contient ni code KaraFun, ni prénom, ni titre. Un guide rouvert plus tard garde `done` à `true`, et `step` suit l'écran.

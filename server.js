@@ -350,7 +350,8 @@ const CODE_FILE = path.join(STORE, 'data', 'last-karafun-code.json');
 function rememberedCode() {
   try {
     const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
-    return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false };
+    return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false,
+      released: ['bar', 'host'].includes(saved.released) ? saved.released : null, hostEvening: saved.hostEvening === true };
   } catch (error) { return { code: '', answered: false, ever: error.code !== 'ENOENT' }; } // abîmé : un code avait été saisi
 }
 const REMEMBERED = rememberedCode();
@@ -360,6 +361,14 @@ let CODE = String(arg('code', '') || REMEMBERED.code).replace(/\D/g, '');
 // Fichier d'une version d'avant, sans ces champs : oui, donc rien ne change.
 let codeAnswered = !!CODE && CODE === REMEMBERED.code && REMEMBERED.answered;
 let anyCodeAnswered = REMEMBERED.ever;
+// KaraFun lâché : 'bar' (« Déconnecter KaraFun », respecté jusqu'à
+// « Reconnecter » ou « Connecter ») ou 'host' (soirée fermée chez l'hébergeur,
+// repris quand elle rouvre) ; null sinon. Gardé avec le code : un redémarrage ne
+// reconnecte pas. Un autre code donné au lancement est un nouveau choix.
+let karafunReleased = CODE === REMEMBERED.code && (REMEMBERED.released !== 'host' || hosted.enabled) ? REMEMBERED.released || null : null;
+// Une soirée est ouverte chez l'hébergeur ; gardé aussi, pour voir au démarrage
+// une fermeture faite pendant que l'application était arrêtée.
+let hostEvening = REMEMBERED.hostEvening === true;
 const LOG_DIR = path.join(STORE, 'journal');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 // Mode serveur : clé persistante (lien du bar stable). Mode PC : tirée à chaque démarrage.
@@ -970,7 +979,8 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
 
 function rememberCode() {
   if (DEMO || !CODE) return;
-  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered }), { disk: fs });
+  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered,
+    ...(karafunReleased ? { released: karafunReleased } : {}), ...(hostEvening ? { hostEvening } : {}) }), { disk: fs });
 }
 function noteCodeAnswered() {
   if (codeAnswered || !CODE || !bridge?.ready || bridge.code !== CODE) return;
@@ -4012,7 +4022,8 @@ function publicState(person, tableId, managed = null) {
   const out = {
     now: Date.now(),
     ...(bar ? { bar } : {}),
-    karafun: { connected: !!(bridge && bridge.connected), ready: !!(bridge && bridge.ready), demo: DEMO },
+    karafun: { connected: !!(bridge && bridge.connected), ready: !!(bridge && bridge.ready), demo: DEMO,
+      ...(karafunReleased ? { released: true } : {}) },
     stage, next, nextEta, queue, waiting, internalCount: sched.Q.length, closing,
     catalogAvailable: !!(CODE && bridge?.ready && !DEMO),
     guaranteed: sched.reservedNext ? 1 : 0,
@@ -4427,7 +4438,7 @@ function staffState() {
       ...(tr.awaitingPlay && notYetPlayed(tr) ? { awaitingPlay: true } : {}) })),
     kf: bridge ? bridge.snapshot() : null,
     foreignSongs,
-    code: CODE, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
+    code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
 }
 
@@ -7638,6 +7649,17 @@ const handlers = {
     if (!code) throw new Error('Code KaraFun manquant : recopie les chiffres affichés dans la télécommande de KaraFun.');
     return connectionAnswer(connectKaraFun(code));
   },
+  // « Déconnecter KaraFun » : la file reste, plus rien ne part, KaraFun garde ce
+  // qu'il a. Disque plein : c'est fait, mais un redémarrage reconnecterait.
+  'POST /api/staff/disconnect': async () => {
+    if (!CODE) throw new Error('Aucun KaraFun à déconnecter : aucun code n’est enregistré.');
+    try { releaseKaraFun('bar'); }
+    catch (error) {
+      appLog(`Déconnexion de KaraFun non enregistrée : ${error.message}`);
+      return { ok: true, message: 'KaraFun est déconnecté, mais ce choix n’a pas pu être enregistré : il se reconnectera si l’application redémarre.' };
+    }
+    return { ok: true };
+  },
   'POST /api/staff/settings': async (req, res, body) => {
     // Mode serveur : l'adresse des QR vient de l'environnement. Seule la même
     // adresse est acceptée (sans effet) ; sinon rien de la requête n'est appliqué.
@@ -9115,15 +9137,57 @@ function logPortInUse(port) {
   if (DEMO && !BUILD.builtAt) appLog('Pour une démo de plus : node server.js --demo --port <port>.');
 }
 
+function karafunBridge() {
+  if (!bridge) {
+    bridge = new KaraFunBridge(karafunBridgeOptions());
+    wireBridge(bridge);
+  }
+  return bridge;
+}
+
+// Lâche KaraFun, sans toucher à la file : `by` vaut 'bar' ou 'host'.
+function releaseKaraFun(by) {
+  if (karafunReleased !== 'bar') karafunReleased = by; // le choix du bar l'emporte
+  alertReconnect = false;
+  // Le bar a pu se servir de KaraFun entre-temps : ses titres, vus au retour,
+  // ne sont pas des ajouts d'invités (noteForeignSongs).
+  seenQueueIds = null;
+  bridge?.disconnect();
+  journalEvent('karafun.released', { by });
+  sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
+  appLog(`KaraFun déconnecté (${by === 'host' ? 'soirée fermée chez l’hébergeur' : 'par le bar'}).`);
+  rememberCode();
+}
+
+// Mode hébergé : la soirée qui se ferme lâche KaraFun, l'accès qui rouvre le
+// reprend. Sans soirée ouverte avant (premiers pas, préparation), rien ne change.
+function followHostEvening() {
+  if (!hosted.enabled) return;
+  const { open, evening } = hosted.access();
+  if (evening && !hostEvening) { hostEvening = true; rememberCode(); }
+  if (open === false && hostEvening) {
+    hostEvening = false;
+    if (CODE && !karafunReleased) releaseKaraFun('host');
+    else rememberCode();
+  } else if (open === true && karafunReleased === 'host') connectKaraFun();
+}
+
+// Au démarrage : KaraFun repris avec le code retenu, sauf s'il a été lâché.
+function startKaraFun() {
+  shielded('Soirée de l’hébergeur non suivie', followHostEvening);
+  if (!CODE || bridge?.code) return;
+  if (!karafunReleased) { connectKaraFun(); return; }
+  karafunBridge().hold(CODE);
+  appLog('KaraFun reste déconnecté, comme avant le redémarrage : « Reconnecter » sur la page du bar le reprend.');
+}
+
 function connectKaraFun(code = CODE) {
   if (!code) { appLog('Pas de code KaraFun : saisis-le sur la page du bar.'); return 'no-code'; }
   // Fin de soirée vérifiée avant toute connexion (A2) : la file de la veille
   // ne repart pas vers KaraFun ; une exception est rattrapée par sa garde.
   if (!DEMO) checkEveningEnd(Date.now(), 'connectKaraFun');
-  if (!bridge) {
-    bridge = new KaraFunBridge(karafunBridgeOptions());
-    wireBridge(bridge);
-  }
+  karafunBridge();
+  karafunReleased = null;
   // Pendant l'alerte d'un message de KaraFun illisible, le même code rouvre
   // la connexion (KaraFunBridge#connect) : l'alerte continue pour Spotify
   // jusqu'à la vue de KaraFun (alertReconnect). Un autre code : un autre
@@ -9581,14 +9645,14 @@ function clientsListening() {
       appLog('Laisse cette fenêtre ouverte pendant la soirée. Ctrl+C pour arrêter.');
       appLog('');
     }
-    if (CODE && !serverUpdate.isBusy()) connectKaraFun();
+    if (!serverUpdate.isBusy()) startKaraFun();
     if (!SERVER && !NO_OPEN && process.platform === 'win32') spawn('cmd', ['/c', 'start', '', staffUrl], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     // Soirée unique sur Mac (jamais essayé) : un échec laisse l'adresse affichée plus haut.
     if (ONE_NIGHT && !NO_OPEN && process.platform === 'darwin') spawn('open', [staffUrl], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     setInterval(() => {
       // La version candidate attend le contrôle de santé de l'agent hôte
       // avant de retrouver la télécommande et ses automatismes.
-      if (SERVER && !serverUpdate.isBusy() && CODE && !bridge) connectKaraFun();
+      if (SERVER && !serverUpdate.isBusy()) startKaraFun();
       safeSync();
     }, 2000);
     setInterval(() => { if (!serverUpdate.isBusy()) battleVote.tick(); }, 2000);
