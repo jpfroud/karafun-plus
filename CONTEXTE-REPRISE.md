@@ -1114,6 +1114,7 @@ Pour un hébergeur qui aide ses bars à distance (`lib/report.js`, `lib/assist.j
 - `view` regarde, `act` agit : deux listes fermées, jamais « tout sauf ». L'état et le corps de chaque geste sont refaits à partir de champs connus ;
 - ne se font jamais à la place du bar : nouvelle soirée, connexion à KaraFun, QR et liens, Spotify, mise à jour, options par défaut, exports. Un code ou une adresse resterait utilisable après l'aide ;
 - le bar voit un bandeau qui ne se ferme pas ; la page de la personne qui aide dit toujours si elle regarde ou agit ;
+- promesse faite au bar : il voit toujours quand on regarde sa page. Le bandeau et son lien d'arrêt restent visibles et cliquables, page défilée ou fenêtre ouverte ; une fenêtre rend le reste inerte, alors le bandeau y entre (`placeAssistBand`). Seule exception, les questions du navigateur (`confirm`), que la page ne peut pas couvrir ;
 - un geste de l'assistance s'écrit au journal sans son contenu (`staff.assist`). Il n'ouvre ni ne prolonge une soirée ;
 - le rapport ne contient que des nombres, des dates et des réglages. Préparer des tables n'ouvre pas une soirée ; la table d'essai ne compte pas.
 
@@ -1127,13 +1128,21 @@ Demande du propriétaire : il avait fini sa soirée et ne savait pas comment lib
 - le choix du bar l'emporte sur l'hébergeur, dans les deux sens ;
 - une version plus ancienne ignore ce choix et se reconnecte.
 
+### KaraFun fermé ou coupé en pleine soirée (26 décembre 2026)
+
+La chanson qui attendait dans KaraFun disparaissait de la page du bar et des téléphones jusqu'à son retour. Décisions à garder :
+
+- les pages gardent la dernière file lue dans KaraFun (`shownState`, server.js), sous le bandeau rouge ; dès son retour, c'est lui qui a raison ;
+- affichage seulement : `analyze()`, qui sert à choisir le passage, à envoyer et à appeler les absents, dit toujours la file de KaraFun vide tant que le lien est coupé ;
+- rien n'est gardé après « Déconnecter KaraFun », une soirée fermée chez l'hébergeur, un autre code ou une nouvelle soirée, ni après un redémarrage de l'application pendant la coupure.
+
 ### Guide « Premiers pas » (26 décembre 2026)
 
 Huit écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
 
 - il s'ouvre seul quand rien n'a jamais servi : aucun code KaraFun, aucune personne, aucune soirée, seulement les tables de l'installation. Jamais ailleurs, ni pendant une soirée unique (`S.oneNight`) ;
 - il ne relance jamais la connexion à KaraFun de lui-même : KaraFun limite les lectures par heure ;
-- la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape ;
+- la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape. Elle ne laisse rien dans la soirée : ni « Derniers passages », ni « déjà chanté ». Ses lignes du journal portent `trial: true`, que les statistiques, l'export et le rapport ignorent ;
 - un réglage que KaraFun ne transmet pas n'est jamais présenté comme une détection en attente : l'écran dit que c'est au bar de le confirmer, et le bouton affirme ce qui est vrai (« Oui, c'est coché »). Les réglages que KaraFun montre passent d'abord ;
 - mode PC : la clé du bar change à chaque démarrage. Un téléphone n'a une clé durable que s'il touche « Mettre l'icône » (`lib/staff-phones.js`) ; un simple scan expire comme avant. Le QR du bar vise toujours l'adresse du Wi-Fi : l'adresse publique mène au port des clients, fermé au bar ;
 - une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;

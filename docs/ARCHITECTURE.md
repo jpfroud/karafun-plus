@@ -164,6 +164,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 - Tout texte venu d'une personne ou de KaraFun passe par `esc()`. La politique de sécurité de chaque page n'autorise que ses propres scripts, reconnus par leur empreinte.
 - La page des clients s'installe comme une application (`public/manifest.webmanifest`) : un bouton sur Android, trois gestes sur iPhone, où c'est la condition des notifications. Ses icônes PNG viennent de `docs/images/icone.svg`. `public/sw.js` affiche les notifications et ne touche à aucune requête. Le serveur y met le nom du bar (`withBarName`).
 - Dans l'application installée, « Scanner un QR » lit le QR d'une table avec la caméra. Sans lecteur dans le navigateur (iPhone), la page charge celui du paquet npm `qr`, servi sous `/qr/`, au premier scan seulement. L'image reste dans le téléphone.
+- Une page de client ouverte avant une mise à jour se recharge seule quand l'empreinte de la page (`page`, dans `/api/state`) change, jamais pendant une saisie, une recherche ou une fiche ouverte (`renewPage`).
 - Le guide « Premiers pas » et l'aide « Voir où » (`public/first-steps.js`, `.css`, images dans `public/guide/`) ne se chargent qu'à leur ouverture. La page du bar leur passe l'état qu'elle vient de lire ; ils n'interrogent pas KaraFun. Les images sont de vrais écrans de KaraFun, sans code, prénom ni chanson ; l'entourage est dessiné par la page.
 - La page du bar tient sur un téléphone, une tablette et un PC : cinq écrans en bas sur un téléphone, toutes les cartes à la fois sur un grand écran.
 

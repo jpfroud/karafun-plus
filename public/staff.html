@@ -1940,13 +1940,38 @@
     return `<div class="staff-alert offline-alert with-actions"><span>${serviceEnded() ? 'Le service est terminé : cette page ne se met plus à jour.' :
       'L’application ne répond plus. Cette page se remettra à jour seule à son retour.'}</span>${back ? `<span class="alert-actions"><a class="btn small primary" href="${esc(back.url)}" rel="noreferrer">${esc(back.text)}</a></span>` : ''}</div>`;
   }
+  // Quelqu'un regarde cette page ou agit : le bar le voit toujours, avec de quoi
+  // l'arrêter. Une fenêtre ouverte couvre la page et la rend inerte : le bandeau
+  // y entre, et y revient quand elle refait son contenu (guide).
+  let assistBand = null, assistWatch = null;
+  function placeAssistBand() {
+    if (!assistBand) return;
+    const dialog = document.querySelector('dialog[open]');
+    if (dialog ? dialog.firstElementChild !== assistBand : assistBand.parentNode !== document.body) (dialog || document.body).prepend(assistBand);
+  }
+  function renderAssistBand() {
+    const { assistance } = S.hosted || {};
+    if (!assistance) { assistBand?.remove(); assistBand = null; return; }
+    if (!assistWatch) {
+      assistWatch = new MutationObserver(placeAssistBand);
+      for (const dialog of document.querySelectorAll('dialog')) assistWatch.observe(dialog, { childList: true, attributes: true, attributeFilter: ['open'] });
+    }
+    if (!assistBand) {
+      assistBand = Object.assign(document.createElement('div'), { className: 'assist-band' });
+      assistBand.dataset.alert = 'assistance';
+      assistBand.setAttribute('role', 'status');
+    }
+    const { link, mode } = assistance;
+    const html = `<span>Quelqu’un vous aide en ce moment : ${mode === 'act' ? 'il peut agir à votre place' : 'il regarde votre page'}.</span>${
+      link ? `<a class="btn small" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.text)}</a>` : ''}`;
+    if (assistBand.shown !== html) assistBand.innerHTML = assistBand.shown = html;
+    placeAssistBand();
+  }
   // Message de l'hébergeur (une alerte ne se ferme pas), puis fin de service.
   function hostAlerts() {
-    const { message, assistance, serviceEndsAt: end } = S.hosted || {};
+    const { message, serviceEndsAt: end } = S.hosted || {};
     const left = end ? end - S.now : 0;
     return [
-      ...(assistance ? [{ key: 'assistance', cls: ' info', keep: true, link: assistance.link,
-        text: `Quelqu’un vous aide en ce moment : ${assistance.mode === 'act' ? 'il peut agir à votre place' : 'il regarde votre page'}.` }] : []),
       ...(message ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
         cls: message.level === 'alert' ? ' rights-alert' : ' info' }] : []),
       ...(!end || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
@@ -1956,6 +1981,7 @@
   }
 
   function renderAlerts() {
+    renderAssistBand();
     if (S.bootId && S.bootId !== dismissedBoot) { dismissedBoot = S.bootId; dismissedAlerts = {}; saveDismissed(); }
     const grace = S.settings?.presenceGraceSec || 30;
     // KaraFun absent : rien n'a pu y être retiré ni vérifié. Les retraits

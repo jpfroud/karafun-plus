@@ -2798,6 +2798,7 @@
       openPersonalEntry();
       settlePhoneRequest();
       if (Object.keys(follows).length) runFollows();
+      renewPage(data.page);
     } catch (error) {
       if (number !== stateRequest) return;
       // Lien mort : le serveur le dit toujours par ce code. Tout autre 403 vient
@@ -2821,6 +2822,20 @@
       }
       setConnection(() => t('Hors ligne'), 'bad');
     } finally { phoneLinkOpening = false; }
+  }
+
+  // Application mise à jour pendant que la page était ouverte : elle se recharge
+  // pour parler comme la nouvelle. Jamais pendant un geste : saisie, catalogue,
+  // fiche ou question ouverte, réglage ou déplacement en route ; le relevé
+  // suivant réessaie.
+  let pageSeen = null;
+  function renewPage(page) {
+    if (!page || page === (pageSeen ??= page)) return;
+    const typing = [...document.querySelectorAll('input, textarea')].some(field => field === document.activeElement ||
+      (field.value !== field.defaultValue && field.getClientRects().length));
+    if (typing || activeTab === 'catalog' || !$('sheet').hidden || !$('attention').hidden || !$('nameGate').hidden ||
+      tuneDrafts.size || songDrag || camera || transferLink || phoneLink) return;
+    location.reload();
   }
 
   // L'état de connexion est gardé sous forme de fonction pour suivre la langue.

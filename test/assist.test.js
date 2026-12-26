@@ -350,6 +350,37 @@ test('en navigateur : la page le dit, cache ce qui est refusé et n’envoie rie
   await band.waitFor();
   assert.equal(await band.locator('span').first().textContent(), 'Quelqu’un vous aide en ce moment : il regarde votre page.');
   assert.deepEqual([await band.locator('.alert-close').count(), await band.locator('a').getAttribute('href')], [0, 'https://exemple.fr/espace']);
+  // Promesse faite au bar : le bandeau et « Arrêter » restent visibles et cliquables, page défilée ou fenêtre ouverte par-dessus.
+  const reachable = async what => assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-alert="assistance"]')].map(node => {
+    const stop = node.querySelector('a').getBoundingClientRect(), line = node.getBoundingClientRect();
+    return [line.top >= 0 && line.bottom <= innerHeight && line.left >= 0 && line.right <= innerWidth,
+      document.elementFromPoint(stop.left + stop.width / 2, stop.top + stop.height / 2) === node.querySelector('a')];
+  })), [[true, true]], what);
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => scrollTo(0, 0));
+    await reachable(`page, ${viewport.width}`);
+    await page.evaluate(() => scrollTo(0, 400));
+    await reachable(`page défilée, ${viewport.width}`);
+    await page.evaluate(() => document.getElementById('guideBtn').click());
+    await page.locator('#fsTitle').waitFor();
+    await reachable(`guide, ${viewport.width}`);
+    await page.locator('#fs-place-here').check(); // le guide refait tout son contenu
+    await page.waitForTimeout(100);
+    await page.evaluate(() => { document.getElementById('firstSteps').scrollTop = 200; });
+    const top = await page.evaluate(() => document.getElementById('firstSteps').scrollTop);
+    await page.waitForTimeout(2300); // un relevé de la page
+    await reachable(`guide défilé, ${viewport.width}`);
+    assert.equal(await page.evaluate(() => document.getElementById('firstSteps').scrollTop), top, 'le guide ne défile pas tout seul');
+    await page.keyboard.press('Escape');
+    // Toutes les autres fenêtres de la page, telles que le navigateur les ouvre.
+    for (const id of await page.evaluate(() => [...document.querySelectorAll('dialog')].map(dialog => dialog.id))) {
+      await page.evaluate(id => document.getElementById(id).showModal(), id);
+      await reachable(`${id}, ${viewport.width}`);
+      await page.evaluate(id => document.getElementById(id).close(), id);
+      await reachable(`${id} fermée, ${viewport.width}`);
+    }
+  }
   put({ mode: 'act', until: new Date(Date.now() + 600000).toISOString() });
   await page.waitForFunction(() => /il peut agir à votre place/.test(document.querySelector('[data-alert="assistance"]')?.textContent));
   put({ mode: 'act', until: new Date(Date.now() - 1000).toISOString() });
