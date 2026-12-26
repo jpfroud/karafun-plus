@@ -58,7 +58,8 @@ const TEMOIN_JAVA = path.join(__dirname, 'java-temoin', 'fr', 'karafun', 'plus',
 // lib/scheduler/solver.js) ; DEBIT ne sert qu'à une version d'avant.
 const DEBIT = n => Math.round(400000 / Math.max(6, n) ** 1.44);
 // Plafond de temps d'une recherche. Main.java refuse plus de 30 s : une valeur
-// plus haute demande une copie de l'ancien code dont seul ce refus est levé.
+// plus haute ne sert qu'à une copie de l'ancien code (`code=`) dont seul ce
+// refus est levé.
 const PLAFOND = Number(process.env.BANC_PLAFOND_MS) || 30000;
 const vrai = { setTimeout, clearTimeout };
 
@@ -66,7 +67,8 @@ const vrai = { setTimeout, clearTimeout };
 // Le solveur relit solverConfig.xml à chaque nouveau budget : la limite de
 // mouvements y est écrite juste avant la demande, un budget par limite.
 class Java {
-  constructor(jar, source, classes) {
+  constructor(jar, source, classes, plafond = 30000) {
+    this.plafond = plafond;
     this.jar = classes ? classes + path.delimiter + jar : jar;
     this.xml = fs.readFileSync(path.join(source, 'solver', 'src', 'main', 'resources', 'solverConfig.xml'), 'utf8');
     if (classes) this.xml = this.xml.replace(SCORE, `${SCORE}Temoin`);
@@ -92,7 +94,7 @@ class Java {
   }
   async chercher(demande, mouvements) {
     this.demarrer();
-    if (!this.budgets.has(mouvements)) this.budgets.set(mouvements, PLAFOND - this.budgets.size);
+    if (!this.budgets.has(mouvements)) this.budgets.set(mouvements, this.plafond - this.budgets.size);
     const budgetMs = this.budgets.get(mouvements);
     fs.writeFileSync(path.join(this.dir, 'solverConfig.xml'),
       this.xml.replace('</termination>', `<moveCountLimit>${mouvements}</moveCountLimit></termination>`));
@@ -185,7 +187,9 @@ class Banc {
       ligne[4] = !!this.s.solverLastRun?.improved;
     } catch (err) {
       // Refus du solveur (ordre reçu inadmissible) : comme au bar, ordre local.
-      if (err.refus) this.refus++;
+      // Une demande mal formée (« … invalide ») est une faute du banc : sans
+      // cet arrêt, la soirée se jouerait sans Timefold, sans le dire.
+      if (err.refus && !/invalide/.test(err.message)) this.refus++;
       else this.erreurs.push(err.message);
       this.active = null;
       a.rejeter(err);
@@ -266,7 +270,7 @@ function lire(quoi) {
 async function jouer(quoi, version, noter = null) {
   const soiree = lire(quoi);
   const code = rejeu.loadCode(version.code);
-  const java = version.sans ? null : new Java(version.jar || rejeu.resolveJar(true, code), code.dir, version.classes);
+  const java = version.sans ? null : new Java(version.jar || rejeu.resolveJar(true, code), code.dir, version.classes, version.code ? PLAFOND : undefined);
   const banc = new Banc(version, soiree, java);
   if (noter && java) {
     const chercher = java.chercher.bind(java);
