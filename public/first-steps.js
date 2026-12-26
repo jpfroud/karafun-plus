@@ -38,7 +38,7 @@
       stage: { file: 'stage-qr-ecran', size: [340, 62], marks: [[12, 24, 246, 32]], spot: [48, 41, 25, 9] },
       alt: 'En bas de la Télécommande, « Afficher le QR Code sur l’écran » est décoché.',
       mac: { file: 'mac-qr-ecran', size: [300, 70], marks: [[20, 2, 236, 26]], spot: [49, 45, 23, 7],
-        alt: 'En bas de la Télécommande de KaraFun sur Mac, « Afficher le QR Code sur l’écran » est décoché.' } },
+        alt: 'En bas de la Télécommande de KaraFun sur Mac, la case « Afficher le QR Code sur l’écran » : ici encore cochée, à décocher.' } },
     rotation: { stage: { file: 'stage-rotation', size: [293, 186], marks: [[6, 63, 254, 36], [12, 140, 276, 36]], spot: [57, 12, 15, 11] },
       alt: 'Liste au-dessus de la file, ouverte : elle propose « Activer la rotation des chanteurs », donc la rotation est coupée.' },
     participants: { stage: { file: 'stage-participants', size: [360, 160], marks: [[73, 5, 124, 40], [12, 116, 160, 32]], spot: [48, 16, 25, 15] },
@@ -90,7 +90,7 @@
   const app = () => (mode === 'help' ? helpApp : null) || guide().app || 'karafun';
   // Pas encore dit : l'ordinateur qui montre la page. Un iPad se présente comme un Mac.
   const guess = () => /\bMacintosh\b/.test(navigator.userAgent) && !host.onPhone ? 'mac' : 'windows';
-  const system = () => (mode === 'help' ? helpSystem : choice.system) || guide().system || guess();
+  const system = () => (mode === 'help' ? helpSystem : guide().step === 'where' ? choice.system : null) || guide().system || guess();
 
   // ---------------------------------------------------------------- images
   // L'image à montrer, ou null : le texte suffit. `other` : prise sous Windows, montrée sur Mac.
