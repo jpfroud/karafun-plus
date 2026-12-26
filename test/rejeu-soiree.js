@@ -967,6 +967,10 @@ function makeContext(ev, opts) {
     // chaque instant données par le rejeu, titres envoyés du rejeu (reçus).
     moveDone: new Set(), pendingMoves: [], seatMoves: [], liveSels: () => [],
     requestedAt: new Map(ev.events.filter(e => e.ev === 'song.requested').map(e => [e.entryId, e.t])) };
+  // Banc d'essai (test/banc-rotation.js) : il tient lui-même le solveur, à
+  // l'heure du rejeu, et suit chaque étape (runFree).
+  ctx.banc = opts.banc || null;
+  ctx.banc?.contexte(ctx);
   const jar = resolveJar(opts.solver, code);
   if (jar) {
     const { TimefoldBridge } = require(path.join(code.dir, 'solver', 'bridge'));
@@ -2045,6 +2049,7 @@ async function runFree(evening, opts = {}) {
         // Plusieurs passages du serveur au même instant (fin → début → envoi).
         for (let k = 0; k < 4; k++) await stepServer();
         retryDeferred();
+        await ctx.banc?.etape(ctx);
         const next = [];
         if (i < ext.length) next.push(ext[i].t);
         if (current) next.push(current.end, current.start + pushMs, duoHoldUntil() ?? -Infinity);
@@ -2056,7 +2061,9 @@ async function runFree(evening, opts = {}) {
         for (const [, b] of ev.noSend) if (Number.isFinite(b)) next.push(b);
         const future = next.filter(t => t > clock.now);
         if (!future.length) break;
-        clock.now = Math.min(...future);
+        const nextAt = Math.min(...future);
+        await ctx.banc?.avancer(nextAt, t => { clock.now = t; });
+        clock.now = nextAt;
       }
     } finally {
       closeSolver(ctx);
@@ -2757,7 +2764,7 @@ async function main(argv = process.argv.slice(2), print = console.log, printErro
   }
 }
 
-module.exports = { loadEvening, readExport, soireeOf, soireesOf, runForced, runFree, runCompare, runReference, report, compareReport, analyse,
+module.exports = { loadEvening, readExport, soireeOf, soireesOf, runForced, runFree, runCompare, runReference, report, compareReport, analyse, loadCode, resolveJar, maxOf,
   peopleChanges, INDICATORS, verdict,
   computeWaits, replayJournal, duoHoldEnd, BLOCKER_PRIORITY, UNCONFIRMED_MS,
   stageWaitsOf, passagesFromEvents, balanceOf, summary, main, parseArgs, timeOf, UsageError };
