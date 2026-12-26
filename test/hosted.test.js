@@ -84,6 +84,15 @@ test('valeur abîmée : elle seule est écartée, et le journal le dit une fois'
   assert.match(log[0], /message\.level .*message\.link /);
 });
 
+test('soirée unique : seul un vrai true compte', t => {
+  const { read, hosted, log } = reader(t);
+  for (const [value, shown] of [[true, true], [false, false], [null, false], ['true', false], [1, false]]) {
+    read({ oneNight: value });
+    assert.equal(hosted.oneNight(), shown, String(value));
+  }
+  assert.deepEqual(log, ['Réglages de l’hébergeur (hebergeur.json) : écarté : oneNight (true ou false attendu).']);
+});
+
 test('textes trop longs : coupés, sans casser un emoji', t => {
   const { read } = reader(t);
   const seen = read({ appName: 'a'.repeat(41), barName: `${'b'.repeat(38)}🎤🎤`, backLink: { text: 'c'.repeat(90), url: 'https://exemple.fr' }, message: { text: 'd'.repeat(5000) } });
@@ -190,8 +199,10 @@ test('vrai serveur hébergé : le bar reçoit tout, le client seulement le nom d
   const text = JSON.stringify(phone);
   for (const secret of ['hosted', FULL.message.text, FULL.backLink.url, 'serviceEndsAt']) assert.ok(!text.includes(secret), secret);
 
+  assert.equal(Object.hasOwn(seen, 'oneNight'), false);
   const { bootId, people } = await state();
-  put(dir, { message: { text: 'Autre message' } });
+  put(dir, { message: { text: 'Autre message' }, oneNight: true });
+  await eventually(state, s => s.oneNight === true);
   await eventually(state, s => s.hosted.message?.text === 'Autre message' && s.hosted.appName === null);
   fs.rmSync(path.join(dir, HOSTED_FILE));
   await eventually(state, s => s.hosted.message === null);

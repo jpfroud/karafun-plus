@@ -44,6 +44,18 @@ Une nouvelle fonction ou un changement visible par le bar ou les chanteurs se di
 - **Deux modes, un seul code.** L'application tourne sur le PC du bar (kit Windows) et sur un serveur Linux (Docker). Un texte qui parle du PC, du Wi-Fi local ou d'une clé qui change a sa variante serveur, avec un essai dans chaque mode. Un changement de `deploy/`, du `Dockerfile`, d'une option de `server.js` ou d'une variable `KARAOKE_*` met à jour [DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md).
 - **La page des chanteurs est bilingue.** Un nouveau texte passe par `t()` et reçoit sa traduction dans `public/client-i18n.js` ; `test/client-i18n.test.js` échoue sinon.
 
+## Soirée unique
+
+`SOIREE-UNIQUE.bat` (ou `node start-one-night.js`) lance la vraie application, avec le vrai KaraFun, sans rien garder : pour un événement d'un soir, ou pour essayer une branche avant sa fusion.
+
+- Tout s'écrit dans un dossier temporaire, effacé à la fermeture de la fenêtre. Après une coupure, le reste s'efface au lancement suivant.
+- Les `data/` et `journal/` habituels ne sont ni lus ni écrits. Le code KaraFun est donc à retaper à chaque fois.
+- Une file déjà ouverte n'est pas dérangée : la soirée unique prend les ports libres suivants.
+- Dans une copie neuve, le premier lancement installe les bibliothèques (Internet nécessaire). Sans l'optimiseur construit, les modes par tours utilisent l'ordre local.
+- Écrit pour Windows et Mac, essayé sur Windows seulement.
+
+Ce lanceur n'est pas dans le kit du bar : ouvert par erreur un soir de service, il perdrait la soirée.
+
 ## Lancer les essais
 
 | Commande | Ce qu'elle fait |

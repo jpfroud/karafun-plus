@@ -88,6 +88,7 @@ const OPTIONS = {
   port: ['<port>', 'page du bar (3000, ou la variable PORT)'],
   'public-port': ['<port>', 'pages des clients (le port du bar + 1)'],
   'no-open': ['', 'n’ouvre pas la page du bar dans le navigateur'],
+  'one-night': ['<dossier>', 'soirée unique : tout est écrit dans ce dossier, rien dans data/ ni journal/ (start-one-night.js)'],
   server: ['', 'mode serveur : Linux derrière un relais HTTPS (ou KARAOKE_MODE=server)'],
   'print-staff-url': ['', 'mode serveur : écrit le lien de la page du bar, puis s’arrête'],
   'rotate-staff-key': ['', 'mode serveur : nouvelle clé du bar, appliquée au redémarrage'],
@@ -115,6 +116,10 @@ const PORT = parseInt(arg('port', process.env.PORT || 3000), 10);
 const PUBLIC_PORT = parseInt(arg('public-port', process.env.PUBLIC_PORT || PORT + 1), 10);
 const DEMO = !!arg('demo', false);
 const NO_OPEN = !!arg('no-open', false);
+// Soirée unique : start-one-night.js donne un dossier temporaire, qu'il efface à
+// la sortie. data/ et journal/ y sont créés ; ceux du programme ne servent pas.
+const ONE_NIGHT = arg('one-night', null);
+const STORE = typeof ONE_NIGHT === 'string' ? path.resolve(ONE_NIGHT) : path.join(__dirname);
 
 // ------------------------------------------------------------------ mode serveur
 // Serveur Linux derrière un relais HTTPS (--server ou KARAOKE_MODE=server) :
@@ -321,6 +326,10 @@ if (UNKNOWN_OPTION) {
   fs.writeSync(2, UNKNOWN_OPTION);
   process.exit(2);
 }
+if (ONE_NIGHT && (ONE_NIGHT === true || SETUP.config)) {
+  fs.writeSync(2, 'Impossible de démarrer : --one-night attend un dossier, et ne va pas avec le mode serveur.\n');
+  process.exit(1);
+}
 const SERVER = SETUP.config;
 // Mode hébergé (KARAOKE_HOST_DIR) : réglages déposés par l'hébergeur, qui met
 // aussi l'application à jour : le bar ne le fait plus lui-même.
@@ -335,7 +344,7 @@ const SECURITY_HEADERS = Object.freeze({ ...(SERVER ? { 'Strict-Transport-Securi
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
   'Content-Security-Policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' });
 
-const CODE_FILE = path.join(__dirname, 'data', 'last-karafun-code.json');
+const CODE_FILE = path.join(STORE, 'data', 'last-karafun-code.json');
 function rememberedCode() {
   try {
     const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
@@ -349,17 +358,17 @@ let CODE = String(arg('code', '') || REMEMBERED.code).replace(/\D/g, '');
 // Fichier d'une version d'avant, sans ces champs : oui, donc rien ne change.
 let codeAnswered = !!CODE && CODE === REMEMBERED.code && REMEMBERED.answered;
 let anyCodeAnswered = REMEMBERED.ever;
-const LOG_DIR = path.join(__dirname, 'journal');
+const LOG_DIR = path.join(STORE, 'journal');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 // Mode serveur : clé persistante (lien du bar stable). Mode PC : tirée à chaque démarrage.
 const STAFF_KEY = SERVER ? STAFF_KEY_INFO.key : crypto.randomBytes(16).toString('base64url');
-const TABLE_FILE = path.join(__dirname, 'data', 'tables.json');
-const BATTLE_FILE = path.join(__dirname, 'data', 'battle-vote.json');
+const TABLE_FILE = path.join(STORE, 'data', 'tables.json');
+const BATTLE_FILE = path.join(STORE, 'data', 'battle-vote.json');
 // Options par défaut du bar (barDefaults) ; jamais lu ni écrit en démo.
-const DEFAULT_OPTIONS_FILE = path.join(__dirname, 'data', 'default-options.json');
-const PHOTO_DIR = path.join(__dirname, 'data', 'photos');
-const nightStore = DEMO ? null : new NightStateStore(path.join(__dirname, 'data', 'soiree'));
-const RUNTIME_FILE = path.join(__dirname, 'data', `runtime-${PORT}.json`);
+const DEFAULT_OPTIONS_FILE = path.join(STORE, 'data', 'default-options.json');
+const PHOTO_DIR = path.join(STORE, 'data', 'photos');
+const nightStore = DEMO ? null : new NightStateStore(path.join(STORE, 'data', 'soiree'));
+const RUNTIME_FILE = path.join(STORE, 'data', `runtime-${PORT}.json`);
 const STOP_KEY = crypto.randomBytes(24).toString('base64url');
 let shuttingDown = false;
 let activeMutations = 0; // requêtes déjà commencées, y compris leurs attentes réseau
@@ -468,7 +477,7 @@ sched.solverPaused = () => serverUpdate.isBusy();
 // mieux : un disque plein est signalé mais n'arrête jamais la file.
 // `citedIds` (evening-stats.js) : les personnes qu'une ligne cite, pour la
 // réparation et le découpage des soirées fusionnées (A4).
-const journal = new EveningJournal({ dir: DEMO ? null : path.join(__dirname, 'data', 'soirees'), fs, app: BUILD, boot: BOOT_ID,
+const journal = new EveningJournal({ dir: DEMO ? null : path.join(STORE, 'data', 'soirees'), fs, app: BUILD, boot: BOOT_ID,
   citedIds, onError: error => appLog(`Journal de soirée indisponible : ${error.message}. La file continue.`) });
 // Résumé d'une soirée close ou d'un morceau découpé (summary.json), le même
 // pour « Supprimer toutes les tables », la réparation et le découpage.
@@ -560,7 +569,7 @@ function lyricsAllowed(who, now = Date.now()) {
   return allowed;
 }
 // Spotify : réglages et jeton gardés dans data/ (en démo, en mémoire seulement).
-const spotify = new SpotifyLink({ file: DEMO ? null : path.join(__dirname, 'data', 'spotify.json'),
+const spotify = new SpotifyLink({ file: DEMO ? null : path.join(STORE, 'data', 'spotify.json'),
   log: message => appLog(message) });
 const spotifyAutomation = new SpotifyAutomation();
 const access = new TableAccess();
@@ -791,10 +800,10 @@ function loadBarOptions() {
 }
 const barOptions = loadBarOptions();
 // Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
-const barIdentity = createBarIdentity({ file: path.join(__dirname, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog,
+const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog,
   initialName: hosted.barName });
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
-const phoneAlerts = createPhoneAlerts({ file: path.join(__dirname, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
+const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase });
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
@@ -4203,6 +4212,8 @@ function staffState() {
     bar: barIdentity.view(), barError: barIdentity.error(),
     // Mode hébergé : réservé au bar, absent sinon.
     ...(hosted.enabled ? { hosted: hosted.view() } : {}),
+    // Soirée unique, sur ce PC ou chez l'hébergeur : rien ne sera gardé.
+    ...(ONE_NIGHT || hosted.oneNight() ? { oneNight: true } : {}),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
     // KaraFun, dernier avis, et titre en cours en direct (pistes comprises).
     songSettings: { ...pub.songSettings,
@@ -9000,8 +9011,8 @@ if (SERVER) {
 // `appMode` : textes du pont (diagnostics, limite de KaraFun) selon le mode.
 function karafunBridgeOptions() {
   return { logDir: LOG_DIR, bases: DEMO ? [fake.base] : undefined, log: appLog,
-    identityFile: DEMO ? null : path.join(__dirname, 'data', 'karafun-login.json'),
-    budgetFile: DEMO ? null : path.join(__dirname, 'data', 'karafun-pages.json'),
+    identityFile: DEMO ? null : path.join(STORE, 'data', 'karafun-login.json'),
+    budgetFile: DEMO ? null : path.join(STORE, 'data', 'karafun-pages.json'),
     lockOwner: DEMO ? null : { port: PORT }, appMode: SERVER ? 'server' : 'pc' };
 }
 
@@ -9485,6 +9496,8 @@ function clientsListening() {
     }
     if (CODE && !serverUpdate.isBusy()) connectKaraFun();
     if (!SERVER && !NO_OPEN && process.platform === 'win32') spawn('cmd', ['/c', 'start', '', staffUrl], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // Soirée unique sur Mac (jamais essayé) : un échec laisse l'adresse affichée plus haut.
+    if (ONE_NIGHT && !NO_OPEN && process.platform === 'darwin') spawn('open', [staffUrl], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     setInterval(() => {
       // La version candidate attend le contrôle de santé de l'agent hôte
       // avant de retrouver la télécommande et ses automatismes.
