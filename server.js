@@ -4941,6 +4941,10 @@ const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => 
 const isBarImage = p => p.startsWith('/logo/') || p.startsWith('/bar-icon/');
 function sendBarImage(res, p) {
   const logo = barIdentity.iconFile(p) || barIdentity.logo(p.slice('/logo/'.length));
+  // Page ouverte avant un changement de logo, posée ensuite sur l'écran d'accueil :
+  // l'icône de maintenant, jamais une icône vide.
+  const [, size] = !logo && /^\/bar-icon\/[a-f0-9]{16}-(180|192|512)\.png$/.exec(p) || [];
+  if (size) return send(res, 302, '', 'text/plain; charset=utf-8', { Location: barIdentity.icon(size) || `/icon-${size}.png` });
   return logo ? send(res, 200, logo.buf, logo.type, { 'Cache-Control': 'public, max-age=31536000, immutable' })
     : send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
 }

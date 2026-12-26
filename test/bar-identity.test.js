@@ -346,6 +346,8 @@ test('écran d’accueil : l’icône prend le logo déjà enregistré, entier e
   const near = (color, wanted, message) => assert.ok(color.every((value, k) => Math.abs(value - wanted[k]) <= 12), `${message} (${color})`);
 
   let before = '/icon-180.png';
+  // Page ouverte avant un changement de logo, puis posée : l'icône de maintenant.
+  const late = async address => { const answer = await fetch(base + address); return [answer.status, answer.headers.get('content-type'), new URL(answer.url).pathname]; };
   for (const [what, width, height, background, behind, color, ink] of [
     ['large', 480, 100, '#ffffff', [255, 255, 255], '#c00020', [192, 0, 32]],
     ['haut', 60, 144, '#0f0d1a', [15, 13, 26], '#ffe000', [255, 224, 0]],
@@ -361,6 +363,7 @@ test('écran d’accueil : l’icône prend le logo déjà enregistré, entier e
     const apple = await appleOf(table);
     assert.match(apple, /^\/bar-icon\/[a-f0-9]{16}-180\.png$/);
     assert.notEqual(apple, before, 'nouveau logo, nouvelle adresse');
+    if (before !== '/icon-180.png') assert.deepEqual(await late(before), [200, 'image/png', apple]);
     before = apple;
     assert.equal(await appleOf(`/staff?key=${key}`), apple, 'la page du bar aussi');
     const icons = await manifest();
@@ -383,6 +386,9 @@ test('écran d’accueil : l’icône prend le logo déjà enregistré, entier e
     assert.deepEqual(errors, []);
     await page.close();
   }
+
+  await staff('/api/staff/bar', { logo: null });
+  assert.deepEqual([await appleOf(table), await manifest(), await late(before)], ['/icon-180.png', plain, [200, 'image/png', '/icon-180.png']]);
 
   // Un client n'y touche pas ; un logo illisible garde le micro.
   const stranger = await fetch(`${base}/api/staff/bar/icons`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
