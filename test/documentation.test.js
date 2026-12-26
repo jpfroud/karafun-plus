@@ -25,14 +25,14 @@ const exists = file => fs.existsSync(path.join(root, ...file.split('/')));
 const flat = text => text.replace(/\s+/g, ' ');
 
 const GUIDE = 'DEPLOIEMENT-SERVEUR.md';
-const DOCS = ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'GUIDE-BAR.md', 'LISEZMOI.txt', 'CONTEXTE-REPRISE.md', '.github/RELEASE.md',
+const DOCS = ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'docs/MODE-HEBERGE.md', 'GUIDE-BAR.md', 'LISEZMOI.txt', 'CONTEXTE-REPRISE.md', '.github/RELEASE.md',
   'AGENTS.md', 'SECURITY.md', 'CONTRIBUTING.md', GUIDE];
 // Variables du mode serveur et de l'exploitation (épopée #18), et
 // KARAOKE_REPAIR, qui coupe la réparation des soirées dans les deux modes
 // (plan du 8 novembre, A6).
 const CONTRAT = ['KARAOKE_MODE', 'KARAOKE_BIND', 'KARAOKE_PUBLIC_BIND', 'KARAOKE_PUBLIC_URL', 'KARAOKE_STAFF_URL',
   'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_SOLVER_JVM_ARGS', 'KARAOKE_UPDATE_DIR',
-  'KARAOKE_REPAIR'];
+  'KARAOKE_REPAIR', 'KARAOKE_HOST_DIR'];
 const TITRE = '# Déployer la file karaoké sur un serveur Linux';
 const PLAN = [
   'Vue d\'ensemble', 'Avant de commencer', 'Créer le VPS chez OVHcloud', 'Première connexion, clé SSH et mises à jour',
@@ -367,7 +367,7 @@ test('J22 pas de mur de texte dans les documents', () => {
   // Le guide du bar a eu des paragraphes de 13 000 caractères : personne ne les lisait. Au-delà de la
   // limite, couper en paragraphes, en liste ou sous un titre. Une puce ou une ligne de tableau compte seule.
   const LIMITE = 1400;
-  for (const file of ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'GUIDE-BAR.md', 'CONTRIBUTING.md',
+  for (const file of ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'docs/MODE-HEBERGE.md', 'GUIDE-BAR.md', 'CONTRIBUTING.md',
     'CONTEXTE-REPRISE.md', '.github/RELEASE.md', 'SECURITY.md', 'AGENTS.md', 'CLAUDE.md', 'DESIGN.md', 'TODOS.md', GUIDE]) {
     for (const bloc of sansCode(read(file)).split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.) |\|)/)) {
       const long = flat(bloc).trim();

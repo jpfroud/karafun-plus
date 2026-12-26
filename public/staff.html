@@ -8,9 +8,11 @@
 </head>
 <body class="staff" data-tab="scene">
 <header class="topbar staff-topbar">
-  <div class="staff-brand"><h1>File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span></div>
+  <div class="staff-brand"><h1 id="appName">File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span><a id="hostLink" class="btn small" rel="noreferrer" hidden></a></div>
   <button type="button" id="kfPill" class="pill" title="Connexion à KaraFun : toucher pour les réglages">…</button>
 </header>
+<p id="oneNight" class="one-night" hidden>Soirée unique : rien ne sera gardé.</p>
+<p id="eveningLine" class="one-night" hidden></p>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
 <main class="staff-layout">
@@ -52,8 +54,8 @@
 
   <!-- ======================================================== File -->
   <section class="card queue-panel" data-tab="file">
-    <div class="section-heading"><div><div class="eyebrow">Ordre réel et prévu</div><h2>File <span class="count" id="qn">0</span></h2></div><span class="small muted" id="queueHint">Glisse une ligne prévue, ou touche sa poignée puis sa destination.</span></div>
-    <div class="solver-bar"><span id="solverPill" class="pill" role="status">Ordre local</span><span id="solverText" class="small muted"></span><button class="btn small" id="optimizeQueue" title="Recalcule tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas">Recalculer la file</button></div>
+    <div class="section-heading"><div><div class="eyebrow">Qui chante, et quand</div><h2>File <span class="count" id="qn">0</span></h2></div><span class="small muted" id="queueHint">Pour déplacer une chanson : glisse-la, ou touche ⠿ puis sa nouvelle place.</span></div>
+    <div class="solver-bar"><span id="solverPill" class="pill" role="status">Ordre de la file</span><span id="solverText" class="small muted"></span><button class="btn small" id="optimizeQueue" title="Refait tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas">Refaire l’ordre</button></div>
     <div class="bulk-bar"><button type="button" class="btn small" id="selectMode" aria-pressed="false">Sélectionner</button><label class="small bulk-only"><input type="checkbox" id="selectAllQueue"> Tout sélectionner</label><button class="btn small danger bulk-only" id="removeSelected" disabled>Retirer la sélection</button><span class="tiny muted bulk-only">Coche les titres à retirer ; les chanteurs restent inscrits.</span></div>
     <div class="queue-head"><span></span><span>#</span><span>Chanteur</span><span>Chanson</span><span>Vers</span><span></span></div>
     <div id="qBody" class="queue-rows"></div>
@@ -160,6 +162,12 @@
     </details>
   </section>
 
+  <section class="card guide-panel" data-tab="plus">
+    <div class="section-heading"><div><div class="eyebrow">Aide</div><h2>Premiers pas</h2></div></div>
+    <p class="small">De l’ouverture de KaraFun à la première chanson, avec des images.</p>
+    <button type="button" class="btn small" id="guideBtn">Ouvrir le guide</button>
+  </section>
+
   <section class="card diagnostics-panel" data-tab="plus" id="kfPanel">
     <div class="section-heading"><div><div class="eyebrow">Télécommande</div><h2>KaraFun</h2></div></div>
     <div class="connect-controls">
@@ -168,6 +176,7 @@
       <button class="btn small primary" id="connectBtn">Connecter</button>
       <button class="btn small" id="reconnectBtn">Reconnecter</button>
     </div>
+    <p class="small code-problem" id="codeProblem" role="status" hidden></p>
     <h3>Envoi automatique</h3>
     <div class="control-stack">
       <label class="switch"><input type="checkbox" id="auto"> Envoi automatique à KaraFun</label>
@@ -408,6 +417,9 @@
   <p class="small" id="previousTitles"></p>
   <div class="row wrap sheet-actions dialog-footer" id="previousFooter"><button type="button" class="btn small danger" id="previousConfirm">Retirer ces personnes</button><button type="button" class="btn small" id="previousCancel">Annuler</button></div></dialog>
 
+<!-- Guide « Premiers pas » et « Voir où » : rempli par first-steps.js, chargé à la première ouverture (openGuide). -->
+<dialog id="firstSteps" class="staff-dialog first-steps" aria-labelledby="fsTitle"></dialog>
+
 <script src="/bar-logo.js"></script>
 <script>
 (() => {
@@ -541,6 +553,13 @@
     staffQrHint: 'Ce QR reste le même d’un démarrage à l’autre. Il change seulement si la clé du bar est renouvelée sur le serveur.',
     stopHint: 'Sur le serveur, la file reste allumée : rien à arrêter en fin de soirée, la soirée est enregistrée en continu.',
   };
+  // Mode hébergé : le bar n'a ni serveur ni variable à régler.
+  const HOSTED_TEXTS = {
+    customBaseHint: 'Adresse fixée par l’hébergeur : elle ne se change pas ici. Teste un QR en 4G/5G avant impression.',
+    staffQrHint: 'Ce QR reste le même d’un démarrage à l’autre.',
+    stopHint: 'Rien à arrêter en fin de soirée : la soirée est enregistrée en continu.',
+  };
+  const HOSTED_ACCESS_OK = 'Accès Internet actif. Vérifie-le en données mobiles.';
   // Clôture seule de la soirée (sous « Supprimer toutes les tables ») : le
   // texte du mode PC est celui du balisage.
   const PC_AUTO_CLOSE = $('autoCloseHint').textContent;
@@ -553,7 +572,7 @@
     $('localBaseLabel').hidden = server;
     $('localBaseRow').hidden = server;
     if (!server) return;
-    for (const [id, text] of Object.entries(SERVER_TEXTS)) if ($(id).textContent !== text) $(id).textContent = text;
+    for (const [id, text] of Object.entries(S.hosted ? { ...SERVER_TEXTS, ...HOSTED_TEXTS } : SERVER_TEXTS)) if ($(id).textContent !== text) $(id).textContent = text;
   }
   function isPublicHttps(value) {
     let url;
@@ -831,6 +850,9 @@
   // l'onglet précédent. Le rafraîchissement ne change jamais d'onglet.
   const TABS = ['scene', 'file', 'accueil', 'reperes', 'plus'];
   const fromHash = () => { const tab = String(location.hash || '').replace(/^#/, ''); return TABS.includes(tab) ? tab : null; };
+  // Adresse #premiers-pas (hébergeur, favori) : ouvre le guide.
+  const guideAsked = () => location.hash === '#premiers-pas';
+  let guideWanted = guideAsked();
   let activeTab = fromHash() || (TABS.includes(store.get('bar-tab')) ? store.get('bar-tab') : 'scene');
   function setTab(tab, push = true) {
     if (!TABS.includes(tab)) return;
@@ -852,7 +874,7 @@
   try { window.history?.replaceState?.({ barTab: activeTab }, '', `${location.pathname || ''}${location.search || ''}#${activeTab}`); } catch (_) { /* */ }
   // Une fenêtre ouverte (QR, détails d'une table, transfert, question « Priorité ») a sa
   // propre étape : Retour la ferme sans changer d'onglet. Fermée d'un bouton, son étape est retirée.
-  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog'];
+  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog', 'firstSteps'];
   let poppingDialog = false, keepStep = false;
   const tabUrl = () => `${location.pathname || ''}${location.search || ''}#${activeTab}`;
   function openDialog(id) {
@@ -871,6 +893,33 @@
       try { window.history.back(); } catch (_) { /* */ }
     });
   }
+  // Guide « Premiers pas », ou l'aide de quelques gestes (« Voir où ») : son
+  // style et son code ne se chargent qu'à la première ouverture.
+  let guideFiles = null;
+  const loadGuide = () => guideFiles ||= Promise.all([['link', { rel: 'stylesheet', href: '/first-steps.css' }], ['script', { src: '/first-steps.js' }]]
+    .map(([tag, attributes]) => new Promise((resolve, reject) => {
+      const node = Object.assign(document.createElement(tag), attributes, { onload: resolve, onerror: () => { node.remove(); reject(new Error('Guide non chargé : réessaie dans un instant.')); } });
+      document.head.append(node);
+    }))).catch(error => { guideFiles = null; throw error; });
+  async function openGuide(keys = null) {
+    if (!S || $('firstSteps').open) return;
+    try {
+      await loadGuide();
+      await window.FirstSteps.open({ dialog: $('firstSteps'), post, reload: load, link: path => path + kq,
+        qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps') }, S, keys);
+    } catch (error) { toast(error.message, true); }
+  }
+  $('guideBtn').onclick = () => openGuide();
+  // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf
+  // (jamais pour une soirée unique, S.oneNight).
+  let guideOffered = false;
+  function offerGuide() {
+    if (!guideOffered) {
+      guideOffered = true;
+      if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
+    }
+    window.FirstSteps?.update(S);
+  }
   // Menu ⋯ d'une ligne de la file : comme une fenêtre, il a sa propre étape
   // dans l'historique. Retour ou Échap le ferment sans changer d'onglet.
   function setRowMenu(menuKey, fromHistory = false) {
@@ -887,6 +936,11 @@
   let keepMenuStep = false;
   document.addEventListener?.('keydown', event => { if (event.key === 'Escape' && openRowMenu) setRowMenu(null); });
   window.addEventListener?.('popstate', event => {
+    if (guideAsked()) {
+      try { window.history.replaceState({ barTab: activeTab }, '', tabUrl()); } catch (_) { /* */ }
+      openGuide();
+      return;
+    }
     if (keepMenuStep) { keepMenuStep = false; return; }
     if (openRowMenu && !event.state?.rowMenu) setRowMenu(null, true);
     poppingDialog = true;
@@ -1349,7 +1403,7 @@
     const row = event.target?.closest?.('[data-identity-person]');
     if (!select || !row) return;
     act('/api/staff/bonus', { personId: row.dataset.identityPerson, level: Number(select.value) },
-      Number(select.value) ? 'Bonus enregistré (invisible des clients) ; la file est recalculée' : 'Bonus retiré');
+      Number(select.value) ? 'Bonus enregistré (invisible des clients) ; l’ordre de la file est refait' : 'Bonus retiré');
   });
   $('identityTable').onchange = () => renderIdentities(true);
   $('identitySearch').oninput = () => renderIdentities(true);
@@ -1460,6 +1514,7 @@
       if (!r.ok) throw new Error(r.status === 403 ? 'Accès réservé aux gérants.' : 'Serveur indisponible');
       const previousBattle = S?.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
       S = await r.json();
+      missedLoads = 0;
       // Mode serveur seulement : la clé de l'adresse est gardée pour cet onglet.
       if (urlKey && S.app?.mode === 'server') { try { sessionStore()?.setItem('bar-key', urlKey); } catch (_) { /* onglet sans mémoire */ } }
       // Écart entre l'horloge du serveur et celle de cet appareil (barre de lecture).
@@ -1469,8 +1524,9 @@
       // sinon une alerte suivante les ressortirait à sa réouverture.
       for (const [saved, keep] of savedKeep) if (!keep()) { savedKeep.delete(saved); savedAt.delete(saved); }
       if (!dragging) render();
+      offerGuide();
       const currentBattle = S.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
-      document.title = S.battle?.phase === 'requested' ? '🎤 Battle demandée — File karaoké' : 'File karaoké — page du bar';
+      document.title = S.battle?.phase === 'requested' ? `🎤 Battle demandée — ${appName()}` : `${appName()} — page du bar`;
       if (S.battle?.phase === 'requested' && previousBattle !== currentBattle) {
         toast('La salle demande une Battle : organise-la dans KaraFun.');
         ring();
@@ -1482,9 +1538,11 @@
       }
     } catch (e) {
       const updating = updateSending || !!S?.update?.busy;
-      $('kfPill').textContent = updating ? 'Mise à jour…' : key ? 'Programme arrêté ?' : 'Clé du bar manquante';
+      $('kfPill').textContent = updating ? 'Mise à jour…' : key && S?.hosted ? serviceEnded() ? 'Service terminé' : 'Service injoignable' :
+        key ? 'Programme arrêté ?' : 'Clé du bar manquante';
       $('kfPill').className = updating ? 'pill warn' : 'pill bad';
       if (updating) $('serverUpdateStatus').textContent = 'Mise à jour en cours : reconnexion automatique…';
+      if (S?.hosted && ++missedLoads > 1) renderAlerts();
     }
   }
 
@@ -1504,10 +1562,10 @@
       pill.textContent = manual ? 'Ordre modifié par le bar' : 'File d’attente';
       pill.className = 'pill ok';
       $('solverText').textContent = manual ? 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.' :
-        'On chante dans l’ordre d’attente : l’optimisation approfondie ne sert pas dans ce mode.';
+        'Qui attend depuis le plus longtemps chante d’abord.';
     } else if (!solver.configured) {
       pill.textContent = 'Ordre calculé localement'; pill.className = 'pill';
-      $('solverText').textContent = 'Optimisation approfondie non utilisée dans ce mode.';
+      $('solverText').textContent = 'L’ordre suit les règles de la soirée.';
     } else if (!solver.available) {
       pill.textContent = 'Optimisation indisponible'; pill.className = 'pill warn';
       solverUnavailable = true;
@@ -1534,14 +1592,14 @@
     }
     $('solverText').classList.toggle('unavailable', solverUnavailable);
     $('optimizeQueue').disabled = !!solver.pending && !!solver.forced;
-    // « Recalculer la file » annule aussi les gestes du bar : le bouton le dit,
+    // « Refaire l’ordre » annule aussi les gestes du bar : le bouton le dit,
     // avec leur nombre (un gérant le touchait pour rafraîchir la file).
     const gestures = (S.manualChanges || []).length;
-    $('optimizeQueue').textContent = !gestures ? 'Recalculer la file' : gestures === 1 ?
-      'Annuler mon changement et recalculer' : `Annuler mes ${gestures} changements et recalculer`;
+    $('optimizeQueue').textContent = !gestures ? 'Refaire l’ordre' : gestures === 1 ?
+      'Annuler mon changement et refaire l’ordre' : `Annuler mes ${gestures} changements et refaire l’ordre`;
     $('optimizeQueue').title = gestures ?
-      'Annule les déplacements et priorités donnés par le bar, puis recalcule tout l’ordre avec les règles de la soirée ; les titres déjà dans KaraFun ne bougent pas' :
-      'Recalcule tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas';
+      'Annule les déplacements et priorités donnés par le bar, puis refait tout l’ordre avec les règles de la soirée ; les titres déjà dans KaraFun ne bougent pas' :
+      'Refait tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas';
   }
 
   // Titre en double : déjà chanté récemment ou prévu plusieurs fois.
@@ -1556,10 +1614,23 @@
     return `<span class="badge repeat" title="Titre en double : ${esc(parts.join(' ; '))}">⚠ ${esc(label)}</span>`;
   }
 
+  // Code jamais relié qui ne répond pas : sans doute mal recopié.
+  const codeSilent = () => !!S.kf?.connection?.remoteOff && S.kfCode?.answered === false;
+  // Aucun code n'a encore marché : le bar s'installe, rien n'est en panne.
+  const firstCode = () => S.kfCode?.ever === false;
+  function renderCodeProblem() {
+    const box = $('codeProblem'), phase = S.kf?.connection?.phase;
+    if (codeSilent()) {
+      box.textContent = 'Ce code ne répond pas. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.';
+      box.hidden = false;
+    } else if (S.kfCode?.answered !== false || !['discovering', 'opening'].includes(phase)) box.hidden = true;
+  }
   // État de KaraFun : phrase du pont KaraFun si elle existe, sinon déduite.
   function kfStatus() {
     const kf = S.kf;
     const connection = kf?.connection;
+    if (!kf && firstCode()) return { text: 'KaraFun à relier', cls: '', down: false };
+    if (codeSilent()) return { text: 'Code KaraFun sans réponse', cls: firstCode() ? 'warn' : 'bad', down: true };
     if (connection?.label) {
       const level = connection.level === 'ok' ? 'ok' : connection.level === 'wait' ? 'warn' : 'bad';
       return { text: connection.label, cls: level, down: connection.level === 'error' };
@@ -1720,8 +1791,78 @@
     const text = esc(parts.filter(Boolean).join(' '));
     return button ? `<div class="staff-alert with-actions"><span>${text}</span><span class="alert-actions">${button}</span></div>` : `<div class="staff-alert"><span>${text}</span></div>`;
   }
+  // « Voir où » : les images du geste à faire dans KaraFun (public/first-steps.js).
+  const seeButton = keys => `<button type="button" class="btn small" data-see="${keys}">Voir où</button>`;
+  // Rappel du début de soirée : ce que KaraFun ne transmet pas se vérifie à
+  // l'œil. « C'est fait » le ferme pour toute la soirée, côté serveur.
+  const startReminderLine = () => !S.startReminder ? '' :
+    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.</span><span class="alert-actions">' +
+    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>C’est fait</button></span></div>`;
   // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
   const phoneChoices = new Map();
+  // Réglage de KaraFun à corriger (settingsIssues du pont) : ce qui ne va pas,
+  // ce que ça provoque et où cliquer. `todo` : le même geste, en quelques mots.
+  const listFr = items => items.length > 1 ? `${items.slice(0, -1).join(', ')} et ${items.at(-1)}` : items[0] || '';
+  const kfAdminFix = who => `Dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche ${who}.`;
+  const KF_VIEW_ONLY = 'Dans KaraFun, clique sur « Télécommande », ouvre « Permissions » et ne laisse coché que « Voir la file d’attente ».';
+  function kfSetting(issue, who) {
+    if (issue.key === 'rotation') return { cls: 'rights-alert', todo: 'désactive la « Rotation des chanteurs »',
+      text: 'La « Rotation des chanteurs » est activée dans KaraFun : elle entre en conflit avec l’ordre de la file, et KaraFun refuse de retirer un titre. ' +
+        'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs », puis « Confirmer ».' };
+    if (issue.key === 'admin') return { cls: 'rights-alert', todo: `coche ${who} dans « Participants »`,
+      text: `${who} n’est pas administrateur dans KaraFun : il ne peut ${issue.refused.length > 1 ? `ni ${issue.refused.join(', ni ')}` : `pas ${issue.refused[0]}`}. ${kfAdminFix(who)}` };
+    if (issue.key === 'guests') return { cls: 'rights-alert', todo: 'ne laisse que « Voir la file d’attente » dans « Permissions »',
+      text: `Les invités de la télécommande KaraFun peuvent encore ${listFr(issue.rights)}, sans passer par la file (vu à ${hhmm(issue.seenAt)}). ${KF_VIEW_ONLY}`,
+      more: issue.hidden ? 'Déjà fait ? Ferme ce message : KaraFun ne montre plus ces droits à la file.' : '' };
+    return { todo: 'coche « Demander les options » dans le menu « Options »',
+      text: 'L’option « Demander les options » est décochée dans KaraFun : quand tu y ajoutes un titre, KaraFun ne demande ni le chanteur ni les réglages. ' +
+        'Coche-la : dernière ligne du menu « Options » de KaraFun.' };
+  }
+
+  // Mode hébergé : textes et adresses déposés par l'hébergeur, déjà bornés par
+  // le serveur. Absents ailleurs (S.hosted).
+  const appName = () => S?.hosted?.appName || 'File karaoké';
+  // Hébergeur qui ouvre l'accès des clients soirée par soirée (clientAccess).
+  let eveningShown = '';
+  function renderEveningLine() {
+    const { clientAccess: access, openUntil } = S.hosted || {};
+    const html = !access ? '' : openUntil ? `Soirée ouverte jusqu’à ${hhmm(openUntil)}.` :
+      access.link ? `Soirée pas encore ouverte. <a href="${esc(access.link.url)}" rel="noreferrer">${esc(access.link.text)}</a>` : '';
+    $('eveningLine').hidden = !html;
+    if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;
+  }
+  function renderHosted() {
+    $('oneNight').hidden = !S.oneNight;
+    renderEveningLine();
+    if ($('appName').textContent !== appName()) $('appName').textContent = appName();
+    const back = S.hosted?.backLink || null;
+    $('hostLink').hidden = !back;
+    if (back && $('hostLink').textContent !== back.text) $('hostLink').textContent = back.text;
+    if (back && $('hostLink').href !== back.url) $('hostLink').href = back.url;
+  }
+  // Application injoignable : l'hébergeur l'a sans doute arrêtée, la page le dit
+  // et propose son lien de retour, seul endroit où continuer.
+  let missedLoads = 0;
+  const serviceEnded = () => !!S?.hosted?.serviceEndsAt && Date.now() + clockSkew >= S.hosted.serviceEndsAt;
+  function offlineLine() {
+    if (missedLoads < 2 || !S.hosted) return '';
+    const back = S.hosted.backLink;
+    return `<div class="staff-alert offline-alert with-actions"><span>${serviceEnded() ? 'Le service est terminé : cette page ne se met plus à jour.' :
+      'L’application ne répond plus. Cette page se remettra à jour seule à son retour.'}</span>${back ? `<span class="alert-actions"><a class="btn small primary" href="${esc(back.url)}" rel="noreferrer">${esc(back.text)}</a></span>` : ''}</div>`;
+  }
+  // Message de l'hébergeur (une alerte ne se ferme pas), puis fin de service.
+  function hostAlerts() {
+    const { message, serviceEndsAt: end } = S.hosted || {};
+    const left = end ? end - S.now : 0;
+    return [
+      ...(message ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
+        cls: message.level === 'alert' ? ' rights-alert' : ' info' }] : []),
+      ...(!end || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
+        : left <= 15 * 60000 ? [{ key: 'service', cls: '', text: `Fin de service dans moins de 15 minutes, à ${hhmm(end)}. La file n’est pas modifiée.` }]
+          : [{ key: 'service', cls: ' info', text: `Fin de service à ${hhmm(end)}, annoncée par l’hébergeur. La file n’est pas modifiée.` }]),
+    ];
+  }
+
   function renderAlerts() {
     if (S.bootId && S.bootId !== dismissedBoot) { dismissedBoot = S.bootId; dismissedAlerts = {}; saveDismissed(); }
     const grace = S.settings?.presenceGraceSec || 30;
@@ -1730,31 +1871,42 @@
     // vidage annonce déjà les retraits à faire : pas de seconde alerte.
     const kfReady = !!S.kf?.ready;
     const many = S.removalPending > 1;
-    // Invités de la télécommande KaraFun qui ont encore des droits : vus par la
-    // file quand elle n'est pas administrateur, ou trahis par un titre arrivé
-    // dans KaraFun sans passer par elle (peut-être ajouté par le bar).
-    const listFr = items => items.length > 1 ? `${items.slice(0, -1).join(', ')} et ${items.at(-1)}` : items[0] || '';
-    const guest = S.kf?.guestRights, foreign = S.foreignSongs || [];
-    const keepOnly = 'dans la télécommande KaraFun (« Autorisations »), ne laisse aux invités que « Voir la file d’attente »';
+    // Réglages de KaraFun à corriger, le plus grave d'abord : une seule alerte à
+    // la fois, celles qui suivent rappelées dessous. Fermée, elle laisse voir la
+    // suivante. Réglages inconnus (KaraFun déconnecté) : aucune.
+    const issues = S.kf?.settingsIssues || [];
+    const settings = issues.map(issue => ({ key: `kf:${issue.key}`, ...kfSetting(issue, S.kf.username || 'FileKaraoke') }));
+    const [firstSetting, ...laterSettings] = settings.filter(({ key, text }) => dismissedAlerts[key] !== text);
+    const later = laterSettings.length ? `Ensuite : ${listFr(laterSettings.map(({ todo }) => todo))}.` : '';
+    // Titre arrivé dans KaraFun sans passer par la file : ajouté par le bar, ou
+    // par un invité de la télécommande qui en a encore le droit.
+    const foreign = S.foreignSongs || [];
+    const refusal = kfReady ? S.kf.queueRefusal : null;
+    const host = hostAlerts();
     const alerts = [
+      ...host.map(({ key, text }) => [key, text]),
       ['persistence', S.persistenceError ? `Sauvegarde impossible : ${S.persistenceError}. Envoi automatique suspendu.` : ''],
-      ['guestRights', guest?.rights?.length ? `Attention, les invités de la télécommande KaraFun peuvent encore ${listFr(guest.rights)} (vu à ${hhmm(guest.seenAt)}) : ${keepOnly}. Dans « Participants », ${S.kf.username || 'FileKaraoke'} doit être administrateur.` : '', null, 'rights-alert'],
-      ['foreign', foreign.length ? `Attention, ${foreign.length > 1 ? 'titres ajoutés' : 'titre ajouté'} dans KaraFun sans passer par la file : ${listFr(foreign.map(song => `« ${song.title || 'sans titre'} » (${song.singer ? `${song.singer}, ` : ''}${hhmm(song.at)})`))}. Si ce n’est pas le bar, les invités peuvent encore ajouter des titres : ${keepOnly}.` : '', null, 'rights-alert'],
+      ...settings.map(({ key, text, cls, more }) => [key, text, null, cls, [more, later].filter(Boolean).join(' ')]),
+      ['foreign', foreign.length ? `Attention, ${foreign.length > 1 ? 'titres ajoutés' : 'titre ajouté'} dans KaraFun sans passer par la file : ${listFr(foreign.map(song => `« ${song.title || 'sans titre'} » (${song.singer ? `${song.singer}, ` : ''}${hhmm(song.at)})`))}. Si ce n’est pas le bar, les invités peuvent encore ajouter des titres. ${KF_VIEW_ONLY}` : '', null, 'rights-alert'],
       ['sync', S.syncFailing ? 'La mise à jour avec KaraFun échoue : la file ne pilote plus KaraFun et réessaie seule. Pilote dans KaraFun en attendant.' : ''],
       ['recovered', S.recoveredPending ? 'Envoi interrompu à vérifier dans KaraFun avant de reprendre la file.' : ''],
-      ['clear', !S.queueClearPending ? '' : kfReady ? 'Vidage de la file en cours : vérifie KaraFun. Les nouveaux titres attendent la confirmation des retraits.' :
+      ['clear', !S.queueClearPending ? '' : refusal ? `Vidage de la file bloqué : KaraFun refuse de retirer ses titres, car ${refusal.why}. Corrige ce réglage, ou vide sa file dans KaraFun. Les nouveaux titres attendent.` :
+        kfReady ? 'Vidage de la file en cours : vérifie KaraFun. Les nouveaux titres attendent la confirmation des retraits.' :
         'File vidée ici, mais KaraFun n’est pas connecté : ses titres en attente seront retirés dès sa connexion, avant tout nouvel envoi.',
         '<button type="button" class="btn small" data-alert-stop-clear>Arrêter le vidage</button>'],
       ['presence', S.presencePending?.length ? `En attente de « Je suis là » pour ${S.presencePending.join(' et ')}. Sans réponse ${grace} s après la fin du titre en cours, le passage suivant chante d’abord.` : ''],
-      ['removal', !S.removalPending ? '' : kfReady ? `${S.removalPending} retrait${many ? 's' : ''} en attente de confirmation dans KaraFun. Vérifie sa file.` :
+      ['removal', !S.removalPending ? '' : refusal ? `KaraFun refuse de retirer ${S.removalPending} titre${many ? 's' : ''} de sa file : ${refusal.why}. Corrige ce réglage, ${many ? 'ils partiront seuls' : 'il partira seul'}.` :
+        kfReady ? `${S.removalPending} retrait${many ? 's' : ''} en attente de confirmation dans KaraFun. Vérifie sa file.` :
         S.queueClearPending ? '' : `${S.removalPending} titre${many ? 's envoyés' : ' envoyé'} à KaraFun ${many ? 'seront retirés' : 'sera retiré'} dès sa connexion.`],
       ['identity', S.kf?.identityNotice || ''],
-      ['permission', S.kf?.permissionWarning || ''],
-      ['addQueue', S.kf?.permissions?.addToQueue === false ? `KaraFun refuse l’ajout de titres pour ${S.kf.username || 'FileKaraoke'}. Donne-lui les droits dans KaraFun Pro.` : ''],
+      // Droits perdus : déjà dits par l'alerte « administrateur », sauf le mode Battle.
+      ['permission', S.kf?.settingsIssues && !issues.some(({ key }) => key === 'admin') ? S.kf.permissionWarning || '' : ''],
       ['battle', S.battle?.phase === 'requested' ? 'La salle demande une Battle : une action du bar est nécessaire.' : ''],
     ].filter(([, text]) => text);
     let changed = false;
     for (const key of Object.keys(dismissedAlerts)) {
+      // Réglages de KaraFun inconnus pendant une coupure : fermée avant, l'alerte le reste après.
+      if (!S.kf?.settingsIssues && (key.startsWith('kf:') || key === 'permission')) continue;
       if (!alerts.some(([active, text]) => active === key && text === dismissedAlerts[key])) { delete dismissedAlerts[key]; changed = true; }
     }
     if (changed) saveDismissed();
@@ -1771,10 +1923,13 @@
     // par l'ancienne connexion (la file réessaie seule, ou prend un autre nom
     // tout de suite).
     const connection = S.kf?.connection;
-    const kfAlert = !S.kf ? '<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions"><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button></span></div>' :
+    const enterCode = primary => `<button type="button" class="btn small${primary ? ' primary' : ''}" data-alert-goto="kfPanel">Saisir le code</button>`;
+    const kfAlert = !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
+      !S.kf ? `<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions">${enterCode()}${seeButton('remote')}</span></div>` :
       connection?.alert && !connection.nameConflict && !connection.canRename ? `<div class="staff-alert kf-alert${connection.canReconnect ? ' with-actions' : ''}"><span>${esc(connection.alert)}</span>${connection.canReconnect ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span>' : ''}</div>` :
-      connection?.phase === 'stopped' ? '<div class="staff-alert kf-alert kf-stopped"><span>KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Une fois KaraFun ouvert (télécommande activée), clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button></span></div>' :
-      kf.down ? `<div class="staff-alert kf-alert"><span>${esc(kf.text)} : les titres ne partent plus.</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span></div>` :
+      codeSilent() ? `<div class="staff-alert kf-alert kf-stopped${firstCode() ? ' info' : ''}"><span>Ce code KaraFun ne répond pas : aucun titre ne part. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.</span><span class="alert-actions">${enterCode(true)}<button type="button" class="btn small" data-alert-reconnect>Reconnecter</button>${seeButton('remote')}</span></div>` :
+      connection?.phase === 'stopped' ? `<div class="staff-alert kf-alert kf-stopped"><span>KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Ouvre KaraFun et clique sur « Télécommande », en haut : l’interrupteur doit être activé. Puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button>${seeButton('remote')}</span></div>` :
+      kf.down ? `<div class="staff-alert kf-alert"><span>${esc(kf.text)} : les titres ne partent plus.${connection?.remoteOff ? ' Si KaraFun est ouvert, clique sur « Télécommande », en haut : l’interrupteur doit être activé.' : ''}</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button>${connection?.remoteOff ? seeButton('remote') : ''}</span></div>` :
       connection?.alert ? `<div class="staff-alert kf-alert"><span>${esc(connection.alert)}</span>${connection.canRename ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-rename>Prendre un autre nom maintenant</button></span>' : ''}</div>` : '';
     // Solo : sa dernière activité aide à décider s'il est encore là.
     const goneActivity = p => { const activity = activityHtml(activityOf(personOf(p.id))); return activity ? ` ${activity}` : ''; };
@@ -1791,13 +1946,22 @@
         : `demande à inscrire aussi <b>${esc(r.name)}</b>, sans téléphone`;
       return [`phone:${r.id}`, `<div class="staff-alert phone-alert with-actions" data-phone-request="${esc(r.id)}"><span>📱 ${esc(r.table)} (${esc(hhmm(r.at))}) : ${holder} ${what}.</span><span class="alert-actions"><label class="phone-limit">Jusqu’à <input type="number" data-phone-limit min="${least}" max="20" step="1" value="${chosen}" aria-label="Personnes au plus sur ce téléphone"> personnes</label><button type="button" class="btn small primary" data-phone-grant>Accepter</button><button type="button" class="btn small" data-phone-refuse>Refuser</button></span></div>`];
     });
+    // Alertes dont le remède est un geste dans KaraFun.
+    const blocked = refusal && (/Rotation/.test(refusal.why) ? 'rotation' : 'admin');
+    const see = { 'kf:rotation': 'rotation', 'kf:admin': 'admin', 'kf:guests': 'guests', 'kf:askOptions': 'options', foreign: 'guests',
+      clear: S.queueClearPending && blocked, removal: S.removalPending && blocked, permission: 'admin',
+      identity: /administrateur/.test(S.kf?.identityNotice || '') && 'admin' };
     // Une alerte qui porte sa propre sortie (« Arrêter le vidage ») ne se
     // ferme pas : la croix masquerait le seul moyen d'en sortir.
-    const shown = alerts.filter(([key, text, actions]) => actions || dismissedAlerts[key] !== text).map(([key, text, actions, cls]) => [key, actions ?
-      `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${actions}</span></div>` :
-      `<div class="staff-alert${cls ? ` ${cls}` : ''}"><span>${esc(text)}</span><button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
-    // Ordre fixe : KaraFun, bandeau X1, fin de soirée, puis celles d'aujourd'hui.
-    renderBand([['kf', kfAlert], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown].filter(([, html]) => html));
+    const shown = alerts.filter(([key, text, actions]) => !host.some(line => line.key === key) && (actions || dismissedAlerts[key] !== text) &&
+      (!key.startsWith('kf:') || key === firstSetting?.key)).map(([key, text, actions, cls, more]) => [key, actions ?
+      `<div class="staff-alert with-actions"><span>${esc(text)}</span><span class="alert-actions">${see[key] ? seeButton(see[key]) : ''}${actions}</span></div>` :
+      `<div class="staff-alert${cls ? ` ${cls}` : ''}${see[key] ? ' with-actions' : ''}"><span>${esc(text)}</span>${see[key] ? `<span class="alert-actions">${seeButton(see[key])}</span>` : ''}${more ? `<p class="alert-more">${esc(more)}</p>` : ''}<button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
+    const hostShown = host.filter(({ key, text, keep }) => keep || dismissedAlerts[key] !== text).map(({ key, text, cls, link, keep }) => [key,
+      `<div class="staff-alert${cls}${link ? ' with-actions' : ''}"><span>${esc(text)}</span>${link ? `<span class="alert-actions"><a class="btn small" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.text)}</a></span>` : ''}${keep ? '' : `<button type="button" class="alert-close" data-dismiss-alert="${key}" aria-label="Fermer ce message" title="Fermer ce message">×</button>`}</div>`]);
+    // Ordre fixe : application injoignable, KaraFun, hébergeur, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
+    renderBand([['offline', offlineLine()], ['kf', kfAlert], ...hostShown, ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
+      ['start', startReminderLine()]].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('input', event => {
     const input = event.target.closest?.('[data-phone-limit]');
@@ -1816,6 +1980,8 @@
       renderAlerts();
       return;
     }
+    const see = event.target.closest?.('[data-see]');
+    if (see) { openGuide(see.dataset.see.split(',')); return; }
     if (event.target.closest?.('[data-alert-reconnect]')) { act('/api/staff/kf', { action: 'reconnect' }, 'Reconnexion…'); return; }
     if (event.target.closest?.('[data-alert-stop-clear]')) {
       if (!confirm('Arrêter le vidage ? La file ne retirera plus les titres ajoutés directement dans KaraFun : lance-les ou retire-les toi-même dans KaraFun. Les titres envoyés par la file en seront quand même retirés.')) return;
@@ -1835,6 +2001,7 @@
       return;
     }
     if (event.target.closest?.('[data-banner-ack]')) { bannerAction('/api/staff/auto-close/ack', {}); return; }
+    if (event.target.closest?.('[data-start-reminder-done]')) { act('/api/staff/start-reminder/done', { at: S.startReminder }); return; }
     const phone = event.target.closest?.('[data-phone-request]');
     if (phone) {
       const id = phone.dataset.phoneRequest;
@@ -2549,7 +2716,7 @@
       .map(kind => notices[kind]).filter(Boolean);
     const reason = !S.kf?.ready ? 'KaraFun est déconnecté : reconnecte-le pour régler le titre en cours.'
       : unavailable ? 'Cette ancienne télécommande KaraFun ne connaît pas les réglages de titre : règle le titre en cours dans KaraFun.'
-        : perms.manageVolumes === false ? `KaraFun ne laisse pas ${S.kf.username || 'FileKaraoke'} personnaliser la chanson en cours : active « Personnaliser la chanson en cours » pour ce participant dans la télécommande KaraFun.`
+        : perms.manageVolumes === false ? `KaraFun ne laisse pas ${S.kf.username || 'FileKaraoke'} personnaliser la chanson en cours : ${S.kf.username || 'FileKaraoke'} n’est pas administrateur. ${kfAdminFix(S.kf.username || 'FileKaraoke')}`
           : told.length ? told.join(' ') : Object.values(refused).some(Boolean) ? 'KaraFun ne prend pas en charge certains de ces réglages.' : '';
     $('liveTuneReason').hidden = !reason;
     $('liveTuneReason').textContent = reason;
@@ -2694,8 +2861,9 @@
       for (const key of doubtful) if (notices[key]) parts.push(notices[key]);
       if (accepted.length) parts.push(`KaraFun a accepté : ${accepted.map(key => LABELS[key]).join(', ')}.`);
       if (!accepted.length && !doubtful.length) parts.push('Pas encore essayé avec ce KaraFun : fais un essai hors service (guide du bar, « Réglages de titre »).');
-      if (perms.manageVolumes === false) parts.push(`Titre en cours : « Personnaliser la chanson en cours » refusé à ${who} dans KaraFun.`);
-      if (perms.manageQueue === false) parts.push(`Titres déjà chargés : « Éditer la file d’attente » refusé à ${who} dans KaraFun ; leurs réglages sont appliqués au début du titre.`);
+      const notAdmin = `${who} n’est pas administrateur`;
+      if (perms.manageVolumes === false) parts.push(`Titre en cours : KaraFun refuse de le régler, car ${notAdmin}.`);
+      if (perms.manageQueue === false) parts.push(`Titres déjà chargés : KaraFun refuse de les modifier, car ${S.kf.queueRefusal?.why || notAdmin}. Leurs réglages sont appliqués au début du titre.`);
     }
     $('songSettingsInfo').textContent = parts.join(' ');
   }
@@ -2706,6 +2874,8 @@
     $('kfPill').textContent = status.text;
     $('kfPill').className = 'pill ' + status.cls;
     $('connectBtn').textContent = kf && kf.ready ? 'Changer le code' : 'Connecter';
+    renderHosted();
+    renderCodeProblem();
     renderAlerts();
     const app = S.app || {};
     $('appVersion').textContent = app.version ? `${app.version}${app.commit ? ` · ${app.commit}` : ''}` : '';
@@ -2805,7 +2975,7 @@
     $('phoneLabel').textContent = readyQrCount ? `${readyQrCount} QR code${readyQrCount > 1 ? 's' : ''} disponible${readyQrCount > 1 ? 's' : ''} · adresse utilisée` : 'Adresse utilisée pour les QR codes';
     $('phoneBase').textContent = readyQrCount ? S.phoneBase : 'Ajoute une table pour créer son QR code.';
     $('accessMode').textContent = publicHttps
-      ? app.mode === 'server' ? SERVER_ACCESS_OK : 'Accès Internet actif si cette adresse redirige bien vers ce PC. Vérifie-la en données mobiles.'
+      ? S.hosted ? HOSTED_ACCESS_OK : app.mode === 'server' ? SERVER_ACCESS_OK : 'Accès Internet actif si cette adresse redirige bien vers ce PC. Vérifie-la en données mobiles.'
       : 'Mode Wi-Fi local : les QR codes ne fonctionneront que sur le réseau local du PC. Les téléphones sans Wi-Fi ne pourront pas les ouvrir.';
     $('accessMode').style.color = publicHttps ? 'var(--ok, #167348)' : 'var(--warn, #a35b00)';
     const staffQrSource = '/qr/staff.svg' + kq;
@@ -2942,8 +3112,8 @@
         <div class="row-actions${(actions || stageInfo) && openRowMenu === menu ? ' open' : ''}${up ? ' up' : ''}">${actions || stageInfo ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(menu || '')}" aria-expanded="${openRowMenu === menu}" aria-label="${actions ? 'Actions' : 'Solos et duos'} pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>${stageInfo && openRowMenu === menu ? stageInfo : ''}
       </div>`;
     }
-    $('queueHint').textContent = moveArmed ? 'Choisis maintenant la ligne où placer cette chanson, ou retouche sa poignée pour annuler.'
-      : 'Glisse une ligne prévue, ou touche sa poignée puis sa destination.';
+    $('queueHint').textContent = moveArmed ? 'Touche maintenant la ligne où placer cette chanson, ou retouche ⠿ pour annuler.'
+      : 'Pour déplacer une chanson : glisse-la, ou touche ⠿ puis sa nouvelle place.';
     // D4 : sous 650 px, l'aide de glisser n'apparaît qu'une poignée armée (app.css).
     $('queueHint').classList.toggle('armed', !!moveArmed);
     $('qBody').querySelectorAll('[data-handle]').forEach(b => {
@@ -3091,7 +3261,8 @@
     $('diag').innerHTML = kf ? [
       ['Serveur', esc(kf.base)], ['Code', esc(kf.code)], ['Connecté', kf.connected ? 'oui' : 'non'], ['Données reçues', kf.ready ? 'oui' : 'non'],
       ['Dernier message', kf.lastEventAt ? hhmm(kf.lastEventAt) : '—'], ['Erreur', esc(kf.lastError || '—')],
-      ['Nom du chanteur demandé', p ? (p.askSingerName ? 'oui' : 'non (active « Demander le nom du chanteur » dans la télécommande KaraFun)') : '—'],
+      ['Demander les options', p?.askOptions === true ? 'coché' : p?.askOptions === false ? 'décoché : dernière ligne du menu « Options » de KaraFun' : '—'],
+      ['Rotation des chanteurs', p?.singerRotation === true ? 'activée : choisis « Désactiver la rotation des chanteurs » dans KaraFun' : p?.singerRotation === false ? 'coupée' : '—'],
       ['Droits reçus', perm ? esc(JSON.stringify(perm)) : '—'], ['Durée moyenne mesurée', `${String(S.avgSlotMin).replace('.', ',')} min`],
       // Compté après chaque titre dans les heures estimées et à la fermeture.
       ['Temps entre deux titres', S.songGapSec == null ? '—' : `${S.songGapSec} s${S.songGapMeasured ? ' (mesuré)' : ' (par défaut, pas encore mesuré)'}`],
@@ -3105,7 +3276,7 @@
     $('log').innerHTML = S.log.slice(0, 60).map(l => `<li><b>${hhmm(l.t)}</b> ${esc(l.msg)}</li>`).join('');
   }
 
-  $('connectBtn').onclick = () => act('/api/staff/connect', { code: $('code').value }, 'Connexion…');
+  $('connectBtn').onclick = () => { $('codeProblem').hidden = true; act('/api/staff/connect', { code: $('code').value }, 'Connexion…'); };
   $('reconnectBtn').onclick = () => act('/api/staff/kf', { action: 'reconnect' }, 'Reconnexion…');
   $('reconcilePending').onclick = () => act('/api/staff/reconcile-pending', {}, 'File KaraFun vérifiée ; envoi repris');
   $('clearTables').onclick = async () => {
@@ -3701,22 +3872,22 @@
     const changes = S?.manualChanges || [];
     const manual = changes.length || S?.solver?.plan === 'manual';
     const list = changes.map(change => `${change.kind === 'priority' ? 'priorité' : 'déplacement'} ${ofName(change.name)}`).join(', ');
-    const question = !changes.length ? 'Recalculer toute la file ? Les déplacements manuels seront abandonnés ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas.' :
-      `Recalculer toute la file ? ${changes.length === 1 ? 'Ton changement manuel sera annulé' : `Tes ${changes.length} changements manuels seront annulés`} (${list}) : ${changes.length === 1 ? 'cette ligne retrouve' : 'ces lignes retrouvent'} le calcul. Les titres déjà dans KaraFun ne bougent pas.`;
+    const question = !changes.length ? 'Refaire tout l’ordre de la file ? Les déplacements manuels seront abandonnés ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas.' :
+      `Refaire tout l’ordre de la file ? ${changes.length === 1 ? 'Ton changement manuel sera annulé' : `Tes ${changes.length} changements manuels seront annulés`} (${list}) : ${changes.length === 1 ? 'cette ligne retrouve' : 'ces lignes retrouvent'} le calcul. Les titres déjà dans KaraFun ne bougent pas.`;
     if (manual && !confirm(question)) return;
     act('/api/staff/queue-optimize', {});
   };
   $('rotationLine').onchange = () => {
-    if ($('rotationLine').checked) act('/api/staff/settings', { waitLine: true }, 'Mode de rotation enregistré ; la file est recalculée');
+    if ($('rotationLine').checked) act('/api/staff/settings', { waitLine: true }, 'Mode de rotation enregistré ; l’ordre de la file est refait');
   };
   for (const id of ['rotationPeople', 'rotationTables', 'rotationCompromise']) {
     $(id).onchange = () => {
       if (!$(id).checked) return;
-      act('/api/staff/settings', { waitLine: false, tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; la file est recalculée');
+      act('/api/staff/settings', { waitLine: false, tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; l’ordre de la file est refait');
     };
   }
-  $('lineTableTurn').onchange = () => act('/api/staff/settings', { lineTableTurn: $('lineTableTurn').checked }, 'Réglage enregistré ; la file est recalculée');
-  $('lineFirstFirst').onchange = () => act('/api/staff/settings', { lineFirstFirst: $('lineFirstFirst').checked }, 'Réglage enregistré ; la file est recalculée');
+  $('lineTableTurn').onchange = () => act('/api/staff/settings', { lineTableTurn: $('lineTableTurn').checked }, 'Réglage enregistré ; l’ordre de la file est refait');
+  $('lineFirstFirst').onchange = () => act('/api/staff/settings', { lineFirstFirst: $('lineFirstFirst').checked }, 'Réglage enregistré ; l’ordre de la file est refait');
   $('interleaveArrivals').onchange = () => act('/api/staff/settings', { interleaveArrivals: $('interleaveArrivals').checked }, 'Réglage enregistré');
   $('guestKeepsFirst').onchange = () => act('/api/staff/settings', { guestIsTurn: !$('guestKeepsFirst').checked }, 'Réglage enregistré');
   $('battleCloseVote').onclick = () => {

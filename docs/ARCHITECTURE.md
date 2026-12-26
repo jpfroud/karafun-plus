@@ -68,6 +68,8 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom et logo du bar |
+| `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
+| `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
 | `public/alerts.js` | ce qui s'annonce à un chanteur, et ses mots : lu par la page des clients et par le serveur |
 | `server-update.js`, `deploy/update-agent.py` | mise à jour depuis la page du bar, en mode serveur |
@@ -105,7 +107,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `evening-journal.js`, `evening-stats.js` | journal en ajout seul ; statistiques |
 | `evening-bounds.js`, `evening-split.js` | où finit une soirée ; journal qui mêle plusieurs nuits |
 
-`start-evening.js`, `stop.js` et `launcher/` ne servent qu'au kit Windows.
+`start-evening.js`, `stop.js` et `launcher/` ne servent qu'au kit Windows. `start-one-night.js` lance une [soirée unique](../CONTRIBUTING.md#soirée-unique) depuis une copie du dépôt : le même serveur, dont `data/` et `journal/` sont dans un dossier temporaire effacé à la sortie.
 
 ## Les règles qui tiennent le tout
 
@@ -114,7 +116,7 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 1. **Tout changement de la file écrit `version`.** La vue est calculée une fois par état, puis resservie à toutes les pages. Un changement sans `version` ne s'affiche pas ; un refus qui l'écrit fait tout recalculer pour rien.
 2. **L'ordonnanceur reste pur.** Ni réseau, ni disque : c'est ce qui permet de rejouer une vraie soirée en quelques secondes.
 3. **Une seule politique, écrite deux fois.** `QueueScore.java` note les ordres comme `_pick` de `lib/scheduler/rotation.js`. Changer l'une, c'est changer l'autre.
-4. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée.
+4. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée. Un retrait de KaraFun, lui, n'est annoncé qu'une fois le titre sorti (`bridge.remove`).
 5. **Dans le doute, on n'envoie pas.** Message illisible, envoi interrompu, disque plein : l'envoi automatique s'arrête et le bar est prévenu, pour qu'un titre ne parte pas deux fois.
 6. **Ce qui est sauvegardé doit pouvoir être relu.** Un champ ajouté à `night-state.js` a sa valeur par défaut pour les anciennes sauvegardes, et relève `FULL_RESTORE_SINCE`.
 7. **Rien de privé ne sort.** Une page de client ne reçoit ni bonus, ni repère du bar, ni jeton d'une autre personne. Le journal ne porte pas de prénom.
@@ -127,9 +129,11 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 | Page du bar, port 3000 | sur le PC et le réseau local ; nouvelle clé à chaque démarrage | derrière Caddy, HTTPS et mot de passe ; clé durable |
 | Page des clients, port 3001 | sur `127.0.0.1`, à exposer par un tunnel HTTPS | derrière Caddy, HTTPS |
 | Arrêt | `ARRETER.bat` | `docker compose stop app` |
-| Mise à jour | nouveau kit | carte « Mise à jour » de la page du bar |
+| Mise à jour | nouveau kit | carte « Mise à jour » de la page du bar ; par l'hébergeur en mode hébergé |
 
 `livrable.json` liste ce qui part dans le kit et dans l'image : un nouveau module s'y ajoute. Un texte qui parle du PC ou du Wi-Fi a sa variante pour le serveur, avec un essai dans chaque mode. Le détail du serveur est dans [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md).
+
+Le serveur a une variante, le **mode hébergé** (`KARAOKE_HOST_DIR`) : un hébergeur fait tourner un exemplaire par bar et règle de l'extérieur le nom affiché, un lien de retour, un message et l'heure de fin de service. Réglages : [docs/MODE-HEBERGE.md](MODE-HEBERGE.md).
 
 ## Ce qui est écrit sur le disque
 
@@ -141,6 +145,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/tables.json` | tables, effectifs et secrets des QR |
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
+| `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |
 
@@ -153,6 +158,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 - Chaque phrase de la page des clients passe par `t()` et a sa traduction dans `public/client-i18n.js` ; un essai échoue s'il en manque une.
 - Tout texte venu d'une personne ou de KaraFun passe par `esc()`. La politique de sécurité de chaque page n'autorise que ses propres scripts, reconnus par leur empreinte.
 - La page des clients s'installe comme une application (`public/manifest.webmanifest`) : un bouton sur Android, trois gestes sur iPhone, où c'est la condition des notifications. Ses icônes PNG viennent de `docs/images/icone.svg`. `public/sw.js` affiche les notifications et ne touche à aucune requête.
+- Le guide « Premiers pas » et l'aide « Voir où » (`public/first-steps.js`, `.css`, images dans `public/guide/`) ne se chargent qu'à leur ouverture. La page du bar leur passe l'état qu'elle vient de lire ; ils n'interrogent pas KaraFun. Les images sont de vrais écrans de KaraFun, sans code, prénom ni chanson ; l'entourage est dessiné par la page.
 - La page du bar tient sur un téléphone, une tablette et un PC : cinq écrans en bas sur un téléphone, toutes les cartes à la fois sur un grand écran.
 
 ## Les essais
@@ -170,4 +176,5 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 | une route | les tables de routes de `server.js` | le droit exigé (table, personne, bar), un essai par refus |
 | une donnée de la soirée | `night-state.js` | l'ancienne sauvegarde sans ce champ, `FULL_RESTORE_SINCE` |
 | le dialogue avec KaraFun | `karafun.js`, `fake-karafun.js` | un essai réel de la télécommande, hors service |
+| une alerte de réglage de KaraFun | `settingsIssues` dans `karafun.js`, `kfSetting` dans `public/staff.html` ; ce qu'il ne transmet pas : `startReminder` dans `server.js` | son image et ses gestes dans `public/first-steps.js` (« Voir où ») ; la liste « Les réglages de KaraFun » du guide du bar |
 | le déploiement | `deploy/`, `Dockerfile` | [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md), `test/verifier-image.sh` |

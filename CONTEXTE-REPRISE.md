@@ -66,7 +66,7 @@ Il ne travaille que dans les modes par tours : dans la file d'attente, en servic
 La recherche approfondie dure 3, 8 ou 15 secondes selon la charge (30 s sur demande du bar). La soirée n'attend jamais le solveur pour fixer le prochain chanteur. La file future n'est mise à jour que si Timefold trouve un ordre meilleur (règle plus bas) ; les passes continues sans gain ne la font pas bouger. Le prochain déjà réservé reste à sa place, sauf indisponibilité ou intervention explicite du bar. Les changements rapides sont regroupés et les calculs périmés sont ignorés.
 
 - `solver/` : worker Java Timefold (`QueueScore.java` reprend la même politique que `lib/scheduler/rotation.js#_pick`) et pont Node dans `solver/bridge.js`.
-- L'ordre local est calculé **immédiatement** ; Timefold part de cet ordre et cherche mieux en arrière-plan (budget **3, 8 ou 15 secondes** selon la taille, **30 secondes** pour le bouton « Recalculer la file »), après une seconde de regroupement.
+- L'ordre local est calculé **immédiatement** ; Timefold part de cet ordre et cherche mieux en arrière-plan (budget **3, 8 ou 15 secondes** selon la taille, **30 secondes** pour le bouton « Refaire l'ordre »), après une seconde de regroupement.
 - Son ordre n'est adopté que s'il est **strictement meilleur** selon la mesure locale `_planMetric` (reprises de table, retours trop rapprochés), ou si le score Timefold progresse au niveau dur ou moyen (part des tables, premiers passages) sans dégrader cette mesure et que la règle locale reproduit exactement cet ordre ; sinon il « confirme » l'ordre affiché, qui ne bouge pas.
 - **Optimisation continue** (`continuousSolver`, active avec le vrai solveur) : tant que l'empreinte de la file ne change pas, des passes de 10, 20 puis 30 s repartent du plan adopté avec une autre graine (`randomSeed`), avec les mêmes règles d'adoption ; après trois passes sans gain, la pause entre passes double jusqu'à 2 min.
 - Une vraie modification interrompt la passe ; l'ordre manuel du bar n'est jamais remplacé.
@@ -84,6 +84,7 @@ La recherche approfondie dure 3, 8 ou 15 secondes selon la charge (30 s sur dema
 - Nom de la file (mesuré sur le vrai KaraFun le 25 décembre 2026, soirée jouée puis redémarrages) :
   - KaraFun garde l'ancienne connexion plus de 15 min après un arrêt, même propre, et ne rend un nom qu'au même appareil. Il le reconnaît au cookie `remote_uid` que donne la page de la télécommande. La file le garde donc avec son nom (`data/karafun-login.json`, `device`) et le rend à la page suivante : nom accepté en 0,1 s. Le même vaut pour `karafun.com` et `karafun.fr`, que la file essaie tour à tour. Sans lui, chaque démarrage perdait KaraFun deux minutes, puis le nom et ses droits. Ce cookie ne va ni dans un journal ni sur une page.
   - KaraFun envoie sa file et la lecture (`ready`) avant de répondre au nom, et refuse toute commande tant qu'il ne l'a pas accepté. `bridge.awaitingName` les retient donc : `_checkCommands` dans `karafun.js`, `commandsHeld()` et `sendStop()` (`name`) dans `server.js`. Un titre choisi pendant ce temps part ensuite une seule fois, au lieu de finir en « Envoi à vérifier » ; un réglage de titre répond « pas encore envoyé », comme pendant l'alerte d'un message illisible.
+  - Les droits reçus avant le nom sont ceux d'un participant sans nom. Rien n'en est conclu (`rightsPending`), ni alerte de réglage, ni envoi automatique coupé, ni réglages de titre dits refusés, jusqu'au nom accepté, puis 2 s au plus : KaraFun envoie alors ceux de la file.
   - Deux connexions du même appareil : KaraFun ferme la plus ancienne avec le code 4090. Un dossier `data/` copié ferait donc deux files qui se coupent sans fin. La file connectée depuis une minute revient sous son nom ; celle qui vient d'arriver, coupée à son tour, prend un nom et un appareil à elle, une fois par lancement.
 - Dans `server.js`, une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement (seule l'inscription, `joinPersonDurably`, garde son propre filet autour de `sync()`), et relit KaraFun par `routeRead(lecture, repli)` : une panne de la mise à jour est notée (`noteSyncFailure`), le geste reste fait et l'enveloppe des POST enregistre la soirée ; hors requête, `safeSync()`.
 - Un repli qui finit dans la soirée enregistrée doit en avoir la forme (empreinte `NATIVE_UNREAD` d'un changement manuel du bar), sinon la reprise refuse la sauvegarde et le serveur ne redémarre plus ; de même, pendant l'alerte, un retrait de KaraFun décidé d'après une vue peut-être figée est noté puis envoyé à la première vue lisible (envoi annulé, duo noté pendant un envoi).
@@ -213,7 +214,7 @@ Dans `server.js` (A2 du plan du 8 novembre).
 
 - `checkEveningEnd(now, appel)` tourne au démarrage, avant `connectKaraFun()`, chaque minute et dans `sync()` (hors démo), sous une seule garde (`guardEveningEnd`) ; il demande `eveningEndAction` (`evening-bounds.js`, pure) et fait la remise à zéro (`clearEvening({ by: 'auto' })`), le découpage (`journal.splitAt`), l'attente (`sendStop` « evening-end »), le bandeau d'une coupure du démarrage (`holdPreviousEvening`) ou rien.
 - Son état vivant, `eveningEnd`, n'est jamais sauvegardé ; `staffState` en tire `eveningIssue`.
-- Sauvegardés avec la soirée : `settings.autoClose`, le bandeau X1 de la page du bar (`kind` reset ou split, `at`, `closedAt`, `eveningId`… voir le plan), effacé par « OK » (`/api/staff/auto-close/ack`) ou après 24 h ; `settings.splitHandledAt`, la marque durable d'un découpage traité ; `settings.autoNewEvening`, l'interrupteur « Nouvelle soirée automatique le matin ».
+- Sauvegardés avec la soirée : `settings.autoClose`, le bandeau X1 de la page du bar (`kind` reset ou split, `at`, `closedAt`, `eveningId`… voir le plan), effacé par « OK » (`/api/staff/auto-close/ack`) ou après 24 h ; `settings.startReminderDone`, le début de la soirée dont le rappel est fermé (« Réglages de KaraFun ») ; `settings.splitHandledAt`, la marque durable d'un découpage traité ; `settings.autoNewEvening`, l'interrupteur « Nouvelle soirée automatique le matin ».
 - `settings.auto` ne s'écrit que par `setAuto`, qui remet `autoClose.autoStopped` à faux quand l'envoi revient.
 - Les lignes du journal du serveur de cette fin commencent par « Fin de soirée : », sans prénom.
 - Depuis le 20 décembre 2026 (demande du gérant), la remise à zéro automatique remet aussi toutes les options du bar par défaut ; depuis le 21 décembre, à deux niveaux.
@@ -603,7 +604,7 @@ Un passage placé par le bar passe avant toutes. Les titres suivants donnent le 
   - Ses reçus quittent `sel.placedUndo`, qui ne les rend pas une seconde fois.
   - Invitée marquée partie par le bar (`by: 'staff'`, juste avant son départ) : ses reçus sont seulement retirés, rien ne revient.
 - Journal du bar : « Léa n’a finalement pas chanté : la place donnée par le bar revient » (ou « sa priorité revient »).
-- Rien ne revient si elle est remontée sur scène depuis (passage compté après `serial`), si sa ligne n'a plus de titre, si le bar l'a replacée, ou si le bar a abandonné tous les gestes depuis (« Recalculer la file », « Annuler tous les changements manuels », « Vider toutes les chansons » : `Scheduler#manualEpoch`, sauvegardé avec la soirée, a dépassé l'`epoch` du reçu ; un reçu sans ce champ revient comme avant).
+- Rien ne revient si elle est remontée sur scène depuis (passage compté après `serial`), si sa ligne n'a plus de titre, si le bar l'a replacée, ou si le bar a abandonné tous les gestes depuis (« Refaire l'ordre », « Annuler tous les changements manuels », « Vider toutes les chansons » : `Scheduler#manualEpoch`, sauvegardé avec la soirée, a dépassé l'`epoch` du reçu ; un reçu sans ce champ revient comme avant).
 - Les gestes rangés après lui retrouvent aussi sa ligne dans leur état d'avant (`before.manualOrder`, même règle de place) : annuler l'un d'eux ne la retire plus (avant, elle retournait au calcul alors que le geste restait annulable).
 - À l'inverse, `_unpinSingers` oublie dans l'état d'avant des gestes qui restent les lignes qu'il retire et l'annonce de ces chanteurs comme prochain : un duo improvisé noté au tour même de ces gestes ne se voit pas dans le compteur des passages (`_undoRebased` compare `lastAppearanceTurn > serial`), et annuler l'un d'eux faisait rechanter la personne juste après son duo (sa priorité, la ligne gardée où elle chantait ou son annonce revenaient).
 - Avant, la place était perdue alors que la personne n'avait pas chanté, et le journal disait l'inverse.
@@ -626,7 +627,7 @@ Un passage placé par le bar passe avant toutes. Les titres suivants donnent le 
 - Si un titre passé faute de « Je suis là » prend l'annonce à l'envoi de la priorité, le titre retiré la suit juste derrière elle, maillon `pulled` de la chaîne (`_commit` : il retombait derrière les nouveaux venus) ; s'il ne peut pas suivre la priorité (l'invitée de son duo chante dans ce passage), son report n'est plus lié à elle (`_commit` efface `forId`/`forAt`) et il passe dès le passage suivant, comme `_forecast` le montre.
 - Un passage parti comme priorité du bar (`sel.staffSent`) qui revient sans être chanté ne rend pas les « Pas prêt » de ses chanteurs auxquels la priorité était passée outre (`rollbackUnplayed` : le duo retiré pour une autre priorité revenait retenu par le report de son invitée).
 - « Parti comme priorité » : la priorité encore annoncée à l'accusé de KaraFun, ou celle sous laquelle `select` l'a choisi (`sel.staffPick`) si son geste reste noté (`staffPick` porte l'identifiant de ce geste), car le bar a pu donner une autre priorité pendant l'envoi ; annulée pendant l'envoi, les reports reviennent, même si un déplacement plus ancien de la même ligne reste noté.
-- Si cette priorité ne tient plus (annulée, « Recalculer la file », avant ou après le retrait, pendant son envoi ; sa personne partie, son titre retiré, « Pas prêt » ou « Je suis là » manqué), le titre retiré redevient le prochain annoncé, comme quand il était chargé (`_backFirst`) : personne d'arrivé depuis ne passe devant lui (nouvelle table, ligne placée par le bar).
+- Si cette priorité ne tient plus (annulée, « Refaire l'ordre », avant ou après le retrait, pendant son envoi ; sa personne partie, son titre retiré, « Pas prêt » ou « Je suis là » manqué), le titre retiré redevient le prochain annoncé, comme quand il était chargé (`_backFirst`) : personne d'arrivé depuis ne passe devant lui (nouvelle table, ligne placée par le bar).
 - Les annonces qui le suivaient dans KaraFun restent juste derrière lui telles qu'elles étaient et redeviennent la prochaine à son envoi, dans l'ordre (`_commit`, `_nextBehind`) ; une annonce tombe si l'une de ses personnes chante dans un passage en route, ou, hors priorité du bar, vient de chanter (une priorité du bar pour la personne sur scène tient, comme annoncée), si le bar place une autre ligne juste derrière le titre ou la déplace, et une personne sautée faute de « Je suis là » attend alors de nouveau un passage (`_dropBehind`).
   - *les annonces gardées derrière lui* : `reservedNext.then`, une chaîne de quatre annonces au plus, sans compter les titres retirés de KaraFun (`pulled`), qui reprennent la place qu'ils avaient avant ces priorités : priorité plus ancienne du bar, personne sautée faute de « Je suis là », annonce rendue par l'annulation.
 - Un « Pas prêt » de la personne du titre, terminé par son envoi et rendu par son retour, ne revient pas.
@@ -666,7 +667,7 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 - Un titre retiré gardé dans la chaîne qui ne peut pas suivre (l'invitée de son duo vient de chanter) attend en simple report, comme en report (`_dropBehind`, `_waitsAfterPriority`).
 - Un titre revenu de KaraFun en tête (`pulledBack`) copié dans la chaîne y garde la marque `back` (sauvegardée), et une nouvelle « Priorité » le garde derrière elle quand il redevient la tête.
 - Le rapport simple d'un titre retiré qui ne peut pas suivre ne vaut pas quand son propre chanteur vient de chanter (`_waitsAfterPriority`, comme son report qui prend fin à son envoi).
-- Quand une priorité prend fin, le titre retiré qu'elle laissait et que `_backFirst` refuse attend en simple report, par quelque chemin qu'elle prenne fin (« Pas prêt », glissement, « Annuler », « Recalculer la file », pendant le retrait ou après : `_backOrWait`), et ce report garde la trace de la priorité finie (`endedFor`, `endedAt`) : une annulation qui la rend telle quelle (exacte, recalculée, `_restorePlaced`) lui rend son attente (`_rewaitEnded`), et l'annulation exacte efface le simple report né du geste.
+- Quand une priorité prend fin, le titre retiré qu'elle laissait et que `_backFirst` refuse attend en simple report, par quelque chemin qu'elle prenne fin (« Pas prêt », glissement, « Annuler », « Refaire l'ordre », pendant le retrait ou après : `_backOrWait`), et ce report garde la trace de la priorité finie (`endedFor`, `endedAt`) : une annulation qui la rend telle quelle (exacte, recalculée, `_restorePlaced`) lui rend son attente (`_rewaitEnded`), et l'annulation exacte efface le simple report né du geste.
 - Un titre revenu de KaraFun en tête qui ne peut pas suivre le passage à l'accusé attend de même (`_asPulled`), et la prévision retient la personne sautée gardée qui ne peut pas suivre une priorité comme l'accusé (`_dropKind`).
 - `_dropKind` traite tout titre revenu de KaraFun (`pulledBack`, `back`) comme un maillon `pulled`, où qu'il tombe.
 - Un report « après la priorité » n'est pas un « Pas prêt » de sa personne (`_unready`) : il ne retient pas l'annonce d'une autre ligne où elle chante (`_announcedGuestHeld`, `_heldFor`, reservePresenceNext, la prévision), ses autres lignes attendent toujours ce titre.
@@ -730,7 +731,7 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
   - Un « Pas prêt » déjà en cours sur un autre passage de ses chanteurs, duo d'une autre personne ou propre titre de l'invitée, n'est plus refusé : `_heldFor` ne le laisse pas retenir la priorité, qui part d'abord.
 - « Juste après » : comportement d'avant (« Léa passe juste après « titre », déjà chargé dans KaraFun ») ; « Annuler », Échap ou Retour : rien n'est envoyé.
 - KaraFun qui lance le titre malgré le retrait : il continue, la priorité passe juste après.
-- Le report ne vaut que pour cette priorité (`forId`, `forAt` : sa personne et l'heure de son annonce, `Scheduler#_priorityHolds`, vérifié par `_isDeferred`) : annulée (avant ou après le retrait), « Recalculer la file », son titre retiré, sa personne partie ou passée faute de « Je suis là », le titre retiré reprend sa place calculée au lieu de laisser passer quelqu'un d'autre (avant, il passait après le prochain passage quel qu'il soit).
+- Le report ne vaut que pour cette priorité (`forId`, `forAt` : sa personne et l'heure de son annonce, `Scheduler#_priorityHolds`, vérifié par `_isDeferred`) : annulée (avant ou après le retrait), « Refaire l'ordre », son titre retiré, sa personne partie ou passée faute de « Je suis là », le titre retiré reprend sa place calculée au lieu de laisser passer quelqu'un d'autre (avant, il passait après le prochain passage quel qu'il soit).
 - Au passage de la priorité, `_commit` compte les reports avant de lever sa réservation ; arrivé au bout au même passage qu'un « Pas prêt », le titre retiré est annoncé d'abord (`_commit`, `_forecast`).
 - Un duo chargé revient entier.
 - Redémarrage pendant le retrait : `tracked[].pulled` (raison et `forId`) et le report sont sauvegardés.
@@ -745,7 +746,7 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 - De même, l'annonce d'une personne dont le titre en cours redevient celui de son « Pas prêt » (liste réordonnée, titre retiré par elle ou par le bar) est libérée (`_duetOnAnnounced`).
 - Scène libre, chaque passage retenu, part celui que la file montre en tête : ce qui le retient (« Pas prêt » de ses chanteurs, invitée comprise, titre passé faute de « Je suis là ») prend fin et il devient le prochain annoncé (`releaseAloneDeferral`, repli de `select()` et de `skipAbsentIfDue`).
 - Avec des gestes en vigueur, un retrait par le bar d'une ligne sans titre de rechange garde le plan affiché pour les autres (`_carryPlanAcross`, comme un passage parti) ; sans geste, la file se recalcule comme avant.
-- « Recalculer la file » (route `queue-optimize` : `undoAllManualChanges`, comme « Annuler tous les changements manuels », puis `forceReplan`) annule tous les gestes, priorités comprises, et rend ce qu'ils avaient levé (« Pas prêt », prochain annoncé d'avant une priorité) : son bouton devient « Annuler mes N changements et recalculer » et sa confirmation les nomme.
+- « Refaire l'ordre » (route `queue-optimize` : `undoAllManualChanges`, comme « Annuler tous les changements manuels », puis `forceReplan`) annule tous les gestes, priorités comprises, et rend ce qu'ils avaient levé (« Pas prêt », prochain annoncé d'avant une priorité) : son bouton devient « Annuler mes N changements et recalculer » et sa confirmation les nomme.
 
 ### Retraits, options et départs
 
@@ -756,6 +757,12 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 - L'envoi automatique n'est rallumé que si rien ne l'interdit (sauvegarde impossible, envoi interrompu à vérifier, KaraFun qui refuse l'ajout) : la réponse porte alors `kept` avec `auto` et la raison `autoBlocked` ; un échec d'écriture Spotify ajoute `spotify` à `kept` et `spotifyError`, le reste étant remis.
 - « Duos uniquement » (`settings.duoOnly`, `assertDuoKept` côté serveur) refuse les nouveaux solos et la sortie d'un duo accepté (par son auteur, ou par une invitée de la même table) ; « Nouvelle soirée » (`clearEvening`) le coupe.
 - Les retraits dans KaraFun doivent être confirmés par sa file réelle avant de reprendre les envois.
+- Un retrait n'est annoncé au bar qu'une fois confirmé (le 25 décembre 2026, « Chanson retirée de KaraFun » s'affichait alors que KaraFun avait refusé).
+  - `KaraFunBridge#remove` rend une promesse, jamais rejetée : `ok` quand le titre n'est plus ni dans la file de KaraFun, ni sur son lecteur ; sinon refus (`refused`), silence de 4 s (`silent`) ou coupure (`lost`), avec la raison et le geste à faire.
+  - « Retirer », « Absent » et « Retirer la sélection » attendent ce verdict. Un « Absent » refusé laisse le titre à chanter, sans absence comptée.
+  - Refus connu d'avance (`queueRefusal`, d'après le droit `manageQueue` reçu) : « Priorité » avec retrait n'est pas proposée, « Pas prêt » est refusé sans rien changer, un duo noté laisse le titre du partenaire dans KaraFun et le dit.
+  - Les retraits que la file fait d'elle-même (`removalPending`, vidage) gardent leur nouvel essai toutes les 20 s ; l'alerte donne la raison du refus.
+  - Fermeture : les téléphones lisent « il est retiré de KaraFun » (`closingPulled`) une fois le titre sorti (`restorePulled`), jamais à la demande.
 - Vidée sans KaraFun connecté, la file attend sa reconnexion (`queueClearPending`, gardé dans la sauvegarde) ; la bannière le dit et « Arrêter le vidage » (`/api/staff/queue-clear-stop`) arrête cette attente sans toucher à l'envoi automatique ; « Supprimer toutes les tables » l'arrête aussi.
 - Les gérants peuvent marquer une personne partie puis la réactiver en conservant son historique.
 
@@ -813,6 +820,35 @@ Demande du gérant du 25 décembre 2026 : « un install en un clic en mode PWA e
 - Les alertes du bar se ferment une à une ; l'avis de changement de nom KaraFun (après environ 2 minutes de refus du nom habituel) est aussi effacé côté serveur.
 - La version affichée au bar vient de `build-info.json` (écrit par `PREPARER-KIT-BAR.ps1`, version de la publication et commit) ; depuis les sources, du dernier tag publié avant le commit (`git describe`, `readBuildInfo()` dans `server.js`), sinon de `package.json`.
 
+### Réglages de KaraFun
+
+Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fiche a été activé ou désactivé par erreur, pour tout ce que KaraFun transmet. La fiche est dans [GUIDE-BAR.md](GUIDE-BAR.md#les-réglages-de-karafun).
+
+**Ce que KaraFun transmet** (relevé du même jour, KaraFun et KaraFun Stage 3.15.0, un réglage basculé à la fois) :
+
+- `remote.PreferencesUpdateEvent` : `askOptions` est « Demander les options », `singerRotation` est « Rotation des chanteurs » (KaraFun Stage seulement : le KaraFun ordinaire ne l'a pas). `remote.PermissionsUpdateEvent` : les droits de la file, et d'elle seule.
+- Rien pour « Démarrer en pause », le double-clic, le QR code et la musique d'attente, dans les deux logiciels, ni pour la bannière défilante de KaraFun Stage : ils restent « à vérifier à l'œil ». « Démarrer en pause » ne se devine pas : un titre que le bar lance dans KaraFun donne les mêmes messages.
+- Rotation activée, même un administrateur reçoit `manageQueue: false`, et KaraFun refuse un retrait (`Error` de type 3). L'ajout, la lecture et « Passer » marchent.
+- Quand la rotation change, KaraFun Stage envoie en moins de 10 ms les préférences, puis sa file, puis les droits. Activée, elle met les titres qui attendent « Hors rotation » : la file reçue est vide, et le titre du lecteur ne reste que dans l'état. Désactivée, ils reviennent dans la file avec le même `queueId`.
+- La liste au-dessus de la file de KaraFun Stage : « File d'attente » change seulement l'affichage, sans message ; seul « Désactiver la rotation des chanteurs », puis « Confirmer », coupe la rotation.
+- Sans abonnement qui règle les permissions, tout participant reçoit tous les droits, comme un administrateur : aucune alerte n'est possible.
+
+**Règles des alertes** (`KaraFunBridge#settingsIssues`, `kfSetting` dans `public/staff.html`) :
+
+- Seulement sur une valeur reçue, strictement `true` ou `false`. Champ absent, KaraFun déconnecté, droits pas encore reçus : `null`, donc aucune alerte ; une alerte fermée le reste après la coupure.
+- Une seule à la fois, la plus grave d'abord : rotation, administrateur, invités, « Demander les options ». Les suivantes sont rappelées dessous. Elle prévient ; elle n'arrête ni l'envoi, ni la soirée.
+- Droits et préférences arrivent dans deux messages : `manageQueue` refusé seul ne dit rien pendant 2 s (`SETTINGS_SETTLE_MS`). Les droits reçus pendant la rotation (`rotated`) ne disent rien des invités, même une fois coupée, tant que KaraFun n'en a pas renvoyé.
+- Les textes reprennent les mots de KaraFun et ne disent que des conséquences vérifiées.
+
+**Titres « Hors rotation »** (`KaraFunBridge#_noteHidden`, `hiddenInKaraFun` dans `server.js`) : un titre absent de la file reçue passait pour joué ou passé, et son chanteur perdait sa chanson. Ceux qui attendaient quand la rotation a été activée restent suivis, sans verdict ni retrait annoncé, jusqu'à la première file reçue une fois la rotation désactivée. Ils ne retiennent pas l'envoi des suivants. Celui du lecteur reste le prochain. Une Battle qui attend suit la même règle (`syncBattle`) : elle n'est pas donnée pour terminée. Limite : après un redémarrage de l'application, ou « Reconnecter » pendant une coupure, rotation toujours activée, un titre « Hors rotation » passe pour passé. Vérifié sur KaraFun Stage le 25 décembre 2026, avec un titre puis une Battle qui attendaient ; ce que Stage en fait à la fin d'une chanson ne l'est pas.
+
+**Rappel de début de soirée** (demande du gérant du même jour) : « Démarrer en pause » et « Afficher le QR Code sur l'écran » sont obligatoires et ne se voient pas dans les messages. Un bandeau gris, sous les alertes, les rappelle à chaque nouvelle soirée.
+
+- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « C'est fait » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
+- La clé est le début de la soirée, pas son identifiant : une soirée découpée le matin garde le sien, et le rappel doit revenir.
+- Ni `bootId`, ni la mémoire du navigateur : fermé sur un appareil, il l'est sur tous, rechargement et redémarrage compris.
+- La page envoie le début qu'elle affichait : si une nouvelle soirée a commencé entre-temps, le serveur refuse (409) et le rappel reste.
+
 ### Battle
 
 #### Proposer et voter
@@ -838,22 +874,29 @@ Demande du gérant du 25 décembre 2026 : « un install en un clic en mode PWA e
 - Le bar laisse rejoindre les participants et démarre la Battle lui-même.
 - La lecture automatique ne doit ni démarrer la Battle, ni lancer aussitôt le titre suivant après les résultats.
 - Une Battle ajoutée directement dans KaraFun doit également entraîner cette pause.
+- Reprise : KaraFun ignore « Lecture » reçue pendant le chargement du titre et le garde en pause (état 3, relevé le 25 décembre 2026). `syncBattle` la redemande une fois, après `BATTLE_SETTLE_MS`.
 
 #### Droits des invités de KaraFun
 
 - Le QR natif Battle de KaraFun peut donner accès à la télécommande : **tester les permissions KaraFun Pro depuis un téléphone invité avant de le montrer au public** ; le compte de l'application doit garder ses droits d'administration.
-- Droits des invités encore ouverts (demande du 18 décembre 2026) : un administrateur reçoit tous les droits (`ADMIN_RIGHTS`, relevé du 6 novembre), si bien que la file ne voit ceux des invités que lorsqu'elle n'est pas administrateur ; `KaraFunBridge#guestRights` (`{ rights, seenAt }`, gardé une fois administrateur, oublié avec un autre code) et `foreignSongs` font chacun une alerte rouge en tête de la page du bar (« ne laisse aux invités que « Voir la file d'attente » »).
-  - `KaraFunBridge#guestRights` et `foreignSongs` : `noteForeignSongs` dans `server.js` : titres apparus dans KaraFun sans passer par la file, hors Battle, copie de relance ⏮, essai du bar et titres déjà là à la première vue.
+- Droits des invités encore ouverts (demande du 18 décembre 2026) : un administrateur reçoit tous les droits (`ADMIN_RIGHTS`, relevé du 6 novembre), si bien que la file ne voit ceux des invités que lorsqu'elle n'est pas administrateur. Le dernier relevé (`{ rights, seenAt }`) est gardé une fois administrateur, et oublié avec un autre code ; l'alerte dit alors de la fermer si c'est déjà fait.
+  - Deux alertes rouges en tête de la page du bar : ce relevé (`guests` de `settingsIssues`) et `foreignSongs`. Même geste demandé : ne laisser coché que « Voir la file d'attente ».
+  - `foreignSongs` (`noteForeignSongs` dans `server.js`) : titres apparus dans KaraFun sans passer par la file, hors Battle, copie de relance ⏮, essai du bar et titres déjà là à la première vue.
   - Les trois derniers, vidés en fin de soirée, journal `karafun.foreignSong` sans prénom.
-- Pas de connexion de contrôle en invité : non vérifiée sur le vrai KaraFun.
+- Pas de connexion témoin en invité pour lire leurs droits en continu (écartée le 25 décembre 2026) : ce serait un second participant dans KaraFun, avec ses propres coupures et reprises à tenir.
 
 #### Mode Battle dans KaraFun
 
 - Le mode Battle dépend du titre (journal KaraFun du 10 octobre) : `{ id: 1, caption: 'Battle' }` pour un titre à une voix guide, un numéro par voix pour un duo (« Sarà perché ti amo » : `{ id: 2, caption: 'Angela Brambati' }`, sa première voix).
-- Un numéro inconnu du titre est accepté sans erreur mais KaraFun ajoute la chanson normale, sans option.
-- `isBattleItem` reconnaît tout mode `data.battle.subtype` 1 ; `battleModFor(songTracks)` déduit le mode des voix guides nommées ; le pont garde le mode de chaque titre vu (`battleModForSong`, celui d'une vraie Battle de KaraFun d'abord) et `addBattle` l'envoie.
+- Un numéro inconnu du titre est accepté sans erreur mais KaraFun ajoute la chanson normale, sans option. C'était le cas, jusqu'au 25 décembre 2026, de tout titre à voix nommées jamais passé par la file : elle demandait toujours le numéro 1.
+- KaraFun donne les modes de chaque titre dans `songMods`, joint à ses recherches et à ses listes (relevé le 25 décembre 2026).
+  - Sous-type 1 : une voix ; 2 : toutes, que la file ne demande pas. « Les démons de minuit » : numéro 2, « Images » ; un duo peut commencer au numéro 1 comme au 2.
+  - `catalogBattleMod` (`catalog.js`) garde le premier mode d'une voix ; `rememberBattleSongs` le range pour la Battle, sans l'envoyer aux téléphones.
+  - Essayé sur KaraFun le même jour avec un titre à une voix, un duo et un titre à voix nommées : les trois sont partis en Battle du premier coup.
+- `isBattleItem` reconnaît tout mode `data.battle.subtype` 1 ; `battleModFor(songTracks)` déduit le mode des voix guides nommées ; le pont garde le mode de chaque titre vu.
+- `battleModForSong` choisit, dans l'ordre : le mode d'une vraie Battle vue dans KaraFun, celui du catalogue, celui déduit des voix, « Battle » ; `addBattle` l'envoie. Les modes du catalogue sont en mémoire : après un redémarrage, un titre pas encore recherché reprend les deux derniers choix.
 - Copie normale attribuée (`switchPlainBattleCopy` dans `server.js`) : passée une fois en mode Battle par `KaraFunBridge#setBattleMode`, rien n'est retiré ; sans mode meilleur, refus de KaraFun ou sans réponse dans les 15 s, la demande échoue avec la consigne au bar (passer le titre en mode Battle dans KaraFun, ou le retirer et fermer la demande ; copie déjà lancée : la laisser finir), et la Battle faite dans KaraFun est confirmée.
-  - Passée une fois en mode Battle par `KaraFunBridge#setBattleMode` : `remote.SetQueueItemOptionsRequest` avec le seul mode, droit « Éditer la file d'attente ».
+  - Passée une fois en mode Battle par `KaraFunBridge#setBattleMode` : `remote.SetQueueItemOptionsRequest` avec le seul mode, droit « Gérer la file d'attente ».
   - Sa réponse arrive par `battle-mode-answer`, à part des réglages de titre.
   - `BattleVote#noteModeSwitch` garde la cible, journalisée en `battle.automation` « mode ».
 
@@ -1041,6 +1084,27 @@ Le port du bar n'est publié que sur `127.0.0.1:3000` du VPS. L'administrateur y
 - L'agent de l'hôte (`deploy/update-agent.py`, installé par `deploy/install-update-agent.sh`, hors du dépôt mis à jour) lit les demandes du dossier d'échange `maintenance`, créé dans `deploy/` par l'installation et monté dans le conteneur : `request.json` (identifiant et date, forme inchangée pour les anciennes versions), `target.json` (version choisie, écrite avant la demande par `server-update.js`), et y publie `status.json` et, chaque heure, `versions.json` (releases stables complètes à partir de la v3.1.2).
 - La carte « Mise à jour » installe la dernière version ou une version de cette liste, avec la même sauvegarde, le même contrôle de démarrage et le même retour automatique ; une release marquée « Pre-release » n'est plus proposée.
 - Conteneurs sans capacité Linux ni élévation de privilèges, Caddy épinglé par empreinte, image sans npm ni yarn.
+
+### Mode hébergé (25 décembre 2026)
+
+Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/hosted.js`, [docs/MODE-HEBERGE.md](docs/MODE-HEBERGE.md)). Décisions à garder :
+
+- éteint sans `KARAOKE_HOST_DIR` : un bar qui a son propre serveur ne voit aucun changement ;
+- un seul fichier, déposé par l'hébergeur et relu en marche, plutôt que des variables : un message ou une heure de fin change sans redémarrage ;
+- le nom du bar proposé cède la place au premier enregistrement du bar ;
+- l'annonce de fin de service informe seulement : elle ne ferme ni ne vide la file ;
+- message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
+- l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
+
+### Guide « Premiers pas » (26 décembre 2026)
+
+Six écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
+
+- il s'ouvre seul quand rien n'a jamais servi : aucun code KaraFun, aucune personne, aucune soirée, seulement les tables de l'installation. Jamais ailleurs, ni pendant une soirée unique (`S.oneNight`) ;
+- il ne relance jamais la connexion à KaraFun de lui-même : KaraFun limite les lectures par heure ;
+- la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape ;
+- une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
+- les images viennent de Windows ; rien n'est affirmé sur le Mac.
 
 ### Essais du mode serveur
 

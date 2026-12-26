@@ -706,41 +706,171 @@ test('perte de droits signalée même après une reconnexion au même code, oubl
   assert.equal(bridge.permissionWarning, null, 'aucun droit connu auparavant pour ce code');
 });
 
-test('droits des invités : vus tant que la file n’est pas administrateur, gardés ensuite, oubliés avec un autre code', async t => {
+// Réglages de KaraFun à corriger (snapshot().settingsIssues) : les messages
+// arrivent séparément, dans un ordre ou dans l'autre ; l'horloge simulée montre
+// ce que la page du bar lit avant et après le délai de 2 s.
+const GUEST_ONLY_VIEW = { manageQueue: false, viewQueue: true, addToQueue: false, managePlayback: false, manageVolumes: false,
+  sendPhotos: false, shownTypes: { karaoke: true, community: false, quiz: false, battle: true } };
+async function settingsBridge(t) {
   mockTime(t);
-  const { bridge, ws } = await connected(t);
-  t.after(() => bridge.disconnect());
-  const admin = { manageQueue: true, viewQueue: true, addToQueue: true, managePlayback: true, manageVolumes: true,
-    sendPhotos: true, shownTypes: { karaoke: true, community: false, quiz: false, battle: true } };
-  const guest = rights => ({ ...admin, manageQueue: false, managePlayback: false, manageVolumes: false, sendPhotos: false, ...rights });
-  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: admin } });
-  assert.equal(bridge.guestRights, null, 'administrateur : droits des invités invisibles');
+  const link = await connected(t);
+  t.after(() => link.bridge.disconnect());
+  let ws = link.ws;
+  const send = (kind, value) => ws.receive({ type: `remote.${kind}UpdateEvent`, payload: { [kind.toLowerCase()]: value } });
+  return { ...link, rights: value => send('Permissions', value), preferences: value => send('Preferences', value),
+    issues: () => link.bridge.snapshot().settingsIssues, keys: () => link.bridge.snapshot().settingsIssues?.map(issue => issue.key) ?? null,
+    tick: ms => t.mock.timers.tick(ms),
+    // Coupure puis reconnexion au même KaraFun, ou autre code : file et état reçus, pas encore les réglages.
+    reopen: async code => {
+      const before = ws;
+      if (code) link.bridge.connect(code); else { ws.serverClose(1006); t.mock.timers.tick(3000); }
+      await flush();
+      ws = link.env.sockets.at(-1);
+      assert.notEqual(ws, before, 'nouvelle connexion');
+      ws.open();
+      ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [] } } });
+      ws.receive({ type: 'remote.StatusEvent', payload: { status: { state: 1 } } });
+    } };
+}
+
+test('réglages de KaraFun : rien n’est conclu avant d’avoir tout reçu, ni sur une valeur absente ou inconnue', async t => {
+  const { rights, preferences, issues, keys, tick, reopen } = await settingsBridge(t);
+  assert.equal(issues(), null, 'droits pas encore reçus');
+  rights(GUEST_ONLY_VIEW);
+  assert.equal(issues(), null, 'préférences attendues : la rotation est peut-être activée');
+  preferences({ askOptions: true, singerRotation: false });
+  assert.deepEqual(keys(), ['admin']);
+  rights(ADMIN_PERMISSIONS);
+  assert.deepEqual(issues(), []);
+  // Champ absent, ou valeur qui n'est ni vraie ni fausse : aucune alerte.
+  for (const odd of [undefined, {}, { askOptions: 0, singerRotation: 1 }, { askOptions: null, singerRotation: 'true' }]) {
+    preferences(odd);
+    assert.deepEqual(issues(), [], JSON.stringify(odd));
+  }
+  rights({});
+  assert.equal(issues(), null);
+  tick(2000);
+  assert.deepEqual(issues(), [], 'droits absents : ni administrateur, ni invités mis en cause');
+  // KaraFun qui n'envoie pas ses préférences : ses droits suffisent après 2 s.
+  await reopen();
+  assert.equal(issues(), null, 'reconnexion : réglages de l’ancienne connexion oubliés');
+  rights(GUEST_ONLY_VIEW);
+  assert.equal(issues(), null);
+  tick(2000);
+  assert.deepEqual(keys(), ['admin']);
+});
+
+test('réglages de KaraFun : « Gérer la file d’attente » refusé seul, jugé après 2 s sans rotation annoncée', async t => {
+  const { rights, preferences, issues, keys, tick } = await settingsBridge(t);
+  preferences({ askOptions: true, singerRotation: false });
+  rights({ ...ADMIN_PERMISSIONS, manageQueue: false });
+  assert.equal(issues(), null, 'la rotation vient peut-être d’être activée');
+  tick(1500);
+  preferences({ askOptions: true, singerRotation: true });
+  assert.deepEqual(issues(), [{ key: 'rotation' }], 'c’était elle');
+  tick(5000);
+  assert.deepEqual(issues(), [{ key: 'rotation' }], 'le temps qui passe n’accuse personne');
+  // Rotation coupée, droits renvoyés après : les anciens ne disent toujours rien.
+  preferences({ askOptions: true, singerRotation: false });
+  assert.deepEqual(issues(), []);
+  tick(5000);
+  assert.deepEqual(issues(), [], 'droits d’avant : jamais lus comme ceux des invités');
+  // Même refus sans rotation : la file n'est pas administrateur, et ces droits sont ceux des invités.
+  rights({ ...ADMIN_PERMISSIONS, manageQueue: false });
+  assert.equal(issues(), null);
+  tick(2000);
+  assert.deepEqual(keys(), ['admin', 'guests']);
+  assert.deepEqual(issues()[0].refused, ['modifier la file']);
+});
+
+test('droits des invités : vus tant que la file n’est pas administrateur, gardés ensuite, oubliés avec un autre code', async t => {
+  const { rights, preferences, issues, tick, reopen } = await settingsBridge(t);
+  const guests = () => issues()?.find(issue => issue.key === 'guests') ?? null;
+  preferences({ askOptions: true, singerRotation: false });
+  rights(ADMIN_PERMISSIONS);
+  tick(5000);
+  assert.deepEqual(issues(), [], 'administrateur : droits des invités invisibles');
   // Pas administrateur : ses droits sont ceux des invités, qui peuvent encore ajouter des titres.
-  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ sendPhotos: true }) } });
+  rights({ ...GUEST_ONLY_VIEW, addToQueue: true, sendPhotos: true });
   const seenAt = Date.now();
-  assert.deepEqual(bridge.guestRights, { rights: ['ajouter des titres', 'envoyer des photos'], seenAt });
-  assert.deepEqual(bridge.snapshot().guestRights, bridge.guestRights, 'transmis à la page du bar');
-  t.mock.timers.tick(5000);
-  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ sendPhotos: true }) } });
-  assert.equal(bridge.permissions.uploadPicture, true, 'relevé reçu');
-  assert.equal(bridge.guestRights.seenAt, seenAt, 'mêmes droits : premier relevé gardé (alerte fermée, pas rouverte)');
+  assert.equal(guests(), null, 'droits tout juste reçus : une rotation activée peut suivre');
+  tick(2000);
+  assert.deepEqual(guests(), { key: 'guests', rights: ['ajouter des titres', 'envoyer des photos'], seenAt, hidden: false });
+  tick(5000);
+  rights({ ...GUEST_ONLY_VIEW, addToQueue: true, sendPhotos: true });
+  assert.equal(guests()?.seenAt, seenAt, 'mêmes droits : premier relevé gardé (alerte fermée, pas rouverte)');
   // Redevenue administrateur, la file ne voit plus les invités : le relevé reste.
-  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: admin } });
-  assert.deepEqual(bridge.guestRights?.rights, ['ajouter des titres', 'envoyer des photos']);
+  rights(ADMIN_PERMISSIONS);
+  assert.deepEqual(issues(), [{ key: 'guests', rights: ['ajouter des titres', 'envoyer des photos'], seenAt, hidden: true }]);
+  // Rotation activée puis coupée : le relevé d'avant reste, sans rien y ajouter.
+  preferences({ askOptions: true, singerRotation: true });
+  rights({ ...ADMIN_PERMISSIONS, manageQueue: false });
+  tick(5000);
+  assert.deepEqual(guests()?.rights, ['ajouter des titres', 'envoyer des photos']);
+  rights(ADMIN_PERMISSIONS);
+  preferences({ askOptions: true, singerRotation: false });
+  tick(5000);
+  assert.deepEqual(guests()?.rights, ['ajouter des titres', 'envoyer des photos']);
   // Toujours pas administrateur, invités limités à « Voir la file d'attente » : réglé.
-  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ addToQueue: false }) } });
-  assert.equal(bridge.guestRights, null);
-  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: guest({ managePlayback: true, manageVolumes: true }) } });
-  assert.deepEqual(bridge.guestRights.rights, ['ajouter des titres', 'commander la lecture', 'régler les volumes']);
+  rights(GUEST_ONLY_VIEW);
+  tick(2000);
+  assert.equal(guests(), null);
+  rights(ADMIN_PERMISSIONS);
+  assert.deepEqual(issues(), [], 'réglé pour de bon');
   // Droits non précisés : rien n'est déduit.
-  ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: {} });
-  assert.deepEqual(bridge.guestRights.rights, ['ajouter des titres', 'commander la lecture', 'régler les volumes']);
+  rights({ ...GUEST_ONLY_VIEW, addToQueue: true, managePlayback: true });
+  tick(2000);
+  rights({});
+  tick(2000);
+  assert.deepEqual(guests()?.rights, ['ajouter des titres', 'commander la lecture']);
   // Même code après une reconnexion : le relevé reste ; autre code : autre KaraFun.
-  bridge.connect(CODE);
-  await flush();
-  assert.ok(bridge.guestRights);
-  bridge.connect('654321');
-  assert.equal(bridge.guestRights, null);
+  await reopen();
+  rights(ADMIN_PERMISSIONS);
+  preferences({ askOptions: true, singerRotation: false });
+  assert.deepEqual(guests()?.rights, ['ajouter des titres', 'commander la lecture']);
+  await reopen('654321');
+  rights(ADMIN_PERMISSIONS);
+  preferences({ askOptions: true, singerRotation: false });
+  assert.deepEqual(issues(), []);
+});
+
+test('retrait d’un titre : seules la réponse de KaraFun et sa file donnent le verdict', async t => {
+  const { bridge, ws, rights, preferences, tick } = await settingsBridge(t);
+  const queue = (...ids) => ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: ids.map(id => ({ id, song: { title: id } })) } } });
+  const answer = (type, payload = {}) => ws.receive({ id: ws.sent.at(-1).id, type, payload });
+  // Verdict déjà rendu, ou « attend » : la promesse ne bloque jamais l'essai.
+  const verdict = async removal => { await flush(); return Promise.race([removal, Promise.resolve('attend')]); };
+  queue('A', 'B', 'C');
+  let removal = bridge.remove('A');
+  answer('remote.RemoveFromQueueResponse');
+  assert.equal(await verdict(removal), 'attend', 'accepté, mais encore dans la file');
+  queue('A', 'B', 'C');
+  assert.equal(await verdict(removal), 'attend');
+  // KaraFun lance ce titre au même moment : sorti de la file, il n'est pas retiré.
+  ws.receive({ type: 'remote.StatusEvent', payload: { status: { state: 4, current: { id: 'A', song: { title: 'A' } } } } });
+  queue('B', 'C');
+  assert.equal(await verdict(removal), 'attend');
+  tick(4000);
+  assert.deepEqual(await verdict(removal), { ok: false, reason: 'silent', why: 'KaraFun n’a pas confirmé le retrait',
+    message: 'KaraFun n’a pas confirmé le retrait. Vérifie sa file avant de recommencer.' });
+  // File reçue avant la réponse : confirmé aussi.
+  removal = bridge.remove('B');
+  queue('C');
+  assert.deepEqual(await verdict(removal), { ok: true });
+  // Refus : raison d'après les droits et la rotation, sinon d'après KaraFun.
+  const refused = async payload => { removal = bridge.remove('C'); answer('Error', payload); return (await verdict(removal)).message; };
+  assert.equal(await refused({ type: 3, message: 'You don\'t have permission manageQueue to remote.RemoveFromQueueRequest' }),
+    `KaraFun refuse de retirer ce titre : ${bridge.username} n’a pas le droit « Gérer la file d’attente ». ` +
+    `Dans KaraFun, désactive la « Rotation des chanteurs », ou coche ${bridge.username} dans « Télécommande », « Participants ».`);
+  assert.equal(await refused({ type: 9, message: 'Queue is locked' }), 'KaraFun refuse de retirer ce titre : Queue is locked. Retire-le dans KaraFun.');
+  assert.equal(await refused({}), 'KaraFun refuse de retirer ce titre : erreur inconnue. Retire-le dans KaraFun.');
+  rights({ ...ADMIN_PERMISSIONS, manageQueue: false });
+  preferences({ askOptions: true, singerRotation: true });
+  assert.match(await refused({ type: 3, message: 'x' }), /: la « Rotation des chanteurs » est activée\. Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs »\.$/);
+  // Coupure avant la réponse.
+  removal = bridge.remove('C');
+  ws.serverClose(1006);
+  assert.equal((await verdict(removal)).message, 'KaraFun s’est déconnecté avant de confirmer le retrait. Vérifie sa file avant de recommencer.');
 });
 
 test('authentification : la file demande son nom habituel, KaraFun le confirme', async t => {
@@ -963,11 +1093,11 @@ test('Battle KCS d’un duo : mode de la première voix appris de la file, envoy
   ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [{ ...saraItem(null),
     song: { ...saraItem(null).song, songTracks: [{ type: 5 }] } }] } } });
   assert.deepEqual(bridge.battleModForSong(18179), SARA_MOD);
-  // Droit « Éditer la file d'attente » retiré : rien n'est envoyé.
+  // Droit « Gérer la file d'attente » retiré : rien n'est envoyé.
   ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: { permissions: { addToQueue: true, manageQueue: false,
     shownTypes: { battle: true } } } });
   const sent = ws.sent.length;
-  assert.throws(() => bridge.setBattleMode('920bd91b', SARA_MOD), /Éditer la file d’attente/);
+  assert.throws(() => bridge.setBattleMode('920bd91b', SARA_MOD), /modifier les titres de sa file : FileKaraoke-\d+ n’est pas administrateur\.$/);
   assert.equal(ws.sent.length, sent);
 });
 
@@ -1445,10 +1575,15 @@ test('réglages de titre : droits de KaraFun exposés, vérifiés, jamais ajout�
   assert.equal(bridge.permissionWarning, null, 'perte de ces droits : pas d’alerte de connexion');
   assert.deepEqual(bridge.snapshot().songSettings.permissions, { manageVolumes: false, manageQueue: false });
   const before = ws.sent.length;
-  assert.throws(() => bridge.setPitch(1), /Personnaliser la chanson en cours/);
-  assert.throws(() => bridge.setTempo(5), /Personnaliser la chanson en cours/);
-  assert.throws(() => bridge.setTrackVolume(5, 25), /Personnaliser la chanson en cours/);
-  assert.throws(() => bridge.setQueueItemOptions('11', { singer: 'Léa · T1' }), /Éditer la file d’attente/);
+  const notAdmin = new RegExp(`personnaliser la chanson en cours : ${bridge.username} n’est pas administrateur\\. ` +
+    `Dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche ${bridge.username}\\.$`);
+  assert.throws(() => bridge.setPitch(1), notAdmin);
+  assert.throws(() => bridge.setTempo(5), notAdmin);
+  assert.throws(() => bridge.setTrackVolume(5, 25), notAdmin);
+  const singer = { singer: 'Léa · T1' };
+  assert.throws(() => bridge.setQueueItemOptions('11', singer), /modifier les titres de sa file : .+ n’est pas administrateur\.$/);
+  ws.receive({ type: 'remote.PreferencesUpdateEvent', payload: { preferences: { askOptions: true, singerRotation: true } } });
+  assert.throws(() => bridge.setQueueItemOptions('11', singer), /modifier les titres de sa file : la « Rotation des chanteurs » est activée\.$/);
   assert.equal(ws.sent.length, before);
   ws.receive({ type: 'remote.PermissionsUpdateEvent', payload: {} });
   assert.deepEqual(bridge.snapshot().songSettings.permissions, { manageVolumes: null, manageQueue: null }, 'droits non précisés');

@@ -55,7 +55,7 @@ function fakeBridge(queue = [], playingId = null) {
   return { calls, ready: true, connected: true, queue, events: [], permissions: {},
     snapshot: () => ({ ready: true, connected: true, queue, events: [] }),
     status: playingId == null ? { state: 'idle' } : { state: 'playing', songPlaying: { queueId: playingId } },
-    add: (songId, singer, pos) => calls.push(['add', songId, pos]), remove: id => calls.push(['remove', id]),
+    add: (songId, singer, pos) => calls.push(['add', songId, pos]), remove: async id => { calls.push(['remove', id]); return { ok: true }; },
     next: () => calls.push(['next']), play: () => calls.push(['play']) };
 }
 
@@ -208,8 +208,8 @@ test('recalcul de la file : toutes les interventions du bar sont défaites d’u
 
 test('optimisation forcée sans optimiseur : la règle locale reprend et les déplacements sont abandonnés', async () => {
   // Dans la file d'attente (mode par défaut) comme dans les modes par tours.
-  for (const [waitLine, message] of [[true, 'File recalculée : chacun reprend sa place dans la file d’attente.'],
-    [false, 'Optimisation indisponible : la file a été recalculée par la règle locale.']]) {
+  for (const [waitLine, message] of [[true, 'Ordre refait : chacun reprend sa place dans la file d’attente.'],
+    [false, 'Optimisation indisponible : l’ordre a été refait selon les règles de la soirée.']]) {
     const f = harness();
     if (!waitLine) await f.call('POST /api/staff/settings', { waitLine });
     assert.equal(f.sched.opts.waitLine, waitLine);
@@ -267,7 +267,7 @@ test('file d’attente, optimiseur présent : « Recalculer la file » ne lance 
   await f.call('POST /api/staff/move', { personId: chloe.id, toIndex: 0, priority: true });
   assert.deepEqual(plain(order(f)), ['Chloé', 'Alice', 'Bruno']);
   const result = plain(await f.call('POST /api/staff/queue-optimize'));
-  assert.deepEqual(result, { ok: true, started: false, message: 'File recalculée : chacun reprend sa place dans la file d’attente.' });
+  assert.deepEqual(result, { ok: true, started: false, message: 'Ordre refait : chacun reprend sa place dans la file d’attente.' });
   assert.deepEqual(plain(order(f)), ['Alice', 'Bruno', 'Chloé'], 'les gestes du bar sont abandonnés');
   assert.deepEqual(requests, []);
   const solver = plain(f.staffState().solver);

@@ -333,7 +333,7 @@ test('titre déjà dans KaraFun : réglé par le bar ou son chanteur, avec le no
   assert.equal(link.sent[2].payload.options.pitch, -3);
   f.sync();
   assert.equal(link.sent.length, 3);
-  // Droit « Éditer la file d'attente » refusé : appliqué au début du titre.
+  // Droit « Gérer la file d'attente » refusé : appliqué au début du titre.
   link.bridge.permissions.manageQueue = false;
   const refused = await f.call('POST /api/staff/song/settings', { personId: lea.person.id, entryId: tr.sel.song.entryId, settings: { pitch: 2 } });
   assert.equal(refused.applied, 'start');
@@ -425,7 +425,7 @@ test('titre commencé : plus de réglage depuis le téléphone, le bar le règle
   assert.deepEqual(link.sent.at(-1), { type: 'remote.PitchRequest', payload: { pitch: 2 } }, 'titre ajouté dans KaraFun : réglé aussi');
   // Droit refusé, rien en cours, KaraFun déconnecté.
   link.bridge.permissions.manageVolumes = false;
-  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 1 }), null, /Personnaliser la chanson en cours/);
+  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 1 }), null, /personnaliser la chanson en cours : .+ n’est pas administrateur\./);
   link.bridge.permissions.manageVolumes = true;
   link.bridge.status = { state: 'idle', current: null };
   await rejects(f.call('POST /api/staff/kf', { action: 'tempo', value: 5 }), null, /^Aucun titre en cours à régler\.$/);
@@ -567,8 +567,10 @@ test('le réglage suit le titre : « Pas prêt », absent rendu au chanteur, duo
   const trTom = sendNext(f, 'q-2');
   assert.equal(trTom.sel.ids[0], tom.person.id);
   link.bridge.queue = [kfItem('q-2', 201, trTom.sel.label)];
-  await f.call('POST /api/staff/kf', { action: 'absent', queueId: 'q-2' });
+  const absent = f.call('POST /api/staff/kf', { action: 'absent', queueId: 'q-2' });
   link.bridge.queue = [];
+  link.bridge._checkRemovals(); // KaraFun l'a sorti de sa file
+  await absent;
   f.sync();
   assert.deepEqual(plain(tom.person.song.settings), { tempo: 5 });
 });
@@ -1247,7 +1249,7 @@ test('titre isolé : sans le droit « Personnaliser la chanson en cours », rien
   const run = aThenB(t, { permissions: { ...ADMIN, manageVolumes: false } });
   const { f, frames, bridge } = run;
   // Réglé dans KaraFun pendant A : la file ne peut pas le faire elle-même.
-  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 2, queueId: 'A-id' }), null, /Personnaliser la chanson en cours/);
+  await rejects(f.call('POST /api/staff/kf', { action: 'pitch', value: 2, queueId: 'A-id' }), null, /personnaliser la chanson en cours : .+ n’est pas administrateur\./);
   assert.deepEqual(bare(frames(isoStatus(4, run.A, { guide: 25, pitch: 2 }))), []);
   const steps = playB(run, { guide: 25, pitch: 2 });
   assert.deepEqual(steps.flatMap(([, out]) => out), [], 'aucune trame');
@@ -2948,8 +2950,19 @@ test('valeurs imprévues : relance ⏮ abandonnée puis longue alerte : la copie
   assert.deepEqual(frames(), [], 'rien n’est retiré pendant l’alerte');
   // File lisible : la copie ajoutée pendant l'alerte est retirée (50 s du délai restaient).
   const C = isoItem('C-id', 101, add.payload.options);
-  assert.deepEqual(removals(frames(queueEvent(A, C))), ['C-id'], 'copie tardive retirée');
+  const [asked] = frames(queueEvent(A, C));
+  assert.deepEqual(removals([asked]), ['C-id'], 'copie tardive retirée');
+  assert.ok(!notes(f).at(-1).startsWith('Copie tardive'), 'rien d’annoncé avant la réponse de KaraFun');
+  assert.deepEqual(frames({ id: asked.id, type: 'remote.RemoveFromQueueResponse', payload: {} }, queueEvent(A)), []);
+  await new Promise(setImmediate);
   assert.equal(notes(f).at(-1), 'Copie tardive de « Titre 101 » retirée de KaraFun.');
+  // Une seconde copie, que KaraFun refuse de retirer : le bar sait qu'elle reste.
+  const D = isoItem('D-id', 101, add.payload.options);
+  const [again] = frames(queueEvent(A, D));
+  assert.deepEqual(removals([again]), ['D-id']);
+  assert.deepEqual(frames({ id: again.id, type: 'Error', payload: { type: 9, message: 'Queue is locked' } }), []);
+  await new Promise(setImmediate);
+  assert.equal(notes(f).at(-1), 'Copie tardive de « Titre 101 » : KaraFun refuse de retirer ce titre : Queue is locked. Retire-le dans KaraFun.');
 });
 
 // Regression: relecture 2, tour 2 (passe adverse) — un titre retiré par
@@ -3908,7 +3921,7 @@ const OUTAGE_REFUSED = [
   ['bar', '« Table partie »', {}, f => [staffUrl(f, '/api/staff/table-left'), { id: '1' }]],
   ['bar', '« Annuler ce changement »', {}, f => [staffUrl(f, '/api/staff/manual-change-undo'), { id: f.sched.manualChanges.at(-1).id }]],
   ['bar', '« Annuler tous les changements manuels »', {}, f => [staffUrl(f, '/api/staff/queue-recalculate'), {}]],
-  ['bar', "« Recalculer la file » s'il reste un changement manuel", {}, f => [staffUrl(f, '/api/staff/queue-optimize'), {}]],
+  ['bar', "« Refaire l'ordre » s'il reste un changement manuel", {}, f => [staffUrl(f, '/api/staff/queue-optimize'), {}]],
   ['bar', '« Vider toutes les chansons »', {}, f => [staffUrl(f, '/api/staff/queue-clear'), { confirmation: 'VIDER TOUTES LES CHANSONS' }]],
   ['bar', '« Supprimer toutes les tables »', {}, f => [staffUrl(f, '/api/staff/tables-clear'), { confirmation: 'SUPPRIMER TOUTES LES TABLES' }]],
   ['bar', '« Vider » les derniers passages', {}, f => [staffUrl(f, '/api/staff/stage-history/clear'), {}]],
@@ -4796,7 +4809,7 @@ test('envoi annulé (« Parti ») sans accusé après 15 s : non confirmé, aucu
   assert.equal(f.staffState().recoveredPending, false);
   assert.deepEqual(plain(f.tracked().map(tr => [tr.queueId, !!tr.cancelled, tr.startedAt])), [['A-id', true, null]], 'suivi annulé');
   assert.deepEqual(removals(late), ['A-id'], 'retrait envoyé aussitôt');
-  assert.ok(notes(f).includes(`« ${sel.song.title} » retirée de KaraFun après le départ du chanteur`));
+  assert.ok(notes(f).includes(`« ${sel.song.title} » : retrait demandé à KaraFun après le départ du chanteur`));
   assert.deepEqual(f.events('turn.sent'), [], 'le passage de la personne partie ne compte pas');
   assert.deepEqual(adds(), [add.payload.song.id]);
   // KaraFun confirme le retrait ; l'envoi automatique reprend avec l'autre titre.
@@ -5824,7 +5837,7 @@ test('relance ⏮ en cours puis ratée après « Parti », « Table partie » ou
     frames(); // KaraFun reste à l'arrêt : « Lecture »
     clock.now += 18000;
     const atFailure = removals(frames());
-    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre est retirée de KaraFun : ses chanteurs sont partis.'),
+    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre sort de KaraFun : ses chanteurs sont partis.'),
       `${gesture} : échec annoncé avec le sort de la copie`);
     assert.equal(tr.cancelled, true, `${gesture} : copie annulée à l’échec`);
     // Annulée, elle garde son repère de copie pas encore jouée (suite 3 de la PR 64), sans être
@@ -5876,7 +5889,7 @@ test('relance ⏮ d’un duo ratée après le départ de son autrice : la copie 
     frames(); // KaraFun reste à l'arrêt : « Lecture »
     clock.now += 18000;
     assert.deepEqual(removals(frames()), ['C-id'], `${gesture} : copie retirée dès l’échec`);
-    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre est retirée de KaraFun : Léa n’est plus là, le duo est annulé.'),
+    assert.ok(notes(f).includes('La relance n’a pas démarré. La copie du titre sort de KaraFun : Léa n’est plus là, le duo est annulé.'),
       `${gesture} : échec annoncé avec le sort de la copie`);
     assert.deepEqual(f.sched.inboxOf(tom.person).filter(n => n.kind === 'duoCancelled').map(n => [n.params.name, n.params.title]),
       [['Léa', 'Titre 101']], `${gesture} : l’invité apprend l’annulation du duo`);
@@ -6515,7 +6528,7 @@ test('gardes : « Reconnecter » de l’alerte, connexion rouverte perdue, puis 
 
 // Boucle de fermeture (sync) : pendant l'alerte (`blind`), aucun retrait de fermeture n'est décidé
 // d'après une file peut-être figée. L'heure passée pendant l'alerte, le titre chargé n'est retiré
-// qu'à la première vue lisible, et ses chanteurs ne sont prévenus qu'alors.
+// qu'à la première vue lisible, et ses chanteurs ne sont prévenus qu'une fois le titre sorti de KaraFun.
 test('gardes : heure de fermeture passée pendant l’alerte : retrait de fermeture seulement à la première vue lisible', async t => {
   const { f, frames, a, A, owner } = (() => {
     const clock = clockAt('2026-11-16T23:30:00.000Z');
@@ -6537,7 +6550,9 @@ test('gardes : heure de fermeture passée pendant l’alerte : retrait de fermet
   assert.deepEqual(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled'), [], 'personne n’est prévenu');
   assert.deepEqual(removals(frames(queueEvent(A))), ['A-id'], 'première vue lisible : A sort de KaraFun');
   assert.equal(a.pulled?.reason, 'closing');
-  assert.equal(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled').length, 1, 'son chanteur est prévenu');
+  assert.deepEqual(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled'), [], 'KaraFun garde encore le titre : rien d’annoncé');
+  frames(queueEvent());
+  assert.equal(f.sched.inboxOf(owner).filter(n => n.kind === 'closingPulled').length, 1, 'titre sorti : son chanteur est prévenu');
 });
 
 // ---------------------------------------------------------------- suite 6 de la PR 64 : relecture de la branche
@@ -6904,7 +6919,7 @@ test('relance ⏮ abandonnée, titre relancé sur scène mais absent de la file 
 
 // Relecture, passe 2 (adversaire) — la copie prête reprise après un arrêt brutal était réglée avant de savoir
 // si elle était encore dans KaraFun : retirée entre-temps (dans KaraFun, ou KaraFun relancé), elle valait
-// encore au bar « La copie prête … est retirée de KaraFun » et à l'invité l'annulation d'un duo qui n'était
+// encore au bar « La copie prête … sort de KaraFun » et à l'invité l'annulation d'un duo qui n'était
 // plus là. Sortie de KaraFun, elle est seulement close, comme une copie prête retirée.
 test('relance ⏮ d’un duo, autrice partie pendant elle, arrêt brutal, copie déjà sortie de KaraFun : passage clos, sans avis', async t => {
   const { clock, f: before, tom } = await duoRestartSkipping(t);
@@ -6962,7 +6977,7 @@ test('relance ⏮ d’un duo après « Suivant », autrice partie pendant elle, 
     const C = isoItem('C-id', 101, { singer: 'Léa & Tom' });
     assert.deepEqual(removals(frames(queueEvent(C), isoStatus(1, C))), ['C-id'], `${gesture} : retrait de la copie envoyé`);
     assert.equal(f.tracked()[0]?.cancelled, true, `${gesture} : annulée comme un titre à venir`);
-    assert.ok(notes(f).includes('La copie prête de « Titre 101 » est retirée de KaraFun : Léa n’est plus là, le duo est annulé.'),
+    assert.ok(notes(f).includes('La copie prête de « Titre 101 » sort de KaraFun : Léa n’est plus là, le duo est annulé.'),
       `${gesture} : le bar l’apprend`);
     assert.deepEqual(f.sched.inboxOf(f.sched.people.get(tom.person.id)).filter(n => n.kind === 'duoCancelled').map(n => [n.params.name, n.params.title]),
       [['Léa', 'Titre 101']], `${gesture} : l’invité apprend l’annulation du duo`);

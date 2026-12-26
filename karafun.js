@@ -8,6 +8,7 @@ const path = require('path');
 const io = require('socket.io-client');
 const { KcsTransport } = require('./kcs-transport');
 const { writeSmallFile } = require('./lib/durable-write');
+const { catalogBattleMod } = require('./catalog');
 const { rangesFrom, addOptions, queueItemOptions, clampSettings, songTracksOf, guideVoicesOf, liveFromStatus, TRACK,
   kcsNumber, DEFAULTS: SETTINGS_DEFAULTS } = require('./song-settings');
 // Lectures typées des trames KaraFun : une valeur d'un type imprévu compte
@@ -206,16 +207,25 @@ const IMPORTANT_PERMISSIONS = [
 // Un administrateur reçoit tous ces droits (relevé du vrai KaraFun, 6 novembre
 // 2026). L'un d'eux refusé : la file n'est pas administrateur et reçoit
 // exactement les droits que KaraFun laisse aux invités de la télécommande.
-const ADMIN_RIGHTS = ['viewQueue', 'addToQueue', 'manageQueue', 'managePlayback', 'manageVolumes'];
-// Droits que le bar retire aux invités : il ne leur laisse que « Voir la file
-// d'attente ».
-const GUEST_RIGHTS = [
+// Exception, `manageQueue` seul : la « Rotation des chanteurs » de KaraFun le
+// retire même à un administrateur (relevé du 25 décembre 2026).
+const ADMIN_RIGHTS = [
+  ['viewQueue', 'voir la file'],
   ['addToQueue', 'ajouter des titres'],
   ['manageQueue', 'modifier la file'],
   ['managePlayback', 'commander la lecture'],
   ['manageVolumes', 'régler les volumes'],
-  ['sendPhotos', 'envoyer des photos'],
 ];
+// Droits que le bar retire aux invités : il ne leur laisse que « Voir la file
+// d'attente ».
+const GUEST_RIGHTS = [...ADMIN_RIGHTS.slice(1), ['sendPhotos', 'envoyer des photos']];
+// Droits et préférences arrivent dans deux messages, les préférences d'abord et
+// les droits moins de 10 ms après (KaraFun Stage, 25 décembre 2026). L'autre ordre
+// reste permis : `manageQueue` refusé seul ne dit rien avant ce délai.
+const SETTINGS_SETTLE_MS = 2000;
+// Retrait demandé à KaraFun : sa réponse et sa file arrivent en moins de 0,1 s
+// (relevé du 25 décembre 2026) ; sans elles, le bar n'attend pas davantage.
+const REMOVAL_ANSWER_MS = 4000;
 
 // Nom encore tenu par un autre appareil (cookie d'appareil perdu ou d'avant
 // cette version, autre File karaoké du même nom) : le même nom est redemandé
@@ -320,6 +330,7 @@ const URL_FAIL_REDISCOVER = 20;
 // sonde de la télécommande (test/probe-kcs.js) juge ses fermetures de même.
 const urlRejected = code => code === 4210 || (code >= 4400 && code <= 4499);
 const CLOSED_REASON = 'KaraFun fermé ou code changé';
+const LEFT_REASON = 'KaraFun fermé ou télécommande désactivée';
 // Gigue : ±15 %, 20 s au plus ; heure pleine suivante : 5 à 60 s après.
 const DISCOVERY_JITTER_MAX_MS = 20000;
 const HOUR_JITTER_MIN_MS = 5000;
@@ -465,6 +476,8 @@ class KaraFunBridge extends EventEmitter {
     this.ready = false;
     this.unreachable = false;
     this.queue = [];
+    this.hiddenQueueIds = new Set(); // titres « Hors rotation » (voir _noteHidden)
+    this._sent = { items: [], rotation: false };
     this.status = this.permissions = this.preferences = null;
     this.raw = {};
     this.protocol = null;
@@ -502,6 +515,7 @@ class KaraFunBridge extends EventEmitter {
     this._settingsProbe = {};  // dernière valeur envoyée en direct, à confirmer par l'état de KaraFun
     this._optionAdds = new Map(); // identifiant KCS → ajout avec réglages sans réponse
     this._battleModes = new Map(); // identifiant KCS → passage d'un titre en mode Battle sans réponse
+    this._removals = new Set(); // retraits demandés, sans verdict (remove)
     this.observedDefaults = {}; // chœurs d'un titre chargé sans réglage (voir _observeDefaults)
     this._backingChanged = false;
     this.provisionalDefaults = false; // chœurs relevés après un titre vu déjà en lecture, pas encore confirmés
@@ -790,6 +804,7 @@ class KaraFunBridge extends EventEmitter {
 
   _nameAccepted() {
     this._link.awaitingName = false;
+    this._link.namedAt ??= Date.now();
     this.lastError = null;
     if (!this._link.nameAccepted) {
       this._link.nameAccepted = true;
@@ -812,15 +827,127 @@ class KaraFunBridge extends EventEmitter {
       `KaraFun ne donne plus à ${this.username} : ${lost.map(([, , label]) => label).join(', ')}. Redonne-lui les droits d’administrateur dans les participants de la télécommande KaraFun.` : null;
     this.bestPermissions = Object.fromEntries(IMPORTANT_PERMISSIONS.map(([key]) =>
       [key, !!(now[key] || this.bestPermissions?.[key])]));
-    // Droits des invités, lisibles seulement tant que la file n'est pas
-    // administrateur. Devenue administrateur, elle ne les voit plus : le
-    // dernier relevé reste (avec son heure) jusqu'à un relevé sans droit
-    // ouvert ou un autre code.
-    if (ADMIN_RIGHTS.some(key => permissions?.[key] === false)) {
-      const rights = GUEST_RIGHTS.filter(([key]) => permissions?.[key] === true).map(([, label]) => label);
-      const same = rights.join() === this.guestRights?.rights.join();
-      this.guestRights = !rights.length ? null : same ? this.guestRights : { rights, seenAt: Date.now() };
+  }
+
+  // ---------------------------------------------------------------- réglages de KaraFun
+  // Droits et préférences reçus sur cette connexion (`_link`), pour les alertes
+  // de réglage. `rotated` : droits reçus pendant la « Rotation des chanteurs »
+  // (ou juste avant l'annonce qu'elle est activée) ; ils ne disent rien des
+  // invités, même une fois la rotation coupée, tant que KaraFun ne les a pas
+  // renvoyés.
+  _noteRights(permissions, now = Date.now()) {
+    this.guestRights = this._guestRightsAt(now);
+    const values = permissions || {}, before = this._link.rights, rotated = this._link.rotation === true;
+    // Mêmes droits renvoyés : leur lecture reste posée, l'alerte ne clignote pas.
+    const same = before?.rotated === rotated && [...ADMIN_RIGHTS, ...GUEST_RIGHTS].every(([key]) => before.values[key] === values[key]);
+    this._link.rights = { values, at: same ? before.at : now, rotated };
+  }
+
+  _notePreferences(preferences, now = Date.now()) {
+    this.guestRights = this._guestRightsAt(now);
+    const link = this._link, flag = value => (typeof value === 'boolean' ? value : null);
+    link.rotation = flag(preferences?.singerRotation);
+    link.askOptions = flag(preferences?.askOptions);
+    // Premières préférences de la connexion : sa file, reçue juste avant, en tenait déjà compte.
+    if (!link.preferences) this._sent.rotation = link.rotation === true;
+    link.preferences = true;
+    // Droits tout juste reçus quand la rotation s'arrête : envoyés avec elle.
+    if (link.rights) link.rights.rotated = link.rotation === true || (link.rights.rotated && now - link.rights.at >= SETTINGS_SETTLE_MS);
+  }
+
+  // Droits reçus avant que KaraFun ait accepté le nom de la file : ceux d'un
+  // participant sans nom, ni les siens, ni un relevé des invités. Les siens
+  // suivent le nom de peu ; sans nouvel envoi, ce sont les mêmes.
+  _namelessRights(now) {
+    const { rights, namedAt } = this._link;
+    return this.awaitingName || (namedAt != null && rights?.at <= namedAt && now - namedAt < SETTINGS_SETTLE_MS);
+  }
+  get rightsPending() { return this._namelessRights(Date.now()); }
+
+  // La file est-elle administrateur dans KaraFun ? null : ses droits ne le disent pas.
+  _isAdmin(now) {
+    const { rights, rotation } = this._link;
+    if (!rights) return null;
+    const refused = ADMIN_RIGHTS.filter(([key]) => rights.values[key] === false);
+    if (refused.some(([key]) => key !== 'manageQueue')) return false;
+    if (refused.length) return rotation === false && !rights.rotated && now - rights.at >= SETTINGS_SETTLE_MS ? false : null;
+    return ADMIN_RIGHTS.every(([key]) => rights.values[key] === true) ? true : null;
+  }
+
+  // Les droits reçus sont ceux des invités : la file n'est pas administrateur,
+  // et la rotation n'y change rien.
+  _seesGuestRights(now) {
+    const { rights, rotation } = this._link;
+    return this._isAdmin(now) === false && !this._namelessRights(now) && !rights.rotated && rotation !== true && now - rights.at >= SETTINGS_SETTLE_MS;
+  }
+
+  // Droits que les invités ont encore. Devenue administrateur, la file ne les
+  // voit plus : le dernier relevé reste (avec son heure) jusqu'à un relevé sans
+  // droit ouvert ou un autre code.
+  _guestRightsAt(now) {
+    if (!this._seesGuestRights(now)) return this.guestRights;
+    const { rights } = this._link;
+    const open = GUEST_RIGHTS.filter(([key]) => rights.values[key] === true).map(([, label]) => label);
+    if (!open.length) return null;
+    return open.join() === this.guestRights?.rights.join() ? this.guestRights : { rights: open, seenAt: rights.at };
+  }
+
+  // Réglages de KaraFun à corriger (fiche de GUIDE-BAR.md), le plus grave
+  // d'abord, d'après les seules valeurs reçues. null : pas encore connus.
+  settingsIssues(now = Date.now()) {
+    const { rights, rotation, askOptions, preferences } = this._link;
+    if (!this.ready || !rights || this._namelessRights(now)) return null;
+    const admin = this._isAdmin(now);
+    if (((admin == null && rotation !== true) || !preferences) && now - rights.at < SETTINGS_SETTLE_MS) return null;
+    const guests = this._guestRightsAt(now);
+    return [
+      rotation === true && { key: 'rotation' },
+      admin === false && { key: 'admin', refused: ADMIN_RIGHTS.filter(([key]) => rights.values[key] === false &&
+        !(key === 'manageQueue' && (rights.rotated || rotation === true))).map(([, label]) => label) },
+      guests && { key: 'guests', ...guests, hidden: !this._seesGuestRights(now) },
+      askOptions === false && { key: 'askOptions' },
+    ].filter(Boolean);
+  }
+
+  // « Rotation des chanteurs » activée en pleine soirée : les titres qui
+  // attendaient passent « Hors rotation » et sortent de la file que KaraFun
+  // envoie, sans être ni joués ni retirés. Ils y reviennent quand elle est
+  // désactivée (KaraFun Stage, 25 décembre 2026 : préférences, puis file). Un
+  // titre ajouté pendant la rotation reste dans la file envoyée.
+  _noteHidden(name, data) {
+    if (name === 'status') {
+      // Le lecteur quitte un de ces titres : joué ou passé, il n'attend plus.
+      const left = String(this.status?.current?.queueId);
+      if (left !== String(data?.current?.queueId)) this.hiddenQueueIds.delete(left);
+      return;
     }
+    const rotation = this.preferences?.singerRotation === true;
+    const shown = new Set(data.map(item => String(item?.queueId)));
+    const waiting = !rotation ? [] : this._sent.rotation ? [...this.hiddenQueueIds] : this._sent.items.map(item => String(item?.queueId));
+    this.hiddenQueueIds = new Set(waiting.filter(id => !shown.has(id)));
+    this._sent = { items: data, rotation };
+  }
+
+  // File suivie : celle que KaraFun envoie, précédée du titre « Hors rotation »
+  // de son lecteur, qui reste en cours ou le prochain.
+  _queueWithHidden() {
+    const loaded = this.status?.current;
+    return loaded && this.hiddenQueueIds.has(String(loaded.queueId)) ? [loaded, ...this._sent.items] : this._sent.items;
+  }
+
+  // KaraFun refuse de toucher à sa file (retirer un titre, le régler, le passer
+  // en mode Battle) : pourquoi, et où cliquer. null : il l'accepte, ou n'en dit
+  // rien ; nom pas encore accepté, chaque commande donne sa raison (nameRefusal).
+  queueRefusal() {
+    if (this.permissions?.manageQueue !== false) return null;
+    if (this.preferences?.singerRotation === true) return { why: 'la « Rotation des chanteurs » est activée',
+      fix: 'Au-dessus de la file de KaraFun, ouvre la liste et choisis « Désactiver la rotation des chanteurs ».' };
+    return this.rightsPending ? null : this._notAdmin();
+  }
+
+  _notAdmin() {
+    return { why: `${this.username} n’est pas administrateur`,
+      fix: `Dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche ${this.username}.` };
   }
 
   // Réponse (ou silence, `message` null) de KaraFun à un réglage de titre.
@@ -981,6 +1108,8 @@ class KaraFunBridge extends EventEmitter {
     }
     this.code = code;
     this.queue = [];
+    this.hiddenQueueIds.clear();
+    this._sent = { items: [], rotation: false };
     this.status = this.permissions = this.preferences = null;
     this.raw = {};
   }
@@ -1218,9 +1347,14 @@ class KaraFunBridge extends EventEmitter {
   }
 
   _accept(name, data) {
+    const hiding = this.hiddenQueueIds.size > 0;
+    if (name === 'queue' || name === 'status') this._noteHidden(name, data);
     this[name] = data;
+    if (hiding || this.hiddenQueueIds.size) this.queue = this._queueWithHidden();
     if (name === 'status') this.statusSession = this.kcsSession;
-    if (name === 'permissions') this._checkPermissions(data);
+    if (name === 'permissions') { this._checkPermissions(data); this._noteRights(data); }
+    if (name === 'preferences') this._notePreferences(data);
+    if (name === 'queue' || name === 'status') this._checkRemovals();
     if (name === 'queue' || name === 'status') {
       this._unreadable[name] = null;
       this._fresh[name] = true;
@@ -1362,11 +1496,10 @@ class KaraFunBridge extends EventEmitter {
         this.unreachable = true;
         this.lastError = 'KaraFun est fermé ou sa télécommande a été désactivée.';
         this._record('info', 'connexion-perdue', this.lastError);
-        const reason = 'KaraFun fermé ou télécommande désactivée';
         if (brief && this._appLeftChecked) {
           this._appLeftStreak = 0;
           this._forgetKcs(null, 'AppLeftEvent après relecture de la page');
-          this._retry(reason, { mode: 'stop', kind: 'closed' });
+          this._retry(LEFT_REASON, { mode: 'stop', kind: 'closed' });
           return;
         }
         // Vérifications de l'URL gardée, trois au plus par coupure : elle
@@ -1379,18 +1512,18 @@ class KaraFunBridge extends EventEmitter {
           check.step++;
           check.at = now + (EMPTY_SESSION_CHECKS_MS[check.step] ?? 0);
           this._kcs.check = EMPTY_SESSION_CHECK;
-          this._retry(reason, { mode: 'page' });
+          this._retry(LEFT_REASON, { mode: 'page' });
           return;
         }
         // Relecture des 20 reconnexions : après l'essai prévu à la fin d'une
         // limite de KaraFun, l'URL gardée restant réessayée en attendant. Sans
         // budget, elle est oubliée : « Reconnecter » lit alors la page sur la
         // réserve du bar.
-        if (this._appLeftStreak < APP_LEFT_REDISCOVER || this._limitPending(now)) { this._retry(reason); return; }
+        if (this._appLeftStreak < APP_LEFT_REDISCOVER || this._limitPending(now)) { this._retry(LEFT_REASON); return; }
         this._appLeftStreak = 0;
         this._appLeftChecked = true;
         this._forgetKcs(null, 'AppLeftEvent répétés');
-        this._retry(reason, { mode: 'page' });
+        this._retry(LEFT_REASON, { mode: 'page' });
       } else if (m.type === 'Error') {
         const reason = kcsText(p.message);
         if (nameTaken(p)) {
@@ -1412,6 +1545,7 @@ class KaraFunBridge extends EventEmitter {
       // Passage en mode Battle : sa réponse n'a rien à voir avec les réglages
       // de titre (même type de demande) ; elle va au suivi de la Battle.
       if (this._battleModes.has(message.id)) this._battleModeAnswer(message.id, message);
+      else if (type === 'remote.RemoveFromQueueRequest') this._removalAnswer(message);
       else if (SETTING_REQUESTS[type]) this._settingsAnswer(SETTING_REQUESTS[type], message);
       // Nom refusé pour une autre raison (jamais vu) : il n'est pas redemandé,
       // et une file retenue sans fin serait pire que des commandes refusées.
@@ -1572,6 +1706,7 @@ class KaraFunBridge extends EventEmitter {
   }
 
   _closeSocket() {
+    for (const removal of this._removals) this._endRemoval(removal, 'lost', 'KaraFun s’est déconnecté avant de confirmer le retrait');
     if (this.socket) {
       this.socket.removeAllListeners();
       this.socket.close();
@@ -1642,6 +1777,8 @@ class KaraFunBridge extends EventEmitter {
     return {
       phase, level, label, since: this._phaseSince, attempt: this._tries, protocol: this.protocol,
       retryAt: phase === 'retry' ? this.retryAt : null,
+      // KaraFun absent, ou sa télécommande coupée : le bar vérifie son interrupteur.
+      remoteOff: phase === 'stopped' || (phase === 'retry' && (this._retryKind === 'closed' || this._retryReason === LEFT_REASON)),
       nameConflict: conflict,
       // Bouton « Prendre un autre nom maintenant » : POST /api/staff/kf { action: 'new-name' }.
       canRename: !!conflict,
@@ -1720,10 +1857,13 @@ class KaraFunBridge extends EventEmitter {
     while (this.battleMods.size > BATTLE_MODS_MAX) this.battleMods.delete(this.battleMods.keys().next().value);
   }
 
-  // Mode Battle à envoyer pour ce titre : celui que KaraFun lui connaît, s'il
-  // est déjà passé par sa file ce soir ; sinon « Battle » (titre à une voix).
-  battleModForSong(songId) {
-    return this.battleMods.get(Number(songId))?.mod || BATTLE_MOD;
+  // Mode Battle à envoyer pour ce titre : celui d'une vraie Battle vue ce soir
+  // dans KaraFun ; sinon celui du catalogue (`catalogMod`, catalogBattleMod) ;
+  // sinon celui déduit de ses voix, s'il est passé par la file ; sinon
+  // « Battle » (titre à une voix).
+  battleModForSong(songId, catalogMod = null) {
+    const known = this.battleMods.get(Number(songId));
+    return (known?.observed ? known.mod : catalogMod || known?.mod) || BATTLE_MOD;
   }
 
   addBattle(songId, pos = 0, mod = this.battleModForSong(songId)) {
@@ -1750,7 +1890,7 @@ class KaraFunBridge extends EventEmitter {
 
   // Titre de la file passé en mode Battle, comme son option dans KaraFun :
   // options remplacées en entier (une Battle n'a ni chanteur ni réglage).
-  // Droit « Éditer la file d'attente ». La réponse de KaraFun arrive par
+  // Droit « Gérer la file d'attente ». La réponse de KaraFun arrive par
   // 'battle-mode-answer' : { queueId, mod, ok } (ok null sans réponse en 8 s)
   // et `message`, la raison d'un refus.
   setBattleMode(queueId, mod) {
@@ -1780,9 +1920,10 @@ class KaraFunBridge extends EventEmitter {
   _settingsAllowed(permission) {
     if (!this._settingsChannel()) throw new Error('Réglages de titre indisponibles avec cette ancienne télécommande KaraFun.');
     if (this.permissions?.[permission] !== false) return;
-    throw new Error(permission === 'manageVolumes' ?
-      `KaraFun ne laisse pas ${this.username} personnaliser la chanson en cours : active « Personnaliser la chanson en cours » pour ce participant dans la télécommande KaraFun.` :
-      `KaraFun ne laisse pas ${this.username} modifier les titres de sa file : active « Éditer la file d’attente » pour ce participant dans la télécommande KaraFun.`);
+    if (this.awaitingName) throw new Error(nameRefusal(this.username));
+    if (permission === 'manageQueue') throw new Error(`KaraFun ne laisse pas ${this.username} modifier les titres de sa file : ${(this.queueRefusal() || this._notAdmin()).why}.`);
+    const { why, fix } = this._notAdmin();
+    throw new Error(`KaraFun ne laisse pas ${this.username} personnaliser la chanson en cours : ${why}. ${fix}`);
   }
 
   // Titre déjà dans la file de KaraFun : options complètes (voir
@@ -1876,8 +2017,9 @@ class KaraFunBridge extends EventEmitter {
   // titre a été vu ou des chœurs envoyés, la chaîne passe pour inconnue
   // (_carriedUnseen), comme après un titre vu pour la première fois en
   // lecture. Sans rien de vu, la chaîne reste ce qu'elle était (inconnue au
-  // démarrage du pont).
+  // démarrage du pont). Le dernier relevé des droits des invités, lui, reste.
   _forgetSession() {
+    this.guestRights = this._guestRightsAt(Date.now());
     this.kcsSession++;
     this._loadingSeen.clear();
     if (this._observedFor != null || this._lastBacking != null) this._carriedUnseen = true;
@@ -1969,11 +2111,12 @@ class KaraFunBridge extends EventEmitter {
   // télécommande d'un vrai KaraFun) ou null (pas encore connecté).
   songSettingsAvailable() { return this.protocol ? this._settingsChannel() : null; }
 
-  // Pour les pages : plages, droits de KaraFun (null : non précisés),
-  // fonctions confirmées, refusées ou sans réponse, un avis par fonction (et
-  // le dernier), capacité du canal et état en direct.
+  // Pour les pages : plages, droits de KaraFun (null : non précisés, ou pas
+  // encore ceux de la file, rightsPending), fonctions confirmées, refusées ou
+  // sans réponse, un avis par fonction (et le dernier), capacité du canal et
+  // état en direct.
   songSettingsState() {
-    const flag = key => typeof this.permissions?.[key] === 'boolean' ? this.permissions[key] : null;
+    const flag = key => !this.rightsPending && typeof this.permissions?.[key] === 'boolean' ? this.permissions[key] : null;
     return { ranges: this.songSettingsRanges(), defaults: this.songSettingsDefaults(),
       permissions: { manageVolumes: flag('manageVolumes'), manageQueue: flag('manageQueue') },
       support: { ...this.settingsSupport }, notices: { ...this.settingsNotices },
@@ -1981,7 +2124,51 @@ class KaraFunBridge extends EventEmitter {
       live: liveFromStatus(this.status) };
   }
 
-  remove(queueId) { this._emit('queueRemove', queueId); }
+  // Retrait d'un titre. La promesse, jamais rejetée, donne le verdict de KaraFun :
+  // { ok: true } une fois le titre sorti de sa file, sinon { ok: false, reason
+  // ('refused', 'silent' ou 'lost'), why (en quelques mots), message (avec quoi
+  // faire) }. Sans connexion, l'erreur est levée aussitôt, comme pour les autres
+  // commandes.
+  remove(queueId) {
+    const removal = { queueId: String(queueId), id: this._emit('queueRemove', queueId) };
+    return new Promise(resolve => {
+      removal.resolve = resolve;
+      removal.timer = setTimeout(() => this._endRemoval(removal, 'silent', 'KaraFun n’a pas confirmé le retrait'), REMOVAL_ANSWER_MS);
+      removal.timer.unref?.();
+      this._removals.add(removal);
+    });
+  }
+
+  _endRemoval(removal, reason = null, why = '', message = `${why}. Vérifie sa file avant de recommencer.`) {
+    clearTimeout(removal.timer);
+    this._removals.delete(removal);
+    removal.resolve(reason ? { ok: false, reason, why, message } : { ok: true });
+  }
+
+  // Réponse de KaraFun à un retrait. Acceptée, elle précède sa file de quelques
+  // millisecondes ; elle seule répond pour un titre déjà sorti.
+  _removalAnswer(message) {
+    const removal = [...this._removals].find(item => item.id === message.id);
+    if (!removal) return;
+    if (message.type !== 'Error') { this._checkRemovals(); return; }
+    const { type, message: text } = message.payload || {};
+    const { why, fix } = this.queueRefusal() || (type === 3 ?
+      { why: `${this.username} n’a pas le droit « Gérer la file d’attente »`,
+        fix: `Dans KaraFun, désactive la « Rotation des chanteurs », ou coche ${this.username} dans « Télécommande », « Participants ».` } :
+      { why: kcsReason(text) || kcsReason(type) || 'erreur inconnue', fix: 'Retire-le dans KaraFun.' });
+    this._endRemoval(removal, 'refused', why, `KaraFun refuse de retirer ce titre : ${why}. ${fix}`);
+  }
+
+  // Le retrait est fait quand le titre n'est plus dans la file de KaraFun, ni
+  // sur son lecteur : KaraFun sort aussi de sa file le titre qu'il lance. Un
+  // titre « Hors rotation » n'est pas sorti : KaraFun ne le montre plus.
+  _checkRemovals() {
+    for (const removal of this._removals) {
+      if (this.hiddenQueueIds.has(removal.queueId)) continue;
+      if ([...this.queue, this.status?.current].every(item => String(item?.queueId) !== removal.queueId)) this._endRemoval(removal);
+    }
+  }
+
   move(queueId, from, to) { this._emit('queueMove', { queueId, from, to }); }
   play() { this._emit('play', null); }
   next() { this._emit('next', null); }
@@ -2006,7 +2193,8 @@ class KaraFunBridge extends EventEmitter {
   snapshot() {
     return {
       code: this.code, username: this.username,
-      identityNotice: this.identityNotice, permissionWarning: this.permissionWarning, guestRights: this.guestRights,
+      identityNotice: this.identityNotice, permissionWarning: this.permissionWarning,
+      settingsIssues: this.settingsIssues(), queueRefusal: this.queueRefusal(),
       base: this.base, protocol: this.protocol, connected: this.connected, ready: this.ready,
       unreachable: this.unreachable, lastError: this.lastError, lastEventAt: this.lastEventAt,
       queue: this.queue, status: this.status, permissions: this.permissions, preferences: this.preferences,
@@ -2019,12 +2207,14 @@ class KaraFunBridge extends EventEmitter {
 function normalizeResults(data) {
   const arr = Array.isArray(data) ? data : (data && (data.songs || data.results || data.items || data.data)) || [];
   const str = v => (typeof v === 'string' ? v : (v && (v.name || v.title)) || '');
+  const battleMod = s => catalogBattleMod(s.songMods || (s.song && s.song.songMods));
   return arr.map(s => ({
     songId: Number(s.songId || s.id || s.song_id || (s.song && s.song.id)),
     title: str(s.title) || str(s.name) || str(s.song && s.song.title),
     artist: str(s.artist) || str(s.artist_name) || str(s.song && s.song.artist) || str(s.artists && s.artists[0]),
     img: typeof (s.img || s.image || s.cover) === 'string' ? (s.img || s.image || s.cover) : null,
     duration: s.duration || null, duo: !!(s.duo || s.duet),
+    ...(battleMod(s) ? { battleMod: battleMod(s) } : {}),
   })).filter(s => s.songId && s.title).slice(0, 40);
 }
 

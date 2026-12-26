@@ -93,24 +93,28 @@ async function helperRunning(port = barPort(), { runtimeFile = runtimeFileOf(por
   }
 }
 
+// KaraFun de ce PC ouvert s'il ne l'est pas déjà (Windows seulement).
+async function openKaraFun() {
+  if (process.platform !== 'win32') return;
+  const running = await karafunRunning();
+  const karaFun = locateKaraFun();
+  if (running === false && karaFun) {
+    const child = spawn(karaFun, [], { detached: true, windowsHide: false, stdio: 'ignore' });
+    // KaraFun impossible à lancer : le bar l'ouvre lui-même, la file démarre quand même.
+    child.on('error', error => {
+      console.error(`KaraFun n’a pas pu être lancé (${error.code || error.message}) : ouvre-le manuellement, puis active sa télécommande.`);
+    });
+    child.unref();
+    console.log('KaraFun démarre. Active sa télécommande si elle ne l’est pas déjà.');
+  } else if (running === false && !karaFun) {
+    console.log('KaraFun introuvable aux emplacements habituels : ouvre-le manuellement, puis active sa télécommande.');
+  } else if (running === null) console.log('Ouvre KaraFun manuellement si sa fenêtre ne s’affiche pas.');
+}
+
 async function main() {
   const port = barPort();
   const BAR_URL = barUrl(port);
-  if (process.platform === 'win32') {
-    const running = await karafunRunning();
-    const karaFun = locateKaraFun();
-    if (running === false && karaFun) {
-      const child = spawn(karaFun, [], { detached: true, windowsHide: false, stdio: 'ignore' });
-      // KaraFun impossible à lancer : le bar l'ouvre lui-même, la file démarre quand même.
-      child.on('error', error => {
-        console.error(`KaraFun n’a pas pu être lancé (${error.code || error.message}) : ouvre-le manuellement, puis active sa télécommande.`);
-      });
-      child.unref();
-      console.log('KaraFun démarre. Active sa télécommande si elle ne l’est pas déjà.');
-    } else if (running === false && !karaFun) {
-      console.log('KaraFun introuvable aux emplacements habituels : ouvre-le manuellement, puis active sa télécommande.');
-    } else if (running === null) console.log('Ouvre KaraFun manuellement si sa fenêtre ne s’affiche pas.');
-  }
+  await openKaraFun();
   const queue = await helperRunning(port);
   // Premier lancement encore en démarrage (double clic sur KaraFun Plus.exe) :
   // aucun second serveur ; la file ouvre elle-même la page du bar à la fin de
@@ -138,4 +142,4 @@ if (require.main === module) main().catch(error => {
   process.exitCode = 1;
 });
 
-module.exports = { karafunRunning, helperRunning, locateKaraFun, barPort, barUrl };
+module.exports = { openKaraFun, pidAlive, karafunRunning, helperRunning, locateKaraFun, barPort, barUrl };

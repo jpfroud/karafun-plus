@@ -131,7 +131,7 @@ class Scheduler {
     this.manualOrder = [];    // ordre fixé par le bar : jusqu'à la dernière ligne qu'il a placée, celle-ci comprise
     this.manualOrderActive = false; // ordre fixé en vigueur, jusqu'au départ de ses lignes vers KaraFun
     this.manualChanges = [];  // gestes du bar encore valables et annulables, du plus ancien au plus récent
-    this.manualEpoch = 0;     // abandons de tous les gestes par le bar (« Recalculer la file »…), voir _restorePlaced
+    this.manualEpoch = 0;     // abandons de tous les gestes par le bar (« Refaire l'ordre »…), voir _restorePlaced
     this.tableServeCounts = new Map(); // passages par groupe (historique, affichage)
     this.recentGroups = [];   // groupes des derniers passages, pour le partage entre tables
     this.roundUse = new Map(); // crédit de tour consommé par les personnes avec bonus/malus
@@ -331,7 +331,7 @@ class Scheduler {
     return before.length - p.inbox.length;
   }
 
-  // Tous les gestes du bar tombent : « Recalculer la file », « Vider toutes
+  // Tous les gestes du bar tombent : « Refaire l'ordre », « Vider toutes
   // les chansons », nouvelle soirée. Rien d'autre ne les efface d'un coup.
   // Ceux qu'un duo avait terminés aussi : gardés dans un reçu, ils ne
   // reviennent plus (`manualEpoch`, _restorePlaced).
@@ -538,7 +538,7 @@ class Scheduler {
   // retiré de KaraFun que sa fin lui avait rendue (`backFor`). Rien ne
   // revient si elle est remontée sur scène depuis (passage compté après
   // `serial`), si sa ligne n'a plus de titre, si le bar l'a replacée, ou si
-  // le bar a abandonné tous les gestes depuis (« Recalculer la file »,
+  // le bar a abandonné tous les gestes depuis (« Refaire l'ordre »,
   // « Annuler tous les changements manuels », « Vider toutes les chansons » :
   // `epoch` dépassé). Un reçu sans `epoch` (sauvegarde d'avant ce champ)
   // revient comme avant.
@@ -1127,7 +1127,7 @@ class Scheduler {
     }
     // Titre revenu de KaraFun en tête sans annonce derrière lui (_backFirst) :
     // l'annonce d'avant ce geste, plus ancienne que le retrait, le suivait dans
-    // KaraFun ; elle le suit de nouveau. Sinon « Recalculer la file » une fois
+    // KaraFun ; elle le suit de nouveau. Sinon « Refaire l'ordre » une fois
     // le titre revenu perdait la personne sautée faute de « Je suis là » que la
     // priorité annulée avait remplacée (relecture, passe 17).
     else if (restorable && back?.pulledBack && !back.then && old.personId !== back.personId &&

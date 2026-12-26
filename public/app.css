@@ -155,6 +155,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .staff-topbar { padding: 4px 0 14px; border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
 .staff-brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-wrap: wrap; }
 .staff-topbar #kfPill { cursor: pointer; font-size: 13px; padding: 6px 12px; white-space: normal; text-align: left; }
+.one-night { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .staff-alerts { display: grid; gap: 8px; margin-top: 12px; }
 .staff-alerts:empty { display: none; }
 .staff-alert { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 17px; border: 2px solid var(--accent); border-radius: 12px; background: rgba(255,79,163,.15); font-weight: 750; }
@@ -174,6 +175,9 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .identity-phone-row { padding: 3px 0; overflow-wrap: anywhere; }
 .staff-alert.rights-alert { border-color: var(--bad); background: rgba(255,93,108,.16); box-shadow: 0 0 0 4px rgba(255,93,108,.14); }
 .staff-alert.rights-alert > span:first-child::before { content: '⚠'; margin-right: 8px; color: var(--bad); font-size: 1.15em; }
+/* Réglages de KaraFun qui restent à corriger : dessous, sur toute la largeur. */
+.staff-alert:has(> .alert-more) { flex-wrap: wrap; }
+.staff-alert .alert-more { flex: 1 0 100%; order: 1; margin: 0; font-weight: 500; }
 /* Bandeau de fin de soirée sans rien à faire : aspect d'information. */
 .staff-alert.info { border-color: var(--line); background: var(--surface); font-weight: 400; }
 .staff-alert .alert-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -182,6 +186,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .staff-alert.kf-stopped > span:first-child, .staff-alert.with-actions > span:first-child { flex: 1 1 16em; }
 .version-tag { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .connect-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.code-problem { margin: 6px 0 0; color: var(--bad); }
 .connect-controls input { width: 126px; min-height: 38px; padding: 7px 10px; }
 .staff-layout { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-top: 18px; align-items: start; }
 .staff-layout .card + .card { margin-top: 0; }
@@ -199,7 +204,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .spotify-panel { grid-column: span 5; }
 .rules-panel { grid-column: span 7; }
 .access-panel { grid-column: span 5; }
-.bar-panel { grid-column: span 12; }
+.bar-panel, .guide-panel { grid-column: span 12; }
 .journal-panel, .update-panel, .end-panel { grid-column: span 6; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .count { display: inline-block; min-width: 32px; padding: 1px 8px; border-radius: 99px; text-align: center; font-size: 15px; color: var(--accent); background: rgba(255,79,163,.13); vertical-align: middle; }
@@ -619,6 +624,12 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
   body[data-tab="plus"] .staff-layout > [data-tab="plus"] { display: block; }
   .staff-topbar { position: sticky; top: 0; z-index: 12; margin: -10px -10px 0; padding: 8px 10px; background: rgba(15,13,26,.96); backdrop-filter: blur(8px); }
   .staff h1 { font-size: 19px; }
+  /* Mode hébergé : nom et lien de retour sur une ligne, coupés s'ils sont longs, pour
+     que la barre collante garde sa hauteur ; la version leur laisse la place. */
+  .staff-brand:has(> #hostLink:not([hidden])) { flex-wrap: nowrap; align-items: center; max-width: 100%; }
+  .staff-brand:has(> #hostLink:not([hidden])) > .version-tag { display: none; }
+  .staff-brand:has(> #hostLink:not([hidden])) > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .staff-brand > #hostLink { display: block; line-height: 22px; }
   .staff-tabs { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 2px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
     padding: 6px max(4px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
     background: rgba(15,13,26,.97); border-top: 1px solid var(--line); backdrop-filter: blur(8px); }
@@ -652,7 +663,7 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 }
 
 @media (max-width: 1100px) {
-  .live-panel, .queue-panel, .tables-panel, .access-panel, .bar-panel, .rules-panel, .identity-panel, .battle-panel, .spotify-panel, .diagnostics-panel, .journal-panel,
+  .live-panel, .queue-panel, .tables-panel, .access-panel, .bar-panel, .guide-panel, .rules-panel, .identity-panel, .battle-panel, .spotify-panel, .diagnostics-panel, .journal-panel,
   .evening-panel, .update-panel, .end-panel { grid-column: span 12; }
   .table-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .identity-row { grid-template-columns: 28px minmax(90px,.8fr) minmax(140px,1.5fr); }

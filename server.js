@@ -72,6 +72,8 @@ const stageProgress = require('./stage-progress');
 const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
+const { createHosted } = require('./lib/hosted');
+const { createFirstSteps } = require('./lib/first-steps');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -87,6 +89,7 @@ const OPTIONS = {
   port: ['<port>', 'page du bar (3000, ou la variable PORT)'],
   'public-port': ['<port>', 'pages des clients (le port du bar + 1)'],
   'no-open': ['', 'n’ouvre pas la page du bar dans le navigateur'],
+  'one-night': ['<dossier>', 'soirée unique : tout est écrit dans ce dossier, rien dans data/ ni journal/ (start-one-night.js)'],
   server: ['', 'mode serveur : Linux derrière un relais HTTPS (ou KARAOKE_MODE=server)'],
   'print-staff-url': ['', 'mode serveur : écrit le lien de la page du bar, puis s’arrête'],
   'rotate-staff-key': ['', 'mode serveur : nouvelle clé du bar, appliquée au redémarrage'],
@@ -114,6 +117,10 @@ const PORT = parseInt(arg('port', process.env.PORT || 3000), 10);
 const PUBLIC_PORT = parseInt(arg('public-port', process.env.PUBLIC_PORT || PORT + 1), 10);
 const DEMO = !!arg('demo', false);
 const NO_OPEN = !!arg('no-open', false);
+// Soirée unique : start-one-night.js donne un dossier temporaire, qu'il efface à
+// la sortie. data/ et journal/ y sont créés ; ceux du programme ne servent pas.
+const ONE_NIGHT = arg('one-night', null);
+const STORE = typeof ONE_NIGHT === 'string' ? path.resolve(ONE_NIGHT) : path.join(__dirname);
 
 // ------------------------------------------------------------------ mode serveur
 // Serveur Linux derrière un relais HTTPS (--server ou KARAOKE_MODE=server) :
@@ -287,7 +294,7 @@ function serverSetup(env, dataDir) {
 }
 // Variables propres au mode serveur, dans l'ordre des contrôles de readServerConfig.
 const SERVER_VARIABLES = ['KARAOKE_PUBLIC_URL', 'KARAOKE_STAFF_URL', 'KARAOKE_BIND', 'KARAOKE_PUBLIC_BIND',
-  'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_UPDATE_DIR'];
+  'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_UPDATE_DIR', 'KARAOKE_HOST_DIR'];
 // Mode PC : une variable du mode serveur fixée sans lui (KARAOKE_MODE oubliée
 // ou mal écrite, --server=1) refuse le démarrage. Sinon le serveur partirait
 // en silence en mode PC : clé du bar à l'écran, droits de la boucle locale.
@@ -320,8 +327,15 @@ if (UNKNOWN_OPTION) {
   fs.writeSync(2, UNKNOWN_OPTION);
   process.exit(2);
 }
+if (ONE_NIGHT && (ONE_NIGHT === true || SETUP.config)) {
+  fs.writeSync(2, 'Impossible de démarrer : --one-night attend un dossier, et ne va pas avec le mode serveur.\n');
+  process.exit(1);
+}
 const SERVER = SETUP.config;
-const serverUpdate = createServerUpdate({ directory: SERVER ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
+// Mode hébergé (KARAOKE_HOST_DIR) : réglages déposés par l'hébergeur, qui met
+// aussi l'application à jour : le bar ne le fait plus lui-même.
+const hosted = createHosted({ directory: SERVER ? process.env.KARAOKE_HOST_DIR : null, disk: fs, log: line => appLog(line) });
+const serverUpdate = createServerUpdate({ directory: SERVER && !hosted.enabled ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
 const STAFF_KEY_INFO = SETUP.keyInfo;
 // En-têtes de sécurité de toutes les réponses (send), dans les deux modes,
 // jamais écrasés par un appel. Aucune page n'en encadre une autre, ni n'a de
@@ -331,23 +345,31 @@ const SECURITY_HEADERS = Object.freeze({ ...(SERVER ? { 'Strict-Transport-Securi
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
   'Content-Security-Policy': 'frame-ancestors \'none\'; base-uri \'none\'; object-src \'none\'' });
 
-const CODE_FILE = path.join(__dirname, 'data', 'last-karafun-code.json');
+const CODE_FILE = path.join(STORE, 'data', 'last-karafun-code.json');
 function rememberedCode() {
-  try { return String(JSON.parse(fs.readFileSync(CODE_FILE, 'utf8')).code || '').replace(/\D/g, ''); }
-  catch { return ''; }
+  try {
+    const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
+    return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false };
+  } catch (error) { return { code: '', answered: false, ever: error.code !== 'ENOENT' }; } // abîmé : un code avait été saisi
 }
-let CODE = String(arg('code', '') || rememberedCode()).replace(/\D/g, '');
-const LOG_DIR = path.join(__dirname, 'journal');
+const REMEMBERED = rememberedCode();
+let CODE = String(arg('code', '') || REMEMBERED.code).replace(/\D/g, '');
+// Ce code a-t-il déjà relié KaraFun, et un code l'a-t-il déjà fait ? Un code
+// jamais vu qui ne répond pas est sans doute faux ; sinon KaraFun est fermé.
+// Fichier d'une version d'avant, sans ces champs : oui, donc rien ne change.
+let codeAnswered = !!CODE && CODE === REMEMBERED.code && REMEMBERED.answered;
+let anyCodeAnswered = REMEMBERED.ever;
+const LOG_DIR = path.join(STORE, 'journal');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 // Mode serveur : clé persistante (lien du bar stable). Mode PC : tirée à chaque démarrage.
 const STAFF_KEY = SERVER ? STAFF_KEY_INFO.key : crypto.randomBytes(16).toString('base64url');
-const TABLE_FILE = path.join(__dirname, 'data', 'tables.json');
-const BATTLE_FILE = path.join(__dirname, 'data', 'battle-vote.json');
+const TABLE_FILE = path.join(STORE, 'data', 'tables.json');
+const BATTLE_FILE = path.join(STORE, 'data', 'battle-vote.json');
 // Options par défaut du bar (barDefaults) ; jamais lu ni écrit en démo.
-const DEFAULT_OPTIONS_FILE = path.join(__dirname, 'data', 'default-options.json');
-const PHOTO_DIR = path.join(__dirname, 'data', 'photos');
-const nightStore = DEMO ? null : new NightStateStore(path.join(__dirname, 'data', 'soiree'));
-const RUNTIME_FILE = path.join(__dirname, 'data', `runtime-${PORT}.json`);
+const DEFAULT_OPTIONS_FILE = path.join(STORE, 'data', 'default-options.json');
+const PHOTO_DIR = path.join(STORE, 'data', 'photos');
+const nightStore = DEMO ? null : new NightStateStore(path.join(STORE, 'data', 'soiree'));
+const RUNTIME_FILE = path.join(STORE, 'data', `runtime-${PORT}.json`);
 const STOP_KEY = crypto.randomBytes(24).toString('base64url');
 let shuttingDown = false;
 let activeMutations = 0; // requêtes déjà commencées, y compris leurs attentes réseau
@@ -372,6 +394,8 @@ const battleCatalogSongs = new Map();
 const catalogCovers = new Map(); // songId → adresse https de la vignette
 // Durées données par le catalogue ou la recherche de KaraFun (barre de lecture).
 const catalogDurations = new Map(); // songId → secondes
+// Mode Battle de chaque titre (catalogBattleMod, catalog.js), pour syncBattle.
+const catalogBattleMods = new Map(); // songId → mode
 function coverUrl(value) {
   if (typeof value !== 'string' || !value || value.length > 500) return null;
   let url;
@@ -384,6 +408,8 @@ function rememberBattleSongs(songs) {
     const title = String(song?.title || '').trim();
     const artist = String(song?.artist || '').trim();
     if (song && typeof song === 'object') song.img = coverUrl(song.img);
+    const battleMod = song?.battleMod;
+    if (battleMod) delete song.battleMod; // rien de plus pour les téléphones
     if (!Number.isSafeInteger(songId) || songId <= 0 || !title || title.length > 100 || artist.length > 80) continue;
     battleCatalogSongs.delete(songId);
     battleCatalogSongs.set(songId, { songId, title, artist });
@@ -395,6 +421,8 @@ function rememberBattleSongs(songs) {
     const duration = stageProgress.trustedDuration(song.duration);
     if (duration) { catalogDurations.delete(songId); catalogDurations.set(songId, duration); }
     if (catalogDurations.size > 10000) catalogDurations.delete(catalogDurations.keys().next().value);
+    if (battleMod) { catalogBattleMods.delete(songId); catalogBattleMods.set(songId, battleMod); }
+    if (catalogBattleMods.size > 10000) catalogBattleMods.delete(catalogBattleMods.keys().next().value);
   }
   return songs;
 }
@@ -450,7 +478,7 @@ sched.solverPaused = () => serverUpdate.isBusy();
 // mieux : un disque plein est signalé mais n'arrête jamais la file.
 // `citedIds` (evening-stats.js) : les personnes qu'une ligne cite, pour la
 // réparation et le découpage des soirées fusionnées (A4).
-const journal = new EveningJournal({ dir: DEMO ? null : path.join(__dirname, 'data', 'soirees'), fs, app: BUILD, boot: BOOT_ID,
+const journal = new EveningJournal({ dir: DEMO ? null : path.join(STORE, 'data', 'soirees'), fs, app: BUILD, boot: BOOT_ID,
   citedIds, onError: error => appLog(`Journal de soirée indisponible : ${error.message}. La file continue.`) });
 // Résumé d'une soirée close ou d'un morceau découpé (summary.json), le même
 // pour « Supprimer toutes les tables », la réparation et le découpage.
@@ -542,7 +570,7 @@ function lyricsAllowed(who, now = Date.now()) {
   return allowed;
 }
 // Spotify : réglages et jeton gardés dans data/ (en démo, en mémoire seulement).
-const spotify = new SpotifyLink({ file: DEMO ? null : path.join(__dirname, 'data', 'spotify.json'),
+const spotify = new SpotifyLink({ file: DEMO ? null : path.join(STORE, 'data', 'spotify.json'),
   log: message => appLog(message) });
 const spotifyAutomation = new SpotifyAutomation();
 const access = new TableAccess();
@@ -773,10 +801,17 @@ function loadBarOptions() {
 }
 const barOptions = loadBarOptions();
 // Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
-const barIdentity = createBarIdentity({ file: path.join(__dirname, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog });
+const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog,
+  initialName: hosted.barName });
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
-const phoneAlerts = createPhoneAlerts({ file: path.join(__dirname, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
+const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase });
+// Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
+const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-pas.json'), disk: fs, persistent: !DEMO, log: appLog,
+  // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
+  fresh: () => !anyCodeAnswered && !CODE && !sched.people.size && [...sched.tables.keys()].every(id => id === '1' || id === 'Comptoir') && !journal.list().some(evening => evening.people > 0),
+  trial: { create: createTrialTable, facts: trialFacts, remove: removeTrialTable } });
+let trialOpened = null; // table d'essai dont un téléphone a ouvert la page
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
   const defaults = { ...defaultOptions(), spotify: { ...SPOTIFY_DEFAULTS } };
@@ -932,7 +967,12 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
 
 function rememberCode() {
   if (DEMO || !CODE) return;
-  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE }), { disk: fs });
+  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered }), { disk: fs });
+}
+function noteCodeAnswered() {
+  if (codeAnswered || !CODE || !bridge?.ready || bridge.code !== CODE) return;
+  codeAnswered = anyCodeAnswered = true;
+  rememberCode();
 }
 
 // Le texte reçu (prénom, titre de KaraFun, message d'erreur) est écrit sur une
@@ -1069,6 +1109,9 @@ function analyze() {
   if (!bridge || !bridge.ready) return analyzeState();
   return analyzeState(bridge.queue, bridge.status);
 }
+
+// Titre ou Battle « Hors rotation », que KaraFun ne montre plus (KaraFunBridge#_noteHidden).
+const hiddenInKaraFun = ({ queueId }) => !!bridge.hiddenQueueIds?.has(String(queueId));
 
 function isOnStage(tr, current) {
   if (!current) return false;
@@ -1215,6 +1258,15 @@ function restorePulled(tr) {
     return;
   }
   const { reason } = tr.pulled;
+  // Fermeture : les téléphones l'apprennent une fois le titre vraiment sorti,
+  // car KaraFun peut refuser le retrait. Il revient dans la liste de son
+  // auteur : l'invitée d'un duo l'apprend avec le nom de l'auteur.
+  if (reason === 'closing') {
+    const [ownerId, ...guests] = tr.sel.ids;
+    sched.notify(ownerId, 'closingPulled', { title: tr.sel.song.title });
+    const ownerName = sched.people.get(ownerId)?.name || tr.sel.names?.[0] || '';
+    for (const pid of guests) sched.notify(pid, 'closingPulled', { title: tr.sel.song.title, name: ownerName });
+  }
   sched.note(reason === 'closing' ?
     `« ${tr.sel.song.title} » (${shownLabel(tr.sel)}) retiré de KaraFun : il passerait après la fermeture. Il repartira s’il passe de nouveau avant l’heure, par exemple si le bar la décale.` :
     reason === 'duo' ?
@@ -1396,6 +1448,7 @@ function battleModeAnswer(answer) {
 // l'écouteur du WebSocket (setImmediate) : chacun a son filet.
 function wireBridge(b) {
   b.on('change', () => setImmediate(safeSync));
+  b.on('change', () => shielded('Code KaraFun qui a marché non retenu', noteCodeAnswered));
   b.on('add-options-refused', add => setImmediate(() => shielded('Nouvel envoi sans réglages non traité', () => resendWithoutOptions(add))));
   b.on('battle-mode-answer', answer => setImmediate(() => shielded('Réponse de KaraFun au mode Battle non traitée', () => battleModeAnswer(answer))));
 }
@@ -1529,9 +1582,9 @@ function syncBattle({ current, upcoming, q }, now) {
         !eveningEndHolds()) {
       // Le passage suivant déjà garanti garde sa place. Une Battle approuvée
       // attend qu'il ait chanté avant d'occuper la prochaine case libre.
-      // Mode Battle que KaraFun connaît pour ce titre s'il est déjà passé par
-      // sa file (voix d'un duo), sinon « Battle ».
-      const mod = bridge.battleModForSong(state.songId);
+      // Mode Battle que KaraFun donne à ce titre : dans sa file, sinon dans
+      // son catalogue (voix d'un duo, voix nommées) ; à défaut « Battle ».
+      const mod = bridge.battleModForSong(state.songId, catalogBattleMods.get(state.songId));
       battleVote.beginAutomation(q.map(item => String(item.queueId)), { sentMod: mod });
       try {
         bridge.addBattle(state.songId, current ? 1 : 0, mod);
@@ -1577,7 +1630,8 @@ function syncBattle({ current, upcoming, q }, now) {
       } else battleVote.updateAutomation('failed', 'KaraFun n’a pas confirmé l’ajout Battle. Vérifie sa file avant d’agir.');
     }
   } else if (state.status === 'queued' || state.status === 'playing') {
-    const queueHasBattle = q.some(item => String(item.queueId) === state.queueId);
+    // « Hors rotation », elle attend encore dans KaraFun, comme un titre.
+    const queueHasBattle = q.some(item => String(item.queueId) === state.queueId) || hiddenInKaraFun(state);
     const statusId = bridge.status?.current?.queueId || bridge.status?.songPlaying?.queueId;
     // Battle crue partie que KaraFun garde dans sa file, rien sur scène :
     // l'état « lecture » vu à la fin du titre d'avant n'était qu'une
@@ -1639,6 +1693,18 @@ function syncBattle({ current, upcoming, q }, now) {
           battleVote._changed('automation-resume-play');
         } catch (error) { sched.note(`Reprise Battle à relancer : ${error.message}`, 'battle'); }
       }
+    } else if (state.resumePlaySentAt && !state.resumePlayRetryAt && now - state.resumePlaySentAt >= BATTLE_SETTLE_MS &&
+        now - state.resumePlaySentAt <= RESTART_START_TIMEOUT_MS && bridge.status?.kcsState === 3 && upcoming.length &&
+        !current && !commandsHeld() && !isBattleItem(upcoming[0])) {
+      // « Lecture » arrivée pendant le chargement du titre : KaraFun l'ignore
+      // et garde le titre chargé, en pause (état 3, vu le 25 décembre 2026).
+      // Le bar a déjà donné son accord : elle repart, une seule fois, et jamais
+      // longtemps après son geste (titre resté là, application relancée).
+      try {
+        bridge.play();
+        state.resumePlayRetryAt = now;
+        battleVote._changed('automation-resume-play');
+      } catch (error) { sched.note(`Reprise Battle à relancer : ${error.message}`, 'battle'); }
     }
   }
 }
@@ -1761,7 +1827,10 @@ function sweepRestartCopies({ current, q }, now) {
   for (const copy of restartCopies(sweep, q)) {
     if (String(current?.queueId) === String(copy.queueId)) continue; // déjà sur scène : ne pas couper
     sweep.before.push(String(copy.queueId));
-    try { bridge.remove(copy.queueId); sched.note(`Copie tardive de « ${sweep.title} » retirée de KaraFun.`, 'stage'); }
+    try {
+      bridge.remove(copy.queueId).then(answer => sched.note(`Copie tardive de « ${sweep.title} » ${answer.ok ? 'retirée de KaraFun.' : `: ${answer.message}`}`,
+        answer.ok ? 'stage' : 'error'));
+    }
     catch (error) { appLog(`Retrait KaraFun en attente : ${error.message}`); sweep.before.pop(); }
   }
 }
@@ -1787,8 +1856,8 @@ function settleReadyCopy(tr) {
     const ownerName = left ? sched.people.get(tr.sel.ids[0])?.name || tr.sel.names?.[0] || '' : '';
     for (const gid of guests) sched.notify(gid, 'duoCancelled', { name: ownerName, title });
     sched.note(settings.queueClearPending ? `La copie prête de « ${title} » part avec le vidage de la file.` :
-      !guests.length ? `La copie prête de « ${title} » est retirée de KaraFun : ses chanteurs sont partis.` :
-      `La copie prête de « ${title} » est retirée de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`, 'staff');
+      !guests.length ? `La copie prête de « ${title} » sort de KaraFun : ses chanteurs sont partis.` :
+      `La copie prête de « ${title} » sort de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`, 'staff');
     return;
   }
   for (const gid of tr.sel.ids.slice(1).filter(personGone)) sched.leaveSentDuet(tr.sel, gid, { by: 'staff', started: true });
@@ -1823,8 +1892,8 @@ function abandonRestart(op, { current, upcoming, q }, message, now) {
       const ownerName = left ? sched.people.get(tr.sel.ids[0])?.name || tr.sel.names?.[0] || '' : '';
       for (const gid of guests) sched.notify(gid, 'duoCancelled', { name: ownerName, title: tr.sel.song.title });
       sched.note(`${message} ${settings.queueClearPending ? 'La copie du titre part avec le vidage de la file.' :
-        !guests.length ? 'La copie du titre est retirée de KaraFun : ses chanteurs sont partis.' :
-        `La copie du titre est retirée de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`}`, 'error');
+        !guests.length ? 'La copie du titre sort de KaraFun : ses chanteurs sont partis.' :
+        `La copie du titre sort de KaraFun : ${ownerName ? `${ownerName} n’est plus là, ` : ''}le duo est annulé.`}`, 'error');
       return;
     }
     // Suivant a bien retiré le titre : la copie prête à jouer garde le suivi,
@@ -2123,7 +2192,7 @@ function applySongSettings(target, values, fields) {
 
 // Titre déjà chargé dans KaraFun : ses options y sont remplacées, avec le nom
 // que KaraFun affiche (la file reconnaît ses titres par lui) et son mode.
-// false : envoi en attente du retour de KaraFun, ou droit « Éditer la file
+// false : envoi en attente du retour de KaraFun, ou droit « Gérer la file
 // d'attente » refusé (le rattrapage au début du titre prendra le relais).
 // Envoyées : le rattrapage attend un état de KaraFun reçu depuis
 // (`statusAtOptions`), car KaraFun a pu les appliquer au titre chargé.
@@ -2457,10 +2526,13 @@ function sync() {
   // Première vue complète de KaraFun après « Reconnecter » depuis l'alerte.
   alertReconnect = false;
   rememberKaraFunDefaults();
-  if (settings.auto && bridge.permissions?.addToQueue === false) {
+  // Droits d'un participant sans nom, reçus avant que KaraFun accepte celui de
+  // la file (rightsPending) : ils ne disent rien des siens.
+  if (settings.auto && bridge.permissions?.addToQueue === false && !bridge.rightsPending) {
     setAuto(false);
     permissionPause = true;
-    sched.note(`KaraFun refuse l’ajout de titres pour ${bridge.username || 'FileKaraoke'} : redonne-lui le rôle administrateur dans KaraFun Pro. L’envoi reprendra seul ensuite.`, 'error');
+    const name = bridge.username || 'FileKaraoke';
+    sched.note(`KaraFun refuse l’ajout de titres pour ${name} : dans KaraFun, clique sur « Télécommande », ouvre « Participants » et coche ${name}. L’envoi reprendra seul ensuite.`, 'error');
   } else if (permissionPause && bridge.permissions && bridge.permissions.addToQueue !== false) {
     permissionPause = false;
     const blocked = autoResumeBlocked();
@@ -2552,7 +2624,7 @@ function sync() {
             catch (error) { appLog(`Retrait KaraFun en attente : ${error.message}`); }
           }
           sched.note(held ? `« ${done.sel.song.title} » sera retirée de KaraFun après le départ du chanteur, à la fin de l’alerte KaraFun` :
-            `« ${done.sel.song.title} » retirée de KaraFun après le départ du chanteur`, 'staff');
+            `« ${done.sel.song.title} » : retrait demandé à KaraFun après le départ du chanteur`, 'staff');
         }
       } else {
         sched.commit(done.sel);
@@ -2733,6 +2805,15 @@ function sync() {
     const gone = !qids.has(tr.queueId) && !onStage && statusId !== tr.queueId;
     if (!gone) delete tr.goneAt;
     else if (blind && (!tr.startedAt || restartCopyPending(tr))) tr.goneAt ??= now;
+    // « Rotation des chanteurs » activée dans KaraFun : le titre y attend « Hors
+    // rotation », ni passé ni retiré. Son verdict attend qu'elle soit désactivée ;
+    // il ne retient pas l'envoi des suivants (staleTracked).
+    else if (hiddenInKaraFun(tr)) {
+      if (!tr.hiddenNoted && !tr.cancelled) {
+        tr.hiddenNoted = true;
+        sched.note(`« ${tr.sel.song.title} » (${shownLabel(tr.sel)}) attend « Hors rotation » dans KaraFun, où la « Rotation des chanteurs » vient d’être activée. Il revient dans la file quand tu la désactives.`, 'error');
+      }
+    }
     // Titre d'une relance ⏮ fini pendant l'alerte, sa copie en chargement à sa
     // fin (`loadWait`, syncRestart) : son passage attend l'état suivant de
     // KaraFun, et se clôt avec la relance ou passe à la copie lancée.
@@ -2836,18 +2917,12 @@ function sync() {
     if (held || !tr || tr.cancelled || tr.pulled || tr.absent || tr.startedAt || !closingBlocksStart(current, ahead, now)) return;
     try {
       pullFromKaraFun(tr, 'closing'); noteClosingStop();
-      // Le titre revient dans la liste de son auteur : l'invitée d'un duo
-      // l'apprend avec le nom de l'auteur.
-      const [ownerId, ...guests] = tr.sel.ids;
-      sched.notify(ownerId, 'closingPulled', { title: tr.sel.song.title });
-      const ownerName = sched.people.get(ownerId)?.name || tr.sel.names?.[0] || '';
-      for (const pid of guests) sched.notify(pid, 'closingPulled', { title: tr.sel.song.title, name: ownerName });
     }
     catch (error) { appLog(`Retrait KaraFun (fermeture) en attente : ${error.message}`); }
   });
   const closingHold = closingBlocksStart(current, upcoming.length, now);
   if (closingHold && settings.auto && !pending && sched.readyView().some(turn => turn.song)) noteClosingStop();
-  const staleTracked = tracked.some(tr => !qids.has(tr.queueId));
+  const staleTracked = tracked.some(tr => !qids.has(tr.queueId) && !hiddenInKaraFun(tr));
   const emptySettled = emptySince === null || now - emptySince >= 1000;
   // Prochain passage annoncé dont le duo attend une réponse (duo ouvert,
   // invitation, demandes de duo) : pendant la chanson en cours, son envoi
@@ -3369,6 +3444,13 @@ function shownBanner(at, { kind = null, closed, changed }) {
   if (typeof at !== 'number' || at !== banner.at || (kind && banner.kind !== kind)) throw refuse(changed, 'BANNER_CHANGED');
   return banner;
 }
+
+// Rappel du début de soirée : les réglages de KaraFun que la file ne voit pas
+// (« Démarrer en pause », QR code). Rend le début de la soirée tant que le bar
+// n'a pas répondu « C'est fait » (settings.startReminderDone, sauvegardé avec
+// la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
+// Le début, et non l'identifiant : une soirée découpée garde le sien.
+const startReminder = () => settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
 
 // Remise à zéro automatique (A2) : le chemin du bouton, daté de C.
 function runAutoReset({ over }, now) {
@@ -4103,6 +4185,42 @@ function publicState(person, tableId, managed = null) {
   return out;
 }
 
+// Quelqu'un est inscrit, hors table d'essai : le guide ne s'ouvre pas seul.
+const guestsHere = () => [...sched.people.values()].some(p => !p.withdrawnAt && !p.nameRequired && p.tableId !== firstSteps.trialTable());
+// Table d'essai du guide « Premiers pas » : une table ordinaire, retirée avec
+// sa chanson à la fin de l'étape.
+function createTrialTable() {
+  let id = 'Essai';
+  for (let n = 2; sched.table(id, false) || sched.tableNamed(Scheduler.tableName(id)); n++) id = `Essai ${n}`;
+  if (sched.tables.size >= Scheduler.TABLE_LIMIT) {
+    throw Object.assign(new Error('Toutes les tables sont prises : touche « Plus tard », ou marque partie une table vide.'), { status: 409, code: 'TABLE_LIMIT' });
+  }
+  sched.setHeadcount(id, 4, 'staff'); // sans places, un téléphone ne peut rien inscrire
+  access.issue(id);
+  trialOpened = null; // même nom que la précédente, autre QR
+  saveTables();
+  return id;
+}
+function trialStage(id) {
+  const { current } = analyze();
+  const tr = current && tracked.find(item => isOnStage(item, current));
+  return !!tr && tr.sel.ids.some(pid => sched.people.get(pid)?.tableId === id);
+}
+function trialFacts(id) {
+  if (!sched.table(id, false) || !access.get(id)) return null;
+  const people = sched.tableSingers(id).filter(p => !p.nameRequired), ids = new Set(people.map(p => p.id));
+  const ours = tr => !!tr && !tr.cancelled && tr.sel.ids.some(pid => ids.has(pid));
+  const sent = tracked.filter(ours), started = trialStage(id);
+  return { url: access.url(phoneBase(), id), arrived: trialOpened === id || people.length > 0, started,
+    loaded: started || sent.some(tr => tr.queueId != null),
+    chosen: started || sent.length > 0 || ours(pending) || people.some(p => sched.songsOf(p).length > 0) };
+}
+async function removeTrialTable(id) {
+  const playing = trialStage(id);
+  await handlers['POST /api/staff/table-left'](null, null, { id });
+  if (playing && bridge?.ready) bridge.next();
+}
+
 function staffState() {
   const pub = publicState(null, null);
   const presence = presenceCandidate();
@@ -4130,11 +4248,16 @@ function staffState() {
     // Fin de soirée (A2, X1) : alerte lue dans l'état vivant, raison qui
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
-    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(),
+    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(),
+    firstSteps: firstSteps.view({ busy: guestsHere() }),
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
     bar: barIdentity.view(), barError: barIdentity.error(),
+    // Mode hébergé : réservé au bar, absent sinon.
+    ...(hosted.enabled ? { hosted: hosted.view() } : {}),
+    // Soirée unique, sur ce PC ou chez l'hébergeur : rien ne sera gardé.
+    ...(ONE_NIGHT || hosted.oneNight() ? { oneNight: true } : {}),
     // Réglages de titre pour le bar : droits et fonctions confirmées par
     // KaraFun, dernier avis, et titre en cours en direct (pistes comprises).
     songSettings: { ...pub.songSettings,
@@ -4301,7 +4424,7 @@ function staffState() {
       ...(tr.awaitingPlay && notYetPlayed(tr) ? { awaitingPlay: true } : {}) })),
     kf: bridge ? bridge.snapshot() : null,
     foreignSongs,
-    code: CODE,
+    code: CODE, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
 }
 
@@ -4434,7 +4557,11 @@ const send = (res, code, body, type = 'application/json; charset=utf-8', extra =
 // Service-Worker-Allowed), son icône sur l'écran d'accueil ; et la préparation
 // du logo de la page du bar.
 const JAVASCRIPT = 'text/javascript; charset=utf-8';
+const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'telecommande', 'stage-code', 'stage-fenetre', 'stage-options',
+  'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
 const OPEN_FILES = { '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
+  '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',
+  ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),
   '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',
   '/icon-180.png': 'image/png', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/badge.png': 'image/png' };
 const staticFile = createStaticFiles();
@@ -6051,6 +6178,8 @@ function priorityPullCheck(queueId, { current, upcoming } = analyze(), now = Dat
   // Une raison de sendStop sans message ici refuse quand même : un refus
   // vide laisserait partir le retrait alors que rien ne repartirait ensuite.
   if (stop) return refuse(PULL_STOPS[stop] || `Les envois vers KaraFun sont retenus${PULL_KEEPS}`);
+  const barred = bridge?.queueRefusal?.();
+  if (barred) return refuse(`KaraFun refuse de retirer un titre (${barred.why})${PULL_KEEPS}`);
   if (!tr || !item || tr.cancelled || tr.pulled || tr.absent) {
     return refuse('Le titre chargé dans KaraFun a changé : rien n’a été retiré ni avancé. Touche de nouveau « Priorité ».');
   }
@@ -6177,8 +6306,10 @@ function deferTurn(p, songs = 1) {
     // a pu lancer ce titre (« Priorité » refuse ce retrait de même). Le bar,
     // qui voit l'alerte, décide dans KaraFun ; rien n'est retiré ni repoussé.
     if (bridge?.unreadable) throw new Error('KaraFun ne dit plus ce qu’il joue : ton passage ne peut pas être repoussé pour l’instant. Demande au bar.');
-    // Rien ne change dans la file si KaraFun ne peut pas retirer le titre :
+    // Rien ne change dans la file si KaraFun ne peut pas retirer le titre
+    // (un de ses réglages le lui interdit, que le bar voit en alerte) :
     // le report est vérifié, le titre retiré, puis le report enregistré.
+    if (bridge?.queueRefusal?.()) throw new Error('KaraFun refuse de sortir ton titre : ton passage ne peut pas être repoussé pour l’instant. Demande au bar.');
     const passage = { entryId: tr.sel.song.entryId, ids: tr.sel.ids, song: tr.sel.song };
     sched.checkDeferral(owner.id, passage, count);
     if (!othersCanPass(tr.sel.ids)) throw deferAloneError();
@@ -7455,6 +7586,11 @@ const handlers = {
   // ---------------- bar
   // Un code vide est refusé : il effaçait le code retenu sans rien connecter.
   'POST /api/staff/update': async (req, res, body) => {
+    if (hosted.enabled) {
+      const error = new Error('Les mises à jour sont faites par l’hébergeur.');
+      error.status = 409;
+      throw error;
+    }
     if (!body || Array.isArray(body) || Object.keys(body).some(key => key !== 'confirmActive' && key !== 'version') ||
         ('confirmActive' in body && typeof body.confirmActive !== 'boolean') ||
         ('version' in body && (typeof body.version !== 'string' || !/^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(body.version)))) {
@@ -8031,7 +8167,7 @@ const handlers = {
     // signalés ignorés, à retirer dans KaraFun.
     const view = queueIds.length ? routeRead(analyze) : null;
     let removed = 0;
-    const skipped = [];
+    const skipped = [], asked = [];
     for (const item of items) {
       const personId = String(item?.personId || '');
       const entryId = item?.entryId ? String(item.entryId) : null;
@@ -8047,10 +8183,16 @@ const handlers = {
       const tr = tracked.find(item => String(item.queueId) === queueId && !item.cancelled);
       if (!view) { skipped.push('état de KaraFun illisible : retire-le dans KaraFun'); continue; }
       if (!tr || isOnStage(tr, view.current)) { skipped.push('titre déjà sur scène ou absent de KaraFun'); continue; }
-      try { bridge?.remove(tr.queueId); removed++; }
+      if (!bridge) { skipped.push('KaraFun non connecté'); continue; }
+      try { asked.push(bridge.remove(tr.queueId)); }
       catch (error) { skipped.push(error.message); }
     }
     syncAfterChange();
+    // Titres de KaraFun : comptés une fois sortis de sa file.
+    for (const answer of await Promise.all(asked)) {
+      if (answer.ok) removed++;
+      else skipped.push(answer.reason === 'refused' ? `KaraFun refuse : ${answer.why}` : answer.why);
+    }
     return { ok: true, removed, skipped: skipped.length,
       message: `${removed} titre${removed > 1 ? 's' : ''} retiré${removed > 1 ? 's' : ''}${skipped.length ? ` ; ${skipped.length} ignoré${skipped.length > 1 ? 's' : ''} (${[...new Set(skipped)].join(', ')})` : ''}.` };
   },
@@ -8078,8 +8220,8 @@ const handlers = {
     return { ok: true, removed, skipped: skipped.length,
       message: `${removed} titre${removed > 1 ? 's' : ''} trop long${removed > 1 ? 's' : ''} retiré${removed > 1 ? 's' : ''}${skipped.length ? ` ; ${skipped.length} ignoré${skipped.length > 1 ? 's' : ''} (${[...new Set(skipped)].join(', ')})` : ''}.` };
   },
-  // « Recalculer la file » ; avec des gestes du bar, « Annuler mon changement
-  // et recalculer » : ils sont d'abord annulés comme par « Annuler tous les
+  // « Refaire l’ordre » ; avec des gestes du bar, « Annuler mon changement
+  // et refaire l’ordre » : ils sont d'abord annulés comme par « Annuler tous les
   // changements manuels » (un « Pas prêt » levé par un déplacement, le
   // prochain annoncé d'avant une priorité reviennent), puis le calcul repart.
   // Sinon les deux « Annuler » du bar laissaient la file dans des états
@@ -8090,8 +8232,8 @@ const handlers = {
     syncAfterChange();
     return { ok: true, started, message: started ?
       'Calcul complet lancé : 30 secondes au plus, puis la recherche continue tant que la file ne change pas. La file affichée reste utilisable pendant ce temps.' :
-      sched.opts.waitLine === true ? 'File recalculée : chacun reprend sa place dans la file d’attente.' :
-      'Optimisation indisponible : la file a été recalculée par la règle locale.' };
+      sched.opts.waitLine === true ? 'Ordre refait : chacun reprend sa place dans la file d’attente.' :
+      'Optimisation indisponible : l’ordre a été refait selon les règles de la soirée.' };
   },
   // Réglages d'un titre à venir (même déjà chargé dans KaraFun). Le titre en
   // cours se règle en direct : POST /api/staff/kf { action: 'pitch' | 'tempo' | 'track' }.
@@ -8159,6 +8301,23 @@ const handlers = {
   'POST /api/staff/auto-close/ack': async (req, res, body) => {
     shownBanner(body.at, { closed: 'Bandeau déjà fermé.', changed: 'Le bandeau a changé : rien n’a été fermé.' });
     delete settings.autoClose;
+    return { ok: true };
+  },
+  // Guide « Premiers pas » : les deux réglages que KaraFun ne transmet pas,
+  // confirmés dans le guide, valent la réponse au rappel de début de soirée.
+  'POST /api/staff/first-steps': async (req, res, body) => {
+    await firstSteps.act(body);
+    const { checks } = firstSteps.view();
+    if (body.action === 'check' && checks.pause && checks.qr) settings.startReminderDone = journal.startedAt;
+    return { ok: true };
+  },
+  // « C'est fait » du rappel de début de soirée : fermé sur tous les appareils,
+  // seulement pour la soirée que la page affichait.
+  'POST /api/staff/start-reminder/done': async (req, res, body) => {
+    if (body.at !== journal.startedAt) {
+      throw Object.assign(new Error('Nouvelle soirée commencée : le rappel reste affiché.'), { status: 409, code: 'NEW_EVENING' });
+    }
+    settings.startReminderDone = body.at;
     return { ok: true };
   },
   // « Retirer les personnes de la soirée précédente » (A2) : seulement les
@@ -8359,21 +8518,27 @@ const handlers = {
     // titre déjà chargé dans KaraFun ne doit pas passer juste après. Il est
     // retiré de KaraFun et reprend sa place dans la file, qui le fait passer
     // plus tard selon l'espacement habituel.
-    let moved = 0;
+    // KaraFun refuse de le retirer (un de ses réglages) : il y reste, et le bar le sait.
+    const barred = bridge?.queueRefusal?.();
+    let moved = 0, kept = 0;
     mark.pulled = [];
     // Seuls ses propres titres : un duo d'une autre personne où il est invité
     // garde sa place.
     for (const item of tracked) {
       if (item === target.tr || item.cancelled || item.pulled || item.absent || item.startedAt ||
           isOnStage(item, current) || item.sel.ids[0] !== partner.id) continue;
+      if (barred) { kept++; continue; }
       try {
         pullFromKaraFun(item, 'duo'); moved++;
         mark.pulled.push({ entryId: item.sel.song?.entryId || null, title: item.sel.song?.title || '' });
       } catch (error) { sched.note(`Titre de ${partner.name} à retirer de KaraFun : ${error.message}`, 'error'); }
     }
     if (pending && !pending.cancelled && pending.sel.ids[0] === partner.id) {
-      pending.pullOnAck = 'duo'; moved++;
-      mark.pulled.push({ entryId: pending.sel.song?.entryId || null, title: pending.sel.song?.title || '' });
+      if (barred) kept++;
+      else {
+        pending.pullOnAck = 'duo'; moved++;
+        mark.pulled.push({ entryId: pending.sel.song?.entryId || null, title: pending.sel.song?.title || '' });
+      }
     }
     if (previous) {
       sched._event?.('duo.improvisedReplaced', { ownerId, partnerId: partner.id, previousPartnerId: previous.id, entryId: mark.entryId });
@@ -8381,12 +8546,13 @@ const handlers = {
     syncAfterChange();
     // Pendant l'alerte d'un message illisible ou d'un conflit de nom, le
     // retrait attend sa fin (pullFromKaraFun) : le bar le sait.
-    const movedText = !moved ? '' : commandsHeld() ?
+    const movedText = kept ? ` Le titre suivant de ${partner.name} reste dans KaraFun, qui refuse de le retirer : ${barred.why}. ${barred.fix}` :
+      !moved ? '' : commandsHeld() ?
       ` Le titre suivant de ${partner.name} quittera KaraFun à la fin de l’alerte : ${partner.name} chantera plus tard.` :
-      ` Le titre suivant de ${partner.name} est retiré de KaraFun : ${partner.name} chantera plus tard.`;
+      ` Le titre suivant de ${partner.name} sort de KaraFun : ${partner.name} chantera plus tard.`;
     return { ok: true, moved, message: previous ?
       `Duo corrigé : ${partner.name} chante avec ${sched.people.get(ownerId)?.name || 'le chanteur'} à la place de ${previous.name}.${undoText}${movedText}` :
-      moved ? `Duo noté.${movedText}` : 'Duo comptabilisé' };
+      movedText ? `Duo noté.${movedText}` : 'Duo comptabilisé' };
   },
   // Duo improvisé noté par erreur : le chanteur reprend son solo, l'invité
   // retrouve son tour et, si possible, son titre retiré de KaraFun.
@@ -8537,10 +8703,20 @@ const handlers = {
     else if (body.action === 'absent') {
       const tr = tracked.find(x => x.queueId === body.queueId && !x.startedAt);
       if (!tr) throw new Error('Cette chanson a déjà commencé ou n\'est pas de la file');
-      bridge.remove(tr.queueId);
+      const asked = bridge.remove(tr.queueId);
+      // Noté avant la réponse : le titre sorti de KaraFun revient aussitôt à la
+      // personne (sync). Sans réponse claire, il lui reviendra s'il sort plus tard.
       tr.absent = true;
-      journalEvent('staff.absent', { queueId: tr.queueId, entryId: tr.sel.song.entryId || null, ids: tr.sel.ids });
-    } else if (body.action === 'remove') bridge.remove(body.queueId);
+      const answer = await asked;
+      if (answer.reason === 'refused') {
+        tr.absent = false;
+        sched.note(`« ${tr.sel.song.title} » (${tr.sel.label}) reste dans KaraFun, qui refuse de le retirer : ${answer.why}.`, 'error');
+      } else journalEvent('staff.absent', { queueId: tr.queueId, entryId: tr.sel.song.entryId || null, ids: tr.sel.ids });
+      if (!answer.ok) throw new Error(answer.message);
+    } else if (body.action === 'remove') {
+      const answer = await bridge.remove(body.queueId);
+      if (!answer.ok) throw new Error(answer.message);
+    }
     else if (body.action === 'test-add') bridge.add(body.songId, TEST_SINGER);
     else if (['pitch', 'tempo', 'track'].includes(body.action)) return liveSongSetting(body);
     else throw new Error('Action inconnue');
@@ -8631,6 +8807,7 @@ const server = http.createServer(async (req, res) => {
         let t;
         try { t = tableByAccess(tableParam, u.searchParams.get('access')); }
         catch (error) { error.place = devicePlace(req, res); throw error; }
+        if (t.id === firstSteps.trialTable()) trialOpened = t.id;
         // Lien venu d'un autre navigateur de ce téléphone : avant de lire qui
         // est géré d'ici, en plus de ceux que cette page présente déjà.
         const linked = u.searchParams.has('suite') ? openPhoneLink(req, res, u.searchParams.get('suite')) : null;
@@ -8785,6 +8962,11 @@ const server = http.createServer(async (req, res) => {
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
+      // Où en est le guide « Premiers pas », pour l'hébergeur (docs/MODE-HEBERGE.md).
+      if (p === '/api/staff/first-steps') {
+        if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
+        return send(res, 200, { ...firstSteps.progress(), karafun: bridge?.ready ? 'connected' : anyCodeAnswered ? 'lost' : 'never' });
+      }
       // Routes GET des téléphones déclarées avec les autres (traductions vérifiées).
       const tableGet = p.startsWith('/api/table/') && handlers[`GET ${p}`];
       if (tableGet) return send(res, 200, await tableGet(req, res, u));
@@ -8891,8 +9073,8 @@ if (SERVER) {
 // `appMode` : textes du pont (diagnostics, limite de KaraFun) selon le mode.
 function karafunBridgeOptions() {
   return { logDir: LOG_DIR, bases: DEMO ? [fake.base] : undefined, log: appLog,
-    identityFile: DEMO ? null : path.join(__dirname, 'data', 'karafun-login.json'),
-    budgetFile: DEMO ? null : path.join(__dirname, 'data', 'karafun-pages.json'),
+    identityFile: DEMO ? null : path.join(STORE, 'data', 'karafun-login.json'),
+    budgetFile: DEMO ? null : path.join(STORE, 'data', 'karafun-pages.json'),
     lockOwner: DEMO ? null : { port: PORT }, appMode: SERVER ? 'server' : 'pc' };
 }
 
@@ -8928,7 +9110,9 @@ function connectKaraFun(code = CODE) {
   else if (fromAlert && result === 'started') alertReconnect = true;
   // Budget de l'heure épuisé et connexion prête : le pont garde son code
   // (faute de frappe probable). Le code retenu suit toujours le pont.
-  CODE = bridge.code || code;
+  const previous = CODE;
+  CODE = String(bridge.code || code).replace(/\D/g, '');
+  if (CODE !== previous) codeAnswered = false;
   restoreKaraFunDefaults();
   rememberCode();
   appLog(result === 'kept' ? `KaraFun (code ${maskCode(code)}) : connexion en cours ou prête, gardée.` :
@@ -9374,6 +9558,8 @@ function clientsListening() {
     }
     if (CODE && !serverUpdate.isBusy()) connectKaraFun();
     if (!SERVER && !NO_OPEN && process.platform === 'win32') spawn('cmd', ['/c', 'start', '', staffUrl], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // Soirée unique sur Mac (jamais essayé) : un échec laisse l'adresse affichée plus haut.
+    if (ONE_NIGHT && !NO_OPEN && process.platform === 'darwin') spawn('open', [staffUrl], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
     setInterval(() => {
       // La version candidate attend le contrôle de santé de l'agent hôte
       // avant de retrouver la télécommande et ses automatismes.
