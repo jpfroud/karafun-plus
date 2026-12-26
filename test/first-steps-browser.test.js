@@ -24,9 +24,10 @@ function atEnd(t, stop) {
   }
   ends.get(t).push(stop);
 }
-async function start(t, { demo = true, env = {} } = {}) {
-  const port = await choosePorts(3460), settings = serverEnv(env);
-  const child = launch([...(demo ? ['--demo'] : []), '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
+async function start(t, { demo = true, env = {}, cwd = sandboxCopy(), port = null } = {}) {
+  port ||= await choosePorts(3460);
+  const settings = serverEnv(env);
+  const child = launch([...(demo ? ['--demo'] : []), '--no-open', '--port', String(port)], { env: settings, cwd });
   atEnd(t, () => child.stop());
   const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
   for (let i = 0; ; i++) {
@@ -34,7 +35,9 @@ async function start(t, { demo = true, env = {} } = {}) {
     assert.ok(i < 200 && child.exitCode === null, child.stdoutText + child.stderrText);
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  const key = fs.readFileSync(settings.KARAOKE_STAFF_KEY_FILE, 'utf8').trim();
+  // Mode PC : la clé change à chaque démarrage, le PC la donne à sa boucle locale.
+  const key = settings.KARAOKE_STAFF_KEY_FILE ? fs.readFileSync(settings.KARAOKE_STAFF_KEY_FILE, 'utf8').trim()
+    : new URL((await fetch(`${base}/`, { redirect: 'manual' })).headers.get('location'), base).searchParams.get('key');
   const call = async (route, body, headers = { 'x-staff-key': key }) => {
     const r = await fetch(base + route, { headers: { ...headers, 'Content-Type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
     return { status: r.status, body: await r.json().catch(() => null) };
@@ -45,12 +48,14 @@ async function start(t, { demo = true, env = {} } = {}) {
     assert.ok(i < 200 && child.exitCode === null, `faux KaraFun relié\n${child.stdoutText}${child.stderrText}`);
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  return { base, phones, key, call, state };
+  return { base, phones, key, call, state, port, stop: () => child.stop() };
 }
-async function open(t, viewport = { width: 1280, height: 860 }) {
+const ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1';
+async function open(t, viewport = { width: 1280, height: 860 }, more = {}) {
   const browser = await loadPlaywright().launch();
   atEnd(t, () => browser.close());
-  const page = await browser.newPage({ viewport }), problems = [];
+  const page = await browser.newPage({ viewport, ...more }), problems = [];
   // Une interception encore en route finit en silence.
   atEnd(t, () => page.unrouteAll({ behavior: 'ignoreErrors' }));
   page.setDefaultTimeout(15000);
@@ -162,15 +167,34 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.getByText('✓ Ça chante !').first().waitFor();
   await press(page, 'Continuer');
 
+  // La page du bar sur un téléphone : son QR privé, puis l'étape se coche seule.
+  await title(page, 'La page du bar sur votre téléphone');
+  assert.equal(await page.locator('.fs-qr').evaluate(img => img.decode().then(() => img.getAttribute('src').startsWith('/qr/staff.svg?key='))), true);
+  await page.getByText('À ne pas montrer aux clients').waitFor();
+  assert.deepEqual(await page.locator('.fs-foot .btn').allTextContents(), ['Plus tard']);
+  assert.ok(await fits(page));
+  const barPhone = await page.context().browser().newContext({ viewport: { width: 390, height: 740 }, userAgent: ANDROID, hasTouch: true });
+  const inHand = await barPhone.newPage();
+  await inHand.goto(`${base}/staff?key=${key}#telephone`);
+  await title(inHand, 'La page du bar sur votre téléphone');
+  await page.locator('.fs-note.ok', { hasText: 'est ouverte sur un téléphone' }).waitFor();
+  assert.equal(await page.locator('.fs-qr').count(), 0);
+  await barPhone.close();
+  await press(page, 'Continuer');
+
   await title(page, 'Accueillir les clients');
-  assert.match(plain(await page.locator('.fs-life').textContent()), /^Ces QR sont bons jusqu’à (ce|demain) matin, 8 h\. Ensuite, il en faut de nouveaux\.$/);
   const after = await state();
   assert.deepEqual([after.tables.some(x => x.id === table), after.queue.length], [false, 0], 'table d’essai et chanson parties');
   // Retour refait une table d'essai du même nom : aucune coche de la précédente.
   await press(page, 'Retour');
+  await title(page, 'La page du bar sur votre téléphone');
+  await press(page, 'Retour');
+  await title(page, 'Essayer avec un téléphone');
   await page.locator('.fs-qr').waitFor();
   assert.equal(await page.locator('.fs-ticks li.done').count(), 0);
   await press(page, 'Plus tard');
+  await title(page, 'La page du bar sur votre téléphone');
+  await press(page, 'Continuer');
   await title(page, 'Accueillir les clients');
   await page.locator('#fs-welcome-tables').check();
   await page.locator('#fsCount').fill('3');
@@ -199,16 +223,15 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   assert.deepEqual(problems, []);
 });
 
-test('réglages selon ce que KaraFun dit : faux, muet, puis liaison coupée ; durée des QR', async t => {
+test('réglages selon ce que KaraFun dit : faux, muet, puis liaison coupée', async t => {
   if (!loadPlaywright()) return skipped('Réglages de KaraFun en navigateur');
   const { base, key, call } = await start(t);
   const { page, problems } = await open(t, { width: 360, height: 740 });
   const world = { ready: true, askOptions: false, singerRotation: false };
-  let more = {};
   await page.route('**/api/staff/state*', async route => {
     const response = await route.fetch(), json = await response.json();
     json.kf = { ...json.kf, ready: world.ready, preferences: { askOptions: world.askOptions, singerRotation: world.singerRotation } };
-    return route.fulfill({ response, json: { ...json, ...more } });
+    return route.fulfill({ response, json });
   });
   await call('/api/staff/first-steps', { action: 'where', place: 'here', app: 'stage' });
   await call('/api/staff/first-steps', { action: 'step', step: 'settings' });
@@ -238,20 +261,6 @@ test('réglages selon ce que KaraFun dit : faux, muet, puis liaison coupée ; du
   await title(page, 'Vérifier que « Afficher le QR Code sur l’écran » est décoché');
   assert.deepEqual(await page.locator('.fs-state').allTextContents(), ['vu dans KaraFun', 'confirmé ici', 'plus tard', 'à confirmer']);
   assert.ok(await fits(page));
-
-  await call('/api/staff/first-steps', { action: 'step', step: 'welcome' });
-  const life = page.locator('.fs-life');
-  await title(page, 'Accueillir les clients');
-  more = { autoNewEvening: false };
-  await life.filter({ hasText: 'Supprimer toutes les tables' }).waitFor();
-  more = { oneNight: true };
-  await life.filter({ hasText: 'pour cette soirée seulement' }).waitFor();
-  // La page à imprimer dit la même chose.
-  for (const [extra, text] of [[{}, /sont bons jusqu’à (ce|demain) matin, 8 h/], [{ autoNewEvening: false }, /Supprimer toutes les tables/], [{ oneNight: true }, /pour cette soirée seulement/]]) {
-    more = extra;
-    await page.goto(`${base}/print?key=${key}`);
-    await page.locator('#life', { hasText: text }).waitFor();
-  }
   assert.deepEqual(problems, []);
 });
 
@@ -330,6 +339,86 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   await press(page, 'Ouvrir la soirée');
   await page.waitForURL(/localhost:\d+\/print$/);
   assert.equal((await call('/api/staff/first-steps')).body.done, true);
+  assert.deepEqual(problems, []);
+});
+
+const PC = { KARAOKE_MODE: undefined, KARAOKE_PUBLIC_URL: undefined, KARAOKE_STAFF_URL: undefined, KARAOKE_STAFF_KEY_FILE: undefined };
+test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore la page du bar après un redémarrage, jusqu’à « Les oublier »', async t => {
+  if (!loadPlaywright()) return skipped('Icône de la page du bar en navigateur');
+  const cwd = sandboxCopy(), first = await start(t, { demo: false, env: PC, cwd });
+  await first.call('/api/staff/first-steps', { action: 'finish' });
+  const { page, problems } = await open(t, { width: 390, height: 740 }, { userAgent: IPHONE, hasTouch: true });
+  await page.goto(`${first.base}/staff?key=${first.key}#telephone`);
+  await title(page, 'La page du bar sur votre téléphone');
+  assert.equal(await page.locator('.fs-qr').count(), 0, 'déjà sur un téléphone : pas de QR');
+  assert.equal((await first.state()).staffPhones, 0, 'rien n’est gardé sans le demander');
+  await press(page, 'Mettre l’icône');
+  await page.getByText('Sur l’écran d’accueil').waitFor();
+  assert.ok(await fits(page));
+  const kept = () => new URL(page.url()).searchParams.get('key');
+  const phoneKey = kept();
+  assert.notEqual(phoneKey, first.key);
+  assert.equal((await first.state()).staffPhones, 1);
+  assert.equal(fs.readFileSync(path.join(cwd, 'data', 'staff-phones.json'), 'utf8').includes(phoneKey), false, 'seule son empreinte est gardée');
+  // Fermée, la fenêtre recule d'une étape : l'adresse, donc l'icône, garde la clé.
+  await page.locator('.fs-foot .btn').click();
+  await page.locator('#firstSteps').waitFor({ state: 'hidden' });
+  await page.waitForFunction(wanted => !history.state?.dialog && new URL(location.href).searchParams.get('key') === wanted, phoneKey);
+  await page.goto('about:blank');
+  await page.goto(`${first.base}/staff?key=${first.key}#telephone`);
+  await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('#firstSteps').isVisible(), false, 'proposée une seule fois');
+  await first.stop();
+
+  const second = await start(t, { demo: false, env: PC, cwd, port: first.port });
+  assert.notEqual(second.key, first.key);
+  const status = async key => (await second.call('/api/staff/state', undefined, { 'x-staff-key': key })).status;
+  assert.deepEqual([await status(first.key), await status(phoneKey), await status('x'.repeat(32))], [403, 200, 403]);
+  assert.equal((await fetch(`${second.phones}/staff?key=${phoneKey}`)).status, 403, 'jamais sur le port des clients');
+  await page.goto(`${second.base}/staff?key=${phoneKey}#plus`);
+  await page.locator('#phoneBtn').click();
+  await title(page, 'La page du bar sur votre téléphone');
+  await press(page, 'Mettre l’icône');
+  await page.getByText('Sur l’écran d’accueil').waitFor();
+  assert.deepEqual([kept(), (await second.state()).staffPhones], [phoneKey, 1], 'le même téléphone garde sa clé');
+  await page.locator('.fs-foot .btn').click();
+  assert.equal((await second.call('/api/staff/phone-forget', {})).status, 200);
+  assert.deepEqual([await status(phoneKey), (await second.state()).staffPhones], [403, 0]);
+  assert.deepEqual(problems, []);
+});
+
+test('téléphone chez un hébergeur : son lien, sinon son espace, sinon le QR ; Android et navigateurs sans icône', async t => {
+  if (!loadPlaywright()) return skipped('Page du bar sur un téléphone, mode hébergé');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
+  atEnd(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  const put = settings => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify(settings));
+  const backLink = { text: 'Mon espace', url: 'https://exemple.fr/espace' };
+  put({ backLink, staffPhoneLink: { text: 'Ouvrir sur mon téléphone', url: 'https://exemple.fr/telephone' } });
+  const { base, key, call } = await start(t, { demo: false, env: { KARAOKE_HOST_DIR: dir } });
+  await call('/api/staff/first-steps', { action: 'step', step: 'phone' });
+  const { page, problems } = await open(t);
+  await page.goto(`${base}/staff?key=${key}#premiers-pas`);
+  assert.equal(await page.locator('#firstSteps').getByRole('link', { name: 'Ouvrir sur mon téléphone' }).getAttribute('href'), 'https://exemple.fr/telephone');
+  assert.equal(await page.locator('.fs-qr').count(), 0);
+  put({ backLink });
+  await page.locator('.fs-address', { hasText: 'https://exemple.fr/espace' }).waitFor();
+  assert.equal(await page.locator('.fs-qr').count(), 0);
+  put({});
+  await page.locator('.fs-qr').waitFor();
+
+  for (const [userAgent, text] of [[ANDROID, 'Ajouter à l’écran d’accueil'], [`${ANDROID} Instagram 400`, 'dans Chrome'], [`${IPHONE} DuckDuckGo/7`, 'Continuer dans Safari']]) {
+    const phone = await open(t, { width: 320, height: 640 }, { userAgent, hasTouch: true });
+    await phone.page.goto(`${base}/staff?key=${key}`);
+    await title(phone.page, 'La page du bar sur votre téléphone');
+    await press(phone.page, 'Mettre l’icône');
+    await phone.page.locator('#firstSteps').getByText(text).first().waitFor();
+    assert.ok(await fits(phone.page));
+    const link = phone.page.locator('a[href^="x-safari-"]');
+    if (await link.count()) assert.equal(await link.getAttribute('href'), `x-safari-${base}/staff?key=${key}#telephone`);
+    assert.deepEqual(phone.problems, []);
+  }
+  assert.equal((await call('/api/staff/state')).body.staffPhones, null, 'la clé du serveur ne change pas');
   assert.deepEqual(problems, []);
 });
 

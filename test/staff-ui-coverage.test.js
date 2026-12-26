@@ -5690,7 +5690,7 @@ test('page du bar en mode PC : textes inchangés au caractère près', async () 
     localBaseLabel: 'Wi-Fi local uniquement',
     customBaseHint: 'Cette adresse doit déjà ouvrir l’espace clients de cette application. Teste un QR en 4G/5G avant impression.',
     staffQrIntro: 'Réservé aux gérants. Sur le Wi-Fi du bar, scanne ce QR depuis ton téléphone. Ne le montre pas aux clients\u00a0: il donne accès aux commandes de la soirée.',
-    staffQrHint: 'Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application.',
+    staffQrHint: 'Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application. Un téléphone qui a posé l’icône (« Premiers pas ») garde son accès.',
     stopHint: 'Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.',
   };
   const page = await openPage();

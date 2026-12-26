@@ -54,6 +54,7 @@
 .first-steps .fs-just { color: var(--muted); }
 .first-steps .fs-just.ok { color: var(--ok); }
 .first-steps .fs-foot .fs-ask { flex: 1 0 100%; margin: 0; }
+.first-steps .fs-address { font-weight: 700; overflow-wrap: anywhere; }
 .first-steps .fs-qr { display: block; width: min(240px, 100%); height: auto; margin: 12px auto; border-radius: 12px; background: #fff; }
 .first-steps .fs-apps { display: flex; gap: 8px; margin: 12px 0; }
 .first-steps .fs-apps .btn { min-height: 44px; }

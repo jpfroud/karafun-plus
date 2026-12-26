@@ -1098,12 +1098,13 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 
 ### Guide « Premiers pas » (26 décembre 2026)
 
-Six écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
+Sept écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
 
 - il s'ouvre seul quand rien n'a jamais servi : aucun code KaraFun, aucune personne, aucune soirée, seulement les tables de l'installation. Jamais ailleurs, ni pendant une soirée unique (`S.oneNight`) ;
 - il ne relance jamais la connexion à KaraFun de lui-même : KaraFun limite les lectures par heure ;
 - la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape ;
 - un réglage que KaraFun ne transmet pas n'est jamais présenté comme une détection en attente : l'écran dit que c'est au bar de le confirmer, et le bouton affirme ce qui est vrai (« Oui, c'est coché »). Les réglages que KaraFun montre passent d'abord ;
+- mode PC : la clé du bar change à chaque démarrage. Un téléphone n'a une clé durable que s'il touche « Mettre l'icône » (`lib/staff-phones.js`) ; un simple scan expire comme avant. Le QR du bar vise toujours l'adresse du Wi-Fi : l'adresse publique mène au port des clients, fermé au bar ;
 - une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
 - les images viennent de Windows ; rien n'est affirmé sur le Mac.
 

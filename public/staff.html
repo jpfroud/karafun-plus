@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>File karaoké — page du bar</title>
 <link rel="stylesheet" href="/app.css">
+<!-- Page posée sur l'écran d'accueil d'un téléphone (« Premiers pas »). -->
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Page du bar">
 </head>
 <body class="staff" data-tab="scene">
 <header class="topbar staff-topbar">
@@ -165,7 +170,8 @@
   <section class="card guide-panel" data-tab="plus">
     <div class="section-heading"><div><div class="eyebrow">Aide</div><h2>Premiers pas</h2></div></div>
     <p class="small">De l’ouverture de KaraFun à la première chanson, avec des images.</p>
-    <button type="button" class="btn small" id="guideBtn">Ouvrir le guide</button>
+    <div class="row wrap"><button type="button" class="btn small" id="guideBtn">Ouvrir le guide</button>
+      <button type="button" class="btn small" id="phoneBtn">La page du bar sur un téléphone</button></div>
   </section>
 
   <section class="card diagnostics-panel" data-tab="plus" id="kfPanel">
@@ -298,10 +304,11 @@
       <div class="row wrap"><input id="customBase" type="url" inputmode="url" autocomplete="url" placeholder="https://chant.exemple.fr"><button class="btn small" id="saveBase">Utiliser</button></div>
       <p class="tiny muted" id="customBaseHint">Cette adresse doit déjà ouvrir l’espace clients de cette application. Teste un QR en 4G/5G avant impression.</p>
     </details>
-    <details class="disclosure staff-access"><summary>Accès du bar depuis un téléphone</summary>
+    <details class="disclosure staff-access" id="staffAccess"><summary>Accès du bar depuis un téléphone</summary>
       <p class="small muted" id="staffQrIntro">Réservé aux gérants. Sur le Wi-Fi du bar, scanne ce QR depuis ton téléphone. Ne le montre pas aux clients&nbsp;: il donne accès aux commandes de la soirée.</p>
       <div class="staff-access-inner"><div class="staff-qr"><img id="staffQr" alt="QR code privé pour ouvrir la page du bar sur un téléphone" width="192" height="192"><span id="staffQrError" class="staff-qr-error" hidden>QR indisponible. Redémarre la file karaoké, puis rouvre cette page.</span></div>
-        <div class="small muted" id="staffQrHint">Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application.</div></div>
+        <div class="small muted" id="staffQrHint">Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application. Un téléphone qui a posé l’icône (« Premiers pas ») garde son accès.</div></div>
+      <p class="small" id="staffPhones" hidden><span id="staffPhonesCount"></span> <button type="button" class="btn small" id="forgetPhones">Les oublier</button></p>
     </details>
   </section>
 
@@ -853,6 +860,7 @@
   // Adresse #premiers-pas (hébergeur, favori) : ouvre le guide.
   const guideAsked = () => location.hash === '#premiers-pas';
   let guideWanted = guideAsked();
+  const phoneWanted = location.hash === '#telephone'; // QR du bar
   let activeTab = fromHash() || (TABS.includes(store.get('bar-tab')) ? store.get('bar-tab') : 'scene');
   function setTab(tab, push = true) {
     if (!TABS.includes(tab)) return;
@@ -901,22 +909,48 @@
       const node = Object.assign(document.createElement(tag), attributes, { onload: resolve, onerror: () => { node.remove(); reject(new Error('Guide non chargé : réessaie dans un instant.')); } });
       document.head.append(node);
     }))).catch(error => { guideFiles = null; throw error; });
-  async function openGuide(keys = null) {
+  // Ce téléphone : Android, iPhone, iPad (qui se dit Mac), ou l'icône déjà posée.
+  const agent = String(window.navigator?.userAgent || '');
+  const onPhone = /\b(?:Android|iPhone|iPod|iPad)\b/.test(agent) || (/\bMacintosh\b/.test(agent) && window.navigator.maxTouchPoints > 1);
+  const asApp = window.navigator?.standalone === true || !!window.matchMedia?.('(display-mode: standalone)')?.matches;
+  // Clé qui remplace celle du jour dans l'adresse, donc dans l'icône. Chaque
+  // étape de l'historique a la sienne : elle est remise à chaque retour.
+  let phoneKey = null;
+  const keepAddress = () => {
+    if (!phoneKey) return;
+    try { window.history.replaceState(window.history.state, '', `${location.pathname}?key=${encodeURIComponent(phoneKey)}${location.hash}`); } catch (_) { /* historique indisponible */ }
+  };
+  async function openGuide(keys = null, phone = false) {
     if (!S || $('firstSteps').open) return;
     try {
       await loadGuide();
       await window.FirstSteps.open({ dialog: $('firstSteps'), post, reload: load, link: path => path + kq,
-        qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps') }, S, keys);
+        qr: id => qrSrc(tableOf(id)), show: () => openDialog('firstSteps'), onPhone, asApp,
+        copy: input => copyText(input, 'Adresse copiée.', 'Copie refusée : l’adresse est sélectionnée, copie-la à la main.', true),
+        keepKey(given) { phoneKey = given; keepAddress(); store.set('bar-phone-icon', 'yes'); } }, S, keys, phone);
+      if (phone && onPhone) store.set('bar-phone-icon', 'yes');
     } catch (error) { toast(error.message, true); }
   }
   $('guideBtn').onclick = () => openGuide();
+  $('phoneBtn').onclick = () => openGuide(null, true);
+  $('forgetPhones').onclick = () => {
+    if (confirm('Oublier les téléphones du bar ? Leur icône ne marchera plus après le prochain démarrage : ils devront scanner le QR de nouveau.')) act('/api/staff/phone-forget', {}, 'Téléphones oubliés');
+  };
   // Une fois par chargement de la page : demandé par l'adresse, ou bar tout neuf
   // (jamais pour une soirée unique, S.oneNight).
-  let guideOffered = false;
+  let guideOffered = false, phoneTold = false;
   function offerGuide() {
     if (!guideOffered) {
       guideOffered = true;
-      if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
+      // Téléphone qui vient de scanner le QR du bar : son icône, une seule fois.
+      const icon = onPhone && !asApp && (phoneWanted || S.firstSteps?.step === 'phone') && !store.get('bar-phone-icon');
+      if (!guideWanted && icon) openGuide(null, true);
+      else if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
+    }
+    // L'étape « La page du bar sur votre téléphone » se coche seule.
+    if (onPhone && !phoneTold && S.firstSteps?.step === 'phone' && !S.firstSteps.phone) {
+      phoneTold = true;
+      post('/api/staff/first-steps', { action: 'phone' }).catch(() => { phoneTold = false; });
     }
     window.FirstSteps?.update(S);
   }
@@ -936,6 +970,7 @@
   let keepMenuStep = false;
   document.addEventListener?.('keydown', event => { if (event.key === 'Escape' && openRowMenu) setRowMenu(null); });
   window.addEventListener?.('popstate', event => {
+    keepAddress();
     if (guideAsked()) {
       try { window.history.replaceState({ barTab: activeTab }, '', tabUrl()); } catch (_) { /* */ }
       openGuide();
@@ -2980,6 +3015,10 @@
     $('accessMode').style.color = publicHttps ? 'var(--ok, #167348)' : 'var(--warn, #a35b00)';
     const staffQrSource = '/qr/staff.svg' + kq;
     if ($('staffQr').getAttribute('src') !== staffQrSource) $('staffQr').src = staffQrSource;
+    // L'hébergeur a sa propre connexion : ce QR n'y suffit pas.
+    $('staffAccess').hidden = !!S.hosted?.staffPhoneLink;
+    $('staffPhones').hidden = !S.staffPhones;
+    $('staffPhonesCount').textContent = S.staffPhones > 1 ? `${S.staffPhones} téléphones gardent l’accès d’un soir à l’autre.` : 'Un téléphone garde l’accès d’un soir à l’autre.';
     $('printLink').href = '/print' + kq;
     $('statsLink').href = '/stats' + kq;
     const opts = S.ips.map(ip => `http://${ip.address}:${S.port}`);

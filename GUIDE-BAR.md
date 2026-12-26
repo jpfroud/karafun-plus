@@ -4,7 +4,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 ## L'essentiel en une page
 
-**La toute première fois**, la page du bar ouvre seule « Premiers pas » : six étapes, avec les images de KaraFun, jusqu'à la première chanson lancée. Ensuite, il se retrouve dans « Plus ».
+**La toute première fois**, la page du bar ouvre seule « Premiers pas » : sept étapes, avec les images de KaraFun, jusqu'à la première chanson lancée. Ensuite, il se retrouve dans « Plus ».
 
 **Avant l'ouverture**
 
@@ -80,10 +80,21 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 2. **Allumer la Télécommande**, puis recopier son code.
 3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul (« vu dans KaraFun ») ; le reste, KaraFun ne le dit pas : tu le confirmes toi-même (« Oui, c’est coché »).
 4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
-5. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
-6. **C'est prêt** : ce qu'il faut faire chaque soir.
+5. **La page du bar sur votre téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
+6. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
+7. **C'est prêt** : ce qu'il faut faire chaque soir.
 
 La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
+
+### La page du bar sur un téléphone
+
+« Plus » → « Premiers pas » → « La page du bar sur un téléphone » montre un QR privé : scanne-le avec le téléphone du bar, jamais devant les clients. Avec la file sur un PC, le téléphone doit être sur le même Wi-Fi que lui.
+
+Le téléphone propose alors, une seule fois, « Mettre l'icône » : la page du bar s'ouvre ensuite d'un toucher, les soirs suivants aussi. Le même bouton de « Plus », touché sur le téléphone, montre de nouveau les gestes.
+
+- Sur un PC, le QR change à chaque démarrage. Seul un téléphone où tu as touché « Mettre l'icône » garde son accès.
+- Téléphone perdu, ou employé parti : « Plus » → « Accès et QR » → « Accès du bar depuis un téléphone » → « Les oublier », puis redémarre la file.
+- L'icône n'ouvre plus rien ? L'adresse du PC sur le Wi-Fi a changé : retire l'icône, scanne le QR de nouveau et repose-la.
 
 ### Lancer la file
 
@@ -1386,6 +1397,7 @@ Tout est dans le dossier `data`, enregistré au fil de la soirée :
 | `data/battle-vote.json` | le vote Battle |
 | `data/default-options.json` | tes options par défaut, s'il y en a |
 | `data/bar.json` | le nom et le logo du bar, s'il y en a |
+| `data/staff-phones.json` | les téléphones qui ont posé l'icône de la page du bar, sous forme d'empreintes |
 | `data/last-karafun-code.json` | le dernier code de télécommande saisi |
 | `data/karafun-login.json` | le nom de la file dans KaraFun, et ce qui l'y fait reconnaître après un redémarrage |
 | `data/soirees/` | le journal et les statistiques de chaque soirée |

@@ -5,7 +5,7 @@
 // du bar reçoit déjà : il n'interroge jamais KaraFun de lui-même.
 (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c]);
-  const STEPS = ['where', 'remote', 'settings', 'try', 'welcome', 'ready'];
+  const STEPS = ['where', 'remote', 'settings', 'try', 'phone', 'welcome', 'ready'];
   const APPS = { karafun: 'KaraFun', stage: 'KaraFun Stage' };
   // Une image par endroit de KaraFun, à sa taille réelle ; `marks` : zones
   // entourées et numérotées par la page (gauche, haut, largeur, hauteur).
@@ -69,6 +69,7 @@
   let closedSince = null, loadedAt = null, playedAt = null, lastScreen = '';
   // `told` : ce que KaraFun a dit de chaque réglage ; `away` : le bar est parti dans KaraFun.
   let told = {}, away = false;
+  let icon = false; // gestes de l'icône montrés sur ce téléphone
   const guide = () => S.firstSteps || {};
   const app = () => (mode === 'help' ? helpApp : null) || guide().app || 'karafun';
 
@@ -92,6 +93,7 @@
   }
   const appSwitch = () => `<div class="fs-apps" role="group" aria-label="KaraFun utilisé">${Object.entries(APPS).map(([key, name]) =>
     `<button type="button" class="btn small${app() === key ? ' on' : ''}" data-fs="app" data-value="${key}" aria-pressed="${app() === key}">${name}</button>`).join('')}</div>`;
+  const outside = (link, look = '') => `<a class="btn${look}" href="${esc(link.url)}" target="_blank" rel="noreferrer">${esc(link.text)}</a>`;
   const button = (action, label, { primary = false, value = '', off = false, small = false } = {}) =>
     `<button type="button" class="btn${primary ? ' primary' : ''}${small ? ' small' : ''}" data-fs="${action}"${value ? ` data-value="${esc(value)}"` : ''}${off || busy ? ' disabled' : ''}>${esc(label)}</button>`;
   const tick = (done, label) => `<li class="${done ? 'done' : ''}"><span aria-hidden="true">${done ? '✓' : '○'}</span> ${esc(label)}<span class="sr-only">${done ? ' : fait' : ' : pas encore'}</span></li>`;
@@ -161,10 +163,10 @@
   }
 
   function tryScreen() {
-    const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'welcome' });
+    const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'phone' });
     if (!t) return { title, body: '<p>La table d’essai n’est plus là.</p>', main: button('step', 'Préparer l’essai', { primary: true, value: 'try' }) + skip };
     const ticks = `<ul class="fs-ticks" >${tick(t.arrived, 'Téléphone arrivé')}${tick(t.chosen, 'Chanson choisie')}${tick(t.started, 'Chanson lancée')}</ul>`;
-    if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'welcome' }) };
+    if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'phone' }) };
     if (t.chosen) {
       loadedAt = t.loaded ? loadedAt || Date.now() : null;
       if (!loadedAt) playedAt = null;
@@ -186,15 +188,49 @@
         <p class="small">Pas de téléphone ? <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page des chanteurs ici</a></p>${ticks}`, main: skip };
   }
 
+  // --- la page du bar sur un téléphone : l'ordinateur montre comment l'ouvrir,
+  // le téléphone comment en poser l'icône.
+  const PHONE_TITLE = 'La page du bar sur votre téléphone';
+  function phoneAccess() {
+    const { staffPhoneLink: link, backLink: home } = S.hosted || {};
+    if (link) return `<p>Ouvrir la page du bar sur le téléphone :</p><p>${outside(link, ' primary')}</p>`;
+    // L'hébergeur a sa propre connexion : le QR d'ici n'y suffit pas.
+    if (home) return `<p>Sur le téléphone, ouvrir « ${esc(home.text)} », puis la page du bar :</p><p class="fs-address">${esc(home.url)}</p>`;
+    const server = S.app?.mode === 'server';
+    if (!server && !S.ips?.length) return note('L’ordinateur n’est relié à aucun réseau. Le connecter au Wi-Fi du bar, puis revenir ici.', 'bad');
+    return `<p>Ouvrir l’appareil photo du téléphone et viser ce QR code.</p><img class="fs-qr" src="${esc(host.link('/qr/staff.svg'))}" alt="QR code privé de la page du bar" width="240" height="240">
+      <p class="small"><b>À ne pas montrer aux clients :</b> il ouvre la page du bar. ${server ? 'Il marche en Wi-Fi et en 4G/5G.' : 'Le téléphone doit être sur le même Wi-Fi que l’ordinateur.'}</p>`;
+  }
+  // Comme homeScreenStep (client.html) : Safari, Chrome, Firefox et Edge posent
+  // une icône sur iPhone ; Brave, d'autres et les pages ouvertes dans une
+  // application, non.
+  function iconWay() {
+    const browser = String(navigator.userAgent || ''), inside = /\b(?:Instagram|FBAN|FBAV|FB_IAB|Snapchat|TikTok|musical_ly)\b|; wv\)/i.test(browser);
+    if (/Android/.test(browser)) return inside ? 'browser' : 'android';
+    return navigator.brave || inside || !/\bSafari\//.test(browser) || /\b(?:OPiOS|OPT|GSA|DuckDuckGo|Ddg)\//.test(browser) ? 'safari' : 'iphone';
+  }
+  const iconButton = () => icon || host.asApp ? '' : button('icon', 'Mettre l’icône', { primary: true });
+  const SHARE = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M8 10H5v11h14V10h-3"/></svg>';
+  function iconSteps() {
+    if (host.asApp) return note('✓ La page du bar a déjà son icône sur ce téléphone.', 'ok');
+    if (!icon) return `<p>Avec une icône sur l’écran d’accueil, la page du bar s’ouvre d’un toucher, ce soir et les suivants.</p>`;
+    const way = iconWay(), list = steps => `<p>Sur ce téléphone, dans le navigateur :</p><ol class="fs-steps">${steps.map(step => `<li>${step}</li>`).join('')}</ol>`;
+    if (way === 'android') return list(['Toucher ⋮, le menu du navigateur.', 'Choisir « Ajouter à l’écran d’accueil », puis confirmer.', 'La prochaine fois, toucher cette icône.']);
+    if (way === 'iphone') return list([`Toucher Partager ${SHARE}. Il se cache parfois dans le menu, à côté de l’adresse.`, 'Choisir « Sur l’écran d’accueil », plus bas dans la liste, puis « Ajouter ».', 'La prochaine fois, toucher cette icône.']);
+    const address = `${location.origin}${location.pathname}${location.search}#telephone`;
+    return `<p>${way === 'safari' ? 'Ce navigateur ne pose pas d’icône. Safari, oui.' : 'Cette application ne pose pas d’icône. Ouvrir la page dans Chrome : copier son adresse, puis la coller dans Chrome.'}</p>
+      ${way === 'safari' ? `<p><a class="btn primary" href="x-safari-${esc(address)}">Continuer dans Safari</a></p><p class="small">Safari ne s’ouvre pas ? Copier l’adresse, puis la coller dans Safari.</p>` : ''}
+      <div class="fs-code"><label for="fsAddress">Adresse privée, à ne donner à personne</label><div class="row"><input id="fsAddress" type="text" readonly value="${esc(address)}">${button('copy', 'Copier')}</div></div>`;
+  }
+  function phoneScreen() {
+    const here = host.onPhone, seen = !!guide().phone, ready = here ? icon || host.asApp : seen;
+    return { title: PHONE_TITLE, body: here ? iconSteps()
+      : `<p>Plus pratique que l’ordinateur : la file, « Lecture » et les réglages, dans la main.</p>${seen ? `${note('✓ La page du bar est ouverte sur un téléphone.', 'ok')}<p>Ce téléphone montre comment garder la page à portée, avec une icône.</p>` : phoneAccess()}`,
+    main: (here ? iconButton() : '') + button('step', ready ? 'Continuer' : 'Plus tard', { primary: ready, value: 'welcome' }) };
+  }
+
   // Sans nombre de places, une table n'inscrit personne : la table 1 de l'installation n'en a pas.
   const tableCount = () => (S.tables || []).filter(table => table.id !== 'Comptoir' && table.headcount).length;
-  // Jusqu'à quand servent les QR des tables et de la soirée privée : la règle de
-  // evening-bounds.js. Dit aussi sur la page à imprimer (print.html).
-  function qrLife(state) {
-    if (state.oneNight || state.hosted?.clientAccess) return 'Ces QR servent pour cette soirée seulement, tant qu’elle est ouverte.';
-    if (state.autoNewEvening === false) return 'Ces QR servent jusqu’à « Supprimer toutes les tables », dans « Fin de soirée ». Ensuite, il en faut de nouveaux.';
-    return `Ces QR sont bons jusqu’à ${new Date().getHours() < 8 ? 'ce' : 'demain'} matin, 8 h. Ensuite, il en faut de nouveaux.`;
-  }
   const PANELS = {
     tables: () => {
       const count = tableCount();
@@ -215,7 +251,7 @@
       `<label class="fs-choice"><input type="checkbox" name="fs-welcome" id="fs-welcome-${key}" value="${key}"${welcome.has(key) ? ' checked' : ''}> <span>${label}</span></label>${welcome.has(key) ? `<div class="fs-panel">${PANELS[key]()}</div>` : ''}`).join('');
     const done = welcome.size > 0 && [...welcome].every(key => ready[key]);
     return { title: 'Accueillir les clients', body: `<fieldset><legend>Le bar accueille (plusieurs choix possibles) :</legend>${cards}</fieldset>
-      ${welcome.size === 1 && welcome.has('solo') ? '' : `<p class="small muted fs-life">${qrLife(S)}</p>`}`, main: button('step', done ? 'Continuer' : 'Plus tard', { primary: done, value: 'ready' }) };
+      <p class="small muted">Un QR sert pour une soirée. Le lendemain, il en faut de nouveaux.</p>`, main: button('step', done ? 'Continuer' : 'Plus tard', { primary: done, value: 'ready' }) };
   }
   // L'hébergeur ouvre l'accès des clients soirée par soirée : son lien d'abord.
   const eveningLink = () => S.hosted && !S.hosted.openUntil && S.hosted.clientAccess?.link || null;
@@ -223,9 +259,9 @@
       <li>Ouvrir KaraFun. En haut de la page du bar, lire « KaraFun connecté ». Sinon, toucher « Reconnecter ».</li>
       <li>Montrer les QR du soir, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
       <li>Toucher « Lecture » entre deux chansons, ou cocher « Lecture automatique ».</li>
-      <li>En cas de doute : ${at('Plus', 'Premiers pas')}.</li></ol>`,
+      <li>En cas de doute, ou pour ouvrir la page du bar sur un téléphone : ${at('Plus', 'Premiers pas')}.</li></ol>`,
   main: `${eveningLink() ? button('evening', eveningLink().text) : ''}${button('finish', 'Terminer', { primary: !eveningLink() })}` });
-  const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, welcome: welcomeScreen, ready: readyScreen };
+  const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, phone: phoneScreen, welcome: welcomeScreen, ready: readyScreen };
 
   function screen() {
     if (mode === 'help') {
@@ -234,6 +270,10 @@
         ${stageOnly ? '' : appSwitch()}${helpKeys.map(key => `<section class="fs-help"><h3>${esc(GESTURES[key].title)}</h3>${gesture(key)}${GESTURES[key].read ? '' : `<p class="fs-ask">KaraFun ne nous dit pas si ${GESTURES[key].answer} : c’est à vérifier à l’œil.</p>`}</section>`).join('')}
         <div class="fs-foot">${button('close', 'Fermer', { primary: true })}</div>`;
     }
+    // Hors du guide, depuis « Plus » ou au premier passage d'un téléphone.
+    if (mode === 'phone') return `<div class="fs-head"><div><h2 id="fsTitle" tabindex="-1">${PHONE_TITLE}</h2></div><button type="button" class="alert-close" data-fs="close" aria-label="Fermer">×</button></div>
+        ${note(message, 'bad')}${host.onPhone ? iconSteps() : phoneAccess()}
+        <div class="fs-foot">${host.onPhone && iconButton() ? iconButton() + button('close', 'Plus tard') : button('close', 'Fermer', { primary: true })}</div>`;
     const step = STEPS.includes(guide().step) ? guide().step : 'where', index = STEPS.indexOf(step), { title, body, main } = SCREENS[step]();
     const lost = ['settings', 'try'].includes(step) && !S.kf?.ready;
     return `<div class="fs-head"><div><p class="eyebrow">Premiers pas, étape ${index + 1} sur ${STEPS.length}</p><h2 id="fsTitle" tabindex="-1">${esc(title)}</h2></div>
@@ -302,6 +342,9 @@
     check: value => run(() => act({ action: 'check', key: value })),
     later: value => { later.add(value); draw(); },
     play: () => run(async () => { await host.post('/api/staff/kf', { action: 'play' }); playedAt = Date.now(); }),
+    // Le téléphone reçoit d'abord une adresse qui marche encore demain.
+    icon: () => run(async () => { host.keepKey((await host.post('/api/staff/phone-keep')).key); icon = true; }),
+    copy: () => host.copy(dialog.querySelector('#fsAddress')),
     solo: () => run(async () => { invite = (await host.post('/api/staff/solo-invite', { tableId: 'Comptoir' })).qr; }),
     party: () => run(() => host.post('/api/staff/private-event', { enabled: true })),
     evening: () => run(async () => { const { url } = eveningLink(); await act({ action: 'finish' }); window.location.assign(url); }),
@@ -338,13 +381,16 @@
 
   window.FirstSteps = {
     // `keys` : l'aide de ces gestes ; sans eux, le guide à l'étape en cours.
-    async open(given, state, keys = null) {
+    // `phone` : la page du bar sur un téléphone, hors du guide.
+    async open(given, state, keys = null, phone = false) {
       setup(given);
-      S = state; shown = ''; lastScreen = ''; message = null; told = {};
+      S = state; shown = ''; lastScreen = ''; message = null; told = {}; icon = false;
       if (keys) {
         helpKeys = keys.filter(key => GESTURES[key]);
         helpApp = guide().app || (keys.includes('rotation') || keys.includes('guests') ? 'stage' : null);
         mode = 'help';
+      } else if (phone) {
+        mode = 'phone';
       } else {
         choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = playedAt = null;
         try { await act({ action: 'open' }); await host.reload(); }
@@ -355,6 +401,5 @@
       draw();
     },
     update(state) { S = state; draw(); },
-    qrLife,
   };
 })();

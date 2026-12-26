@@ -13,9 +13,10 @@ const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test')
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const MIN = 60000;
-const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null };
-const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null, openUntil: null };
+const OFF = { appName: null, barName: null, backLink: null, staffPhoneLink: null, message: null, serviceEndsAt: null, clientAccess: null };
+const VIEW_OFF = { appName: null, backLink: null, staffPhoneLink: null, message: null, serviceEndsAt: null, clientAccess: null, openUntil: null };
 const FULL = { appName: 'Mon karaoké', barName: 'Le Petit Bar', backLink: { text: 'Mon espace', url: 'https://exemple.fr/espace?bar=1' },
+  staffPhoneLink: { text: 'Ouvrir sur mon téléphone', url: 'https://exemple.fr/telephone' },
   message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } },
   clientAccess: { open: false, until: null, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/espace' } } };
 
@@ -68,6 +69,7 @@ test('valeur abîmée : elle seule est écartée, et le journal le dit une fois'
     barName: [false, '', ['x']],
     backLink: ['https://exemple.fr', { text: 'x' }, { url: 'https://exemple.fr' }, ...['http://exemple.fr', 'javascript:alert(1)', ' https://exemple.fr',
       '//exemple.fr', 'data:text/html,x', 'https://', 'https://moi:secret@exemple.fr', 'http://localhost.exemple.fr/', 'http://localhost:80@exemple.fr/', 'http://127.0.0.1/', `https://exemple.fr/${'x'.repeat(500)}`, 5].map(url => ({ text: 'x', url }))],
+    staffPhoneLink: ['https://exemple.fr', { text: 'x' }, { text: 'x', url: 'http://exemple.fr' }, { text: 'x', url: 'javascript:alert(1)' }],
     message: ['texte', [], {}, { text: 3 }, { level: 'info' }],
     clientAccess: [true, 'oui', [], {}, { open: 'false' }, { open: null }, { open: 0 }],
     serviceEndsAt: [0, 'demain', '2026-12-26', '2026-12-26T02:00:00', '2026-13-40T02:00:00Z', {}],

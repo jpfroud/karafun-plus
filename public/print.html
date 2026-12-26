@@ -30,16 +30,14 @@
   .card.event-card img { width: 340px; height: auto; max-width: 100%; }
   .card.event-card .url { font-size: 13px; }
   @media screen and (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
-  @media print { .bar, .check, #life { display: none; } body { margin: 0; } .notice { background: #fff; } .grid { gap: 8px; } }
+  @media print { .bar, .check { display: none; } body { margin: 0; } .notice { background: #fff; } .grid { gap: 8px; } }
 </style>
 </head>
 <body>
 <div class="bar"><a id="back" href="/staff">← Page du bar</a> <button id="printBtn" disabled>Imprimer</button> <span id="info"></span></div>
 <div class="notice" id="accessNotice" role="status">Vérification du type d'accès des QR codes…</div>
 <label class="check" id="confirmBox"><input type="checkbox" id="confirmAccess" disabled> <span id="confirmLabel">Je vérifie l'accès des clients avant d'imprimer.</span></label>
-<p id="life"></p>
 <div class="grid" id="grid"></div>
-<script src="/first-steps.js"></script>
 <script>
 (async () => {
   const key = new URLSearchParams(location.search).get('key') || '';
@@ -82,8 +80,6 @@
       notice.textContent = 'Aucun QR code à imprimer.';
       return;
     }
-    // Même phrase que le guide « Premiers pas ».
-    document.getElementById('life').textContent = window.FirstSteps?.qrLife(S) || '';
     const missing = tables.filter(t => !t.url || !t.qrUrl);
     const publicHttps = isPublicHttps(S.phoneBase || '');
     // L'hébergeur répond de l'adresse : rien à vérifier ni à confirmer ici.

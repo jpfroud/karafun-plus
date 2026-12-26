@@ -74,6 +74,7 @@ const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
 const { createFirstSteps } = require('./lib/first-steps');
+const { createStaffPhones } = require('./lib/staff-phones');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -806,6 +807,8 @@ const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase });
+// Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
+const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 // Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
 const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-pas.json'), disk: fs, persistent: !DEMO, log: appLog,
   // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
@@ -4249,7 +4252,7 @@ function staffState() {
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
     autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(),
-    firstSteps: firstSteps.view({ busy: guestsHere() }),
+    firstSteps: firstSteps.view({ busy: guestsHere() }), staffPhones: staffPhones?.count() ?? null,
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
@@ -4493,6 +4496,14 @@ function phoneBase() {
   return `http://${ip}:${PORT}`;
 }
 
+// Adresse de la page du bar pour un téléphone. Mode PC : toujours celle du
+// Wi-Fi, car l'adresse publique mène au port des clients, fermé au bar.
+function staffBase() {
+  if (SERVER) return SERVER.staffUrl;
+  const base = phoneBase(), own = lanAddresses().map(({ address }) => `http://${address}:${PORT}`);
+  return own.length && !own.includes(base) ? own[0] : base;
+}
+
 // Appelée aussi pendant le chargement du module, par readServerConfig (section
 // « mode serveur ») : elle ne lit que son argument, car une const ou un let de
 // module déclaré après cette section n'est pas encore initialisé à ce moment-là.
@@ -4627,7 +4638,7 @@ function isStaff(req, u) {
   const supplied = u.searchParams.get('key') || req.headers['x-staff-key'];
   if (typeof supplied !== 'string') return false;
   const actual = Buffer.from(STAFF_KEY), candidate = Buffer.from(supplied);
-  return candidate.length === actual.length && crypto.timingSafeEqual(candidate, actual);
+  return (candidate.length === actual.length && crypto.timingSafeEqual(candidate, actual)) || !!staffPhones?.has(supplied);
 }
 
 // Caddy pose ce marqueur uniquement après le mot de passe des gérants et
@@ -8311,6 +8322,19 @@ const handlers = {
     if (body.action === 'check' && checks.pause && checks.qr) settings.startReminderDone = journal.startedAt;
     return { ok: true };
   },
+  // Icône de la page du bar sur un téléphone : une clé qui marche encore après
+  // un redémarrage. Mode serveur : celle du bar, qui reste la même.
+  'POST /api/staff/phone-keep': async req => {
+    if (!staffPhones) return { ok: true, key: STAFF_KEY };
+    const known = staffPhones.count(), key = staffPhones.keep(req.headers['x-staff-key']);
+    if (staffPhones.count() !== known) sched.note('Un téléphone garde l’accès à la page du bar.', 'staff');
+    return { ok: true, key };
+  },
+  'POST /api/staff/phone-forget': async () => {
+    staffPhones?.forget();
+    sched.note('Les téléphones du bar sont oubliés : ils devront scanner le QR de nouveau.', 'staff');
+    return { ok: true };
+  },
   // « Oui, c'est vérifié » du rappel de début de soirée : fermé sur tous les appareils,
   // seulement pour la soirée que la page affichait.
   'POST /api/staff/start-reminder/done': async (req, res, body) => {
@@ -8939,8 +8963,8 @@ const server = http.createServer(async (req, res) => {
       if (m) { const pp = sched.people.get(m[1]); if (!pp || !pp.photo) return send(res, 404, ''); return send(res, 200, pp.photo.buf, pp.photo.type, { 'Cache-Control': 'max-age=60' }); }
       if (p === '/qr/staff.svg') {
         if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
-        // Mode serveur : le QR des gérants vise l'adresse HTTPS de la page du bar.
-        const target = `${SERVER ? SERVER.staffUrl : phoneBase()}/staff?key=${STAFF_KEY}`;
+        // « #telephone » : la page y propose son icône, une fois.
+        const target = `${staffBase()}/staff?key=${STAFF_KEY}#telephone`;
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
