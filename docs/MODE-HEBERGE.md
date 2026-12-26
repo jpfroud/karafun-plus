@@ -79,8 +79,8 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Nom du bar** : déjà rempli, et montré aux clients. Il suit le fichier jusqu'au premier « Enregistrer » du bar dans « Nom et logo » ; ensuite, le choix du bar l'emporte toujours, même un nom vide.
 - **Lien de retour** : à côté du nom de l'application.
 - **Page du bar sur un téléphone** : `staffPhoneLink` mène à la page de l'hébergeur qui connecte le téléphone du bar. Il remplace le QR de l'application, qui ne suffit pas quand l'hébergeur a sa propre connexion.
-- **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier.
-- **Fin de service** : annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
+- **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier. Avec `songAllowance.max` à 0, le message passe dans le bloc qui dit que la file attend.
+- **Fin de service** : si le fichier n'a pas de `message`, annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
 - **Fermer la soirée** : `closeEveningLink` paraît dans « Plus » → « Fin de soirée ». L'application ne ferme rien elle-même : le lien mène à la page de l'hébergeur. Retire-le du fichier quand aucune soirée n'est ouverte.
 - **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
 - **Assistance en cours** : « Quelqu'un vous aide en ce moment », et si cette personne regarde ou peut agir. Ce bandeau ne se ferme pas ; il disparaît à l'heure `until`.
@@ -120,6 +120,8 @@ Avec `songAllowance`, l'application ne lance que `max` chansons en tout. Ensuite
 
 Le bar lit « Essai : encore 3 chansons », avec le lien. À zéro, un bandeau dit que les chansons d'essai sont passées et que la file est gardée, avec le lien en bouton ; les boutons qui envoient un titre donnent la même raison. Les clients voient seulement « Petite pause. La file est gardée, elle reprend bientôt. », sans heure de passage.
 
+`max` à 0 arrête l'accès, avant une soirée comme après. Le bandeau montre alors ton `message`, s'il y en a un, à la place de sa phrase, et un seul bouton : `songAllowance.link`, sinon le lien du message. Sans message : « La file est gardée. Elle repart dès que la soirée est ouverte. »
+
 ## Changer un réglage en marche
 
 Écris le nouveau contenu dans un autre fichier du même dossier, puis renomme-le en `hebergeur.json`. La page du bar le montre en quelques secondes, sans redémarrage. Pour retirer un message, retire `message` du fichier.
@@ -144,7 +146,7 @@ Sur une installation neuve, la page du bar ouvre seule un guide en huit étapes,
 
 **Mettre la page du bar sur un téléphone.** L'étape 6 montre `staffPhoneLink`. Sans lui, elle dit d'ouvrir `backLink` depuis le téléphone ; sans aucun des deux, elle montre le QR de l'application. Elle se coche seule dès que la page du bar s'ouvre sur un téléphone, où elle propose alors une icône pour l'écran d'accueil. L'icône reprend l'adresse de la page, avec la clé du bar : ta connexion reste demandée.
 
-**Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide montre ce lien à côté de « Terminer », « à faire quand vos clients arrivent », et la page du bar affiche « Soirée pas encore ouverte » avec le lien. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
+**Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide montre ce lien à côté de « Terminer », « à faire quand vos clients arrivent », et la page du bar affiche « Soirée pas encore ouverte » avec le lien, sauf si le bloc des chansons permises montre déjà un bouton. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
 
 **Imprimer les QR.** L'hébergeur répond de leur adresse : la page d'impression ne demande aucune vérification.
 

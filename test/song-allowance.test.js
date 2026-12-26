@@ -230,6 +230,12 @@ test('boutons du bar : titre d’essai compté puis refusé, « Lecture » sans 
   assert.deepEqual(f.kf.sent, [702]);
 });
 
+test('aucune chanson permise : le refus dit que la file repart, pas que la soirée n’a jamais ouvert', async () => {
+  const f = harness(limitOf(0));
+  f.singers(1);
+  await assert.rejects(f.handlers['POST /api/staff/kf'](null, null, { action: 'play' }), { message: 'La file est gardée. Elle repart dès que la soirée est ouverte.' });
+});
+
 test('« Je suis là » n’est demandé à personne pendant l’attente', () => {
   const f = harness(limitOf(1, { used: 1 }));
   f.singers(2);
@@ -356,5 +362,65 @@ test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause d
   for (const page of clients) await page.locator('#breakBox').waitFor({ state: 'hidden' });
   for (const page of bars.slice(0, 1)) await page.locator('[data-alert="allowance"]').waitFor({ state: 'detached' });
   assert.deepEqual((await staff('/api/staff/report')).songAllowance, { ref: 'd-1', used: 2 }, 'soirée ouverte : le compte ne bouge plus');
+  assert.deepEqual(problems, []);
+});
+
+// Accès arrêté par l'hébergeur (`max` à 0), avant une soirée comme après.
+test('en navigateur, accès fini : le texte de l’hébergeur dans le bloc, un seul bouton ; sans message, une phrase vraie', async t => {
+  const chromium = loadPlaywright();
+  if (!chromium) return skipped('Accès fini en navigateur');
+  const dir = folder(t), kept = 'La file est gardée. Elle repart dès que la soirée est ouverte.';
+  const access = { open: false, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/soiree' } };
+  const message = { level: 'info', text: 'Ton accès est terminé. La file est <b>gardée</b>.', link: { text: 'Voir', url: 'https://exemple.fr/voir' } };
+  const none = { ref: 'd-2', max: 0, link: LINK };
+  put(dir, { clientAccess: access, songAllowance: none, message });
+  const { base, key, staff } = await start(t, dir);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'fr-FR' }), problems = [], shots = process.env.KARAOKE_CAPTURES;
+  page.on('pageerror', error => problems.push(error.message));
+  // Ce que le bar lit et peut toucher : [bloc, boutons d'adresse, message à part, ligne sous le titre].
+  const seen = () => page.evaluate(() => {
+    const block = document.querySelector('[data-alert="allowance"]'), line = document.getElementById('eveningLine');
+    return [block?.querySelector('span').textContent, [...document.querySelectorAll('[data-alert="allowance"] a, [data-alert="host"] a, #eveningLine:not([hidden]) a')].map(a => a.href),
+      document.querySelectorAll('[data-alert="host"]').length, line.hidden ? '' : line.textContent];
+  });
+  const shows = async (content, wanted, why) => {
+    put(dir, content);
+    for (let i = 0; i < 80 && JSON.stringify(await seen()) !== JSON.stringify(wanted); i++) await page.waitForTimeout(100);
+    assert.deepEqual(await seen(), wanted, why);
+  };
+  await page.goto(`${base}/staff?key=${key}`);
+  await shows({ clientAccess: access, songAllowance: none, message }, [message.text, [LINK.url], 0, ''], 'une fois son texte, une fois son bouton');
+  assert.equal(await page.locator('[data-alert="allowance"] .alert-close').count(), 0, 'le bloc ne se ferme pas');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (shots) await page.screenshot({ path: path.join(shots, 'acces-fini.png') });
+  await shows({ clientAccess: access, songAllowance: { ...none, link: undefined }, message }, [message.text, [message.link.url], 0, ''], 'à défaut, le lien du message');
+  await shows({ clientAccess: access, songAllowance: none }, [kept, [LINK.url], 0, ''], 'sans message');
+  await shows({ clientAccess: access, songAllowance: { ...none, link: undefined } }, [kept, [access.link.url], 0, 'Soirée pas encore ouverte. Ouvrir la soirée'], 'bloc sans bouton : la ligne garde le sien');
+  await shows({ clientAccess: access, message }, [undefined, [access.link.url, message.link.url], 1, 'Soirée pas encore ouverte. Ouvrir la soirée'], 'sans limite : comme avant');
+  await shows({ songAllowance: { ref: 'd-3', max: 1, used: 1, link: LINK }, message },
+    ['Votre chanson d’essai est passée. La file est gardée, elle reprend dès que la soirée est ouverte.', [LINK.url, message.link.url], 1, ''], 'chansons d’essai passées : comme avant');
+
+  // Le guide, ouvert par-dessus, dit la même chose.
+  put(dir, { songAllowance: none, message });
+  await staff('/api/staff/first-steps', { action: 'step', step: 'launch' });
+  await page.goto('about:blank');
+  await page.goto(`${base}/staff?key=${key}#premiers-pas`);
+  const guideSays = text => page.waitForFunction(wanted => document.querySelector('dialog[open] .fs-note')?.textContent === wanted, text);
+  await guideSays(message.text);
+  put(dir, { songAllowance: none });
+  await guideSays(kept);
+
+  // Fin proche : l'hébergeur prévient, l'application ne le répète pas.
+  await page.goto('about:blank');
+  const end = new Date(Date.now() + 10 * 60000);
+  put(dir, { clientAccess: { ...access, open: true }, serviceEndsAt: end.toISOString(), message: { ...message, text: 'Ton accès finit dans 10 minutes. La file sera gardée.' } });
+  await staff('/api/staff/first-steps', { action: 'finish' });
+  await page.goto(`${base}/staff?key=${key}`);
+  await page.locator('[data-alert="host"]').waitFor();
+  assert.equal(await page.locator('[data-alert="service"]').count(), 0);
+  assert.match(await page.textContent('#eveningLine'), /^Soirée ouverte jusqu’à /);
+  if (shots) await page.screenshot({ path: path.join(shots, 'fin-proche.png') });
   assert.deepEqual(problems, []);
 });
