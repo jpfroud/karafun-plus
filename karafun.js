@@ -720,7 +720,10 @@ class KaraFunBridge extends EventEmitter {
     if (this._phase !== 'retry') return;
     const limit = this._limitActive(now);
     if (limit) {
-      if (this._pageWait && this.retryAt < limit.until) this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' });
+      if (!this._pageWait || this.retryAt >= limit.until) return;
+      // Vérification d'une URL gardée : elle est réessayée en attendant.
+      if (this._kcs) { this._kcs.check = false; this._retry(LEFT_REASON); }
+      else this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' });
     } else if (this._pageGranted && this._autoLeft(now) > 0) {
       // Vérification de l'URL gardée : la connexion est refaite d'abord, et lit
       // la page si la session est toujours vide.
@@ -1329,7 +1332,10 @@ class KaraFunBridge extends EventEmitter {
     // URL KCS de la dernière découverte réussie : pas de page à relire, sauf
     // vérification après 20 échecs (et seulement s'il reste du budget).
     const kcs = this._kcs?.code === this.code ? this._kcs : null;
-    if (kcs?.check && !this._canReadPage(byBar)) kcs.check = false;
+    // Refus dit par l'hébergeur entre-temps : l'URL reste réessayée.
+    this._followHostLimit();
+    const host = !!this._hostPages(), limited = host && !!this._limitActive();
+    if (kcs?.check && (limited || !this._canReadPage(byBar))) kcs.check = false;
     if (kcs && !kcs.check) {
       this._record('info', 'connexion', { ...opening, urlGardee: true });
       try { this._openKcs(this._kcs.url, active, { kept: true }); }
@@ -1337,9 +1343,7 @@ class KaraFunBridge extends EventEmitter {
       return;
     }
     // Filet de sécurité : les relances sont déjà prévues dans le budget.
-    this._followHostLimit();
-    const host = !!this._hostPages();
-    if (host && this._limitActive()) { this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' }); return; }
+    if (limited) { this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' }); return; }
     if (!this._canReadPage(byBar)) {
       const reason = host ? HOST_WAIT_REASON : BUSY_REASON;
       // Hébergeur : la série de « KaraFun fermé » continue après l'attente, sans repartir.

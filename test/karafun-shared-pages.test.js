@@ -332,6 +332,30 @@ test('KaraFun relancé en pleine soirée avec une autre session : le bar demande
   assert.equal(b.wants(), null);
 });
 
+test('refus reçu ailleurs pendant une coupure : la page attend, la connexion gardée est toujours réessayée', async t => {
+  const b = bar(t, { max: 12 });
+  b.boot().connect(CODE, { byBar: false });
+  await b.run(60);
+  b.net.socket = ws => accept(ws, { empty: true });
+  b.host.pages = { hour: EIGHT, max: 12, until: EIGHT + HOUR };
+  b.sockets.at(-1).receive({ type: 'remote.AppLeftEvent', payload: {} });
+  await b.run(120);
+  assert.equal(b.reads.length, 1);
+  assert.ok(b.sockets.length > 4, `${b.sockets.length} connexions`);
+  b.net.socket = accept;
+  await b.run(35);
+  assert.deepEqual([b.bridge.ready, b.reads.length], [true, 1]);
+  // Le refus arrive juste après la décision de vérifier la page.
+  b.host.pages = { hour: EIGHT, max: 12, until: null };
+  b.bridge._limit = null;
+  b.net.socket = ws => { b.host.pages = { hour: EIGHT, max: 12, until: EIGHT + HOUR }; accept(ws, { empty: true }); };
+  b.sockets.at(-1).receive({ type: 'remote.AppLeftEvent', payload: {} });
+  await b.run(20);
+  b.net.socket = accept;
+  await b.run(35);
+  assert.deepEqual([b.bridge.ready, b.reads.length], [true, 1]);
+});
+
 test('soirée rouverte le lendemain sur une session vide : la page est relue tout de suite, pas après dix minutes', async t => {
   const b = bar(t, { max: 4 });
   b.boot().connect(CODE, { byBar: false });
