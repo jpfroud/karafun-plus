@@ -184,6 +184,10 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 /* Essais KaraFun arrêtés, vidage de la file : texte long et boutons, passés dessous sur téléphone. */
 .staff-alert.kf-stopped, .staff-alert.with-actions { flex-wrap: wrap; }
 .staff-alert.kf-stopped > span:first-child, .staff-alert.with-actions > span:first-child { flex: 1 1 16em; }
+/* « Tout est prêt » : la croix reste en haut à droite quand le bouton et la case passent dessous. */
+.staff-alert.launch-alert { position: relative; padding-right: 58px; }
+.staff-alert.launch-alert .alert-close { position: absolute; top: 12px; right: 12px; }
+.staff-alert.launch-alert .alert-actions { gap: 14px; align-items: center; }
 .version-tag { font-size: 12px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .connect-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .code-problem { margin: 6px 0 0; color: var(--bad); }

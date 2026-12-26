@@ -22,7 +22,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 **Pendant la soirée**
 
 - La file se range seule : **la personne qui attend depuis le plus longtemps chante**. Il n'y a rien à régler.
-- « Scène » montre qui chante et qui vient ensuite. « Lecture » lance le titre ; l'interrupteur « Lecture automatique » les enchaîne sans toi.
+- « Scène » montre qui chante et qui vient ensuite. « Lecture » lance le titre ; l'interrupteur « Lecture automatique » les enchaîne sans toi. Il est coupé à chaque nouvelle soirée : quand la première chanson attend, « Tout est prêt : lance … » s'affiche en haut de tous les écrans, avec le bouton et la case.
 - « Priorité », sur une ligne de la « File », fait passer quelqu'un tout de suite. Les autres gardent leur ordre.
 - Quelqu'un s'en va : « Repères » → « Parti ». Une table s'en va : « Accueil » → « Détails » → « Table partie ».
 - Téléphone perdu ou déchargé : « Donner un chanteur à un autre téléphone », en bas d'« Accueil ».
@@ -81,9 +81,16 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 2. **Allumer la Télécommande**, puis recopier son code.
 3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul (« vu dans KaraFun ») ; le reste, KaraFun ne le dit pas : tu le confirmes toi-même (« Oui, c’est coché »).
 4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
-5. **La page du bar sur votre téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
-6. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
-7. **C'est prêt** : ce qu'il faut faire chaque soir.
+5. **Lancer la soirée** : KaraFun attend (« Démarrer en pause »), c'est la file qui donne le départ. Deux choix, qui règlent vraiment l'application pour cette soirée :
+   - « Ça s'enchaîne tout seul » (conseillé) : quelques secondes après chaque chanson, la suivante part. Le délai est de 8 secondes, réglable dans « Plus » → « Règles de la soirée » → « Délais » ;
+   - « Je lance chaque chanson » : touche « Lecture » quand le chanteur a le micro.
+
+   Ça se change à tout moment sur l'écran « Scène », avec « Lecture automatique ».
+6. **La page du bar sur votre téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
+7. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
+8. **C'est prêt** : ce qu'il faut faire chaque soir.
+
+Chaque soir, la lecture automatique repart coupée. Quand la première chanson attend et que personne n'est sur scène, la page du bar affiche « Tout est prêt : lance … ». Touche « Lecture », ou coche « Enchaîner tout seul » : les chansons partent alors toutes seules, celle-ci comprise. Le message disparaît au premier titre lancé ; la croix le ferme pour toute la soirée.
 
 La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
 
@@ -129,12 +136,14 @@ Le téléphone propose alors, une seule fois par QR, « Mettre l'icône » : la 
 - **À vérifier à l'œil** : KaraFun n'en dit rien. Aucune alerte ne peut te prévenir.
 - **Rappelé à chaque soirée** : à vérifier à l'œil aussi, et la page du bar t'y fait penser au début de chaque nouvelle soirée.
 
+Sur Mac, les menus sont tout en haut de l'écran, pas dans la fenêtre de KaraFun.
+
 **Indispensables**
 
 | Dans KaraFun | Ce qu'il faut | Qui le vérifie |
 | --- | --- | --- |
-| Menu « Lecture », dernière ligne : « Démarrer en pause » | coché | rappelé à chaque soirée |
-| Menu « Options », dernière ligne : « Demander les options » | coché | surveillé par la page du bar |
+| Menu « Lecture », tout en bas : « Démarrer en pause » | coché | rappelé à chaque soirée |
+| Menu « Options » (sur Mac : menu « Lecture »), dernière ligne : « Demander les options » | coché | surveillé par la page du bar |
 | Au-dessus de la file de KaraFun, dans la liste : la « Rotation des chanteurs » | désactivée : la liste propose « Activer la rotation des chanteurs » | surveillé par la page du bar |
 | « Télécommande », en haut : l'interrupteur | activé | surveillé par la page du bar |
 | « Télécommande », « Lien » : « Afficher le QR Code sur l'écran » | décoché | rappelé à chaque soirée |

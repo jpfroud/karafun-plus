@@ -1,0 +1,32 @@
+name: Essai KaraFun Mac
+
+# KaraFun sur une machine macOS jetable, gratuite pour un dépôt public : lancé à la main,
+# après une alerte de « Veille des versions », jamais à chaque commit. Aucun compte, aucun
+# secret. Les images produites sont publiques et s'effacent après un jour.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-karafun-mac
+  cancel-in-progress: true
+
+jobs:
+  essai:
+    name: Ouvrir KaraFun et KaraFun Stage
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ouvrir, regarder, photographier
+        run: bash scripts/mac/essai-karafun.sh "$RUNNER_TEMP/essai"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: essai-karafun-mac
+          path: ${{ runner.temp }}/essai
+          retention-days: 1

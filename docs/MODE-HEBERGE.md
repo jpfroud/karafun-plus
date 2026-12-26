@@ -101,13 +101,13 @@ Chaque problème est écrit une fois au journal du serveur, à une ligne qui com
 
 ## Le guide « Premiers pas »
 
-Sur une installation neuve, la page du bar ouvre seule un guide en sept étapes, jusqu'à la première chanson lancée. Il reprend où il en était, même sur un autre appareil. L'hébergeur peut y conduire et suivre l'avancement.
+Sur une installation neuve, la page du bar ouvre seule un guide en huit étapes, jusqu'à la première chanson lancée. Il reprend où il en était, même sur un autre appareil. L'hébergeur peut y conduire et suivre l'avancement.
 
 **Y conduire.** L'adresse de la page du bar, suivie de `#premiers-pas`, ouvre le guide à l'étape en cours. Pendant une soirée unique (`oneNight`), c'est le seul moyen, avec « Plus » : il ne s'ouvre pas seul.
 
 **Annoncer l'accès des téléphones.** L'étape 4 demande de scanner un QR. Avec `clientAccess.open` à `false`, l'écran dit « Accès du téléphone en cours d'ouverture… », et montre `clientAccess.link` après 15 secondes. Le QR paraît dès que `open` passe à `true`. `clientAccess` n'ouvre ni ne ferme l'accès lui-même.
 
-**Mettre la page du bar sur un téléphone.** L'étape 5 montre `staffPhoneLink`. Sans lui, elle dit d'ouvrir `backLink` depuis le téléphone ; sans aucun des deux, elle montre le QR de l'application. Elle se coche seule dès que la page du bar s'ouvre sur un téléphone, où elle propose alors une icône pour l'écran d'accueil. L'icône reprend l'adresse de la page, avec la clé du bar : ta connexion reste demandée.
+**Mettre la page du bar sur un téléphone.** L'étape 6 montre `staffPhoneLink`. Sans lui, elle dit d'ouvrir `backLink` depuis le téléphone ; sans aucun des deux, elle montre le QR de l'application. Elle se coche seule dès que la page du bar s'ouvre sur un téléphone, où elle propose alors une icône pour l'écran d'accueil. L'icône reprend l'adresse de la page, avec la clé du bar : ta connexion reste demandée.
 
 **Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide montre ce lien à côté de « Terminer », « à faire quand vos clients arrivent », et la page du bar affiche « Soirée pas encore ouverte » avec le lien. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
 
@@ -122,7 +122,7 @@ Sur une installation neuve, la page du bar ouvre seule un guide en sept étapes,
 | Champ | Valeurs |
 |---|---|
 | `done` | `true` quand le guide est terminé ou passé, et pour un bar qui servait déjà avant lui |
-| `step` | `where` (où est KaraFun), `remote` (Télécommande), `settings` (réglages), `try` (essai au téléphone), `phone` (page du bar sur un téléphone), `welcome` (accueil des clients), `ready` (c'est prêt) |
+| `step` | `where` (où est KaraFun), `remote` (Télécommande), `settings` (réglages), `try` (essai au téléphone), `launch` (lancer la soirée), `phone` (page du bar sur un téléphone), `welcome` (accueil des clients), `ready` (c'est prêt) |
 | `karafun` | `never` (aucun code n'a jamais marché), `connected` ou `lost` (coupé, ou déconnecté exprès) |
 
 La réponse ne contient ni code KaraFun, ni prénom, ni titre. Un guide rouvert plus tard garde `done` à `true`, et `step` suit l'écran.

@@ -1841,8 +1841,18 @@
   // Rappel du début de soirée : ce que KaraFun ne transmet pas se vérifie à
   // l'œil. « Oui, c'est vérifié » le ferme pour toute la soirée, côté serveur.
   const startReminderLine = () => !S.startReminder ? '' :
-    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.</span><span class="alert-actions">' +
+    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (au bas du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.</span><span class="alert-actions">' +
     `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>Oui, c’est vérifié</button></span></div>`;
+  // Première chanson de la soirée, prête et jamais lancée seule (launchReminder du
+  // serveur) : le bouton et la case de l'écran Scène, là où le bar regarde.
+  // Lecture suspendue par Spotify (`held`) : sans la case, le bar redonne le micro.
+  const launchLine = () => {
+    const launch = S.launchReminder, delay = S.settings?.playDelaySec;
+    if (!launch) return '';
+    return `<div class="staff-alert launch-alert with-actions"><span>Tout est prêt\u00a0: lance ${esc(launch.name)}, «\u00a0${esc(launch.title)}\u00a0».</span><span class="alert-actions"><button type="button" class="btn primary" data-launch-play>▶ Lecture</button>${
+      launch.held ? '' : '<label class="switch"><input type="checkbox" data-launch-auto> Enchaîner tout seul</label>'}</span><button type="button" class="alert-close" data-launch-close aria-label="Fermer ce message pour la soirée">×</button><p class="alert-more">KaraFun attend ton départ : touche «\u00a0Lecture\u00a0» quand le micro est pris.${
+      launch.held ? '' : ` «\u00a0Enchaîner tout seul\u00a0» lance chaque chanson, celle-ci comprise, ${delay ? `après ${delay} s d’attente` : 'dès qu’elle est prête'}.`}</p></div>`;
+  };
   // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
   const phoneChoices = new Map();
   // Réglage de KaraFun à corriger (settingsIssues du pont) : ce qui ne va pas,
@@ -1859,9 +1869,9 @@
     if (issue.key === 'guests') return { cls: 'rights-alert', todo: 'ne laisse que « Voir la file d’attente » dans « Permissions »',
       text: `Les invités de la télécommande KaraFun peuvent encore ${listFr(issue.rights)}, sans passer par la file (vu à ${hhmm(issue.seenAt)}). ${KF_VIEW_ONLY}`,
       more: issue.hidden ? 'Déjà fait ? Ferme ce message : KaraFun ne montre plus ces droits à la file.' : '' };
-    return { todo: 'coche « Demander les options » dans le menu « Options »',
+    return { todo: 'coche « Demander les options » dans le menu « Options » (« Lecture » sur Mac)',
       text: 'L’option « Demander les options » est décochée dans KaraFun : quand tu y ajoutes un titre, KaraFun ne demande ni le chanteur ni les réglages. ' +
-        'Coche-la : dernière ligne du menu « Options » de KaraFun.' };
+        'Coche-la : dernière ligne du menu « Options » de KaraFun (« Lecture » sur Mac).' };
   }
 
   // Mode hébergé : textes et adresses déposés par l'hébergeur, déjà bornés par
@@ -2017,14 +2027,17 @@
       `<div class="staff-alert${cls ? ` ${cls}` : ''}${see[key] ? ' with-actions' : ''}"><span>${esc(text)}</span>${see[key] ? `<span class="alert-actions">${seeButton(see[key])}</span>` : ''}${more ? `<p class="alert-more">${esc(more)}</p>` : ''}<button type="button" class="alert-close" data-dismiss-alert="${esc(key)}" aria-label="Fermer ce message" title="Fermer ce message">×</button></div>`]);
     const hostShown = host.filter(({ key, text, keep }) => keep || dismissedAlerts[key] !== text).map(({ key, text, cls, link, keep }) => [key,
       `<div class="staff-alert${cls}${link ? ' with-actions' : ''}"><span>${esc(text)}</span>${link ? `<span class="alert-actions"><a class="btn small" href="${esc(link.url)}" target="_blank" rel="noopener noreferrer">${esc(link.text)}</a></span>` : ''}${keep ? '' : `<button type="button" class="alert-close" data-dismiss-alert="${key}" aria-label="Fermer ce message" title="Fermer ce message">×</button>`}</div>`]);
-    // Ordre fixe : application injoignable, KaraFun, hébergeur, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
-    renderBand([['offline', offlineLine()], ['kf', kfAlert], ...hostShown, ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
+    // Ordre fixe : application injoignable, KaraFun, hébergeur, premier titre à lancer, bandeau X1, fin de soirée, celles d'aujourd'hui, puis le rappel du début de soirée.
+    renderBand([['offline', offlineLine()], ['kf', kfAlert], ...hostShown, ['launch', launchLine()], ['x1', bannerLine()], ['evening', eveningIssueLine()], ...gone, ...phones, ...shown,
       ['start', startReminderLine()]].filter(([, html]) => html));
   }
   $('staffAlerts').addEventListener('input', event => {
     const input = event.target.closest?.('[data-phone-limit]');
     const id = input?.closest('[data-phone-request]')?.dataset.phoneRequest;
     if (id) phoneChoices.set(id, input.value);
+  });
+  $('staffAlerts').addEventListener('change', event => {
+    if (event.target.closest?.('[data-launch-auto]')) act('/api/staff/settings', { autoPlay: event.target.checked });
   });
   $('staffAlerts').addEventListener('click', event => {
     const close = event.target.closest?.('[data-dismiss-alert]');
@@ -2059,6 +2072,9 @@
       return;
     }
     if (event.target.closest?.('[data-banner-ack]')) { bannerAction('/api/staff/auto-close/ack', {}); return; }
+    const play = event.target.closest?.('[data-launch-play]');
+    if (play) { play.disabled = true; act('/api/staff/kf', { action: 'play' }).finally(() => { play.disabled = false; }); return; }
+    if (event.target.closest?.('[data-launch-close]')) { act('/api/staff/launch-reminder/done', { at: S.launchReminder?.at }); return; }
     if (event.target.closest?.('[data-start-reminder-done]')) { act('/api/staff/start-reminder/done', { at: S.startReminder }); return; }
     const phone = event.target.closest?.('[data-phone-request]');
     if (phone) {
@@ -3324,7 +3340,7 @@
     $('diag').innerHTML = kf ? [
       ['Serveur', esc(kf.base)], ['Code', esc(kf.code)], ['Connecté', kf.connected ? 'oui' : 'non'], ['Données reçues', kf.ready ? 'oui' : 'non'],
       ['Dernier message', kf.lastEventAt ? hhmm(kf.lastEventAt) : '—'], ['Erreur', esc(kf.lastError || '—')],
-      ['Demander les options', p?.askOptions === true ? 'coché' : p?.askOptions === false ? 'décoché : dernière ligne du menu « Options » de KaraFun' : '—'],
+      ['Demander les options', p?.askOptions === true ? 'coché' : p?.askOptions === false ? 'décoché : dernière ligne du menu « Options » de KaraFun (« Lecture » sur Mac)' : '—'],
       ['Rotation des chanteurs', p?.singerRotation === true ? 'activée : choisis « Désactiver la rotation des chanteurs » dans KaraFun' : p?.singerRotation === false ? 'coupée' : '—'],
       ['Droits reçus', perm ? esc(JSON.stringify(perm)) : '—'], ['Durée moyenne mesurée', `${String(S.avgSlotMin).replace('.', ',')} min`],
       // Compté après chaque titre dans les heures estimées et à la fermeture.

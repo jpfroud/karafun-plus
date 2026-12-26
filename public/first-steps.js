@@ -5,27 +5,40 @@
 // du bar reçoit déjà : il n'interroge jamais KaraFun de lui-même.
 (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c]);
-  const STEPS = ['where', 'remote', 'settings', 'try', 'phone', 'welcome', 'ready'];
+  const STEPS = ['where', 'remote', 'settings', 'try', 'launch', 'phone', 'welcome', 'ready'];
   const APPS = { karafun: 'KaraFun', stage: 'KaraFun Stage' };
+  const SYSTEMS = { windows: 'Windows', mac: 'Mac' };
   // Une image par endroit de KaraFun, à sa taille réelle ; `marks` : zones
   // entourées et numérotées par la page (gauche, haut, largeur, hauteur).
   // `spot` : où regarder dans la fenêtre entière, en pour cent.
+  // `mac` : KaraFun sur Mac. KaraFun Stage n'y montre rien sans compte : ses
+  // images sont celles de Windows, sauf les menus, trop différents (`menu`).
   const SHOTS = {
     remote: { karafun: { file: 'telecommande', size: [340, 102], marks: [[62, 6, 38, 38], [238, 64, 78, 34]], spot: [51, 6, 13, 9] },
       stage: { file: 'stage-telecommande', size: [344, 102], marks: [[62, 6, 38, 38], [236, 64, 78, 34]], spot: [59, 6, 13, 9] },
-      alt: 'Dans KaraFun, le bouton rond « Télécommande », puis l’interrupteur sur « On ».' },
+      alt: 'Dans KaraFun, le bouton rond « Télécommande », puis l’interrupteur sur « On ».',
+      mac: { file: 'mac-telecommande', size: [380, 92], marks: [[171, 2, 38, 38], [126, 59, 142, 27]], spot: [58, 2, 7, 9],
+        alt: 'Dans KaraFun sur Mac, le bouton « Télécommande », en haut, puis la case « Télécommande », cochée.' } },
     code: { karafun: { file: 'code', size: [280, 173], marks: [[58, 137, 166, 28]], spot: [48, 20, 12, 18] },
       stage: { file: 'stage-code', size: [280, 173], marks: [[58, 137, 166, 28]], spot: [56, 22, 12, 18] },
-      alt: 'Sous le QR code de KaraFun, une adresse qui finit par six chiffres : c’est le code. Ici, un exemple.' },
-    pause: { karafun: { file: 'pause', size: [324, 338], marks: [[1, 9, 72, 30], [5, 292, 314, 39]], spot: [12, 1, 18, 33] },
+      alt: 'Sous le QR code de KaraFun, une adresse qui finit par six chiffres : c’est le code. Ici, un exemple.',
+      mac: { file: 'mac-code', size: [280, 156], marks: [[58, 116, 176, 27]], spot: [55, 21, 12, 22],
+        alt: 'Sous le QR code de KaraFun, une adresse qui finit par six chiffres : c’est le code. Ici, un exemple.' } },
+    pause: { menu: true, karafun: { file: 'pause', size: [324, 338], marks: [[1, 9, 72, 30], [5, 292, 314, 39]], spot: [12, 1, 18, 33] },
       stage: { file: 'stage-pause', size: [324, 338], marks: [[1, 9, 72, 30], [5, 292, 314, 39]], spot: [11, 1, 18, 33] },
-      alt: 'Menu « Lecture » ouvert : « Démarrer en pause », tout en bas, est coché.' },
-    options: { karafun: { file: 'options', size: [300, 374], marks: [[1, 9, 72, 30], [5, 333, 290, 38]], spot: [16, 1, 21, 36] },
+      alt: 'Menu « Lecture » ouvert : « Démarrer en pause », tout en bas, est coché.',
+      mac: { file: 'mac-lecture', size: [372, 468], tall: 400, marks: [[12, 1, 74, 27], [5, 413, 358, 24]],
+        alt: 'Sur Mac, menu « Lecture » ouvert, en haut de l’écran : « Démarrer en pause », l’avant-dernière ligne, est coché.' } },
+    options: { menu: true, karafun: { file: 'options', size: [300, 374], marks: [[1, 9, 72, 30], [5, 333, 290, 38]], spot: [16, 1, 21, 36] },
       stage: { file: 'stage-options', size: [300, 374], marks: [[1, 9, 72, 30], [5, 333, 290, 38]], spot: [15, 1, 21, 36] },
-      alt: 'Menu « Options » ouvert : « Demander les options », tout en bas, est coché.' },
+      alt: 'Menu « Options » ouvert : « Demander les options », tout en bas, est coché.',
+      mac: { file: 'mac-lecture', size: [372, 468], tall: 400, marks: [[12, 1, 74, 27], [5, 437, 358, 24]],
+        alt: 'Sur Mac, menu « Lecture » ouvert, en haut de l’écran : « Demander les options », la dernière ligne, est coché.' } },
     qr: { karafun: { file: 'qr-ecran', size: [340, 100], marks: [[12, 24, 246, 32]], spot: [40, 39, 25, 9] },
       stage: { file: 'stage-qr-ecran', size: [340, 62], marks: [[12, 24, 246, 32]], spot: [48, 41, 25, 9] },
-      alt: 'En bas de la Télécommande, « Afficher le QR Code sur l’écran » est décoché.' },
+      alt: 'En bas de la Télécommande, « Afficher le QR Code sur l’écran » est décoché.',
+      mac: { file: 'mac-qr-ecran', size: [300, 70], marks: [[20, 2, 236, 26]], spot: [49, 45, 23, 7],
+        alt: 'En bas de la Télécommande de KaraFun sur Mac, la case « Afficher le QR Code sur l’écran » est décochée.' } },
     rotation: { stage: { file: 'stage-rotation', size: [293, 186], marks: [[6, 63, 254, 36], [12, 140, 276, 36]], spot: [57, 12, 15, 11] },
       alt: 'Liste au-dessus de la file, ouverte : elle propose « Activer la rotation des chanteurs », donc la rotation est coupée.' },
     participants: { stage: { file: 'stage-participants', size: [360, 160], marks: [[73, 5, 124, 40], [12, 116, 160, 32]], spot: [48, 16, 25, 15] },
@@ -39,24 +52,27 @@
   // KaraFun n'en dit rien (« Oui, c'est coché »).
   const preference = (S, name) => S.kf?.ready ? S.kf.preferences?.[name] : undefined;
   const flagged = (S, key) => (S.kf?.settingsIssues || []).some(issue => issue.key === key);
+  const onMac = () => system() === 'mac';
+  const REMOTE_ON = () => !onMac() ? 'La laisser sur « On ».' : 'La laisser allumée.';
+  const menuStep = name => () => onMac() ? 'Ouvrir le menu « Lecture », tout en haut de l’écran du Mac.' : `Ouvrir le menu « ${name} », en haut de KaraFun.`;
   const GESTURES = {
     remote: { title: 'Allumer la Télécommande', shots: ['remote', 'code'],
-      steps: ['Cliquer sur le bouton rond « Télécommande », en haut de KaraFun.', 'Mettre l’interrupteur sur « On ».', 'Lire le code : les six derniers chiffres de l’adresse, sous le QR code.'] },
+      steps: ['Cliquer sur le bouton rond « Télécommande », en haut de KaraFun.', () => !onMac() ? 'Mettre l’interrupteur sur « On ».' : app() === 'karafun' ? 'Cocher « Télécommande », si ce n’est pas déjà fait.' : 'Allumer la Télécommande, si ce n’est pas déjà fait.', 'Lire le code : les six derniers chiffres de l’adresse, sous le QR code.'] },
     pause: { title: 'Vérifier que « Démarrer en pause » est coché', label: '« Démarrer en pause » coché', answer: 'c’est coché', shots: ['pause'], why: 'Une chanson attend alors que le chanteur soit prêt.',
-      steps: ['Ouvrir le menu « Lecture », en haut de KaraFun.', 'Regarder la dernière ligne, « Démarrer en pause ». Déjà cochée : ne rien toucher. Sinon, la cocher.'] },
+      steps: [menuStep('Lecture'), () => `Regarder ${onMac() ? 'l’avant-dernière' : 'la dernière'} ligne, « Démarrer en pause ». Déjà cochée : ne rien toucher. Sinon, la cocher.`] },
     options: { title: 'Vérifier que « Demander les options » est coché', label: '« Demander les options » coché', answer: 'c’est coché', shots: ['options'], why: 'KaraFun demande alors le nom du chanteur quand le bar ajoute un titre.',
-      steps: ['Ouvrir le menu « Options », en haut de KaraFun.', 'Regarder la dernière ligne, « Demander les options ». Déjà cochée : ne rien toucher. Sinon, la cocher.'],
+      steps: [menuStep('Options'), 'Regarder la dernière ligne, « Demander les options ». Déjà cochée : ne rien toucher. Sinon, la cocher.'],
       read: S => { const value = preference(S, 'askOptions'); return typeof value === 'boolean' ? value : null; } },
     qr: { title: 'Vérifier que « Afficher le QR Code sur l’écran » est décoché', label: '« Afficher le QR Code sur l’écran » décoché', answer: 'c’est décoché', shots: ['remote', 'qr'], why: 'Sinon, les clients scannent le QR de KaraFun et passent à côté de la file.',
-      steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', 'Plus bas, regarder « Afficher le QR Code sur l’écran ». Déjà décoché : ne rien toucher. Sinon, le décocher.'] },
+      steps: ['Cliquer sur le bouton rond « Télécommande ».', REMOTE_ON, 'Plus bas, regarder « Afficher le QR Code sur l’écran ». Déjà décoché : ne rien toucher. Sinon, le décocher.'] },
     rotation: { title: 'Couper la rotation des chanteurs', label: 'Rotation des chanteurs coupée', answer: 'elle est coupée', shots: ['rotation'], why: 'La file décide déjà de l’ordre : les deux se contredisent.', stageOnly: true,
       steps: ['Ouvrir la liste au-dessus de la file de KaraFun Stage.', '« Activer la rotation des chanteurs » : rien à faire, elle est coupée. « Désactiver la rotation des chanteurs » : cliquer dessus, puis « Confirmer ».'],
       read: S => { const value = preference(S, 'singerRotation'); return typeof value === 'boolean' ? !value : null; } },
     admin: { title: 'Rendre la file administratrice', label: 'File administratrice', shots: ['remote', 'participants'], why: 'KaraFun lui laisse alors ajouter et retirer des titres.',
-      steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', 'Ouvrir « Participants ».', S => `Cocher ${S.kf?.username || 'le nom qui commence par FileKaraoke'}.`],
+      steps: ['Cliquer sur le bouton rond « Télécommande ».', REMOTE_ON, 'Ouvrir « Participants ».', S => `Cocher ${S.kf?.username || 'le nom qui commence par FileKaraoke'}.`],
       read: S => flagged(S, 'admin') ? false : null },
     guests: { title: 'Limiter les invités de KaraFun', label: 'Invités limités', shots: ['remote', 'guests'], why: 'Un invité ne peut alors plus ajouter de titre sans passer par la file.',
-      steps: ['Cliquer sur le bouton rond « Télécommande ».', 'La laisser sur « On ».', 'Ouvrir « Permissions », puis ne laisser coché que « Voir la file d’attente ».'],
+      steps: ['Cliquer sur le bouton rond « Télécommande ».', REMOTE_ON, 'Ouvrir « Permissions », puis ne laisser coché que « Voir la file d’attente ».'],
       read: S => flagged(S, 'guests') ? false : null },
   };
   // Réglages du guide, dans l'ordre : ceux que KaraFun montre d'abord, puis ceux
@@ -65,34 +81,46 @@
   const BASE_SETTINGS = ['options', 'rotation', 'pause', 'qr'];
 
   let host = null, dialog = null, S = null, mode = null, shown = '', busy = false, message = null;
-  let helpKeys = [], helpApp = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, tables = '10', seats = '6';
+  let helpKeys = [], helpApp = null, helpSystem = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, tables = '10', seats = '6';
   let closedSince = null, loadedAt = null, playedAt = null, lastScreen = '';
   // `told` : ce que KaraFun a dit de chaque réglage ; `away` : le bar est parti dans KaraFun.
   let told = {}, away = false;
+  let launchChosen = false; // « Je lance chaque chanson » choisi ici : l'application ne distingue pas ce choix
   let icon = false; // gestes de l'icône montrés sur ce téléphone
   const guide = () => S.firstSteps || {};
   const app = () => (mode === 'help' ? helpApp : null) || guide().app || 'karafun';
+  // Pas encore dit : l'ordinateur qui montre la page. Un iPad se présente comme un Mac.
+  const guess = () => /\bMacintosh\b/.test(navigator.userAgent) && !host.onPhone ? 'mac' : 'windows';
+  const system = () => (mode === 'help' ? helpSystem : guide().step === 'where' ? choice.system : null) || guide().system || guess();
 
   // ---------------------------------------------------------------- images
-  function picture(key, from) {
-    const shot = SHOTS[key], own = shot[app()] ? app() : 'stage', { file, size: [w, h], marks, spot } = shot[own];
+  // L'image à montrer, ou null : le texte suffit. `other` : prise sous Windows, montrée sur Mac.
+  function shotOf(key) {
+    const shot = SHOTS[key], own = shot[app()] ? app() : 'stage';
+    if (!onMac()) return { own, alt: shot.alt, ...shot[own] };
+    return app() === 'karafun' && shot.mac ? { own, ...shot.mac } : shot.menu ? null : { own, alt: shot.alt, ...shot[own], other: true };
+  }
+  function picture({ own, file, size: [w, h], marks, spot, alt, tall = 340 }, from) {
     // Une image haute garde la liste et les boutons à portée.
-    const scale = Math.min(1.25, 340 / h);
+    const scale = Math.min(1.25, tall / h);
     const pct = (value, of) => `${(100 * value / of).toFixed(2)}%`;
     const zones = marks.map(([x, y, mw, mh], i) => `<span class="fs-mark" style="left:${pct(x, w)};top:${pct(y, h)};width:${pct(mw, w)};height:${pct(mh, h)}"><b>${from + i}</b></span>`).join('');
-    return `<figure class="fs-shot"><span class="fs-window fs-${own}" aria-hidden="true"><i></i><em style="left:${spot[0]}%;top:${spot[1]}%;width:${spot[2]}%;height:${spot[3]}%"></em></span>
-      <span class="fs-picture" style="max-width:${Math.round(w * scale)}px"><img src="/guide/${file}.webp" width="${w}" height="${h}" alt="${esc(shot.alt)}">${zones}</span></figure>`;
+    return `<figure class="fs-shot">${spot ? `<span class="fs-window fs-${own}" aria-hidden="true"><i></i><em style="left:${spot[0]}%;top:${spot[1]}%;width:${spot[2]}%;height:${spot[3]}%"></em></span>` : ''}
+      <span class="fs-picture" style="max-width:${Math.round(w * scale)}px"><img src="/guide/${file}.webp" width="${w}" height="${h}" alt="${esc(alt)}">${zones}</span></figure>`;
   }
   // Les étapes écrites portent les mêmes numéros que les zones entourées.
   function gesture(key) {
-    const g = GESTURES[key];
+    const g = GESTURES[key], found = g.shots.map(shotOf).filter(Boolean);
     let from = 1;
-    const shots = g.shots.map(name => { const html = picture(name, from); from += SHOTS[name][SHOTS[name][app()] ? app() : 'stage'].marks.length; return html; }).join('');
+    const shots = found.map(shot => { const html = picture(shot, from); from += shot.marks.length; return html; }).join('');
+    const other = found.some(shot => shot.other) ? '<p class="small muted">Image prise sous Windows : sur Mac, l’aspect change un peu.</p>' : '';
     // À quoi sert le geste d'abord : sous l'image, personne ne le lit.
-    return `${g.why ? `<p>${esc(g.why)}</p>` : ''}<ol class="fs-steps">${g.steps.map(step => `<li>${esc(typeof step === 'function' ? step(S) : step)}</li>`).join('')}</ol>${shots}`;
+    return `${g.why ? `<p>${esc(g.why)}</p>` : ''}<ol class="fs-steps">${g.steps.map(step => `<li>${esc(typeof step === 'function' ? step(S) : step)}</li>`).join('')}</ol>${shots}${other}${mode === 'guide' ? `<p class="fs-system small muted">KaraFun sur ${onMac() ? 'un Mac' : 'un PC Windows'}. ${button('system', onMac() ? 'C’est un PC Windows' : 'C’est un Mac', { small: true, value: onMac() ? 'windows' : 'mac' })}</p>` : ''}`;
   }
   const appSwitch = () => `<div class="fs-apps" role="group" aria-label="KaraFun utilisé">${Object.entries(APPS).map(([key, name]) =>
     `<button type="button" class="btn small${app() === key ? ' on' : ''}" data-fs="app" data-value="${key}" aria-pressed="${app() === key}">${name}</button>`).join('')}</div>`;
+  const systemSwitch = () => `<div class="fs-apps" role="group" aria-label="Ordinateur de KaraFun">${Object.entries(SYSTEMS).map(([key, name]) =>
+    `<button type="button" class="btn small${system() === key ? ' on' : ''}" data-fs="system" data-value="${key}" aria-pressed="${system() === key}">${name}</button>`).join('')}</div>`;
   const outside = (link, look = '') => `<a class="btn${look}" href="${esc(link.url)}" target="_blank" rel="noreferrer">${esc(link.text)}</a>`;
   const button = (action, label, { primary = false, value = '', off = false, small = false } = {}) =>
     `<button type="button" class="btn${primary ? ' primary' : ''}${small ? ' small' : ''}" data-fs="${action}"${value ? ` data-value="${esc(value)}"` : ''}${off || busy ? ' disabled' : ''}>${esc(label)}</button>`;
@@ -105,7 +133,8 @@
     const radio = (name, value, picked, html) => `<label class="fs-choice"><input type="radio" name="fs-${name}" id="fs-${name}-${value}" value="${value}"${picked === value ? ' checked' : ''}> <span>${html}</span></label>`;
     return { title: 'Où est KaraFun ?', body: `
       <fieldset><legend>KaraFun est ouvert :</legend>${radio('place', 'here', place, 'sur cet ordinateur')}${radio('place', 'other', place, 'sur un autre ordinateur')}</fieldset>
-      <fieldset><legend>Il ressemble à :</legend><div class="fs-looks">${radio('app', 'karafun', own, '<img src="/guide/fenetre.webp" width="228" height="290" alt="">KaraFun, <small>en rose</small>')}${radio('app', 'stage', own, '<img src="/guide/stage-fenetre.webp" width="228" height="290" alt="">KaraFun Stage, <small>en bleu</small>')}</div></fieldset>
+      <fieldset><legend>${place === 'other' ? 'L’autre ordinateur est sous :' : 'Cet ordinateur est sous :'}</legend>${systemSwitch()}</fieldset>
+      <fieldset><legend>Il ressemble à :</legend><div class="fs-looks">${radio('app', 'karafun', own, `<img src="/guide/${onMac() ? 'mac-' : ''}fenetre.webp" width="228" height="290" alt="">KaraFun, <small>en rose</small>`)}${radio('app', 'stage', own, '<img src="/guide/stage-fenetre.webp" width="228" height="290" alt="">KaraFun Stage, <small>en bleu</small>')}</div></fieldset>
       <p class="small">Pas encore installé ? <a href="https://www.karafun.fr/" target="_blank" rel="noopener noreferrer">Site officiel de KaraFun</a></p>`,
     main: button('where', 'Continuer', { primary: true, off: !place || !own }) };
   }
@@ -116,7 +145,7 @@
     if (S.kf?.ready) return { ready: true };
     if (['discovering', 'opening', 'waiting-auth', 'waiting-name', 'waiting-data'].includes(phase)) return { pending: true, text: 'Connexion à KaraFun en cours…' };
     if (c?.alert) return { text: c.alert };
-    if (c?.remoteOff && S.kfCode?.answered === false) return { text: 'Ce code ne répond pas. Vérifier les chiffres affichés par KaraFun, et que l’interrupteur de la Télécommande est sur « On ».' };
+    if (c?.remoteOff && S.kfCode?.answered === false) return { text: 'Ce code ne répond pas. Vérifier les chiffres affichés par KaraFun, et que la Télécommande est allumée.' };
     if (c && phase !== 'idle') return { text: c.label };
     return {};
   }
@@ -163,10 +192,10 @@
   }
 
   function tryScreen() {
-    const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'phone' });
+    const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'launch' });
     if (!t) return { title, body: '<p>La table d’essai n’est plus là.</p>', main: button('step', 'Préparer l’essai', { primary: true, value: 'try' }) + skip };
     const ticks = `<ul class="fs-ticks" >${tick(t.arrived, 'Téléphone arrivé')}${tick(t.chosen, 'Chanson choisie')}${tick(t.started, 'Chanson lancée')}</ul>`;
-    if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'phone' }) };
+    if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'launch' }) };
     if (t.chosen) {
       loadedAt = t.loaded ? loadedAt || Date.now() : null;
       if (!loadedAt) playedAt = null;
@@ -186,6 +215,20 @@
     return { title, body: t.arrived ? `<p>Sur le téléphone : écrire un prénom, toucher « + Chanson » (plus bas sur l’écran), puis choisir un titre.</p>${ticks}`
       : `<p>Ouvrir l’appareil photo du téléphone et viser ce QR code.</p><img class="fs-qr" src="${esc(host.qr(t.table, t.url))}" alt="QR code de la table d’essai" width="240" height="240">${wifi}
         <p class="small">Pas de téléphone ? <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page des chanteurs ici</a></p>${ticks}`, main: skip };
+  }
+
+  // La lecture automatique est coupée à chaque nouvelle soirée : le bar apprend
+  // ici à lancer, et son choix règle vraiment l'application, pour cette soirée.
+  const automatic = () => !!(S.settings?.autoPlay || S.settings?.autoPlayHeld);
+  const pauseBefore = () => S.settings?.playDelaySec ? `${S.settings.playDelaySec} seconde${S.settings.playDelaySec > 1 ? 's' : ''} après chaque chanson, la suivante part` : 'Chaque chanson part dès qu’elle est prête';
+  function launchScreen() {
+    const picked = automatic() ? 'auto' : launchChosen ? 'hand' : null;
+    const card = (value, name, text) => `<label class="fs-choice"><input type="radio" name="fs-launch" id="fs-launch-${value}" value="${value}"${picked === value ? ' checked' : ''}> <span><b>${name}</b><br>${text}</span></label>`;
+    return { title: 'Lancer la soirée', body: `<p>« Démarrer en pause » fait attendre KaraFun : c’est la file qui donne le départ, et le chanteur a le temps de monter sur scène.</p>${guide().checks?.pause ? '' : note('« Démarrer en pause » reste à cocher dans KaraFun : sans lui, KaraFun enchaîne sans attendre personne.', 'bad')}
+      <fieldset><legend>Entre deux chansons :</legend>${card('auto', 'Ça s’enchaîne tout seul (conseillé)', `${pauseBefore()}. La première de la soirée aussi.`)}${card('hand', 'Je lance chaque chanson', 'Toucher « Lecture » quand le chanteur a le micro.')}</fieldset>
+      <p>Ça se change à tout moment : ${at('Scène', 'Lecture automatique')}.</p>
+      <p class="small muted">Ce choix vaut pour cette soirée. À la suivante, quand la première chanson attend, la page du bar affiche « Tout est prêt », avec le bouton et la case.</p>`,
+    main: button('step', picked ? 'Continuer' : 'Plus tard', { primary: !!picked, value: 'phone' }) };
   }
 
   // --- la page du bar sur un téléphone : l'ordinateur montre comment l'ouvrir,
@@ -258,16 +301,17 @@
   const readyScreen = () => ({ title: 'C’est prêt', body: `${eveningLink() ? note(`« ${eveningLink().text} » : à faire quand vos clients arrivent. Pour préparer seulement, toucher « Terminer ».`) : ''}<p>Chaque soir :</p><ol class="fs-memo">
       <li>Ouvrir KaraFun. En haut de la page du bar, lire « KaraFun connecté ». Sinon, toucher « Reconnecter ».</li>
       <li>Montrer les QR du soir, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
-      <li>Toucher « Lecture » entre deux chansons, ou cocher « Lecture automatique ».</li>
+      <li>Quand la première chanson attend, la page affiche « Tout est prêt ». Toucher « Lecture » pour lancer le chanteur, ou cocher « Enchaîner tout seul ».</li>
+      <li>${automatic() ? 'Pour cette soirée, « Lecture automatique » est déjà cochée : les chansons partent toutes seules, la première aussi' : 'Ensuite, toucher « Lecture » à chaque chanson, ou cocher « Lecture automatique »'}.</li>
       <li>En cas de doute, ou pour ouvrir la page du bar sur un téléphone : ${at('Plus', 'Premiers pas')}.</li></ol>`,
   main: `${eveningLink() ? button('evening', eveningLink().text) : ''}${button('finish', 'Terminer', { primary: !eveningLink() })}` });
-  const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, phone: phoneScreen, welcome: welcomeScreen, ready: readyScreen };
+  const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, launch: launchScreen, phone: phoneScreen, welcome: welcomeScreen, ready: readyScreen };
 
   function screen() {
     if (mode === 'help') {
       const stageOnly = helpKeys.every(key => GESTURES[key].shots.every(name => !SHOTS[name].karafun));
       return `<div class="fs-head"><div><h2 id="fsTitle" tabindex="-1">Où régler KaraFun</h2></div><button type="button" class="alert-close" data-fs="close" aria-label="Fermer">×</button></div>
-        ${stageOnly ? '' : appSwitch()}${helpKeys.map(key => `<section class="fs-help"><h3>${esc(GESTURES[key].title)}</h3>${gesture(key)}${GESTURES[key].read || !GESTURES[key].answer ? '' : `<p class="fs-ask">KaraFun ne nous dit pas si ${GESTURES[key].answer} : c’est à vérifier à l’œil.</p>`}</section>`).join('')}
+        ${stageOnly ? '' : appSwitch()}${systemSwitch()}${helpKeys.map(key => `<section class="fs-help"><h3>${esc(GESTURES[key].title)}</h3>${gesture(key)}${GESTURES[key].read || !GESTURES[key].answer ? '' : `<p class="fs-ask">KaraFun ne nous dit pas si ${GESTURES[key].answer} : c’est à vérifier à l’œil.</p>`}</section>`).join('')}
         <div class="fs-foot">${button('close', 'Fermer', { primary: true })}</div>`;
     }
     // Hors du guide, depuis « Plus » ou au premier passage d'un téléphone.
@@ -337,7 +381,14 @@
   const DO = {
     close: () => dialog.close(),
     app: value => { if (mode === 'help') { helpApp = Object.keys(APPS).find(key => key === value); draw(); } else run(() => act({ action: 'app', app: value })); },
-    where: () => run(() => act({ action: 'where', place: choice.place || guide().place, app: choice.app || guide().app })),
+    system: value => {
+      const next = Object.keys(SYSTEMS).find(key => key === value);
+      if (mode === 'help') helpSystem = next;
+      else if (guide().step === 'where') choice.system = next;
+      else { choice.system = null; run(() => act({ action: 'system', system: next })); return; }
+      draw();
+    },
+    where: () => run(() => act({ action: 'where', place: choice.place || guide().place, app: choice.app || guide().app, system: system() })),
     step: value => run(() => act({ action: 'step', step: value })),
     check: value => run(() => act({ action: 'check', key: value })),
     later: value => { later.add(value); draw(); },
@@ -363,6 +414,7 @@
       const { name, value } = event.target;
       if (name === 'fs-place') choice.place = value;
       else if (name === 'fs-app') choice.app = value;
+      else if (name === 'fs-launch') { launchChosen = true; run(() => host.post('/api/staff/settings', { autoPlay: value === 'auto' })); return; }
       else if (name === 'fs-welcome') { if (event.target.checked) welcome.add(value); else welcome.delete(value); }
       else return;
       draw();
@@ -388,11 +440,12 @@
       if (keys) {
         helpKeys = keys.filter(key => GESTURES[key]);
         helpApp = guide().app || (keys.includes('rotation') || keys.includes('guests') ? 'stage' : null);
+        helpSystem = null;
         mode = 'help';
       } else if (phone) {
         mode = 'phone';
       } else {
-        choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = playedAt = null;
+        choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = playedAt = null; launchChosen = false;
         try { await act({ action: 'open' }); await host.reload(); }
         catch (error) { message = error.message; }
         mode = 'guide';

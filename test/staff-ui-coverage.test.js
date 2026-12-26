@@ -2423,7 +2423,7 @@ const SETTINGS = {
   guests: 'Les invités de la télécommande KaraFun peuvent encore ajouter des titres et envoyer des photos, sans passer par la file (vu à 21:05). ' +
     'Dans KaraFun, clique sur « Télécommande », ouvre « Permissions » et ne laisse coché que « Voir la file d’attente ».',
   askOptions: 'L’option « Demander les options » est décochée dans KaraFun : quand tu y ajoutes un titre, KaraFun ne demande ni le chanteur ni les réglages. ' +
-    'Coche-la : dernière ligne du menu « Options » de KaraFun.',
+    'Coche-la : dernière ligne du menu « Options » de KaraFun (« Lecture » sur Mac).',
 };
 
 test('réglages de KaraFun à corriger : une seule alerte, la plus grave, les autres rappelées dessous', async () => {
@@ -2443,7 +2443,7 @@ test('réglages de KaraFun à corriger : une seule alerte, la plus grave, les au
   }
   await page.update(kf(all));
   const then = { admin: 'coche FileKaraoke-1234 dans « Participants »', guests: 'ne laisse que « Voir la file d’attente » dans « Permissions »',
-    askOptions: 'coche « Demander les options » dans le menu « Options »' };
+    askOptions: 'coche « Demander les options » dans le menu « Options » (« Lecture » sur Mac)' };
   assert.deepEqual(lines(), [['kf:rotation', SETTINGS.rotation, `Ensuite : ${then.admin}, ${then.guests} et ${then.askOptions}.`]]);
   assert.match(page.in('staffAlerts', '[data-alert="kf:rotation"] .staff-alert').className, /\brights-alert\b/);
   // Chaque réglage corrigé laisse la place au suivant, sans rien toucher.
@@ -2903,7 +2903,7 @@ test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
   assert.deepEqual(await settings(null), ['—', '—']);
   assert.deepEqual(await settings({ askSingerName: false }), ['—', '—'], 'non reçus');
   assert.deepEqual(await settings({ askOptions: true, singerRotation: false }), ['coché', 'coupée']);
-  assert.deepEqual(await settings({ askOptions: false, singerRotation: true }), ['décoché : dernière ligne du menu « Options » de KaraFun',
+  assert.deepEqual(await settings({ askOptions: false, singerRotation: true }), ['décoché : dernière ligne du menu « Options » de KaraFun (« Lecture » sur Mac)',
     'activée : choisis « Désactiver la rotation des chanteurs » dans KaraFun']);
   assert.match(page.$('kfEvents').textContent, /^21:15:30 ← status \{"state":"playing"\}$/);
   const field = page.$('testQ');
@@ -5815,7 +5815,7 @@ test('rappel du début de soirée : une information, sous les alertes, que « Ou
   const line = () => page.in('staffAlerts', '[data-alert="start"]');
   const button = () => line().querySelector('[data-start-reminder-done]');
   assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(item => item.dataset.alert), ['x1', 'sync', 'start'], 'le moins grave en dernier');
-  assert.equal(line().querySelector('span').textContent, 'Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). ' +
+  assert.equal(line().querySelector('span').textContent, 'Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (au bas du menu « Lecture »). ' +
     '« Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.');
   assert.match(line().querySelector('.staff-alert').className, /\binfo\b/, 'une information, pas une alerte');
   assert.deepEqual(texts(line().querySelectorAll('button')), ['Voir où', 'Oui, c’est vérifié'], 'sans ×');
@@ -5837,6 +5837,27 @@ test('rappel du début de soirée : une information, sous les alertes, que « Ou
   // KaraFun absent : le rappel n'en dépend pas.
   await page.update({ kf: { ...page.world.kf, ready: false, connected: false, settingsIssues: null } });
   assert.ok(line(), 'KaraFun pas encore ouvert');
+});
+
+test('première chanson prête : « Tout est prêt » porte « Lecture », la case et la croix, sur tous les écrans', async () => {
+  const launch = { at: AT, name: 'Zoé <b>', title: 'Titre', held: false };
+  const world = { ...baseWorld(), startReminder: AT, launchReminder: launch };
+  world.settings = { ...world.settings, autoPlay: false, playDelaySec: 12 };
+  const page = await openPage({ world });
+  const line = () => page.in('staffAlerts', '[data-alert="launch"]');
+  assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(item => item.dataset.alert), ['launch', 'start'], 'avant le rappel des réglages');
+  assert.equal(line().querySelector('span').textContent.replace(/\u00a0/g, ' '), 'Tout est prêt : lance Zoé <b>, « Titre ».');
+  assert.match(line().querySelector('.alert-more').textContent, /après 12 s d’attente/, 'le délai réglé');
+  await page.click(line().querySelector('[data-launch-play]'));
+  assert.deepEqual(page.lastPost('/api/staff/kf').body, { action: 'play' });
+  await page.change(line().querySelector('[data-launch-auto]'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { autoPlay: true });
+  await page.click(line().querySelector('[data-launch-close]'));
+  assert.deepEqual(page.lastPost('/api/staff/launch-reminder/done').body, { at: AT });
+  await page.update({ launchReminder: { ...launch, held: true } });
+  assert.equal(line().querySelector('[data-launch-auto]'), null, 'suspendue par Spotify : le bar lance lui-même');
+  await page.update({ launchReminder: null });
+  assert.equal(line(), null);
 });
 
 test('A2 : « OK » du bandeau : une requête par double toucher, inactif jusqu’au rafraîchissement, 409 et panne dans le toast puis état relu, focus après la fermeture', async () => {
