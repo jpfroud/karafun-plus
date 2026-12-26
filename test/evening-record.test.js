@@ -84,6 +84,11 @@ test('anomalies : même personne de suite, premier passage dépassé, blanc, tit
     [15.5, 'staff.pulled', { queueId: 'k2', entryId: 'z', ids: ['a'] }], ...sung(16, 'b', 'b1')].sort((x, y) => x[0] - y[0]);
   const { anomalies, interruptions } = recordOf(journalOf(rows)).review, of = kind => anomalies.filter(row => row.kind === kind);
   assert.deepEqual([of('back-to-back').length, of('passed-over').map(row => row.value), of('silence').map(row => row.value), of('unsent').length], [2, [3], [5], 1]);
+  // « File d'attente » suit le même écart ; à deux chanteurs qui alternent, personne n'est plus reposé.
+  const songs = order => [...order].flatMap((id, i) => [asked(i / 100, id, `${id}${i}`), ...sung(1 + i * 4, id, `${id}${i}`)]).sort((x, y) => x[0] - y[0]);
+  const repeats = order => recordOf(journalOf([[-1, 'evening.started', { rules: { waitLine: true, spacingSongs: 3 } }], joined(0, 'a'), joined(0, 'b'), joined(0, 'c'), ...songs(order)]))
+    .review.anomalies.filter(row => row.kind === 'back-to-back').map(row => row.value);
+  assert.deepEqual([repeats('abac'), repeats('abab')], [[1], []]);
   assert.deepEqual([interruptions.silences, interruptions.silencesMin], [1, 5]);
 });
 
@@ -212,6 +217,11 @@ test('hors du mode hébergé, ou en démonstration : ni relevé, ni route, ni sc
   assert.ok(!(await f.call(`/staff?key=${f.key}`)).text.includes('page-errors'));
   const demo = await start(t, { KARAOKE_HOST_DIR: hostDir(t) }, sandboxCopy(), ['--demo']);
   assert.match((await demo.call(`/staff?key=${demo.key}`)).text, /<script src="\/page-errors\.js" data-page="bar">/);
+  const { url } = (await demo.staff('/api/staff/state')).body.tables[0];
+  for (const [route, file] of [[`${demo.base}/staff?key=${demo.key}`, 'staff.html'], [demo.phones + new URL(url).pathname, 'client.html']]) {
+    const lines = text => text.split('\n').findIndex(line => line.includes('<script>'));
+    assert.equal(lines(await (await fetch(route)).text()), lines(fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8')), `${file} : lignes décalées`);
+  }
   const { evening } = (await demo.staff('/api/staff/report')).body;
   assert.equal((await demo.staff(`/api/staff/evening-record?id=${evening?.id || '0123456789abcdef'}`)).status, 404);
 });

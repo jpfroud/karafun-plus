@@ -204,13 +204,16 @@ function anomaliesOf(stats, events, look, rules, at) {
     if (most >= 2 && !s.deferrals && !s.presenceSkips) add('passed-over', until, most);
     if (!first && (s.explicitLeft || removed.length === s.songs.length)) add('left-unsung', until, Math.max(0, until - from) / MIN);
   }
-  const spacing = Number.isInteger(rules.spacingSongs) && rules.waitLine !== true ? rules.spacingSongs : 1;
+  const spacing = Number.isInteger(rules.spacingSongs) ? rules.spacingSongs : 1;
+  const lastSeen = (id, i) => stages.findLastIndex((prev, k) => k < i && prev.ids.includes(id));
   stages.forEach((st, i) => {
     if (st.source !== 'queue') return;
     const before = stages.slice(Math.max(0, i - Math.max(1, spacing)), i).findLastIndex(prev => prev.ids.some(id => st.ids.includes(id)));
     if (before < 0) return;
-    // Quelqu'un d'autre avait un titre en liste à ce moment et ne l'a pas encore chanté.
-    const waiting = [...singers.keys()].some(id => !st.ids.includes(id) && look.waitingSince(id, st.start) !== null);
+    // Quelqu'un de plus reposé avait un titre en liste. Dans une petite file où
+    // personne n'a ses chansons de repos, le plus reposé passe : c'est la règle.
+    const last = Math.max(...st.ids.map(id => lastSeen(id, i)));
+    const waiting = [...singers.keys()].some(id => !st.ids.includes(id) && look.waitingSince(id, st.start) !== null && lastSeen(id, i) < last);
     if (waiting) add('back-to-back', st.start, Math.min(i, Math.max(1, spacing)) - 1 - before);
   });
   for (const gap of silencesOf(stats)) add('silence', gap.at, gap.sec / 60);

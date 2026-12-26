@@ -4817,10 +4817,11 @@ function withBarName(file, buf) {
 const STAFF_BODY = '<body class="staff"';
 const withAssist = (buf, mode) => mode ? Buffer.from(buf.toString('utf8').replace(STAFF_BODY, () => `${STAFF_BODY} data-assist="${mode}"`)) : buf;
 // Mode hébergé : la page dit ses erreurs (public/page-errors.js), chargé avant ses
-// autres scripts. Ailleurs, et en assistance, la page reste telle quelle.
+// autres scripts, sans ligne de plus : celles des erreurs restent celles du fichier.
+// Ailleurs, et en assistance, la page reste telle quelle.
 const PAGE_ERRORS = { 'staff.html': 'bar', 'client.html': 'singer' };
 const withPageErrors = (file, buf, mode) => !report || mode || !PAGE_ERRORS[file] ? buf :
-  Buffer.from(buf.toString('utf8').replace('<title>', () => `<script src="/page-errors.js" data-page="${PAGE_ERRORS[file]}"></script>\n<title>`));
+  Buffer.from(buf.toString('utf8').replace('<title>', () => `<script src="/page-errors.js" data-page="${PAGE_ERRORS[file]}"></script><title>`));
 const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => fs.readFile(path.resolve(PUB, file), (err, buf) => {
   if (err) return send(res, 404, 'Introuvable', 'text/plain');
   const { raw, gzip, policy } = staticFile(mode ? `${mode}-${file}` : file, withPageErrors(file, withAssist(withBarName(file, buf), mode), mode)), zipped = acceptsGzip(res.req);
