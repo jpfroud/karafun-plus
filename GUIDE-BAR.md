@@ -159,7 +159,7 @@ Sur Mac, les menus sont tout en haut de l'écran, pas dans la fenêtre de KaraFu
 | « Bannière défilante » | affichée, 1 chanteur, message « Demandez un code au bar pour chanter » | à vérifier à l'œil |
 | « Musique d'attente » (dans KaraFun Stage : bouton rond en haut, à droite de « Télécommande ») | désactivée | à vérifier à l'œil |
 
-**Avec un KaraFun sans « Pro »**, « Participants », « Permissions » et « Bannière défilante » ne se règlent pas : passe ces trois lignes, la file marche sans elles.
+**Avec un KaraFun sans « Pro »**, la « Rotation des chanteurs » n'existe pas, et « Participants », « Permissions » et « Bannière défilante » ne se règlent pas : passe ces quatre lignes, la file marche sans elles.
 
 **À imprimer.** « Plus » → « Premiers pas », puis « Fiche KaraFun » ou « Fiche KaraFun Stage » : ces réglages sur une feuille A4 recto verso, avec des images. La fiche s'ouvre sans Internet sur le PC du bar ; sur un téléphone, elle se partage aussi.
 
@@ -174,7 +174,7 @@ Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a 
 - **Pour la désactiver** : ouvre la liste au-dessus de la file de KaraFun, choisis « Désactiver la rotation des chanteurs », puis « Confirmer ». KaraFun prévient qu'il supprime ses groupes de chanteurs : la file ne s'en sert pas.
 - **« File d'attente », dans la même liste, ne suffit pas** : KaraFun change seulement d'affichage, et la rotation reste activée. Si la liste propose encore « Désactiver la rotation des chanteurs », elle l'est toujours.
 - **Activée en pleine soirée**, elle met les titres qui attendaient dans un groupe « Hors rotation ». La file ne les compte pas comme passés, le journal les nomme, et ils reviennent quand tu la désactives.
-- Le KaraFun ordinaire n'a pas cette rotation : elle n'existe que dans KaraFun Stage.
+- Elle existe dans KaraFun Stage et dans KaraFun avec « Pro ». Un KaraFun sans « Pro » n'a pas cette liste.
 
 **Les « Permissions » des invités.** KaraFun ne donne à la file que ses propres droits.
 

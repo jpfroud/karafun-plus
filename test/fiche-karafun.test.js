@@ -40,12 +40,12 @@ test('la fiche emploie les mots du guide « Premiers pas », et n’en oublie au
   }
 });
 
-test('chaque version a tous ses réglages, et chacun une image à son numéro', () => {
+test('chaque version a tous ses réglages, et chacun une image à son numéro, sauf ceux de sansImage', () => {
   for (const [app, version] of Object.entries(VERSIONS)) {
-    const attendus = Object.keys(REGLAGES).filter(cle => cle !== 'rotation' || app === 'stage');
+    const attendus = Object.keys(REGLAGES);
     assert.deepEqual([...version.ecran, ...version.telecommande, ...version.reglages], attendus, app);
     const zones = [...version.hautes, ...version.basses.flatMap(un => un.colonne || un), ...Object.values(version.verso)].flatMap(un => un.zones);
-    for (const cle of attendus) assert.ok(zones.some(([montre]) => montre === cle), `${app} : ${cle} sans image`);
+    for (const cle of attendus) assert.equal(zones.some(([montre]) => montre === cle), !version.sansImage?.includes(cle), `${app} : image de ${cle}`);
     assert.equal((page(app).match(/<article/g) || []).length, 2, 'recto verso');
   }
 });

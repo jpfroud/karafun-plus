@@ -16,6 +16,7 @@ const ROOT = path.join(__dirname, '..'), TEMOIN = path.join(__dirname, 'fiche-ka
 const PDF = { karafun: 'fiche-karafun.pdf', stage: 'fiche-karafun-stage.pdf' };
 const NOMS = { karafun: 'KaraFun', stage: 'KaraFun Stage' };
 const PRO = 'Réservé à KaraFun Pro. Sans Pro, passer cette ligne.';
+const PRO_LISTE = 'Réservé à KaraFun Pro. Sans cette liste, passer cette ligne.';
 
 // Un réglage : `ligne` et `etat` disent la ligne du tableau de GUIDE-BAR.md qu'il
 // reprend, `geste` son écran dans public/first-steps.js ; l'essai compare les mots.
@@ -39,9 +40,11 @@ const REGLAGES = {
 const permissions = { taille: [486, 428], large: 88 };
 const VERSIONS = {
   karafun: {
-    ecran: ['pause', 'options'], telecommande: ['remote', 'qr', 'admin', 'guests'], reglages: ['file', 'banniere', 'musique'],
-    pro: ['admin', 'guests', 'banniere'],
-    mac: 'Sur Mac : ces deux lignes sont en bas du menu « Lecture », tout en haut de l’écran.',
+    ecran: ['pause', 'options', 'rotation'], telecommande: ['remote', 'qr', 'admin', 'guests'], reglages: ['file', 'banniere', 'musique'],
+    pro: ['rotation', 'admin', 'guests', 'banniere'],
+    // Vue seulement sur la fiche d'un KaraFun Pro : pas d'écran à photographier ici.
+    sansImage: ['rotation'],
+    mac: 'Sur Mac : les lignes 1 et 2 sont en bas du menu « Lecture », tout en haut de l’écran.',
     hautes: [
       { image: 'pause', taille: [324, 338], large: 62, zones: [['pause', 1, 9, 72, 30], ['pause', 5, 292, 314, 39]] },
       { image: 'options', taille: [300, 374], large: 52, zones: [['options', 1, 9, 72, 30], ['options', 5, 333, 290, 38]] }],
@@ -87,7 +90,7 @@ function image({ image: nom, taille: [l, h], large, zones }, numero) {
 const images = (liste, numero) => liste.map(un => un.colonne ? `<span class="colonne">${images(un.colonne, numero)}</span>` : image(un, numero)).join('');
 function reglage(cle, version, numero, ou = REGLAGES[cle].ou) {
   const { faire, plus } = REGLAGES[cle];
-  return `<li><b>${numero[cle]}</b><div>${ou ? `<small>${esc(ou)}</small>` : ''}<h3>${esc(faire)}</h3>${[plus || []].flat().map(phrase => `<p>${esc(phrase)}</p>`).join('')}${version.pro.includes(cle) ? `<p class="pro">${esc(PRO)}</p>` : ''}</div></li>`;
+  return `<li><b>${numero[cle]}</b><div>${ou ? `<small>${esc(ou)}</small>` : ''}<h3>${esc(faire)}</h3>${[plus || []].flat().map(phrase => `<p>${esc(phrase)}</p>`).join('')}${version.pro.includes(cle) ? `<p class="pro">${esc(cle === 'rotation' ? PRO_LISTE : PRO)}</p>` : ''}</div></li>`;
 }
 
 function page(app) {

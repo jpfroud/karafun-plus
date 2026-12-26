@@ -66,7 +66,7 @@
     qr: { title: 'Vérifier que « Afficher le QR Code sur l’écran » est décoché', label: '« Afficher le QR Code sur l’écran » décoché', answer: 'c’est décoché', shots: ['remote', 'qr'], why: 'Sinon, les clients scannent le QR de KaraFun et passent à côté de la file.',
       steps: ['Cliquer sur le bouton rond « Télécommande ».', REMOTE_ON, 'Plus bas, regarder « Afficher le QR Code sur l’écran ». Déjà décoché : ne rien toucher. Sinon, le décocher.'] },
     rotation: { title: 'Couper la rotation des chanteurs', label: 'Rotation des chanteurs coupée', answer: 'elle est coupée', shots: ['rotation'], why: 'La file décide déjà de l’ordre : les deux se contredisent.', stageOnly: true,
-      steps: ['Ouvrir la liste au-dessus de la file de KaraFun Stage.', '« Activer la rotation des chanteurs » : rien à faire, elle est coupée. « Désactiver la rotation des chanteurs » : cliquer dessus, puis « Confirmer ».'],
+      steps: ['Ouvrir la liste au-dessus de la file de KaraFun.', '« Activer la rotation des chanteurs » : rien à faire, elle est coupée. « Désactiver la rotation des chanteurs » : cliquer dessus, puis « Confirmer ».'],
       read: S => { const value = preference(S, 'singerRotation'); return typeof value === 'boolean' ? !value : null; } },
     admin: { title: 'Rendre la file administratrice', label: 'File administratrice', shots: ['remote', 'participants'], why: 'KaraFun lui laisse alors ajouter et retirer des titres.',
       steps: ['Cliquer sur le bouton rond « Télécommande ».', REMOTE_ON, 'Ouvrir « Participants ».', S => `Cocher ${S.kf?.username || 'le nom qui commence par FileKaraoke'}.`],
@@ -76,7 +76,7 @@
       read: S => flagged(S, 'guests') ? false : null },
   };
   // Réglages du guide, dans l'ordre : ceux que KaraFun montre d'abord, puis ceux
-  // que le bar confirme. Rotation : seulement dans KaraFun Stage.
+  // que le bar confirme. Rotation : dans KaraFun Stage ; dans KaraFun, qui ne l'a qu'avec Pro, si elle est activée.
   // Administrateur et invités : seulement si KaraFun signale un manque.
   const BASE_SETTINGS = ['options', 'rotation', 'pause', 'qr'];
 
