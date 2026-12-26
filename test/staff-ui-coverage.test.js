@@ -5670,7 +5670,7 @@ test('page du bar en mode PC : textes inchangés au caractère près', async () 
     localBaseLabel: 'Wi-Fi local uniquement',
     customBaseHint: 'Cette adresse doit déjà ouvrir l’espace clients de cette application. Teste un QR en 4G/5G avant impression.',
     staffQrIntro: 'Réservé aux gérants. Sur le Wi-Fi du bar, scanne ce QR depuis ton téléphone. Ne le montre pas aux clients\u00a0: il donne accès aux commandes de la soirée.',
-    staffQrHint: 'Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application.',
+    staffQrHint: 'Le téléphone doit pouvoir joindre ce PC sur le réseau local. Ce QR change à chaque démarrage de l’application. Un téléphone qui a posé l’icône (« Premiers pas ») garde son accès.',
     stopHint: 'Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.',
   };
   const page = await openPage();
@@ -5810,15 +5810,15 @@ test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, 
   assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
 });
 
-test('rappel du début de soirée : une information, sous les alertes, que « C’est fait » ferme pour la soirée affichée', async () => {
+test('rappel du début de soirée : une information, sous les alertes, que « Oui, c’est vérifié » ferme pour la soirée affichée', async () => {
   const page = await openPage({ world: { ...baseWorld(), autoClose: resetBanner(), startReminder: AT, syncFailing: true } });
   const line = () => page.in('staffAlerts', '[data-alert="start"]');
   const button = () => line().querySelector('[data-start-reminder-done]');
   assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(item => item.dataset.alert), ['x1', 'sync', 'start'], 'le moins grave en dernier');
   assert.equal(line().querySelector('span').textContent, 'Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (dernière ligne du menu « Lecture »). ' +
-    '« Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). La file ne voit pas ces deux réglages.');
+    '« Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.');
   assert.match(line().querySelector('.staff-alert').className, /\binfo\b/, 'une information, pas une alerte');
-  assert.deepEqual(texts(line().querySelectorAll('button')), ['Voir où', 'C’est fait'], 'sans ×');
+  assert.deepEqual(texts(line().querySelectorAll('button')), ['Voir où', 'Oui, c’est vérifié'], 'sans ×');
   assert.equal(line().querySelector('[data-see]').dataset.see, 'pause,qr');
   // Refus (nouvelle soirée entre-temps) : dit dans le toast, le rappel reste.
   page.replies['/api/staff/start-reminder/done'] = { status: 409, error: 'Nouvelle soirée commencée : le rappel reste affiché.', code: 'NEW_EVENING' };

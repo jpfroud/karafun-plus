@@ -36,6 +36,7 @@
 !lib/first-steps.js
 !lib/hosted.js
 !lib/phone-alerts.js
+!lib/staff-phones.js
 !lib/static-files.js
 !lib/web-push.js
 !lib/scheduler/common.js

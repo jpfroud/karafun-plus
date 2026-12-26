@@ -923,7 +923,7 @@ test('T9 QR des deux origines : clients sur KARAOKE_PUBLIC_URL, gérants sur KAR
 
   const staffQr = await get(f, withKey('/qr/staff.svg', FILE_KEY));
   assert.equal(staffQr.status, 200);
-  assert.equal(targets.at(-1), `https://bar.exemple.fr/staff?key=${f.STAFF_KEY}`);
+  assert.equal(targets.at(-1), `https://bar.exemple.fr/staff?key=${f.STAFF_KEY}#telephone`);
   const tableQr = await get(f, withKey('/qr/1.svg', FILE_KEY));
   assert.equal(tableQr.status, 200);
   assert.ok(targets.at(-1).startsWith('https://clients.exemple.fr/t/1/'), 'QR de table sur l’adresse des clients');
@@ -940,7 +940,7 @@ test('T9 QR des deux origines : clients sur KARAOKE_PUBLIC_URL, gérants sur KAR
   await get(f, withKey('/qr/1.svg', FILE_KEY));
   assert.ok(targets.at(-1).startsWith('https://clients.exemple.fr/t/1/'), 'QR de table toujours sur KARAOKE_PUBLIC_URL');
   await get(f, withKey('/qr/staff.svg', FILE_KEY));
-  assert.equal(targets.at(-1), `https://bar.exemple.fr/staff?key=${f.STAFF_KEY}`);
+  assert.equal(targets.at(-1), `https://bar.exemple.fr/staff?key=${f.STAFF_KEY}#telephone`);
 
   // Ancienne adresse de data/tables.json : sans effet en mode serveur, même refusée aujourd'hui.
   for (const baseUrl of ['https://ancien.exemple.fr', 'http://ancien.exemple.fr']) {
