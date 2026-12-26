@@ -20,7 +20,7 @@ const path = require('node:path');
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { spawnSync } = require('node:child_process');
-const { snapshotNight, FULL_RESTORE_SINCE } = require('../night-state');
+const { snapshotNight, restoreNight, FULL_RESTORE_SINCE } = require('../night-state');
 
 function populatedNight() {
   const scheduler = new Scheduler();
@@ -155,4 +155,26 @@ test('--ecrire ne remplace jamais les chemins figés d’une version', { skip: p
     `Déjà dans main \\(git fetch origin main, puis git cat-file -e origin/main:test/fixtures/${name.replace(/\./g, '\\.')} réussit\\) : version publiée ou publiable, relève FULL_RESTORE_SINCE \\(night-state\\.js\\), puis relance --ecrire\\.\n` +
     'Absent de main : jamais publié, efface-le, puis relance --ecrire\\.'));
   assert.equal(fs.readFileSync(fixture, 'utf8'), before);
+});
+
+// Soirée d'essai sauvegardée par le code de la v4.4.0 après deux gestes du bar
+// (« Compromis » choisi avant la file d'attente) : ses empreintes comptaient
+// les champs des modes par tours. Sans conversion, « Annuler » ne rendait plus
+// l'ordre affiché, et des lignes que le bar n'avait pas touchées bougeaient.
+test('Sauvegarde de la v4.4.0 : « Annuler » rend l’ordre affiché avant le geste', () => {
+  const { save, beforeSecond } = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'soiree-gestes-v4.4.0.json'), 'utf8'));
+  const native = save.scheduler.manualChanges[0].native;
+  const resume = change => {
+    const copy = structuredClone(save), scheduler = new Scheduler();
+    change?.(copy.scheduler);
+    restoreNight(copy, { scheduler, access: new TableAccess(), settings: {} });
+    return scheduler;
+  };
+  const s = resume();
+  assert.equal(s.canUndoManualChange(native), true, 'dernier geste annulable à l’identique');
+  s.undoLastManualChange(null, native);
+  assert.deepEqual(s.presenceView().filter(turn => !turn.future).map(turn => turn.ids[0]), beforeSecond);
+  assert.equal(s.canUndoManualChange(native), true, 'le geste d’avant aussi');
+  // File changée depuis le geste : l'annulation reste recalculée.
+  assert.equal(resume(data => { data.appearanceSerial++; }).canUndoManualChange(native), false);
 });

@@ -282,20 +282,62 @@ function usablePlan(plan, scheduler, entries = queuedEntries(scheduler), trusted
 // et titres sautés faute de « Je suis là » compris (un report rendu efface
 // le titre sauté, _restoreDeferral ; relecture, passe 10).
 function gesturePrints(scheduler) {
-  if (!scheduler.manualChanges.length) return [];
+  const prints = [];
+  eachGesture(scheduler, () => {}, () => prints.unshift(scheduler.queueFingerprint()));
+  return prints;
+}
+
+// Remonte les gestes du bar, du plus récent au plus ancien : `after(geste)`
+// sous l'état que ce geste a laissé, `before(geste)` sous celui d'avant lui.
+function eachGesture(scheduler, after, before) {
+  if (!scheduler.manualChanges.length) return;
   const override = scheduler.manualOverrideState();
   const kept = [...scheduler.people.values()].map(p => [p, 'deferral' in p, p.deferral, 'presenceRetry' in p, p.presenceRetry]);
-  const prints = [];
   for (const change of [...scheduler.manualChanges].reverse()) {
+    after(change);
     scheduler.restoreManualOverride(change.before, { deferrals: true });
-    prints.unshift(scheduler.queueFingerprint());
+    before(change);
   }
   scheduler.restoreManualOverride(override);
   for (const [p, had, deferral, hadRetry, retry] of kept) {
     if (had) p.deferral = deferral; else delete p.deferral;
     if (hadRetry) p.presenceRetry = retry; else delete p.presenceRetry;
   }
-  return prints;
+}
+
+// Sauvegarde d'avant le retrait des modes par tours (v4.0.0 à v4.4.0) : ses
+// empreintes comptaient aussi leurs champs. Refaites ici telles qu'elles
+// étaient, d'après la sauvegarde (`data`) : un geste du bar encore exact
+// prend la nôtre, et « Annuler » rend toujours l'ordre affiché avant lui. Une
+// empreinte différente reste : la file avait déjà changé depuis ce geste.
+function convertGesturePrints(scheduler, data) {
+  const s = scheduler, o = data.opts, hash = context => crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
+  const rows = value => Array.isArray(value) ? value : [];
+  const recent = rows(data.recentGroups);
+  const past = () => ({ lastGroup: s.lastGroup, roundGroups: data.roundGroups, roundPeople: [...s.roundPeople], firstCycle: rows(data.firstCycle),
+    roundUse: [...s.roundUse], roundApps: [...s.roundApps], roundOwed: rows(data.roundOwed) });
+  const oldAfter = () => hash({ people: s._queuePeople(), Q: s.Q, ...past(), recentGroups: recent.slice(-40),
+    tableServeCounts: data.tableServeCounts, duetCooldowns: data.duetCooldowns,
+    opts: o, appearanceSerial: s.appearanceSerial, bonus: s._bonusContext(), ...s.manualOverrideState() });
+  const oldQueue = () => {
+    const { entries, physical, relevant } = s._queueTurns();
+    // « Compromis » choisi avant la file d'attente : ses deux réglages restaient.
+    let registered = null;
+    if (o.tableRotation && o.weightedTables) {
+      const sized = new Set([...relevant].map(pid => s.people.get(pid)?.group)), weights = new Map();
+      for (const p of s.people.values()) {
+        if (p.withdrawnAt || p.nameRequired || (!p.sung && !s.songsOf(p).length)) continue;
+        weights.set(p.group, (weights.get(p.group) || 0) + s.personWeight(p.id));
+      }
+      registered = [...weights].filter(([group]) => sized.has(group));
+    }
+    return hash({ entries, physical, ...past(), recentGroups: recent.slice(-120), duetCooldowns: data.duetCooldowns,
+      rotation: [!!o.tableRotation, !!o.weightedTables, o.interleaveArrivals !== false, o.firstRunMax, o.guestIsTurn === true, true,
+        o.lineHeadStartMin, o.lineTableTurn !== false, o.lineFirstFirst === true],
+      appearanceSerial: s.appearanceSerial, bonus: s._bonusContext(), registered, ...s.manualOverrideState() });
+  };
+  eachGesture(s, change => { if (change.after === oldAfter()) change.after = s.manualContextFingerprint(); },
+    change => { if (change.planBefore?.fingerprint === oldQueue()) change.planBefore.fingerprint = s.queueFingerprint(); });
 }
 
 function snapshotPlan(scheduler) {
@@ -886,7 +928,9 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // (empreinte d'un duo ouvert, titres retenus), comme à la sauvegarde.
   const duoOnly = !!('duoOnly' in restoredSettings ? restoredSettings.duoOnly : settings.duoOnly);
   tmp.duoOnlyRule = () => duoOnly;
-  const restoredPlan = usablePlan(data.solverPlan, tmp, queuedEntries(tmp), data.opts.waitLine === true);
+  const older = data.opts.waitLine === true;
+  if (older) convertGesturePrints(tmp, data);
+  const restoredPlan = usablePlan(data.solverPlan, tmp, queuedEntries(tmp), older);
   // Débuts d'attente (`readySince`) et fins de passage (`stageEnds`), datés
   // sur la même horloge (Scheduler#_readyStamp) et comparés entre eux
   // (line.js#_linePlace) : une sauvegarde faite sur une horloge en avance sur celle de la
