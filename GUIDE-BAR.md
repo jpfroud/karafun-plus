@@ -1143,13 +1143,13 @@ Pour un essai destructif, utilise la simulation locale plutôt que la session Ka
 
 ### Fin de soirée automatique, le matin
 
-Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis une heure, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés.
+Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis trois heures, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. Une soirée dont le dernier titre a commencé avant 5 h est donc close à 8 h. Un événement en journée, commencé à partir de 4 h du matin, garde sa file toute la journée : il est clos le lendemain matin (« Événement en journée », plus bas). La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés.
 
 **Toutes les options reviennent aussi aux options par défaut**, comme avec « Remettre les options par défaut » : délais, ordre de passage, Battle, « Je suis là », durée et réglages des titres, « Un prénom par téléphone », automatismes Spotify ; « Duos uniquement » est coupé et l'heure de fermeture retirée. Un réglage changé un soir ne vaut donc que pour ce soir-là, sauf si tu l'enregistres comme option par défaut (« Options par défaut », plus haut).
 
 La lecture automatique est coupée. L'envoi automatique est rallumé, sauf dans deux cas : il reste des titres de la soirée close dans KaraFun ou en route (il est suspendu, le bandeau le dit) ; quelque chose l'interdit encore (sauvegarde impossible, envoi interrompu à vérifier dans KaraFun, KaraFun qui refuse l'ajout de titres), il reste alors coupé, les notes du bar en donnent la raison, et il reprend seul quand KaraFun redonne le droit d'ajouter des titres.
 
-Un PC éteint à la fermeture clôt la soirée à son démarrage suivant ; resté allumé, il la clôt dès 8 h, après une heure sans titre. La veille du PC, même toute la nuit, ne gêne pas la fin de soirée. Les anciennes soirées mélangées sont réparées au démarrage (« Soirées mélangées », plus bas).
+Un PC éteint à la fermeture clôt la soirée à son premier démarrage après ce matin-là ; resté allumé, il la clôt dès 8 h, après trois heures sans titre. La veille du PC, même toute la nuit, ne gêne pas la fin de soirée. Les anciennes soirées mélangées sont réparées au démarrage (« Soirées mélangées », plus bas).
 
 Elle attend quand la file ne peut pas encore la faire sans risque : une mise à jour en cours (mode serveur), un message de KaraFun illisible, un titre envoyé que KaraFun n'a pas encore confirmé, une relance de titre en cours, ou une sauvegarde impossible. Elle a lieu dès la fin de l'empêchement ; au-delà de 2 h, une alerte le dit (« Fin de soirée en retard ou impossible », plus bas).
 
@@ -1168,7 +1168,12 @@ Tant que des personnes d'avant la coupure ont des titres, l'envoi automatique re
 
 **L'interrupteur « Nouvelle soirée automatique le matin »** (« Plus » → « Fin de soirée ») est allumé par défaut. Coupé, rien ne se clôt seul : fais « Supprimer toutes les tables » à la fermeture, comme avant ; la phrase sous ce bouton le rappelle.
 
-Coupe-le avant un karaoké qui commence entre minuit et 8 h (événement du matin, tables préparées tôt), car sa soirée se clôturerait dès 8 h, après une heure sans titre, et quand le karaoké continue après 8 h alors que KaraFun est déconnecté de la file (alerte KaraFun) ou qu'un message de KaraFun reste illisible (alerte « Message de KaraFun illisible ») : la file ne voit pas les titres lancés dans KaraFun pendant ce temps. La fin de soirée attend la fin de l'alerte d'un message illisible, puis ne compte que les titres vus.
+**Événement en journée ou de plus d'une nuit.** Rien à régler dans ces deux cas :
+
+- un événement commencé à partir de 4 h du matin (première table ouverte, première inscription ou première chanson), par exemple de 6 h à 14 h, n'est clos que le lendemain matin, pauses comprises ;
+- un événement qui passe la nuit, par exemple du samedi 14 h au dimanche 14 h, n'est pas clos par une pause de deux heures : il faut trois heures sans titre après 8 h, ou juste avant.
+
+Coupe l'interrupteur avant un karaoké commencé avant 4 h du matin, ou la veille, et qui reprend après une pause de trois heures ou plus passé 8 h (une nuit de sommeil, des tables préparées la veille), car il se clôturerait pendant cette pause, et quand le karaoké continue après 8 h alors que KaraFun est déconnecté de la file (alerte KaraFun) ou qu'un message de KaraFun reste illisible (alerte « Message de KaraFun illisible ») : la file ne voit pas les titres lancés dans KaraFun pendant ce temps. La fin de soirée attend la fin de l'alerte d'un message illisible, puis ne compte que les titres vus.
 
 « Remettre les options par défaut » le remet comme dans tes options par défaut (allumé d'usine).
 
@@ -1231,7 +1236,7 @@ Les prénoms et heures de présence sont des données personnelles : garde ce do
 
 ### Soirées mélangées : la réparation au démarrage
 
-Quand « Supprimer toutes les tables » a été oublié, une soirée peut mêler plusieurs nuits, le vendredi et le samedi par exemple, et ses statistiques avec. À chaque démarrage, la file répare ces soirées : elle découpe chacune en une soirée par nuit, coupée le matin, au premier instant à partir de 8 h où aucun titre n'a commencé depuis une heure.
+Quand « Supprimer toutes les tables » a été oublié, une soirée peut mêler plusieurs nuits, le vendredi et le samedi par exemple, et ses statistiques avec. À chaque démarrage, la file répare ces soirées : elle découpe chacune en une soirée par nuit, coupée le matin, au premier instant à partir de 8 h où aucun titre n'a commencé depuis trois heures ; une journée commencée à partir de 4 h du matin est coupée le lendemain.
 
 Elle revoit d'abord la soirée en cours, avant d'ouvrir la page du bar, puis, une à une, les soirées closes qu'elle n'a pas encore vérifiées ; une soirée vérifiée n'est plus relue. Le premier démarrage peut donc durer un peu plus : un second lancement pendant ce temps ne crée pas de seconde file (`DEMARRER.bat` affiche « La file karaoké démarre déjà : la page du bar s’ouvrira dans un instant. »). `ARRETER.bat` l'arrête comme d'habitude, et les soirées pas encore revues le sont au démarrage suivant.
 
@@ -1245,7 +1250,7 @@ Si c'est la soirée en cours, elle s'ouvre telle quelle, l'envoi automatique est
 
 L'original de chaque soirée découpée reste dans `data/soirees-originales/`, avec ses prénoms : sur le PC aussi, rien ne l'efface tout seul. Garde ce dossier privé comme le reste de `data`. Une fois le découpage vérifié dans les statistiques, aucune soirée marquée « · à vérifier » dans le menu et chaque nuit seule dans la liste, supprime-le, file arrêtée (`ARRETER.bat`). Sur un serveur Linux, la section 20 de DEPLOIEMENT-SERVEUR.md dit comment le supprimer.
 
-La réparation ne sert pas qu'une fois : elle revoit chaque soirée close ensuite. Un karaoké tenu exprès sur deux jours, avec, après 8 h, une heure sans titre, puis de nouveau des titres ou des inscriptions, est donc découpé au démarrage qui suit sa clôture, ou dès un démarrage pendant l'événement (PC rallumé, mise à jour du serveur). Pour le remettre entier, le mainteneur fait « Revenir à l'original d'une soirée découpée » (DEPLOIEMENT-SERVEUR.md, section 18), qui le note `'ok'` : la réparation ne le recoupe plus. Ce retour ne vaut que pour une soirée close quand sa copie a été prise : découpé pendant l'événement, le karaoké reste découpé.
+La réparation ne sert pas qu'une fois : elle revoit chaque soirée close ensuite. Un karaoké tenu exprès sur deux jours, avec, après 8 h, trois heures sans titre, puis de nouveau des titres ou des inscriptions, est donc découpé au démarrage qui suit sa clôture, ou dès un démarrage pendant l'événement (PC rallumé, mise à jour du serveur). Pour le remettre entier, le mainteneur fait « Revenir à l'original d'une soirée découpée » (DEPLOIEMENT-SERVEUR.md, section 18), qui le note `'ok'` : la réparation ne le recoupe plus. Ce retour ne vaut que pour une soirée close quand sa copie a été prise : découpé pendant l'événement, le karaoké reste découpé.
 
 **Couper la réparation sur le PC** (dépannage, seulement à la demande du mainteneur) :
 
@@ -1374,7 +1379,7 @@ Les déplacements de personnes et les refus de duo motivés restent dans les don
 
   La page du bar s'ouvre sans erreur ; le menu des statistiques nomme les soirées comme « ven. 6 nov. · 20:40 » ; une soirée découpée y porte « · séparée » et, une fois choisie, « séparée automatiquement (original conservé) » sous le titre de la page.
 
-- La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes les tables ». Le lendemain, la page montre « Nouvelle soirée automatique à HH:MM… » (au démarrage suivant du PC, à son réveil s'il a passé la nuit en veille, ou, s'il reste allumé, dès 8 h, après une heure sans titre ; après une nuit de veille ou PC éteint, c'est le bandeau de la remise à zéro, jamais celui du découpage), et la soirée de la veille est seule dans les statistiques.
+- La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes les tables ». Le lendemain, la page montre « Nouvelle soirée automatique à HH:MM… » (au démarrage suivant du PC, à son réveil s'il a passé la nuit en veille, ou, s'il reste allumé, dès 8 h, après trois heures sans titre ; après une nuit de veille ou PC éteint, c'est le bandeau de la remise à zéro, jamais celui du découpage), et la soirée de la veille est seule dans les statistiques.
 
   Sinon, fais « Supprimer toutes les tables » et préviens le mainteneur. Un bandeau du découpage au matin d'une nuit de veille ou PC éteint : préviens aussi le mainteneur, et coupe « Nouvelle soirée automatique le matin ».
 

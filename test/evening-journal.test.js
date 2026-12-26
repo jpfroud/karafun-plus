@@ -2687,7 +2687,7 @@ test('A5 : list() sans la passe des soirées closes (KARAOKE_REPAIR=off), deux a
   assert.deepEqual(lus(r.disk, from), [ORIGIN]);
 });
 
-test('A5 : soirée en cours découpée à 9 h 55 (splitAt), puis heure du PC reculée (activité datée de 7 h 50, puis de la veille à 20 h 10) : l’ouverture de sa ligne de list() et d’openedAt(id) (libellé du menu, nom d’export) reste à 9 h 55, jamais avant firstActivityAt (A1), et la soirée reste rangée avant le morceau archivé ; à la clôture, karaoke.openedAt vaut 9 h 55, résumé en échec, sans résumé ou par computeStats', () => inZone(PARIS, () => {
+test('A5 : soirée en cours découpée à 11 h 55 (splitAt), puis heure du PC reculée (activité datée de 7 h 50, puis de la veille à 20 h 10) : l’ouverture de sa ligne de list() et d’openedAt(id) (libellé du menu, nom d’export) reste à 11 h 55, jamais avant firstActivityAt (A1), et la soirée reste rangée avant le morceau archivé ; à la clôture, karaoke.openedAt vaut 11 h 55, résumé en échec, sans résumé ou par computeStats', () => inZone(PARIS, () => {
   const P = text => Date.parse(`2026-10-${text}:00+02:00`);
   const summaries = { 'résumé en échec': () => { throw new Error('résumé en échec'); }, 'sans résumé': null, computeStats: resumer };
   for (const [kind, summarize] of Object.entries(summaries)) {
@@ -2698,7 +2698,7 @@ test('A5 : soirée en cours découpée à 9 h 55 (splitAt), puis heure du PC rec
     b.journal.open({ rules: { auto: true } });
     at('15T20:40', 'table.opened', { tableId: 'T1', individual: false });
     at('15T20:41', 'person.joined', { personId: 'a', tableId: 'T1' });
-    // Titres jusqu'à 8 h 55 le 16 : M = 8 h, C = 9 h 55 (A1) ; une
+    // Titres jusqu'à 8 h 55 le 16 : M = 8 h, C = 11 h 55 (A1) ; une
     // inscription à 20 h le 16 fait couper la soirée à C.
     for (const [s, start] of ['16T07:50', '16T08:10', '16T08:55'].entries()) {
       at(start, 'song.requested', { personId: 'a', entryId: `e${s}`, songId: 100 + s, title: `Titre ${s}` });
@@ -2708,7 +2708,7 @@ test('A5 : soirée en cours découpée à 9 h 55 (splitAt), puis heure du PC rec
     }
     at('16T20:00', 'person.joined', { personId: 'b', tableId: 'T1' });
     const [cut] = cutsOf(b.journal.current.events, b.journal.current.meta);
-    assert.equal(cut, P('16T09:55'));
+    assert.equal(cut, P('16T11:55'));
     const split = b.journal.splitAt(cut, { summarize: resumer, citedIds });
     assert.equal(split.error, null);
     const id = b.journal.id;
@@ -2719,8 +2719,8 @@ test('A5 : soirée en cours découpée à 9 h 55 (splitAt), puis heure du PC rec
     const currentRow = () => b.journal.list().find(row => row.current);
     assert.equal(currentRow().openedAt, cut, `${kind} : ouverture de la liste au début du morceau, pas à 7 h 50`);
     assert.equal(b.journal.openedAt(id), cut, 'la même pour le nom d’export');
-    assert.equal(openingLabel(currentRow().openedAt, PARIS), 'ven. 16 oct. · 09:55');
-    assert.equal(exportFileName({ id, openedAt: b.journal.openedAt(id), timeZone: PARIS }), `soiree-2026-10-16_0955_${id.slice(-4)}.json`);
+    assert.equal(openingLabel(currentRow().openedAt, PARIS), 'ven. 16 oct. · 11:55');
+    assert.equal(exportFileName({ id, openedAt: b.journal.openedAt(id), timeZone: PARIS }), `soiree-2026-10-16_1155_${id.slice(-4)}.json`);
     // Puis une table datée de la veille à 20 h 10, avant l'ouverture du
     // morceau archivé (20 h 40) : la soirée en cours reste la première.
     at('15T20:10', 'table.opened', { tableId: 'T2', individual: false });

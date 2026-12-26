@@ -66,7 +66,7 @@
  *   --court                résumé seulement (sans la liste des décisions ni des attentes)
  *   --soiree <k>           export qui mêle plusieurs soirées (journal de plusieurs nuits,
  *                          exporté avant sa réparation) : rejoue la k-ième (1, 2…), coupée
- *                          comme au bar (8 h, puis une heure sans titre : evening-bounds.js,
+ *                          comme au bar (8 h, puis trois heures sans titre : evening-bounds.js,
  *                          evening-split.js), une fois, par la version de travail, avant les
  *                          deux rejeux d'un bilan ; elle part de ses lignes reportées (règles,
  *                          tables et personnes connues à la coupure). Sans --soiree, un tel
