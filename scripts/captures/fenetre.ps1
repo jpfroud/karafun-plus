@@ -42,9 +42,9 @@ function Find-Visible([string]$Motif) { Get-Visible | Where-Object { $_.nom -mat
 function Invoke-Visible([string]$Motif) {
   $cible = Find-Visible $Motif
   if (-not $cible) { return $false }
-  $motif = $null
+  $controle = $null
   foreach ($geste in @(@([Windows.Automation.TogglePattern], 'Toggle'), @([Windows.Automation.ExpandCollapsePattern], 'Expand'), @([Windows.Automation.InvokePattern], 'Invoke'), @([Windows.Automation.SelectionItemPattern], 'Select'))) {
-    if ($cible.element.TryGetCurrentPattern($geste[0]::Pattern, [ref]$motif)) { $motif.($geste[1])(); Start-Sleep -Milliseconds 700; return $true }
+    if ($cible.element.TryGetCurrentPattern($geste[0]::Pattern, [ref]$controle)) { $controle.($geste[1])(); Start-Sleep -Milliseconds 700; return $true }
   }
   return $false
 }
