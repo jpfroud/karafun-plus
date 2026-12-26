@@ -135,6 +135,10 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.locator('#fs-welcome-solo').check();
   await page.locator('.fs-panel', { hasText: 'QR individuel' }).waitFor();
   assert.deepEqual([await page.locator('#fs-welcome-tables').isChecked(), await page.locator('#firstSteps').getByRole('button', { name: 'Continuer' }).count()], [true, 1]);
+  // Tout décoché : rien ne se recoche seul, même les tables déjà créées.
+  for (const key of ['solo', 'tables']) await page.locator(`#fs-welcome-${key}`).uncheck();
+  assert.equal(await page.locator('#firstSteps input[name="fs-welcome"]:checked').count(), 0);
+  for (const key of ['tables', 'solo']) await page.locator(`#fs-welcome-${key}`).check();
   await press(page, 'Montrer un QR maintenant');
   await page.locator('.fs-qr').waitFor();
   await page.locator('#fs-welcome-party').check();

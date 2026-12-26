@@ -1460,7 +1460,7 @@ test('file du bar : déplacer une ligne au toucher, par glisser-déposer et au d
   assert.deepEqual(page.lastPost('/api/staff/move').body, { personId: 'bruno', toIndex: 2 });
   // Le clic qui suit le geste n'arme pas un déplacement.
   dispatch(handle, 'click');
-  assert.match(page.$('queueHint').textContent, /^Glisse/);
+  assert.match(page.$('queueHint').textContent, /^Pour déplacer/);
   // Geste interrompu : la file est rechargée, rien n'est envoyé.
   const moves = page.postsTo('/api/staff/move').length;
   const fetches = page.fetches.length;

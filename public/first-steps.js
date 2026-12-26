@@ -62,7 +62,7 @@
   const BASE_SETTINGS = ['pause', 'options', 'qr', 'rotation'];
 
   let host = null, dialog = null, S = null, mode = null, shown = '', busy = false, message = null;
-  let helpKeys = [], helpApp = null, choice = {}, later = new Set(), seen = new Set(), welcome = new Set(), invite = null, tables = '10', seats = '6';
+  let helpKeys = [], helpApp = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, tables = '10', seats = '6';
   let closedSince = null, loadedAt = null, playedAt = null, lastScreen = '';
   const guide = () => S.firstSteps || {};
   const app = () => (mode === 'help' ? helpApp : null) || guide().app || 'karafun';
@@ -179,8 +179,8 @@
   };
   function welcomeScreen() {
     const ready = { tables: tableCount() > 0, solo: true, party: !!S.privateEvent?.enabled };
-    // Au retour, ce qui est déjà prêt reste coché.
-    if (!welcome.size) for (const key of ['tables', 'party']) if (ready[key]) welcome.add(key);
+    // Au retour, ce qui est déjà prêt reste coché ; décoché à la main, il le reste.
+    welcome = welcome || new Set(['tables', 'party'].filter(key => ready[key]));
     const cards = [['tables', 'Des tables'], ['solo', 'Des personnes seules'], ['party', 'Une soirée privée']].map(([key, label]) =>
       `<label class="fs-choice"><input type="checkbox" name="fs-welcome" id="fs-welcome-${key}" value="${key}"${welcome.has(key) ? ' checked' : ''}> <span>${label}</span></label>${welcome.has(key) ? `<div class="fs-panel">${PANELS[key]()}</div>` : ''}`).join('');
     const done = welcome.size > 0 && [...welcome].every(key => ready[key]);
@@ -301,7 +301,7 @@
         helpApp = guide().app || (keys.includes('rotation') || keys.includes('guests') ? 'stage' : null);
         mode = 'help';
       } else {
-        choice = {}; later = new Set(); seen = new Set(); welcome = new Set(); invite = null; closedSince = loadedAt = playedAt = null;
+        choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = playedAt = null;
         try { await act({ action: 'open' }); await host.reload(); }
         catch (error) { message = error.message; }
         mode = 'guide';
