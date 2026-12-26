@@ -1,5 +1,5 @@
 'use strict';
-// Veille des versions (workflow « Veille des versions », chaque lundi) : compare
+// Veille des versions (workflow « Veille des versions », chaque jour) : compare
 // les outils du dépôt à leurs dernières versions et tient une seule issue GitHub
 // à jour. Règle et raisons : SECURITY.md, « Règle de la dernière LTS ».
 //
@@ -8,7 +8,9 @@
 //   node scripts/veille-versions.js --simulation  affiche seulement les alertes
 //
 // Sources : API de endoflife.date (Node, Temurin, Ubuntu, Debian, Maven), registre
-// npm (Playwright), releases GitHub (Trivy, zizmor, actionlint). Une source
+// npm (Playwright), releases GitHub (Trivy, zizmor, actionlint), adresses officielles
+// de téléchargement de KaraFun (numéro porté par la redirection, rien n'est
+// téléchargé), comparées aux captures du guide « Premiers pas ». Une source
 // illisible fait échouer le script, donc le workflow : le silence ne veut jamais
 // dire « tout est à jour ». Seuls des numéros de version et des dates validés,
 // venus de ces sources, entrent dans l'issue.
@@ -43,6 +45,16 @@ const OUTILS = [
   { id: 'actionlint', nom: 'actionlint', depot: 'rhysd/actionlint' },
 ];
 
+// KaraFun, que le bar a sous les yeux : l'adresse officielle renvoie vers un fichier
+// dont le nom porte la version. Aucun délai : le guide doit suivre le jour même.
+const FICHE = 'scripts/guide-captures.json';
+const KARAFUN = [
+  { id: 'karafun-windows', nom: 'KaraFun Windows', lien: 'https://www.karafun.com/download/windows.html', fichier: /^KaraFun-Setup-(\d+(?:\.\d+){1,3})-Standalone\.exe$/ },
+  { id: 'karafun-mac', nom: 'KaraFun Mac', lien: 'https://www.karafun.com/download/mac.html', fichier: /^KaraFun_(\d+(?:\.\d+){1,3})\.dmg$/ },
+  { id: 'stage-windows', nom: 'KaraFun Stage Windows', lien: 'https://business.karafun.com/stage/download/windows', fichier: /^KaraFun-Stage-Setup-(\d+(?:\.\d+){1,3})-Standalone\.exe$/ },
+  { id: 'stage-mac', nom: 'KaraFun Stage Mac', lien: 'https://business.karafun.com/stage/download/mac', fichier: /^KaraFun_Stage_(\d+(?:\.\d+){1,3})\.dmg$/ },
+];
+
 function lu(fichier, motif, lire) {
   const trouve = motif.exec(lire(fichier));
   if (!trouve) throw new Error(`${fichier} : version introuvable (${motif})`);
@@ -51,7 +63,8 @@ function lu(fichier, motif, lire) {
 
 // Versions en service, lues dans le dépôt : les tests W10 et W11 de
 // test/workflows.test.js garantissent qu'il n'y en a qu'une de chaque.
-function versionsEnService(lire = fichier => fs.readFileSync(path.join(ROOT, fichier), 'utf8').replace(/\r\n/g, '\n')) {
+const lireDepot = fichier => fs.readFileSync(path.join(ROOT, fichier), 'utf8').replace(/\r\n/g, '\n');
+function versionsEnService(lire = lireDepot) {
   return {
     node: lu('Dockerfile', /\bnode:(\d+)-\w+-slim@/, lire),
     debian: lu('Dockerfile', /\bnode:\d+-(\w+)-slim@/, lire),
@@ -142,24 +155,67 @@ function alertesOutil(outil, enService, parutions, aujourdHui) {
     lien: outil.lien || `https://github.com/${outil.depot}/releases` }];
 }
 
-const titreIssue = alertes => `Veille des versions : ${alertes.length} remontée${alertes.length > 1 ? 's' : ''} à faire`;
+// Ce que montre le guide, par logiciel et système : la plus ancienne version de ses
+// images, et leur nombre (0 : pas d'image, dernière version connue).
+function versionsDuGuide(texte) {
+  const fiche = JSON.parse(texte);
+  const montrees = {};
+  const garder = (id, version, images) => {
+    if (!KARAFUN.some(k => k.id === id) || typeof version !== 'string' || !VERSION.test(version)) throw new Error(`${FICHE} : ${id}, version ${version} illisible`);
+    const avant = montrees[id];
+    if (avant && !(images && avant.images)) throw new Error(`${FICHE} : ${id} à la fois avec et sans image`);
+    montrees[id] = { version: avant && comparer(avant.version, version) < 0 ? avant.version : version, images: (avant ? avant.images : 0) + images };
+  };
+  for (const image of Object.values(fiche.images)) garder(`${image.logiciel}-${image.systeme}`, image.version, 1);
+  for (const [id, { version }] of Object.entries(fiche.sansImage)) garder(id, version, 0);
+  for (const { id } of KARAFUN) if (!montrees[id]) throw new Error(`${FICHE} : ${id} absent`);
+  return montrees;
+}
+
+// Version offerte au téléchargement, lue dans la redirection sans la suivre.
+async function versionKarafun(appel, { nom, lien, fichier }) {
+  const reponse = await appel(lien, { redirect: 'manual', signal: AbortSignal.timeout(30000) });
+  await reponse.body?.cancel();
+  const vers = reponse.status >= 300 && reponse.status < 400 ? reponse.headers.get('location') : null;
+  if (!vers) throw new Error(`${nom}, ${lien} : HTTP ${reponse.status}, redirection attendue`);
+  const trouve = URL.canParse(vers, lien) && fichier.exec(new URL(vers, lien).pathname.split('/').pop());
+  if (!trouve) throw new Error(`${nom}, ${lien} : version introuvable dans la redirection`);
+  return trouve[1];
+}
+
+function alertesKarafun(logiciel, montree, offerte) {
+  if (comparer(offerte, montree.version) <= 0) return [];
+  const { version, images } = montree;
+  const raison = images ? `le guide montre ${version}, KaraFun est à ${offerte} : ${images} image${images > 1 ? 's' : ''} à vérifier`
+    : `KaraFun est passé de ${version} à ${offerte} ; aucune image dans le guide, essai à refaire`;
+  return [{ cle: `${logiciel.id}:${offerte}`, outil: logiciel.nom, enService: version, propose: offerte, raison, lien: logiciel.lien, karafun: true }];
+}
+
+// Le titre est l'objet du courriel de GitHub : il dit de quoi il s'agit.
+function titreIssue(alertes) {
+  const outils = alertes.filter(a => !a.karafun).length;
+  const remontees = `${outils} remontée${outils > 1 ? 's' : ''} à faire`;
+  if (outils === alertes.length) return `Veille des versions : ${remontees}`;
+  return `Veille des versions : KaraFun a changé, guide à vérifier${outils ? `, ${remontees}` : ''}`;
+}
 
 function corpsIssue(alertes) {
+  const karafun = alertes.some(a => a.karafun), outils = alertes.some(a => !a.karafun);
   return [
     MARQUE,
     `<!-- cles: ${alertes.map(a => a.cle).join(' ')} -->`,
-    'La veille des versions a trouvé de quoi remonter. Règle : « Règle de la dernière LTS » de `SECURITY.md`.',
+    'La veille des versions a trouvé du nouveau. Règles : « Règle de la dernière LTS » et « Captures du guide » de `SECURITY.md`.',
     '',
     '| Outil | En service | Proposé | Raison |',
     '|---|---|---|---|',
     ...alertes.map(a => `| [${a.outil}](${a.lien}) | ${a.enService} | ${a.propose} | ${a.raison} |`),
     '',
-    'Une montée change d\'un seul tenant le `Dockerfile`, la CI, les tests et les documents : le test W11 de `test/workflows.test.js` refuse une montée partielle. Pour Java et Node, joindre le bilan avant/après ; pour Node, essayer aussi la télécommande KaraFun.',
-    '',
-    'Cette issue se met à jour chaque lundi et se ferme seule quand tout est à jour. Les notes vont en commentaire : ce texte est réécrit.',
+    ...(karafun ? ['KaraFun : comparer les images de `public/guide` au nouveau KaraFun, refaire celles qui ont changé, puis mettre à jour `scripts/guide-captures.json`.', ''] : []),
+    ...(outils ? ['Une montée change d\'un seul tenant le `Dockerfile`, la CI, les tests et les documents : le test W11 de `test/workflows.test.js` refuse une montée partielle. Pour Java et Node, joindre le bilan avant/après ; pour Node, essayer aussi la télécommande KaraFun.', ''] : []),
+    'Cette issue se met à jour chaque jour et se ferme seule quand tout est à jour. Les notes vont en commentaire : ce texte est réécrit.',
   ].join('\n');
 }
-const lignesAlertes = alertes => alertes.map(a => `- ${a.outil} : ${a.raison}, ${a.enService} en service, ${a.propose} proposé`).join('\n');
+const lignesAlertes = alertes => alertes.map(a => `- ${a.outil} : ${a.raison}${a.karafun ? '' : `, ${a.enService} en service, ${a.propose} proposé`}`).join('\n');
 
 async function lireJson(appel, url, options = {}) {
   const reponse = await appel(url, { ...options, signal: AbortSignal.timeout(30000) });
@@ -168,8 +224,9 @@ async function lireJson(appel, url, options = {}) {
 }
 
 // Toutes les alertes du moment. `appel` : fetch ; `aujourdHui` : AAAA-MM-JJ.
-async function alertesDuJour({ appel, lire, aujourdHui, entetesGithub = {} }) {
+async function alertesDuJour({ appel, lire = lireDepot, aujourdHui, entetesGithub = {} }) {
   const enService = versionsEnService(lire);
+  const montrees = versionsDuGuide(lire(FICHE));
   const alertes = [];
   for (const cycle of CYCLES) {
     const reponse = await lireJson(appel, `https://endoflife.date/api/v1/products/${cycle.produit}/`);
@@ -181,11 +238,12 @@ async function alertesDuJour({ appel, lire, aujourdHui, entetesGithub = {} }) {
       : parutionsGithub(await lireJson(appel, `https://api.github.com/repos/${outil.depot}/releases?per_page=30`, { headers: entetesGithub }), outil.depot);
     alertes.push(...alertesOutil(outil, enService, parutions, aujourdHui));
   }
+  for (const logiciel of KARAFUN) alertes.push(...alertesKarafun(logiciel, montrees[logiciel.id], await versionKarafun(appel, logiciel)));
   return alertes;
 }
 
 // Ouvre, met à jour ou ferme l'issue. Un message seulement quand une alerte est
-// nouvelle : GitHub prévient alors l'assigné, sans bruit les autres semaines.
+// nouvelle : GitHub prévient alors l'assigné, sans bruit les autres jours.
 async function tenirIssue({ appel, depot, entetesGithub, alertes }) {
   const api = (chemin, { methode, corps } = {}) => lireJson(appel, `https://api.github.com/repos/${depot}${chemin}`, methode
     ? { method: methode, headers: { ...entetesGithub, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }
@@ -207,7 +265,7 @@ async function tenirIssue({ appel, depot, entetesGithub, alertes }) {
     return `issue #${creee.number} ouverte`;
   }
   if (issue.body === corps) return `issue #${issue.number} inchangée`;
-  // Le message d'abord : s'il échoue, le corps garde ses clés et le lundi suivant le renvoie.
+  // Le message d'abord : s'il échoue, le corps garde ses clés et le lendemain le renvoie.
   const connues = new Set((/<!-- cles: (.*?) -->/.exec(issue.body)?.[1] || '').split(' '));
   const nouvelles = alertes.filter(a => !connues.has(a.cle));
   if (nouvelles.length) await api(`/issues/${issue.number}/comments`, { methode: 'POST', corps: { body: `Nouveau :\n\n${lignesAlertes(nouvelles)}` } });
@@ -239,4 +297,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { versionsEnService, comparer, alertesCycle, alertesOutil, parutionsNpm, parutionsGithub, cyclesLus, corpsIssue, veille, CYCLES, OUTILS, MARQUE };
+module.exports = { versionsEnService, comparer, alertesCycle, alertesOutil, parutionsNpm, parutionsGithub, cyclesLus, corpsIssue, versionsDuGuide, versionKarafun, alertesKarafun, veille, CYCLES, OUTILS, KARAFUN, FICHE, MARQUE };

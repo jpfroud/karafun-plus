@@ -127,7 +127,8 @@ La marquer « Pre-release » sur la page de la release : l'agent ne la propose p
 
 - **Image publiée.** Le workflow « Sécurité » analyse chaque lundi l'image `latest` : s'il échoue, une faille corrigeable touche la version installée sur les serveurs. Fusionner les PR de Dependabot en attente (images de base, dépendances), puis publier une nouvelle version après la vérification ci-dessus : la carte « Mise à jour » l'installera.
 - **PR de Dependabot en retard.** `main` exige une branche à jour. Commenter `@dependabot rebase`, jamais « Update branch », qui retire la fusion automatique.
-- **Nouvelle LTS.** Le workflow « Veille des versions » ouvre chaque lundi une issue quand une LTS paraît ou qu'une fin de support approche. La montée se fait dans une PR d'un seul tenant (`SECURITY.md`, « Règle de la dernière LTS »).
+- **Nouvelle LTS.** Le workflow « Veille des versions » ouvre une issue quand une LTS paraît ou qu'une fin de support approche. La montée se fait dans une PR d'un seul tenant (`SECURITY.md`, « Règle de la dernière LTS »).
+- **Nouveau KaraFun.** La même issue dit que les captures du guide « Premiers pas » sont à vérifier (`SECURITY.md`, « Captures du guide »).
 
 ## Réglages du dépôt, faits une seule fois
 

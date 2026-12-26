@@ -1,6 +1,7 @@
 name: Veille des versions
 
-# Chaque lundi : une nouvelle LTS (Node, Temurin, Ubuntu), une nouvelle version
+# Chaque jour : une nouvelle version de KaraFun ou de KaraFun Stage, Windows ou Mac
+# (le guide « Premiers pas » montre leurs écrans), une nouvelle LTS (Node, Temurin, Ubuntu), une nouvelle version
 # stable (Debian, Maven), une ligne en service hors LTS, une fin de support à moins
 # de 180 jours ou un outil en retard parmi ceux que Dependabot ne voit pas
 # (Playwright, Trivy, zizmor, actionlint) ouvrent ou mettent à jour une seule issue,
@@ -9,7 +10,7 @@ name: Veille des versions
 # Règle : SECURITY.md.
 on:
   schedule:
-    - cron: '17 5 * * 1'
+    - cron: '17 5 * * *'
   workflow_dispatch:
 
 permissions:

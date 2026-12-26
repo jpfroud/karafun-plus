@@ -1,0 +1,24 @@
+{
+  "aide": "Une ligne par image de public/guide : la version de KaraFun où elle a été prise, ou revue sans changement, et quand. sansImage : ce que le guide ne montre pas encore, et la dernière version connue. Lu par scripts/veille-versions.js, vérifié par test/guide-captures.test.js. Règle : SECURITY.md, « Captures du guide ».",
+  "images": {
+    "code.webp": { "logiciel": "karafun", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "1a0a3087b0255a9c08d1fb83aed1a3e023a5a77e964e85d895e0b2ca41d0ffe5" },
+    "fenetre.webp": { "logiciel": "karafun", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "8edee8c61c57e8d4f9f541046b5d48e4b84cc394a7bb2988ba6931b11655fde8" },
+    "options.webp": { "logiciel": "karafun", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "4ef64b19f09692b80633b83bb0bc2ad7cbff58d16b1f304e37298a86bff18ecd" },
+    "pause.webp": { "logiciel": "karafun", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "3d4195aba0256bfd13ea142ae233ab27724813091a7ea9f287be0ebf890ba1d9" },
+    "qr-ecran.webp": { "logiciel": "karafun", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "60aa23482e801c985b3fc057b4b1c7e139972d3dfcfd35e7633b4ecda96e6fe6" },
+    "stage-code.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "6897b8243ed9041f048a7ab17191659fe4599b727ef0b47c9c1a631c18c3bd50" },
+    "stage-fenetre.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "6d12b89bec7f8f9457fdccc25cff27c668ca7156d081caf4bb75b6d0420d7796" },
+    "stage-options.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "1d287f70c3dfef319efedf0d84d9d1ed078fcd94df34ab65bbab0fbd35cd00d3" },
+    "stage-participants.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-26", "sha256": "fec430487d8a7d3e16c76055c5dfa3b65a4f664c1f4de9cb8d1ee2b13e8a3181" },
+    "stage-pause.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "6aaf92b40542d3ef24a1e618ad0780e7e3e5404dee2db70a5a1d52eed2a340b0" },
+    "stage-permissions.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "5b1075380709bcc3803d1517bf5b68142a3238202bd8799bdec99eaf9c9e5851" },
+    "stage-qr-ecran.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "030db2176b1d584d1fc6f81ec5d48989544c34b246ad9f6d4e64280ec27d1e79" },
+    "stage-rotation.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "9d8c8c56c9d087465b8c03550821c9d452c0c9720179db9466224c1f96e56974" },
+    "stage-telecommande.webp": { "logiciel": "stage", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "9cddd94d666d899a28e6beab2a39ea035862a7a8d42df707d93cdd34d16c460d" },
+    "telecommande.webp": { "logiciel": "karafun", "systeme": "windows", "version": "3.15.0.164", "date": "2026-12-25", "sha256": "04f0c5f7307a4234d0070dd384d95f1e9547634173f8ad31c5546ac4b2de64ac" }
+  },
+  "sansImage": {
+    "karafun-mac": { "version": "2.19.0", "date": "2026-12-26" },
+    "stage-mac": { "version": "1.1.0", "date": "2026-12-26" }
+  }
+}
