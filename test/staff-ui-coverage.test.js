@@ -6037,7 +6037,7 @@ test('A2 : alertes de fin de soirée : texte exact, consigne, envoi coupé, bout
 
 test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase sous « Supprimer toutes les tables », en mode PC et en mode serveur', async () => {
   // La clôture automatique remet aussi les options par défaut (20 décembre 2026), ce que le bouton ne fait pas : la phrase le dit.
-  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.';
+  const pcText = 'Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.';
   const page = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'pc' }, autoNewEvening: true } });
   assert.equal(page.$('autoCloseHint').textContent, pcText);
   assert.equal(page.$('autoNewEvening').checked, true);
@@ -6049,7 +6049,7 @@ test('A2 : interrupteur « Nouvelle soirée automatique le matin » et phrase so
   await page.update({ autoNewEvening: true });
   assert.equal(page.$('autoCloseHint').textContent, pcText);
   const server = await openPage({ world: serverWorld({ autoNewEvening: true }) });
-  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.');
+  assert.equal(server.$('autoCloseHint').textContent, 'Sinon, la soirée se clôt seule le matin, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.');
 });
 
 
