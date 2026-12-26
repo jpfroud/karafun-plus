@@ -250,7 +250,7 @@
   const act = body => host.post('/api/staff/first-steps', body);
   const DO = {
     close: () => dialog.close(),
-    app: value => { if (mode === 'help') { helpApp = value; draw(); } else run(() => act({ action: 'app', app: value })); },
+    app: value => { if (mode === 'help') { helpApp = Object.keys(APPS).find(key => key === value); draw(); } else run(() => act({ action: 'app', app: value })); },
     where: () => run(() => act({ action: 'where', place: choice.place || guide().place, app: choice.app || guide().app })),
     step: value => run(() => act({ action: 'step', step: value })),
     check: value => run(() => act({ action: 'check', key: value })),
