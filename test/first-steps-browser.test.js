@@ -367,7 +367,14 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   assert.deepEqual(await page.locator('#firstSteps .fs-foot .btn').evaluateAll(all => all.map(b => [b.textContent, b.classList.contains('primary')])), [['Ouvrir la soirée', false], ['Terminer', false]], 'aucun ne pousse à ouvrir trop tôt');
   put(true, { serviceEndsAt: new Date(Date.now() + 5 * 3600000).toISOString() });
   await page.locator('#firstSteps .btn.primary', { hasText: 'Terminer' }).waitFor();
-  assert.match(await evening.textContent(), /^Soirée ouverte jusqu’à \d/);
+  assert.match(await evening.textContent(), /^Soirée ouverte jusqu’à (demain )?\d\d:\d\d\.$/);
+  // Heure du navigateur figée à 15 h : le jour se dit dès que ce n'est plus aujourd'hui.
+  const three = new Date(new Date().setHours(15, 0, 0, 0)), after = days => new Date(three.getFullYear(), three.getMonth(), three.getDate() + days, 16, 3);
+  await page.clock.setFixedTime(three);
+  for (const [days, shown] of [[1, 'demain 16:03'], [2, `${after(2).toLocaleDateString('fr-FR', { weekday: 'long' })} 16:03`]]) {
+    put(true, { serviceEndsAt: after(days).toISOString() });
+    await page.locator('#eveningLine', { hasText: `Soirée ouverte jusqu’à ${shown}.` }).waitFor();
+  }
   put(true, { url: `http://localhost:${new URL(base).port}/print` });
   await press(page, 'Ouvrir la soirée');
   await page.waitForURL(/localhost:\d+\/print$/);

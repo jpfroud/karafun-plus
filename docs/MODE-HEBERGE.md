@@ -157,12 +157,56 @@ Il ne contient que des nombres, des dates, des états et des réglages. Jamais u
 | `firstSteps` | où en est le guide, et ce que le bar a coché lui-même (`confirmed`) |
 | `alerts` | clés des alertes visibles : `rotation`, `admin`, `guests`, `askOptions`, `permission`, `persistence`, `recovered`, `sync`, `evening` |
 | `errors` | pannes des sept derniers jours : `code`, `at` (la dernière), `count` |
+| `bugs` | erreurs du programme des sept derniers jours, vingt au plus : [les pépins](#les-pépins) |
 | `assist` | `1` : cette version connaît l'assistance |
 
 - Une valeur que l'application ne connaît pas vaut `null`, jamais 0. Une clé inconnue s'ignore.
 - Une soirée commence à la première personne inscrite ou au premier titre, pas quand le bar prépare ses tables. Elle finit le matin, comme la fin automatique.
 - « En solo » n'est pas comptée dans `tables`, la table d'essai du guide ne compte nulle part.
-- La dernière activité, les soirées passées et les pannes sont gardées dans `data/suivi.json`.
+- La dernière activité, les soirées passées, les pannes et les pépins sont gardés dans `data/suivi.json`.
+
+### Les pépins
+
+Un pépin est une erreur du programme, reconnue à sa signature : `{ "id", "where", "kind", "at", "count", "firstAt", "lastAt", "system" }`. Jamais le texte de l'erreur, ni une adresse, ni ce que quelqu'un a écrit.
+
+| Champ | Sens |
+|---|---|
+| `where` | `server` (arrêt imprévu, demande finie en erreur interne, panne de la mise à jour avec KaraFun), `bar` ou `singer` (la page), `solver` (Timefold), `karafun` (demande refusée) |
+| `kind` | nom de l'erreur, sorte d'échec de Timefold ou de demande à KaraFun ; lettres et chiffres seulement |
+| `at` | fichier de l'application et ligne, ou `null` : Timefold et KaraFun n'en ont pas |
+| `system` | téléphone ou ordinateur de la page : `ios`, `android`, `windows`, `mac`, `other` ; sinon `null` |
+| `id` | empreinte de `where`, `kind` et `at` |
+
+Les pages chargent `public/page-errors.js`, qui envoie à `POST /api/page-error` la sorte, le fichier et la ligne. Au plus cinq erreurs par page ouverte, et soixante par heure pour les clients comme pour le bar ; un fichier, une ligne ou une sorte inconnus sont refusés. Huit pépins sont gardés par `where`. La page de l'assistance n'envoie rien.
+
+## Le relevé d'une soirée
+
+`GET /api/staff/evening-record?id=<id>`, avec la clé du bar, rend une soirée sans nommer personne. `id` vient de `evening.id` ou de `past[].id` du rapport ; il ne change pas après un redémarrage. `404` si la soirée n'est plus là, et toujours pour une démonstration ou un espace d'un seul soir (`oneNight`), dont rien n'est gardé. La lire ne change rien et ne compte pas comme une activité.
+
+| Champ | Sens |
+|---|---|
+| `format`, `version` | `karaoke-evening-record`, `1` |
+| `app` | version de l'application qui a fait le relevé |
+| `evening` | `id`, `timezone`, `startedAt`, `endedAt`, `complete` (`false` : elle peut continuer) |
+| `tables` | `key` (`T1`…) et `individual` : « En solo », où chacun est seul |
+| `events` | les lignes du journal, assez pour rejouer la soirée avec `test/rejeu-soiree.js` ; `null` si le relevé dépasse 2 Mo |
+| `review` | le bilan, en nombres |
+
+**Ce qui passe.** `evening-record.js` tient la liste (`LINES`) de chaque sorte de ligne et de ses champs ; le reste ne sort pas. Les personnes deviennent `S01`, les tables `T1`, les chansons 1, 2, 3 ; les demandes et les votes sont renumérotés. Jamais un prénom, un titre, un artiste, le vrai numéro d'une chanson, un nom de table, un repère, un code ni un texte libre. Une nouvelle ligne du journal ne sort qu'une fois ajoutée à cette liste. La table d'essai du guide n'y est pas.
+
+**Le bilan.** Les durées sont en minutes, `at` compte depuis le début de la soirée, une valeur inconnue vaut `null`. Les attentes et l'équilibre (`balance`) sont ceux de la page des statistiques.
+
+| `anomalies[].kind` | Sens, et `value` |
+|---|---|
+| `long-wait` | attente plus longue que le plus long tour de la file, et de plus de dix minutes ; minutes |
+| `passed-over` | quelqu'un attendait son premier passage pendant qu'une même personne passait au moins deux fois ; nombre de passages |
+| `back-to-back` | la même personne sous l'écart réglé, alors que quelqu'un de plus reposé attendait ; chansons entre les deux |
+| `left-unsung` | parti ou retiré sans avoir chanté, après avoir demandé ; minutes d'attente |
+| `silence` | plus de deux minutes sans chanson, file non vide, KaraFun relié, lecture automatique allumée ; minutes |
+| `unsent` | titre perdu ou resté à vérifier dans KaraFun ; 1 |
+| `unbalanced` | équilibre sous 0,7 pour au moins cinq personnes ; l'équilibre |
+
+`corrections` dit chaque changement du bar : `up`, `down`, `priority`, `remove`, `table`, `clear`, `recalculate`, `settings`. `why` est déduit des nombres du moment, jamais demandé : `never-sang`, `waited-longest`, `fewer-songs`, `favour`, `duo`, `table`, `unknown`. `undone` : le bar est revenu dessus. Deux cents lignes au plus pour chaque liste.
 
 ## Assistance
 

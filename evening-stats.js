@@ -961,8 +961,10 @@ function computeStats({ meta = {}, events = [], now = Date.now(), live = false }
         const s = songs.get(e.entryId);
         const p = personOf(e.ownerId, t);
         if (!p) break;
-        p.deferrals++; p.deferSongs += Number(e.songs) || 1;
-        if (s) { s.deferrals++; if (s.deferSince == null) s.deferSince = t; }
+        // `resumed` : le même « Pas prêt », rendu par un passage non chanté ou
+        // un geste annulé. Il court de nouveau, sans être demandé une fois de plus.
+        if (e.resumed !== true) { p.deferrals++; p.deferSongs += Number(e.songs) || 1; if (s) s.deferrals++; }
+        if (s && s.deferSince == null) s.deferSince = t;
         break;
       }
       case 'defer.ended': {
@@ -1769,4 +1771,4 @@ function songTotals(evenings) {
   return { evenings: read, unreadable, passages, distinct: rows.length, once: rows.filter(row => row.passages === 1).length, songs: rows };
 }
 
-module.exports = { computeStats, citedIds, movedTables, insights, exportEvening, playedTitles, songTotals, jain, median, duration, CAUSES, DEFINITIONS, FORMAT };
+module.exports = { computeStats, citedIds, movedTables, insights, exportEvening, pseudonyms, withoutTrial, playedTitles, songTotals, jain, median, quantile, duration, CAUSES, DEFINITIONS, FORMAT };

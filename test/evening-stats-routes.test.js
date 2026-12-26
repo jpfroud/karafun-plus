@@ -2393,3 +2393,31 @@ test('options par défaut en démo : le fichier n’est ni lu ni écrit ; enregi
   assert.deepEqual(defaultsState(f), NO_BAR_DEFAULTS);
   assert.equal(memory.lire(DEFAULTS_FILE), text, 'fichier inchangé');
 });
+
+test('« Pas prêt » : ce qui le rend, l’efface ou le laisse finir écrit sa ligne, une fois, sans le compter deux fois', () => {
+  const f = harness();
+  f.journal.open({ rules: {} });
+  f.sched.table('1'); f.sched.setHeadcount('1', 4, 'staff');
+  const people = ['Ana', 'Bob', 'Cyd'].map((name, i) => {
+    const p = f.sched.join({ tableId: '1', name });
+    f.sched.chooseSong(p, { songId: i + 1, title: `Titre ${i}`, artist: 'A', duration: 180 }, 'append');
+    return p;
+  });
+  const [ana] = people, entryId = ana.song.entryId;
+  const seen = () => f.journal.current.events.filter(e => e.ev.startsWith('defer.')).map(e => [e.ev, e.how || (e.resumed ? 'resumed' : 'asked')]);
+  f.sync();
+  f.sched.deferPassage(ana.id, { ids: [ana.id], entryId }, 1);
+  const kept = { ...ana.deferral };
+  f.sync(); f.sync();
+  assert.deepEqual(seen(), [['defer.requested', 'asked']]);
+  ana.deferral = null; // effacé par un geste du bar
+  f.sync(); f.sync();
+  f.sched._restoreDeferral(ana, kept); // rendu par l'annulation de ce geste
+  f.sync(); f.sync();
+  ana.deferral.until = Date.now() - 1;
+  f.sync(); f.sync();
+  assert.deepEqual(seen(), [['defer.requested', 'asked'], ['defer.ended', 'dropped'], ['defer.requested', 'resumed'], ['defer.ended', 'expired']]);
+  const { computeStats } = require('../evening-stats');
+  const { meta, events } = f.journal.current;
+  assert.deepEqual([computeStats({ meta, events, now: Date.now() }).global.deferrals.count, computeStats({ meta, events, now: Date.now() }).global.deferrals.songs], [1, 1]);
+});

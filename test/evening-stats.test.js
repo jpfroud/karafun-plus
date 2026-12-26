@@ -2141,8 +2141,8 @@ const CITING_TYPES = new Map([
 const NOT_CITING_TYPES = new Map([
   ...['person.seen', 'person.joined', 'person.left', 'person.bonus', 'notice.sent', 'presence.asked', 'presence.skipped',
     'song.removed', 'duo.inviteExpired', 'duo.joinExpired', 'duo.improvisedCancelled', 'duo.improvisedReplaced', 'staff.absent',
-    'staff.move', 'staff.next', 'staff.play', 'staff.queueClearStopped', 'staff.queueCleared', 'staff.recalculate', 'staff.undo',
-    'table.bonus', 'table.headcount', 'table.left', 'table.opened', 'table.renamed', 'turn.sent', 'turn.unsent',
+    'staff.move', 'staff.next', 'staff.play', 'staff.pulled', 'staff.queueClearStopped', 'staff.queueCleared', 'staff.recalculate',
+    'staff.reconciled', 'staff.replan', 'staff.undo', 'table.bonus', 'table.headcount', 'table.left', 'table.opened', 'table.renamed', 'turn.sent', 'turn.unsent',
     // Déplacement de table par le bar (lot C) : geste du bar, by: 'staff'.
     'person.moved'].map(type => [type, 'passif']),
   ...['app.started', 'app.stopped', 'autoplay.held', 'autoplay.released', 'battle.automation', 'battle.cooldownLifted',
@@ -2170,8 +2170,8 @@ const NOT_ACTIVITY_TYPES = [
   'person.seen', 'person.transferred', 'phone.granted', 'phone.refused', 'phone.requested', 'presence.asked', 'presence.confirmed', 'presence.skipped', 'presence.stillHere',
   'queue.entered', 'queue.sample', 'send.unconfirmed', 'settings.changed', 'song.removed', 'song.reordered', 'song.settings',
   'song.settingsCaughtUp', 'song.settingsReset', 'songLength.refused', 'songLength.removed', 'spotify', 'staff.absent', 'staff.assist',
-  'staff.move', 'staff.next', 'staff.play', 'staff.queueClearStopped', 'staff.queueCleared', 'staff.recalculate', 'staff.undo',
-  'stage.ended', 'stage.restarted', 'table.bonus', 'table.headcount', 'table.left', 'table.renamed', 'turn.sent', 'turn.unsent',
+  'staff.move', 'staff.next', 'staff.play', 'staff.pulled', 'staff.queueClearStopped', 'staff.queueCleared', 'staff.recalculate',
+  'staff.reconciled', 'staff.replan', 'staff.undo', 'stage.ended', 'stage.restarted', 'table.bonus', 'table.headcount', 'table.left', 'table.renamed', 'turn.sent', 'turn.unsent',
   'person.moved',
 ];
 

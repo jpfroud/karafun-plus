@@ -542,6 +542,13 @@
   // texte, « Invalid Date » compris.
   const HHMM = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const hhmm = (t) => { const date = new Date(t); return isNaN(date) ? String(date) : HHMM.format(date); };
+  // « 16:03 » aujourd'hui, « demain 16:03 », sinon « lundi 16:03 » : une soirée
+  // ouverte jusqu'au lendemain semblait finir tout de suite.
+  const dayAndTime = t => {
+    const days = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+    const day = days === 0 ? '' : days === 1 ? 'demain ' : `${new Date(t).toLocaleDateString('fr-FR', { weekday: 'long', ...(days > 6 ? { day: 'numeric', month: 'long' } : {}) })} `;
+    return day + hhmm(t);
+  };
   const personOf = id => id == null ? null : S?.people.find(p => String(p.id) === String(id)) || null;
   const tableOf = id => S?.tables.find(t => String(t.id) === String(id)) || null;
   const initial = name => esc(String(name || '?').charAt(0).toUpperCase());
@@ -1903,7 +1910,7 @@
   let eveningShown = '';
   function renderEveningLine() {
     const { clientAccess: access, openUntil } = S.hosted || {};
-    const html = !access ? '' : openUntil ? `Soirée ouverte jusqu’à ${hhmm(openUntil)}.` :
+    const html = !access ? '' : openUntil ? `Soirée ouverte jusqu’à ${dayAndTime(openUntil)}.` :
       access.link ? `Soirée pas encore ouverte. <a href="${esc(access.link.url)}" rel="noreferrer">${esc(access.link.text)}</a>` : '';
     $('eveningLine').hidden = !html;
     if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;
