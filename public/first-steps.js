@@ -313,7 +313,9 @@
       <li>Montrer les QR du soir, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
       <li>Quand la première chanson attend, la page affiche « Tout est prêt ». Toucher « Lecture » pour lancer le chanteur, ou cocher « Enchaîner tout seul ».</li>
       <li>${automatic() ? 'Pour cette soirée, « Lecture automatique » est déjà cochée : les chansons partent toutes seules, la première aussi' : 'Ensuite, toucher « Lecture » à chaque chanson, ou cocher « Lecture automatique »'}.</li>
-      <li>En cas de doute, ou pour ouvrir la page du bar sur un téléphone : ${at('Plus', 'Premiers pas')}.</li></ol>`,
+      <li>En cas de doute, ou pour ouvrir la page du bar sur un téléphone : ${at('Plus', 'Premiers pas')}.</li></ol>
+      <p><a class="btn" href="/fiche-karafun${app() === 'stage' ? '-stage' : ''}.pdf" target="_blank" rel="noopener">Fiche ${APPS[app()]} à imprimer</a></p>
+      <p class="small muted">Tous les réglages de ${APPS[app()]} sur une feuille. Elle reste dans « Plus ».</p>`,
   main: `${eveningLink() ? button('evening', eveningLink().text) : ''}${button('finish', 'Terminer', { primary: !eveningLink() })}` });
   const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, launch: launchScreen, phone: phoneScreen, welcome: welcomeScreen, ready: readyScreen };
 

@@ -240,6 +240,15 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   assert.ok(await fits(page));
   await press(page, 'Continuer');
   await title(page, 'C’est prêt');
+  // La fiche à imprimer : ici et dans « Plus », celle du KaraFun choisi d'abord.
+  const picked = (await state()).firstSteps.app, sheets = ['/fiche-karafun.pdf', '/fiche-karafun-stage.pdf'];
+  if (picked === 'stage') sheets.reverse();
+  assert.equal(await page.locator('#firstSteps a[href$=".pdf"]').getAttribute('href'), sheets[0]);
+  assert.deepEqual(await page.locator('#settingsSheets a').evaluateAll(all => all.map(a => a.getAttribute('href'))), sheets);
+  for (const sheet of sheets) {
+    const reply = await fetch(new URL(sheet, page.url()));
+    assert.deepEqual([reply.status, reply.headers.get('content-type'), Buffer.from(await reply.arrayBuffer()).subarray(0, 5).toString()], [200, 'application/pdf', '%PDF-'], sheet);
+  }
   await press(page, 'Terminer');
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
   // L'essai n'a rien laissé dans la soirée : ni « déjà chanté », ni statistiques.

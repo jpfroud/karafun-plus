@@ -4886,7 +4886,9 @@ const JAVASCRIPT = 'text/javascript; charset=utf-8';
 const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'telecommande', 'mac-code', 'mac-fenetre', 'mac-lecture', 'mac-qr-ecran', 'mac-telecommande',
   'stage-code', 'stage-fenetre', 'stage-options',
   'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
-const OPEN_FILES = { '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
+// Fiche des réglages de KaraFun, à imprimer (scripts/fiche-karafun.js).
+const SETTINGS_SHEETS = { '/fiche-karafun.pdf': 'application/pdf', '/fiche-karafun-stage.pdf': 'application/pdf' };
+const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
   '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',
   ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),
   '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',

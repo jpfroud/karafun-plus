@@ -157,7 +157,11 @@ Sur Mac, les menus sont tout en haut de l'écran, pas dans la fenêtre de KaraFu
 | --- | --- | --- |
 | « File d'attente » : « Au double-clic de l'élément » | « Ajouter à la file d'attente » | à vérifier à l'œil |
 | « Bannière défilante » | affichée, 1 chanteur, message « Demandez un code au bar pour chanter » | à vérifier à l'œil |
-| « Musique d'attente » | désactivée | à vérifier à l'œil |
+| « Musique d'attente » (dans KaraFun Stage : bouton rond en haut, à droite de « Télécommande ») | désactivée | à vérifier à l'œil |
+
+**Avec un KaraFun sans « Pro »**, « Participants », « Permissions » et « Bannière défilante » ne se règlent pas : passe ces trois lignes, la file marche sans elles.
+
+**À imprimer.** « Plus » → « Premiers pas », puis « Fiche KaraFun » ou « Fiche KaraFun Stage » : ces réglages sur une feuille A4 recto verso, avec des images. La fiche s'ouvre sans Internet sur le PC du bar ; sur un téléphone, elle se partage aussi.
 
 Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a plusieurs réglages à corriger, la page montre le plus grave et rappelle les suivants dessous (« Ensuite : … »). Fermée avec **×**, une alerte revient si le réglage est corrigé puis changé de nouveau.
 
