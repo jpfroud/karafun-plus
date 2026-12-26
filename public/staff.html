@@ -11,6 +11,7 @@
   <div class="staff-brand"><h1 id="appName">File karaoké</h1><span id="appVersion" class="version-tag" title="Version installée sur ce PC"></span><a id="hostLink" class="btn small" rel="noreferrer" hidden></a></div>
   <button type="button" id="kfPill" class="pill" title="Connexion à KaraFun : toucher pour les réglages">…</button>
 </header>
+<p id="oneNight" class="one-night" hidden>Soirée unique : rien ne sera gardé.</p>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
 <main class="staff-layout">
@@ -1749,6 +1750,7 @@
   // le serveur. Absents ailleurs (S.hosted).
   const appName = () => S?.hosted?.appName || 'File karaoké';
   function renderHosted() {
+    $('oneNight').hidden = !S.oneNight;
     if ($('appName').textContent !== appName()) $('appName').textContent = appName();
     const back = S.hosted?.backLink || null;
     $('hostLink').hidden = !back;

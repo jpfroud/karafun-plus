@@ -23,7 +23,8 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "text": "Entretien mardi de 9 h à 10 h.",
     "link": { "text": "En savoir plus", "url": "https://exemple.fr/entretien" }
   },
-  "serviceEndsAt": "2026-12-26T02:00:00+01:00"
+  "serviceEndsAt": "2026-12-26T02:00:00+01:00",
+  "oneNight": false
 }
 ```
 
@@ -38,6 +39,7 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `message.text` | texte, 300 caractères | aucun message |
 | `message.link` | `text` (40 caractères) et `url` | message sans lien |
 | `serviceEndsAt` | date ISO 8601 avec fuseau (`Z` ou `+01:00`) | aucune annonce |
+| `oneNight` | `true` ou `false` | soirée ordinaire |
 
 Une `url` commence par `https://`, tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
 
@@ -48,6 +50,7 @@ Une `url` commence par `https://`, tient en 500 caractères et ne contient ni no
 - **Lien de retour** : à côté du nom de l'application.
 - **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier.
 - **Fin de service** : annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
+- **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
 
 Les clients ne reçoivent que le nom du bar.
 
