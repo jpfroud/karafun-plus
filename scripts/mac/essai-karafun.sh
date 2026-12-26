@@ -1,7 +1,8 @@
 #!/bin/bash
 # Essai de KaraFun sur une machine macOS jetable de GitHub (workflow « Essai KaraFun Mac ») :
 # s'ouvre-t-il, montre-t-il ses options et sa Télécommande sans compte ? Jamais de compte,
-# de connexion ni de secret : rien n'est tapé, seuls les boutons « plus tard » sont touchés.
+# de connexion ni de secret : aucun texte n'est tapé. KaraFun s'ouvre sans compte par
+# « Découvrir » ; Stage exige une adresse e-mail dès l'ouverture, l'essai s'arrête là.
 #   essai-karafun.sh <dossier de sortie>
 set -uo pipefail
 ici=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +29,7 @@ essayer() {
   nom=$(defaults read "$app/Contents/Info" CFBundleExecutable)
   echo "$(basename "$app"), programme $nom, version $(defaults read "$app/Contents/Info" CFBundleShortVersionString), macOS $(defaults read "$app/Contents/Info" LSMinimumSystemVersion) au moins, $(lipo -archs "$app/Contents/MacOS/$nom")"
   ls "$app/Contents/Resources" | grep -i lproj | tr '\n' ' '; echo
-  outil() { perl -e 'alarm 90; exec @ARGV' osascript -l JavaScript "$ici/ecran.js" "$nom" "$@" 2>&1; }
+  outil() { perl -e 'alarm 150; exec @ARGV' osascript -l JavaScript "$ici/ecran.js" "$nom" "$@" 2>&1; }
   photo() { n=$((n + 1)); screencapture -x "$dossier/$(printf %02d $n)-$1.png"; }
   open -a "$app"
   sleep 12; photo ouverture
@@ -36,19 +37,27 @@ essayer() {
   pgrep -lx "$nom" || echo "Le programme ne tourne plus"
   outil voir | tee "$dossier/fenetre.txt"
   outil menus | tee "$dossier/menus.txt"
-  outil toucher '^(plus tard|ignorer|passer|continuer sans|not now|later|skip|ok|autoriser)' ; photo apres-accueil
-  outil voir > "$dossier/apres-accueil.txt"
-  outil toucher 't[ée]l[ée]commande|remote' ; photo telecommande
-  outil voir | tee "$dossier/telecommande.txt" | head -150
+  if [ "$cle" = stage ]; then pkill -x "$nom"; hdiutil detach "/tmp/$cle" -quiet; return 0; fi
+  outil toucher '^Découvrir' AXButton ; photo apres-accueil
+  # Toute la largeur de l'écran : la barre d'outils ne se replie plus.
+  osascript -e "tell application \"System Events\" to tell process \"$nom\"" -e 'set position of window 1 to {0, 31}' -e 'set size of window 1 to {1024, 640}' -e 'end tell'
+  sleep 1
+  outil toucher '^Télécommande' AXButton ; photo telecommande
+  outil voir > "$dossier/telecommande.txt"; cat "$dossier/telecommande.txt" | grep -v 'AXRow\|AXCell\|AXColumn' | cut -c1-200
+  # L'interrupteur de la Télécommande, s'il est à part.
+  outil toucher '.*' AXSwitch ; sleep 6 ; photo telecommande-allumee
+  outil voir > "$dossier/telecommande-allumee.txt"
+  diff "$dossier/telecommande.txt" "$dossier/telecommande-allumee.txt" | cut -c1-200
+  osascript -e 'tell application "System Events" to key code 53'
   # Les réglages que montre le guide.
-  for menu in Lecture Playback Options Affichage Fichier; do
+  for menu in Lecture Fenêtre; do
     osascript -e "tell application \"System Events\" to tell process \"$nom\" to click menu bar item \"$menu\" of menu bar 1" > /dev/null 2>&1 || continue
     sleep 1; photo "menu-$menu"
     osascript -e 'tell application "System Events" to key code 53'
   done
   osascript -e "tell application \"System Events\" to tell process \"$nom\" to keystroke \",\" using command down"
-  sleep 3; photo preferences
-  outil voir > "$dossier/preferences.txt"
+  sleep 2
+  for page in 'Affichage' "File d'attente"; do outil toucher "^$page" AXButton ; photo "reglages-${page%% *}" ; done
   pkill -x "$nom"; sleep 2
   hdiutil detach "/tmp/$cle" -quiet
 }

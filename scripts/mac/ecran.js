@@ -1,13 +1,13 @@
 // Lit et touche une application du Mac par l'accessibilité (JXA, osascript).
 //   osascript -l JavaScript ecran.js <application> voir
 //   osascript -l JavaScript ecran.js <application> menus
-//   osascript -l JavaScript ecran.js <application> toucher <expression régulière>
+//   osascript -l JavaScript ecran.js <application> toucher <expression régulière> [rôle]
 // Tout nombre de six chiffres est masqué : c'est la forme du code de télécommande.
 /* global Application, delay */
 const masquer = texte => String(texte).replace(/\d{6}/g, '••••••');
 
 // Une visite qui rend `false` arrête tout le parcours : un seul élément touché.
-function parcourir(element, visite, chemin = [], reste = { nombre: 600 }) {
+function parcourir(element, visite, chemin = [], reste = { nombre: 900 }) {
   if (chemin.length > 14 || reste.nombre <= 0) return true;
   let enfants = [];
   try { enfants = element.uiElements(); } catch { return true; }
@@ -24,7 +24,7 @@ function parcourir(element, visite, chemin = [], reste = { nombre: 600 }) {
 }
 
 // eslint-disable-next-line no-unused-vars -- appelée par osascript
-function run([nom, action, motif]) {
+function run([nom, action, motif, role]) {
   const systeme = Application('System Events');
   const app = systeme.processes.byName(nom);
   if (!app.exists()) return `${nom} : processus absent`;
@@ -52,7 +52,8 @@ function run([nom, action, motif]) {
     let touche = null;
     for (const fenetre of app.windows()) {
       parcourir(fenetre, (element, lu) => {
-        if (!/^AX(?:Button|CheckBox|RadioButton|Switch|Link|MenuButton|PopUpButton|StaticText|Group|Image)$/.test(lu.role) || !cherche.test([lu.name, lu.title, lu.description, lu.help, lu.role === 'AXStaticText' ? lu.value : ''].filter(Boolean).join(' | '))) return true;
+        if (role ? lu.role !== role : !/^AX(?:Button|CheckBox|RadioButton|Switch|Link|MenuButton|PopUpButton|StaticText|Group|Image)$/.test(lu.role)) return true;
+        if (!cherche.test([lu.name, lu.title, lu.description, lu.help, lu.role === 'AXStaticText' ? lu.value : ''].filter(Boolean).join(' | '))) return true;
         touche = `${lu.role} ${libelle(lu)}`;
         try { element.actions.byName('AXPress').perform(); } catch { element.click(); }
         return false;
