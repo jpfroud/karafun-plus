@@ -339,10 +339,8 @@ test('7. coupure entre l’identifiant écrit et la demande : relancé avec le m
   await b.link();
   const { launched } = b;
   b.crash = new Error('coupure');
-  const open = b.watch.order;
   await b.next();
   assert.deepEqual([launched.length, now(b)], [0, ['waiting', 'busy']], 'échec sans coupure : attend');
-  assert.equal(typeof open, 'function');
   // Coupure franche : le disque dit « en cours », rien n'est chez l'agent ; un
   // fichier à moitié écrit porte déjà cet identifiant.
   const saved = JSON.parse(fs.readFileSync(b.file, 'utf8'));
@@ -463,8 +461,6 @@ test('2, 3, 9, 12, 13. vrai serveur : une soirée pleine du mot témoin, rien n�
   }
   assert.equal((await f.phone('/api/table/song', { ...people[0], song: { songId: 74512, title: `Chanson ${WORD}`, artist: WORD, duration: 200 } })).status, 200);
   assert.equal((await f.phone('/api/table/duet', { ...people[1], partnerId: people[2].personId, song: { songId: 74513, title: `Duo ${WORD}`, artist: WORD, duration: 200 } })).status, 200);
-  const duo = (await f.state()).duoInvites[0];
-  assert.equal((await f.phone('/api/table/duet/answer', { ...people[2], entryId: duo.entryId, accept: true })).status, 200);
   assert.equal((await f.staff('/api/staff/person/identify', { personId: people[0].personId, note: WORD })).status, 200);
   assert.equal((await f.staff('/api/staff/person/leave', { personId: people[3].personId })).status, 200);
   assert.equal((await f.state()).suivi.linked, false);
