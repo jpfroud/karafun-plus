@@ -5,7 +5,7 @@
 // du bar reçoit déjà : il n'interroge jamais KaraFun de lui-même.
 (() => {
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c]);
-  const STEPS = ['where', 'remote', 'settings', 'try', 'phone', 'welcome', 'ready'];
+  const STEPS = ['where', 'remote', 'settings', 'try', 'launch', 'phone', 'welcome', 'ready'];
   const APPS = { karafun: 'KaraFun', stage: 'KaraFun Stage' };
   const SYSTEMS = { windows: 'Windows', mac: 'Mac' };
   // Une image par endroit de KaraFun, à sa taille réelle ; `marks` : zones
@@ -38,7 +38,7 @@
       stage: { file: 'stage-qr-ecran', size: [340, 62], marks: [[12, 24, 246, 32]], spot: [48, 41, 25, 9] },
       alt: 'En bas de la Télécommande, « Afficher le QR Code sur l’écran » est décoché.',
       mac: { file: 'mac-qr-ecran', size: [300, 70], marks: [[20, 2, 236, 26]], spot: [49, 45, 23, 7],
-        alt: 'En bas de la Télécommande de KaraFun sur Mac, la case « Afficher le QR Code sur l’écran » : ici encore cochée, à décocher.' } },
+        alt: 'En bas de la Télécommande de KaraFun sur Mac, la case « Afficher le QR Code sur l’écran » est décochée.' } },
     rotation: { stage: { file: 'stage-rotation', size: [293, 186], marks: [[6, 63, 254, 36], [12, 140, 276, 36]], spot: [57, 12, 15, 11] },
       alt: 'Liste au-dessus de la file, ouverte : elle propose « Activer la rotation des chanteurs », donc la rotation est coupée.' },
     participants: { stage: { file: 'stage-participants', size: [360, 160], marks: [[73, 5, 124, 40], [12, 116, 160, 32]], spot: [48, 16, 25, 15] },
@@ -85,6 +85,7 @@
   let closedSince = null, loadedAt = null, playedAt = null, lastScreen = '';
   // `told` : ce que KaraFun a dit de chaque réglage ; `away` : le bar est parti dans KaraFun.
   let told = {}, away = false;
+  let launchChosen = false; // « Je lance chaque chanson » choisi ici : l'application ne distingue pas ce choix
   let icon = false; // gestes de l'icône montrés sur ce téléphone
   const guide = () => S.firstSteps || {};
   const app = () => (mode === 'help' ? helpApp : null) || guide().app || 'karafun';
@@ -191,10 +192,10 @@
   }
 
   function tryScreen() {
-    const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'phone' });
+    const t = guide().trial, title = 'Essayer avec un téléphone', skip = button('step', 'Plus tard', { value: 'launch' });
     if (!t) return { title, body: '<p>La table d’essai n’est plus là.</p>', main: button('step', 'Préparer l’essai', { primary: true, value: 'try' }) + skip };
     const ticks = `<ul class="fs-ticks" >${tick(t.arrived, 'Téléphone arrivé')}${tick(t.chosen, 'Chanson choisie')}${tick(t.started, 'Chanson lancée')}</ul>`;
-    if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'phone' }) };
+    if (t.started) return { title, body: `${note('✓ Ça chante !', 'ok')}${ticks}<p>« Continuer » arrête cette chanson et retire la table d’essai.</p>`, main: button('step', 'Continuer', { primary: true, value: 'launch' }) };
     if (t.chosen) {
       loadedAt = t.loaded ? loadedAt || Date.now() : null;
       if (!loadedAt) playedAt = null;
@@ -214,6 +215,20 @@
     return { title, body: t.arrived ? `<p>Sur le téléphone : écrire un prénom, toucher « + Chanson » (plus bas sur l’écran), puis choisir un titre.</p>${ticks}`
       : `<p>Ouvrir l’appareil photo du téléphone et viser ce QR code.</p><img class="fs-qr" src="${esc(host.qr(t.table, t.url))}" alt="QR code de la table d’essai" width="240" height="240">${wifi}
         <p class="small">Pas de téléphone ? <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page des chanteurs ici</a></p>${ticks}`, main: skip };
+  }
+
+  // La lecture automatique est coupée à chaque nouvelle soirée : le bar apprend
+  // ici à lancer, et son choix règle vraiment l'application, pour cette soirée.
+  const automatic = () => !!(S.settings?.autoPlay || S.settings?.autoPlayHeld);
+  const pauseBefore = () => S.settings?.playDelaySec ? `${S.settings.playDelaySec} seconde${S.settings.playDelaySec > 1 ? 's' : ''} après chaque chanson, la suivante part` : 'Chaque chanson part dès qu’elle est prête';
+  function launchScreen() {
+    const picked = automatic() ? 'auto' : launchChosen ? 'hand' : null;
+    const card = (value, name, text) => `<label class="fs-choice"><input type="radio" name="fs-launch" id="fs-launch-${value}" value="${value}"${picked === value ? ' checked' : ''}> <span><b>${name}</b><br>${text}</span></label>`;
+    return { title: 'Lancer la soirée', body: `<p>« Démarrer en pause » fait attendre KaraFun : c’est la file qui donne le départ, et le chanteur a le temps de monter sur scène.</p>${guide().checks?.pause ? '' : note('« Démarrer en pause » reste à cocher dans KaraFun : sans lui, KaraFun enchaîne sans attendre personne.', 'bad')}
+      <fieldset><legend>Entre deux chansons :</legend>${card('auto', 'Ça s’enchaîne tout seul (conseillé)', `${pauseBefore()}. La première de la soirée aussi.`)}${card('hand', 'Je lance chaque chanson', 'Toucher « Lecture » quand le chanteur a le micro.')}</fieldset>
+      <p>Ça se change à tout moment : ${at('Scène', 'Lecture automatique')}.</p>
+      <p class="small muted">Ce choix vaut pour cette soirée. À la suivante, quand la première chanson attend, la page du bar affiche « Tout est prêt », avec le bouton et la case.</p>`,
+    main: button('step', picked ? 'Continuer' : 'Plus tard', { primary: !!picked, value: 'phone' }) };
   }
 
   // --- la page du bar sur un téléphone : l'ordinateur montre comment l'ouvrir,
@@ -286,10 +301,11 @@
   const readyScreen = () => ({ title: 'C’est prêt', body: `${eveningLink() ? note(`« ${eveningLink().text} » : à faire quand vos clients arrivent. Pour préparer seulement, toucher « Terminer ».`) : ''}<p>Chaque soir :</p><ol class="fs-memo">
       <li>Ouvrir KaraFun. En haut de la page du bar, lire « KaraFun connecté ». Sinon, toucher « Reconnecter ».</li>
       <li>Montrer les QR du soir, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
-      <li>Toucher « Lecture » entre deux chansons, ou cocher « Lecture automatique ».</li>
+      <li>Quand la première chanson attend, la page affiche « Tout est prêt ». Toucher « Lecture » pour lancer le chanteur, ou cocher « Enchaîner tout seul ».</li>
+      <li>${automatic() ? 'Pour cette soirée, « Lecture automatique » est déjà cochée : les chansons partent toutes seules, la première aussi' : 'Ensuite, toucher « Lecture » à chaque chanson, ou cocher « Lecture automatique »'}.</li>
       <li>En cas de doute, ou pour ouvrir la page du bar sur un téléphone : ${at('Plus', 'Premiers pas')}.</li></ol>`,
   main: `${eveningLink() ? button('evening', eveningLink().text) : ''}${button('finish', 'Terminer', { primary: !eveningLink() })}` });
-  const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, phone: phoneScreen, welcome: welcomeScreen, ready: readyScreen };
+  const SCREENS = { where: whereScreen, remote: remoteScreen, settings: settingsScreen, try: tryScreen, launch: launchScreen, phone: phoneScreen, welcome: welcomeScreen, ready: readyScreen };
 
   function screen() {
     if (mode === 'help') {
@@ -398,6 +414,7 @@
       const { name, value } = event.target;
       if (name === 'fs-place') choice.place = value;
       else if (name === 'fs-app') choice.app = value;
+      else if (name === 'fs-launch') { launchChosen = true; run(() => host.post('/api/staff/settings', { autoPlay: value === 'auto' })); return; }
       else if (name === 'fs-welcome') { if (event.target.checked) welcome.add(value); else welcome.delete(value); }
       else return;
       draw();
@@ -428,7 +445,7 @@
       } else if (phone) {
         mode = 'phone';
       } else {
-        choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = playedAt = null;
+        choice = {}; later = new Set(); seen = new Set(); welcome = null; invite = null; closedSince = loadedAt = playedAt = null; launchChosen = false;
         try { await act({ action: 'open' }); await host.reload(); }
         catch (error) { message = error.message; }
         mode = 'guide';

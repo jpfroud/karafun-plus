@@ -1112,7 +1112,7 @@ Demande du propriétaire : il avait fini sa soirée et ne savait pas comment lib
 
 ### Guide « Premiers pas » (26 décembre 2026)
 
-Sept écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
+Huit écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
 
 - il s'ouvre seul quand rien n'a jamais servi : aucun code KaraFun, aucune personne, aucune soirée, seulement les tables de l'installation. Jamais ailleurs, ni pendant une soirée unique (`S.oneNight`) ;
 - il ne relance jamais la connexion à KaraFun de lui-même : KaraFun limite les lectures par heure ;
@@ -1121,6 +1121,7 @@ Sept écrans, de la première ouverture à la première chanson (`lib/first-step
 - mode PC : la clé du bar change à chaque démarrage. Un téléphone n'a une clé durable que s'il touche « Mettre l'icône » (`lib/staff-phones.js`) ; un simple scan expire comme avant. Le QR du bar vise toujours l'adresse du Wi-Fi : l'adresse publique mène au port des clients, fermé au bar ;
 - une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
 - KaraFun sur Windows ou sur Mac : deviné d'après l'ordinateur qui montre la page, gardé à la première étape (`system`), changé d'un bouton sous chaque geste. Sur Mac, « Démarrer en pause » et « Demander les options » sont tous deux au bas du menu « Lecture », en haut de l'écran ;
+- lancer la soirée (`launch`) : le choix entre enchaîner seul et lancer à la main règle `autoPlay` pour cette soirée seulement ; la lecture automatique reste coupée par défaut et à chaque remise à zéro. Le soir, `launchReminder` (server.js) affiche « Tout est prêt : lance … » tant que la première chanson attend ; un titre sur scène ou la croix le ferme pour la soirée (`settings.launchReminderDone`). Ce qui retient la lecture automatique (vidage, fermeture, Battle, « Je suis là ») le masque ; la table d'essai ne compte pas ;
 - KaraFun Stage sur Mac ne montre rien sans compte : le guide y donne le texte, sans image des menus, et dit que les autres images viennent de Windows.
 
 ### Essais du mode serveur

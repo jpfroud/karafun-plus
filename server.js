@@ -2895,6 +2895,7 @@ function sync() {
     curBattle = !!current && isBattleItem(current);
     // Une relance n'est pas un nouveau passage du titre.
     if (current && String(current.queueId) !== lastRestartCopy) {
+      if (!onTrialTable(tracked.find(tr => isOnStage(tr, current)))) settings.launchReminderDone = journal.startedAt;
       sched.recordPlayed(current, curSince);
       journalStageStarted(current);
     } else if (current) journalEvent('stage.restarted', { queueId: current.queueId ?? null });
@@ -2969,12 +2970,7 @@ function sync() {
     if (idleQueueId !== firstQueueId) { idleQueueId = firstQueueId; idleSince = Date.now(); }
     else if (!idleSince) idleSince = Date.now();
     const owner = firstQueueId === null ? null : tracked.find(tr => String(tr.queueId) === firstQueueId);
-    const present = owner && !owner.cancelled && !owner.pulled && !owner.absent && (owner.sel.ids.every(pid => sched.people.has(pid)) &&
-      (!sched.opts.requirePresence || owner.sel.presenceConfirmed || sched.confirmedForTurn(owner.sel.ids)));
-    if (settings.autoPlay && !settings.queueClearPending && !held && !eveningEndHolds() &&
-        (!battleVote.automation || battleVote.automation.status === 'released' ||
-          songBeforeBattle({ current, upcoming })) &&
-        present && Date.now() - idleSince >= settings.playDelaySec * 1000) {
+    if (settings.autoPlay && !held && headCanStart({ current, upcoming }, owner) && Date.now() - idleSince >= settings.playDelaySec * 1000) {
       if (closingBlocksStart(null)) noteClosingStop();
       else {
         idleSince = Date.now() + 20000;
@@ -2988,6 +2984,30 @@ function sync() {
   // Synchronisation complète : la fin de l'alerte a été traitée (alertJustEnded).
   lastSyncBlind = blind;
   saveNight();
+}
+
+// Le titre en tête de KaraFun peut partir, lancé seul (sync) ou par le bar
+// (launchReminder) : ni vidage, ni fin de soirée due, ni Battle qui garde la
+// file, et ses chanteurs sont là (« Je suis là » compris quand il est demandé).
+function headCanStart(queue, owner) {
+  return !settings.queueClearPending && !eveningEndHolds() &&
+    (!battleVote.automation || battleVote.automation.status === 'released' || songBeforeBattle(queue)) &&
+    !!owner && !owner.cancelled && !owner.pulled && !owner.absent && owner.sel.ids.every(pid => sched.people.has(pid)) &&
+    (!sched.opts.requirePresence || !!owner.sel.presenceConfirmed || sched.confirmedForTurn(owner.sel.ids));
+}
+
+// « Tout est prêt : lance Alice » : la première chanson de la soirée attend et
+// la lecture automatique, coupée chaque soir, ne la lancera pas. Fini dès qu'un
+// titre monte sur scène (sync) ou que le bar le ferme : settings.launchReminderDone
+// garde le début de la soirée, comme startReminderDone. La table d'essai du
+// guide « Premiers pas » n'est pas la soirée.
+function launchReminder() {
+  if (settings.launchReminderDone === journal.startedAt || settings.autoPlay || !bridge?.ready || commandsHeld() || restartOp) return null;
+  const { current, upcoming } = analyze(), head = upcoming[0];
+  if (current || head?.queueId == null || closingBlocksStart(null)) return null;
+  const owner = tracked.find(tr => String(tr.queueId) === String(head.queueId));
+  if (!headCanStart({ current, upcoming }, owner) || onTrialTable(owner)) return null;
+  return { at: journal.startedAt, name: passageNames(owner.sel), title: owner.sel.song.title, held: !!settings.autoPlayHeld };
 }
 
 // Écart entre deux titres (heures estimées, heure de fermeture) : de la fin
@@ -4215,10 +4235,10 @@ function createTrialTable() {
   saveTables();
   return id;
 }
+const onTrialTable = (tr, id = firstSteps.trialTable()) => !!id && !!tr && tr.sel.ids.some(pid => sched.people.get(pid)?.tableId === id);
 function trialStage(id) {
   const { current } = analyze();
-  const tr = current && tracked.find(item => isOnStage(item, current));
-  return !!tr && tr.sel.ids.some(pid => sched.people.get(pid)?.tableId === id);
+  return !!current && onTrialTable(tracked.find(item => isOnStage(item, current)), id);
 }
 function trialFacts(id) {
   if (!sched.table(id, false) || !access.get(id)) return null;
@@ -4262,7 +4282,7 @@ function staffState() {
     // Fin de soirée (A2, X1) : alerte lue dans l'état vivant, raison qui
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
-    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(),
+    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(), launchReminder: launchReminder(),
     firstSteps: firstSteps.view({ busy: guestsHere() }), staffPhones: staffPhones?.count() ?? null,
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
@@ -8366,6 +8386,14 @@ const handlers = {
       throw Object.assign(new Error('Nouvelle soirée commencée : le rappel reste affiché.'), { status: 409, code: 'NEW_EVENING' });
     }
     settings.startReminderDone = body.at;
+    return { ok: true };
+  },
+  // La croix de « Tout est prêt » : pareil.
+  'POST /api/staff/launch-reminder/done': async (req, res, body) => {
+    if (body.at !== journal.startedAt) {
+      throw Object.assign(new Error('Nouvelle soirée commencée : le rappel reste affiché.'), { status: 409, code: 'NEW_EVENING' });
+    }
+    settings.launchReminderDone = body.at;
     return { ok: true };
   },
   // « Retirer les personnes de la soirée précédente » (A2) : seulement les

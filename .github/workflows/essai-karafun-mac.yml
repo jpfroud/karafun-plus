@@ -5,8 +5,6 @@ name: Essai KaraFun Mac
 # secret. Les images produites sont publiques et s'effacent après un jour.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/karafun-mac]
 
 permissions:
   contents: read

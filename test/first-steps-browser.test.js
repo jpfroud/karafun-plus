@@ -78,7 +78,7 @@ test('interface de l’hébergeur : réservée au bar, sans code, prénom ni tit
 
 for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`, async t => {
   if (!loadPlaywright()) return skipped('Premiers pas en navigateur');
-  const { base, phones, key, state } = await start(t);
+  const { base, phones, key, state, call } = await start(t);
   const { page, problems } = await open(t, { width, height: 740 });
   const asked = [];
   page.on('request', request => asked.push(new URL(request.url()).pathname));
@@ -167,6 +167,23 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.getByText('✓ Ça chante !').first().waitFor();
   await press(page, 'Continuer');
 
+  // Lancer la soirée : le choix règle vraiment l'application, avec son délai.
+  await title(page, 'Lancer la soirée');
+  assert.deepEqual([(await state()).settings.autoPlay, await page.locator('[name=fs-launch]:checked').count()], [false, 0], 'rien de réglé sans un geste');
+  assert.deepEqual(await page.locator('.fs-foot .btn').allTextContents(), ['Plus tard']);
+  await call('/api/staff/settings', { playDelaySec: 12 });
+  await page.getByText('12 secondes après chaque chanson, la suivante part').waitFor();
+  const chain = async (value, wanted) => {
+    await page.locator(`#fs-launch-${value}`).check();
+    await page.locator('.fs-foot .btn.primary', { hasText: 'Continuer' }).waitFor();
+    await page.waitForFunction(id => document.querySelector('[name=fs-launch]:checked')?.id === id, `fs-launch-${value}`);
+    assert.equal((await state()).settings.autoPlay, wanted);
+  };
+  await chain('auto', true);
+  await chain('hand', false);
+  assert.ok(await fits(page));
+  await press(page, 'Continuer');
+
   // La page du bar sur un téléphone : son QR privé, puis l'étape se coche seule.
   await title(page, 'La page du bar sur votre téléphone');
   assert.equal(await page.locator('.fs-qr').evaluate(img => img.decode().then(() => img.getAttribute('src').startsWith('/qr/staff.svg?key='))), true);
@@ -189,10 +206,14 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await press(page, 'Retour');
   await title(page, 'La page du bar sur votre téléphone');
   await press(page, 'Retour');
+  await title(page, 'Lancer la soirée');
+  await press(page, 'Retour');
   await title(page, 'Essayer avec un téléphone');
   await page.locator('.fs-qr').waitFor();
   assert.equal(await page.locator('.fs-ticks li.done').count(), 0);
   await press(page, 'Plus tard');
+  await title(page, 'Lancer la soirée');
+  await press(page, 'Continuer');
   await title(page, 'La page du bar sur votre téléphone');
   await press(page, 'Continuer');
   await title(page, 'Accueillir les clients');

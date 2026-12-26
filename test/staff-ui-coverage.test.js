@@ -5859,6 +5859,27 @@ test('rappel du début de soirée : une information, sous les alertes, que « Ou
   assert.ok(line(), 'KaraFun pas encore ouvert');
 });
 
+test('première chanson prête : « Tout est prêt » porte « Lecture », la case et la croix, sur tous les écrans', async () => {
+  const launch = { at: AT, name: 'Zoé <b>', title: 'Titre', held: false };
+  const world = { ...baseWorld(), startReminder: AT, launchReminder: launch };
+  world.settings = { ...world.settings, autoPlay: false, playDelaySec: 12 };
+  const page = await openPage({ world });
+  const line = () => page.in('staffAlerts', '[data-alert="launch"]');
+  assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(item => item.dataset.alert), ['launch', 'start'], 'avant le rappel des réglages');
+  assert.equal(line().querySelector('span').textContent.replace(/\u00a0/g, ' '), 'Tout est prêt : lance Zoé <b>, « Titre ».');
+  assert.match(line().querySelector('.alert-more').textContent, /après 12 s d’attente/, 'le délai réglé');
+  await page.click(line().querySelector('[data-launch-play]'));
+  assert.deepEqual(page.lastPost('/api/staff/kf').body, { action: 'play' });
+  await page.change(line().querySelector('[data-launch-auto]'), true);
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { autoPlay: true });
+  await page.click(line().querySelector('[data-launch-close]'));
+  assert.deepEqual(page.lastPost('/api/staff/launch-reminder/done').body, { at: AT });
+  await page.update({ launchReminder: { ...launch, held: true } });
+  assert.equal(line().querySelector('[data-launch-auto]'), null, 'suspendue par Spotify : le bar lance lui-même');
+  await page.update({ launchReminder: null });
+  assert.equal(line(), null);
+});
+
 test('A2 : « OK » du bandeau : une requête par double toucher, inactif jusqu’au rafraîchissement, 409 et panne dans le toast puis état relu, focus après la fermeture', async () => {
   const world = { ...baseWorld(), autoClose: resetBanner(), maybeGone: [{ id: 'dora', name: 'Dora', table: 'En solo', skips: 2, title: 'A' }] };
   const page = await openPage({ world });

@@ -31,7 +31,7 @@ function harness({ logs = null } = {}) {
     console: logs ? { ...console, log: (...parts) => logs.push(parts.join(' ')) } : console, URL, setTimeout, setImmediate, AbortSignal };
   vm.runInNewContext(source.slice(0, entry) + `
     globalThis.fixture = { sched, tracked, settings, handlers, spotify, spotifyAutomation, spotifyTick, sync, analyze,
-      karaokeOutlook, playKaraFun, staffState, access, battleVote, closingBlocksStart, catalogPhoneError, catalogDurations,
+      karaokeOutlook, playKaraFun, staffState, access, battleVote, journal, getTracked: () => tracked, closingBlocksStart, catalogPhoneError, catalogDurations,
       setBridge: b => { bridge = b; }, getPending: () => pending, getPlayStarting: () => playStarting };
   `, context, { filename: 'server.js' });
   context.fixture.settings.auto = false;
@@ -162,6 +162,49 @@ test('fin de file : Spotify reprend et la lecture automatique attend le bar ; «
   assert.equal(state.playing, false);
   assert.equal(f.settings.autoPlay, true, 'lecture automatique rétablie');
   assert.equal(f.settings.autoPlayHeld, false);
+});
+
+// Lancer la soirée (demande du 26 décembre 2026) : la lecture automatique est coupée
+// chaque soir, rien ne démarre sans le bar, et rien ne le lui disait.
+test('première chanson prête : la page du bar dit qui lancer, jusqu’au premier titre ou à la croix, une fois par soirée', async () => {
+  const f = harness(), kf = [], launch = () => f.staffState().launchReminder;
+  const done = at => f.handlers['POST /api/staff/launch-reminder/done'](null, null, { at });
+  f.setBridge(fakeBridge(kf, []));
+  assert.equal(launch(), null, 'aucune chanson');
+  singers(f, ['Alice', 'Bruno']);
+  loadedNext(f, kf);
+  const { at, name, title, held } = launch();
+  assert.deepEqual([at, name, title, held], [f.journal.startedAt, 'Alice', f.tracked[0].sel.song.title, false]);
+  // Ce qui l'emporte : chacun masque le rappel, qui revient ensuite.
+  const hides = async (change, back, why) => { await change(); assert.equal(launch(), null, why); await back(); assert.ok(launch(), `${why} : fini`); };
+  await hides(() => { f.settings.autoPlay = true; }, () => { f.settings.autoPlay = false; }, 'lecture automatique');
+  await hides(() => { f.sched.opts.requirePresence = true; }, () => { f.sched.opts.requirePresence = false; }, '« Je suis là » attendu');
+  await hides(() => { f.settings.closingAt = Date.now() - 1000; }, () => { f.settings.closingAt = null; }, 'fermeture');
+  await hides(() => { f.settings.queueClearPending = true; }, () => { f.settings.queueClearPending = false; }, 'vidage');
+  await hides(() => { f.tracked[0].absent = true; }, () => { f.tracked[0].absent = false; }, 'absent');
+  await hides(() => { f.battleVote.automation = { status: 'after', songId: 1 }; }, () => { f.battleVote.automation = null; }, 'Battle');
+  // Suspendue par Spotify : le bar lance lui-même, sans la case.
+  f.settings.autoPlayHeld = true;
+  assert.equal(launch().held, true);
+  f.settings.autoPlayHeld = false;
+  await assert.rejects(done(at - 1), { status: 409, code: 'NEW_EVENING' });
+  assert.ok(launch(), 'page d’une autre soirée : rien n’est fermé');
+  await done(at);
+  assert.equal(launch(), null, 'fermé pour la soirée');
+  delete f.settings.launchReminderDone;
+  // La première chanson part : le rappel ne revient pas, même scène vide.
+  const head = f.tracked[0], song = { queueId: head.queueId, songId: head.sel.song.songId, singer: head.sel.label };
+  f.setBridge(fakeBridge(kf, [song], head.queueId));
+  f.sync();
+  assert.equal(launch(), null, 'sur scène');
+  f.setBridge(fakeBridge(kf, []));
+  f.sync();
+  const sel = f.sched.select(); f.sched.commit(sel);
+  f.setBridge(fakeBridge(kf, [{ queueId: 6, songId: sel.song.songId, singer: sel.label }]));
+  f.getTracked().push({ queueId: 6, sel, startedAt: null, addedAt: Date.now() });
+  assert.equal(launch(), null, 'soirée lancée');
+  delete f.settings.launchReminderDone;
+  assert.ok(launch(), 'sans cette mémoire, il reviendrait');
 });
 
 test('changer soi-même la lecture automatique lève la suspension', async () => {
