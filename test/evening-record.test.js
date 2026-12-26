@@ -92,6 +92,23 @@ test('anomalies : même personne de suite, premier passage dépassé, blanc, tit
   assert.deepEqual([interruptions.silences, interruptions.silencesMin], [1, 5]);
 });
 
+test('relecture de la PR : « En solo » au rejeu, « Pas prêt » pas disponible, coupure après le dernier titre comptée', async () => {
+  const solo = journalOf([joined(0, 'a', 's'), joined(0, 'b', 's'), asked(0, 'a', 'a1'), asked(0, 'b', 'b1'), ...sung(1, 'a', 'a1'), ...sung(5, 'b', 'b1')], { tables: { s: { individual: true, name: WORD } } });
+  const record = recordOf(solo), full = exportEvening({ ...solo, now: solo.events.at(-1).t });
+  assert.deepEqual(record.tables, [{ key: 'T1', individual: true }]);
+  const repeats = [];
+  for (const source of [record, full]) repeats.push((await runForced(loadEvening(source))).realAnalysis.tableRepeats);
+  assert.deepEqual(repeats, [0, 0]);
+
+  const twice = more => recordOf(journalOf([[-1, 'evening.started', { rules: { spacingSongs: 3 } }], joined(0, 'a'), joined(0, 'b'), asked(0, 'a', 'a1'), asked(0, 'b', 'b1'), asked(0.1, 'a', 'a2'),
+    ...more, ...sung(1, 'a', 'a1'), ...sung(5, 'a', 'a2')])).review.anomalies.filter(row => row.kind === 'back-to-back').length;
+  assert.deepEqual([twice([]), twice([[0.2, 'defer.requested', { ownerId: 'b', personIds: ['b'], entryId: 'b1', songs: 2, until: NIGHT + 20 * MIN }]])], [1, 0]);
+
+  const late = recordOf(journalOf([joined(0, 'a'), asked(0, 'a', 'a1'), ...sung(3, 'a', 'a1'), [7, 'karaoke.phase', { phase: 'silent', blocker: 'offline' }], [9, 'app.started', { restored: true }],
+    [10, 'karaoke.phase', { phase: 'silent', blocker: 'empty' }], [15, 'evening.closed', { by: 'staff', reason: 'staff-reset' }]])).review;
+  assert.deepEqual([late.durationMin, late.interruptions.karafunLost, late.interruptions.karafunLostMin, late.interruptions.restarts], [15, 1, 3, 1]);
+});
+
 test('une soirée par relevé : table d’essai absente, nuits séparées, trop long = bilan seul', () => {
   const trial = journalOf([joined(0, 'a')]);
   trial.events.push({ v: 1, t: NIGHT + MIN, ev: 'song.requested', personId: 'essai', entryId: 'x', songId: 3, trial: true });

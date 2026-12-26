@@ -188,6 +188,7 @@ Les pages chargent `public/page-errors.js`, qui envoie à `POST /api/page-error`
 | `format`, `version` | `karaoke-evening-record`, `1` |
 | `app` | version de l'application qui a fait le relevé |
 | `evening` | `id`, `timezone`, `startedAt`, `endedAt`, `complete` (`false` : elle peut continuer) |
+| `tables` | `key` (`T1`…) et `individual` : « En solo », où chacun est seul |
 | `events` | les lignes du journal, assez pour rejouer la soirée avec `test/rejeu-soiree.js` ; `null` si le relevé dépasse 2 Mo |
 | `review` | le bilan, en nombres |
 

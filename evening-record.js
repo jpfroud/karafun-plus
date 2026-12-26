@@ -155,7 +155,7 @@ const SILENCE_SEC = 120;
 const UNBALANCED = 0.7, UNBALANCED_MIN_PEOPLE = 5;
 
 // Ce qu'on sait d'une personne à l'instant `t`, d'après les statistiques.
-function lookup(stats) {
+function lookup(stats, events) {
   const singers = new Map(stats.singers.map(s => [s.id, s])), stages = stats.timeline.stages;
   const ours = stages.filter(st => st.source === 'queue');
   const sung = (id, t) => ours.filter(st => st.start <= t && st.ids.includes(id)).length;
@@ -167,7 +167,16 @@ function lookup(stats) {
     return Math.max(Math.min(...songs.map(s => s.requestedAt)), last ? Math.min(last.end, t) : -Infinity, stats.evening.openedAt ?? -Infinity);
   };
   const others = (id, t) => stats.singers.filter(s => s.id !== id && s.joinedAt <= t && !(s.leftAt !== null && s.leftAt <= t) && s.songs.some(song => song.requestedAt <= t));
-  return { singers, stages, ours, sung, waitingSince, others };
+  // « Pas prêt » en cours : son passage laisse passer les autres, l'ordre n'y peut rien.
+  const deferrals = [];
+  for (const e of events) {
+    if (e.ev !== 'defer.requested' && e.ev !== 'defer.ended') continue;
+    const running = deferrals.findLast(d => d.id === e.ownerId && d.to === Infinity);
+    if (running) running.to = e.t;
+    if (e.ev === 'defer.requested') deferrals.push({ id: e.ownerId, from: e.t, to: Infinity, until: Number.isFinite(e.until) ? e.until : Infinity });
+  }
+  const deferred = (id, t) => deferrals.some(d => d.id === id && d.from <= t && t < Math.min(d.to, d.until));
+  return { singers, stages, ours, sung, waitingSince, others, deferred };
 }
 
 // Sous dix minutes, une attente n'est pas longue, même en début de soirée où un
@@ -213,7 +222,7 @@ function anomaliesOf(stats, events, look, rules, at) {
     // Quelqu'un de plus reposé avait un titre en liste. Dans une petite file où
     // personne n'a ses chansons de repos, le plus reposé passe : c'est la règle.
     const last = Math.max(...st.ids.map(id => lastSeen(id, i)));
-    const waiting = [...singers.keys()].some(id => !st.ids.includes(id) && look.waitingSince(id, st.start) !== null && lastSeen(id, i) < last);
+    const waiting = [...singers.keys()].some(id => !st.ids.includes(id) && look.waitingSince(id, st.start) !== null && !look.deferred(id, st.start) && lastSeen(id, i) < last);
     if (waiting) add('back-to-back', st.start, Math.min(i, Math.max(1, spacing)) - 1 - before);
   });
   for (const gap of silencesOf(stats)) add('silence', gap.at, gap.sec / 60);
@@ -290,7 +299,7 @@ function correctionsOf(events, look, at) {
 }
 
 function reviewOf(stats, events, { startedAt, endedAt }) {
-  const look = lookup(stats), g = stats.global, at = t => Math.max(0, round1((t - startedAt) / MIN));
+  const look = lookup(stats, events), g = stats.global, at = t => Math.max(0, round1((t - startedAt) / MIN));
   const rules = events.find(e => e.ev === 'evening.started')?.rules || {};
   const people = stats.singers.filter(s => s.songs.length || s.appearances);
   const cuts = [];
@@ -337,9 +346,14 @@ function eveningRecord(evening, { id, complete, app = {}, maxBytes = MAX_BYTES }
   const { meta, startedAt, endedAt } = evening, events = readable(evening.events);
   const now = events.reduce((last, e) => Math.max(last, e.t), endedAt);
   const stats = computeStats({ meta, events, now, live: !complete });
+  const maps = pseudonyms(meta, stats, events), tables = [...maps.tables].map(([key, name]) => ({ key: name, individual: !!meta.tables?.[key]?.individual }));
+  // `endedAt` du rapport : la dernière activité. Le bilan va jusqu'à la fin de la
+  // soirée des statistiques, sinon une coupure du dernier quart d'heure se perdrait.
+  const until = Math.max(endedAt, stats.evening.closedAt ?? stats.timeline.end);
   const record = { format: 'karaoke-evening-record', version: FORMAT, app: { version: app.version || null, commit: app.commit || null },
     evening: { id, timezone: meta.timezone || null, startedAt: new Date(startedAt).toISOString(), endedAt: new Date(endedAt).toISOString(), complete },
-    events: anonymousEvents(events, pseudonyms(meta, stats, events)), review: reviewOf(stats, events, { startedAt, endedAt }) };
+    // Une table « En solo » ne regroupe personne : le rejeu doit le savoir.
+    tables, events: anonymousEvents(events, maps), review: reviewOf(stats, events, { startedAt, endedAt: until }) };
   return Buffer.byteLength(JSON.stringify(record)) <= maxBytes ? record : { ...record, events: null };
 }
 
