@@ -128,10 +128,11 @@ NightStateStore.prototype.save = function(snapshot, options) {
 
   try {
     const first = await launch();
-    // N3 (issue #26) : vrai serveur sans code KaraFun ni jar Timefold.
+    // N3 (issue #26) : vrai serveur sans code KaraFun ; `solver` : la réponse
+    // qu'attend l'agent de mise à jour, sans optimiseur (readiness, server.js).
     const readyz = await fetch(base + '/readyz', { signal: AbortSignal.timeout(3000) });
     assert.equal(readyz.status, 503);
-    assert.equal(await readyz.text(), '{"ok":false,"mode":"pc","karafun":"no-code","solver":"unavailable","persistence":"ok"}');
+    assert.equal(await readyz.text(), '{"ok":false,"mode":"pc","karafun":"no-code","solver":"available","persistence":"ok"}');
     assert.equal((await fetch(`http://127.0.0.1:${port + 1}/readyz`, { signal: AbortSignal.timeout(3000) })).status, 404,
       '/readyz absent du port clients');
     let state = await first.staff();

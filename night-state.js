@@ -446,7 +446,9 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   const data = object(snapshot.scheduler, 'ordonnanceur');
   const restoredSoloInvitations = new SoloInvitations(snapshot.soloInvitations ?? []);
   object(data.opts, 'règles');
-  const tmp = new Scheduler(data.opts);
+  // `solverEnabled` : gardé vrai par les sauvegardes d'avant la v4.4.0, il
+  // lancerait l'optimiseur retiré.
+  const tmp = new Scheduler({ ...data.opts, solverEnabled: false });
   const tmpAccess = new TableAccess();
   const warnings = [];
   const newInstances = new Set();

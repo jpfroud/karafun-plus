@@ -206,28 +206,21 @@ test('recalcul de la file : toutes les interventions du bar sont défaites d’u
   assert.equal(lastNote(f).msg, 'Le bar a annulé 2 changements manuels dans la file');
 });
 
-test('optimisation forcée sans optimiseur : la règle locale reprend et les déplacements sont abandonnés', async () => {
-  // Dans la file d'attente (mode par défaut) comme dans les modes par tours.
-  for (const [waitLine, message] of [[true, 'Ordre refait : chacun reprend sa place dans la file d’attente.'],
-    [false, 'Optimisation indisponible : l’ordre a été refait selon les règles de la soirée.']]) {
-    const f = harness();
-    if (!waitLine) await f.call('POST /api/staff/settings', { waitLine });
-    assert.equal(f.sched.opts.waitLine, waitLine);
-    const [, , chloe] = singers(f, ['Alice', 'Bruno', 'Chloé']);
-    await f.call('POST /api/staff/move', { personId: chloe.id, toIndex: 1 });
-    assert.deepEqual(plain(order(f)), ['Alice', 'Chloé', 'Bruno']);
-    assert.equal(f.staffState().solver.plan, 'manual');
-    const result = plain(await f.call('POST /api/staff/queue-optimize'));
-    assert.deepEqual(result, { ok: true, started: false, message });
-    // Les gestes sont d'abord annulés comme par « Annuler tous les changements
-    // manuels » (relecture, passe 8), puis le calcul repart.
-    assert.deepEqual(f.sched.log.slice(-2).map(line => line.msg),
-      ['Le bar a annulé 1 changement manuel dans la file', 'Le bar relance le calcul de la file']);
-    assert.equal(f.sched.manualChanges.length, 0);
-    assert.deepEqual(plain(order(f)), ['Alice', 'Bruno', 'Chloé']);
-    assert.equal(f.staffState().solver.plan, 'local');
-    assert.equal(f.staffState().solver.line, waitLine, 'la page du bar sait quel mode calcule la file');
-  }
+test('« Refaire l’ordre » : la file d’attente reprend et les déplacements sont abandonnés', async () => {
+  const f = harness();
+  const [, , chloe] = singers(f, ['Alice', 'Bruno', 'Chloé']);
+  await f.call('POST /api/staff/move', { personId: chloe.id, toIndex: 1 });
+  assert.deepEqual(plain(order(f)), ['Alice', 'Chloé', 'Bruno']);
+  assert.equal(f.staffState().solver.plan, 'manual');
+  const result = plain(await f.call('POST /api/staff/queue-optimize'));
+  assert.deepEqual(result, { ok: true, message: 'Ordre refait : chacun reprend sa place dans la file d’attente.' });
+  // Les gestes sont d'abord annulés comme par « Annuler tous les changements
+  // manuels » (relecture, passe 8), puis le calcul repart.
+  assert.deepEqual(f.sched.log.slice(-2).map(line => line.msg),
+    ['Le bar a annulé 1 changement manuel dans la file', 'Le bar relance le calcul de la file']);
+  assert.equal(f.sched.manualChanges.length, 0);
+  assert.deepEqual(plain(order(f)), ['Alice', 'Bruno', 'Chloé']);
+  assert.equal(f.staffState().solver.plan, 'local');
 });
 
 // Regression: trouvé en écrivant les tests manquants (2 octobre) — une
@@ -240,39 +233,6 @@ test('optimisation forcée après une priorité : la priorité est abandonnée a
   await f.call('POST /api/staff/queue-optimize');
   assert.deepEqual(plain(order(f)), ['Alice', 'Bruno', 'Chloé'], 'la règle locale reprend tout l’ordre');
   assert.equal(f.sched.reservedNext, null);
-});
-
-test('optimisation forcée avec optimiseur : calcul complet de 30 s demandé et annoncé au bar', async () => {
-  const f = harness();
-  // Modes par tours : Timefold n'est pas demandé dans la file d'attente.
-  await f.call('POST /api/staff/settings', { waitLine: false });
-  singers(f, ['Alice', 'Bruno']);
-  const requests = [];
-  // Optimiseur factice : accepte la demande sans lancer Java.
-  f.sched.solverBridge = { available: true };
-  f.sched._requestSolver = (fingerprint, options) => { requests.push(plain(options)); return true; };
-  const result = plain(await f.call('POST /api/staff/queue-optimize'));
-  assert.equal(result.started, true);
-  assert.equal(result.message, 'Calcul complet lancé : 30 secondes au plus, puis la recherche continue tant que la file ne change pas. La file affichée reste utilisable pendant ce temps.');
-  assert.deepEqual(requests, [{ budgetMs: 30000, forced: true }]);
-  assert.equal(lastNote(f).msg, 'Le bar relance le calcul de la file');
-});
-
-test('file d’attente, optimiseur présent : « Recalculer la file » ne lance aucun calcul Timefold et le dit', async () => {
-  const f = harness();
-  const [, , chloe] = singers(f, ['Alice', 'Bruno', 'Chloé']);
-  const requests = [];
-  f.sched.solverBridge = { available: true };
-  f.sched._requestSolver = (fingerprint, options) => { requests.push(plain(options)); return true; };
-  await f.call('POST /api/staff/move', { personId: chloe.id, toIndex: 0, priority: true });
-  assert.deepEqual(plain(order(f)), ['Chloé', 'Alice', 'Bruno']);
-  const result = plain(await f.call('POST /api/staff/queue-optimize'));
-  assert.deepEqual(result, { ok: true, started: false, message: 'Ordre refait : chacun reprend sa place dans la file d’attente.' });
-  assert.deepEqual(plain(order(f)), ['Alice', 'Bruno', 'Chloé'], 'les gestes du bar sont abandonnés');
-  assert.deepEqual(requests, []);
-  const solver = plain(f.staffState().solver);
-  assert.equal(solver.line, true);
-  assert.equal(solver.pending, false);
 });
 
 // ---------------------------------------------------------------- retrait groupé
@@ -595,7 +555,6 @@ test('réglages : chaque valeur hors bornes est refusée sans rien modifier', as
   const f = harness();
   const before = plain(f.staffState().settings);
   const refusals = [
-    [{ weightedTables: true, tableRotation: false }, 'Active d’abord la rotation des tables.'],
     [{ pushDelaySec: 181 }, 'Le délai d’envoi doit être entre 0 et 180 secondes.'],
     [{ pushDelaySec: 2.5 }, 'Le délai d’envoi doit être entre 0 et 180 secondes.'],
     [{ playDelaySec: 31 }, 'La pause avant lecture doit être entre 0 et 30 secondes.'],
@@ -613,7 +572,7 @@ test('réglages : chaque valeur hors bornes est refusée sans rien modifier', as
   ];
   for (const [body, message] of refusals) {
     // Les autres champs valides de la même requête ne passent pas non plus.
-    await assert.rejects(f.call('POST /api/staff/settings', { gap: 9, autoPlay: true, ...body }), { message },
+    await assert.rejects(f.call('POST /api/staff/settings', { lineHeadStartMin: 9, autoPlay: true, ...body }), { message },
       JSON.stringify(body));
   }
   assert.deepEqual(plain(f.staffState().settings), before);
@@ -623,7 +582,7 @@ test('réglages : valeurs enregistrées et visibles dans l’état du bar', asyn
   const f = harness();
   await f.call('POST /api/staff/settings', { pushDelaySec: 0, playDelaySec: 30, repeatWarnMin: 0,
     presenceGraceSec: 300, presenceMaxSkips: 1, battleCooldownMin: 45, battleRejectedCooldownMin: 5,
-    battleVoteMin: 3, battleMinVoters: 4, gap: 9, cap: '12', autoPlay: true,
+    battleVoteMin: 3, battleMinVoters: 4, lineHeadStartMin: '12', autoPlay: true,
     baseUrl: 'https://chant.exemple.fr' });
   const s = plain(f.staffState().settings);
   assert.equal(s.pushDelaySec, 0);
@@ -635,8 +594,7 @@ test('réglages : valeurs enregistrées et visibles dans l’état du bar', asyn
   assert.equal(s.battleRejectedCooldownMin, 5);
   assert.equal(s.battleVoteMin, 3);
   assert.equal(s.battleMinVoters, 4);
-  assert.equal(s.gap, 9);
-  assert.equal(s.cap, 12, 'nombre écrit en texte accepté');
+  assert.equal(s.lineHeadStartMin, 12, 'nombre écrit en texte accepté');
   assert.equal(s.autoPlay, true);
   assert.equal(s.autoPlayHeld, false);
   assert.equal(s.baseUrl, 'https://chant.exemple.fr');
@@ -646,36 +604,26 @@ test('réglages : valeurs enregistrées et visibles dans l’état du bar', asyn
   assert.equal(f.settings.baseUrl, null);
 });
 
-test('réglages de rotation : chaque mode est annoncé et les déplacements manuels tiennent', async () => {
+// v4.4.0 : page du bar restée ouverte pendant la mise à jour. Un réglage des
+// modes par tours n'est jamais appliqué : demandé seul, il est refusé avec la
+// marche à suivre ; avec d'autres, il est ignoré.
+test('réglages des modes par tours retirés : refus clair, ou ignorés, et la file d’attente reste', async () => {
   const f = harness();
   const [, , chloe] = singers(f, ['Alice', 'Bruno', 'Chloé']);
   await f.call('POST /api/staff/move', { personId: chloe.id, toIndex: 0, priority: true });
-  // La page du bar coupe la file d'attente en choisissant un mode par tours.
-  assert.equal(f.staffState().settings.waitLine, true, 'file d’attente par défaut');
-  await f.call('POST /api/staff/settings', { waitLine: false, tableRotation: true, weightedTables: false });
-  assert.equal(lastNote(f).msg, 'Rotation : tables à tour de rôle');
-  assert.equal(f.staffState().settings.waitLine, false);
-  // Le geste du bar passe avant le calcul, quel que soit le mode.
-  assert.equal(f.sched.manualChanges.length, 1, 'l’intervention du bar reste annulable');
+  const before = plain(f.sched.opts), settings = plain(f.staffState().settings), count = f.sched.log.length;
+  for (const body of [{ waitLine: false, tableRotation: false, weightedTables: false }, { waitLine: false, tableRotation: true, weightedTables: true },
+    { waitLine: 'oui' }, { interleaveArrivals: false }, { firstRunMax: 2 }, { guestIsTurn: true }, { gap: 7 }, { cap: 12 }]) {
+    await assert.rejects(f.call('POST /api/staff/settings', body), { status: 409, code: 'RETIRED_OPTION',
+      message: 'Ce réglage n’existe plus : la file suit toujours la plus ancienne attente. Recharge cette page.' }, JSON.stringify(body));
+  }
+  // « File d'attente » choisie dans l'ancienne page : déjà en service.
+  assert.equal((await f.call('POST /api/staff/settings', { waitLine: true })).ok, true);
+  assert.deepEqual(plain(f.staffState().settings), settings);
+  await f.call('POST /api/staff/settings', { waitLine: false, tableRotation: true, gap: 9, lineHeadStartMin: 20 });
+  assert.deepEqual(plain(f.sched.opts), { ...before, lineHeadStartMin: 20 }, 'le reste de la demande est appliqué');
+  assert.equal(f.sched.log.length, count + 1);
   assert.equal(plain(order(f))[0], 'Chloé', 'la priorité reste la prochaine');
-  assert.equal(f.staffState().settings.tableRotation, true);
-  await f.call('POST /api/staff/settings', { weightedTables: true });
-  assert.equal(lastNote(f).msg, 'Rotation : compromis, grandes tables un peu plus tôt dans le tour');
-  assert.equal(f.staffState().settings.weightedTables, true);
-  await f.call('POST /api/staff/settings', { tableRotation: false, weightedTables: false });
-  assert.equal(lastNote(f).msg, 'Rotation : chacun son tour, la patience d’abord');
-  const count = f.sched.log.length;
-  await f.call('POST /api/staff/settings', { tableRotation: false });
-  assert.equal(f.sched.log.length, count, 'un réglage inchangé n’ajoute rien au journal');
-
-  await f.call('POST /api/staff/settings', { interleaveArrivals: false });
-  assert.equal(lastNote(f).msg, 'Grande table qui arrive : passe d’abord en entier');
-  assert.equal(f.staffState().settings.interleaveArrivals, false);
-  await f.call('POST /api/staff/settings', { interleaveArrivals: true });
-  assert.equal(lastNote(f).msg, 'Grande table qui arrive : intercalée avec la rotation');
-  const again = f.sched.log.length;
-  await f.call('POST /api/staff/settings', { interleaveArrivals: true });
-  assert.equal(f.sched.log.length, again);
 });
 
 test('réglages : « Je suis là » désactivé efface les reprises en attente', async () => {
@@ -986,61 +934,8 @@ test('« Arrêter la soirée » n’existe plus sur la page du bar ; l’arrêt 
   assert.match(source, /p === '\/internal\/shutdown'/, 'ARRETER.bat garde son arrêt local');
 });
 
-test('réglages : écart et recul invalides refusés comme les autres champs', async () => {
-  const f = harness();
-  const before = plain(f.staffState().settings);
-  for (const [body, message] of [[{ gap: 0 }, 'L’écart entre chanteurs d’une table doit être de 1 à 10 places.'],
-    [{ gap: '' }, 'L’écart entre chanteurs d’une table doit être de 1 à 10 places.'],
-    [{ gap: 11 }, 'L’écart entre chanteurs d’une table doit être de 1 à 10 places.'],
-    [{ cap: 'beaucoup' }, 'Le recul maximal doit être de 1 à 50 places.'],
-    [{ cap: 51 }, 'Le recul maximal doit être de 1 à 50 places.'], [{ cap: 2.5 }, 'Le recul maximal doit être de 1 à 50 places.'],
-    ...[-1, 51, 1.5, '', 'deux'].map(firstRunMax => [{ firstRunMax },
-      'Le nombre de nouveaux de suite doit être de 0 à 50 (0 : sans limite).'])]) {
-    await assert.rejects(f.call('POST /api/staff/settings', { autoPlay: true, ...body }), { message }, JSON.stringify(body));
-  }
-  assert.deepEqual(plain(f.staffState().settings), before, 'rien n’a changé');
-  await f.call('POST /api/staff/settings', { gap: '7', cap: 12 });
-  assert.equal(f.sched.opts.gap, 7);
-  assert.equal(f.sched.opts.cap, 12);
-});
-
-// Demande du gérant du 1er décembre 2026 : six ou sept arrivées passaient
-// devant tout le monde, et « Recul maximal » n'y changeait rien. Réglage
-// « Nouveaux de suite au plus » : 0 (sans limite) par défaut, noté dans le
-// journal de la soirée (rejeu) et dans la page du bar.
-test('réglages : nouveaux de suite au plus, 0 par défaut, noté et relu', async () => {
-  const f = harness();
-  assert.equal(f.staffState().settings.firstRunMax, 0, 'sans limite par défaut, comme avant');
-  await f.call('POST /api/staff/settings', { firstRunMax: '2' });
-  assert.equal(f.sched.opts.firstRunMax, 2);
-  assert.equal(f.staffState().settings.firstRunMax, 2);
-  assert.equal(f.journalRules().firstRunMax, 2, 'règle notée au début d’une soirée');
-  assert.match(lastNote(f).msg, /^Arrivées : 2 nouveaux de suite au plus/);
-  await f.call('POST /api/staff/settings', { firstRunMax: 0 });
-  assert.equal(f.sched.opts.firstRunMax, 0);
-  assert.equal(lastNote(f).msg, 'Arrivées : les nouveaux passent tous d’abord');
-});
-
-// Règle du duo invité (1er décembre 2026), case du bar cochée par défaut :
-// décochée (`guestIsTurn`), le duo compte comme le premier titre de la
-// personne invitée, comme avant.
-test('réglages : un duo où l’on est invité ne fait pas perdre son premier titre, sauf case décochée', async () => {
-  const f = harness();
-  assert.equal(f.staffState().settings.guestIsTurn, false, 'règle active par défaut');
-  await assert.rejects(f.call('POST /api/staff/settings', { guestIsTurn: 'oui' }),
-    { message: 'Le duo où l’on est invité compte comme son premier titre, ou non (oui ou non).' });
-  await f.call('POST /api/staff/settings', { guestIsTurn: true });
-  assert.equal(f.sched.opts.guestIsTurn, true);
-  assert.equal(f.staffState().settings.guestIsTurn, true);
-  assert.equal(f.journalRules().guestIsTurn, true, 'règle notée au début d’une soirée');
-  assert.equal(lastNote(f).msg, 'Duo invité : il compte comme le premier titre de la personne invitée, comme avant');
-  await f.call('POST /api/staff/settings', { guestIsTurn: false });
-  assert.equal(f.sched.opts.guestIsTurn, false);
-  assert.equal(lastNote(f).msg, 'Duo invité : la personne invitée garde la priorité de son premier titre');
-});
-
-// Soirée du 18 décembre 2026 : « File d'attente », mode par défaut de toute
-// soirée, que le bar peut couper ; l'avance d'une première chanson se règle
+// Soirée du 18 décembre 2026 : « File d'attente », la règle de toute
+// soirée ; l'avance d'une première chanson se règle
 // de 0 à 120 minutes. Notés dans le journal (rejeu) et lus par les pages.
 test('réglages : file d’attente par défaut, avance de 0 à 120 minutes, notées et relues', async () => {
   const f = harness();
@@ -1053,11 +948,8 @@ test('réglages : file d’attente par défaut, avance de 0 à 120 minutes, not�
   assert.deepEqual(read(), [[true, 45], [true, 45], [true, 45]]);
   // Refus : rien ne change, pas même un autre réglage de la même demande.
   const before = plain(f.staffState().settings);
-  for (const [body, message] of [[{ waitLine: 'oui' }, 'La file d’attente est en service ou non (oui ou non).'],
-    [{ waitLine: 1 }, 'La file d’attente est en service ou non (oui ou non).'],
-    [{ waitLine: null }, 'La file d’attente est en service ou non (oui ou non).'],
-    ...[-1, 121, 12.5, '', 'longtemps'].map(lineHeadStartMin => [{ lineHeadStartMin },
-      'L’avance dans la file d’attente doit être de 0 à 120 minutes.'])]) {
+  for (const [body, message] of [-1, 121, 12.5, '', 'longtemps'].map(lineHeadStartMin => [{ lineHeadStartMin },
+      'L’avance dans la file d’attente doit être de 0 à 120 minutes.'])) {
     await assert.rejects(f.call('POST /api/staff/settings', { autoPlay: true, ...body }), { message }, JSON.stringify(body));
   }
   assert.deepEqual(plain(f.staffState().settings), before, 'rien n’a changé');
@@ -1069,28 +961,9 @@ test('réglages : file d’attente par défaut, avance de 0 à 120 minutes, not�
   assert.equal(lastNote(f).msg, 'File d’attente : sans avance, dans l’ordre des demandes');
   await f.call('POST /api/staff/settings', { lineHeadStartMin: 120 });
   assert.equal(f.sched.opts.lineHeadStartMin, 120);
-  let count = f.sched.log.length;
+  const count = f.sched.log.length;
   await f.call('POST /api/staff/settings', { lineHeadStartMin: 120, waitLine: true });
   assert.equal(f.sched.log.length, count, 'des réglages inchangés n’ajoutent rien au journal');
-  // Une page du bar restée ouverte depuis une version précédente choisit un
-  // mode par tours sans couper la file : il est gardé en réserve, et dit ainsi.
-  await f.call('POST /api/staff/settings', { tableRotation: true, weightedTables: true });
-  assert.equal(lastNote(f).msg,
-    'Mode par tours gardé en réserve : compromis, grandes tables un peu plus tôt dans le tour (la file d’attente reste en service)');
-  assert.equal(f.sched._lineOn(), true);
-  await f.call('POST /api/staff/settings', { tableRotation: false, weightedTables: false });
-  assert.equal(lastNote(f).msg, 'Mode par tours gardé en réserve : chacun son tour, la patience d’abord (la file d’attente reste en service)');
-  // Le bar coupe la file : le mode par tours en réserve s'applique ; il la remet.
-  await f.call('POST /api/staff/settings', { waitLine: false });
-  assert.equal(lastNote(f).msg, 'Rotation : chacun son tour, la patience d’abord');
-  assert.deepEqual(read(), [[false, 120], [false, 120], [false, 120]]);
-  assert.equal(f.staffState().solver.line, false);
-  await f.call('POST /api/staff/settings', { waitLine: true });
-  assert.equal(lastNote(f).msg, 'Rotation : file d’attente, la plus ancienne attente d’abord');
-  assert.equal(f.staffState().solver.line, true);
-  count = f.sched.log.length;
-  await f.call('POST /api/staff/settings', { waitLine: true });
-  assert.equal(f.sched.log.length, count);
 });
 
 // Demande du gérant du 20 décembre 2026 : dans la file d'attente, les tables
@@ -1133,11 +1006,6 @@ test('réglages de la file d’attente : tables qui alternent par défaut, premi
   assert.equal(lastNote(f).msg,
     'File d’attente : une première chanson reprend son avance, sans passer devant ceux qui attendent depuis plus longtemps');
   assert.deepEqual(read(), [[true, false], [true, false], [true, false]]);
-  // Les deux réglages restent ceux du bar quand il coupe puis remet la file.
-  await f.call('POST /api/staff/settings', { lineTableTurn: false, lineFirstFirst: true });
-  await f.call('POST /api/staff/settings', { waitLine: false });
-  await f.call('POST /api/staff/settings', { waitLine: true });
-  assert.deepEqual(read(), [[false, true], [false, true], [false, true]]);
 });
 
 test('repère privé : un simple indice sur la personne, sans aucune vérification', async () => {
@@ -1353,12 +1221,11 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
   f.spotify.config = { ...f.spotify.config, clientId: '0123456789abcdef0123456789abcdef', refreshToken: 'jeton',
     deviceId: 'pc', deviceName: 'PC du bar' };
   await f.call('POST /api/staff/settings', { autoPlay: true, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0,
-    presenceGraceSec: 60, presenceMaxSkips: 5, requirePresence: true, tableRotation: true, weightedTables: true,
-    interleaveArrivals: false, firstRunMax: 3, guestIsTurn: true, gap: 2, cap: 5, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
-    waitLine: false, lineHeadStartMin: 20, lineTableTurn: false, lineFirstFirst: true,
+    presenceGraceSec: 60, presenceMaxSkips: 5, requirePresence: true, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
+    lineHeadStartMin: 20, lineTableTurn: false, lineFirstFirst: true,
     battleCooldownMin: 10, battleRejectedCooldownMin: 2, battleVoteMin: 3, battleMinVoters: 2 });
-  assert.deepEqual([f.sched.opts.waitLine, f.sched.opts.lineHeadStartMin, f.sched.opts.lineTableTurn, f.sched.opts.lineFirstFirst],
-    [false, 20, false, true]);
+  assert.deepEqual([f.sched.opts.lineHeadStartMin, f.sched.opts.lineTableTurn, f.sched.opts.lineFirstFirst],
+    [20, false, true]);
   await f.call('POST /api/staff/closing', { time: '23:30' });
   await f.call('POST /api/staff/spotify', { action: 'options', autoResume: false, autoPause: false, resumeDelaySec: 30, pauseLeadSec: 5 });
   await assert.rejects(f.call('POST /api/staff/settings-reset', {}), /Confirmation/);
@@ -1367,10 +1234,10 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
   assert.deepEqual(plain(result.kept), []);
   const s = plain(f.staffState().settings);
   assert.deepEqual([s.auto, s.autoPlay, s.pushDelaySec, s.playDelaySec, s.repeatWarnMin, s.presenceGraceSec, s.presenceMaxSkips,
-    s.requirePresence, s.tableRotation, s.weightedTables, s.interleaveArrivals, s.firstRunMax, s.guestIsTurn, s.gap, s.cap,
+    s.requirePresence,
     s.singerSongSettings, s.maxSongSec, s.duoOnly, s.closingAt, s.battleCooldownMin, s.battleRejectedCooldownMin, s.battleVoteMin,
     s.battleMinVoters],
-  [true, false, 15, 8, 45, 30, 3, false, false, false, true, 0, false, 4, 2, true, null, false, null, 30, 5, 15, 5]);
+  [true, false, 15, 8, 45, 30, 3, false, true, null, false, null, 30, 5, 15, 5]);
   assert.deepEqual([s.waitLine, s.lineHeadStartMin, s.lineTableTurn, s.lineFirstFirst], [true, 45, true, false],
     'file d’attente, son avance, ses tables qui alternent et ses premiers passages d’origine');
   const spotify = plain(f.spotify.config);

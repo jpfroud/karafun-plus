@@ -591,8 +591,8 @@
       // Duos
       'Aucun partenaire disponible pour l’instant.': 'No one is available for a duet yet.',
       'Duo sur « {title} »': 'Duet on “{title}”',
-      '{name} utilise son tour ; son partenaire garde ses propres chansons pour un prochain passage. Personne ne monte sur scène plus de deux fois par tour.':
-        '{name} uses their turn; their partner keeps their own songs for a later turn. Nobody goes on stage more than twice per round.',
+      '{name} utilise son tour ; son partenaire garde ses propres chansons pour un prochain passage.':
+        '{name} uses their turn; their partner keeps their own songs for a later turn.',
       'Avec qui ?': 'With whom?',
       'À ma table': 'At my table',
       'Autres tables · invitation à accepter': 'Other tables · invitation to accept',
@@ -602,9 +602,9 @@
       'Son accord est nécessaire.': 'They need to accept.',
       'Son téléphone devra accepter l’invitation.': 'Their phone will need to accept the invitation.',
       'Même table : le duo est ajouté directement.': 'Same table: the duet is added straight away.',
-      '{name} a déjà {n} duo prévu. Personne ne monte sur scène plus de deux fois par tour : ce duo pourra attendre le tour suivant.': [
-        '{name} already has {n} duet planned. Nobody goes on stage more than twice per round: this duet may wait for the next round.',
-        '{name} already has {n} duets planned. Nobody goes on stage more than twice per round: this duet may wait for the next round.',
+      '{name} a déjà {n} duo prévu. Trois autres chansons passent entre deux montées sur scène, quand c’est possible : ce duo pourra attendre.': [
+        '{name} already has {n} duet planned. Three other songs go between two turns on stage when possible: this duet may have to wait.',
+        '{name} already has {n} duets planned. Three other songs go between two turns on stage when possible: this duet may have to wait.',
       ],
       'Duo ajouté à la liste.': 'Duet added to the list.',
       'Invitation de duo envoyée.': 'Duet invitation sent.',

@@ -61,7 +61,7 @@ Le détail de ce que [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) résume, modul
 
 ### Optimiseur Timefold
 
-Il ne travaille que dans les modes par tours : dans la file d'attente, en service par défaut, l'ordre est déjà total.
+**Plus jamais lancé depuis la v4.4.0** (`solverEnabled: false` dans `server.js`, gardé par `test/java-jamais.test.js`) : il ne servait qu'aux modes par tours, retirés de l'application. Son code reste jusqu'à la version suivante. `/readyz` répond toujours `solver: 'available'` : l'agent de mise à jour déjà installé sur les serveurs (`deploy/update-agent.py`) refuse une version qui répond autre chose.
 
 La recherche approfondie dure 3, 8 ou 15 secondes selon la charge (30 s sur demande du bar). La soirée n'attend jamais le solveur pour fixer le prochain chanteur. La file future n'est mise à jour que si Timefold trouve un ordre meilleur (règle plus bas) ; les passes continues sans gain ne la font pas bouger. Le prochain déjà réservé reste à sa place, sauf indisponibilité ou intervention explicite du bar. Les changements rapides sont regroupés et les calculs périmés sont ignorés.
 
@@ -434,13 +434,15 @@ En service par défaut depuis la v4.0.0 (`opts.waitLine`, `lib/scheduler/line.js
 - `opts.lineFirstFirst` (case « Premiers passages d’abord », coupée par défaut, demandée le même jour pour pouvoir y revenir) range avant tous les autres les passages dont aucun chanteur n'est encore monté sur scène.
 - Bonus et malus : 10 minutes d'avance ou de retard par niveau (`LINE_BONUS_MIN`), ceux de la personne et de sa table ajoutés, bornés à ±3.
 - Le repère de la place (`placeTurn`, tour du dernier titre de la personne) est posé par `_commit`, rendu par `rollbackUnplayed`, échangé par `giveSpot` (dans ce mode, on ne cède que la place d'un titre en attente, jamais à quelqu'un qui passerait déjà devant avec sa propre place, `_lineOwnPlace` : son titre, une place déjà reçue, sinon une demande faite maintenant) et sauvegardé.
-- Timefold n'est pas demandé dans ce mode (l'ordre est total) ; les tours, dettes et cycles restent tenus pour que le bar puisse revenir à un mode par tours en pleine soirée.
+- Les tours, dettes et cycles y restent tenus, sans fixer l'ordre.
 - Mesures de l'alternance (rejeux sans gestes du bar) : sans ses deux bornes, 13 et 6 doublements de plus par quelqu'un qui avait déjà chanté (15 octobre, 18 décembre) ; avec elles, 23 → 17 passages de suite d'une même table le 18 décembre et 10 → 6 le 19, pour un doublement de plus chaque soir, et rien le 15 octobre (une table de huit sur seize chanteurs).
 - « Premiers passages d’abord » cochée, le 18 décembre : 11 personnes au lieu de 6 restent une heure sans monter sur scène.
 - Limites connues, notées dans `TODOS.md` : pas de plafond de passages par tour pour l'invité de plusieurs duos (seul l'espacement le retient), les personnes d'une table qui domine la soirée se suivent encore, et la prévision lointaine d'une file avec bonus ou malus est une estimation.
 - Les essais écrits pour les modes par tours s'y épinglent (`test/rotation-classique.js`) ; `test/run-offline.js` rejoue en entier dans ces modes les fichiers qui mêlent les deux.
 
 ### Modes par tours
+
+**Retirés de l'application en v4.4.0** (décision de l'utilisateur du 26 décembre 2026 : une option qui consomme plus se retire, et la file d'attente est aussi la plus juste). Un ancien réglage (soirée, options par défaut, page restée ouverte) passe en file d'attente : `RETIRED_OPTIONS`, `leaveTurnModes` et `POST /api/staff/settings` (`server.js`) ; le bar qui avait choisi un mode par tours le lit une fois (`settings.turnsNotice`). Ce qui suit décrit leurs règles, encore dans l'ordonnanceur jusqu'à la version suivante.
 
 Trois modes, repris dès que le bar coupe la file d'attente, mêmes champs d'API (`tableRotation`, `weightedTables`) : « Chacun son tour » (défaut, part au prorata des chanteurs prêts), « Tables à tour de rôle » (parts égales), « Compromis » (racine du nombre de chanteurs inscrits à la table). Le partage utilise l'écart entre la part méritée et les passages obtenus sur une fenêtre glissante d'environ un tour (`recentGroups`).
 

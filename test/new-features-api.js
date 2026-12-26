@@ -38,16 +38,15 @@ const personTokens = new Map();
   await post('/api/staff/remove', { personId: mate.id });
   assert.ok((await alphaState()).tablePeople.some(p => p.id === mate.id), 'retirer la chanson garde la personne');
 
-  await post('/api/staff/settings', { tableRotation: true, weightedTables: false,
+  await post('/api/staff/settings', { lineTableTurn: false, lineHeadStartMin: 20,
     playDelaySec: 3, pushDelaySec: 9, requirePresence: true });
   let s = await state();
-  assert.equal(s.settings.tableRotation, true);
-  assert.equal(s.settings.weightedTables, false);
+  assert.equal(s.settings.lineTableTurn, false);
+  assert.equal(s.settings.lineHeadStartMin, 20);
   assert.equal(s.settings.playDelaySec, 3);
-  await post('/api/staff/settings', { weightedTables: true });
-  s = await state(); assert.equal(s.settings.weightedTables, true);
-  await assert.rejects(post('/api/staff/settings', { tableRotation: false }), /Active d’abord/);
-  await post('/api/staff/settings', { tableRotation: false, weightedTables: false, requirePresence: false });
+  // Page ouverte avant la v4.4.0 : un mode par tours ne revient pas.
+  await assert.rejects(post('/api/staff/settings', { waitLine: false, tableRotation: true }), /n’existe plus/);
+  await post('/api/staff/settings', { lineTableTurn: true, lineHeadStartMin: 45, requirePresence: false });
 
   await post('/api/table/duet', body('alpha', a.id, { partnerId: b.id, song: song(1002, 'Duo AB') }));
   assert.equal((await alphaState()).tablePeople.find(p => p.id === a.id).duet.state, 'pending');

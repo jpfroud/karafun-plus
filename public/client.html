@@ -2546,11 +2546,11 @@
     const who = open.ownerName || t('cette personne');
     const title = open.song?.title || t('ce titre');
     // Déjà invité d'autres duos : comme au choix du partenaire, ce duo pourra
-    // attendre le tour suivant (deux passages au plus par tour).
+    // attendre (trois chansons au moins entre deux montées sur scène).
     const capHint = person => {
       const planned = list(person.guestDuos).length;
-      return planned ? tp(planned, '{name} a déjà {n} duo prévu. Personne ne monte sur scène plus de deux fois par tour : ce duo pourra attendre le tour suivant.',
-        '{name} a déjà {n} duos prévus. Personne ne monte sur scène plus de deux fois par tour : ce duo pourra attendre le tour suivant.', { name: person.name }) : '';
+      return planned ? tp(planned, '{name} a déjà {n} duo prévu. Trois autres chansons passent entre deux montées sur scène, quand c’est possible : ce duo pourra attendre.',
+        '{name} a déjà {n} duos prévus. Trois autres chansons passent entre deux montées sur scène, quand c’est possible : ce duo pourra attendre.', { name: person.name }) : '';
     };
     const applyAs = person => askLevel({ person, heading: t('Chanter « {title} » avec {name} ?', { title, name: who }),
       text: state?.table?.individual ? t('{name} choisit son partenaire parmi les candidats ; tu gardes tes propres chansons.', { name: who })
@@ -5728,7 +5728,7 @@
     const partnerOption = (person, otherTable = false) => `<option value="${esc(person.id)}">${otherTable ? '↗ ' : ''}${esc(person.name)}${person.table && !person.individual ? ' · ' + esc(person.table) : ''}</option>`;
     const otherLabel = soloPhone ? t('Autres personnes · invitation à accepter') : t('Autres tables · invitation à accepter');
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Duo sur « {title} »', { title: song.title }))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
-      <p class="muted small">${esc(t('{name} utilise son tour ; son partenaire garde ses propres chansons pour un prochain passage. Personne ne monte sur scène plus de deux fois par tour.', { name: owner.name }))} <span id="duoConsent"></span></p>
+      <p class="muted small">${esc(t('{name} utilise son tour ; son partenaire garde ses propres chansons pour un prochain passage.', { name: owner.name }))} <span id="duoConsent"></span></p>
       <p id="duoNotice" class="notice warn small song-notice" role="status" hidden></p>
       <div id="duoJoinOffer" class="sheet-actions" hidden></div>
       <label class="field" for="duoPartner">${esc(t('Avec qui ?'))}</label>
@@ -5747,8 +5747,8 @@
           : t('Même table : le duo est ajouté directement.');
       const planned = Number(partner?.guestDuos) || 0;
       $('duoPartnerHint').hidden = !planned;
-      $('duoPartnerHint').textContent = planned ? tp(planned, '{name} a déjà {n} duo prévu. Personne ne monte sur scène plus de deux fois par tour : ce duo pourra attendre le tour suivant.',
-        '{name} a déjà {n} duos prévus. Personne ne monte sur scène plus de deux fois par tour : ce duo pourra attendre le tour suivant.', { name: partner.name }) : '';
+      $('duoPartnerHint').textContent = planned ? tp(planned, '{name} a déjà {n} duo prévu. Trois autres chansons passent entre deux montées sur scène, quand c’est possible : ce duo pourra attendre.',
+        '{name} a déjà {n} duos prévus. Trois autres chansons passent entre deux montées sur scène, quand c’est possible : ce duo pourra attendre.', { name: partner.name }) : '';
     };
     $('duoPartner').addEventListener('change', updateDuoAction);
     updateDuoAction();

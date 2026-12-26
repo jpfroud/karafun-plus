@@ -365,7 +365,7 @@ Les téléphones suivent tout seuls, sans rescanner : la page s'ouvre sur la nou
 
 ### Comment la file est calculée
 
-**File d'attente (mode d'origine depuis la v4.0.0).** Une seule file : **la personne qui attend depuis le plus longtemps chante**. Rien à activer : c'est le réglage de départ de toutes les soirées (« Plus » → « Règles de la soirée » → « Ordre de passage » → « File d’attente (recommandé) »).
+Une seule file : **la personne qui attend depuis le plus longtemps chante**. Rien à activer. Trois réglages l'ajustent, dans « Plus » → « Règles de la soirée » → « Ordre de passage » : l'avance d'une première chanson, « Alterner les tables » et « Premiers passages d’abord ».
 
 - **Depuis quand on attend.** Depuis la fin de son dernier titre, qu'on ait déjà un titre en liste ou qu'on le choisisse plus tard : personne n'a besoin de remplir sa liste d'avance, et en préparer cinq n'avance à rien. Pour une première chanson, depuis sa demande.
 
@@ -373,7 +373,7 @@ Les téléphones suivent tout seuls, sans rescanner : la page s'ouvre sur la nou
 
 - **Après avoir chanté, on prend la dernière place.** Personne ne chante deux fois pendant l'attente d'un autre, sauf le prochain annoncé (il ne bouge plus), tes gestes (« Priorité », déplacements, « Pas prêt »), l'espacement (trois chansons au moins entre deux montées sur scène d'une même personne, invitée d'un duo comprise, tant que quelqu'un de plus reposé peut chanter) et les bonus.
 
-- **Tes gestes.** « Priorité » et les déplacements marchent comme dans les autres modes : seule la ligne que tu déplaces bouge, les autres gardent l'ordre affiché jusqu'au prochain changement réel de la file (un titre ajouté par un client, par exemple), puis reprennent leurs places. L'espacement tient toujours : une personne qui vient de quitter la scène laisse passer une ligne plus reposée, même dans l'ordre gardé.
+- **Tes gestes.** Avec « Priorité » ou un déplacement, seule la ligne que tu déplaces bouge, les autres gardent l'ordre affiché jusqu'au prochain changement réel de la file (un titre ajouté par un client, par exemple), puis reprennent leurs places. L'espacement tient toujours : une personne qui vient de quitter la scène laisse passer une ligne plus reposée, même dans l'ordre gardé.
 
 - **Invité d'un duo.** Le duo est le titre de son auteur : l'invité garde sa place pour son propre titre, qui attend seulement l'espacement.
 
@@ -383,115 +383,31 @@ Les téléphones suivent tout seuls, sans rescanner : la page s'ouvre sur la nou
 
   Soirées des 18 et 19 décembre 2026 rejouées : 23 → 17 et 10 → 6 passages de suite d'une même table, pour un cas de plus de « vu deux fois » chaque soir, et des attentes déplacées de quelques minutes (les membres d'une grande table attendent un peu plus, ceux des petites tables un peu moins). Quand une table fait la moitié des chanteurs, la case ne change presque rien. Décochée : seule l'attente compte.
 
-- **Premiers passages d'abord** (case décochée au départ). Cochée, une personne qui n'a pas encore chanté ce soir passe avant celles qui ont déjà chanté, comme dans les modes par tours, au lieu de passer comme après l'avance ; un duo avec quelqu'un qui a déjà chanté n'est pas un premier passage.
+- **Premiers passages d'abord** (case décochée au départ). Cochée, une personne qui n'a pas encore chanté ce soir passe avant celles qui ont déjà chanté, au lieu de passer comme après l'avance ; un duo avec quelqu'un qui a déjà chanté n'est pas un premier passage.
 
-  Une exception, la même que « Intercaler une table qui arrive en nombre » des modes par tours : juste après un passage de sa propre table, une personne d'une autre table qui attendait déjà passe entre les deux, et une table arrivée d'un coup alterne donc avec ceux qui attendaient.
+  Une exception : juste après un passage de sa propre table, une personne d'une autre table qui attendait déjà passe entre les deux, et une table arrivée d'un coup alterne donc avec ceux qui attendaient.
 
   À garder pour un soir calme : un soir d'affluence, chaque arrivée retarde ceux qui attendent déjà (soirée du 18 décembre 2026 rejouée avec la case cochée : 11 personnes au lieu de 6 restent une heure sans monter sur scène, et la plus longue attente passe de 90 à 110 minutes).
 
 - **Bonus et malus.** Un niveau vaut 10 minutes d'avance ou de retard (voir « Bonus et malus » plus bas).
 
-- **Ce que ce mode ne fait pas.** Il n'y a plus de tours : chacun attend à peu près autant entre deux de ses titres, donc une table de dix chante cinq fois plus souvent qu'une table de deux, et deux personnes d'une même table se suivent encore quand personne d'une autre table n'attend depuis presque aussi longtemps.
+- **Ce que la file ne fait pas.** Il n'y a pas de tours : chacun attend à peu près autant entre deux de ses titres, donc une table de dix chante cinq fois plus souvent qu'une table de deux, et deux personnes d'une même table se suivent encore quand personne d'une autre table n'attend depuis presque aussi longtemps.
 
-  Une arrivée ne passe plus d'office la première (sauf case « Premiers passages d’abord ») : un soir chargé, son premier titre peut attendre jusqu'à trois quarts d'heure, comme celui de tout le monde. « Nouveaux de suite au plus », « Intercaler une table qui arrive en nombre » et « Un duo où l'on est invité ne fait pas perdre son premier titre » n'y servent plus et sont masqués ; l'optimisation approfondie n'y est pas utilisée (plus bas).
+  Une arrivée ne passe pas d'office la première (sauf case « Premiers passages d’abord ») : un soir chargé, son premier titre peut attendre jusqu'à trois quarts d'heure, comme celui de tout le monde.
 
 - **Sur les téléphones.** Au-dessus de la file : « Ordre de la file : qui attend depuis le plus longtemps chante d’abord ; à attente presque égale, les tables alternent. Le bar peut adapter l’ordre. » ; à côté de « 1re fois » : « Pas encore chanté ce soir. » La phrase suit les deux cases : sans l'alternance, elle s'arrête à « chante d’abord » ; avec « Premiers passages d’abord », elle commence par « les premières chansons de la soirée d’abord » et « 1re fois » redevient « passe en priorité ». L'avance d'une première chanson n'y est pas expliquée, et l'attente de chacun n'est pas affichée : un passage que tu avances ne se lit pas sur les téléphones.
 
-- **Revenir à un mode par tours.** Au même endroit, choisis « Chacun son tour », « Tables à tour de rôle » ou « Compromis » : la file est recalculée aussitôt, sans toucher au prochain annoncé ni aux titres déjà dans KaraFun. Ton choix vaut pour la soirée : la nouvelle soirée automatique du matin remet les options par défaut (refais-le le soir suivant si tu le veux encore). « Remettre les options par défaut » (« Plus » → « Fin de soirée ») ramène la file d'attente, ses 45 minutes d'avance, « Alterner les tables » cochée et « Premiers passages d’abord » décochée.
+- **Le lendemain.** Tes réglages valent pour la soirée : la nouvelle soirée automatique du matin remet les options par défaut. « Remettre les options par défaut » (« Plus » → « Fin de soirée ») ramène 45 minutes d'avance, « Alterner les tables » cochée et « Premiers passages d’abord » décochée, sauf si tu as enregistré les tiennes.
 
-Pourquoi ce mode (soirée du 18 décembre 2026, 40 inscrits) : dans les modes par tours, les premiers passages passaient toujours d'abord, sans limite, et l'attente de quelqu'un repartait de zéro quand sa liste avait été vide ; des habitués ont attendu plus d'une heure et demie pendant que d'autres chantaient deux ou trois fois, et l'ordre ne s'expliquait à personne.
+Pourquoi cette règle (soirée du 18 décembre 2026, 40 inscrits) : avec les tours d'avant la v4.0, les premiers passages passaient toujours d'abord, sans limite, et l'attente de quelqu'un repartait de zéro quand sa liste avait été vide ; des habitués ont attendu plus d'une heure et demie pendant que d'autres chantaient deux ou trois fois, et l'ordre ne s'expliquait à personne.
 
-### Modes par tours
+**« Chacun son tour », « Tables à tour de rôle » et « Compromis » n'existent plus** depuis la v4.4.0. Une soirée ou des options par défaut réglées sur l'un d'eux passent toutes seules dans la file d'attente : personne ne perd sa place, son titre ni son duo, et les lignes que tu as placées restent. La page du bar te le dit une fois ; touche « J’ai compris ».
 
-**Modes par tours** (« Chacun son tour », « Tables à tour de rôle », « Compromis » : les modes d'avant la v4.0). Les mêmes règles s'appliquent dans ces trois modes, dans cet ordre ; seul le mode choisit la priorité entre les règles 3 et 4 :
+### Bouton « Refaire l'ordre »
 
-1. **Les premiers passages d'abord** : tant qu'une personne prête n'a encore chanté aucun de ses titres, personne ne revient au micro, pas même en duo. Un duo où l'on est invité ne compte pas : la personne reste « nouvelle » tant qu'elle n'a pas chanté un de ses titres (règle 2). La file des téléphones marque ces premiers passages « 1re fois », pour que la salle comprenne pourquoi ils passent devant.
+Au-dessus de la file, l'indicateur affiche « File d’attente », ou « Ordre modifié par le bar » tant qu'un de tes changements est en vigueur. « Refaire l'ordre » annule tes changements, puis répond « Ordre refait : chacun reprend sa place dans la file d’attente. »
 
-   **Réglage « Nouveaux de suite au plus »** (« Ordre de passage », 0 par défaut) : quand des personnes arrivent, de plusieurs tables ou non, au plus ce nombre de premiers passages de suite ; ensuite une personne qui a déjà chanté et n'a pas encore chanté dans le tour passe avant le suivant. Si elle a déjà chanté dans le tour (des arrivées rejoignent le tour en cours), elle passe après ce nombre de premiers passages de suite de personnes arrivées après le début de son attente (la fin de son dernier titre, ou sa demande si sa liste était vide), la plus ancienne attente d'abord, sans faire voir à quiconque un passage en double et après l'espacement (règle 6) : ce passage compte pour le tour suivant, comme un habitué intercalé (« Table qui arrive en nombre », plus bas).
-
-   À 1 : un nouveau, un habitué, un nouveau… À 0 : les nouveaux passent tous d'abord (demande du 1er décembre 2026 : six ou sept arrivées passaient devant tout le monde).
-
-   « Recul maximal » (« Équité : réglages avancés ») ne règle pas cela : il ne fait que départager deux passages à égalité.
-
-2. **Chacun chante une fois par tour** : quelqu'un qui a déjà chanté dans le tour (y compris comme invité d'un duo) attend que les autres aient chanté.
-
-   **Exception, le premier titre** (demandes des 30 novembre et 1er décembre 2026 : un nouveau invité en duo voyait son propre titre partir en fin de tour, comme si le duo était son premier titre) : tant qu'une personne n'a chanté aucun de ses titres, un duo où elle n'était qu'invitée ne compte pas comme son passage. Son premier titre reste un premier passage (règle 1), garde son tour et son attente, qui court depuis sa demande, et ne suit pas le duo : deux chansons au moins passent entre les deux quand un passage dont personne n'a encore chanté dans le tour peut partir, sinon une seule, puis selon l'espacement (règle 6).
-
-   Cette chanson, chantée par une personne qui a déjà chanté dans le tour, compte pour son tour suivant, comme un habitué intercalé (« Table qui arrive en nombre », plus bas), sauf une priorité ou un ordre du bar, le premier titre de quelqu'un, et un duo dont l'invitée n'a encore chanté ni un de ses titres, ni dans le tour. Pendant ce répit, elle ne remonte pas en invitée du duo d'un habitué. Le duo d'un autre nouveau, lui, peut passer : invitée deux fois, elle atteint alors le plafond de deux passages du tour (plus bas) et son titre part au tour suivant. Si seul l'auteur du duo attend, son titre à elle passe d'abord : il n'enchaîne pas.
-
-   Un duo où elle n'est qu'invitée ne la présente pas de nouveau : il n'a pas la priorité des premiers passages (règle 1). Doublé par deux arrivées de suite, ce premier titre n'attend plus que toutes les tables nouvelles soient passées. Une fois un de ses titres chanté, un duo où l'on est invité compte comme avant.
-
-   Case « Un duo où l'on est invité ne fait pas perdre son premier titre » (« Ordre de passage », cochée par défaut) : décochée, le duo compte comme son passage dès le premier, comme avant (rejouée sur la soirée du 27 novembre, la règle cochée équilibre mieux les passages mais allonge l'attente des autres : neuf titres sur dix en moins de 113 min au lieu de 96).
-
-   **Personne ne monte sur scène plus de deux fois par tour**, quel que soit son rôle : si tout le monde invite la même personne, les duos au-delà attendent le tour suivant, et celles et ceux qui n'ont pas pu chanter à cause de ce plafond passent en tête du tour suivant, toutes et tous, dès que l'espacement le permet.
-
-3. **Patience : personne ne voit quelqu'un chanter deux fois pendant sa propre attente**, quand un autre passage permis l'évite. Qui a chanté avant vous au tour d'avant passe encore avant vous (retour du 12 octobre : avec deux tables de quatre et un soliste, le soliste repassait devant une chanteuse qui avait chanté avant lui).
-
-   Retirer son dernier titre puis en choisir un autre sans qu'aucun passage ait eu lieu entre-temps est un échange : la place dans le tour est gardée.
-
-   Une personne avec un bonus peut chanter deux fois pendant l'attente des autres, sans enchaîner deux de ses titres tant qu'une autre personne peut encore chanter dans le tour (en fin de tour, il peut ne rester qu'elle), et une personne avec un malus attend plus longtemps : c'est leur rôle.
-
-   Si, entre le retrait et le nouveau choix, la personne est marquée « Parti » puis réactivée, ou si le bar touche « Vider toutes les chansons », son attente recommence. Un titre retiré faute de « Je suis là » n'est pas un échange : l'attente de la personne repart de zéro, donc d'autres peuvent passer avant elle sans que cela compte comme un double. Elle n'est pas renvoyée en fin de tour pour autant : si elle n'a pas encore chanté dans ce tour, son titre suivant est en général annoncé aussitôt, avec une nouvelle demande « Je suis là » (si elle n'a encore jamais chanté, après les premiers passages qui attendaient déjà) ; « Marquer parti » arrête ces annonces.
-
-   Une personne qui a chanté en avance (intercalée quand une table arrive en nombre, voir plus bas) laisse passer son tour suivant pour ses propres titres ; invitée d'un duo, elle ne fait pas attendre la personne qui l'invite si celle-ci n'a pas encore chanté dans le tour.
-
-4. **Rotation des tables : la même table ne reprend pas le micro** quand une autre table peut chanter sans enfreindre les règles 1 et 2. Dans une table, les chanteurs passent chacun leur tour : personne ne rechante pendant qu'un autre chanteur de sa table attend.
-
-5. **Mode choisi dans « Plus » → « Règles de la soirée » → « Ordre de passage »** : il choisit laquelle des règles 3 et 4 l'emporte, puis à quel moment du tour passent les grandes tables (ordre du premier tour et des arrivées). Le mode ne change pas combien de fois chacun chante (une fois par tour, bonus et malus à part), seulement l'ordre dans le tour :
-
-   - **Chacun son tour** : la patience d'abord, puis, à égalité, la personne qui attend depuis le plus longtemps : depuis la fin de son dernier passage sur scène, ou depuis sa demande si sa liste était vide (retours des 23 et 24 octobre : une personne qui redemandait un titre tard passait devant d'autres qui attendaient depuis bien plus longtemps).
-
-     C'est l'« attente sans monter sur scène » des statistiques : une demande faite pendant la chanson de quelqu'un passe avant son titre suivant, même si ce chanteur l'a redemandé pendant sa chanson, une demande faite pendant que le titre suivant est déjà envoyé à KaraFun compte d'avant ce titre. La part des tables et la règle des tables ne départagent qu'ensuite. Une personne avec un malus passe après les autres ; avec un bonus, elle peut chanter plus souvent.
-
-     Dès le deuxième tour, chacun repasse dans l'ordre du tour précédent ; quand les tables n'ont pas le même nombre de titres prêts, la même table peut chanter deux fois de suite au changement de tour.
-
-     Pour les premiers passages, les tables tournent : premier de chaque table (décision du 26 octobre). Chaque table, et chaque personne « En solo », fait passer une personne, les tables dans l'ordre où leur prochain titre a été ajouté ; dans une table, ses chanteurs passent dans l'ordre d'ajout de leurs titres.
-
-     Quand toutes les tables qui attendent encore un premier passage sont passées, un nouveau cycle commence ; une table qui arrive rejoint le cycle en cours, y compris une table partie puis rouverte avec le même numéro, même si le titre qui fermait le cycle ressort ensuite de KaraFun sans avoir été chanté. « Vider toutes les chansons » fait repartir ce cycle de zéro.
-
-     Ainsi la première personne à ajouter un titre n'est jamais dépassée (retour du 25 octobre : au démarrage, elle reculait à chaque ajout des autres), et une table dont les chanteurs ajoutent à la suite ne garde plus le micro.
-
-     Exemple : S1 (en solo), A1, B1, A2, C1, A3, B2, A4, C2, B3, C3 et S2 (en solo) ajoutent dans cet ordre ; ils passent S1 A1 B1 C1 S2, puis A2 B2 C2, puis A3 B3 C3, puis A4. Un duo entre deux tables fait passer les deux tables dans le cycle. Cet ordre se répète aux tours suivants.
-
-   - **Tables à tour de rôle** : la rotation des tables d'abord, coûte que coûte ; la patience départage ensuite les passages des autres tables. Entre premiers passages de tables à part égale, le premier titre ajouté passe d'abord (dans une table aussi) ; entre les autres, la personne qui attend depuis le plus longtemps (mesurée comme en « Chacun son tour »). Les tables passent à tour de rôle quel que soit leur nombre de chanteurs : les petites tables passent tôt dans le tour, puis la grande table enchaîne en fin de tour ses chanteurs restants (règles 1 et 2).
-
-   - **Compromis** : la rotation des tables d'abord, la patience ensuite, comme « Tables à tour de rôle » ; mais une grande table passe un peu plus tôt dans le tour (sa part suit la racine de sa taille : une table de 4 compte comme 2 solistes, une table de 9 comme 3).
-
-     Taille d'une table : les inscrits que le bar n'a pas marqués « Parti » (une personne partie sans être marquée compte encore) qui ont un titre en attente, prêt ou non, ou ont déjà chanté un de leurs titres ce soir. Ne comptent pas : les places déclarées, ni un prénom qui n'a aucun titre en attente et n'a encore chanté aucun de ses titres (une invitée de duo compte seulement pour ses propres titres).
-
-6. **Au moins trois autres chansons avant qu'une personne remonte sur scène**, quand un autre passage du tour le permet sans redonner le micro à la table qui vient de chanter. Un premier passage en duo avec quelqu'un qui vient de chanter attend ainsi trois chansons au plus après le dernier passage de cette personne : un autre duo avec elle, dû avant lui (deux passages par tour au plus), peut passer d'abord, et l'attente compte alors depuis ce duo-là. À égalité, la personne qui attend depuis le plus longtemps passe d'abord.
-
-**Table qui arrive en nombre (modes par tours).** Si une table de huit s'inscrit d'un coup en cours de soirée, l'option « Intercaler une table qui arrive en nombre » (active par défaut) laisse les habitués chanter **une fois chacun** entre ses nouveaux chanteurs, au lieu de faire attendre toute la salle huit chansons. Personne ne chante deux fois pendant l'attente d'un nouveau.
-
-En « Chacun son tour », tant qu'un nouveau d'une autre table attend aussi son premier passage, les tables tournent (premier de chaque table) sans habitué intercalé : le nouveau passe juste après le premier chanteur de la grande table, puis les habitués s'intercalent de nouveau entre ses chanteurs restants.
-
-Un habitué intercalé ainsi chante **en avance sur le tour suivant** : il y passe après tous ceux qui attendaient (soirée du 10 octobre : un soliste repassait devant une chanteuse de table qui attendait depuis plus longtemps). De même, un prochain annoncé automatiquement en fin de tour, puis rattrapé par une arrivée, garde sa place mais compte pour le tour suivant.
-
-Dans les deux cas, ce retard ne vaut que pour ses propres titres : invité dans le duo d'une personne qui n'a pas encore chanté dans le tour, il ne la fait pas attendre (soirée du 15 octobre : un duo dont l'invitée avait chanté en avance était passé en dernier de son tour, après 72 min d'attente). Si la personne qui invite a déjà chanté dans le tour, ou chante elle-même en avance, son duo compte comme un passage en avance.
-
-Ne comptent jamais en avance : une priorité ou un déplacement fait par le bar, un passage comme invité d'un duo, un duo qui présente un nouveau chanteur. « Vider toutes les chansons » termine le tour en cours : un passage pris en avance reste dû une seule fois.
-
-Sans cette option, les nouveaux chantent tous d'abord, d'affilée, sauf avec le réglage « Nouveaux de suite au plus » (règle 1) ; en « Chacun son tour », cet ordre se répète ensuite à chaque tour tant que chacun garde un titre prêt (la patience interdit de les intercaler plus tard sans faire voir un double).
-
-Changer de mode recalcule les passages encore prévus sans remettre à zéro le tour en cours et sans déplacer les titres déjà chargés dans KaraFun ni le prochain annoncé.
-
-### Optimisation de la file et bouton « Refaire l'ordre »
-
-**Dans la file d'attente**, l'ordre vient des places de chacun et il n'y a rien à optimiser : aucun calcul approfondi n'est lancé, même installé, et l'indicateur affiche « File d’attente » (« Ordre modifié par le bar » tant qu'un de tes changements est en vigueur). « Refaire l'ordre » y annule seulement tes changements, comme plus bas, puis répond « Ordre refait : chacun reprend sa place dans la file d’attente. » Tout ce qui suit vaut pour les modes par tours.
-
-L'ordre affiché est calculé **immédiatement** par les règles des tours : la file n'attend jamais le calcul approfondi. Après un changement réel (titre ajouté ou retiré, duo accepté, duo noté par le bar, réglage, bonus), l'optimiseur de la file cherche en arrière-plan un meilleur ordre pour les **mêmes règles**, après une seconde de regroupement des changements rapprochés : **3 secondes** pour moins de 20 titres prêts, **8 secondes** de 20 à 59 et **15 secondes** au-delà.
-
-Au-dessus de la file, l'indicateur affiche « ⏳ Calcul de la file en cours », puis « Ordre optimisé » s'il a trouvé mieux (moins de reprises de table, de retours trop rapprochés ou une part plus juste entre tables) ou « Ordre vérifié » s'il n'y avait rien à améliorer ; dans ce cas l'ordre affiché ne bouge pas.
-
-**Optimisation continue.** Tant que la file ne change pas, la recherche continue sur les mêmes données : plus elle a de temps, plus elle trouve de bonnes rotations. Elle repart chaque fois du meilleur ordre connu, pendant 10, 20 puis 30 secondes, en explorant d'autres pistes. L'indicateur affiche alors « 🔄 Optimisation continue » ; un nouvel ordre n'est affiché **que s'il est meilleur**. Le prochain chanteur annoncé et les titres déjà dans KaraFun ne bougent jamais.
-
-Après plusieurs recherches sans gain, les pauses entre deux recherches s'allongent (jusqu'à deux minutes) pour ne pas occuper le PC inutilement. Le passage normal des chansons (annonce, envoi, fin) ne remet pas le calcul à zéro ; un vrai changement interrompt la recherche en cours et en relance une sur la nouvelle file.
-
-Une ligne placée à la main par le bar (« Priorité », déplacement) et les lignes au-dessus d'elle ne sont jamais déplacées par cette recherche : elle ne range que les titres d'après.
-
-« **Refaire l'ordre** » relance tout le calcul avec le budget maximal (30 secondes) sans attendre, puis l'optimisation continue reprend.
-
-Tant que des changements du bar (déplacements, priorités) sont en vigueur, le bouton le dit : « Annuler mes 2 changements et recalculer », et sa confirmation nomme chacun d'eux. Il les annule alors comme « Annuler tous les changements manuels », « Priorité » comprise : un « Pas prêt » levé par un déplacement revient, le prochain annoncé d'avant une priorité aussi ; le prochain choisi par le calcul et les titres déjà dans KaraFun restent. Le journal note « Le bar a annulé … changement(s) manuel(s) dans la file », puis « Le bar relance le calcul de la file ».
+Tant que des changements du bar (déplacements, priorités) sont en vigueur, le bouton le dit : « Annuler mes 2 changements et refaire l’ordre », et sa confirmation nomme chacun d'eux. Il les annule alors comme « Annuler tous les changements manuels », « Priorité » comprise : un « Pas prêt » levé par un déplacement revient, le prochain annoncé d'avant une priorité aussi ; le prochain choisi par le calcul et les titres déjà dans KaraFun restent. Le journal note « Le bar a annulé … changement(s) manuel(s) dans la file », puis « Le bar relance le calcul de la file ».
 
 Il n'est pas utile pour « rafraîchir » la file, qui se recalcule seule. À utiliser si l'ordre paraît aberrant ou pour revenir à l'ordre calculé après des déplacements manuels.
 
@@ -501,21 +417,11 @@ Le prochain chanteur annoncé garde sa place ; les autres rangs et horaires rest
 
 Dans les détails d'une table (« Accueil » → « Détails » → « Bonus table ») ou dans « Repères » (« Bonus »), le bar peut favoriser ou défavoriser discrètement une table ou une personne, par exemple selon sa consommation. Les clients ne voient jamais ce réglage, et il n'apparaît pas dans le journal public.
 
-**Dans la file d'attente**, un niveau vaut **10 minutes** d'avance (bonus) ou de retard (malus) sur sa place, à chacun de ses titres : avec +3, la personne passe comme après 30 minutes d'attente de plus ; avec −2, comme après 20 minutes de moins. Les niveaux de la personne et de sa table s'ajoutent, sans dépasser 3 dans un sens ni dans l'autre (+3 à une table à −3 : comme les autres). L'espacement reste dû : même avec +3, trois chansons au moins entre deux de ses passages tant que quelqu'un d'autre peut chanter. Le menu et la phrase sous le réglage l'écrivent en minutes.
+Un niveau vaut **10 minutes** d'avance (bonus) ou de retard (malus) sur sa place, à chacun de ses titres : avec +3, la personne passe comme après 30 minutes d'attente de plus ; avec −2, comme après 20 minutes de moins. Les niveaux de la personne et de sa table s'ajoutent, sans dépasser 3 dans un sens ni dans l'autre (+3 à une table à −3 : comme les autres). L'espacement reste dû : même avec +3, trois chansons au moins entre deux de ses passages tant que quelqu'un d'autre peut chanter. Le menu et la phrase sous le réglage l'écrivent en minutes.
 
-La suite décrit les modes par tours. Niveaux : **+1** un peu plus souvent, **+2** une fois et demie plus de passages, **+3** deux fois plus ; **−1** un peu moins souvent, **−2** environ deux tours sur trois, **−3** un tour sur deux. Le bonus d'une table fait aussi passer ses chanteurs plus tôt dans chaque tour.
-
-Les passages en plus sont **étalés** : avec +3 et dix personnes, environ un passage toutes les cinq chansons, au lieu de deux passages rapprochés suivis d'une longue attente ; s'il ne reste personne d'autre à faire chanter, la personne repasse quand même.
-
-Ainsi, un bonus posé avant la fin du premier tour peut faire chanter deux fois de suite, en fin de ce tour, la dernière du cycle des tables : son passage en plus ne peut venir qu'après les premiers passages des autres, qui ont alors tous chanté dans le tour. Avec des arrivées ou plusieurs bonus en même temps, le rythme reste moins régulier.
-
-Sous le réglage, une phrase rappelle ce que fait le niveau choisi, en tenant compte du bonus de la table (les deux se multiplient : +3 à une table à −3 revient à passer comme les autres). Dans « Repères », la ligne d'une personne avec un bonus porte une courte étiquette (« Bonus +3 · table +1 », la phrase au survol), et la phrase du bonus d'une table s'écrit une fois, sous son nom.
-
-Un bonus ne passe pas devant les premiers passages des nouveaux arrivés, et ne change pas un passage déjà dû : une personne qui a chanté en avance (passage intercalé pendant l'arrivée d'une table) rend d'abord ce passage, et son bonus ne se voit qu'ensuite. Les premiers passages restent protégés : même avec un malus, chacun chante une fois avant que quiconque revienne.
+Sous le réglage, une phrase rappelle ce que fait le niveau choisi, en tenant compte du bonus de la table. Dans « Repères », la ligne d'une personne avec un bonus porte une courte étiquette (« Bonus +3 · table +1 », la phrase au survol), et la phrase du bonus d'une table s'écrit une fois, sous son nom.
 
 Un bonus ou un malus ne change que les titres de la personne : invitée dans un duo, elle ne fait pas attendre la personne qui l'invite.
-
-Face à « la plus ancienne attente d'abord », une personne avec un bonus attend plus vite (avec +3, deux fois plus vite) : sans cela, toute personne de sa table qui attendait depuis plus longtemps passait devant elle et ses passages en plus se serraient en fin de tour. Le duo d'une personne avec un bonus emmène son invitée : il n'attend plus la fin du tour parce que l'invitée a chanté il y a peu.
 
 Remets le niveau sur « Aucun » pour annuler.
 
@@ -551,7 +457,7 @@ Ce reste ne change pas les heures estimées de la file. À l'approche de la ferm
 
 « Priorité » place la chanson choisie en tête des passages encore prévus, même si son chanteur a aussi été invité dans un duo. **Seule cette ligne bouge** : les autres gardent exactement l'ordre affiché, sans nouveau calcul, jusqu'au prochain changement réel de la file. Il en va de même pour un glisser-déposer.
 
-**Un geste du bar passe avant le calcul** : la ligne placée (repère « Placé par le bar ») et celles au-dessus d'elle gardent leur ordre jusqu'à l'envoi de son titre à KaraFun. Un titre ajouté par quelqu'un d'autre, une nouvelle arrivée, un duo, un changement de mode de rotation ou le calcul approfondi ne passent jamais devant, et elle avance d'une place à chaque passage parti au-dessus (4e, puis 3e…). Plusieurs déplacements se cumulent.
+**Un geste du bar passe avant le calcul** : la ligne placée (repère « Placé par le bar ») et celles au-dessus d'elle gardent leur ordre jusqu'à l'envoi de son titre à KaraFun. Un titre ajouté par quelqu'un d'autre, une nouvelle arrivée, un duo ou un réglage changé ne passent jamais devant, et elle avance d'une place à chaque passage parti au-dessus (4e, puis 3e…). Plusieurs déplacements se cumulent.
 
 Les chansons déjà chargées dans KaraFun (le titre suivant y part, par défaut, 45 secondes après le début du titre en cours) ou en cours d'envoi restent devant, sans être retirées : le message après « Priorité » dit combien ; le bouton disparaît sur le premier passage encore déplaçable.
 
@@ -687,7 +593,7 @@ La limite reste après un redémarrage ; la nouvelle soirée automatique du mati
 
 ### « Je suis là » obligatoire
 
-L'option « Je suis là » obligatoire demande une confirmation **uniquement au prochain passage après la personne sur scène**, ou au premier passage si rien ne joue ; elle ne sollicite pas toute la file à l'avance. Tant que chacun confirme à temps, elle ne change pas l'ordre de passage : premiers passages, tables qui tournent et tours restent ceux annoncés, comme sans elle. Pour un duo, **la réponse de l'un des deux suffit**.
+L'option « Je suis là » obligatoire demande une confirmation **uniquement au prochain passage après la personne sur scène**, ou au premier passage si rien ne joue ; elle ne sollicite pas toute la file à l'avance. Tant que chacun confirme à temps, elle ne change pas l'ordre de passage : chacun garde sa place, comme sans elle. Pour un duo, **la réponse de l'un des deux suffit**.
 
 Elle **ne bloque plus la soirée** : si personne n'a répondu une fois la scène libre (délai réglable, 30 secondes par défaut, compté depuis la fin du titre en cours), le passage suivant chante d'abord et ce titre revient **juste après lui**, avec une nouvelle demande. « Priorité » sur ce titre le remet en tête : la demande « Je suis là » revient à cette personne et son titre part dès qu'elle confirme ; sans réponse, la priorité prend fin et le titre laisse de nouveau passer le suivant.
 
@@ -781,7 +687,7 @@ La carte passe après ce qui presse pour ce téléphone (son passage imminent, u
 
 Dans « La file », la ligne porte « duo ouvert », le mot de l'auteur et un bouton « Postuler ». Un client qui choisit le même titre dans le catalogue peut postuler, l'ajouter quand même ou choisir un autre titre.
 
-**Postuler, puis l'auteur choisit.** « Postuler » demande à quel point on connaît la chanson, en étoiles : ★☆☆ « Un peu », ★★☆ « Moyen », ★★★ « Beaucoup ». Un téléphone qui gère plusieurs personnes fait d'abord toucher le prénom de celle qui chante ; une personne déjà invitée d'un autre duo lit avant de postuler que ce duo pourra attendre le tour suivant (deux passages au plus par tour).
+**Postuler, puis l'auteur choisit.** « Postuler » demande à quel point on connaît la chanson, en étoiles : ★☆☆ « Un peu », ★★☆ « Moyen », ★★★ « Beaucoup ». Un téléphone qui gère plusieurs personnes fait d'abord toucher le prénom de celle qui chante ; une personne déjà invitée d'un autre duo lit avant de postuler que ce duo pourra attendre (trois chansons entre deux montées sur scène, quand c'est possible).
 
 Tout le monde peut postuler, de n'importe quelle table, celle de l'auteur comprise, cinq candidatures au plus par titre ; la carte affiche alors « Candidature envoyée » avec ses étoiles, et « Me retirer » la retire (« Retirer Bob » sur un téléphone qui gère plusieurs personnes). Qui s'est retiré peut postuler de nouveau une fois, puis dix minutes plus tard, comme pour une demande « Duo ? » ; un appel rouvert ou relancé repart de zéro pour tout le monde.
 
@@ -795,13 +701,13 @@ Le choisi devient l'invité : l'auteur dépense son tour, l'invité garde ses pr
 
 **Le prochain passage attend la réponse.** Quand un titre qui cherche un partenaire est le prochain passage et qu'une chanson joue, il n'est envoyé à KaraFun qu'une fois le partenaire choisi, au plus tard 30 s avant la fin de la chanson en cours ; avant, il partait 45 s après le début de la chanson, avant que quiconque ait pu répondre. Quand KaraFun ne donne pas la durée de la chanson en cours, sa fin estimée ne dépasse jamais la durée moyenne d'un passage depuis son début : l'attente ne glisse pas avec l'estimation.
 
-Même chose pour une invitation ou une demande « Duo ? » sans réponse sur le prochain passage. Rien ne change sur scène, ni l'ordre ni les tours, et une scène libre n'attend jamais.
+Même chose pour une invitation ou une demande « Duo ? » sans réponse sur le prochain passage. Rien ne change sur scène, pas même l'ordre, et une scène libre n'attend jamais.
 
 **Sans choix de l'auteur à l'envoi, le candidat qui connaît le mieux la chanson est pris** (à égalité, le premier arrivé), mais seulement si la file prendrait ce duo d'elle-même à ce moment-là, comme si l'auteur l'avait choisi, « Je suis là » obligatoire compris : un candidat qui a déjà chanté dans le tour alors que d'autres attendent encore le leur, qui vient de chanter, qui ferait passer sa table avant son tour, qui a demandé « Pas prêt » ou chante dans un passage repoussé, qui est peut-être parti (« Je suis là » manqués) ou dont le titre est passé faute de « Je suis là » n'est pas pris d'office.
 
 Sur un titre que le bar garde à sa place (« Priorité », ligne que tu as placée, annoncée ou non, titre revenu de KaraFun), il suffit d'un candidat présent et prêt qui ne vient pas de chanter et n'a pas atteint le plafond de passages du tour (s'il chante aussi dans un passage repoussé par « Pas prêt », seulement sur un titre déjà annoncé, comme si l'auteur l'avait choisi) ; une ligne de l'ordre gardé que tu n'as pas placée toi-même (au-dessus de ton geste) ne prend en plus qu'un candidat avec qui elle garde sa place, comme si l'auteur l'avait choisi.
 
-Quand la file ne prendrait pas d'elle-même le titre de l'auteur à cette place (nouvelle table arrivée depuis l'annonce, « Ordre optimisé » perdu ou changé depuis), le candidat est jugé seul : présent et prêt, il ne chante dans aucun passage repoussé par « Pas prêt », ne vient pas de chanter, n'a pas atteint le plafond du tour, n'y a pas déjà chanté alors que l'auteur non, et n'a pas déjà chanté un de ses titres quand l'auteur passe pour la première fois.
+Quand la file ne prendrait pas d'elle-même le titre de l'auteur à cette place (nouvelle arrivée depuis l'annonce, par exemple), le candidat est jugé seul : présent et prêt, il ne chante dans aucun passage repoussé par « Pas prêt », ne vient pas de chanter, n'a pas atteint le plafond du tour, n'y a pas déjà chanté alors que l'auteur non, et n'a pas déjà chanté un de ses titres quand l'auteur passe pour la première fois.
 
 L'auteur et le choisi sont prévenus (pas les autres candidats), et le passage annoncé garde sa place, comptée comme avant (un passage pris avant son tour reste une avance sur le tour suivant) ; seul le titre qui part est complété d'office, les autres appels attendent leur tour.
 

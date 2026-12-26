@@ -93,7 +93,7 @@ const OPTIONS = {
   code: ['<chiffres>', 'code de la télécommande KaraFun (gardé d’un démarrage à l’autre)'],
   demo: ['', 'faux KaraFun intégré, pour essayer ; rien n’est écrit dans data/'],
   'song-seconds': ['<secondes>', 'durée des chansons de la démo (45)'],
-  solver: ['', 'optimiseur Timefold aussi en démo'],
+  solver: ['', 'sans effet depuis la v4.4.0, accepté pour les anciens lanceurs'],
   port: ['<port>', 'page du bar (3000, ou la variable PORT)'],
   'public-port': ['<port>', 'pages des clients (le port du bar + 1)'],
   'no-open': ['', 'n’ouvre pas la page du bar dans le navigateur'],
@@ -489,8 +489,9 @@ function certifiedBattleSongs(songs) {
   return songs.map(song => catalogSong(song, 'Retrouve ce titre dans le catalogue avant de proposer la Battle.'));
 }
 
-const sched = new Scheduler({ solverEnabled: !DEMO || argv.includes('--solver') });
-sched.solverPaused = () => serverUpdate.isBusy();
+// La file d'attente fixe l'ordre à elle seule : l'optimiseur Java des modes par
+// tours, retirés en v4.4.0, n'est plus jamais lancé.
+const sched = new Scheduler({ solverEnabled: false });
 // Journal de soirée (data/soirees/<id>/), en mémoire en démo. Écriture au
 // mieux : un disque plein est signalé mais n'arrête jamais la file.
 // `citedIds` (evening-stats.js) : les personnes qu'une ligne cite, pour la
@@ -593,9 +594,7 @@ sched.openCallRule = song => catalogText(song);
 function journalRules() {
   return { waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
     lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
-    tableRotation: !!sched.opts.tableRotation, weightedTables: !!sched.opts.weightedTables,
-    interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
-    guestIsTurn: !!sched.opts.guestIsTurn, requirePresence: !!sched.opts.requirePresence,
+    requirePresence: !!sched.opts.requirePresence,
     roundAppearanceCap: sched.opts.roundAppearanceCap, spacingSongs: sched.opts.spacingSongs,
     auto: !!settings.auto, autoPlay: !!settings.autoPlay, pushDelaySec: settings.pushDelaySec,
     presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips, duoOnly: !!settings.duoOnly,
@@ -758,8 +757,12 @@ const settings = { ...DEFAULT_SETTINGS, baseUrl: SERVER ? SERVER.publicUrl : nul
 // options par défaut » (settings-reset) et la nouvelle soirée automatique
 // (clearEvening, by 'auto'). L'envoi automatique est à part : il ne se
 // rallume que si rien ne l'interdit (autoResumeBlocked).
-const ROTATION_OPTIONS = Object.freeze(['gap', 'cap', 'requirePresence', 'tableRotation', 'weightedTables', 'interleaveArrivals',
-  'firstRunMax', 'guestIsTurn', 'waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst']);
+const ROTATION_OPTIONS = Object.freeze(['requirePresence', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst']);
+// Modes par tours et leurs réglages, retirés en v4.4.0 : seule la file
+// d'attente reste, à ces valeurs. Une soirée, des options par défaut ou une
+// page d'une version précédente peuvent encore les porter.
+const RETIRED_OPTIONS = Object.freeze(Object.fromEntries(['waitLine', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'firstRunMax',
+  'guestIsTurn', 'gap', 'cap'].map(key => [key, SCHED_DEFAULTS[key]])));
 function defaultOptions() {
   const { auto, ...rest } = DEFAULT_SETTINGS;
   return { auto, settings: rest, rotation: Object.fromEntries(ROTATION_OPTIONS.map(key => [key, SCHED_DEFAULTS[key]])),
@@ -799,8 +802,7 @@ const DEFAULT_OPTION_CHECKS = Object.freeze({
   presenceGraceSec: optionInt(10, 300), presenceMaxSkips: optionInt(1, 10),
   maxSongSec: value => value === null || stageProgress.validMaxSong(value),
   singerSongSettings: optionBool, autoNewEvening: optionBool, onePersonPerPhone: optionBool,
-  gap: optionInt(1, 10), cap: optionInt(1, 50), requirePresence: optionBool, tableRotation: optionBool, weightedTables: optionBool,
-  interleaveArrivals: optionBool, firstRunMax: optionInt(0, 50), guestIsTurn: optionBool, waitLine: optionBool,
+  requirePresence: optionBool,
   lineHeadStartMin: optionInt(0, LINE_HEAD_START_MAX), lineTableTurn: optionBool, lineFirstFirst: optionBool,
   battleCooldownMin: optionInt(1, 120), battleRejectedCooldownMin: optionInt(1, 120), battleVoteMin: optionInt(1, 120),
   battleMinVoters: optionInt(1, 100),
@@ -818,7 +820,7 @@ const factoryOptions = () => {
 // réglages d'usine et erreur montrée au bar (defaultOptionsState), jusqu'au
 // prochain enregistrement ou au retour à l'usine.
 function loadBarOptions() {
-  const loaded = { options: {}, savedAt: null, error: null };
+  const loaded = { options: {}, savedAt: null, error: null, turns: false };
   if (DEMO || !fs.existsSync(DEFAULT_OPTIONS_FILE)) return loaded;
   let data = null, problem = null;
   try { data = JSON.parse(fs.readFileSync(DEFAULT_OPTIONS_FILE, 'utf8')); }
@@ -831,16 +833,12 @@ function loadBarOptions() {
   }
   const options = {};
   for (const [key, value] of Object.entries(data.options)) {
+    if (Object.hasOwn(RETIRED_OPTIONS, key)) continue;
     if (Object.hasOwn(DEFAULT_OPTION_CHECKS, key) && DEFAULT_OPTION_CHECKS[key](value)) options[key] = value;
     else appLog(`Options par défaut : « ${key.slice(0, 40)} » écarté (${shownOption(value)}), réglage d’usine utilisé.`);
   }
-  // Le compromis des grandes tables demande la rotation des tables (la règle
-  // de la page du bar), enregistrée ou d'usine.
-  if (options.weightedTables && !(options.tableRotation ?? SCHED_DEFAULTS.tableRotation)) {
-    appLog(`Options par défaut : « weightedTables » écarté (true), réglage d’usine utilisé.`);
-    delete options.weightedTables;
-  }
-  return { options, savedAt: typeof data.savedAt === 'string' ? data.savedAt.slice(0, 40) : null, error: null };
+  return { options, savedAt: typeof data.savedAt === 'string' ? data.savedAt.slice(0, 40) : null, error: null,
+    turns: data.options.waitLine === false };
 }
 const barOptions = loadBarOptions();
 // Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
@@ -1068,16 +1066,18 @@ function stopHelper(reason = 'stop') {
 }
 
 // État de GET /readyz (deux modes), lu dans les variables du module sans
-// demander de calcul au solveur : jamais de texte d'erreur, de code KaraFun, de
-// clé, de prénom ni de nom de table. Le solveur n'entre pas dans `ok` (rotation
-// locale de secours). Phases KaraFun rendues telles quelles : retry, stopped,
+// rien calculer : jamais de texte d'erreur, de code KaraFun, de clé, de prénom
+// ni de nom de table. Phases KaraFun rendues telles quelles : retry, stopped,
 // idle ; toute autre phase sans données (discovering, opening, waiting-*,
 // ready, ou une phase inconnue) devient 'connecting'.
 const KARAFUN_PHASES_AS_IS = new Set(['retry', 'stopped', 'idle']);
 function readiness() {
   const phase = bridge && !bridge.ready ? bridge.connectionState().phase : null;
   const karafun = !bridge ? 'no-code' : bridge.ready ? 'connected' : KARAFUN_PHASES_AS_IS.has(phase) ? phase : 'connecting';
-  const solver = !sched.solverBridge ? 'off' : sched.solverBridge.available ? 'available' : 'unavailable';
+  // Il n'y a plus d'optimiseur. L'agent de mise à jour déjà installé sur les
+  // serveurs (deploy/update-agent.py) refuse pourtant une version qui ne répond
+  // pas 'available' : la réponse reste celle qu'il attend.
+  const solver = DEMO ? 'off' : 'available';
   const persistence = !nightStore ? 'off' : persistenceError !== null ? 'error' : 'ok';
   return { ok: karafun === 'connected' && persistence !== 'error', mode: SERVER ? 'server' : 'pc', karafun, solver, persistence };
 }
@@ -4234,16 +4234,15 @@ function publicState(person, tableId, managed = null) {
     avgSlotMin: Math.round(sched.avgSlotSec() / 6) / 10,
     // Temps entre deux titres compté dans les heures estimées (diagnostic du bar).
     songGapSec: Math.round(sched.songGapSec()), songGapMeasured: sched.songGapSamples.length >= SONG_GAP_MIN_SAMPLES,
-    rules: { gap: sched.opts.gap, cap: sched.opts.cap, protectTop: sched.opts.protectTop,
-      requirePresence: sched.opts.requirePresence, tableRotation: sched.opts.tableRotation,
-      weightedTables: sched.opts.weightedTables,
+    rules: { protectTop: sched.opts.protectTop, requirePresence: sched.opts.requirePresence,
       // File d'attente (mode par défaut), pour la phrase qui explique l'ordre
       // aux clients ; son avance suit, mais leur page ne l'affiche plus
       // (décision du gérant du 19 décembre 2026). Ses deux réglages aussi :
       // la phrase dit que les tables alternent, et « 1re fois » que ce
       // passage est prioritaire quand les premiers passages passent d'abord.
       // Jamais les bonus : ils restent au bar.
-      waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+      // `waitLine` : toujours vrai, lu par une page ouverte avant la v4.4.0.
+      waitLine: true, lineHeadStartMin: sched.opts.lineHeadStartMin,
       lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
       // Durée maximale des titres (secondes, null : pas de limite).
       maxSongSec: maxSongLimit(), duoOnly: !!settings.duoOnly },
@@ -4557,7 +4556,7 @@ function staffState(req) {
     // Fin de soirée (A2, X1) : alerte lue dans l'état vivant, raison qui
     // retient le rallumage de l'envoi, bandeau et interrupteur.
     eveningIssue: eveningIssue(), autoBlocked: autoResumeBlocked(), autoClose: settings.autoClose || null,
-    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(), launchReminder: launchReminder(),
+    autoNewEvening: settings.autoNewEvening !== false, previousEvening: previousEvening(), startReminder: startReminder(), launchReminder: launchReminder(), turnsNotice: settings.turnsNotice === 'show',
     firstSteps: firstSteps.view({ busy: guestsHere() }), staffPhones: staffPhones?.count() ?? null,
     // Options par défaut du bar : date, écarts à l'usine, écarts de ce soir.
     defaultOptions: defaultOptionsState(),
@@ -4680,10 +4679,7 @@ function staffState(req) {
     persistenceError, recoveredPending, syncFailing: !!syncFailure, queueClearPending: !!settings.queueClearPending,
     removalPending: tracked.filter(tr => tr.cancelled).length,
     log: sched.log.slice(-120).reverse(),
-    settings: { ...settings, gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: sched.opts.requirePresence,
-      tableRotation: sched.opts.tableRotation, weightedTables: sched.opts.weightedTables,
-      interleaveArrivals: sched.opts.interleaveArrivals !== false, firstRunMax: sched.opts.firstRunMax || 0,
-      guestIsTurn: !!sched.opts.guestIsTurn,
+    settings: { ...settings, requirePresence: sched.opts.requirePresence,
       // File d'attente (mode par défaut), son avance et ses deux réglages.
       waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
       lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
@@ -7705,9 +7701,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
 function journalSettingsState() {
   return { auto: !!settings.auto, autoPlay: !!settings.autoPlay, pushDelaySec: settings.pushDelaySec, playDelaySec: settings.playDelaySec,
     repeatWarnMin: settings.repeatWarnMin, presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips,
-    gap: sched.opts.gap, cap: sched.opts.cap, requirePresence: !!sched.opts.requirePresence, tableRotation: !!sched.opts.tableRotation,
-    weightedTables: !!sched.opts.weightedTables, interleaveArrivals: sched.opts.interleaveArrivals !== false,
-    firstRunMax: sched.opts.firstRunMax || 0, guestIsTurn: !!sched.opts.guestIsTurn,
+    requirePresence: !!sched.opts.requirePresence,
     waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
     lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
     ...battleOptions(), baseUrl: !!settings.baseUrl,
@@ -8098,14 +8092,15 @@ const handlers = {
         throw new Error('L’adresse des QR vient de KARAOKE_PUBLIC_URL sur ce serveur : elle ne se change pas depuis la page du bar.');
       }
     }
+    // Page restée ouverte pendant la mise à jour vers la v4.4.0 : un réglage
+    // retiré n'est jamais appliqué. Demandé seul, il est refusé avec la marche
+    // à suivre ; envoyé avec d'autres, il est ignoré.
+    const asked = Object.keys(body);
+    if (asked.length && asked.every(key => Object.hasOwn(RETIRED_OPTIONS, key)) && asked.some(key => body[key] !== RETIRED_OPTIONS[key])) {
+      throw Object.assign(new Error('Ce réglage n’existe plus : la file suit toujours la plus ancienne attente. Recharge cette page.'),
+        { status: 409, code: 'RETIRED_OPTION' });
+    }
     const settingsBefore = journalSettingsState();
-    const nextTableRotation = 'tableRotation' in body ? !!body.tableRotation : sched.opts.tableRotation;
-    const nextWeighted = 'weightedTables' in body ? !!body.weightedTables : sched.opts.weightedTables;
-    if (nextWeighted && !nextTableRotation) throw new Error('Active d’abord la rotation des tables.');
-    // « File d'attente » (line.js), le mode par défaut ; coupée, le mode par
-    // tours réglé ci-dessus s'applique.
-    const nextWaitLine = 'waitLine' in body ? body.waitLine : sched.opts.waitLine === true;
-    if (typeof nextWaitLine !== 'boolean') throw new Error('La file d’attente est en service ou non (oui ou non).');
     // Valider toute la requête avant de changer un réglage : un HTTP 400 ne
     // doit jamais modifier silencieusement l'ordre de passage.
     const nextBaseUrl = 'baseUrl' in body ? normalizeBaseUrl(body.baseUrl) : settings.baseUrl;
@@ -8143,23 +8138,9 @@ const handlers = {
     if (!Number.isInteger(nextPresenceSkips) || nextPresenceSkips < 1 || nextPresenceSkips > 10) {
       throw new Error('Le nombre de passages manqués doit être entre 1 et 10.');
     }
-    // Écart et recul : une valeur vide ou hors bornes est refusée, comme les
-    // autres réglages, au lieu d'être ramenée en silence à une autre valeur.
+    // Une valeur vide ou hors bornes est refusée, comme les autres réglages, au
+    // lieu d'être ramenée en silence à une autre valeur.
     const strictInt = value => typeof value === 'string' && !value.trim() ? NaN : Number(value);
-    const nextGap = 'gap' in body ? strictInt(body.gap) : null;
-    if (nextGap !== null && (!Number.isInteger(nextGap) || nextGap < 1 || nextGap > 10)) {
-      throw new Error('L’écart entre chanteurs d’une table doit être de 1 à 10 places.');
-    }
-    const nextCap = 'cap' in body ? strictInt(body.cap) : null;
-    if (nextCap !== null && (!Number.isInteger(nextCap) || nextCap < 1 || nextCap > 50)) {
-      throw new Error('Le recul maximal doit être de 1 à 50 places.');
-    }
-    // Nouveaux de suite au plus devant une personne qui attend son tour
-    // (rotation.js#_pick, règle 1) : 0, sans limite.
-    const nextFirstRun = 'firstRunMax' in body ? strictInt(body.firstRunMax) : null;
-    if (nextFirstRun !== null && (!Number.isInteger(nextFirstRun) || nextFirstRun < 0 || nextFirstRun > 50)) {
-      throw new Error('Le nombre de nouveaux de suite doit être de 0 à 50 (0 : sans limite).');
-    }
     // Avance d'une première chanson ou d'un retour dans la file d'attente.
     const nextHeadStart = 'lineHeadStartMin' in body ? strictInt(body.lineHeadStartMin) : null;
     if (nextHeadStart !== null && (!Number.isInteger(nextHeadStart) || nextHeadStart < 0 || nextHeadStart > LINE_HEAD_START_MAX)) {
@@ -8172,12 +8153,6 @@ const handlers = {
     if (typeof nextTableTurn !== 'boolean') throw new Error('L’alternance des tables est en service ou non (oui ou non).');
     const nextFirstFirst = 'lineFirstFirst' in body ? body.lineFirstFirst : sched.opts.lineFirstFirst === true;
     if (typeof nextFirstFirst !== 'boolean') throw new Error('Les premiers passages passent d’abord ou non (oui ou non).');
-    // Case « Un duo où l'on est invité ne fait pas perdre son premier titre »,
-    // cochée par défaut : `guestIsTurn` vrai quand elle est décochée.
-    const nextGuestIsTurn = 'guestIsTurn' in body ? body.guestIsTurn : !!sched.opts.guestIsTurn;
-    if (typeof nextGuestIsTurn !== 'boolean') {
-      throw new Error('Le duo où l’on est invité compte comme son premier titre, ou non (oui ou non).');
-    }
     const nextMinVoters = 'battleMinVoters' in body ? Number(body.battleMinVoters) : null;
     if (nextMinVoters !== null && (!Number.isInteger(nextMinVoters) || nextMinVoters < 1 || nextMinVoters > 100)) {
       throw new Error('Le nombre minimal de votants doit être de 1 à 100.');
@@ -8201,24 +8176,6 @@ const handlers = {
     if (body.auto && bridge?.permissions?.addToQueue === false) {
       throw new Error('KaraFun refuse l’ajout de titres au compte FileKaraoke. Vérifie ses permissions.');
     }
-    if (nextWaitLine !== (sched.opts.waitLine === true) || nextTableRotation !== sched.opts.tableRotation ||
-        nextWeighted !== sched.opts.weightedTables) {
-      const lineKept = nextWaitLine && sched.opts.waitLine === true;
-      sched.opts.waitLine = nextWaitLine;
-      sched.opts.tableRotation = nextTableRotation;
-      sched.opts.weightedTables = nextWeighted;
-      // Le tour des personnes est conservé : changer de mode ne doit jamais
-      // permettre à quelqu'un de rechanter avant ceux qui attendent ce tour.
-      // Les lignes placées par le bar gardent leur place ; les autres sont
-      // recalculées selon le nouveau mode. Le mode par tours choisi reste
-      // noté sous la file d'attente, pour le jour où le bar la coupe : une
-      // page du bar restée ouverte depuis une version précédente le règle
-      // encore sans couper la file, et le journal le dit tel quel.
-      const turns = nextWeighted ? 'compromis, grandes tables un peu plus tôt dans le tour' :
-        nextTableRotation ? 'tables à tour de rôle' : 'chacun son tour, la patience d’abord';
-      sched.note(lineKept ? `Mode par tours gardé en réserve : ${turns} (la file d’attente reste en service)` :
-        `Rotation : ${nextWaitLine ? 'file d’attente, la plus ancienne attente d’abord' : turns}`, 'staff');
-    }
     if (nextHeadStart !== null && nextHeadStart !== sched.opts.lineHeadStartMin) {
       sched.opts.lineHeadStartMin = nextHeadStart;
       sched.note(nextHeadStart ? `File d’attente : une première chanson ou un retour passe comme après ${nextHeadStart} min d’attente` :
@@ -8234,20 +8191,6 @@ const handlers = {
       sched.note(nextFirstFirst ? 'File d’attente : une première chanson de la soirée passe avant ceux qui ont déjà chanté' :
         'File d’attente : une première chanson reprend son avance, sans passer devant ceux qui attendent depuis plus longtemps', 'staff');
     }
-    if ('interleaveArrivals' in body && !!body.interleaveArrivals !== (sched.opts.interleaveArrivals !== false)) {
-      sched.opts.interleaveArrivals = !!body.interleaveArrivals;
-      sched.note(`Grande table qui arrive : ${sched.opts.interleaveArrivals ? 'intercalée avec la rotation' : 'passe d’abord en entier'}`, 'staff');
-    }
-    if (nextGuestIsTurn !== !!sched.opts.guestIsTurn) {
-      sched.opts.guestIsTurn = nextGuestIsTurn;
-      sched.note(nextGuestIsTurn ? 'Duo invité : il compte comme le premier titre de la personne invitée, comme avant' :
-        'Duo invité : la personne invitée garde la priorité de son premier titre', 'staff');
-    }
-    if (nextFirstRun !== null && nextFirstRun !== (sched.opts.firstRunMax || 0)) {
-      sched.opts.firstRunMax = nextFirstRun;
-      sched.note(nextFirstRun ? `Arrivées : ${nextFirstRun} nouveau${nextFirstRun > 1 ? 'x' : ''} de suite au plus, puis une personne qui attend son tour` :
-        'Arrivées : les nouveaux passent tous d’abord', 'staff');
-    }
     if ('auto' in body) {
       setAuto(!!body.auto);
       permissionPause = false;
@@ -8262,8 +8205,6 @@ const handlers = {
       sched.note(`Nouvelle soirée automatique le matin : ${settings.autoNewEvening ? 'activée' : 'coupée'}.`, 'staff');
     }
     if ('baseUrl' in body) { settings.baseUrl = nextBaseUrl; saveTables(); }
-    if (nextGap !== null) sched.opts.gap = nextGap;
-    if (nextCap !== null) sched.opts.cap = nextCap;
     if ('requirePresence' in body) {
       sched.opts.requirePresence = !!body.requirePresence;
       if (!sched.opts.requirePresence) sched.clearPresenceRetries();
@@ -8695,13 +8636,10 @@ const handlers = {
   'POST /api/staff/queue-optimize': async () => {
     const undone = sched.manualChanges.length;
     if (undone) sched.undoAllManualChanges(priorityNativeFingerprint(), { excludeIds: sendingIds(), busyIds: sendingSingers() });
-    const started = sched.forceReplan(30000);
+    sched.forceReplan();
     journalEvent('staff.replan', { undone });
     syncAfterChange();
-    return { ok: true, started, message: started ?
-      'Calcul complet lancé : 30 secondes au plus, puis la recherche continue tant que la file ne change pas. La file affichée reste utilisable pendant ce temps.' :
-      sched.opts.waitLine === true ? 'Ordre refait : chacun reprend sa place dans la file d’attente.' :
-      'Optimisation indisponible : l’ordre a été refait selon les règles de la soirée.' };
+    return { ok: true, message: 'Ordre refait : chacun reprend sa place dans la file d’attente.' };
   },
   // Réglages d'un titre à venir (même déjà chargé dans KaraFun). Le titre en
   // cours se règle en direct : POST /api/staff/kf { action: 'pitch' | 'tempo' | 'track' }.
@@ -8808,6 +8746,11 @@ const handlers = {
       throw Object.assign(new Error('Nouvelle soirée commencée : le rappel reste affiché.'), { status: 409, code: 'NEW_EVENING' });
     }
     settings.launchReminderDone = body.at;
+    return { ok: true };
+  },
+  // « J'ai compris » du message sur les modes par tours retirés : plus jamais montré.
+  'POST /api/staff/turns-notice/done': async () => {
+    settings.turnsNotice = 'done';
     return { ok: true };
   },
   // « Retirer les personnes de la soirée précédente » (A2) : seulement les
@@ -9811,6 +9754,25 @@ function failedEveningOpen(result, resumed) {
   return !saved || !(Number.isFinite(saved.meta?.endedAt) || saved.events.some(e => e?.ev === 'evening.closed'));
 }
 
+// Soirée reprise d'une version où le bar pouvait choisir un mode par tours : la
+// file d'attente prend la suite, comme si le bar l'avait choisie. Tours, places,
+// titres, duos et lignes placées par le bar restent. `saved` : règles de la
+// sauvegarde ; avant la v4.0.0 (sans `waitLine`), seules les deux rotations des
+// tables étaient un choix. Rend vrai si le bar avait choisi un mode par tours.
+function leaveTurnModes(saved) {
+  const turns = saved?.waitLine === false || (saved?.waitLine === undefined && saved?.tableRotation === true);
+  Object.assign(sched.opts, RETIRED_OPTIONS, { solverEnabled: false });
+  if (!turns) return false;
+  sched.note('Rotation : file d’attente, la plus ancienne attente d’abord (les modes par tours n’existent plus)', 'staff');
+  sched.version++;
+  noticeTurnModes();
+  return true;
+}
+// Le bar qui avait choisi un mode par tours l'apprend une seule fois.
+function noticeTurnModes() {
+  if (settings.turnsNotice !== 'done') settings.turnsNotice = 'show';
+}
+
 // Démarrage de la soirée (A3), d'un seul bloc synchrone, dans le rappel du
 // port du bar : aucune requête n'est servie avant sa fin. Ligne d'état de la
 // réparation, lecture de la sauvegarde, réparation de la soirée en cours,
@@ -9828,6 +9790,7 @@ function startNight() {
   journal.repairEnabled = repair.enabled;
   appLog(repair.line);
   const previousNight = nightStore?.load();
+  let wasTurns = false; // soirée reprise en mode par tours (leaveTurnModes)
   // Saut d'horloge pendant l'arrêt de l'application (A2, « D'un démarrage à
   // l'autre ») : tiré de l'enveloppe lue, avant la première sauvegarde
   // obligatoire. Même démarrage du système (uptime qui continue) seulement ;
@@ -9870,7 +9833,9 @@ function startNight() {
     appLog(`Soirée restaurée : ${sched.tables.size} tables, ${sched.people.size} personnes, ${sched.Q.length} tickets.`);
     for (const warning of recovered.warnings) appLog(`Sauvegarde de soirée réparée : ${warning}.`);
     if (recoveredPending) appLog('Envoi KaraFun interrompu : le bar doit vérifier la file avant de réactiver l’automatique.');
+    wasTurns = leaveTurnModes(previousNight.scheduler?.opts);
   } else loadTables();
+  if (barOptions.turns) noticeTurnModes();
   // Sauvegarde d'une soirée déjà close (A3) : arrêt entre la clôture et la
   // sauvegarde. journal.open en a commencé une nouvelle ; la mémoire restaurée
   // est remise à zéro par le chemin de clearEvening, avant toute connexion à
@@ -9904,13 +9869,12 @@ function startNight() {
     }
   }
   journalRoster();
+  // Règles changées par cette version pendant une soirée qui continue.
+  if (resumed && wasTurns) journalEvent('settings.changed', { setting: 'waitLine', from: false, to: true, restored: true });
   // Soirée neuve : ses règles ont été notées avant la reprise de la
   // sauvegarde. Les écarts suivent, `restored` : aucun geste du bar.
   if (!resumed) for (const [setting, to] of Object.entries(journalRules())) {
     if (openingRules[setting] !== to) journalEvent('settings.changed', { setting, from: openingRules[setting], to, restored: true });
-  }
-  if (!DEMO && !sched.solverStatus().available) {
-    appLog(`Optimiseur de file indisponible au démarrage : ${sched.solverStatus().fallbackLastError || 'cause inconnue'}. Rotation locale de secours.`);
   }
   saveNight({ required: true, replaceBoth: !!closedSave });
   // Vérification de démarrage (A2, A3) : après la restauration et la première
