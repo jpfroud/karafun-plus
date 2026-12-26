@@ -29,8 +29,7 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "until": null,
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
   },
-  "oneNight": false,
-  "spotify": true
+  "oneNight": false
 }
 ```
 
@@ -49,7 +48,6 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `clientAccess.until` | date ISO 8601 avec fuseau | aucune heure de fin |
 | `clientAccess.link` | `text` (40 caractères) et `url` | aucun lien |
 | `oneNight` | `true` ou `false` | soirée ordinaire |
-| `spotify` | `true` ou `false` | Spotify proposé |
 
 Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton propre poste), tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
 
@@ -61,7 +59,6 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier.
 - **Fin de service** : annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
 - **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
-- **Sans Spotify** (`spotify: false`) : la carte « Spotify pendant les silences » devient « Musique entre les chansons » et dit où régler celle de KaraFun. L'application ne commande plus Spotify ; un compte déjà relié peut encore être déconnecté. [Le règlement de Spotify](https://developer.spotify.com/policy) n'autorise ni les services destinés aux entreprises, ni la diffusion dans un bar : à l'hébergeur de décider.
 - **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
 Les clients ne reçoivent que le nom du bar.

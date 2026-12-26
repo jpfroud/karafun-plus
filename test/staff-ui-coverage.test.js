@@ -2891,31 +2891,6 @@ test('SP10 connexion Spotify du mode serveur : depuis la page en https, sans tun
   assert.equal(pc.$('spotifyDevicesHint').textContent, 'ce PC, celui de KaraFun, une enceinte');
 });
 
-test('hébergeur sans Spotify : la carte montre la musique de KaraFun, et permet encore de déconnecter', async () => {
-  const spotify = { configured: true, connected: true, removed: true, lastError: 'panne', redirectUri: '', clientId: '0123456789abcdef',
-    health: { state: 'error', device: null, checkedAt: 0, retryAt: 0 } };
-  const page = await openPage({ world: serverWorld({ spotify }) });
-  assert.equal(page.$('musicTitle').textContent, 'Musique entre les chansons');
-  assert.equal(page.$('spotifyOffered').hidden, true);
-  assert.equal(page.$('karafunMusic').hidden, false);
-  assert.equal(page.$('spotifyPill').hidden, true);
-  assert.equal(page.$('spotifyChip').hidden, true, 'plus de pastille Spotify sur Scène');
-  assert.equal(page.$('tabDotPlus').hidden, true, 'une panne de Spotify n’alerte plus');
-  assert.equal(page.$('spotifyText').textContent, '');
-  assert.equal(page.$('spotifyLeft').hidden, false);
-  page.replies['/api/staff/spotify'] = { ok: true };
-  await page.click(page.$('spotifyLeftDisconnect'));
-  assert.deepEqual(page.lastPost('/api/staff/spotify').body, { action: 'disconnect' });
-  await page.update({ spotify: { ...spotify, connected: false, lastError: null } });
-  assert.equal(page.$('spotifyLeft').hidden, true);
-  // Réglage retiré du fichier : Spotify revient.
-  await page.update({ spotify: { ...spotify, removed: undefined, connected: false, lastError: null } });
-  assert.equal(page.$('musicTitle').textContent, 'Spotify pendant les silences');
-  assert.equal(page.$('spotifyOffered').hidden, false);
-  assert.equal(page.$('karafunMusic').hidden, true);
-  assert.equal(page.$('spotifyPill').hidden, false);
-});
-
 test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
   const page = await openPage();
   assert.match(page.$('diag').textContent, /ServeurdemoCode123456ConnectéouiDonnées reçuesoui/);

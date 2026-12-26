@@ -106,16 +106,6 @@ test('soirée unique : seul un vrai true compte', t => {
   assert.deepEqual(log, ['Réglages de l’hébergeur (hebergeur.json) : écarté : oneNight (true ou false attendu).']);
 });
 
-test('Spotify : seul un vrai false le retire', t => {
-  const { read, hosted, log } = reader(t);
-  assert.equal(hosted.spotifyRemoved(), false, 'aucun fichier');
-  for (const [value, removed] of [[false, true], [true, false], [null, false], ['false', false], [0, false]]) {
-    read({ spotify: value });
-    assert.equal(hosted.spotifyRemoved(), removed, String(value));
-  }
-  assert.deepEqual(log, ['Réglages de l’hébergeur (hebergeur.json) : écarté : spotify (true ou false attendu).']);
-});
-
 test('textes trop longs : coupés, sans casser un emoji', t => {
   const { read } = reader(t);
   const seen = read({ appName: 'a'.repeat(41), barName: `${'b'.repeat(38)}🎤🎤`, backLink: { text: 'c'.repeat(90), url: 'https://exemple.fr' }, message: { text: 'd'.repeat(5000) } });

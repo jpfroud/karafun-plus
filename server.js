@@ -4378,7 +4378,7 @@ function staffState(req) {
     app: { ...BUILD, mode: SERVER ? 'server' : 'pc' }, bootId: BOOT_ID,
     update: updateState(),
     stageHistory: stageHistoryView(),
-    spotify: { ...spotify.view(spotifyRedirect(req)), ...(hosted.spotifyRemoved() ? { removed: true } : {}) },
+    spotify: spotify.view(spotifyRedirect(req)),
     restarting: !!restartOp,
     // Alerte d'un message illisible, KaraFun connecté : ⏮ est refusé avec son
     // remède (startRestart), sans compte à rebours figé sur le bouton.
@@ -6703,7 +6703,6 @@ function spotifyRedirect(req) {
   const local = `127.0.0.1:${PORT}`;
   return `${SERVER && req?.headers?.host !== local ? SERVER.staffUrl : `http://${local}`}/spotify/callback`;
 }
-const SPOTIFY_REMOVED = 'Spotify n’est pas proposé par l’hébergeur : utilise la musique de KaraFun.';
 // spotifyBusy : passages de l'automate et pauses d'avant-titre en cours ;
 // spotifyWork : passage de l'automate en cours, qu'une pause d'avant-titre attend.
 let spotifyBusy = 0;
@@ -6798,7 +6797,7 @@ function pauseSpotifyBeforeStart() {
   // Avec la scène vue : sinon le passage suivant de l'automate la verrait
   // changer et rouvrirait l'attente, relancée malgré ce choix.
   if (karaokeOutlook() === 'battle') spotifyAutomation.handled('battle', spotifyStage());
-  return spotify.connected && !hosted.spotifyRemoved() && spotify.config.autoPause && !spotify.blocked ? pauseSpotifyThenWait() : null;
+  return spotify.connected && spotify.config.autoPause && !spotify.blocked ? pauseSpotifyThenWait() : null;
 }
 async function pauseSpotifyThenWait() {
   // Une vérification ou une relance de l'automate en cours ne fait plus
@@ -6873,7 +6872,7 @@ async function spotifyCheck() {
 }
 
 async function spotifyTick() {
-  if (!spotify.connected || spotifyBusy || hosted.spotifyRemoved()) return;
+  if (!spotify.connected || spotifyBusy) return;
   const karaoke = karaokeOutlook();
   // Fermeture atteinte, scène libre : la musique du bar revient, même si la
   // reprise automatique est coupée (une pause faite au bar reste respectée).
@@ -8427,8 +8426,6 @@ const handlers = {
   },
   'POST /api/staff/spotify': async (req, res, body) => {
     const action = String(body.action || '');
-    // Retiré par l'hébergeur : seule reste la déconnexion d'un compte déjà relié.
-    if (action !== 'disconnect' && hosted.spotifyRemoved()) throw Object.assign(new Error(SPOTIFY_REMOVED), { status: 409 });
     if (action === 'client') spotify.setClientId(body.clientId);
     else if (action === 'auth-url') return { ok: true, url: spotify.authUrl(spotifyRedirect(req)) };
     else if (action === 'disconnect') spotify.disconnect();
@@ -8889,7 +8886,6 @@ const server = http.createServer(async (req, res) => {
         try {
         let message = 'Spotify est connecté. Choisis l’appareil qui joue la musique dans la page du bar.';
         try {
-          if (hosted.spotifyRemoved()) throw new Error(SPOTIFY_REMOVED);
           if (u.searchParams.get('error')) throw new Error('Connexion Spotify annulée : relance-la depuis la page du bar.');
           await spotify.finishAuth({ code: u.searchParams.get('code'), state: u.searchParams.get('state') });
           sched.note('Spotify connecté à la file karaoké.', 'staff');

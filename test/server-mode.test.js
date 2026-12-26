@@ -134,7 +134,7 @@ function harness({ persistent = false, files = {}, modules = {}, serverEnv = tru
         ensureSoloGroup, clearEvening, battleElectorate, saveNight, journalRoster, journalSample, publicState, transferSnapshot, personShareCodes,
         STAFF_KEY, PORT, PUBLIC_PORT, handle: server.listeners('request')[0], setTracked: value => { tracked = value; },
         setPending: value => { pending = value; },
-        spotify, spotifyTick, pauseSpotifyBeforeStart, loadTables, normalizeBaseUrl, SERVER, STAFF_KEY_INFO, STOP_KEY, server, publicServer,
+        spotify, loadTables, normalizeBaseUrl, SERVER, STAFF_KEY_INFO, STOP_KEY, server, publicServer,
         isShuttingDown: () => shuttingDown, readServerConfig, loadStaffKey, staffKeyFingerprint, serverStartupLines,
         phoneBase, BUILD, rotateStaffKey, staffKeyCommand, printedBaseUrlWarning, serverClientAddress, karafunBridgeOptions, portInUseMessage,
         setRestartSweep: value => { restartSweep = value; },
@@ -455,32 +455,6 @@ test('SP3b connexion en https de bout en bout, puis jeton gardé quand l’adres
   assert.equal(view.body.spotify.connected, true, 'bar déjà connecté par l’ancienne adresse : il le reste');
   assert.equal(f.spotify.config.refreshToken, 'rt');
   assert.equal(await connect(BAR_HOST), BAR_RETURN);
-});
-
-test('SP3c hébergeur sans Spotify : plus de connexion ni de commande, déconnexion possible', async () => {
-  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'karaoke-musique-'));
-  try {
-    const setting = value => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify(value));
-    setting({ spotify: false });
-    const f = harness({ env: { KARAOKE_HOST_DIR: dir } });
-    const requests = fakeSpotifyFetch(f);
-    f.spotify.config.clientId = SPOTIFY_CLIENT_ID;
-    f.spotify.config.refreshToken = 'rt';
-    const act = body => post(f, withKey('/api/staff/spotify', f.STAFF_KEY), body);
-    assert.equal(f.staffState().spotify.removed, true);
-    for (const body of [{ action: 'client', clientId: SPOTIFY_CLIENT_ID }, { action: 'auth-url' }, { action: 'play' }, { action: 'pause' },
-      { action: 'refresh' }, { action: 'device', deviceId: 'x' }]) {
-      const r = await act(body);
-      assert.equal(r.status, 409, body.action);
-      assert.match(r.body.error, /hébergeur/);
-    }
-    await f.spotifyTick();
-    assert.equal(requests.length, 0, 'Spotify n’est plus appelé');
-    assert.equal(f.pauseSpotifyBeforeStart(), null, 'aucun silence ajouté avant un titre');
-    assert.equal(f.spotify.connected, true, 'le compte reste connecté tant que le bar ne le retire pas');
-    assert.equal((await act({ action: 'disconnect' })).status, 200);
-    assert.equal(f.spotify.connected, false);
-  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // Remplace T3 de #24 : en mode serveur, le retour arrive par le réseau Docker
