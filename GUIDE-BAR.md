@@ -699,7 +699,7 @@ Le choisi devient l'invité : l'auteur dépense son tour, l'invité garde ses pr
 
 **Le prochain passage attend la réponse.** Quand un titre qui cherche un partenaire est le prochain passage et qu'une chanson joue, il n'est envoyé à KaraFun qu'une fois le partenaire choisi, au plus tard 30 s avant la fin de la chanson en cours ; avant, il partait 45 s après le début de la chanson, avant que quiconque ait pu répondre. Quand KaraFun ne donne pas la durée de la chanson en cours, sa fin estimée ne dépasse jamais la durée moyenne d'un passage depuis son début : l'attente ne glisse pas avec l'estimation.
 
-Même chose pour une invitation ou une demande « Duo ? » sans réponse sur le prochain passage. Rien ne change sur scène, ni l'ordre ni les tours, et une scène libre n'attend jamais.
+Même chose pour une invitation ou une demande « Duo ? » sans réponse sur le prochain passage. Rien ne change sur scène, pas même l'ordre, et une scène libre n'attend jamais.
 
 **Sans choix de l'auteur à l'envoi, le candidat qui connaît le mieux la chanson est pris** (à égalité, le premier arrivé), mais seulement si la file prendrait ce duo d'elle-même à ce moment-là, comme si l'auteur l'avait choisi, « Je suis là » obligatoire compris : un candidat qui a déjà chanté dans le tour alors que d'autres attendent encore le leur, qui vient de chanter, qui ferait passer sa table avant son tour, qui a demandé « Pas prêt » ou chante dans un passage repoussé, qui est peut-être parti (« Je suis là » manqués) ou dont le titre est passé faute de « Je suis là » n'est pas pris d'office.
 
