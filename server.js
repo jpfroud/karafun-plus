@@ -1102,7 +1102,7 @@ function installBlocked() {
 // suivi à distance passent par ici.
 function launchUpdate({ version = null, id = null, blockedReason = updateBlockedReason() }) {
   saveNight({ required: true });
-  serverUpdate.request(blockedReason, { version, id });
+  serverUpdate.request(blockedReason, { version, ...(id ? { id } : {}) });
 }
 
 function updateRequiresConfirmation() {

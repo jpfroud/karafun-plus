@@ -6320,7 +6320,7 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   const sections = page.doc.body.querySelector('main').querySelectorAll('section').filter(node => node.attrs['data-tab'] === 'plus');
   assert.deepEqual(sections.map(node => node.querySelector('h2').textContent.replace(/\s+\d+$/, '')),
     ['Battle KaraFun', 'Fermeture du bar', 'Premiers pas', 'KaraFun', 'Spotify pendant les silences', 'Règles de la soirée', 'Accès et QR',
-      'Nom et logo du bar', 'Statistiques et journal', 'Mise à jour', 'Fin de soirée']);
+      'Nom et logo du bar', 'Statistiques et journal', 'Mise à jour', 'Suivi à distance', 'Fin de soirée']);
   const summaries = node => node.querySelectorAll('summary').map(summary => summary.textContent);
   assert.deepEqual(summaries(sections[0]), ['Avant de montrer le QR KaraFun : vérifications, réglages et notifications', 'Comment ça marche ?']);
   assert.deepEqual(summaries(sections[1]).at(-1), 'Comment ça marche ?');
