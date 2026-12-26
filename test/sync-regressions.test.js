@@ -66,17 +66,6 @@ const item = (id, s, singer) => ({ queueId: id, songId: s.songId, title: s.title
 const battleItem = (id, s) => ({ ...item(id, s, 'Battle collective'), options: { mod: BATTLE_MOD } });
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : le
-// serveur du harnais démarre avec eux, puis le mode par défaut revient.
-const { classicRotation } = require('./rotation-classique');
-function classicTest(name, fn) {
-  test(name, async () => {
-    const undo = [];
-    classicRotation({ after: restore => undo.push(restore) });
-    try { await fn(); } finally { undo.forEach(restore => restore()); }
-  });
-}
-
 test('la trame KCS Battle reprend le mode observé dans les événements réels', () => {
   const bridge = new KaraFunBridge();
   const sent = [];
@@ -1484,7 +1473,7 @@ test('avant la première chanson, seule la première personne peut confirmer sa 
   assert.equal(f.publicState(a, '1').queue[0].ids[0], a.id);
 });
 
-classicTest('le bar notifie Je suis là sans attendre Timefold, et son résultat ne change pas la personne notifiée', async () => {
+test('le bar notifie Je suis là sans attendre Timefold, et son résultat ne change pas la personne notifiée', async () => {
   const f = harness();
   f.settings.auto = false;
   f.sched.opts.requirePresence = true;
@@ -1511,7 +1500,7 @@ classicTest('le bar notifie Je suis là sans attendre Timefold, et son résultat
     'un meilleur ordre de Timefold ne retire pas la place annoncée');
 });
 
-classicTest('un calcul Timefold long ne retarde pas la réservation du prochain ni sa confirmation', async () => {
+test('un calcul Timefold long ne retarde pas la réservation du prochain ni sa confirmation', async () => {
   const f = harness();
   f.settings.auto = false;
   f.sched.opts.requirePresence = true;

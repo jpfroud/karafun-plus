@@ -8,8 +8,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
-const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 const { REGROUPED_FIELDS, REGROUPED_RECEIPT_KEYS } = require('../lib/scheduler/passages');
 
@@ -46,9 +44,7 @@ function sing(s, tick = () => {}, { again = true } = {}) {
 const names = (s, sel) => sel.ids.map(pid => s.people.get(pid)?.name).join(' & ');
 
 const history = s => ({
-  lastGroup: s.lastGroup, roundGroups: [...s.roundGroups], firstCycle: [...s.firstCycle],
-  recentGroups: s.recentGroups, tableServeCounts: [...s.tableServeCounts],
-  groupDepartures: [...s.groupDepartures], departureSerial: s.departureSerial,
+  lastGroup: s.lastGroup,
 });
 
 const snapshot = s => JSON.stringify({ people: [...s.people.values()], tables: [...s.tables.values()], Q: s.Q,
@@ -170,64 +166,19 @@ test('C1 : exception dans _regroupState au dernier reçu : état, reçus, tables
   assert.ok(!s.tables.has('1'), 'aucune table créée');
 }));
 
-test('_regroupState : forget, rename, copy et close, structure par structure, sans doublon et dans l’ordre', () => {
+test('_regroupState : forget, rename, copy et close, sans doublon et dans l’ordre', () => {
   const { s } = night();
-  const state = { lastGroup: ['A', 'C'], roundGroups: ['C', 'A', 'B'], firstCycle: ['A', 'C'],
-    recentGroups: [['A'], ['B', 'A'], ['C'], ['N']], tableServeCounts: [['A', 2], ['B', 1], ['C', 1], ['N', 5]],
-    groupDepartures: [['N', 1]], departureSerial: 3 };
+  const state = { lastGroup: ['A', 'C', 'N'], appearanceSerial: 3 };
   const frozen = JSON.stringify(state);
-  assert.deepEqual(s._regroupState(state, [{ op: 'forget', group: 'N' }]), { ...state,
-    recentGroups: [['A'], ['B', 'A'], ['C']], tableServeCounts: [['A', 2], ['B', 1], ['C', 1]], groupDepartures: [] });
-  assert.deepEqual(s._regroupState(state, [{ op: 'rename', from: 'A', to: 'B' }]), {
-    lastGroup: ['B', 'C'], roundGroups: ['C', 'B'], firstCycle: ['B', 'C'],
-    recentGroups: [['B'], ['B'], ['C'], ['N']], tableServeCounts: [['B', 3], ['C', 1], ['N', 5]],
-    groupDepartures: [['N', 1], ['A', 4]], departureSerial: 4 });
-  assert.deepEqual(s._regroupState(state, [{ op: 'forget', group: 'N' }, { op: 'copy', from: 'A', to: 'N' }]), {
-    lastGroup: ['A', 'N', 'C'], roundGroups: ['C', 'A', 'N', 'B'], firstCycle: ['A', 'N', 'C'],
-    recentGroups: [['A', 'N'], ['B', 'A', 'N'], ['C']], tableServeCounts: [['A', 2], ['N', 2], ['B', 1], ['C', 1]],
-    groupDepartures: [], departureSerial: 3 });
-  assert.deepEqual(s._regroupState(state, [{ op: 'close', group: 'A' }]), { ...state,
-    roundGroups: ['C', 'B'], firstCycle: ['C'], groupDepartures: [['N', 1], ['A', 4]], departureSerial: 4 });
+  const after = (...steps) => s._regroupState(state, steps);
+  assert.deepEqual(after({ op: 'forget', group: 'N' }), { ...state, lastGroup: ['A', 'C'] });
+  assert.deepEqual(after({ op: 'rename', from: 'A', to: 'C' }), { ...state, lastGroup: ['C', 'N'] });
+  assert.deepEqual(after({ op: 'forget', group: 'N' }, { op: 'copy', from: 'A', to: 'N' }), { ...state, lastGroup: ['A', 'N', 'C'] });
+  assert.deepEqual(after({ op: 'close', group: 'A' }), state);
   assert.equal(JSON.stringify(state), frozen, 'pure');
-  // Un état de reçu (_turnCreditState) n'a ni groupDepartures ni departureSerial : rien n'est ajouté.
-  const receipt = { lastGroup: ['N'], roundGroups: ['N'], recentGroups: [['N']], departures: 2 };
-  assert.deepEqual(s._regroupState(receipt, [{ op: 'forget', group: 'N' }, { op: 'close', group: 'A' }]),
-    { lastGroup: null, roundGroups: [], recentGroups: [], departures: 2 });
-});
-
-classicTest('C1 : « Chacun son tour » après une scission (source déjà passée, qui vient de chanter, pas encore passée)', () => {
-  const run = (warmup, split, reference = false) => withClock(tick => {
-    const { s } = night();
-    const lea = s.join({ tableId: '1', name: 'Léa', headcount: 2 }); tick(1000);
-    const max = reference ? s.join({ tableId: '7', name: 'Max', headcount: 1 }) : s.join({ tableId: '1', name: 'Max' }); tick(1000);
-    const zoe = s.join({ tableId: '2', name: 'Zoé', headcount: 1 }); tick(1000);
-    const tom = s.join({ tableId: '3', name: 'Tom', headcount: 1 }); tick(1000);
-    for (const p of [lea, max, zoe, tom]) { s.chooseSong(p, song()); tick(1000); }
-    const picks = [];
-    for (let k = 0; k < warmup; k++) picks.push(names(s, sing(s, tick)));
-    if (split) {
-      s.moveToTable([max.id], null, { from: '1', newTable: true });
-      assert.equal(max.tableId, '4');
-    }
-    picks.push('|');
-    for (let k = 0; k < 3; k++) picks.push(names(s, sing(s, tick)));
-    return { picks, s, max };
-  });
-  // Source déjà passée dans le cycle : la nouvelle table ne passe pas avant
-  // les tables qui attendent encore leur premier passage.
-  const passed = run(1, true);
-  assert.deepEqual(passed.picks, ['Léa', '|', 'Zoé', 'Tom', 'Max']);
-  assert.deepEqual(passed.picks, run(1, false).picks);
-  // Source qui vient de chanter : la nouvelle table ne passe pas juste après.
-  const sang = run(5, true);
-  assert.deepEqual(sang.picks.slice(5), ['|', 'Zoé', 'Tom', 'Max']);
-  assert.deepEqual(sang.picks, run(5, false).picks);
-  // Source pas encore passée : chacune a son premier passage, comme des
-  // tables séparées dès le début, et le même historique.
-  const fresh = run(0, true), apart = run(0, false, true);
-  assert.deepEqual(fresh.picks, apart.picks);
-  const rename = h => JSON.parse(JSON.stringify(h).replaceAll('"7"', '"4"'));
-  assert.deepEqual(history(fresh.s), rename(history(apart.s)));
+  // Plus aucun groupe : « personne n'a chanté ». Un état sans groupes n'en reçoit pas.
+  assert.deepEqual(s._regroupState({ lastGroup: ['N'], departures: 2 }, [{ op: 'forget', group: 'N' }]), { lastGroup: null, departures: 2 });
+  assert.deepEqual(s._regroupState({ departures: 2 }, [{ op: 'forget', group: 'N' }]), { departures: 2 });
 });
 
 test('C1 : déplacement avant le premier passage, puis les mêmes passages : historique de la soirée assise ensemble', () => {
@@ -248,9 +199,7 @@ test('C1 : déplacement avant le premier passage, puis les mêmes passages : his
   });
   const moved = run(true), together = run(false);
   assert.deepEqual(moved.picks, together.picks);
-  const strip = ({ groupDepartures, departureSerial, ...rest }) => rest;
-  assert.deepEqual(strip(moved.h), strip(together.h), 'sauf le départ noté des sources vidées');
-  assert.ok(moved.h.groupDepartures.some(([group]) => group === '1'));
+  assert.deepEqual(moved.h, together.h);
 });
 
 test('C1 : vers « En solo », une copie par place puis close ; vers une table « En solo » vidée', () => withClock(tick => {
@@ -269,15 +218,6 @@ test('C1 : vers « En solo », une copie par place puis close ; vers une table �
   assert.equal(tom.tableId, 'Comptoir', 'la personne partie suit');
   assert.ok(tom.withdrawnAt, 'sans changer de statut');
   assert.deepEqual(s.lastGroup, ['4', `Comptoir#${lea.id}`, `Comptoir#${max.id}`, `Comptoir#${tom.id}`]);
-  assert.ok(!s.roundGroups.has('4') && !s.firstCycle.has('4'), 'source close');
-  // Chaque place est là où la source était : dans le tour, pas dans le cycle
-  // des premiers passages (fermé faute d'autre table qui attende).
-  assert.deepEqual(before.roundGroups, ['4']);
-  assert.deepEqual(before.firstCycle, []);
-  assert.deepEqual([...s.roundGroups], [lea, max, tom].map(p => `Comptoir#${p.id}`));
-  assert.deepEqual([...s.firstCycle], []);
-  assert.deepEqual([...s.tableServeCounts], [['4', 1], ...[lea, max, tom].map(p => [`Comptoir#${p.id}`, 1])]);
-  assert.ok(s.groupDepartures.has('4'));
   assert.equal(s.tables.get('Comptoir').headcount, null);
 }));
 
@@ -294,16 +234,13 @@ test('C1 : « Nouvelle table » au numéro d’une table partie : traces oublié
   s.moveToTable([tom.id], '2', { from: '1' }); // scission : Tom garde le souvenir de l'ancienne Table 1
   assert.equal(tom.movedFrom.instance, oldInstance);
   s.tableLeft('1');
-  assert.ok(s.groupDepartures.has('1'));
   s.moveToTable([max.id], null, { from: '2', newTable: true, receipts: [sent] });
   const table = s.tables.get('1');
   assert.notEqual(table.instance, oldInstance, 'instance neuve');
   assert.equal(tom.movedFrom.instance, oldInstance);
-  assert.ok(!s.groupDepartures.has('1'), 'départ noté oublié');
   assert.deepEqual([sent.group, sent.groups], [null, []], 'le titre de l’ancienne table ne compte plus pour aucun groupe');
   assert.ok(!JSON.stringify(sent.turnCredit).includes('"1"'));
-  assert.ok(!JSON.stringify(history(s).recentGroups).includes('"1"'));
-  assert.ok(!s.roundGroups.has('1') && !s.firstCycle.has('1') && !s.tableServeCounts.has('1'));
+  assert.equal(s.lastGroup, null);
 }));
 
 test('C1 : personnes parties, prénom en double « Léa 2 », numberedName et bonus de table', () => {
@@ -356,14 +293,13 @@ test('C1 : reçus réécrits : fusion puis titre rendu, scission puis titre rend
     const first = sing(s, tick), second = sing(s, tick);
     if (!together) s.moveToTable([lea.id], '5', { from: '4', receipts: [first, second] });
     const current = s._turnCreditState(second);
-    const same = ['lastGroup', 'roundGroups', 'firstCycle', 'recentGroups', 'tableServeCounts']
-      .every(key => JSON.stringify(current[key]) === JSON.stringify(second.turnCredit.after[key]));
+    const same = JSON.stringify(current.lastGroup) === JSON.stringify(second.turnCredit.after.lastGroup);
     assert.ok(s.rollbackUnplayed(second));
     return { s, same, h: history(s) };
   });
   const moved = merged(false), together = merged(true);
   assert.ok(moved.same, 'comparaison vraie après la fusion');
-  for (const key of ['lastGroup', 'firstCycle', 'recentGroups']) assert.deepEqual(moved.h[key], together.h[key], key);
+  assert.deepEqual(moved.h, together.h);
 
   // Scission, puis un titre de la source rendu : le tour revient à la
   // source, et la nouvelle table avec elle.
@@ -377,10 +313,7 @@ test('C1 : reçus réécrits : fusion puis titre rendu, scission puis titre rend
     assert.deepEqual(names(s, sent), 'Léa');
     s.moveToTable([max.id], null, { from: '4', newTable: true, receipts: [sent] });
     assert.deepEqual([sent.group, sent.groups], ['4', ['4', '1']]);
-    assert.ok(s.firstCycle.has('1') && s.roundGroups.has('1'));
     assert.ok(s.rollbackUnplayed(sent));
-    assert.ok(!s.firstCycle.has('4') && !s.firstCycle.has('1'), 'cycle rendu à la source et à la nouvelle table');
-    assert.ok(!s.roundGroups.has('4') && !s.roundGroups.has('1'));
     assert.equal(s.lastGroup, null);
   });
 
@@ -402,7 +335,7 @@ test('C1 : reçus réécrits : fusion puis titre rendu, scission puis titre rend
   });
 });
 
-test('C1 : duo entre deux tables fusionnées compté deux fois dans tableServeCounts ; fiche staffDuo réécrite une seule fois', () => withClock(tick => {
+test('C1 : duo entre deux tables fusionnées ; fiche staffDuo réécrite une seule fois', () => withClock(tick => {
   const { s } = night();
   const lea = s.join({ tableId: '4', name: 'Léa', headcount: 1 }); tick(1000);
   const zoe = s.join({ tableId: '5', name: 'Zoé', headcount: 1 }); tick(1000);
@@ -413,7 +346,6 @@ test('C1 : duo entre deux tables fusionnées compté deux fois dans tableServeCo
   })();
   assert.deepEqual(sel0.groups, ['4', '5']);
   s.moveToTable([lea.id], '5', { from: '4', receipts: [sel0] });
-  assert.deepEqual([...s.tableServeCounts], [['5', 2]]);
   assert.deepEqual(sel0.groups, ['5']);
   assert.deepEqual(s.lastGroup, ['5']);
 
@@ -465,11 +397,9 @@ test('C1 : duos : invitation en attente et duo accepté gardés ; scission refus
 // ordonnanceur neuf suit les groupes (REGROUPED_FIELDS) ou n'en porte aucun.
 const UNGROUPED_FIELDS = [
   'opts', 'people', 'byToken', 'tables', 'Q', 'roundPeople', 'manualOrder', 'manualOrderActive', 'manualChanges',
-  'manualEpoch', 'roundUse', 'roundApps', 'roundOwed', 'unstartedTurn', 'stageEnds', 'duetCooldowns', 'reservedNext',
+  'manualEpoch', 'roundUse', 'roundApps', 'unstartedTurn', 'stageEnds', 'reservedNext',
   'stageHistory', 'playedSongs', 'log', 'slotSamples', 'songGapSamples', '_views', '_version', 'appearanceSerial',
-  'solverBridge', 'solverPlan', 'solverRequestedFingerprint', 'solverPendingFingerprint', 'solverPendingRequestId',
-  'solverPendingSince', 'solverPendingBudgetMs', 'solverPromise', 'solverLastError', 'solverLastRun', 'solverForced',
-  'solverRefine', 'solverRefineTimer', 'solverRefineAt', 'solverRefineStats', 'onEvent', 'duoOnlyRule', 'openCallRule',
+  'keptPlan', 'onEvent', 'duoOnlyRule', 'openCallRule',
   'sendingRule', '_duetSends',
 ];
 // `people` et `tables` : le déplacement change lui-même la table et le
@@ -589,10 +519,6 @@ test('Solistes : deux solistes regroupés dans une nouvelle table, un soliste aj
   assert.equal(s.tables.get('1').headcount, 2, 'effectif : les deux solistes');
   assert.deepEqual(first.groups, ['1'], 'le passage de Léa compte pour sa nouvelle table');
   assert.deepEqual(s.lastGroup, ['1']);
-  // Les places « En solo » vidées ne restent que dans leur départ noté (rename).
-  const { groupDepartures, ...rotation } = history(s);
-  assert.ok(!JSON.stringify(rotation).includes(`Comptoir#${lea.id}`) && !JSON.stringify(rotation).includes(`Comptoir#${max.id}`));
-  assert.deepEqual(groupDepartures.map(([group]) => group), [`Comptoir#${lea.id}`, `Comptoir#${max.id}`]);
   assert.deepEqual(events.filter(([type]) => type === 'person.moved').map(([, f]) => f.tableIds), [['Comptoir', '1'], ['Comptoir', '1']]);
   assert.deepEqual(lea.inbox.filter(n => n.kind === 'tableMoved').map(n => n.params), [{ table: 'Table 1', individual: false }]);
   // Une personne mise en solo par erreur rejoint sa table.

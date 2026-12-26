@@ -10,15 +10,13 @@
 //
 // La garde de performance compte les calculs (espion sur _forecast), jamais
 // le temps : elle ne dépend pas de la vitesse de la machine. Même règle pour
-// l'empreinte de la file (optimiseur du kit) et le poids des réponses (gzip).
+// l'empreinte de la file et le poids des réponses (gzip).
 //
 // Même harnais que solo-access-routes.test.js : server.js chargé dans un bac
 // à sable `vm`, sans port ni KaraFun ; `Date` partagé avec le test, qui fige
 // l'heure pour comparer deux réponses.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
-const classicTest = require('./rotation-classique').classicTests(test);
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -142,17 +140,10 @@ function countForecasts(sched) {
 
 // Espion : empreintes de la file (toutes les personnes sérialisées, SHA-256).
 function countFingerprints(sched) {
-  const real = sched.solverContextFingerprint;
+  const real = sched.queueFingerprint;
   const spy = { count: 0 };
-  sched.solverContextFingerprint = function (...args) { spy.count++; return real.apply(this, args); };
+  sched.queueFingerprint = function (...args) { spy.count++; return real.apply(this, args); };
   return spy;
-}
-
-// Optimiseur du kit simulé : disponible, ne répond jamais (l'ordre local
-// reste affiché) ; chaque demande est gardée.
-function idleOptimiser() {
-  const requests = [];
-  return { requests, available: true, lastError: null, solve(request) { requests.push(request); return new Promise(() => {}); }, close() {} };
 }
 
 async function eventRoom(f, count) {
@@ -280,7 +271,7 @@ test('inscription refusée à une table (prénom déjà pris) : la prévision ga
 });
 
 test('prévision du Scheduler : un seul calcul par état, des copies que l’appelant peut trier', () => {
-  const s = new Scheduler({ solverEnabled: false });
+  const s = new Scheduler();
   s.table('Comptoir').individual = true;
   for (let i = 0; i < 8; i++) s.chooseSong(s.join({ tableId: 'Comptoir', name: `Solo ${i}x` }), song(100 + i));
   const spy = countForecasts(s);
@@ -313,7 +304,7 @@ test('prévision gardée : l’heure, une version remise en arrière et les rég
   let clock = realNow.call(Date);
   Date.now = () => clock;
   try {
-    const s = new Scheduler({ solverEnabled: false });
+    const s = new Scheduler();
     s.table('Comptoir').individual = true;
     const people = ['Ana', 'Ben', 'Cléo', 'Dan', 'Eva'].map((name, i) => {
       const p = s.join({ tableId: 'Comptoir', name });
@@ -367,7 +358,7 @@ test('prévision gardée : l’heure, une version remise en arrière et les rég
 // gardées.
 function uncached(sched, read) {
   sched.readyView = function (excludeIds = [], provisional = null, ignorePresence = false) {
-    this._maybeRequestSolver();
+    this._refreshPlan();
     return this._readyView(excludeIds, provisional, ignorePresence);
   };
   const done = () => { delete sched.readyView; };
@@ -425,11 +416,7 @@ test('équivalence (Scheduler) : la prévision gardée égale le calcul complet,
     for (let seed = 1; seed <= 6; seed++) {
       const r = rng(seed * 104729);
       const pick = list => list[Math.floor(r() * list.length)];
-      const s = new Scheduler({ solverEnabled: false, tableRotation: r() < 0.4, requirePresence: r() < 0.3 });
-      // Une graine sur deux, l'optimiseur du kit est disponible (PC du bar) :
-      // chaque lecture lui passe l'empreinte de la file.
-      const optimiser = seed % 2 === 0 ? idleOptimiser() : null;
-      if (optimiser) s.solverBridge = optimiser;
+      const s = new Scheduler({ requirePresence: r() < 0.3 });
       s.table('Comptoir').individual = true;
       for (const t of ['1', '2']) s.table(t).headcount = 30;
       let next = 1;
@@ -493,7 +480,7 @@ test('équivalence (Scheduler) : la prévision gardée égale le calcul complet,
         },
         'bonus': () => { s.setPersonBonus(pick(live()).id, Math.floor(r() * 7) - 3); return true; },
         'réglage présence': () => { s.opts.requirePresence = !s.opts.requirePresence; return true; },
-        'réglage rotation': () => { s.opts.tableRotation = !s.opts.tableRotation; return true; },
+        'réglage rotation': () => { s.opts.lineTableTurn = !s.opts.lineTableTurn; return true; },
         'réglage plafond': () => { s.opts.cap = 1 + Math.floor(r() * 4); return true; },
         'heure': () => { clock += pick([1000, 60000, 10 * 60000, 31 * 60000]); return true; },
         'version remise': () => { const v = s.version; s.chooseSong(pick(live()), song(next++), 'append'); s.version = v; return true; },
@@ -509,11 +496,7 @@ test('équivalence (Scheduler) : la prévision gardée égale le calcul complet,
         try { accepted = steps[name]() === true; } catch (_) { /* action refusée : on compare quand même */ }
         if (accepted) done.set(name, (done.get(name) || 0) + 1);
         const cached = views();
-        const asked = optimiser?.requests.length;
         assert.deepEqual(cached, uncached(s, views), `graine ${seed}, pas ${step} (${name}) : prévision gardée différente du calcul complet`);
-        // Les lectures gardées ont déjà demandé l'ordre de cet état : relues
-        // avec l'empreinte recalculée, elles n'ont rien à redemander.
-        assert.equal(optimiser?.requests.length, asked, `graine ${seed}, pas ${step} (${name}) : empreinte des lectures gardées périmée`);
         compared++;
         longest = Math.max(longest, cached[0].length);
       }
@@ -536,8 +519,6 @@ test('équivalence (serveur) : téléphones et page du bar identiques au calcul 
       const r = rng(seed * 7919);
       const pick = list => list[Math.floor(r() * list.length)];
       const f = harness();
-      const optimiser = seed === 2 ? idleOptimiser() : null;
-      if (optimiser) f.sched.solverBridge = optimiser;
       f.battleVote.setMinVoters(1);
       const battleSongs = [song(81001, 'Battle A'), song(81002, 'Battle B')];
       f.rememberBattleSongs(battleSongs);
@@ -611,7 +592,7 @@ test('équivalence (serveur) : téléphones et page du bar identiques au calcul 
           return ok(staff(f, '/api/staff/move'), { personId: lines[from].ids[0], toIndex: to, priority: to === 0 && r() < 0.5 });
         },
         'bonus': async () => ok(staff(f, '/api/staff/bonus'), { personId: someone().personId, level: Math.floor(r() * 7) - 3 }),
-        'réglage rotation': async () => { const rotation = r() < 0.5; return ok(staff(f, '/api/staff/settings'), { tableRotation: rotation, weightedTables: rotation && r() < 0.5 }); },
+        'réglage rotation': async () => ok(staff(f, '/api/staff/settings'), { lineTableTurn: r() < 0.5 }),
         'battle': async () => {
           const phone = someone();
           let accepted = await ok('/api/table/battle/propose', asPhone(phone, { songs: battleSongs, proposerChoice: battleSongs[0].songId }), phone);
@@ -644,9 +625,7 @@ test('équivalence (serveur) : téléphones et page du bar identiques au calcul 
         // page ne doit pas les faire passer entre les deux lectures comparées.
         f.battleVote.tick();
         const cached = await read();
-        const asked = optimiser?.requests.length;
         assert.deepEqual(cached, await uncached(f.sched, read), `graine ${seed}, pas ${step} (${name}) : réponse servie par la prévision gardée différente du calcul complet`);
-        assert.equal(optimiser?.requests.length, asked, `graine ${seed}, pas ${step} (${name}) : empreinte des lectures gardées périmée`);
         compared++;
         longest = Math.max(longest, JSON.parse(cached.at(-1)).queue.length);
       }
@@ -659,97 +638,33 @@ test('équivalence (serveur) : téléphones et page du bar identiques au calcul 
   }
 });
 
-test('sans optimiseur ni plan : aucune empreinte de file calculée à chaque lecture', () => {
-  const s = new Scheduler({ solverEnabled: false });
+test('sans plan du bar : aucune empreinte de file calculée à chaque lecture', () => {
+  const s = new Scheduler();
   s.table('Comptoir').individual = true;
   for (let i = 0; i < 6; i++) s.chooseSong(s.join({ tableId: 'Comptoir', name: `Solo ${i}y` }), song(300 + i));
-  const real = s.solverContextFingerprint;
+  const real = s.queueFingerprint;
   let fingerprints = 0;
-  s.solverContextFingerprint = function (...args) { fingerprints++; return real.apply(this, args); };
+  s.queueFingerprint = function (...args) { fingerprints++; return real.apply(this, args); };
   for (let i = 0; i < 10; i++) s.presenceView();
-  assert.equal(fingerprints, 0, 'l’empreinte ne sert qu’à l’optimiseur ou à un plan adopté');
+  assert.equal(fingerprints, 0, 'l’empreinte ne sert qu’à un plan du bar');
 });
 
-// Sur le PC du bar (hors démo), l'optimiseur du kit est disponible ; après un
-// déplacement du bar, un plan « manuel » est adopté. Chaque lecture, même
+// Après un déplacement du bar, un plan « manuel » est adopté. Chaque lecture, même
 // servie par la prévision gardée, recalculait alors l'empreinte de la file
-// pour _maybeRequestSolver : plus cher que la lecture elle-même (0,3 ms à 400
+// (_refreshPlan) : plus cher que la lecture elle-même (0,3 ms à 400
 // invités, contre quelques microsecondes).
-classicTest('optimiseur disponible ou plan du bar : les lectures gardées ne recalculent pas l’empreinte de la file', () => {
-  const s = new Scheduler({ solverEnabled: false });
-  const optimiser = idleOptimiser();
-  s.solverBridge = optimiser;
+test('plan du bar : les lectures gardées ne recalculent pas l’empreinte de la file', () => {
+  const s = new Scheduler();
   s.table('Comptoir').individual = true;
   for (let i = 0; i < 12; i++) s.chooseSong(s.join({ tableId: 'Comptoir', name: `Solo ${i}w` }), song(400 + i));
   const fingerprints = countFingerprints(s);
-  const first = s.presenceView();
-  assert.equal(optimiser.requests.length, 1, 'l’état part à l’optimiseur');
-  fingerprints.count = 0;
-  for (let i = 0; i < 20; i++) s.presenceView();
-  assert.equal(fingerprints.count, 0, `20 lectures du même état : ${fingerprints.count} empreintes recalculées`);
-  assert.equal(optimiser.requests.length, 1, 'aucune nouvelle demande pour le même état');
-  // Un titre ajouté : la lecture suivante relève la nouvelle empreinte et
-  // redemande l'ordre.
-  s.chooseSong(s.people.get(first[0].ids[0]), song(499), 'append');
-  s.presenceView();
-  assert.equal(optimiser.requests.length, 2, 'le nouvel état part à l’optimiseur');
-  // Plan du bar, sans optimiseur : même règle.
-  s.solverBridge = null;
   s.staffMove(s.presenceView().filter(v => !v.future)[3].ids[0], 1);
-  assert.equal(s.solverPlan.source, 'manual');
+  assert.ok(s.keptPlan);
   const moved = plain(s.presenceView());
   fingerprints.count = 0;
   for (let i = 0; i < 20; i++) assert.deepEqual(plain(s.presenceView()), moved);
   assert.equal(fingerprints.count, 0, `plan du bar, 20 lectures : ${fingerprints.count} empreintes recalculées`);
-  assert.equal(s.solverPlan?.source, 'manual', 'le plan du bar tient');
-});
-
-// La prévision gardée ne fait pas taire l'optimiseur : revenu après sa pause
-// de sécurité, il reçoit l'état courant à la lecture suivante, sans attendre
-// un changement de la file.
-classicTest('optimiseur revenu après une panne : la lecture suivante du même état lui redemande l’ordre', async () => {
-  const s = new Scheduler({ solverEnabled: false });
-  let up = true;
-  const asked = [];
-  s.solverBridge = { get available() { return up; }, lastError: null, close() {},
-    solve(request) { return new Promise((resolve, reject) => asked.push({ request, reject })); } };
-  s.table('Comptoir').individual = true;
-  for (let i = 0; i < 6; i++) s.chooseSong(s.join({ tableId: 'Comptoir', name: `Solo ${i}v` }), song(600 + i));
-  s.presenceView();
-  assert.equal(asked.length, 1);
-  up = false;
-  asked[0].reject(new Error('L’optimiseur de file s’est arrêté.'));
-  assert.equal(await s.solverPromise, false);
-  for (let i = 0; i < 5; i++) s.presenceView();
-  assert.equal(asked.length, 1, 'en pause : rien n’est demandé');
-  up = true;
-  s.presenceView();
-  assert.equal(asked.length, 2, 'revenu : l’état courant lui est redemandé');
-  assert.equal(asked[1].request.performances.length, 6);
-});
-
-// L'optimiseur refuse plus de 200 titres : avant, chaque changement de la
-// file calculait toute une prévision (la graine) pour ce seul refus, en plus
-// de celle des lectures.
-classicTest('optimiseur disponible et plus de 200 titres : le refus ne recalcule pas une seconde prévision', () => {
-  const s = new Scheduler({ solverEnabled: false });
-  const requests = [];
-  s.solverBridge = { available: true, solve(request) { requests.push(request); return new Promise(() => {}); }, close() {} };
-  s.table('Comptoir').individual = true;
-  for (let i = 0; i < 201; i++) s.chooseSong(s.join({ tableId: 'Comptoir', name: `Invité ${i}z` }), song(1000 + i));
-  const spy = countForecasts(s);
-  const view = s.presenceView();
-  assert.equal(view.length, 201);
-  assert.equal(spy.count, 1, `${spy.count} prévisions pour une lecture`);
-  assert.equal(s.solverStatus().fallbackLastError, 'Plus de 200 titres prêts : ordonnanceur local seul.');
-  assert.equal(requests.length, 0);
-  // Un titre retiré : 200 titres, l'optimiseur repart sur la graine habituelle.
-  const first = s.people.get(view[0].ids[0]);
-  s.removeSong(first, first.song.entryId);
-  spy.count = 0;
-  s.presenceView();
-  assert.equal(requests.length, 1, 'à 200 titres, le calcul part');
-  assert.equal(requests[0].performances.length, 200);
+  assert.ok(s.keptPlan, 'le plan du bar tient');
 });
 
 // Poids des réponses : à 400 invités, chaque lecture d'un téléphone (toutes

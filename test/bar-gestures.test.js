@@ -6,17 +6,11 @@
 // liste, 00:32:26 le bar doit redéplacer Elsa de 6 à 4, puis encore à
 // 00:35:47 ; chaque titre ajouté par quelqu'un d'autre effaçait le geste.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { test } = require('node:test');
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
-const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
-const { TimefoldBridge } = require('../solver/bridge');
 
-const JAR = path.join(__dirname, '..', 'solver', 'target', 'karafun-solver.jar');
 const NATIVE = 'a'.repeat(64); // file KaraFun inchangée
 let songId = 1;
 const song = () => ({ songId: songId++, title: `Titre ${songId}`, artist: 'Test' });
@@ -933,36 +927,6 @@ test('ligne placée par le bar invitée dans un duo plus haut : son geste prend 
     'Elsa attend les premiers passages des autres ; Karim avance d’une place et la garde');
 });
 
-// Le plan adopté (Timefold) fixait la ligne placée (pinnedUntil) : le geste
-// terminé, il ne la garde plus à la place du geste.
-classicTest('geste terminé par un duo : le plan qui fixait sa ligne est abandonné', async () => {
-  const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 100, continuousSolver: false });
-  const requests = [];
-  s.solverBridge = { available: true, lastError: null, close() {},
-    solve: async request => {
-      requests.push(request);
-      const ids = request.performances.map(row => row.id);
-      return { requestId: request.requestId, order: ids, seedScore: '0hard/-100medium/0soft', score: '0hard/-100medium/0soft', elapsedMs: 5 };
-    } };
-  try {
-    gesture(s, people.Elsa, 3);
-    const duo = s.inviteDuet(people.Paulo, people.Elsa.id, song());
-    s.reorderSongs(people.Paulo, duo.entryId, 0);
-    s.answerDuet(people.Elsa, true, duo.entryId);
-    s.solverStatus();
-    await s.solverPromise;
-    assert.ok(s._activePlanRanks(), 'un plan Timefold est adopté avec la ligne de Elsa fixée');
-    assert.ok(requests.at(-1).pinnedUntil >= 4);
-    s.commit(s.select()); // le duo part vers KaraFun
-    assert.equal(s._activePlanRanks(), null, 'le plan qui fixait la ligne de Elsa ne vaut plus');
-    s.solverStatus();
-    await s.solverPromise;
-    const last = requests.at(-1);
-    assert.equal(last.pinnedUntil, 0, 'le nouveau calcul ne fixe plus rien');
-    assert.ok(!last.performances.slice(0, 3).some(row => row.owner === people.Elsa.id));
-  } finally { s.closeSolver(); }
-});
-
 // Relecture de la correction : le geste prenait fin à l'envoi du duo vers
 // KaraFun, et rien ne le rendait quand ce duo en ressortait sans avoir été
 // chanté (« Pas prêt », priorité du bar avant lui, absent à « Je suis là »,
@@ -1066,12 +1030,12 @@ test('ligne placée invitée dans un duo chargé, invitée marquée partie : sa 
   s.answerDuet(people.Elsa, true, duo.entryId);
   const sel = s.select();
   s.commit(sel);
-  const plan = { version: s.version, fingerprint: s.solverContextFingerprint(), source: 'timefold', ranks: new Map() };
-  s.solverPlan = plan;
+  const plan = { fingerprint: s.queueFingerprint(), ranks: new Map() };
+  s.keptPlan = plan;
   s.leaveSentDuet(sel, people.Elsa.id, { by: 'staff' });
   assert.deepEqual(s.manualChanges.map(change => change.name), ['Karim'], 'son geste ne revient pas');
   assert.ok(!s.log.some(entry => /n’a finalement pas chanté/.test(entry.msg)), s.log.map(entry => entry.msg).join(' | '));
-  assert.equal(s.solverPlan, plan, 'le plan n’est pas abandonné pour elle');
+  assert.equal(s.keptPlan, plan, 'le plan n’est pas abandonné pour elle');
   assert.equal(sel.placedUndo, undefined, 'le reçu ne la rendra pas plus tard');
   s.leave(people.Elsa, 'staff');
   assert.ok(!s.manualOrder.includes(people.Elsa.id));
@@ -1809,50 +1773,6 @@ test('duo noté au bar pendant le titre des gestes : annuler un autre geste ne r
   }
 });
 
-// Plan Timefold : les rangées jusqu'à la dernière ligne placée sont fixées
-// (pinnedUntil), comme un report « Pas prêt ». Faux solveur qui renverse
-// tout ce qui n'est pas fixé.
-classicTest('un plan adopté ne contredit jamais une ligne placée ni une priorité', async () => {
-  const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 100, continuousSolver: false });
-  const requests = [];
-  s.solverBridge = { available: true, lastError: null, close() {},
-    solve: async request => {
-      requests.push(request);
-      const ids = request.performances.map(row => row.id);
-      const order = [...ids.slice(0, request.pinnedUntil), ...ids.slice(request.pinnedUntil).reverse()];
-      return { requestId: request.requestId, order, seedScore: '0hard/-100medium/0soft', score: '0hard/-100medium/0soft', elapsedMs: 5 };
-    } };
-  try {
-    gesture(s, people.Elsa, 3);
-    gesture(s, people.Karim, 0);
-    s.chooseSong(people.Maud, song(), 'append'); // changement réel : nouveau calcul
-    s.solverStatus();
-    await s.solverPromise;
-    const last = requests.at(-1);
-    assert.ok(last.pinnedUntil >= 5, `Karim et tout jusqu'à Elsa sont fixés (${last.pinnedUntil})`);
-    const shown = names(s);
-    assert.equal(shown[0], 'Karim', 'la priorité reste la prochaine après l’adoption du plan');
-    assert.equal(shown.indexOf('Elsa'), 4);
-  } finally { s.closeSolver(); }
-});
-
-classicTest('vrai Timefold : la ligne placée garde sa place après le calcul',
-  { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
-    const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 1000, continuousSolver: false });
-    s.solverBridge = new TimefoldBridge({ settleMs: 0 });
-    try {
-      for (let i = 0; i < 8; i++) play(s);
-      for (const name of ['Paulo', 'Gil', 'Hugo', 'Ines', 'Jade', 'Elsa', 'Karim']) s.chooseSong(people[name], song());
-      gesture(s, people.Elsa, 2);
-      const placed = names(s).slice(0, 3);
-      s.chooseSong(s.join({ tableId: '9', name: 'Zoé', headcount: 1 }), song());
-      assert.equal(await s.whenPlanReady(), true, 'un vrai résultat Timefold est appliqué');
-      assert.ok(['timefold', 'confirmed'].includes(s.solverPlan.source));
-      assert.deepEqual(names(s).slice(0, 3), placed, 'les lignes jusqu’à Elsa ne bougent pas');
-      assert.equal(s.select().ids[0], s.people.get(s.manualOrder[0]).id);
-    } finally { s.closeSolver(); }
-  });
-
 // Décision du gérant du 26 octobre : « Priorité » quand un titre est déjà
 // chargé dans KaraFun (envoyé pushDelaySec après le début du titre en cours,
 // pas encore commencé). Confirmé par le bar, le titre sort de KaraFun
@@ -1876,40 +1796,6 @@ function loadedEvening(options = {}) {
 function pulledBack(s, sel, forId) {
   return s.returnFromKaraFun(sel, { forId });
 }
-
-// Passe 17 : un titre retiré de KaraFun pour une priorité annulée reprend la
-// tête, l'annonce qui le suivait juste derrière lui (`then`) : un plan
-// Timefold adopté ne passe pas entre les deux. Faux solveur qui renverse tout
-// ce qui n'est pas fixé.
-classicTest('passe 17 : plan Timefold, l’annonce gardée derrière le titre revenu de KaraFun reste juste derrière lui', async () => {
-  const { s, people } = evening({ solverEnabled: true, solverBudgetMs: 100, continuousSolver: false, requirePresence: true });
-  const requests = [];
-  s.solverBridge = { available: true, lastError: null, close() {},
-    solve: async request => {
-      requests.push(request);
-      const ids = request.performances.map(row => row.id);
-      const order = [...ids.slice(0, request.pinnedUntil), ...ids.slice(request.pinnedUntil).reverse()];
-      return { requestId: request.requestId, order, seedScore: '0hard/-100medium/0soft', score: '0hard/-100medium/0soft', elapsedMs: 5 };
-    } };
-  try {
-    for (const p of Object.values(people)) s.confirm(p);
-    const stage = s.select(); s.commit(stage); // Paulo sur scène
-    s.skipUnconfirmed(people.Maud.id, 3); // Maud, la suivante, manque « Je suis là »
-    const loaded = s.select(); s.commit(loaded); // Gil chargé dans KaraFun, Maud annoncée ensuite
-    assert.equal(loaded.ids[0], people.Gil.id);
-    assert.equal(s.reservedNext?.personId, people.Maud.id);
-    const change = gesture(s, people.Karim, 0, stage.ids);
-    s.returnFromKaraFun(loaded, { forId: people.Karim.id, forAt: s.reservedNext.reservedAt, changeId: change.id });
-    s.undoLastManualChange(null, 'd'.repeat(64));
-    assert.equal(s.reservedNext?.personId, people.Gil.id);
-    assert.equal(s.reservedNext?.then?.personId, people.Maud.id);
-    s.chooseSong(people.Hugo, song(), 'append'); // changement réel : nouveau calcul
-    s.solverStatus();
-    await s.solverPromise;
-    assert.ok(requests.at(-1).pinnedUntil >= 2, `Gil et Maud sont fixés (${requests.at(-1).pinnedUntil})`);
-    assert.deepEqual(names(s, stage.ids).slice(0, 2), ['Gil', 'Maud']);
-  } finally { s.closeSolver(); }
-});
 
 // Passe 17 : deux priorités du bar l'une derrière l'autre (Jade, puis Karim
 // gardé derrière elle) ; pendant l'envoi de Jade, Karim dit « Pas prêt », puis
@@ -2530,8 +2416,7 @@ test('priorité sur un duo dont l’invitée est retenue par un report : pendant
 
 // Relecture (passe 7, test manquant) : « Retirer » du bar sur la ligne d'une
 // personne sans titre suivant, gestes en vigueur : les autres lignes gardent
-// leur place (staffRemove passe par _carryPlanAcross). Dans les deux modes :
-// seul l'ordre de départ dépend du mode.
+// leur place (staffRemove passe par _carryPlanAcross).
 test('« Retirer » du bar sur une ligne sans titre suivant, gestes en vigueur : les autres lignes ne bougent pas', () => {
   const s = new Scheduler(); s._event = () => {};
   let n = 1; const people = {};
@@ -2546,7 +2431,7 @@ test('« Retirer » du bar sur une ligne sans titre suivant, gestes en vigueur :
   const sing = () => { const sel = s.select(); s.commit(sel); s.songEnded(sel.ids); };
   sing(); gesture(s, people.P11, 4); sing(); sing(); gesture(s, people.P22, 0); sing();
   const before = view();
-  assert.deepEqual(before, s.opts.waitLine ? ['P12', 'P11', 'P30', 'P31', 'P32', 'P21'] : ['P21', 'P31', 'P11', 'P12', 'P32', 'P30']);
+  assert.deepEqual(before, ['P12', 'P11', 'P30', 'P31', 'P32', 'P21']);
   assert.ok(s.manualOrder.length > 0, 'gestes en vigueur');
   s.staffRemove(people.P31.id);
   assert.deepEqual(view(), before.filter(name => name !== 'P31'));
@@ -2582,6 +2467,13 @@ function secondRound18(options = {}) {
   for (const p of Object.values(ctx.people)) ctx.s.chooseSong(p, song(), 'append');
   ctx.s.opts.requirePresence = presence;
   return ctx;
+}
+// Rôles pris dans l'ordre de la file : Paulo, la personne dont le titre est
+// chargé (sinon la suivante), puis les autres lignes.
+function roles18(s, people, stage, loaded = null) {
+  const waiting = names(s, stage.ids).map(name => people[name]).filter(p => p && !stage.ids.includes(p.id) && !loaded?.ids.includes(p.id));
+  const [Paulo, Gil, Hugo, Ines, Elsa] = loaded ? [s.people.get(loaded.ids[0]), ...waiting] : waiting;
+  return { Paulo, Gil, Hugo, Ines, Elsa };
 }
 const newcomer18 = (s, name) => { const p = s.join({ tableId: String(20 + s.people.size), name, headcount: 1 }); s.chooseSong(p, song(), 'append'); return p; };
 // Envois suivants (présence confirmée pour chacun), en noms.
@@ -3009,28 +2901,6 @@ test('passe 19 : cinq priorités empilées sur une personne sautée annoncée : 
   for (const p of stack) gesture(s, p, 0, loaded.ids);
   const order = names(s, loaded.ids);
   assert.equal(order[5], 'Maud', `Maud juste après les cinq priorités (${order.join(', ')})`);
-});
-
-// Modes par tours : dans la file d'attente, la première chanson d'une voisine
-// qui arrive passe déjà devant quelqu'un qui vient de chanter, et cette place
-// cédée est refusée (test/wait-line.test.js, « refusé quand l’autre passerait
-// déjà devant sans elle »).
-classicTest('passe 19 : « Céder ma place » par une priorité gardée derrière une plus récente : le titre retiré pour elle prend sa place', () => {
-  const { s, people } = secondRound18();
-  const stage = s.select(); s.commit(stage);
-  const loaded = s.select(); s.commit(loaded);
-  const T = s.people.get(loaded.ids[0]);
-  const tr = { sel: loaded };
-  pullFor18(s, tr, people.Ines, stage.ids);
-  back18(s, tr);
-  gesture(s, people.Hugo, 0, stage.ids);
-  newcomer18(s, 'Zoe');
-  s.setHeadcount(people.Ines.tableId, 2);
-  const mate = s.join({ tableId: people.Ines.tableId, name: 'Inès bis' });
-  s.giveSpot(people.Ines, mate.id);
-  assert.deepEqual(names(s, stage.ids).slice(0, 2), ['Hugo', T.name]);
-  s.songEnded(stage.ids);
-  assert.deepEqual(sends18(s, 2), ['Hugo', T.name]);
 });
 
 // ------------------------------------------------------------------ passe 20
@@ -3834,7 +3704,7 @@ test('passe 22 : « Priorité » sur une annonce de la file qui garde une priori
   assert.deepEqual(sends18(s, 4), shown.slice(0, 4));
 });
 
-test('passe 22 : Timefold, une personne sautée arrivée au bout de son attente entre la priorité et le titre retiré qui l’attend : la chaîne gardée reste fixée', () => {
+test('passe 22 : une personne sautée arrivée au bout de son attente entre la priorité et le titre retiré qui l’attend : la chaîne gardée reste fixée', () => {
   const { s, people } = secondRound18({ requirePresence: true });
   for (const p of Object.values(people)) if (p !== people.Maud) s.confirm(p);
   const stage = s.select(); s.commit(stage);
@@ -3850,13 +3720,8 @@ test('passe 22 : Timefold, une personne sautée arrivée au bout de son attente 
   const R = people[others[3]];
   s.skipUnconfirmed(R.id, 3);
   s.songEnded(stage.ids);
-  let request = null;
-  s.solverBridge = { available: true, solve: r => { request = r; return new Promise(() => {}); } };
-  s._requestSolver('fp');
-  assert.ok(request, 'une demande part vers Timefold');
-  const seed = request.performances.map(row => s.people.get(row.owner).name);
-  assert.deepEqual(seed.slice(0, 4), [X.name, R.name, T.name, 'Maud'], seed.join(', '));
-  assert.equal(request.pinnedUntil, 4, 'priorité, personne sautée, titre retiré et personne gardée fixés');
+  const shown = names(s);
+  assert.deepEqual(shown.slice(0, 4), [X.name, R.name, T.name, 'Maud'], shown.join(', '));
 });
 
 test('passe 22, revu passe 23 : la personne sautée passe avant le titre retiré, dont le chanteur est l’invitée de son duo : il reprend le calcul, comme montré, sans rechanter deux passages plus tard', () => {
@@ -4438,14 +4303,12 @@ test('passe 26 : priorité donnée pendant un envoi puis glissée plus bas (ou �
 });
 
 
-classicTest('passe 26 : titre retiré devenu l’annonce en tête pendant l’envoi du duo de son invité (priorité donnée puis glissée plus bas, ou « Pas prêt ») : simple report à l’accusé, il passe un passage plus tard, comme montré', () => {
+test('passe 26 : titre retiré devenu l’annonce en tête pendant l’envoi du duo de son invité (priorité donnée puis glissée plus bas, ou « Pas prêt ») : simple report à l’accusé, il passe un passage plus tard, comme montré', () => {
   for (const variant of ['drag', 'defer']) {
     const { s, people } = secondRound18();
-    const { Paulo, Gil, Hugo, Ines } = people;
     const stage = s.select(); s.commit(stage);
-    assert.equal(label(s, stage), 'Maud');
     const loaded = s.select(); s.commit(loaded);
-    assert.equal(label(s, loaded), 'Paulo');
+    const { Paulo, Gil, Hugo, Ines } = roles18(s, people, stage, loaded);
     const tr = { sel: loaded };
     pullFor18(s, tr, Gil, stage.ids); back18(s, tr); // le titre de Paulo attend la priorité de Gil
     s.requestDuetJoin(Hugo, Paulo.id, Paulo.song.entryId); s.answerDuetJoin(Paulo, Paulo.song.entryId, Hugo.id, true);
@@ -4453,7 +4316,7 @@ classicTest('passe 26 : titre retiré devenu l’annonce en tête pendant l’en
     for (const n of ['Nina', 'Nora', 'Noe']) newcomer18(s, n);
     s.songEnded(stage.ids);
     const P = s.select(); const excl = P.consumedIds || P.ids;
-    assert.equal(label(s, P), 'Gil & Hugo');
+    assert.equal(label(s, P), `${Gil.name} & ${Hugo.name}`);
     // Pendant l'envoi, comme la route du bar : « Priorité » à Ines, le titre
     // de Paulo la suit en maillon `pulled` ; Ines glissée plus bas ou « Pas
     // prêt » : il devient l'annonce en tête alors que Hugo chante dans ce passage.
@@ -4475,7 +4338,7 @@ classicTest('passe 26 : titre retiré devenu l’annonce en tête pendant l’en
     const after = names(s);
     // « Pas prêt » : le report d'Ines arrive au bout au même passage que le
     // simple report du titre retiré, qui passe d'abord.
-    assert.deepEqual(after.slice(0, 3), ['Nina', 'Paulo & Hugo', variant === 'drag' ? 'Nora' : 'Ines'],
+    assert.deepEqual(after.slice(0, 3), ['Nina', `${Paulo.name} & ${Hugo.name}`, variant === 'drag' ? 'Nora' : Ines.name],
       `${variant} : après l’accusé ${after.join(', ')}`);
     assert.deepEqual(after, during, `${variant} : pendant l’envoi ${during.join(', ')} | après l’accusé ${after.join(', ')}`);
     const sent = sends18(s, 4);
@@ -4528,11 +4391,11 @@ test('passe 26 : pendant un envoi, la personne sautée devenue l’annonce en t�
 });
 
 
-classicTest('passe 26 : titre retiré dont le chanteur vient de chanter en invité du duo sur scène, sa priorité prend fin (« Pas prêt », « Annuler », « Recalculer la file ») : il reprend le calcul, sans simple report', () => {
+test('passe 26 : titre retiré dont le chanteur vient de chanter en invité du duo sur scène, sa priorité prend fin (« Pas prêt », « Annuler », « Recalculer la file ») : il reprend le calcul, sans simple report', () => {
   for (const variant of ['pasPret', 'undo', 'recalc']) {
     for (const when of ['after', 'during']) {
       const { s, people } = secondRound18();
-      const S = people.Maud, T = people.Gil, J = people.Jade;
+      const [S, T, J] = names(s).map(name => people[name]);
       s.requestDuetJoin(T, S.id, S.song.entryId); s.answerDuetJoin(S, S.song.entryId, T.id, true);
       const stage = s.select(); s.commit(stage); // Maud & Gil sur scène
       assert.deepEqual(stage.ids, [S.id, T.id]);
@@ -5212,16 +5075,16 @@ test('passe 27 : titre retiré dont la personne chante en invitée d’un duo pr
   }
 });
 
-classicTest('passe 27 : l’invitée quitte le duo déjà chargé qui avait mis le titre retiré en simple report : il reprend sa place, comme si elle l’avait quitté avant l’envoi', () => {
+test('passe 27 : l’invitée quitte le duo déjà chargé qui avait mis le titre retiré en simple report : il reprend sa place, comme si elle l’avait quitté avant l’envoi', () => {
   const run = (variant, when) => {
     const { s, people } = secondRound18();
-    const { Paulo, Gil, Hugo, Ines } = people;
     const stage = s.select(); s.commit(stage);
     const loaded = s.select(); s.commit(loaded);
+    const { Paulo, Gil, Hugo, Ines, Elsa } = roles18(s, people, stage, loaded);
     const tr = { sel: loaded };
     // `kept` : une priorité plus ancienne gardée derrière celle de Gil, que
     // l'accusé fait passer en tête quand le titre ne peut pas la suivre.
-    if (variant === 'kept') gesture(s, people.Elsa, 0, stage.ids);
+    if (variant === 'kept') gesture(s, Elsa, 0, stage.ids);
     pullFor18(s, tr, Gil, stage.ids); back18(s, tr); // le titre de Paulo attend la priorité de Gil
     s.requestDuetJoin(Hugo, Paulo.id, Paulo.song.entryId); s.answerDuetJoin(Paulo, Paulo.song.entryId, Hugo.id, true);
     s.requestDuetJoin(Hugo, Gil.id, Gil.song.entryId); s.answerDuetJoin(Gil, Gil.song.entryId, Hugo.id, true);
@@ -5248,11 +5111,11 @@ classicTest('passe 27 : l’invitée quitte le duo déjà chargé qui avait mis 
   }
 });
 
-classicTest('passe 27 : l’invitée quitte le duo déjà chargé qui retenait le report arrivé au bout de son propre duo : il est annoncé, comme si elle l’avait quitté avant l’envoi', () => {
+test('passe 27 : l’invitée quitte le duo déjà chargé qui retenait le report arrivé au bout de son propre duo : il est annoncé, comme si elle l’avait quitté avant l’envoi', () => {
   const run = when => {
     const { s, people } = secondRound18();
-    const { Paulo, Gil, Hugo } = people;
     const stage = s.select(); s.commit(stage);
+    const { Paulo, Gil, Hugo } = roles18(s, people, stage);
     s.requestDuetJoin(Hugo, Paulo.id, Paulo.song.entryId); s.answerDuetJoin(Paulo, Paulo.song.entryId, Hugo.id, true);
     s.requestDuetJoin(Hugo, Gil.id, Gil.song.entryId); s.answerDuetJoin(Gil, Gil.song.entryId, Hugo.id, true);
     if (when === 'before') s.leaveDuet(Hugo, Gil.id, Gil.song.entryId);
