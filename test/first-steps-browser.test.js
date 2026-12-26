@@ -317,6 +317,8 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   await press(page, 'Passer le guide');
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
   assert.deepEqual([(await call('/api/staff/first-steps')).body, (await state()).tables.some(x => x.id === 'Essai')], [{ done: true, step: 'ready', karafun: 'never' }, false]);
+  // La fermeture recule d'une étape : finie, avant de recharger.
+  await page.waitForFunction(() => !history.state?.dialog);
   await page.reload();
   await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
   assert.equal(await page.locator('#firstSteps').isVisible(), false);
@@ -353,7 +355,7 @@ test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore 
   assert.equal(await page.locator('.fs-qr').count(), 0, 'déjà sur un téléphone : pas de QR');
   assert.equal((await first.state()).staffPhones, 0, 'rien n’est gardé sans le demander');
   await press(page, 'Mettre l’icône');
-  await page.getByText('Sur l’écran d’accueil').waitFor();
+  await page.locator('.fs-steps', { hasText: 'Sur l’écran d’accueil' }).waitFor();
   assert.ok(await fits(page));
   const kept = () => new URL(page.url()).searchParams.get('key');
   const phoneKey = kept();
@@ -367,7 +369,7 @@ test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore 
   // L'icône redemandée sur la même page : toujours la même clé.
   await page.evaluate(() => document.getElementById('phoneBtn').click());
   await press(page, 'Mettre l’icône');
-  await page.getByText('Sur l’écran d’accueil').waitFor();
+  await page.locator('.fs-steps', { hasText: 'Sur l’écran d’accueil' }).waitFor();
   assert.deepEqual([kept(), (await first.state()).staffPhones], [phoneKey, 1]);
   await page.goto('about:blank');
   await page.goto(`${first.base}/staff?key=${first.key}#telephone`);
@@ -385,7 +387,7 @@ test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore 
   await page.locator('#phoneBtn').click();
   await title(page, 'La page du bar sur votre téléphone');
   await press(page, 'Mettre l’icône');
-  await page.getByText('Sur l’écran d’accueil').waitFor();
+  await page.locator('.fs-steps', { hasText: 'Sur l’écran d’accueil' }).waitFor();
   assert.deepEqual([kept(), (await second.state()).staffPhones], [phoneKey, 1], 'le même téléphone garde sa clé');
   await page.locator('.fs-foot .btn').click();
   assert.equal((await second.call('/api/staff/phone-forget', {})).status, 200);
