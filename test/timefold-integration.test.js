@@ -1503,6 +1503,15 @@ test('demande à Timefold : nombre de mouvements fixé par la file et le budget,
   // 12 titres : 11 170 mouvements par seconde.
   assert.deepEqual(sent.map(([r, o]) => [r.performances.length, r.budgetMs, r.moveLimit, o.keepPace]),
     [[12, 3000, 33510, true], [12, 30000, 335100, false]]);
+  // Trois titres : six ordres possibles, 6 000 mouvements au lieu de 90 000.
+  const few = new Scheduler({ solverEnabled: true, continuousSolver: false, waitLine: false });
+  for (let k = 0; k < 3; k++) {
+    few.chooseSong(few.join({ tableId: `T${k}`, name: `P${k}`, headcount: 1 }), { songId: 9800 + k, title: `Titre ${k}`, artist: 'Test' });
+  }
+  few.solverBridge = s.solverBridge;
+  few.forceReplan();
+  assert.equal(sent.at(-1)[0].performances.length, 3);
+  assert.equal(sent.at(-1)[0].moveLimit, 6000);
 });
 
 test('vraie JVM : la recherche s’arrête au nombre de mouvements, même ordre quel que soit le temps permis',
@@ -1519,6 +1528,24 @@ test('vraie JVM : la recherche s’arrête au nombre de mouvements, même ordre 
       const late = await ask('c', { budgetMs: 200, moveLimit: 1000000 });
       assert.equal(late.order.length, 90);
       await assert.rejects(ask('d', { moveLimit: -1 }), /Limite de mouvements invalide/);
+    } finally { bridge.close(); }
+  });
+
+// Timefold garde les essais d'une étape qui n'aboutit pas : deux titres à
+// classer pendant 30 s épuisaient 96 Mo.
+test('vraie JVM : deux titres à classer, une longue recherche tient dans peu de mémoire',
+  { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
+    const bridge = new TimefoldBridge({ jar: JAR, settleMs: 0, env: { ...process.env, KARAOKE_SOLVER_JVM_ARGS: '-Xmx32m' } });
+    const s = new Scheduler({ solverEnabled: true, continuousSolver: false, waitLine: false });
+    try {
+      for (let k = 0; k < 2; k++) {
+        s.chooseSong(s.join({ tableId: `T${k}`, name: `P${k}`, headcount: 1 }), { songId: 9900 + k, title: `Titre ${k}`, artist: 'Test' });
+      }
+      let answer;
+      s.solverBridge = { available: true, close() {}, solve: (request, options) => (answer = bridge.solve(request, options)) };
+      s.forceReplan();
+      assert.equal((await answer).order.length, 2);
+      assert.equal(bridge.available, true);
     } finally { bridge.close(); }
   });
 
