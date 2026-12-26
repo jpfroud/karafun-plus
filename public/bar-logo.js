@@ -11,23 +11,39 @@
 
   // Cadre utile d'une image (pixels RGBA) et fond à lui donner. Coins
   // transparents : `tone`, clair ou sombre selon le dessin. Coins d'une même
-  // couleur : ce fond, gardé. Sinon, une photo : rien n'est retiré.
+  // couleur : ce fond, gardé. Sinon, une photo : rien n'est retiré. `reach` : du
+  // centre du cadre au point du dessin le plus loin, pour les icônes rondes.
   function logoFrame(data, width, height) {
     const corners = [0, width - 1, (height - 1) * width, height * width - 1].map(pixel => pixel * 4);
     const clear = corners.some(i => data[i + 3] < 128);
     const differs = i => [0, 1, 2].reduce((sum, channel) => sum + Math.abs(data[i + channel] - data[channel]), 0) > 48;
-    if (!clear && corners.some(differs)) return { x: 0, y: 0, width, height, tone: null, color: null };
+    if (!clear && corners.some(differs)) return { x: 0, y: 0, width, height, reach: Math.hypot(width, height) / 2, tone: null, color: null };
+    const drawn = i => clear ? data[i + 3] >= 32 : differs(i);
     let left = width, right = -1, top = height, bottom = -1, light = 0, count = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
-      if (clear ? data[i + 3] < 32 : !differs(i)) continue;
+      if (!drawn(i)) continue;
       left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = y;
       light += luma(data, i); count++;
     }
     if (!count) return null;
-    return { x: left, y: top, width: right - left + 1, height: bottom - top + 1,
+    let reach = 0;
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+      if (drawn((y * width + x) * 4)) reach = Math.max(reach, Math.hypot(Math.abs(x - (left + right) / 2) + 0.5, Math.abs(y - (top + bottom) / 2) + 0.5));
+    }
+    return { x: left, y: top, width: right - left + 1, height: bottom - top + 1, reach,
       tone: !clear ? null : light / count < 0.47 ? 'light' : 'dark',
       color: clear ? null : `rgb(${data[0]}, ${data[1]}, ${data[2]})` };
+  }
+
+  // Icônes de l'écran d'accueil, en parts du côté : `side`, largeur et hauteur du
+  // dessin au plus ; `reach`, son point le plus loin du centre. L'iPhone arrondit
+  // les coins ; Android peut tailler un rond de 0,4 (zone sûre des « maskable »).
+  const ICONS = { 180: { side: 0.84, reach: 0.56 }, 192: { side: 0.8, reach: 0.4 }, 512: { side: 0.8, reach: 0.4 } };
+  function iconBox(frame, size) {
+    const { side, reach } = ICONS[size];
+    const fit = size * Math.min(side / frame.width, side / frame.height, reach / frame.reach);
+    return { x: (size - frame.width * fit) / 2, y: (size - frame.height * fit) / 2, width: frame.width * fit, height: frame.height * fit };
   }
 
   const unreadable = () => new Error('Image illisible : choisis un fichier PNG, JPEG, WebP ou SVG.');
@@ -51,8 +67,8 @@
     return canvas;
   }
 
-  // Rend { tone, image(tone) } : le fond proposé (null : l'image a déjà le sien)
-  // et l'image à envoyer pour un fond donné.
+  // Rend { tone, image(tone), icons(tone) } : le fond proposé (null : l'image a
+  // déjà le sien), l'image à envoyer pour un fond donné, et ses icônes en PNG.
   async function prepareLogo(file) {
     if (file.size > 20 * 1024 * 1024) throw new Error('Image trop lourde : 20 Mo au plus.');
     const source = await loadImage(file);
@@ -63,7 +79,15 @@
     pen.drawImage(source, 0, 0, work.width, work.height);
     const frame = logoFrame(pen.getImageData(0, 0, work.width, work.height).data, work.width, work.height);
     if (!frame) throw new Error('Cette image est vide : choisis-en une autre.');
-    return { tone: frame.tone, image(tone = frame.tone) {
+    const icon = (size, tone) => {
+      const canvas = canvasOf(size, size), out = canvas.getContext('2d'), box = iconBox(frame, size);
+      out.imageSmoothingQuality = 'high';
+      out.fillStyle = tone ? TONES[tone] : frame.color || TONES.dark;
+      out.fillRect(0, 0, size, size);
+      out.drawImage(work, frame.x, frame.y, frame.width, frame.height, box.x, box.y, box.width, box.height);
+      return canvas.toDataURL('image/png');
+    };
+    return { tone: frame.tone, icons: (tone = frame.tone) => Object.fromEntries(Object.keys(ICONS).map(size => [size, icon(Number(size), tone)])), image(tone = frame.tone) {
       const color = tone ? TONES[tone] : frame.color;
       const margin = color ? 0.12 : 0;
       const fit = Math.min(1, WIDTH / (frame.width + 2 * margin * frame.height), HEIGHT / (frame.height * (1 + 2 * margin)));
@@ -81,6 +105,6 @@
     } };
   }
 
-  if (typeof module === 'object') module.exports = { logoFrame };
+  if (typeof module === 'object') module.exports = { logoFrame, iconBox };
   else scope.prepareLogo = prepareLogo;
 })(typeof window === 'object' ? window : null);

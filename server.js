@@ -843,10 +843,10 @@ function loadBarOptions() {
 const barOptions = loadBarOptions();
 // Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
 const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog,
-  initialName: hosted.barName });
+  initialName: hosted.barName, appName: hosted.appName });
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
-  views: alertViews, site: phoneBase });
+  views: alertViews, site: phoneBase, icon: () => barIdentity.icon(192) });
 // Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
 const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 // Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
@@ -4562,6 +4562,8 @@ function staffState(req) {
     defaultOptions: defaultOptionsState(),
     // Nom et logo du bar, ou null ; barError quand leur fichier est illisible.
     bar: barIdentity.view(), barError: barIdentity.error(),
+    // Logo d'avant ses icônes, ou qui vient de changer : la page du bar les dessine.
+    ...(barIdentity.iconMissing() ? { barIconMissing: true } : {}),
     // Mode hébergé : réservé au bar, absent sinon.
     ...(hosted.enabled ? { hosted: hosted.view() } : {}),
     ...(songAllowance.limited() ? { songAllowance: songAllowance.view(songsSent()) } : {}),
@@ -4893,10 +4895,17 @@ const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', 
 // la page des chanteurs ne charge que pour scanner.
 const QR_READER = { '/qr/decode.js': 'qr/decode.js', '/qr/index.js': 'qr' };
 const staticFile = createStaticFiles();
-// Application posée sur l'écran d'accueil : elle porte le nom du bar, dans la
-// page pour l'iPhone, dans le manifeste pour Android. Rien d'autre n'y change :
-// ce qui l'identifie sur Android reste l'adresse d'où elle vient.
+// Application posée sur l'écran d'accueil : elle porte le nom et le logo du bar,
+// dans la page pour l'iPhone, qui les lit sans attendre un script, dans le
+// manifeste pour Android. Rien d'autre n'y change : ce qui l'identifie sur
+// Android reste l'adresse d'où elle vient. La page du bar prend le logo, et garde
+// son propre nom : les deux icônes se distinguent sur le même téléphone.
 const APP_TITLE = '<meta name="apple-mobile-web-app-title" content="Karaoké">';
+const barIcon = src => barIdentity.icon(Number(/\d+/.exec(src)[0])) || src;
+function withBarIcon(file, buf) {
+  if (!['client.html', 'staff.html', 'manifest.webmanifest'].includes(file) || !barIdentity.icon(180)) return buf;
+  return Buffer.from(buf.toString('utf8').replace(/(?<=(?:href=|"src": )")\/icon-\d+\.png(?=")/g, barIcon));
+}
 function withBarName(file, buf) {
   if (file !== 'client.html' && file !== 'manifest.webmanifest') return buf;
   const app = barIdentity.app();
@@ -4916,7 +4925,7 @@ const withPageErrors = (file, buf, mode) => !report || mode || !PAGE_ERRORS[file
   Buffer.from(buf.toString('utf8').replace('<title>', () => `<script src="/page-errors.js" data-page="${PAGE_ERRORS[file]}"></script><title>`));
 const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => fs.readFile(path.resolve(PUB, file), (err, buf) => {
   if (err) return send(res, 404, 'Introuvable', 'text/plain');
-  const { raw, gzip, policy } = staticFile(mode ? `${mode}-${file}` : file, withPageErrors(file, withAssist(withBarName(file, buf), mode), mode)), zipped = acceptsGzip(res.req);
+  const { raw, gzip, policy } = staticFile(mode ? `${mode}-${file}` : file, withPageErrors(file, withAssist(withBarName(file, withBarIcon(file, buf)), mode), mode)), zipped = acceptsGzip(res.req);
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
   res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
@@ -4924,8 +4933,14 @@ const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => 
   res.end(zipped ? gzip : raw);
 });
 
-function sendLogo(res, p) {
-  const logo = barIdentity.logo(p.slice(6));
+// Logo du bar et ses icônes, publics comme la page : leur adresse change avec eux.
+const isBarImage = p => p.startsWith('/logo/') || p.startsWith('/bar-icon/');
+function sendBarImage(res, p) {
+  const logo = barIdentity.iconFile(p) || barIdentity.logo(p.slice('/logo/'.length));
+  // Page ouverte avant un changement de logo, posée ensuite sur l'écran d'accueil :
+  // l'icône de maintenant, jamais une icône vide.
+  const [, size] = !logo && /^\/bar-icon\/[a-f0-9]{16}-(180|192|512)\.png$/.exec(p) || [];
+  if (size) return send(res, 302, '', 'text/plain; charset=utf-8', { Location: barIdentity.icon(size) || `/icon-${size}.png` });
   return logo ? send(res, 200, logo.buf, logo.type, { 'Cache-Control': 'public, max-age=31536000, immutable' })
     : send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
 }
@@ -5026,7 +5041,7 @@ async function assistRequest(req, res, u, mode) {
     if (p === '/' || (p === '/staff' && u.searchParams.has('key'))) return send(res, 303, '', 'text/plain; charset=utf-8', { Location: '/staff' });
     if (p === '/staff') return sendFile(res, 'staff.html', 'text/html; charset=utf-8', 200, { assist: mode });
     if (assist.FILES.includes(p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
-    if (p.startsWith('/logo/')) return sendLogo(res, p);
+    if (isBarImage(p)) return sendBarImage(res, p);
     if (p === '/api/staff/state') return send(res, 200, assist.stateFor(staffState(req), mode));
   }
   if (mode === 'view') return send(res, 403, assist.VIEW_REFUSED);
@@ -8268,6 +8283,11 @@ const handlers = {
     barIdentity.save({ ...('name' in body ? { name: body.name } : {}), ...('logo' in body ? { logo: body.logo } : {}) });
     return { ok: true, bar: barIdentity.view() };
   },
+  // Icônes du logo `logo`, dessinées par la page du bar.
+  'POST /api/staff/bar/icons': async (req, res, body) => {
+    barIdentity.saveIcons({ logo: body.logo, images: body.images });
+    return { ok: true };
+  },
   // « Enregistrer comme options par défaut » (Plus › Fin de soirée) : les
   // options de ce soir deviennent celles de chaque nouvelle soirée et de
   // « Remettre les options par défaut ». Toujours accepté, même sans écart.
@@ -9232,8 +9252,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/page-errors.js' && report) return sendFile(res, 'page-errors.js', JAVASCRIPT);
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);
-      // Logo du bar, public comme la page : son adresse change avec lui.
-      if (p.startsWith('/logo/')) return sendLogo(res, p);
+      if (isBarImage(p)) return sendBarImage(res, p);
       if (p === '/api/state') {
         const me = sched.person(u.searchParams.get('token') || '');
         if (me && !u.searchParams.has('table')) {

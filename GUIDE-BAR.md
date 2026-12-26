@@ -190,8 +190,10 @@ Les clients les voient sans que l'en-tête de leur page prenne plus de place (se
 
 - **en haut de leur page** : le logo remplace le micro 🎤, le nom du bar se place au-dessus de celui de la table ; le nom sert aussi de titre à l'onglet du navigateur ;
 - **à leur arrivée**, dans la fenêtre qui demande leur prénom ;
-- **sous l'icône de l'application**, chez qui la pose sur son téléphone (le nom seulement, pas le logo). Un téléphone n'y montre qu'une douzaine de lettres : au-delà, le nom perd son article (« Comptoir du Port » pour « Le Comptoir du Port ») et le téléphone coupe la suite. Règle le nom avant la soirée : une icône déjà posée garde le sien, et il faut la supprimer puis la reposer pour en changer ;
+- **sur l'écran d'accueil de leur téléphone**, chez qui y pose la page : le logo sert d'icône, entier et sur son fond (sans logo, le micro), et le nom s'écrit dessous. Un téléphone n'y montre qu'une douzaine de lettres : au-delà, le nom perd son article (« Comptoir du Port » pour « Le Comptoir du Port ») et le téléphone coupe la suite. Règle-les avant la soirée : une icône déjà posée ne change pas, il faut la retirer puis la remettre ;
 - **sur les QR imprimés** : réimprime ceux d'avant si tu veux qu'ils les portent, les anciens restent valables.
+
+L'icône de la page du bar prend aussi le logo, et s'appelle toujours « Page du bar ». Un logo enregistré avec une version plus ancienne sert aussi : ouvre la page du bar une fois après la mise à jour, elle prépare l'icône toute seule.
 
 Une image du PC ou du téléphone convient : la page la réduit et la pose sur un fond uni. Pour un logo sans fond, choisis « Clair » ou « Sombre » selon ce qui se lit le mieux. Pour les enlever, « Retirer le logo » ou un nom vide, puis « Enregistrer » : la page des clients redevient celle d'origine.
 
@@ -874,7 +876,7 @@ Une pastille sur l'onglet « Ma table » compte les demandes qui attendent, cell
 | **iPhone ou iPad** (iOS 17.2 ou plus récent), avec Safari, Chrome, Firefox ou Edge | trois gestes, que la page montre : Partager, « Sur l'écran d'accueil », puis ouvrir l'icône, qui propose les notifications. Apple n'accorde aux sites ni bouton d'installation, ni notification dans le navigateur. |
 | **iPhone ou iPad**, avec Brave, Opera, ou une page ouverte dans Instagram, Snapchat… | « Continuer dans Safari » : ces applications ne savent pas poser l'icône. Sa place et ses chansons l'y suivent, sans nouvelle inscription, puis viennent les trois gestes. Brave demande d'abord la permission d'ouvrir Safari. |
 
-**L'application au nom de ton bar** (« Karaoké » si tu n'en as pas réglé). C'est la page elle-même, avec son icône sur le téléphone : gratuite, sans compte, et elle se supprime comme les autres. Elle ouvre directement la place de la personne, sans rescanner. Si tu la changes de table en cours de soirée, l'application le dit et montre « Ouvrir ma place ».
+**L'application au nom et au logo de ton bar** (« Karaoké » et un micro si tu n'en as pas réglé). C'est la page elle-même, avec son icône sur le téléphone : gratuite, sans compte, et elle se supprime comme les autres. Elle ouvre directement la place de la personne, sans rescanner. Si tu la changes de table en cours de soirée, l'application le dit et montre « Ouvrir ma place ».
 
 - **Un autre soir** : elle ouvre l'application, touche « Scanner un QR », vise le QR de sa table et s'inscrit. Tous les QR du bar conviennent : table, personne seule, événement privé, reprise. Scanner avec l'appareil photo marche aussi : l'application retrouve ensuite la place. Le même bouton est en bas de « Ma table ».
 - **Dans un autre bar** qui utilise ce programme : le même bouton montre l'adresse de cet autre bar et l'ouvre dans le navigateur, où il propose sa propre application. Un bar, une icône.

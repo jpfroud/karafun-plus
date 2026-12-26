@@ -67,6 +67,17 @@ function evening({ disk = memoryDisk(), clock = { at: START }, ...options } = {}
   };
   return { alerts, state, alice, clock, disk, rows, logs, answers, subscribe, open, wait, invite, call };
 }
+test('icône : celle du logo du bar, à son adresse entière ; sans logo, le message n’en porte pas', async () => {
+  const sent = [];
+  let icon = null;
+  const { alerts, subscribe } = evening({ icon: () => icon, send: async (phone, message) => { sent.push(message.notification.icon); return 201; } });
+  const id = subscribe();
+  await alerts.hello(id, { table: '1', path: '/t/1/lien' });
+  icon = '/bar-icon/0123456789abcdef-192.png';
+  await alerts.hello(id, { table: '1', path: '/t/1/lien' });
+  assert.deepEqual(sent, [undefined, `https://chant.exemple.fr${icon}`]);
+});
+
 const DUO = 'Zoé propose un duo à Alice', CALL = 'Karaoké : duo ouvert';
 
 test('demande vue puis page refermée sans réponse : un rappel après une minute, un seul ; disparue puis revenue, elle sonne', async () => {

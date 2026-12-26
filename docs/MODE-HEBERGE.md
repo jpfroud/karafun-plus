@@ -75,7 +75,7 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 
 ## Ce que voit le bar
 
-- **Nom de l'application** : en haut de la page du bar et dans le titre de son onglet. La page des clients garde ses mots.
+- **Nom de l'application** : en haut de la page du bar et dans le titre de son onglet. La page des clients garde ses mots ; ce nom y sert seulement sous l'icône de l'écran d'accueil, quand le bar n'a pas de nom.
 - **Nom du bar** : déjà rempli, et montré aux clients. Il suit le fichier jusqu'au premier « Enregistrer » du bar dans « Nom et logo » ; ensuite, le choix du bar l'emporte toujours, même un nom vide.
 - **Lien de retour** : à côté du nom de l'application.
 - **Page du bar sur un téléphone** : `staffPhoneLink` mène à la page de l'hébergeur qui connecte le téléphone du bar. Il remplace le QR de l'application, qui ne suffit pas quand l'hébergeur a sa propre connexion.
@@ -86,7 +86,7 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Assistance en cours** : « Quelqu'un vous aide en ce moment », et si cette personne regarde ou peut agir. Ce bandeau ne se ferme pas ; il disparaît à l'heure `until`.
 - **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
-Les clients ne reçoivent que le nom du bar.
+Les clients ne reçoivent que le nom du bar et, s'il n'en a pas, celui de l'application, sous l'icône de l'écran d'accueil.
 
 ## KaraFun lâché à la fermeture de la soirée
 
@@ -249,7 +249,7 @@ L'hébergeur peut présenter la page du bar à quelqu'un qui l'aide, sans lui do
 
 **Conditions.** L'en-tête compte seulement sur le port du bar, avec l'hôte de `KARAOKE_STAFF_URL`, depuis un relais de `KARAOKE_TRUSTED_PROXIES`. Ailleurs, il est ignoré. Il l'emporte sur la clé du bar, qui n'ajoute rien.
 
-**Regarder** ouvre `/`, `/staff`, `/app.css`, `/bar-logo.js`, `/icon-180.png`, `/icon-192.png`, `/logo/*` et `/api/staff/state`, en `GET` et `HEAD`. Le reste répond `403`, code `ASSIST_VIEW`.
+**Regarder** ouvre `/`, `/staff`, `/app.css`, `/bar-logo.js`, `/icon-180.png`, `/icon-192.png`, `/logo/*`, `/bar-icon/*` et `/api/staff/state`, en `GET` et `HEAD`. Le reste répond `403`, code `ASSIST_VIEW`.
 
 **Agir** ajoute ces `POST` de `/api/staff/` :
 
