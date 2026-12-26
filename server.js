@@ -529,7 +529,7 @@ function journalNames(fields = {}, type = null) {
 // morceau découpé, seulement les personnes déjà dans son meta.roster, ou
 // qu'une de ses lignes inscrit ou cite (journalNames).
 function journalRoster() {
-  for (const t of sched.tables.values()) journal.table(t.id, { name: t.name, individual: t.individual });
+  for (const t of sched.tables.values()) if (t.id !== trialTableId()) journal.table(t.id, { name: t.name, individual: t.individual });
   const piece = pieceMeta();
   let known = null;
   if (piece) {
@@ -540,18 +540,40 @@ function journalRoster() {
     }
   }
   for (const person of sched.people.values()) {
-    if (person.nameRequired) continue;
+    if (person.nameRequired || inTrial(person.id)) continue;
     if (piece && !inRoster(piece, person.id) && !known.has(person.id)) continue;
     journal.person(person.id, { name: person.name, tableId: person.tableId });
   }
+}
+// Essai du guide « Premiers pas » : sa table, ses personnes (sa chanson peut finir
+// après leur départ) et la scène qu'elles occupent. `trialTableId` attend le guide.
+let trialTableId = () => null;
+let trialOnStage = false;
+const trialPeople = new Set();
+const isTrialTable = id => id != null && id === trialTableId();
+function inTrial(pid) {
+  const person = sched.people.get(pid);
+  return person && !person.withdrawnAt ? isTrialTable(person.tableId) : trialPeople.has(pid);
+}
+const onlyTrial = ids => ids.length > 0 && ids.every(inTrial);
+function trialEvent(type, fields) {
+  if (type.startsWith('stage.')) return trialOnStage;
+  const ids = [fields?.personId, fields?.ownerId, ...(Array.isArray(fields?.ids) ? fields.ids : [])].filter(id => typeof id === 'string');
+  return ids.length ? onlyTrial(ids) : isTrialTable(fields?.tableId);
+}
+// Passage noté sur scène ; celui de l'essai ne reste pas dans « Derniers passages ».
+function recordStage(sel, at) {
+  const entry = sched.recordStage(sel, at);
+  if (entry && onlyTrial(sel.ids)) sched.stageHistory = sched.stageHistory.filter(item => item !== entry);
 }
 function journalEvent(type, fields = {}) {
   // QR ouvert sans prénom (peut-être abandonné) : rien au journal tant que la
   // personne ne s'est pas vraiment inscrite. Les statistiques l'ignorent.
   if (typeof fields?.personId === 'string' && sched.people.get(fields.personId)?.nameRequired) return null;
-  // Inscription à la table d'essai du guide : hors du rapport de l'hébergeur.
-  if (type === 'person.joined' && report && fields.tableId === firstSteps.trialTable()) fields = { ...fields, trial: true };
-  try { journalNames(fields, type); } catch (_) { /* noms au mieux */ }
+  // Essai du guide : au journal, mais hors des statistiques et du rapport.
+  if (type === 'person.joined' && isTrialTable(fields.tableId)) trialPeople.add(fields.personId);
+  if (trialEvent(type, fields)) fields = { ...fields, trial: true };
+  else try { journalNames(fields, type); } catch (_) { /* noms au mieux */ }
   return journal.append(type, fields);
 }
 sched.onEvent = journalEvent;
@@ -828,6 +850,7 @@ const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-p
   // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
   fresh: () => !anyCodeAnswered && !CODE && !sched.people.size && [...sched.tables.keys()].every(id => id === '1' || id === 'Comptoir') && !journal.list().some(evening => evening.people > 0),
   trial: { create: createTrialTable, facts: trialFacts, remove: removeTrialTable } });
+trialTableId = () => firstSteps.trialTable();
 // Rapport d'état pour l'hébergeur (lib/report.js) ; null hors mode hébergé.
 const report = hosted.enabled ? createReport({ file: path.join(STORE, 'data', 'suivi.json'), disk: fs, persistent: !DEMO, log: line => appLog(line) }) : null;
 let trialOpened = null; // table d'essai dont un téléphone a ouvert la page
@@ -1129,6 +1152,29 @@ function ensureSoloGroup() {
 function analyze() {
   if (!bridge || !bridge.ready) return analyzeState();
   return analyzeState(bridge.queue, bridge.status);
+}
+
+// Ce que montrent les pages. Lien coupé sans que personne l'ait voulu : la
+// dernière file vue dans KaraFun, jusqu'à son retour ; analyze(), qui décide de
+// tout le reste, la dit vide. Oubliée quand le bar ou l'hébergeur déconnecte
+// KaraFun (le bar a pu s'en servir), avec un autre code et à la nouvelle soirée.
+// KaraFun fermé rend à chaque essai de connexion une session vide, close
+// aussitôt : une lecture qui n'a pas tenu 10 s rend la file d'avant.
+let lastSeen = null; // { code, queue, status }
+let seenBefore = null, seenSince = null;
+function noteSeenKaraFun(b) {
+  if (!b.ready) {
+    if (seenSince != null && Date.now() - seenSince < 10000 && seenBefore) lastSeen = seenBefore;
+    seenSince = null;
+    return;
+  }
+  if (seenSince == null) { seenSince = Date.now(); seenBefore = lastSeen; }
+  lastSeen = { code: b.code, queue: b.queue, status: b.status };
+}
+function forgetSeenKaraFun() { lastSeen = seenBefore = null; }
+function shownState() {
+  if (bridge?.ready || !lastSeen || lastSeen.code !== bridge?.code) return analyze();
+  return analyzeState(lastSeen.queue, lastSeen.status);
 }
 
 // Titre ou Battle « Hors rotation », que KaraFun ne montre plus (KaraFunBridge#_noteHidden).
@@ -1468,6 +1514,8 @@ function battleModeAnswer(answer) {
 // Événements du pont KaraFun que la file suit. Ils tournent hors de
 // l'écouteur du WebSocket (setImmediate) : chacun a son filet.
 function wireBridge(b) {
+  // État illisible : sync(), juste après, le dit au bar.
+  b.on('change', () => { try { noteSeenKaraFun(b); } catch (_) { /* la dernière file lue reste */ } });
   b.on('change', () => setImmediate(safeSync));
   b.on('change', () => shielded('Code KaraFun qui a marché non retenu', noteCodeAnswered));
   b.on('add-options-refused', add => setImmediate(() => shielded('Nouvel envoi sans réglages non traité', () => resendWithoutOptions(add))));
@@ -2629,7 +2677,7 @@ function sync() {
             // message illisible : en pleine chanson, rien n'y est rattrapé.
             ...(alertJustEnded ? { liveChecked: String(hit.queueId) } : {}),
             ...(done.sentSettings ? { sentSettings: done.sentSettings } : {}) });
-          sched.recordStage(done.sel, now);
+          recordStage(done.sel, now);
           sched.note(`« ${done.sel.song.title} » a commencé sur scène pendant le retrait ; elle continue.`, 'stage');
         } else {
           // Suivi sans commit() : s'il passe malgré tout sur scène, le
@@ -2803,7 +2851,7 @@ function sync() {
       // illisible : lancé pendant elle, il est déjà en pleine chanson, et le bar
       // l'a réglé dans KaraFun. Rien n'y est rattrapé (catchUpSongSettings).
       if (alertJustEnded) tr.liveChecked = String(tr.queueId);
-      sched.recordStage(tr.sel, tr.startedAt);
+      recordStage(tr.sel, tr.startedAt);
       sched.note(`Sur scène : ${shownLabel(tr.sel)} — « ${tr.sel.song.title} »`, 'stage');
     }
     const usable = !tr.cancelled && !tr.pulled && !tr.absent;
@@ -2901,10 +2949,13 @@ function sync() {
     curKey = key; curSince = Date.now();
     curQueueId = current?.queueId ?? null;
     curBattle = !!current && isBattleItem(current);
+    trialOnStage = trialStage();
     // Une relance n'est pas un nouveau passage du titre.
     if (current && String(current.queueId) !== lastRestartCopy) {
-      if (!onTrialTable(tracked.find(tr => isOnStage(tr, current)))) settings.launchReminderDone = journal.startedAt;
-      sched.recordPlayed(current, curSince);
+      if (!trialOnStage) {
+        settings.launchReminderDone = journal.startedAt;
+        sched.recordPlayed(current, curSince);
+      }
       journalStageStarted(current);
     } else if (current) journalEvent('stage.restarted', { queueId: current.queueId ?? null });
   }
@@ -3092,7 +3143,7 @@ function journalTurnSent(sent, queueId, now) {
 function journalStageStarted(current) {
   const tr = tracked.find(item => isOnStage(item, current));
   const duration = Number(tr?.sel.song.duration ?? current.duration);
-  report?.active({ song: !tr || !onlyTrial(tr.sel.ids) });
+  report?.active({ song: !trialOnStage });
   journalEvent('stage.started', { queueId: current.queueId ?? null, songId: Number(current.songId) || null,
     title: tr?.sel.song.title || current.title || '', artist: tr?.sel.song.artist || current.artist || '',
     durationSec: duration > 0 ? duration : null,
@@ -3941,8 +3992,8 @@ function firstPassage(sel, sent) {
 // `managed` : personnes gérées par le téléphone qui demande, seules à
 // recevoir leurs messages (voir Scheduler#notify).
 function publicState(person, tableId, managed = null) {
-  const { current, upcoming } = analyze();
-  const presence = presenceCandidate({ current, upcoming });
+  const { current, upcoming } = shownState();
+  const presence = presenceCandidate();
   const presenceMissingIds = new Set(presenceMissing(presence));
   const byQid = new Map(tracked.map(tr => [tr.queueId, tr]));
   // Durée moyenne d'un titre, et d'un début de titre au suivant (écart
@@ -4129,6 +4180,7 @@ function publicState(person, tableId, managed = null) {
   if (tid) {
     // La file commune reste publique, mais les personnes sans titre et le
     // journal des actions des autres tables ne concernent pas ce téléphone.
+    out.page = PHONE_PAGE;
     out.waiting = out.waiting.filter(item => sched.people.get(item.id)?.tableId === tid);
     delete out.log;
     out.battle = battleForPhone(out.battle, tid, person, managed);
@@ -4247,7 +4299,7 @@ function createTrialTable() {
   return id;
 }
 const onTrialTable = (tr, id = firstSteps.trialTable()) => !!id && !!tr && tr.sel.ids.some(pid => sched.people.get(pid)?.tableId === id);
-function trialStage(id) {
+function trialStage(id = firstSteps.trialTable()) {
   const { current } = analyze();
   return !!current && onTrialTable(tracked.find(item => isOnStage(item, current)), id);
 }
@@ -4268,8 +4320,6 @@ async function removeTrialTable(id) {
 
 // ------------------------------------------------- rapport pour l'hébergeur
 const journalNow = () => journal.current ? { id: journal.id, meta: journal.current.meta, events: journal.current.events } : { id: null, events: [] };
-// Passage de la seule table d'essai du guide : ni soirée, ni titre lancé.
-const onlyTrial = ids => ids.length > 0 && ids.every(pid => sched.people.get(pid)?.tableId === firstSteps.trialTable());
 // Gestes que la page d'un client ou du bar envoie toute seule : pas une activité.
 const AUTOMATIC_POSTS = new Set(['/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
 const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
@@ -4329,7 +4379,8 @@ function staffState(req) {
   }
   const repeats = queueRepeats(pub.queue, sched.playedSongs, Date.now(), repeatWindowMs());
   const { current } = analyze();
-  const stageTr = current ? tracked.find(tr => isOnStage(tr, current)) : null;
+  const shownStage = shownState().current;
+  const stageTr = tracked.find(tr => isOnStage(tr, shownStage)) || null;
   const kfSettings = bridge?.songSettingsState?.() || null;
   // « Priorité » : titre chargé que le retrait sortirait de KaraFun, et chanteurs du titre en cours.
   const pullTr = priorityPullTarget();
@@ -4621,6 +4672,12 @@ function normalizeBaseUrl(value) {
 
 // ------------------------------------------------------------------ HTTP
 const PUB = path.join(__dirname, 'public');
+// Empreinte de la page des chanteurs : ouverte avant une mise à jour, elle se
+// recharge quand elle change (client.html, renewPage).
+const PHONE_PAGE = (hash => {
+  for (const file of ['client.html', 'client-i18n.js', 'alerts.js', 'app.css']) hash.update(fs.readFileSync(path.join(PUB, file)));
+  return hash.digest('hex').slice(0, 12);
+})(crypto.createHash('sha256'));
 // JSON compressé (gzip) quand le navigateur l'accepte, ce que font tous les
 // navigateurs : à 400 invités, une lecture de téléphone (toutes les 4 s, pages
 // cachées comprises) pèse environ 240 Ko en clair, dix fois moins compressée,
@@ -7341,6 +7398,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   sched.songGapSamples = [];
   songGap = null;
   foreignSongs = [];
+  forgetSeenKaraFun();
   sched.log = [];
   sched.playedSongs = [];
   // Rien de la soirée précédente ne reste : historique de scène (prénoms),
@@ -9337,6 +9395,7 @@ function releaseKaraFun(by) {
   // Le bar a pu se servir de KaraFun entre-temps : ses titres, vus au retour,
   // ne sont pas des ajouts d'invités (noteForeignSongs).
   seenQueueIds = null;
+  forgetSeenKaraFun();
   bridge?.disconnect();
   journalEvent('karafun.released', { by });
   sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');

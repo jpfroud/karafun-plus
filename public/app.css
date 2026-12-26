@@ -162,6 +162,12 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
    (lib/assist.js) est caché. Regarder : aucun bouton, sauf ceux qui ne changent que la vue. */
 .assist-line { position: sticky; top: 0; z-index: 30; margin: 8px 0 0; padding: 10px 14px; border-radius: 12px; border: 2px solid var(--accent-2); background: var(--surface-2); font-weight: 800; text-align: center; }
 body[data-assist="act"] .assist-line { border-color: var(--warn); }
+/* Chez le bar aidé : visible sur la page défilée comme dans la fenêtre ouverte (placeAssistBand). */
+.assist-band { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; padding: 8px 14px; border-radius: 12px; border: 2px solid var(--accent-2); background: var(--surface-2); text-align: left; }
+.assist-band > span { flex: 1 1 14em; min-width: 0; }
+.assist-band .btn { min-height: 44px; }
+dialog:has(> .assist-band) { overflow-anchor: none; }
+body:has(> .assist-band) .staff-topbar { position: static; }
 body[data-assist] .table-tile { pointer-events: none; opacity: 1; }
 body[data-assist] :is(#phoneBtn, #spotifyChip, #spotifyPanel, #serverUpdatePanel, .access-panel, .bar-panel, .journal-panel, .connect-controls,
   .diagnostics-panel > .disclosure,

@@ -72,9 +72,9 @@ function computer({ hosted = false } = {}) {
     fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), ...args];
     fixtureProcess.on = () => fixtureProcess; // aucun écouteur laissé sur le vrai processus
     const context = { require: name => name === 'fs' ? memFs : overrides[name] || fromServer(name), __dirname: root, process: fixtureProcess,
-      console: { ...console, log() {} }, Buffer, URL, setTimeout, clearTimeout, setImmediate, AbortSignal };
+      console: { ...console, log() {} }, Buffer, URL, Date, setTimeout, clearTimeout, setImmediate, AbortSignal };
     vm.runInNewContext(`${source.slice(0, source.lastIndexOf('main().catch('))}
-      globalThis.fixture = { handlers, staffState, startKaraFun, readiness, sched };`, context, { filename: 'server.js' });
+      globalThis.fixture = { handlers, staffState, publicState, startKaraFun, readiness, sched, clearEvening, bridge: () => bridge };`, context, { filename: 'server.js' });
     const f = context.fixture;
     f.call = async (route, body = {}) => JSON.parse(JSON.stringify(await f.handlers[route]({}, {}, body)));
     f.startKaraFun();
@@ -179,6 +179,42 @@ test('hébergeur : le choix du bar l’emporte dans les deux sens', async () => 
   await f.call('POST /api/staff/kf', { action: 'reconnect' });
   f.startKaraFun();
   assert.deepEqual([pc.calls.at(-1), f.staffState().kfReleased], ['connect 123456', null], 'repris par le bar, soirée fermée : gardé');
+});
+
+// Essai du 26 décembre 2026 : KaraFun fermé, la chanson qui y attendait
+// disparaissait de la page du bar et des téléphones.
+test('lien coupé : la dernière file de KaraFun reste à l’écran, et KaraFun a raison dès son retour', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const pc = computer();
+  pc.remember({ code: '123456' });
+  const f = pc.boot(), b = f.bridge();
+  const see = (queue, status = { state: 'paused', current: queue[0] }) => { Object.assign(b, { ready: true, connected: true, queue, status }); b.emit('change'); };
+  const cut = () => { Object.assign(b, { ready: false, connected: false, queue: [], status: null }); b.emit('change'); };
+  const songs = [{ queueId: 'q1', songId: 1, title: 'En scène', singer: 'S01' }, { queueId: 'q2', songId: 2, title: 'Ensuite', singer: 'S02' }];
+  const seen = () => { const bar = f.staffState(), phone = f.publicState(null, '1'); assert.deepEqual([bar.stage?.title, bar.queue.map(x => x.title)], [phone.stage?.title, phone.queue.map(x => x.title)]); return [bar.stage?.title ?? null, bar.queue.map(x => x.title), bar.karafun.ready]; };
+  see(songs); cut();
+  assert.deepEqual(seen(), ['En scène', ['Ensuite'], false], 'gardée, et le lien reste dit coupé');
+  f.startKaraFun();
+  assert.deepEqual(seen(), ['En scène', ['Ensuite'], false], 'gardée pendant les nouveaux essais');
+  // KaraFun fermé : chaque essai de connexion rend une session vide, close aussitôt.
+  for (let i = 0; i < 2; i++) { see([], { state: 'infoscreen' }); cut(); }
+  assert.deepEqual(seen(), ['En scène', ['Ensuite'], false], 'gardée malgré une session vide close aussitôt');
+  see([songs[1]], { state: 'infoscreen' });
+  assert.deepEqual(seen(), [null, ['Ensuite'], true]);
+  see([], { state: 'infoscreen' }); t.mock.timers.tick(10000); cut();
+  assert.deepEqual(seen(), [null, [], false], 'vidée dans KaraFun : rien d’ancien ne revient');
+
+  see(songs);
+  await f.call('POST /api/staff/disconnect');
+  assert.deepEqual(seen(), [null, [], false], 'déconnecté exprès');
+  await f.call('POST /api/staff/kf', { action: 'reconnect' });
+  assert.deepEqual(seen(), [null, [], false], 'le bar a pu s’en servir : on attend KaraFun');
+  see(songs); cut();
+  await f.call('POST /api/staff/connect', { code: '654321' });
+  assert.deepEqual(seen(), [null, [], false], 'un autre KaraFun');
+  see(songs); cut();
+  f.clearEvening();
+  assert.deepEqual(seen(), [null, [], false], 'nouvelle soirée');
 });
 
 // ---------------------------------------------------------------- vrai serveur, faux KaraFun

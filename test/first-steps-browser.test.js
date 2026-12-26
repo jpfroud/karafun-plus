@@ -163,8 +163,8 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await press(page, '▶ Lecture');
   await page.locator('.fs-note.bad', { hasText: 'KaraFun Stage n’a pas lancé la chanson' }).waitFor();
   await press(page, '▶ Lecture');
+  await page.getByText('✓ Ça chante !').first().waitFor(); // seulement après le second envoi
   assert.deepEqual(played, [{ action: 'play' }, { action: 'play' }]);
-  await page.getByText('✓ Ça chante !').first().waitFor();
   await press(page, 'Continuer');
 
   // Lancer la soirée : le choix règle vraiment l'application, avec son délai.
@@ -202,6 +202,7 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await title(page, 'Accueillir les clients');
   const after = await state();
   assert.deepEqual([after.tables.some(x => x.id === table), after.queue.length], [false, 0], 'table d’essai et chanson parties');
+  assert.deepEqual(after.stageHistory, [], '« Derniers passages » : rien de l’essai');
   // Retour refait une table d'essai du même nom : aucune coche de la précédente.
   await press(page, 'Retour');
   await title(page, 'La page du bar sur votre téléphone');
@@ -241,6 +242,15 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await title(page, 'C’est prêt');
   await press(page, 'Terminer');
   await page.locator('#firstSteps').waitFor({ state: 'hidden' });
+  // L'essai n'a rien laissé dans la soirée : ni « déjà chanté », ni statistiques.
+  const { stats, names } = (await call('/api/staff/stats')).body;
+  assert.deepEqual([stats.timeline.stages.filter(x => x.title === 'Essai').length, JSON.stringify([stats, names]).includes(person.id)], [0, false]);
+  assert.ok(!JSON.stringify((await call('/api/staff/stats/export?names=1')).body).includes('"name":"S01"'));
+  await call('/api/staff/settings', { auto: false });
+  const [, , table1, access1] = new URL((await state()).tables.find(x => x.id === '1').url).pathname.split('/').map(decodeURIComponent);
+  const guest = await phone('/api/table/person', { table: table1, access: access1, name: 'S02' });
+  await phone('/api/table/song', { table: table1, access: access1, personId: guest.id, token: guest.token, song: { songId: 2001, title: 'Essai', artist: 'Démo' } });
+  assert.deepEqual((await state()).queue.map(line => [line.title, line.repeat]), [['Essai', undefined]]);
   assert.deepEqual(problems, []);
 });
 

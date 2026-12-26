@@ -456,10 +456,12 @@ function officeClose(meta, closing, live) {
 }
 
 // --------------------------------------------------------------- calcul
+// L'essai du guide « Premiers pas » n'est pas la soirée (`trial`, server.js).
+const withoutTrial = events => [...events].filter(e => e?.trial !== true);
 function computeStats({ meta = {}, events = [], now = Date.now(), live = false } = {}) {
   // Ordre du journal ; une ligne dupliquée après un arrêt brutal est ignorée.
   const seen = new Set();
-  const readable = [...events].filter(e => e && typeof e.ev === 'string' && Number.isFinite(e.t));
+  const readable = withoutTrial(events).filter(e => e && typeof e.ev === 'string' && Number.isFinite(e.t));
   // Morceau d'une soirée découpée (A4) : ses lignes reportées, datées de son
   // début, viennent en tête de son journal. Une ligne datée d'avant elles
   // (heure du PC reculée, A2, « Saut d'horloge ») a été écrite après elles :
@@ -1675,6 +1677,7 @@ function mapIds(value, maps, key = '') {
 }
 
 function exportEvening({ meta = {}, events = [], now = Date.now(), live = false, names = false, app = null } = {}) {
+  events = withoutTrial(events);
   const stats = computeStats({ meta, events, now, live });
   const maps = pseudonyms(meta, stats, events);
   const roster = meta.roster || {}, tableMeta = meta.tables || {};

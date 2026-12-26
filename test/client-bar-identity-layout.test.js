@@ -54,6 +54,28 @@ else {
       logo: box('brandMark'), name: box('barName'), table: box('tableName'), lang: box('langSwitch'), info: box('infoBar'), cut: cut('brand') || cut('tableName') };
   });
 
+  // Essai du 26 décembre 2026 : une page restée ouverte pendant une mise à jour gardait les anciens textes.
+  test('application mise à jour : la page se recharge seule, jamais pendant une saisie ou une recherche', async () => {
+    const state = stateOf(), { page, context } = await open(state, 390, 664);
+    let loads = 0;
+    page.on('load', () => { loads++; });
+    const poll = async () => { const read = page.waitForResponse(/api\/state/); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await read; await page.waitForTimeout(150); };
+    await poll();
+    state.page = 'avant'; await poll(); await poll();
+    assert.equal(loads, 0, 'ancien serveur, puis première empreinte');
+    await page.locator('[data-tab="catalog"]').first().click();
+    await page.locator('#searchInput').fill('reine');
+    state.page = 'apres'; await poll();
+    assert.deepEqual([loads, await page.inputValue('#searchInput')], [0, 'reine'], 'recherche gardée');
+    await page.locator('[data-tab="table"]').first().click();
+    await poll();
+    await page.waitForFunction(() => document.getElementById('conn').hidden);
+    assert.equal(loads, 1);
+    await poll(); await poll();
+    assert.equal(loads, 1, 'une seule fois');
+    await context.close();
+  });
+
   test('en-tête : le logo et le nom tiennent dans la hauteur d’avant, sans toucher au nom de la table ni à FR/EN', async () => {
     for (const [width, height] of [[320, 568], [390, 664], [412, 915]]) {
       const plain = await open(stateOf(), width, height);
