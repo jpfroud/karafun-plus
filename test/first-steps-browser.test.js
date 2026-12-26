@@ -10,10 +10,24 @@ const { choosePorts } = require('./ports');
 const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test');
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
+// Fin d'un essai : du dernier ouvert au premier. `t.after` va dans l'autre
+// sens : le serveur s'arrêterait sous une page qui l'interroge encore.
+const ends = new WeakMap();
+function atEnd(t, stop) {
+  if (!ends.has(t)) {
+    ends.set(t, []);
+    t.after(async () => {
+      const errors = [];
+      for (const end of ends.get(t).reverse()) try { await end(); } catch (error) { errors.push(error); }
+      if (errors.length) throw errors[0];
+    });
+  }
+  ends.get(t).push(stop);
+}
 async function start(t, { demo = true, env = {} } = {}) {
   const port = await choosePorts(3460), settings = serverEnv(env);
   const child = launch([...(demo ? ['--demo'] : []), '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
-  t.after(() => child.stop());
+  atEnd(t, () => child.stop());
   const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
   for (let i = 0; ; i++) {
     if (await fetch(`${base}/healthz`).then(r => r.ok, () => false)) break;
@@ -29,8 +43,10 @@ async function start(t, { demo = true, env = {} } = {}) {
 }
 async function open(t, viewport = { width: 1280, height: 860 }) {
   const browser = await loadPlaywright().launch();
-  t.after(() => browser.close());
+  atEnd(t, () => browser.close());
   const page = await browser.newPage({ viewport }), problems = [];
+  // Une interception encore en route finit en silence.
+  atEnd(t, () => page.unrouteAll({ behavior: 'ignoreErrors' }));
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => problems.push(error.message));
   return { page, problems };
@@ -155,7 +171,7 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
 test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retour, puis se tait', async t => {
   if (!loadPlaywright()) return skipped('Premiers pas sur une installation neuve');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  atEnd(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const put = (open, { url = 'https://exemple.fr/espace', ...more } = {}) => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify({ ...more, clientAccess: { open, link: { text: 'Ouvrir la soirée', url } } }));
   put(false);
   const { base, key, call, state } = await start(t, { demo: false, env: { KARAOKE_HOST_DIR: dir } });
@@ -171,7 +187,7 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   assert.equal(await page.locator('#firstSteps').isVisible(), false);
   await page.locator('#guideBtn').click();
   await title(page, 'Où est KaraFun ?');
-  await page.unroute('**/api/staff/state*');
+  await page.unrouteAll({ behavior: 'wait' });
   await page.goto('about:blank');
   await page.goto(`${base}/staff?key=${key}`);
   await title(page, 'Où est KaraFun ?');
