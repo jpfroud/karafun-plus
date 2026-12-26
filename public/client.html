@@ -2834,8 +2834,9 @@
 
   function showInvalidLink() {
     if (!$('attention').hidden) closeAttention();
-    // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le message.
-    if (!$('sheet').hidden) closeSheet();
+    // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le
+    // message. Déjà affiché (table fermée, relue toutes les 4 s) : la fiche est le lecteur de QR.
+    if ($('fatalBox').hidden && !$('sheet').hidden) closeSheet();
     if (!$('nameGate').hidden) {
       $('nameGate').hidden = true;
       $('mainContent').hidden = false;

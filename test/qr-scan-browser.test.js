@@ -165,6 +165,23 @@ test('caméra éteinte dès qu’on ferme, qu’on revient en arrière ou que la
   assert.deepEqual(await lights(page), [false, false, false, true]);
 });
 
+test('table fermée, suivi en attente : la page relue toutes les 4 s ne ferme pas le lecteur', async () => {
+  if (!chromium) return skipped('Lecteur sur une table fermée');
+  const page = await icon({ video: film('https://example.test/menu', 'table-fermee') });
+  await page.goto(url(here, await here.tablePath('1')));
+  await page.fill('#firstName', 'Chloé');
+  await page.click('#joinSubmit');
+  await page.waitForSelector('#peopleList .person-name');
+  const personId = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem(Object.keys(localStorage).find(key => key.startsWith('kfPeople:1:')))))[0]);
+  await page.route('**/api/table/person/follow', route => route.abort());
+  await page.route('**/api/state?*', route => route.fulfill({ json: { relocated: [{ personId, name: 'Chloé', table: { id: '5', name: 'Table 5', individual: false } }], tableClosed: true } }));
+  await page.click('#fatalScan');
+  await says(page, NOT_KARAOKE);
+  for (let reading = 0; reading < 2; reading++) await page.waitForResponse(/\/api\/state\?/);
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)));
+  assert.deepEqual([await page.isVisible('#sheet'), await lights(page)], [true, [true]]);
+});
+
 test('caméra refusée : la photo du QR ouvre tous les QR du bar ; un QR piégé ou d’un autre genre n’ouvre rien', async () => {
   if (!chromium) return skipped('Photo du QR');
   const tonight = await here.tablePath('2'), secret = tonight.split('/').pop(), port = here.port;
