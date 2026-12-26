@@ -70,7 +70,7 @@ def trouver(photo, image, ignorer=()):
     return (int(x), int(y)), float(changes.sum() / max(1, dessine.sum()))
 
 
-def masquer(image, zones):
+def masquer(image, zones, encre='white'):
     """QR remplacé par un damier au hasard, adresse par un exemple : rien ne se scanne ni ne se lit."""
     image = image.convert('RGB')
     dessin = ImageDraw.Draw(image)
@@ -83,7 +83,7 @@ def masquer(image, zones):
             dessin.rectangle((gauche, haut, min(gauche + pas - 1, x + l - 6), min(haut + pas - 1, y + h - 6)), fill=(gris, gris, gris + 8))
     x, y, l, h = zones['adresse']
     dessin.rectangle((x, y, x + l - 1, y + h - 1), fill=image.getpixel((2, y + h // 2)))
-    dessin.text((x + l / 2, y + h / 2), 'www.karafun.fr/123456', fill='white', anchor='mm', font=ImageFont.truetype('segoeui.ttf', 14))
+    dessin.text((x + l / 2, y + h / 2), 'www.karafun.fr/123456', fill=encre, anchor='mm', font=ImageFont.truetype('segoeui.ttf', 14))
     return image
 
 
@@ -129,6 +129,10 @@ def ecrire_fiche(fiche, version, date, vues, nouvelles):
         if nom in nouvelles:
             (GUIDE / f'{nom}.webp').write_bytes(nouvelles[nom])
             ligne['sha256'] = hashlib.sha256(nouvelles[nom]).hexdigest()
+    enregistrer_fiche(fiche)
+
+
+def enregistrer_fiche(fiche):
     texte = json.dumps(fiche, ensure_ascii=False, indent=2)
     texte = re.sub(r'\{\n\s{6}([^{}]*?)\n\s{4}\}', lambda m: '{ ' + re.sub(r'\n\s+', ' ', m[1]) + ' }', texte)
     FICHE.write_text(texte + '\n', encoding='utf-8', newline='\n')

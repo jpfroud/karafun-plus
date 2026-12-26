@@ -129,12 +129,14 @@ Le téléphone propose alors, une seule fois par QR, « Mettre l'icône » : la 
 - **À vérifier à l'œil** : KaraFun n'en dit rien. Aucune alerte ne peut te prévenir.
 - **Rappelé à chaque soirée** : à vérifier à l'œil aussi, et la page du bar t'y fait penser au début de chaque nouvelle soirée.
 
+Sur Mac, les menus sont tout en haut de l'écran, pas dans la fenêtre de KaraFun.
+
 **Indispensables**
 
 | Dans KaraFun | Ce qu'il faut | Qui le vérifie |
 | --- | --- | --- |
-| Menu « Lecture », dernière ligne : « Démarrer en pause » | coché | rappelé à chaque soirée |
-| Menu « Options », dernière ligne : « Demander les options » | coché | surveillé par la page du bar |
+| Menu « Lecture », tout en bas : « Démarrer en pause » | coché | rappelé à chaque soirée |
+| Menu « Options » (sur Mac : menu « Lecture »), dernière ligne : « Demander les options » | coché | surveillé par la page du bar |
 | Au-dessus de la file de KaraFun, dans la liste : la « Rotation des chanteurs » | désactivée : la liste propose « Activer la rotation des chanteurs » | surveillé par la page du bar |
 | « Télécommande », en haut : l'interrupteur | activé | surveillé par la page du bar |
 | « Télécommande », « Lien » : « Afficher le QR Code sur l'écran » | décoché | rappelé à chaque soirée |

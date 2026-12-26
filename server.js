@@ -4579,7 +4579,8 @@ const send = (res, code, body, type = 'application/json; charset=utf-8', extra =
 // Service-Worker-Allowed), son icône sur l'écran d'accueil ; et la préparation
 // du logo de la page du bar.
 const JAVASCRIPT = 'text/javascript; charset=utf-8';
-const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'telecommande', 'stage-code', 'stage-fenetre', 'stage-options',
+const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'telecommande', 'mac-code', 'mac-fenetre', 'mac-lecture', 'mac-qr-ecran', 'mac-telecommande',
+  'stage-code', 'stage-fenetre', 'stage-options',
   'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
 const OPEN_FILES = { '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
   '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',

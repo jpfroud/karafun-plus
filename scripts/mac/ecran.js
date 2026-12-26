@@ -15,7 +15,8 @@ function parcourir(element, visite, chemin = [], reste = { nombre: 900 }) {
     reste.nombre--;
     const lu = {};
     for (const champ of ['role', 'name', 'description', 'title', 'value', 'help', 'enabled', 'position', 'size']) {
-      try { const v = enfants[i][champ](); if (v !== null && v !== '' && v !== undefined) lu[champ] = v; } catch { /* champ absent */ }
+      // Une valeur illisible (objet d'une autre application) ne se convertit pas en texte.
+      try { const v = enfants[i][champ](); if (v !== null && v !== '' && v !== undefined && JSON.stringify(v) !== undefined && String(v)) lu[champ] = v; } catch { /* champ absent */ }
     }
     if (visite(enfants[i], lu, chemin) === false) return false;
     if (!parcourir(enfants[i], visite, [...chemin, i], reste)) return false;

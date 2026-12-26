@@ -1120,7 +1120,8 @@ Sept écrans, de la première ouverture à la première chanson (`lib/first-step
 - un réglage que KaraFun ne transmet pas n'est jamais présenté comme une détection en attente : l'écran dit que c'est au bar de le confirmer, et le bouton affirme ce qui est vrai (« Oui, c'est coché »). Les réglages que KaraFun montre passent d'abord ;
 - mode PC : la clé du bar change à chaque démarrage. Un téléphone n'a une clé durable que s'il touche « Mettre l'icône » (`lib/staff-phones.js`) ; un simple scan expire comme avant. Le QR du bar vise toujours l'adresse du Wi-Fi : l'adresse publique mène au port des clients, fermé au bar ;
 - une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
-- les images viennent de Windows ; rien n'est affirmé sur le Mac.
+- KaraFun sur Windows ou sur Mac : deviné d'après l'ordinateur qui montre la page, gardé à la première étape (`system`), changé d'un bouton sous chaque geste. Sur Mac, « Démarrer en pause » et « Demander les options » sont tous deux au bas du menu « Lecture », en haut de l'écran ;
+- KaraFun Stage sur Mac ne montre rien sans compte : le guide y donne le texte, sans image des menus, et dit que les autres images viennent de Windows.
 
 ### Essais du mode serveur
 

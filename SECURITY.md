@@ -58,6 +58,10 @@ Le guide « Premiers pas » montre des écrans de KaraFun, qui se met à jour so
   ce qu'il ouvre ; KaraFun passe devant quelques secondes. L'écran « Participants » demande
   File karaoké relié à KaraFun Stage, sa case cochée. Regarder la planche avant d'envoyer,
   et vérifier les zones entourées (`marks` de `public/first-steps.js`) des images changées.
+- **KaraFun sur Mac.** Lancer à la main le workflow « Essai KaraFun Mac » : il ouvre KaraFun sur un
+  Mac de GitHub, sans compte, et le photographie. `scripts/captures/mac.py` recadre ces photos,
+  masque le code et met la fiche à jour. KaraFun Stage y exige un compte : le guide n'a pas
+  d'images de lui sur Mac.
 - **Ce qu'elle ne voit pas.** Un changement fait par KaraFun sur ses serveurs, sans nouvelle
   version du logiciel.
 

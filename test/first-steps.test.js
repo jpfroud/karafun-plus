@@ -26,7 +26,7 @@ const at = (guide, step) => guide.act({ action: 'step', step });
 test('installation neuve : s’ouvre seul, et le reste après un code faux et un redémarrage', async t => {
   const f = setup(t);
   const guide = f.open();
-  assert.deepEqual(guide.view(), { done: false, step: 'where', place: null, app: null, checks: {}, phone: false, auto: true, trial: null });
+  assert.deepEqual(guide.view(), { done: false, step: 'where', place: null, app: null, system: null, checks: {}, phone: false, auto: true, trial: null });
   assert.deepEqual(guide.progress(), { done: false, step: 'where' });
   f.world.fresh = false;
   assert.equal(f.open().view().auto, true, 'écrit dès la première lecture');
@@ -48,8 +48,8 @@ test('fichier abîmé : le guide se tait et le journal le dit ; un champ abîmé
     const f = setup(t, { saved });
     assert.deepEqual([f.open().view().auto, f.world.asked, f.log.length], [false, 0, 1], saved);
   }
-  const f = setup(t, { saved: JSON.stringify({ version: 1, auto: true, done: 'oui', step: 'lune', place: 3, app: 'autre', checks: { pause: true, qr: 'x', intrus: true }, trial: { table: 4 } }) });
-  assert.deepEqual(f.open().view(), { done: false, step: 'where', place: null, app: null, checks: { pause: true }, phone: false, auto: true, trial: null });
+  const f = setup(t, { saved: JSON.stringify({ version: 1, auto: true, done: 'oui', step: 'lune', place: 3, app: 'autre', system: 'linux', checks: { pause: true, qr: 'x', intrus: true }, trial: { table: 4 } }) });
+  assert.deepEqual(f.open().view(), { done: false, step: 'where', place: null, app: null, system: null, checks: { pause: true }, phone: false, auto: true, trial: null });
 });
 
 test('démonstration : ni ouverture seule, ni fichier', async t => {
@@ -62,13 +62,13 @@ test('démonstration : ni ouverture seule, ni fichier', async t => {
 
 test('reprise sur un autre appareil : étape, réponses et réglages confirmés', async t => {
   const f = setup(t), guide = f.open();
-  await guide.act({ action: 'where', place: 'other', app: 'karafun' });
+  await guide.act({ action: 'where', place: 'other', app: 'karafun', system: 'mac' });
   await guide.act({ action: 'app', app: 'stage' });
   await at(guide, 'settings');
   await guide.act({ action: 'check', key: 'pause' });
   const again = f.open();
   await again.act({ action: 'open' });
-  assert.deepEqual(again.view(), { done: false, step: 'settings', place: 'other', app: 'stage', checks: { pause: true }, phone: false, auto: true, trial: null });
+  assert.deepEqual(again.view(), { done: false, step: 'settings', place: 'other', app: 'stage', system: 'mac', checks: { pause: true }, phone: false, auto: true, trial: null });
 });
 
 test('téléphone du bar : coché une fois, gardé ; un guide d’une version d’avant reste où il en était', async t => {
@@ -85,7 +85,7 @@ test('téléphone du bar : coché une fois, gardé ; un guide d’une version d�
 test('demandes refusées : rien ne change', async t => {
   const f = setup(t), guide = f.open(), before = guide.view();
   for (const body of [{}, undefined, { action: 'toString' }, { action: 'step', step: 'fin' }, { action: 'where', place: 'here' }, { action: 'where', app: 'stage' },
-    { action: 'app', app: 'x' }, { action: 'check', key: 'admin' }]) await assert.rejects(guide.act(body), { status: 400 });
+    { action: 'app', app: 'x' }, { action: 'system', system: 'linux' }, { action: 'check', key: 'admin' }]) await assert.rejects(guide.act(body), { status: 400 });
   assert.deepEqual(guide.view(), before);
 });
 

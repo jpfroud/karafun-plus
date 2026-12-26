@@ -434,6 +434,57 @@ test('téléphone chez un hébergeur : son lien, sinon son espace, sinon le QR ;
   assert.deepEqual(problems, []);
 });
 
+test('KaraFun sur Mac : deviné, ses textes et ses images, puis Windows d’un geste', async t => {
+  if (!loadPlaywright()) return skipped('KaraFun sur Mac en navigateur');
+  const { base, key, call, state } = await start(t);
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Safari/605.1.15';
+  const { page, problems } = await open(t, { width: 1280, height: 860 }, { userAgent: MAC });
+  const steps = async () => (await page.locator('#firstSteps .fs-steps li').allTextContents()).map(plain);
+  const images = () => page.locator('#firstSteps .fs-picture img').evaluateAll(all => Promise.all(all.map(async img => { await img.decode(); return [img.getAttribute('src').slice(7), img.naturalWidth === img.width || img.naturalWidth === Number(img.getAttribute('width'))]; })));
+  const see = keys => page.evaluate(list => { const button = document.querySelector('[data-see]'); button.dataset.see = list; button.click(); }, keys);
+  await page.goto(`${base}/staff?key=${key}#premiers-pas`);
+  await title(page, 'Où est KaraFun ?');
+  assert.equal(await page.locator('[data-fs="system"][aria-pressed="true"]').textContent(), 'Mac');
+  await page.locator('#fs-place-here').check();
+  await page.locator('#fs-app-karafun').check();
+  await press(page, 'Continuer');
+  await title(page, 'Allumer la Télécommande');
+  assert.equal((await state()).firstSteps.system, 'mac');
+  await press(page, 'Continuer');
+  await title(page, 'Vérifier que « Démarrer en pause » est coché');
+  assert.deepEqual(await steps(), ['Ouvrir le menu « Lecture », tout en haut de l’écran du Mac.', 'Regarder l’avant-dernière ligne, « Démarrer en pause ». Déjà cochée : ne rien toucher. Sinon, la cocher.']);
+  assert.deepEqual(await images(), [['mac-lecture.webp', true]]);
+  // Stage sur Mac : les menus en texte seulement.
+  await call('/api/staff/first-steps', { action: 'app', app: 'stage' });
+  await page.waitForFunction(() => !document.querySelector('#firstSteps .fs-picture'));
+  await press(page, 'C’est un PC Windows');
+  await page.locator('#firstSteps img[src*="stage-pause"]').waitFor();
+  assert.deepEqual([(await state()).firstSteps.system, (await steps())[0]], ['windows', 'Ouvrir le menu « Lecture », en haut de KaraFun.']);
+  await page.keyboard.press('Escape');
+  await page.locator('#firstSteps').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !history.state?.dialog);
+
+  await call('/api/staff/first-steps', { action: 'app', app: 'karafun' });
+  await call('/api/staff/first-steps', { action: 'system', system: 'mac' });
+  await page.waitForFunction(() => document.querySelector('[data-see]'));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('[data-see]'));
+  await see('remote,options,qr');
+  await title(page, 'Où régler KaraFun');
+  assert.deepEqual(await images(), ['mac-telecommande', 'mac-code', 'mac-lecture', 'mac-telecommande', 'mac-qr-ecran'].map(name => [`${name}.webp`, true]));
+  assert.ok((await steps()).includes('Cocher « Télécommande », si ce n’est pas déjà fait.'));
+  assert.doesNotMatch((await steps()).join(' '), /« On »|« Options »/, 'mots de Windows');
+  assert.equal(await page.getByText('Image prise sous Windows').count(), 0);
+  await page.locator('#firstSteps').getByRole('button', { name: 'KaraFun Stage' }).click();
+  assert.deepEqual((await images()).map(image => image[0]), ['stage-telecommande.webp', 'stage-code.webp', 'stage-telecommande.webp', 'stage-qr-ecran.webp']);
+  assert.equal(await page.getByText('Image prise sous Windows').count(), 2);
+  await page.locator('#firstSteps').getByRole('button', { name: 'Windows', exact: true }).click();
+  assert.equal(await page.locator('#firstSteps img[src*="stage-options"]').count(), 1);
+  assert.equal(await page.getByText('Image prise sous Windows').count(), 0);
+  assert.ok(await fits(page));
+  assert.deepEqual(problems, []);
+});
+
 test('« Voir où » : le rappel de début de soirée ouvre les bonnes images', async t => {
   if (!loadPlaywright()) return skipped('Voir où en navigateur');
   const { base, key } = await start(t);

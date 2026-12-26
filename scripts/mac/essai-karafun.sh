@@ -45,7 +45,8 @@ essayer() {
   outil toucher '^Télécommande' AXButton ; photo telecommande
   outil voir > "$dossier/telecommande.txt"; cat "$dossier/telecommande.txt" | grep -v 'AXRow\|AXCell\|AXColumn' | cut -c1-200
   # Comme le guide le demande : le QR décoché, puis les deux lignes du menu « Lecture » cochées.
-  outil toucher 'Afficher le QR' AXCheckBox ; sleep 1 ; photo telecommande-sans-qr
+  # Sa case n'a pas de nom : touchée à sa place, la fenêtre a toujours la même taille.
+  osascript -e 'tell application "System Events" to click at {526, 341}' ; sleep 1 ; photo telecommande-sans-qr
   outil voir | sed -n '/Télécommande/,$p' | cut -c1-200 > "$dossier/telecommande-sans-qr.txt"
   for onglet in Participants Permissions; do outil toucher "^$onglet" ; photo "$onglet" ; done
   osascript -e 'tell application "System Events" to key code 53'
