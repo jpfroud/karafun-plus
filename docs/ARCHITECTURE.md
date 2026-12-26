@@ -120,7 +120,7 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 
 1. **Tout changement de la file écrit `version`.** La vue est calculée une fois par état, puis resservie à toutes les pages. Un changement sans `version` ne s'affiche pas ; un refus qui l'écrit fait tout recalculer pour rien.
 2. **L'ordonnanceur reste pur.** Ni réseau, ni disque : c'est ce qui permet de rejouer une vraie soirée en quelques secondes.
-3. **Une seule politique, écrite deux fois.** `QueueScore.java` note les ordres comme `_pick` de `lib/scheduler/rotation.js`. Changer l'une, c'est changer l'autre.
+3. **Une seule politique, écrite deux fois.** `QueueScore.java` note les ordres comme `_pick` de `lib/scheduler/rotation.js`. Changer l'une, c'est changer l'autre, et le témoin des essais : `test/java-temoin/` garde les mêmes règles écrites simplement, et `test/score-temoin.test.js` exige la même note des deux.
 4. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée. Un retrait de KaraFun, lui, n'est annoncé qu'une fois le titre sorti (`bridge.remove`).
 5. **Dans le doute, on n'envoie pas.** Message illisible, envoi interrompu, disque plein : l'envoi automatique s'arrête et le bar est prévenu, pour qu'un titre ne parte pas deux fois.
 6. **Ce qui est sauvegardé doit pouvoir être relu.** Un champ ajouté à `night-state.js` a sa valeur par défaut pour les anciennes sauvegardes, et relève `FULL_RESTORE_SINCE`.

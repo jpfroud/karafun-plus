@@ -1,7 +1,7 @@
 'use strict';
 /*
- * Soirées du banc d'essai de la rotation (test/banc-rotation.js) : quarante-deux
- * soirées fabriquées, dont douze longues (6 à 9 heures), chacune avec sa graine fixe, au format des exports de
+ * Soirées du banc d'essai de la rotation (test/banc-rotation.js) : quarante-neuf
+ * soirées fabriquées, dont quatorze longues (6 à 9 heures), chacune avec sa graine fixe, au format des exports de
  * statistiques que lit test/rejeu-soiree.js. Personne n'y est réel.
  *
  * Tout est décidé d'avance, à des heures fixes (arrivées, demandes, duos,
@@ -10,7 +10,8 @@
  *
  * `banc.pasPret` : la personne dira « Pas prêt » la première fois que son
  * passage sera annoncé après cette heure. L'export d'une vraie soirée n'a pas
- * cette ligne ; le banc la joue lui-même.
+ * cette ligne ; le banc la joue lui-même. `banc.jeSuisLa` : « Je suis là » est
+ * obligatoire toute la soirée, et le banc répond, tarde ou se tait pour chacun.
  */
 const MIN = 60000;
 const DEBUT = Date.parse('2026-11-06T20:00:00+01:00');
@@ -80,6 +81,14 @@ const PLANS = [
   ['compromis', 6, 24, { charge: 1.2, duree: 540, ferme: true, fideles: true, solos: 5, gestes: 4 }],
   ['compromis', 9, 40, { charge: 1.3, duree: 420, ferme: true, fideles: true, duos: 0.2, pasPret: 6 }],
   ['compromis', 14, 70, { charge: 1.2, duree: 480, ferme: true, tardives: 0.5, departs: 0.5, bonus: 6 }],
+  // « Je suis là » obligatoire et changements de table en cours de soirée.
+  ['chacun', 6, 24, { charge: 1.2, ferme: true, jeSuisLa: true }],
+  ['tables', 8, 34, { charge: 1.2, ferme: true, jeSuisLa: true, deplacements: 4 }],
+  ['compromis', 7, 28, { charge: 1.3, ferme: true, jeSuisLa: true, deplacements: 3, duos: 0.2 }],
+  ['chacun', 5, 18, { charge: 1.1, deplacements: 4 }],
+  ['tables', 5, 20, { charge: 1.2, duree: 420, fideles: true, deplacements: 6 }],
+  ['compromis', 9, 42, { charge: 1.3, ferme: true, deplacements: 6, solos: 5 }],
+  ['compromis', 6, 26, { charge: 1.2, duree: 480, ferme: true, fideles: true, jeSuisLa: true, deplacements: 4, pasPret: 4 }],
 ];
 
 function fabriquer(numero) {
@@ -135,6 +144,19 @@ function fabriquer(numero) {
     if (fin < duree - 10) { p.part = fin; noter(fin, 'person.left', { personId: p.key, by: alea() < 0.5 ? 'self' : 'staff' }); }
   }
 
+  // Changements de table : des gens et des tables qui restent, un par personne.
+  const aBouger = gens.filter(p => !p.solo && p.part === Infinity);
+  const restent = assises.filter(t => gens.some(p => p.table === t.key && p.part === Infinity) &&
+    !lignes.some(l => l.ev === 'table.left' && l.tableId === t.key));
+  for (let k = 0; k < (plan.deplacements || 0) && restent.length > 1; k++) {
+    const p = parmi(aBouger.filter(q => !q.change && restent.some(t => t.key === q.table)));
+    const vers = parmi(restent.filter(t => t.key !== p.table)).key;
+    p.change = { t: Math.max(p.arrive + 10, entre(40, duree - 40)), vers };
+    noter(p.change.t, 'person.moved', { personId: p.key, tableIds: [p.table, vers], by: 'staff' });
+  }
+  const tableDe = (p, t) => p.change && p.change.t <= t ? p.change.vers : p.table;
+  if (plan.jeSuisLa) noter(0, 'banc.jeSuisLa', {});
+
   // Demandes : la première peu après l'arrivée, les autres au fil de la soirée.
   const total = Math.round(plan.charge * duree / 4);
   const envies = gens.map(p => ({ p, poids: 0.4 + 1.4 * alea() }));
@@ -149,10 +171,10 @@ function fabriquer(numero) {
       noter(quand, 'song.requested', { personId: p.key, entryId, songId: chanson, title: `Titre ${chanson}`, artist: '',
         durationSec: entier(165, 290), mode: 'append', replacedEntryIds: [] });
       const libres = gens.filter(q => q !== p && q.arrive < quand - 0.1 && q.part > quand + 1);
-      const voisins = libres.filter(q => q.table === p.table && !p.solo);
+      const voisins = libres.filter(q => tableDe(q, quand) === tableDe(p, quand) && !p.solo);
       if (alea() < (plan.duos ?? 0.08) && libres.length) {
         const q = voisins.length && alea() < 0.75 ? parmi(voisins) : parmi(libres);
-        const memeTable = !p.solo && q.table === p.table;
+        const memeTable = !p.solo && tableDe(q, quand) === tableDe(p, quand);
         noter(quand + 0.001, 'duo.invited', { personId: p.key, entryId, ownerId: p.key, partnerId: q.key, sameGroup: memeTable });
         if (!memeTable) noter(quand + entre(0.3, 4), 'duo.answered', { partnerId: q.key, personId: q.key, ownerId: p.key, entryId, accepted: alea() < 0.8 });
       } else if (alea() < 0.04) {
@@ -197,4 +219,4 @@ function fabriquer(numero) {
     events: lignes.map(({ ordre, ...l }, i) => ({ v: 1, seq: i + 1, ...l })) };
 }
 
-module.exports = { fabriquer, NOMBRE: PLANS.length, MODES };
+module.exports = { fabriquer, hasard, NOMBRE: PLANS.length, MODES };

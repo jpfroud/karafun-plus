@@ -18,17 +18,27 @@ const BUNDLED_JAVA = path.join(ROOT, 'solver-runtime', 'bin', process.platform =
 // JAVA_TOOL_OPTIONS : un même -D de l'exploitant, écrit après, l'emporte.
 const LOG_OPTION = '-Dorg.slf4j.simpleLogger.defaultLogLevel=warn';
 
+// Réglages d'un petit serveur ou d'un vieux PC, en tête eux aussi (celui de
+// l'exploitant l'emporte) : ramasse-miettes simple, mémoire de travail
+// plafonnée. Mémoire épuisée : Java s'arrête net et l'ordre local continue.
+const COLLECTOR = '-XX:+UseSerialGC';
+const HEAP = '-Xmx96m';
+const OUT_OF_MEMORY = '-XX:+ExitOnOutOfMemoryError';
+
 // Options JVM de KARAOKE_SOLVER_JVM_ARGS (deux modes), passées avant -jar :
 // séparées par des espaces, sans guillemets ni jeton vide.
 function jvmArgsFrom(value) {
   return String(value || '').split(/\s+/).filter(Boolean);
 }
 
-// JAVA_TOOL_OPTIONS de l'enfant : l'option de journal, puis celles déjà
-// fixées par l'exploitant (complétées, jamais écrasées).
-function javaToolOptions(existing) {
+// JAVA_TOOL_OPTIONS de l'enfant : nos options, puis celles déjà fixées par
+// l'exploitant (complétées, jamais écrasées). Java refuse deux ramasse-miettes
+// et -Xmx annule un plafond en pourcentage : les nôtres s'effacent alors.
+function javaToolOptions(existing, jvmArgs = []) {
   const text = String(existing || '').trim();
-  return text ? `${LOG_OPTION} ${text}` : LOG_OPTION;
+  const theirs = `${text} ${jvmArgs.join(' ')}`;
+  return [LOG_OPTION, /-XX:[+-]Use\w+GC\b/.test(theirs) ? '' : COLLECTOR,
+    /-XX:MaxRAM/.test(theirs) ? '' : HEAP, OUT_OF_MEMORY, text].filter(Boolean).join(' ');
 }
 
 class TimefoldBridge {
@@ -39,7 +49,7 @@ class TimefoldBridge {
     // Environnement de la JVM : celui du processus, sauf option `env` (tests).
     this.env = options.env || process.env;
     this.jvmArgs = jvmArgsFrom(this.env.KARAOKE_SOLVER_JVM_ARGS);
-    this.javaToolOptions = javaToolOptions(this.env.JAVA_TOOL_OPTIONS);
+    this.javaToolOptions = javaToolOptions(this.env.JAVA_TOOL_OPTIONS, this.jvmArgs);
     // Garde minimale ; chaque calcul reçoit en plus son propre budget.
     this.timeoutMs = options.timeoutMs || 30000;
     this.settleMs = options.settleMs ?? 1000;
@@ -125,8 +135,20 @@ class TimefoldBridge {
       try { response = JSON.parse(line); }
       catch (error) { this._failed(new Error('Réponse de l’optimiseur illisible.')); return; }
       // Un calcul interrompu par un état plus récent répond encore : ignoré.
-      if (response.requestId !== active.request.requestId) continue;
+      if (response.requestId !== active.request.requestId || active.answered) continue;
       clearTimeout(active.timer);
+      // `keepPace` : réponse gardée jusqu'à la fin du budget demandé ; une
+      // demande plus récente la remplace, comme un calcul encore en cours.
+      const early = active.keepPace && !response.error ? active.sentAt + active.request.budgetMs - Date.now() : 0;
+      if (early > 0) {
+        active.answered = true;
+        active.timer = setTimeout(() => {
+          this.active = null;
+          this.lastError = null;
+          active.resolve(response);
+        }, early);
+        continue;
+      }
       this.active = null;
       if (response.error) {
         this.lastError = response.error;
@@ -150,6 +172,7 @@ class TimefoldBridge {
       const budget = Number(job.request?.budgetMs) || 15000;
       job.timer = setTimeout(() => this._failed(new Error('Délai de l’optimiseur dépassé.')),
         Math.max(this.timeoutMs, budget + 15000));
+      job.sentAt = Date.now();
       this.child.stdin.write(JSON.stringify(job.request) + '\n');
     } catch (error) {
       if (this.active === job) this._failed(error);
@@ -161,7 +184,8 @@ class TimefoldBridge {
   // worker Java reste démarré ; la nouvelle ligne interrompt immédiatement la
   // recherche périmée (terminateEarly) et sa réponse éventuelle est ignorée.
   // `immediate` saute la fenêtre de regroupement (bouton Recalculer du bar).
-  solve(request, { immediate = false } = {}) {
+  // `keepPace` rend la réponse à la fin du budget, pas avant.
+  solve(request, { immediate = false, keepPace = false } = {}) {
     return new Promise((resolve, reject) => {
       if (!this.available) return reject(new Error('Optimiseur de file indisponible.'));
       if (this.queued) this.queued.reject(new Error('Plan remplacé par un état plus récent.'));
@@ -170,7 +194,7 @@ class TimefoldBridge {
         this.active.reject(new Error('Plan remplacé par un état plus récent.'));
         this.active = null;
       }
-      this.queued = { request, resolve, reject, timer: null };
+      this.queued = { request, keepPace, resolve, reject, timer: null };
       clearTimeout(this.startTimer);
       this.startTimer = setTimeout(() => {
         this.startTimer = null;

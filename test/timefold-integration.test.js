@@ -1356,6 +1356,8 @@ test('Timefold : une demande plus récente arrête la recherche même après son
 // complétée et non écrasée, environnement pris dans l'option `env` du pont.
 const { jvmArgsFrom, javaToolOptions } = require('../solver/bridge');
 const LOG_OPTION = '-Dorg.slf4j.simpleLogger.defaultLogLevel=warn';
+// Nos options, en tête : journal, ramasse-miettes simple, mémoire plafonnée, arrêt net.
+const OPTIONS = `${LOG_OPTION} -XX:+UseSerialGC -Xmx96m -XX:+ExitOnOutOfMemoryError`;
 
 // Lance le faux processus Java d'un pont réglé par `env` et rend son appel.
 async function spawnedWith(env) {
@@ -1408,16 +1410,16 @@ test('B2 pont Timefold : sans réglage, exactement -jar et le jar (forme du reje
 
 test('B3 pont Timefold : JAVA_TOOL_OPTIONS complétée après l’option de journal, environnement de l’option env', async () => {
   const call = await spawnedWith({ JAVA_TOOL_OPTIONS: ' -Dessai=1 ', PATH: '/x' });
-  assert.deepEqual(call.options.env, { JAVA_TOOL_OPTIONS: `${LOG_OPTION} -Dessai=1`, PATH: '/x' },
-    'la valeur de l’exploitant suit l’option de journal ; rien d’autre que l’option env');
+  assert.deepEqual(call.options.env, { JAVA_TOOL_OPTIONS: `${OPTIONS} -Dessai=1`, PATH: '/x' },
+    'la valeur de l’exploitant suit nos options ; rien d’autre que l’option env');
   assert.equal(call.options.cwd, path.join(__dirname, '..'));
   assert.equal(call.options.windowsHide, true);
   assert.deepEqual(call.options.stdio, ['pipe', 'pipe', 'pipe']);
   for (const env of [{}, { JAVA_TOOL_OPTIONS: '  ' }]) {
-    assert.equal((await spawnedWith(env)).options.env.JAVA_TOOL_OPTIONS, LOG_OPTION, JSON.stringify(env));
+    assert.equal((await spawnedWith(env)).options.env.JAVA_TOOL_OPTIONS, OPTIONS, JSON.stringify(env));
   }
-  assert.equal(javaToolOptions(' -Dessai=1 '), `${LOG_OPTION} -Dessai=1`);
-  for (const value of [undefined, '', '  ']) assert.equal(javaToolOptions(value), LOG_OPTION, String(value));
+  assert.equal(javaToolOptions(' -Dessai=1 '), `${OPTIONS} -Dessai=1`);
+  for (const value of [undefined, '', '  ']) assert.equal(javaToolOptions(value), OPTIONS, String(value));
   // Sans option env : l'environnement du processus (suivi jusqu'à la JVM par B3 bis).
   const bridge = new TimefoldBridge({ jar: 'faux.jar', java: 'faux' });
   assert.equal(bridge.env, process.env);
@@ -1432,7 +1434,7 @@ test('B3 bis pont Timefold : sans option env, KARAOKE_SOLVER_JVM_ARGS et JAVA_TO
   try {
     const call = await spawnedWith(undefined);
     assert.deepEqual(call.args, ['-Xmx64m', '-jar', 'faux.jar']);
-    assert.equal(call.options.env.JAVA_TOOL_OPTIONS, `${LOG_OPTION} -Dessai=2`);
+    assert.equal(call.options.env.JAVA_TOOL_OPTIONS, `${OPTIONS} -Dessai=2`);
   } finally {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name];
@@ -1440,6 +1442,95 @@ test('B3 bis pont Timefold : sans option env, KARAOKE_SOLVER_JVM_ARGS et JAVA_TO
     }
   }
 });
+
+test('B3 ter pont Timefold : le ramasse-miettes et la mémoire de l’exploitant remplacent les nôtres', () => {
+  const nous = `${LOG_OPTION} -Xmx96m -XX:+ExitOnOutOfMemoryError`;
+  assert.equal(javaToolOptions('-XX:+UseG1GC'), `${nous} -XX:+UseG1GC`, 'Java refuse deux ramasse-miettes');
+  assert.equal(javaToolOptions('', ['-XX:+UseZGC']), nous);
+  assert.equal(javaToolOptions('-XX:MaxRAMPercentage=50'),
+    `${LOG_OPTION} -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -XX:MaxRAMPercentage=50`, '-Xmx annulerait ce pourcentage');
+  // Un -Xmx écrit après le nôtre l'emporte : rien à retirer.
+  assert.equal(javaToolOptions('-Xmx512m'), `${OPTIONS} -Xmx512m`);
+});
+
+// Faux Java qui répond dès qu'on lui écrit.
+function quickSpawn(seen) {
+  return () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter(); child.stdout.setEncoding = () => {};
+    child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
+    child.kill = () => {};
+    child.stdin.write = line => {
+      const { requestId } = JSON.parse(line);
+      seen.push(requestId);
+      setImmediate(() => child.stdout.emit('data', `${JSON.stringify({ requestId, order: [requestId] })}\n`));
+    };
+    return child;
+  };
+}
+
+test('pont Timefold : réponse gardée jusqu’à la fin du budget, remplacée par une demande plus récente', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const rest = async () => { for (let k = 0; k < 5; k++) await new Promise(resolve => setImmediate(resolve)); };
+  const seen = [], done = [];
+  const bridge = new TimefoldBridge({ jar: 'faux.jar', java: 'faux', settleMs: 0, spawn: quickSpawn(seen) });
+  const ask = (requestId, options) => bridge.solve({ requestId, budgetMs: 3000 }, { immediate: true, ...options })
+    .then(r => done.push(r.requestId), error => done.push(error.message));
+  ask('A', { keepPace: true });
+  t.mock.timers.tick(0); await rest();
+  assert.deepEqual([seen, done], [['A'], []], 'Java a répondu, le plan attend son heure');
+  t.mock.timers.tick(2000);
+  ask('B', { keepPace: true });
+  t.mock.timers.tick(0); await rest();
+  assert.deepEqual(done, ['Plan remplacé par un état plus récent.'], 'comme un calcul encore en cours');
+  t.mock.timers.tick(2999); await rest();
+  assert.equal(done.length, 1);
+  t.mock.timers.tick(1); await rest();
+  assert.equal(done[1], 'B');
+  // « Recalculer », demandé par le bar : répondu aussitôt.
+  ask('C');
+  t.mock.timers.tick(0); await rest();
+  assert.equal(done[2], 'C');
+  bridge.close();
+});
+
+test('demande à Timefold : nombre de mouvements fixé par la file et le budget, rythme gardé sauf « Recalculer »', async () => {
+  const { s } = firstArrivals({ solverEnabled: true, continuousSolver: false, waitLine: false });
+  const sent = [];
+  s.solverBridge = { available: true, solve: (request, options) => { sent.push([request, options]); return new Promise(() => {}); }, close() {} };
+  s.whenPlanReady();
+  s.forceReplan();
+  // 12 titres : 11 170 mouvements par seconde.
+  assert.deepEqual(sent.map(([r, o]) => [r.performances.length, r.budgetMs, r.moveLimit, o.keepPace]),
+    [[12, 3000, 33510, true], [12, 30000, 335100, false]]);
+});
+
+test('vraie JVM : la recherche s’arrête au nombre de mouvements, même ordre quel que soit le temps permis',
+  { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
+    const bridge = new TimefoldBridge({ jar: JAR, settleMs: 0 });
+    try {
+      const ask = (requestId, more) => bridge.solve({ ...sixtyTitles(requestId), ...more });
+      const a = await ask('a', { budgetMs: 30000, moveLimit: 3000 });
+      const b = await ask('b', { budgetMs: 25000, moveLimit: 3000 });
+      assert.deepEqual([b.order, b.score], [a.order, a.score]);
+      // gstack-timing-ok: 3 000 mouvements se font en moins de 2 s ; sans limite, la recherche court ses 25 s.
+      assert.ok(b.elapsedMs < 15000, `arrêt après ${b.elapsedMs} ms`);
+      // Limite hors d'atteinte : le temps arrête la recherche, avec le meilleur ordre trouvé.
+      const late = await ask('c', { budgetMs: 200, moveLimit: 1000000 });
+      assert.equal(late.order.length, 90);
+      await assert.rejects(ask('d', { moveLimit: -1 }), /Limite de mouvements invalide/);
+    } finally { bridge.close(); }
+  });
+
+test('vraie JVM : mémoire épuisée, Java s’arrête et l’ordre local continue',
+  { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
+    const bridge = new TimefoldBridge({ jar: JAR, settleMs: 0, env: { ...process.env, KARAOKE_SOLVER_JVM_ARGS: '-Xmx4m' } });
+    try {
+      await assert.rejects(bridge.solve(sixtyTitles('sans-memoire')), /s’est arrêté|EPIPE/);
+      assert.equal(bridge.available, false, 'pause de 30 s : rotation locale de secours');
+      assert.equal(bridge.child, null);
+    } finally { bridge.close(); }
+  });
 
 test('B4 vraie JVM : options de l’exploitant acceptées, 60 titres résolus',
   { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
@@ -1450,7 +1541,7 @@ test('B4 vraie JVM : options de l’exploitant acceptées, 60 titres résolus',
       assert.equal(response.requestId, 'options-jvm');
       assert.equal(bridge.lastError, null);
       assert.deepEqual(bridge.child.spawnargs.slice(1), ['-Xmx256m', '-XX:+UseSerialGC', '-jar', JAR]);
-      assert.equal(bridge.javaToolOptions, `${LOG_OPTION} -Dkarafun.essai=1`);
+      assert.equal(bridge.javaToolOptions, `${LOG_OPTION} -Xmx96m -XX:+ExitOnOutOfMemoryError -Dkarafun.essai=1`);
     } finally { bridge.close(); }
   });
 

@@ -5,6 +5,7 @@ import ai.timefold.solver.core.api.solver.SolutionManager;
 import ai.timefold.solver.core.api.solver.Solver;
 import ai.timefold.solver.core.api.solver.SolverFactory;
 import ai.timefold.solver.core.config.solver.SolverConfig;
+import ai.timefold.solver.core.config.solver.termination.TerminationConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.BufferedReader;
@@ -39,6 +40,7 @@ public final class Main {
     private static final int DEFAULT_BUDGET_MS = 3_000;
     private static final String EOF = new String("EOF");
     private static final int MAX_RANDOM_SEED = 1_000;
+    private static final int MAX_MOVE_LIMIT = 1_000_000;
     private static final Map<String, SolverFactory<QueuePlan>> FACTORIES = new ConcurrentHashMap<>();
     /**
      * Veille de la recherche en cours : tant qu'une demande plus récente attend,
@@ -58,14 +60,19 @@ public final class Main {
      * La graine 0 garde la recherche reproductible par défaut. Les passes
      * d'optimisation continue en changent pour explorer d'autres voisinages
      * au lieu de refaire la même recherche sur une file inchangée.
+     * La recherche s'arrête au nombre de mouvements demandé (0 : aucun), le
+     * même sur toute machine ; le budget de temps reste le plafond d'une
+     * machine trop lente pour y arriver. Une limite de mouvements écrite dans
+     * solverConfig.xml (rejeu des soirées) passe devant celle de la demande.
      */
-    private static SolverFactory<QueuePlan> factoryFor(int budgetMs, long randomSeed) {
-        // Node n'utilise que quelques budgets et graines ; garde-fou mémoire
-        // si un autre client en envoyait beaucoup au cours d'une soirée.
-        if (FACTORIES.size() > 64) FACTORIES.clear();
-        return FACTORIES.computeIfAbsent(budgetMs + "/" + randomSeed, key -> {
+    private static SolverFactory<QueuePlan> factoryFor(int budgetMs, int moveLimit, long randomSeed) {
+        // La limite de mouvements suit la taille de la file : garde-fou mémoire.
+        if (FACTORIES.size() >= 16) FACTORIES.clear();
+        return FACTORIES.computeIfAbsent(budgetMs + "/" + moveLimit + "/" + randomSeed, key -> {
             SolverConfig config = SolverConfig.createFromXmlResource("solverConfig.xml");
-            config.getTerminationConfig().setMillisecondsSpentLimit((long) budgetMs);
+            TerminationConfig termination = config.getTerminationConfig();
+            termination.setMillisecondsSpentLimit((long) budgetMs);
+            if (moveLimit > 0 && termination.getMoveCountLimit() == null) termination.setMoveCountLimit((long) moveLimit);
             if (randomSeed != 0) config.setRandomSeed(randomSeed);
             return SolverFactory.create(config);
         });
@@ -136,6 +143,9 @@ public final class Main {
         if (budgetMs < 100 || budgetMs > 30_000) {
             throw new IllegalArgumentException("Budget de calcul invalide");
         }
+        // Absent chez un ancien client : le temps seul arrête la recherche.
+        int moveLimit = input.path("moveLimit").asInt(0);
+        if (moveLimit < 0 || moveLimit > MAX_MOVE_LIMIT) throw new IllegalArgumentException("Limite de mouvements invalide");
         long randomSeed = input.path("randomSeed").asLong(0);
         if (randomSeed < 0 || randomSeed > MAX_RANDOM_SEED) {
             throw new IllegalArgumentException("Graine de recherche invalide");
@@ -185,7 +195,7 @@ public final class Main {
         plan.setAddedOrder(integers(input.path("addedOrder")));
         // Absent chez un ancien client : le cycle des premiers passages part vide.
         plan.setFirstCycle(new HashSet<>(strings(input.path("firstCycle"))));
-        SolverFactory<QueuePlan> factory = factoryFor(budgetMs, randomSeed);
+        SolverFactory<QueuePlan> factory = factoryFor(budgetMs, moveLimit, randomSeed);
         SolutionManager<QueuePlan, HardMediumSoftScore> manager = SolutionManager.create(factory);
         HardMediumSoftScore seedScore = manager.update(plan);
         if (seedScore.hardScore() < 0) {

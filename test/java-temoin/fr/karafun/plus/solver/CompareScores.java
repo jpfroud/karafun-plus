@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 /**
- * Banc d'essai : QueueScoreRapide rend-il exactement le score de QueueScore ?
+ * Témoin du score : QueueScore (l'application) rend-il exactement le score de
+ * QueueScoreTemoin (les mêmes règles, écrites simplement) ?
  * Une demande par ligne (JSON envoyé au solveur), des ordres au hasard pour
  * chacune : petites différences avec l'ordre reçu, puis mélanges entiers.
  * Arguments : fichier, ordres par demande.
@@ -31,8 +32,8 @@ public final class CompareScores {
         var solve = Main.class.getDeclaredMethod("solve", JsonNode.class, AtomicReference.class, BooleanSupplier.class);
         solve.setAccessible(true);
         ObjectMapper json = new ObjectMapper();
-        QueueScore slow = new QueueScore();
-        QueueScoreRapide fast = new QueueScoreRapide();
+        QueueScoreTemoin slow = new QueueScoreTemoin();
+        QueueScore fast = new QueueScore();
         Random random = new Random(20261226);
         int each = Integer.parseInt(args[1]);
         long same = 0, different = 0, slowNs = 0, fastNs = 0;

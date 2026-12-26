@@ -2,15 +2,11 @@ package fr.karafun.plus.solver;
 
 import ai.timefold.solver.core.api.score.HardMediumSoftScore;
 import ai.timefold.solver.core.api.score.calculator.EasyScoreCalculator;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.function.Predicate;
 
 /**
  * Same bar policy as lib/scheduler/rotation.js#_pick, evaluated on a whole planned queue.
@@ -28,613 +24,602 @@ import java.util.function.Predicate;
  * when another can sing, spacing of a returning person, and each table's
  * share of the round. Soft: stability versus the order proposed by the Node
  * process.
+ *
+ * <p>Nearly all the solver's time is spent here: people and tables get a number
+ * once per request, and every pass reuses the same arrays, without allocating.
+ * test/java-temoin/.../QueueScoreTemoin.java writes the same rules plainly,
+ * with strings and lists, and explains each of them. The offline suite
+ * (test/score-temoin.test.js) requires the same score from both on random
+ * orders: changing a rule means changing rotation.js, this file and the witness.
  */
 public class QueueScore implements EasyScoreCalculator<QueuePlan, HardMediumSoftScore> {
     private static final double EPS = 1e-9;
     private static final int UNKNOWN = -1000;
-    // Room, in songs, a spread-out bonus keeps between its last passages of a
-    // round, even when the spacing option is lower: a fixed rule, mirror of
-    // BONUS_SPREAD_MIN_SPACING in lib/scheduler/common.js (not the option's
-    // default value).
     private static final int BONUS_SPREAD_MIN_SPACING = 3;
+    private static final int[] NONE = new int[0];
+
+    // ---------------------------------------------------------------- the request, read once
+    private Map<String, Integer> key;
+    private List<Performance> keyList;
+    private final Map<Performance, Integer> rank = new IdentityHashMap<>();
+    private int n, people, tables;
+    private int[] owner, a, b, songIndex, previousIndex;
+    private int[][] groups;
+    private double[] weight, tableWeight, groupSize;
+    private int[] readyAt, added, past, count0, apps0, last0;
+    private boolean[] round0, owed0, hasUse0, hasApps0, cycle0;
+    private double[] use0;
+    private int[][] history0;
+    private boolean anyBonus, anyAdded, interleave;
+    private int cap, spacing;
+    private QueuePlan.Rotation rotation;
+
+    // ---------------------------------------------------------------- the state of one evaluation
+    private int[] order, next, cands, open, tier, choices, spacedList, others, alternates, patient, fair, temp, waits, doubles, seen;
+    private int[] lastSong, lastSeen, appeared, apps, spread, spreadAt, served, members;
+    private boolean[] round, owed, hasUse, hasApps, cycle, isOwner, inTable;
+    private double[] use, sum, deficit;
+    private int[][] history;
+    private long[][] waitKeys;
+    private int[] keyAt;
+    private int stamp;
+    private int[] prior;
+    private int nCands, nFresh, roundSize, pos, nHistory, least;
+    private int[] freshList;
+    // Which list each step of the current passage settled on (one of the arrays above).
+    private int[] tierNow, choicesNow, allowed, patientNow, fairNow;
+    private boolean byTables, ordered, firstTurn;
+
+    private int person(Map<String, Integer> ids, String name) {
+        return ids.computeIfAbsent(name, x -> ids.size());
+    }
+
+    private void prepare(QueuePlan plan) {
+        key = plan.getPastAppearance();
+        keyList = plan.getPerformances();
+        List<Performance> all = keyList;
+        n = all.size();
+        Map<String, Integer> p = new HashMap<>(), g = new HashMap<>();
+        rank.clear();
+        owner = new int[n]; a = new int[n]; b = new int[n]; songIndex = new int[n]; previousIndex = new int[n];
+        groups = new int[n][];
+        for (int i = 0; i < n; i++) {
+            Performance x = all.get(i);
+            rank.put(x, i);
+            owner[i] = person(p, x.getOwner());
+            a[i] = person(p, x.getSingers().get(0));
+            b[i] = x.getSingers().size() > 1 ? person(p, x.getSingers().get(1)) : -1;
+            songIndex[i] = x.getOwnerSongIndex();
+            previousIndex[i] = x.getPreviousIndex();
+            groups[i] = ids(g, x.getGroups());
+        }
+        Map<String, Integer> roundApps = plan.getRoundApps() == null ? Map.of() : plan.getRoundApps();
+        for (String x : roundApps.keySet()) person(p, x);
+        people = p.size();
+        last0 = ids(g, plan.getLastGroups());
+        history0 = new int[plan.getHistory().size()][];
+        for (int i = 0; i < history0.length; i++) history0[i] = ids(g, plan.getHistory().get(i));
+        for (String x : plan.getFirstCycle()) person(g, x);
+        tables = g.size();
+        weight = new double[people]; Arrays.fill(weight, 1);
+        readyAt = new int[people]; past = new int[people]; count0 = new int[people]; apps0 = new int[people];
+        added = new int[people];
+        round0 = new boolean[people]; owed0 = new boolean[people]; hasUse0 = new boolean[people]; hasApps0 = new boolean[people];
+        use0 = new double[people];
+        for (Map.Entry<String, Integer> e : p.entrySet()) {
+            String name = e.getKey(); int i = e.getValue();
+            weight[i] = plan.getPersonWeights().getOrDefault(name, 1.0);
+            readyAt[i] = plan.getReadyAt().getOrDefault(name, UNKNOWN);
+            past[i] = plan.getPastAppearance().getOrDefault(name, UNKNOWN);
+            count0[i] = plan.getPhysicalCount().getOrDefault(name, 0);
+            added[i] = plan.getAddedOrder().getOrDefault(name, 0);
+            round0[i] = plan.getRoundPeople().contains(name);
+            owed0[i] = plan.getRoundOwed() != null && plan.getRoundOwed().contains(name);
+            hasUse0[i] = plan.getRoundUse().containsKey(name);
+            use0[i] = plan.getRoundUse().getOrDefault(name, 0.0);
+            hasApps0[i] = roundApps.containsKey(name);
+            apps0[i] = roundApps.getOrDefault(name, 0);
+        }
+        tableWeight = new double[tables]; groupSize = new double[tables]; cycle0 = new boolean[tables];
+        for (Map.Entry<String, Integer> e : g.entrySet()) {
+            tableWeight[e.getValue()] = plan.getTableWeights().getOrDefault(e.getKey(), 1.0);
+            groupSize[e.getValue()] = plan.getGroupSizes().getOrDefault(e.getKey(), 0.0);
+            cycle0[e.getValue()] = plan.getFirstCycle().contains(e.getKey());
+        }
+        anyBonus = false;
+        for (double w : plan.getPersonWeights().values()) anyBonus |= w > 1 + EPS;
+        anyAdded = !plan.getAddedOrder().isEmpty();
+        interleave = plan.isInterleaveArrivals();
+        cap = plan.getRoundCap(); spacing = plan.getSpacing(); rotation = plan.getRotation();
+
+        order = new int[n]; next = new int[n]; cands = new int[n]; open = new int[n + 1]; tier = new int[n + 1];
+        choices = new int[n + 1]; spacedList = new int[n + 1]; others = new int[n + 1]; alternates = new int[n + 1];
+        patient = new int[n + 1]; fair = new int[n + 1]; temp = new int[n + 1]; freshList = new int[n + 1];
+        waits = new int[n]; doubles = new int[n + 1]; seen = new int[n + 1];
+        lastSong = new int[people]; lastSeen = new int[people]; appeared = new int[people]; apps = new int[people];
+        spread = new int[n]; spreadAt = new int[n]; served = new int[tables]; members = new int[tables];
+        round = new boolean[people]; owed = new boolean[people]; hasUse = new boolean[people]; hasApps = new boolean[people];
+        cycle = new boolean[tables]; isOwner = new boolean[people]; inTable = new boolean[tables];
+        use = new double[people]; sum = new double[tables]; deficit = new double[tables];
+        history = Arrays.copyOf(history0, history0.length + n);
+        waitKeys = new long[n][4]; keyAt = new int[n];
+        stamp = 0;
+    }
+
+    private int[] ids(Map<String, Integer> g, List<String> names) {
+        if (names.isEmpty()) return NONE;
+        int[] out = new int[names.size()];
+        for (int i = 0; i < out.length; i++) out[i] = person(g, names.get(i));
+        return out;
+    }
+
+    // Lists of titles: [0] is the length, then the titles.
+    private static boolean has(int[] list, int c) {
+        for (int i = 1, e = list[0]; i <= e; i++) if (list[i] == c) return true;
+        return false;
+    }
+    private static void add(int[] list, int c) { list[++list[0]] = c; }
+    private static void copy(int[] from, int[] to) { System.arraycopy(from, 0, to, 0, from[0] + 1); }
+
+    private int size(int c) { return b[c] < 0 ? 1 : 2; }
+    private boolean capped(int c) { return cap > 0 && (apps[a[c]] >= cap || (b[c] >= 0 && apps[b[c]] >= cap)); }
+    private boolean allIn(int c) { return round[a[c]] && (b[c] < 0 || round[b[c]]); }
+    private int fresh(int c) { return (appeared[a[c]] == 0 ? 1 : 0) + (b[c] >= 0 && appeared[b[c]] == 0 ? 1 : 0); }
+    private int total(int c) { return appeared[a[c]] + (b[c] >= 0 ? appeared[b[c]] : 0); }
+    private int repeats(int c) {
+        boolean ownerIn = round[owner[c]];
+        int k = 0, p = a[c], q = b[c];
+        if (round[p] && (ownerIn || p == owner[c] || apps[p] > 0)) k++;
+        if (q >= 0 && round[q] && (ownerIn || q == owner[c] || apps[q] > 0)) k++;
+        return k;
+    }
+    private boolean onPrior(int c) {
+        for (int x : groups[c]) for (int y : prior) if (x == y) return true;
+        return false;
+    }
+    private boolean spacedOne(int p) { int last = lastSeen[p]; return !(last > UNKNOWN && pos - last <= spacing); }
+    private boolean spaced(int c) { return spacedOne(a[c]) && (b[c] < 0 || spacedOne(b[c])); }
+    private boolean sings(int c, int p) { return a[c] == p || b[c] == p; }
+    private boolean shares(int c, int d) { return sings(d, a[c]) || (b[c] >= 0 && sings(d, b[c])); }
+    private boolean offTable(int[] list) {
+        for (int i = 1; i <= list[0]; i++) if (!onPrior(list[i])) return true;
+        return false;
+    }
+
+    private void firstAppearances(int[] list, int[] out) {
+        out[0] = 0;
+        for (int i = 1; i <= list[0]; i++) if (fresh(list[i]) == size(list[i])) add(out, list[i]);
+        if (out[0] > 0) return;
+        int least = Integer.MAX_VALUE;
+        for (int i = 1; i <= list[0]; i++) if (fresh(list[i]) > 0) least = Math.min(least, total(list[i]));
+        for (int i = 1; i <= list[0]; i++) if (fresh(list[i]) > 0 && total(list[i]) == least) add(out, list[i]);
+        if (out[0] == 0) copy(list, out);
+    }
+
+    private void keep(int[] list, int kept) { if (kept > 0) list[0] = kept; }
+
+    // Owed people first, then once per round, then without the passages a bonus
+    // spread holds back; each filter is dropped when it would leave nothing.
+    private void choose(int[] list, int[] out) {
+        copy(list, out);
+        int k = 0;
+        for (int i = 1; i <= out[0]; i++) {
+            int c = out[i];
+            if ((owed[a[c]] && !round[a[c]]) || (b[c] >= 0 && owed[b[c]] && !round[b[c]])) out[++k] = c;
+        }
+        keep(out, k);
+        k = 0;
+        for (int i = 1; i <= out[0]; i++) if (repeats(out[i]) == 0) out[++k] = out[i];
+        if (k > 0) out[0] = k;
+        else {
+            int fewest = Integer.MAX_VALUE;
+            for (int i = 1; i <= out[0]; i++) { int r = repeats(out[i]); if (r < size(out[i])) fewest = Math.min(fewest, r); }
+            for (int i = 1; i <= out[0]; i++) { int r = repeats(out[i]); if (r < size(out[i]) && r == fewest) out[++k] = out[i]; }
+            keep(out, k);
+        }
+        if (!anyBonus) return;
+        k = 0;
+        for (int i = 1; i <= out[0]; i++) if (spreadOf(out[i]) != 1) out[++k] = out[i];
+        keep(out, k);
+    }
+
+    // Bonus spread: 1, held back for now; 2, pressed (no room left); 0, neither.
+    private int spreadOf(int held) {
+        if (spreadAt[held] == stamp) return spread[held];
+        spreadAt[held] = stamp;
+        return spread[held] = spreadNow(held);
+    }
+    private int spreadNow(int held) {
+        int singer = owner[held];
+        double w = weight[singer];
+        int last = lastSeen[singer];
+        if (w <= 1 + EPS || last <= UNKNOWN || round[singer]) return 0;
+        if (pos - last >= roundSize / w - EPS) return 0;
+        int apart = 0, invited = 0;
+        for (int i = 0; i < nFresh; i++) {
+            int other = freshList[i];
+            if (other == held) continue;
+            if (!shares(other, held)) apart++;
+            else if (sings(other, singer) && singer != owner[other]) invited++;
+        }
+        int left = (int) Math.ceil((1 - (hasUse[singer] ? use[singer] : 0.0)) * w - EPS) + invited;
+        return apart > (left > 1 ? left * Math.max(BONUS_SPREAD_MIN_SPACING, spacing) : 0) ? 1 : 2;
+    }
+
+    // Patience: last appearance that people waiting would see twice.
+    private int lastSungOne(int c, int p, boolean carried) {
+        if (p < 0 || appeared[p] == 0) return UNKNOWN;
+        int last = lastSeen[p];
+        if ((weight[p] > 1 + EPS || (carried && p != owner[c])) && pos - last >= 3) return UNKNOWN;
+        return Math.max(UNKNOWN, last);
+    }
+    private int lastSung(int c) {
+        boolean carried = b[c] >= 0 && weight[owner[c]] > 1 + EPS && pos - lastSeen[owner[c]] >= 3;
+        return Math.max(lastSungOne(c, a[c], carried), lastSungOne(c, b[c], carried));
+    }
+    private int against(int p, int when) {
+        return p >= 0 && weight[p] >= 1 - EPS && Math.max(lastSeen[p], readyAt[p]) < when && isOwner[p] ? 1 : 0;
+    }
+    // Protected people (sorted wait starts) who would see a singer of `c` twice.
+    private int doubled(int c, int when, int nWaits) {
+        if (when <= UNKNOWN) return 0;
+        int lo = 0, hi = nWaits;
+        while (lo < hi) { int mid = (lo + hi) >>> 1; if (waits[mid] < when) lo = mid + 1; else hi = mid; }
+        return lo - against(a[c], when) - against(b[c], when);
+    }
+
+    // When the wait of the owner of `c` started; compared in order.
+    private long[] waitKey(int c) {
+        long[] k = waitKeys[c];
+        if (keyAt[c] == stamp) return k;
+        keyAt[c] = stamp;
+        int p = owner[c], last = lastSeen[p], start = Math.max(last, readyAt[p]);
+        double w = weight[p];
+        long since = start * 1000L;
+        if (w > 1 + EPS && last > UNKNOWN) {
+            double weighted = pos - (pos - start) * w;
+            if (anyBonus && spreadOf(c) == 2) weighted = Math.min(weighted, pos - roundSize);
+            since = Math.round(weighted * 1000);
+        }
+        double top = Math.max(1, weight[a[c]]);
+        if (b[c] >= 0) top = Math.max(top, weight[b[c]]);
+        k[0] = w < 1 - EPS ? 1 : 0; k[1] = since; k[2] = -Math.round(top * 1000); k[3] = last >= 0 ? Long.MAX_VALUE : added[p];
+        return k;
+    }
+    private boolean restedBonus(int c) {
+        int last = lastSeen[owner[c]];
+        return weight[owner[c]] > 1 + EPS && (last <= UNKNOWN || pos - last >= 3);
+    }
+    private double need(int c) {
+        double best = Double.NEGATIVE_INFINITY;
+        for (int g : groups[c]) best = Math.max(best, deficit[g]);
+        return best;
+    }
+
+    // Round credits: a bonus passage costs less than one, a malus or a borrowed one more.
+    private void useRound(int p, boolean borrowed) {
+        double cost = 1 / weight[p];
+        if (Math.abs(cost - 1) < EPS && !borrowed && round[p]) return;
+        boolean already = borrowed && round[p];
+        if (Math.abs(cost - 1) < EPS && !hasUse[p] && !already) { round[p] = true; return; }
+        double used = (hasUse[p] ? use[p] : (already ? 1.0 : 0.0)) + cost;
+        hasUse[p] = true; use[p] = used;
+        if (used >= 1 - EPS) round[p] = true;
+    }
+    private void resetRound() {
+        Arrays.fill(round, false);
+        for (int p = 0; p < people; p++) {
+            if (!hasUse[p]) continue;
+            double left = use[p] - 1;
+            if (left <= EPS) { hasUse[p] = false; use[p] = 0; }
+            else { use[p] = left; if (left >= 1 - EPS) round[p] = true; }
+        }
+    }
+    private boolean roundOver() {
+        for (int i = 0; i < nCands; i++) if (!capped(cands[i]) && !allIn(cands[i])) return false;
+        return true;
+    }
+    private void sang(int p, int c, boolean borrowed) {
+        lastSeen[p] = pos; appeared[p]++; apps[p]++; hasApps[p] = true; owed[p] = false;
+        useRound(p, borrowed && p == owner[c]);
+    }
 
     @Override
     public HardMediumSoftScore calculateScore(QueuePlan plan) {
-        if (plan.getLines() == null || plan.getLines().isEmpty()) {
-            return HardMediumSoftScore.ZERO;
-        }
+        if (plan.getLines() == null || plan.getLines().isEmpty()) return HardMediumSoftScore.ZERO;
         QueueLine line = plan.getLines().get(0);
-        List<Performance> order = line.getPerformances();
-        int n = order.size();
+        if (key != plan.getPastAppearance() || keyList != plan.getPerformances()) prepare(plan);
+        final int size = start(line.getPerformances()), pinnedUntil = line.getPinnedUntil();
         long hard = 0, medium = 0, soft = 0;
-        Map<String, Integer> lastSongOfOwner = new HashMap<>();
-        Map<String, Integer> lastSeen = new HashMap<>(plan.getPastAppearance());
-        Map<String, Integer> appeared = new HashMap<>(plan.getPhysicalCount());
-        Set<String> round = new HashSet<>(plan.getRoundPeople());
-        Map<String, Double> roundUse = new HashMap<>(plan.getRoundUse());
-        Map<String, Integer> apps = new HashMap<>(plan.getRoundApps() == null ? Map.of() : plan.getRoundApps());
-        Set<String> owed = new HashSet<>(plan.getRoundOwed() == null ? Set.of() : plan.getRoundOwed());
-        final int cap = plan.getRoundCap(), spacing = plan.getSpacing();
-        List<List<String>> history = new ArrayList<>(plan.getHistory());
-        List<String> previous = plan.getLastGroups();
-        boolean anyBonus = false;
-        for (double w : plan.getPersonWeights().values()) anyBonus |= w > 1 + EPS;
-        // Tables that already had a first appearance in the current cycle.
-        Set<String> cycle = new HashSet<>(plan.getFirstCycle());
+        // One short method per step: Java compiles them early, even on a slow machine.
+        for (pos = 0; pos < size; pos++) {
+            stamp++;
+            final int current = order[pos], who = owner[current];
+            if (lastSong[who] != Integer.MIN_VALUE && lastSong[who] >= songIndex[current]) hard--;
+            lastSong[who] = songIndex[current];
+            final boolean pinned = pos < pinnedUntil;
 
-        for (int pos = 0; pos < n; pos++) {
-            Performance current = order.get(pos);
-            final List<String> prior = previous;
-            Integer priorSong = lastSongOfOwner.put(current.getOwner(), current.getOwnerSongIndex());
-            if (priorSong != null && priorSong >= current.getOwnerSongIndex()) hard -= 1;
-            boolean pinned = pos < line.getPinnedUntil();
+            openRound();
+            openTitles();
+            fairChoices();
+            interleave();
+            patience();
+            fairest();
 
-            // What the bar could send at this point: each owner's next title.
-            List<Performance> candidates = new ArrayList<>();
-            Set<String> owners = new HashSet<>();
-            for (int j = pos; j < n; j++) {
-                Performance candidate = order.get(j);
-                if (owners.add(candidate.getOwner())) candidates.add(candidate);
-            }
-            // A duo whose singer is already on stage `cap` times in this round
-            // waits for the next one; the round ends when nothing else can sing.
-            // People left without a passage when the round closes (their duo
-            // waited for someone at the cap) lead the next round, all of them,
-            // until each has sung in it.
-            if (candidates.stream().allMatch(c -> capped(c, apps, cap) || allIn(c, round))) {
-                owed.clear();
-                for (Performance c : candidates) for (String singer : c.getSingers()) if (!round.contains(singer)) owed.add(singer);
-                int resets = 0;
-                do { resetRound(round, roundUse); apps.clear(); resets++; }
-                while (resets < 4 && candidates.stream().allMatch(c -> capped(c, apps, cap) || allIn(c, round)));
-            }
-            // Cycle of first appearances (rotation.js#_pick): each table (each
-            // solo singer is their own) brings one person per cycle; a new
-            // cycle starts when every table with a first appearance still
-            // waiting already had one in it. A passage counts for its owner's
-            // table (groups[0]); a duet also brings its guest's table.
-            List<Performance> waitingFirst = new ArrayList<>();
-            for (Performance c : candidates) if (freshCount(c, appeared) == c.getSingers().size()) waitingFirst.add(c);
-            if (waitingFirst.stream().allMatch(c -> cycle.contains(c.getGroups().get(0)))) cycle.clear();
-            List<Performance> open = new ArrayList<>();
-            for (Performance c : candidates) if (!capped(c, apps, cap)) open.add(c);
-            if (open.isEmpty()) open.addAll(candidates);
-
-            // Bonus spread out (lib/scheduler/rotation.js#_pick, `early`): the
-            // owner of a title, weighing w > 1, whose round is not over comes
-            // back only about n/w passages after their last one (n: people of
-            // the current round, a title ready or already on stage in it),
-            // unless the round no longer has room for the passages they still
-            // owe it (their credit, plus the new duos they are invited to; one:
-            // no other new passage left; k >= 2: at most
-            // k * max(BONUS_SPREAD_MIN_SPACING, spacing) left, three songs at
-            // least). Room only counts new passages sharing nobody with the
-            // held one. A guest's bonus never holds the duo of the person who
-            // invites them. Spacing still wins (fallback below). Only computed
-            // when someone in the plan has a bonus. Released for lack of room
-            // before their rhythm, the owner is pressed: their wait counts as a
-            // whole round (waitKey).
-            final int at = pos;
-            Predicate<Performance> early = null, pressed = null;
-            int roundSize = 0;
-            if (anyBonus) {
-                List<Performance> fresh = new ArrayList<>();
-                for (Performance c : open) if (repeats(c, round, apps) == 0) fresh.add(c);
-                Set<String> people = new HashSet<>(owners);
-                people.addAll(apps.keySet());
-                final int size = people.size();
-                roundSize = size;
-                Map<Performance, Integer> spread = new HashMap<>();
-                java.util.function.Function<Performance, Integer> spreadOf = c -> spread.computeIfAbsent(c, held -> {
-                    String singer = held.getOwner();
-                    double w = weight(plan, singer);
-                    int last = lastSeen.getOrDefault(singer, UNKNOWN);
-                    if (w <= 1 + EPS || last <= UNKNOWN || round.contains(singer)) return 0;
-                    if (at - last >= size / w - EPS) return 0;
-                    int others = 0, invited = 0;
-                    for (Performance other : fresh) {
-                        if (other == held) continue;
-                        if (Collections.disjoint(other.getSingers(), held.getSingers())) others++;
-                        else if (other.getSingers().contains(singer) && !singer.equals(other.getOwner())) invited++;
-                    }
-                    int left = (int) Math.ceil((1 - roundUse.getOrDefault(singer, 0.0)) * w - EPS) + invited;
-                    return others > (left > 1 ? left * Math.max(BONUS_SPREAD_MIN_SPACING, spacing) : 0) ? 1 : 2;
-                });
-                early = c -> spreadOf.apply(c) == 1;
-                pressed = c -> spreadOf.apply(c) == 2;
-            }
-            List<Performance> tier = firstAppearances(open, appeared);
-            List<Performance> choices = unhurried(oncePerRound(preferOwed(tier, owed, round), round, apps), early);
-            // Spacing: when every fair passage brings back someone who sang
-            // in the last `spacing` songs, another passage of the round goes
-            // first, never someone who already sang in this round. The table
-            // rule wins: spacing never hands the mic back to the last table.
-            if (spacing > 0) {
-                List<Performance> wellSpaced = new ArrayList<>();
-                for (Performance c : choices) if (spaced(c, lastSeen, at, spacing)) wellSpaced.add(c);
-                List<Performance> spacedTier = tier;
-                if (wellSpaced.isEmpty()) {
-                    List<Performance> others = new ArrayList<>();
-                    for (Performance c : open) if (spaced(c, lastSeen, at, spacing) && repeats(c, round, apps) < c.getSingers().size()) others.add(c);
-                    if (!others.isEmpty()) {
-                        spacedTier = firstAppearances(others, appeared);
-                        wellSpaced = unhurried(oncePerRound(preferOwed(spacedTier, owed, round), round, apps), early);
-                    }
-                }
-                if (!wellSpaced.isEmpty() && (offTable(wellSpaced, prior) || !offTable(choices, prior))) {
-                    choices = wellSpaced;
-                    tier = spacedTier;
-                }
-            }
-            final List<Performance> chosen = choices;
-            // A table that arrives at once is interleaved with people who
-            // have not sung since any waiting person started waiting.
-            boolean streak = plan.isInterleaveArrivals() && !prior.isEmpty() &&
-                    chosen.stream().allMatch(c -> overlaps(c.getGroups(), prior));
-            List<Performance> alternates = new ArrayList<>();
-            if (streak) {
-                for (Performance c : open) {
-                    if (chosen.contains(c) || overlaps(c.getGroups(), prior)) continue;
-                    boolean allowed = true;
-                    for (String singer : c.getSingers()) {
-                        int seen = lastSeen.getOrDefault(singer, UNKNOWN);
-                        if (appeared.getOrDefault(singer, 0) == 0 || seen <= UNKNOWN) { allowed = false; break; }
-                        for (Performance other : candidates) {
-                            String owner = other.getOwner();
-                            if (c.getSingers().contains(owner)) continue;
-                            int waitStart = Math.max(lastSeen.getOrDefault(owner, UNKNOWN),
-                                    plan.getReadyAt().getOrDefault(owner, UNKNOWN));
-                            if (seen > waitStart) { allowed = false; break; }
-                        }
-                        if (!allowed) break;
-                    }
-                    if (allowed) alternates.add(c);
-                }
-            }
-            List<Performance> allowedNow = alternates.isEmpty() ? choices : alternates;
-            // Patience (lib/scheduler/rotation.js#_patient): among the allowed
-            // passages, those that make the fewest waiting people see someone
-            // sing twice. PEOPLE: before the table rule, which only breaks ties.
-            // EQUAL and SQRT: the table rule first, then patience among the
-            // other tables. Node applies it before the plan, so a plan that
-            // breaks it is never followed: it costs almost as much as leaving
-            // the fair choices. Node's patience also admits the least-doubling
-            // other-table passages whose duet guests are not cooling down
-            // (cooldowns are not sent here); a plan choosing one of those is
-            // followed by Node although it is scored here as a patience break.
-            List<Performance> patient = allowedNow;
-            int[] doubles = null;
-            int least = 0;
-            if (allowedNow.size() > 1) {
-                int[] seen = new int[allowedNow.size()];
-                boolean anySeen = false;
-                for (int k = 0; k < seen.length; k++) {
-                    seen[k] = lastSung(allowedNow.get(k), pos, lastSeen, appeared, plan);
-                    anySeen |= seen[k] > UNKNOWN;
-                }
-                if (anySeen) {
-                    int[] waits = waitStarts(candidates, lastSeen, plan);
-                    doubles = new int[seen.length];
-                    for (int k = 0; k < seen.length; k++) doubles[k] = doubled(allowedNow.get(k), seen[k], waits, lastSeen, owners, plan);
-                    int fewest = Integer.MAX_VALUE, most = Integer.MIN_VALUE;
-                    for (int count : doubles) { fewest = Math.min(fewest, count); most = Math.max(most, count); }
-                    if (most > fewest) {
-                        // Table rotation modes: patience only chooses among the
-                        // other tables; the last table's passages stay for the
-                        // table rule below, as in Node.
-                        boolean tablesFirst = plan.getRotation() != QueuePlan.Rotation.PEOPLE;
-                        boolean[] off = new boolean[seen.length];
-                        boolean anyOff = false;
-                        for (int k = 0; k < seen.length; k++) {
-                            off[k] = tablesFirst && !overlaps(allowedNow.get(k).getGroups(), prior);
-                            anyOff |= off[k];
-                        }
-                        least = Integer.MAX_VALUE;
-                        for (int k = 0; k < seen.length; k++) if (!anyOff || off[k]) least = Math.min(least, doubles[k]);
-                        patient = new ArrayList<>();
-                        for (int k = 0; k < seen.length; k++) {
-                            if ((anyOff && !off[k]) || doubles[k] == least) patient.add(allowedNow.get(k));
-                        }
-                    }
-                }
-            }
-            // First appearances (rotation.js#_pick): among passages that only
-            // bring people never on stage yet, the tables not yet in the cycle,
-            // then the owner whose wait started first (addedOrder; a duet
-            // counts by its owner). Returns: the oldest wait first (waitKey).
-            // PEOPLE: right after patience, before the table rule, which then
-            // only breaks ties among the earliest; EQUAL and SQRT: first come,
-            // first served and the oldest wait only break ties of the table
-            // share (below), without the cycle.
-            boolean ordered = patient.size() > 1 && !plan.getAddedOrder().isEmpty();
-            boolean firstTurn = ordered &&
-                    patient.stream().allMatch(c -> freshCount(c, appeared) == c.getSingers().size());
-            boolean byTables = plan.getRotation() != QueuePlan.Rotation.PEOPLE;
-            List<Performance> fair = patient;
-            if (firstTurn && !byTables) {
-                List<Performance> turn = new ArrayList<>();
-                for (Performance c : patient) if (!cycle.contains(c.getGroups().get(0))) turn.add(c);
-                if (turn.isEmpty()) turn = patient;
-                int first = Integer.MAX_VALUE;
-                for (Performance c : turn) first = Math.min(first, added(plan, c));
-                fair = new ArrayList<>();
-                for (Performance c : turn) if (added(plan, c) == first) fair.add(c);
-            } else if (ordered && !byTables) {
-                // A rested bonus singer (two passages since their own) stays
-                // in: they may sing more often, as for patience.
-                long[] oldest = null;
-                for (Performance c : patient) {
-                    long[] key = waitKey(c, pos, lastSeen, plan, pressed, roundSize);
-                    if (oldest == null || Arrays.compare(key, oldest) < 0) oldest = key;
-                }
-                fair = new ArrayList<>();
-                for (Performance c : patient) {
-                    if (Arrays.compare(waitKey(c, pos, lastSeen, plan, pressed, roundSize), oldest) == 0 || restedBonus(c, pos, lastSeen, plan)) fair.add(c);
-                }
-            }
-            boolean earliest = fair.contains(current);
-            if (!pinned && !allowedNow.contains(current)) {
-                if (!tier.contains(current)) hard -= 1;
-                else if (!choices.contains(current)) medium -= 5_000;
+            boolean earliest = has(fairNow, current), isPatient = has(patientNow, current);
+            if (!pinned && !has(allowed, current)) {
+                if (!has(tierNow, current)) hard--;
+                else if (!has(choicesNow, current)) medium -= 5_000;
                 // Otherwise only the streak was avoidable: counted below.
-            } else if (!pinned && !patient.contains(current)) {
-                // Below the 5_000 of leaving the fair choices: more doubles cost
-                // a little more, never as much as breaking « once per round ».
-                int extra = doubles[allowedNow.indexOf(current)] - least;
-                medium -= 4_000L + Math.min(900L, 100L * Math.max(0, extra - 1));
-            } else if (!pinned && !earliest) {
-                // Below patience, above the table rule and the share it
-                // overrides in PEOPLE: a plan never serves a first appearance
-                // out of the cycle, or a later one before an earlier one, nor
-                // a return before an older wait.
-                medium -= 3_000;
-            }
+            } else if (!pinned && !isPatient) {
+                medium -= 4_000L + Math.min(900L, 100L * Math.max(0, doubles[indexOf(allowed, current)] - least - 1));
+            } else if (!pinned && !earliest) medium -= 3_000;
 
-            // PEOPLE serving the earliest first appearance: the table rule and
-            // the table share below only compare it with the other earliest.
-            final List<Performance> tableChoices = earliest && fair != patient ? fair : candidates;
-            boolean overlapsPrevious = !prior.isEmpty() && overlaps(current.getGroups(), prior);
-            if (overlapsPrevious && tableChoices.stream().anyMatch(c -> !overlaps(c.getGroups(), prior))) {
-                medium -= 1_500;
-            }
-
-            // A person who just sang lets others go first when possible.
-            for (String singer : current.getSingers()) {
-                Integer last = lastSeen.get(singer);
-                if (last != null && last > UNKNOWN) {
-                    int deficit = Math.max(0, 4 - (pos - last));
-                    medium -= (long) deficit * deficit * 180;
-                } else if (appeared.getOrDefault(singer, 0) == 0 && pos > 0) {
-                    medium -= pos * 8L;
-                }
-            }
-
-            // Each table's share of the round, as in lib/scheduler/rotation.js.
-            Map<String, Double> weights = groupWeights(candidates, plan);
-            double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
-            int window = Math.max(4, owners.size());
-            List<List<String>> recent = history.subList(Math.max(0, history.size() - window), history.size());
-            Map<String, Double> deficits = new HashMap<>();
-            for (Map.Entry<String, Double> entry : weights.entrySet()) {
-                long served = recent.stream().filter(groups -> groups.contains(entry.getKey())).count();
-                deficits.put(entry.getKey(), total > EPS ?
-                        (recent.size() + 1) * entry.getValue() / total - served : -served);
-            }
-            double best = Double.NEGATIVE_INFINITY;
-            for (Performance c : earliest ? fair : patient) best = Math.max(best, need(c, deficits));
-            double picked = need(current, deficits);
-            if (best > picked + EPS && best != Double.NEGATIVE_INFINITY) {
-                medium -= Math.round((best - picked) * 150);
-            }
-            // EQUAL and SQRT: at the same share, and no worse for the table
-            // rule, the first appearance added first goes first, and among
-            // returns the oldest wait.
-            if (ordered && byTables && !pinned && patient.contains(current)) {
-                long[] mine = firstTurn ? new long[] { 0, 0, -1000, added(plan, current) } : waitKey(current, pos, lastSeen, plan, pressed, roundSize);
-                for (Performance c : patient) {
-                    long[] theirs = firstTurn ? new long[] { 0, 0, -1000, added(plan, c) } : waitKey(c, pos, lastSeen, plan, pressed, roundSize);
-                    if (Arrays.compare(theirs, mine) < 0 && Math.abs(need(c, deficits) - picked) <= EPS &&
-                            (overlapsPrevious || !overlaps(c.getGroups(), prior))) {
-                        medium -= 200;
-                        break;
-                    }
-                }
-            }
-
-            // A passage granted by the interleave rule to someone who already
-            // sang in this round is taken from their next round
-            // (lib/scheduler/rotation.js). The JS rule also charges an announced
-            // next passage caught up by an arrival (reservedNext.borrowable);
-            // that pinned head is not simulated here, and the local rule still
-            // decides whether a plan is adopted.
-            boolean borrowed = alternates.contains(current);
-            // The cycle after this passage: its tables had their turn; once no
-            // table with a first appearance still waiting is left out of it,
-            // the cycle is over and the next one starts empty.
-            if (freshCount(current, appeared) == current.getSingers().size()) {
-                cycle.addAll(current.getGroups());
-                boolean over = true;
-                for (Performance c : waitingFirst) {
-                    if (c == current || c.getSingers().stream().anyMatch(current.getSingers()::contains)) continue;
-                    if (!cycle.contains(c.getGroups().get(0))) { over = false; break; }
-                }
-                if (over) cycle.clear();
-            }
-            for (String singer : current.getSingers()) {
-                lastSeen.put(singer, pos);
-                appeared.merge(singer, 1, Integer::sum);
-                apps.merge(singer, 1, Integer::sum);
-                owed.remove(singer);
-                useRound(round, roundUse, singer, weight(plan, singer), borrowed && singer.equals(current.getOwner()));
-            }
-            history.add(current.getGroups());
-            previous = current.getGroups();
-
-            int displacement = Math.abs(pos - current.getPreviousIndex());
-            soft -= (long) displacement * (current.getPreviousIndex() < 5 ? 10 : 3);
+            boolean overlapsPrevious = onPrior(current);
+            if (overlapsPrevious && avoidable(earliest)) medium -= 1_500;
+            medium -= tooSoon(a[current]) + (b[current] >= 0 ? tooSoon(b[current]) : 0);
+            medium -= tableShare(current, earliest, ordered && byTables && !pinned && isPatient, overlapsPrevious);
+            soft -= (long) Math.abs(pos - previousIndex[current]) * (previousIndex[current] < 5 ? 10 : 3);
+            advance(current);
         }
         return HardMediumSoftScore.of(hard, medium, soft);
     }
 
-    private static List<Performance> firstAppearances(List<Performance> candidates, Map<String, Integer> appeared) {
-        List<Performance> tier = new ArrayList<>();
-        for (Performance c : candidates) if (freshCount(c, appeared) == c.getSingers().size()) tier.add(c);
-        if (!tier.isEmpty()) return tier;
-        int least = Integer.MAX_VALUE;
-        for (Performance c : candidates) {
-            if (freshCount(c, appeared) > 0) least = Math.min(least, totalAppearances(c, appeared));
+    // Everything back to the request; returns the number of titles.
+    private int start(List<Performance> performances) {
+        final int size = performances.size();
+        for (int i = 0; i < size; i++) order[i] = rank.get(performances.get(i));
+        // The candidates: each owner's first title; `next` links to their following one.
+        Arrays.fill(lastSong, -1);
+        for (int i = size - 1; i >= 0; i--) { int o = owner[order[i]]; next[i] = lastSong[o]; lastSong[o] = i; }
+        nCands = 0;
+        Arrays.fill(isOwner, false);
+        for (int i = 0; i < size; i++) {
+            int o = owner[order[i]];
+            if (lastSong[o] == i) { cands[nCands++] = order[i]; isOwner[o] = true; }
         }
-        for (Performance c : candidates) {
-            if (freshCount(c, appeared) > 0 && totalAppearances(c, appeared) == least) tier.add(c);
+        Arrays.fill(lastSong, Integer.MIN_VALUE);
+        System.arraycopy(past, 0, lastSeen, 0, people);
+        System.arraycopy(count0, 0, appeared, 0, people);
+        System.arraycopy(apps0, 0, apps, 0, people);
+        System.arraycopy(hasApps0, 0, hasApps, 0, people);
+        System.arraycopy(round0, 0, round, 0, people);
+        System.arraycopy(owed0, 0, owed, 0, people);
+        System.arraycopy(hasUse0, 0, hasUse, 0, people);
+        System.arraycopy(use0, 0, use, 0, people);
+        System.arraycopy(cycle0, 0, cycle, 0, tables);
+        nHistory = history0.length;
+        prior = last0;
+        byTables = rotation != QueuePlan.Rotation.PEOPLE;
+        return size;
+    }
+
+    // The round ends when nothing else can sing in it: who is left without a
+    // passage is owed one. A new cycle of the tables starts the same way.
+    private void openRound() {
+        if (roundOver()) {
+            Arrays.fill(owed, false);
+            for (int i = 0; i < nCands; i++) {
+                int c = cands[i];
+                if (!round[a[c]]) owed[a[c]] = true;
+                if (b[c] >= 0 && !round[b[c]]) owed[b[c]] = true;
+            }
+            int resets = 0;
+            do { resetRound(); Arrays.fill(apps, 0); Arrays.fill(hasApps, false); resets++; } while (resets < 4 && roundOver());
         }
-        if (tier.isEmpty()) tier.addAll(candidates);
-        return tier;
-    }
-
-    // Without the passages held back by the bonus spread, unless none is left.
-    private static List<Performance> unhurried(List<Performance> list, Predicate<Performance> early) {
-        if (early == null) return list;
-        List<Performance> due = new ArrayList<>();
-        for (Performance c : list) if (!early.test(c)) due.add(c);
-        return due.isEmpty() ? list : due;
-    }
-
-    private static List<Performance> oncePerRound(List<Performance> tier, Set<String> round, Map<String, Integer> apps) {
-        List<Performance> choices = new ArrayList<>();
-        for (Performance c : tier) if (repeats(c, round, apps) == 0) choices.add(c);
-        if (!choices.isEmpty()) return choices;
-        int fewest = Integer.MAX_VALUE;
-        for (Performance c : tier) {
-            int repeats = repeats(c, round, apps);
-            if (repeats < c.getSingers().size()) fewest = Math.min(fewest, repeats);
+        boolean turned = true;
+        for (int i = 0; i < nCands && turned; i++) {
+            int c = cands[i];
+            if (fresh(c) == size(c) && !cycle[groups[c][0]]) turned = false;
         }
-        for (Performance c : tier) {
-            int repeats = repeats(c, round, apps);
-            if (repeats < c.getSingers().size() && repeats == fewest) choices.add(c);
-        }
-        if (choices.isEmpty()) choices.addAll(tier);
-        return choices;
+        if (turned) Arrays.fill(cycle, false);
     }
 
-    // Owed people go first, even when their duo brings back someone who
-    // already sang in this round (same as lib/scheduler/rotation.js).
-    private static List<Performance> preferOwed(List<Performance> list, Set<String> owed, Set<String> round) {
-        if (owed.isEmpty()) return list;
-        List<Performance> owing = new ArrayList<>();
-        for (Performance c : list) for (String singer : c.getSingers()) {
-            if (owed.contains(singer) && !round.contains(singer)) { owing.add(c); break; }
-        }
-        return owing.isEmpty() ? list : owing;
+    // Titles under the round cap, and what the bonus spread needs to know.
+    private void openTitles() {
+        open[0] = 0;
+        for (int i = 0; i < nCands; i++) if (!capped(cands[i])) add(open, cands[i]);
+        if (open[0] == 0) for (int i = 0; i < nCands; i++) add(open, cands[i]);
+        roundSize = 0;
+        if (!anyBonus) return;
+        nFresh = 0;
+        for (int i = 1; i <= open[0]; i++) if (repeats(open[i]) == 0) freshList[nFresh++] = open[i];
+        roundSize = nCands;
+        for (int p = 0; p < people; p++) if (hasApps[p] && !isOwner[p]) roundSize++;
     }
 
-    private static boolean offTable(List<Performance> list, List<String> prior) {
-        for (Performance c : list) if (prior.isEmpty() || !overlaps(c.getGroups(), prior)) return true;
-        return false;
-    }
-
-    private static boolean capped(Performance c, Map<String, Integer> apps, int cap) {
-        if (cap <= 0) return false;
-        for (String singer : c.getSingers()) if (apps.getOrDefault(singer, 0) >= cap) return true;
-        return false;
-    }
-
-    // Same as lib/scheduler/rotation.js: nobody who sang in the last `spacing` songs.
-    private static boolean spaced(Performance c, Map<String, Integer> lastSeen, int pos, int spacing) {
-        for (String singer : c.getSingers()) {
-            Integer last = lastSeen.get(singer);
-            if (last != null && last > UNKNOWN && pos - last <= spacing) return false;
-        }
-        return true;
-    }
-
-    // Wait start of each protected person (owner of a candidate title, no
-    // malus): their last appearance, or when their list stopped being empty,
-    // as for the interleave rule. Sorted, for doubled().
-    private static int[] waitStarts(List<Performance> candidates, Map<String, Integer> lastSeen, QueuePlan plan) {
-        int[] waits = new int[candidates.size()];
-        int count = 0;
-        for (Performance other : candidates) {
-            String owner = other.getOwner();
-            if (weight(plan, owner) < 1 - EPS) continue;
-            waits[count++] = Math.max(lastSeen.getOrDefault(owner, UNKNOWN), plan.getReadyAt().getOrDefault(owner, UNKNOWN));
-        }
-        int[] out = Arrays.copyOf(waits, count);
-        Arrays.sort(out);
-        return out;
-    }
-
-    // Last appearance of a singer of `c` who already sang, or UNKNOWN. A bonus
-    // singer counts only until rested (two other passages since), as in Node;
-    // so does the guest of a rested bonus owner's duet.
-    private static int lastSung(Performance c, int pos, Map<String, Integer> lastSeen, Map<String, Integer> appeared,
-                                QueuePlan plan) {
-        int seen = UNKNOWN;
-        String owner = c.getOwner();
-        boolean carried = c.getSingers().size() > 1 && weight(plan, owner) > 1 + EPS &&
-                pos - lastSeen.getOrDefault(owner, UNKNOWN) >= 3;
-        for (String singer : c.getSingers()) {
-            if (appeared.getOrDefault(singer, 0) == 0) continue;
-            int last = lastSeen.getOrDefault(singer, UNKNOWN);
-            if ((weight(plan, singer) > 1 + EPS || (carried && !singer.equals(owner))) && pos - last >= 3) continue;
-            seen = Math.max(seen, last);
-        }
-        return seen;
-    }
-
-    // Same as lib/scheduler/rotation.js#_patient: protected people whose wait
-    // started before `seen`, the last appearance of a singer of `c`. `owners`:
-    // the candidates' owners, whose wait starts are in `waits`.
-    private static int doubled(Performance c, int seen, int[] waits, Map<String, Integer> lastSeen,
-                               Set<String> owners, QueuePlan plan) {
-        if (seen <= UNKNOWN) return 0;
-        int lo = 0, hi = waits.length;
-        while (lo < hi) {
-            int mid = (lo + hi) >>> 1;
-            if (waits[mid] < seen) lo = mid + 1; else hi = mid;
-        }
-        // The singers of `c` do not count against themselves.
-        for (String singer : c.getSingers()) {
-            if (weight(plan, singer) < 1 - EPS) continue;
-            int wait = Math.max(lastSeen.getOrDefault(singer, UNKNOWN), plan.getReadyAt().getOrDefault(singer, UNKNOWN));
-            if (wait < seen && owners.contains(singer)) lo--;
-        }
-        return lo;
-    }
-
-    // Rank of the time the owner's wait started (first come, first served).
-    private static int added(QueuePlan plan, Performance c) {
-        return plan.getAddedOrder().getOrDefault(c.getOwner(), 0);
-    }
-
-    // When the wait of the owner of `c` started (rotation.js#_pick, waitKey):
-    // a malus owner after the others (not protected, as for patience), then
-    // max(last appearance, readyAt), then, at the same count, the strongest
-    // bonus among the singers, then by time (addedOrder: the rank of the end
-    // of Node's last passage, or of its readySince, a request made during a
-    // passage coming before its singer). A passage of this plan has not ended
-    // yet: after every request. A bonus owner (w > 1) who already sang waits
-    // w times faster (pos - (pos - start) * w), a pressed one at least a whole
-    // round (pos - roundSize). Weighted wait and bonus compared in thousandths,
-    // as rotation.js does: a product of weights is not exact in binary
-    // (1.5 * 0.8 = 1.2000000000000002, 2/3), and that noise must not break a
-    // tie that is exact on paper. Keys compare with Arrays.compare.
-    private static long[] waitKey(Performance c, int pos, Map<String, Integer> lastSeen, QueuePlan plan,
-                                  Predicate<Performance> pressed, int roundSize) {
-        String owner = c.getOwner();
-        int last = lastSeen.getOrDefault(owner, UNKNOWN);
-        int ready = plan.getReadyAt().getOrDefault(owner, UNKNOWN);
-        double w = weight(plan, owner);
-        int start = Math.max(last, ready);
-        long since = start * 1000L;
-        if (w > 1 + EPS && last > UNKNOWN) {
-            double weighted = pos - (pos - start) * w;
-            if (pressed != null && pressed.test(c)) weighted = Math.min(weighted, pos - roundSize);
-            since = Math.round(weighted * 1000);
-        }
-        double top = 1;
-        for (String singer : c.getSingers()) top = Math.max(top, weight(plan, singer));
-        return new long[] { w < 1 - EPS ? 1 : 0, since, -Math.round(top * 1000),
-                last >= 0 ? Long.MAX_VALUE : added(plan, c) };
-    }
-
-    // A bonus owner two passages after their own: free to sing before older waits.
-    private static boolean restedBonus(Performance c, int pos, Map<String, Integer> lastSeen, QueuePlan plan) {
-        String owner = c.getOwner();
-        Integer last = lastSeen.get(owner);
-        return weight(plan, owner) > 1 + EPS && (last == null || last <= UNKNOWN || pos - last >= 3);
-    }
-
-    private static double weight(QueuePlan plan, String person) {
-        return plan.getPersonWeights().getOrDefault(person, 1.0);
-    }
-
-    private static Map<String, Double> groupWeights(List<Performance> candidates, QueuePlan plan) {
-        Map<String, Set<String>> members = new HashMap<>();
-        for (Performance c : candidates) {
-            String ownerGroup = c.getGroups().get(0);
-            members.computeIfAbsent(ownerGroup, g -> new HashSet<>()).add(c.getOwner());
-        }
-        for (Performance c : candidates) for (String g : c.getGroups()) members.computeIfAbsent(g, x -> new HashSet<>());
-        Map<String, Double> out = new HashMap<>();
-        for (Map.Entry<String, Set<String>> entry : members.entrySet()) {
-            double sum = 0;
-            for (String person : entry.getValue()) sum += weight(plan, person);
-            double value = entry.getValue().isEmpty() ? 0 : switch (plan.getRotation()) {
-                case PEOPLE -> sum;
-                case SQRT -> Math.sqrt(Math.max(sum, plan.getGroupSizes().getOrDefault(entry.getKey(), 0.0)));
-                case EQUAL -> plan.getTableWeights().getOrDefault(entry.getKey(), 1.0);
-            };
-            out.put(entry.getKey(), value);
-        }
-        return out;
-    }
-
-    private static double need(Performance c, Map<String, Double> deficits) {
-        double best = Double.NEGATIVE_INFINITY;
-        for (String g : c.getGroups()) best = Math.max(best, deficits.getOrDefault(g, Double.NEGATIVE_INFINITY));
-        return best;
-    }
-
-    private static void useRound(Set<String> round, Map<String, Double> use, String person, double weight,
-                                 boolean borrowed) {
-        double cost = 1 / weight;
-        // Without bonus or malus, a passage that is not borrowed costs nothing
-        // more to someone already counted in this round (duet guest), debt or not.
-        if (Math.abs(cost - 1) < EPS && !borrowed && round.contains(person)) return;
-        boolean already = borrowed && round.contains(person);
-        if (Math.abs(cost - 1) < EPS && !use.containsKey(person) && !already) { round.add(person); return; }
-        double used = (use.containsKey(person) ? use.get(person) : (already ? 1.0 : 0.0)) + cost;
-        use.put(person, used);
-        if (used >= 1 - EPS) round.add(person);
-    }
-
-    private static void resetRound(Set<String> round, Map<String, Double> use) {
-        round.clear();
-        for (Map.Entry<String, Double> entry : new ArrayList<>(use.entrySet())) {
-            double left = entry.getValue() - 1;
-            if (left <= EPS) use.remove(entry.getKey());
-            else {
-                use.put(entry.getKey(), left);
-                if (left >= 1 - EPS) round.add(entry.getKey());
+    // First appearances, once per round, then spacing, which never hands the
+    // mic back to the last table.
+    private void fairChoices() {
+        tierNow = tier;
+        choicesNow = choices;
+        firstAppearances(open, tier);
+        choose(tier, choices);
+        if (spacing <= 0) return;
+        spacedList[0] = 0;
+        for (int i = 1; i <= choices[0]; i++) if (spaced(choices[i])) add(spacedList, choices[i]);
+        int[] spacedTier = tier;
+        if (spacedList[0] == 0) {
+            others[0] = 0;
+            for (int i = 1; i <= open[0]; i++) { int c = open[i]; if (spaced(c) && repeats(c) < size(c)) add(others, c); }
+            if (others[0] > 0) {
+                firstAppearances(others, temp);
+                spacedTier = temp;
+                choose(temp, spacedList);
             }
         }
+        if (spacedList[0] > 0 && (offTable(spacedList) || !offTable(choices))) { choicesNow = spacedList; tierNow = spacedTier; }
     }
 
-    private static boolean overlaps(List<String> a, List<String> b) {
-        for (String x : a) if (b.contains(x)) return true;
+    // A table that arrives at once is interleaved with people who have not
+    // sung since any waiting person started waiting.
+    private void interleave() {
+        alternates[0] = 0;
+        if (interleave && prior.length > 0 && !offTable(choicesNow)) {
+            for (int i = 1; i <= open[0]; i++) {
+                int c = open[i];
+                if (onPrior(c) || has(choicesNow, c)) continue;
+                if (alternate(a[c], c) && (b[c] < 0 || alternate(b[c], c))) add(alternates, c);
+            }
+        }
+        allowed = alternates[0] == 0 ? choicesNow : alternates;
+    }
+
+    // The allowed passages that make the fewest waiting people see someone
+    // sing twice; by tables, only among the other tables.
+    private void patience() {
+        patientNow = allowed;
+        least = 0;
+        if (allowed[0] <= 1) return;
+        boolean anySeen = false;
+        for (int k = 1; k <= allowed[0]; k++) { seen[k] = lastSung(allowed[k]); anySeen |= seen[k] > UNKNOWN; }
+        if (!anySeen) return;
+        int nWaits = 0;
+        for (int i = 0; i < nCands; i++) {
+            int p = owner[cands[i]];
+            if (weight[p] >= 1 - EPS) waits[nWaits++] = Math.max(lastSeen[p], readyAt[p]);
+        }
+        Arrays.sort(waits, 0, nWaits);
+        int fewest = Integer.MAX_VALUE, most = Integer.MIN_VALUE;
+        for (int k = 1; k <= allowed[0]; k++) {
+            int d = doubles[k] = doubled(allowed[k], seen[k], nWaits);
+            fewest = Math.min(fewest, d); most = Math.max(most, d);
+        }
+        if (most <= fewest) return;
+        boolean anyOff = byTables && offTable(allowed);
+        least = Integer.MAX_VALUE;
+        for (int k = 1; k <= allowed[0]; k++) if (!anyOff || !onPrior(allowed[k])) least = Math.min(least, doubles[k]);
+        patient[0] = 0;
+        for (int k = 1; k <= allowed[0]; k++) if ((anyOff && onPrior(allowed[k])) || doubles[k] == least) add(patient, allowed[k]);
+        patientNow = patient;
+    }
+
+    // PEOPLE: among the patient passages, first come, first served by a cycle
+    // of the tables, or the oldest wait. By tables, these only break ties
+    // (tableShare).
+    private void fairest() {
+        ordered = patientNow[0] > 1 && anyAdded;
+        firstTurn = ordered;
+        for (int i = 1; i <= patientNow[0] && firstTurn; i++) firstTurn = fresh(patientNow[i]) == size(patientNow[i]);
+        fairNow = patientNow;
+        if (!ordered || byTables) return;
+        fair[0] = 0;
+        if (firstTurn) {
+            boolean outside = false;
+            int first = Integer.MAX_VALUE;
+            for (int i = 1; i <= patientNow[0]; i++) outside |= !cycle[groups[patientNow[i]][0]];
+            for (int i = 1; i <= patientNow[0]; i++) {
+                int c = patientNow[i];
+                if (!outside || !cycle[groups[c][0]]) first = Math.min(first, added[owner[c]]);
+            }
+            for (int i = 1; i <= patientNow[0]; i++) {
+                int c = patientNow[i];
+                if ((!outside || !cycle[groups[c][0]]) && added[owner[c]] == first) add(fair, c);
+            }
+        } else {
+            long[] oldest = null;
+            for (int i = 1; i <= patientNow[0]; i++) {
+                long[] k = waitKey(patientNow[i]);
+                if (oldest == null || Arrays.compare(k, oldest) < 0) oldest = k;
+            }
+            for (int i = 1; i <= patientNow[0]; i++) {
+                int c = patientNow[i];
+                if (Arrays.compare(waitKey(c), oldest) == 0 || restedBonus(c)) add(fair, c);
+            }
+        }
+        fairNow = fair;
+    }
+
+    // Another table could sing: among the earliest when they decide, else among all.
+    private boolean avoidable(boolean earliest) {
+        if (earliest && fairNow != patientNow) return offTable(fairNow);
+        for (int i = 0; i < nCands; i++) if (!onPrior(cands[i])) return true;
         return false;
     }
 
-    private static boolean allIn(Performance c, Set<String> round) {
-        for (String singer : c.getSingers()) if (!round.contains(singer)) return false;
-        return true;
-    }
-
-    // Singers of this passage already counted in the round. A debt (a
-    // passage taken early, a malus) puts its debtor in the round without a
-    // stage appearance; it weighs on the debtor's own title. As the guest of
-    // an owner still new in the round, the debtor counts once really on
-    // stage, so that owner does not pay the guest's debt. An owner already
-    // counted in the round (passage or debt) changes nothing: the guest does
-    // not turn the duet into a new passage (same as lib/scheduler/rotation.js).
-    private static int repeats(Performance c, Set<String> round, Map<String, Integer> apps) {
-        boolean ownerIn = round.contains(c.getOwner());
-        int count = 0;
-        for (String singer : c.getSingers()) {
-            if (round.contains(singer) && (ownerIn || singer.equals(c.getOwner()) || apps.getOrDefault(singer, 0) > 0)) count++;
+    // Each table's share of the round, then the ties it leaves (by tables).
+    private long tableShare(int current, boolean earliest, boolean ties, boolean overlapsPrevious) {
+        Arrays.fill(sum, 0); Arrays.fill(members, 0); Arrays.fill(inTable, false); Arrays.fill(served, 0);
+        for (int i = 0; i < nCands; i++) {
+            int[] g = groups[cands[i]];
+            sum[g[0]] += weight[owner[cands[i]]]; members[g[0]]++;
+            for (int x : g) inTable[x] = true;
         }
-        return count;
+        double total = 0;
+        for (int g = 0; g < tables; g++) {
+            if (!inTable[g]) continue;
+            sum[g] = members[g] == 0 ? 0 : switch (rotation) {
+                case PEOPLE -> sum[g];
+                case SQRT -> Math.sqrt(Math.max(sum[g], groupSize[g]));
+                case EQUAL -> tableWeight[g];
+            };
+            total += sum[g];
+        }
+        int recent = Math.min(nHistory, Math.max(4, nCands));
+        for (int i = nHistory - recent; i < nHistory; i++) {
+            int[] h = history[i];
+            for (int k = 0; k < h.length; k++) if (k == 0 || h[k] != h[0]) served[h[k]]++;
+        }
+        for (int g = 0; g < tables; g++) if (inTable[g]) deficit[g] = total > EPS ? (recent + 1) * sum[g] / total - served[g] : -served[g];
+        double best = Double.NEGATIVE_INFINITY, picked = need(current);
+        int[] compared = earliest ? fairNow : patientNow;
+        for (int i = 1; i <= compared[0]; i++) best = Math.max(best, need(compared[i]));
+        // EPS: a half point stays one whatever the order the weights were added
+        // in, so the score never hangs on the last bit of a sum of bonuses.
+        long cost = best > picked + EPS ? Math.round((best - picked) * 150 + EPS) : 0;
+        if (!ties) return cost;
+        int who = owner[current];
+        for (int i = 1; i <= patientNow[0]; i++) {
+            int c = patientNow[i];
+            boolean before = firstTurn ? added[owner[c]] < added[who] : Arrays.compare(waitKey(c), waitKey(current)) < 0;
+            if (before && Math.abs(need(c) - picked) <= EPS && (overlapsPrevious || !onPrior(c))) return cost + 200;
+        }
+        return cost;
     }
 
-    private static int freshCount(Performance c, Map<String, Integer> appeared) {
-        int count = 0;
-        for (String singer : c.getSingers()) if (appeared.getOrDefault(singer, 0) == 0) count++;
-        return count;
+    // The passage takes place: cycle, round, history, then the owner's next title.
+    private void advance(int current) {
+        boolean borrowed = has(alternates, current);
+        if (fresh(current) == size(current)) {
+            for (int g : groups[current]) cycle[g] = true;
+            boolean over = true;
+            for (int i = 0; i < nCands && over; i++) {
+                int c = cands[i];
+                if (fresh(c) != size(c) || c == current || shares(c, current)) continue;
+                if (!cycle[groups[c][0]]) over = false;
+            }
+            if (over) Arrays.fill(cycle, false);
+        }
+        sang(a[current], current, borrowed);
+        if (b[current] >= 0) sang(b[current], current, borrowed);
+        history[nHistory++] = groups[current];
+        prior = groups[current];
+        int at = 0;
+        while (cands[at] != current) at++;
+        if (next[pos] >= 0) cands[at] = order[next[pos]];
+        else { cands[at] = cands[--nCands]; isOwner[owner[current]] = false; }
     }
 
-    private static int totalAppearances(Performance c, Map<String, Integer> appeared) {
-        int total = 0;
-        for (String singer : c.getSingers()) total += appeared.getOrDefault(singer, 0);
-        return total;
+    private static int indexOf(int[] list, int c) {
+        int at = 1;
+        while (list[at] != c) at++;
+        return at;
+    }
+
+    private long tooSoon(int p) {
+        int last = lastSeen[p];
+        if (last > UNKNOWN) { int d = Math.max(0, 4 - (pos - last)); return (long) d * d * 180; }
+        return appeared[p] == 0 && pos > 0 ? pos * 8L : 0;
+    }
+
+    // Interleaving: `p` has not sung since any other waiting person started waiting.
+    private boolean alternate(int p, int c) {
+        int when = lastSeen[p];
+        if (appeared[p] == 0 || when <= UNKNOWN) return false;
+        for (int i = 0; i < nCands; i++) {
+            int o = owner[cands[i]];
+            if (!sings(c, o) && when > Math.max(lastSeen[o], readyAt[o])) return false;
+        }
+        return true;
     }
 }

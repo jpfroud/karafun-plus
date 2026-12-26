@@ -2049,8 +2049,8 @@ async function runFree(evening, opts = {}) {
         // Plusieurs passages du serveur au même instant (fin → début → envoi).
         for (let k = 0; k < 4; k++) await stepServer();
         retryDeferred();
-        await ctx.banc?.etape(ctx);
-        const next = [];
+        const wake = await ctx.banc?.etape(ctx);
+        const next = wake ? [wake] : [];
         if (i < ext.length) next.push(ext[i].t);
         if (current) next.push(current.end, current.start + pushMs, duoHoldUntil() ?? -Infinity);
         if (!current && upcoming) next.push(startAt());

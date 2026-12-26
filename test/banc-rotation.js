@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * Banc d'essai de la rotation : une quarantaine de soirées très différentes
+ * Banc d'essai de la rotation : une cinquantaine de soirées très différentes
  * (test/banc-soirees.js) et la vraie soirée du 15 octobre, rejouées par deux
  * versions, soirée par soirée.
  *
@@ -15,11 +15,11 @@
  *     passes=<n>           passes d'optimisation continue par file, au plus (illimité sinon)
  *     arret=<n>            plus de passe après n passes de suite sans gain
  *     jar=<fichier>        autre jar de solveur
- *     rapide               score calculé par test/banc-java (QueueScoreRapide, le même
- *                          score au point près) : mêmes ordres, banc dix fois plus court
- *   Exemple : --avant code=. --apres effort=0.1,passes=0
+ *     temoin               score calculé par test/java-temoin (QueueScoreTemoin, la première
+ *                          écriture des règles) : mêmes ordres exigés, dix fois plus long
+ *   Exemple : --avant temoin --apres effort=1
  *
- *   --soirees 1-42,reel    soirées à jouer (toutes par défaut)
+ *   --soirees 1-49,reel    soirées à jouer (toutes par défaut)
  *   --export <fichier>     une vraie soirée de plus (répétable)
  *   --fils <n>             soirées jouées en même temps (8)
  *   --garder <dossier>     garde chaque soirée jouée et reprend celles déjà là (à vider
@@ -39,6 +39,7 @@
  * chaque soirée ; 1, au moins une soirée où un indicateur baisse ou une personne
  * perd ; 2, option fausse ou banc interrompu.
  */
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -49,12 +50,16 @@ const soirees = require('./banc-soirees');
 const REEL = path.join(__dirname, 'fixtures', 'soiree-2026-10-15-anonyme.json');
 const MAIN = 'fr.karafun.plus.solver.Main';
 const SCORE = 'fr.karafun.plus.solver.QueueScore';
-const BANC_JAVA = path.join(__dirname, 'banc-java', 'fr', 'karafun', 'plus', 'solver');
+const TEMOIN_JAVA = path.join(__dirname, 'java-temoin', 'fr', 'karafun', 'plus', 'solver');
 // Mouvements par seconde sur un cœur d'un PC récent, Java chaud, mesurés sur
 // les demandes de ces soirées (28 000 à 8 titres, 9 000 à 15, 2 600 à 30, 1 700
 // à 50). Un petit serveur en fait moins : 100 % est donc le plus d'effort qu'a
-// une vraie soirée.
+// une vraie soirée. L'application envoie elle-même ce nombre (`moveLimit`,
+// lib/scheduler/solver.js) ; DEBIT ne sert qu'à une version d'avant.
 const DEBIT = n => Math.round(400000 / Math.max(6, n) ** 1.44);
+// Plafond de temps d'une recherche. Main.java refuse plus de 30 s : une valeur
+// plus haute demande une copie de l'ancien code dont seul ce refus est levé.
+const PLAFOND = Number(process.env.BANC_PLAFOND_MS) || 30000;
 const vrai = { setTimeout, clearTimeout };
 
 // ------------------------------------------------------------------ Java, limité en mouvements
@@ -64,7 +69,7 @@ class Java {
   constructor(jar, source, classes) {
     this.jar = classes ? classes + path.delimiter + jar : jar;
     this.xml = fs.readFileSync(path.join(source, 'solver', 'src', 'main', 'resources', 'solverConfig.xml'), 'utf8');
-    if (classes) this.xml = this.xml.replace(SCORE, `${SCORE}Rapide`);
+    if (classes) this.xml = this.xml.replace(SCORE, `${SCORE}Temoin`);
     this.budgets = new Map();
     this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'banc-rotation-'));
     this.attente = null;
@@ -87,7 +92,7 @@ class Java {
   }
   async chercher(demande, mouvements) {
     this.demarrer();
-    if (!this.budgets.has(mouvements)) this.budgets.set(mouvements, 30000 - this.budgets.size);
+    if (!this.budgets.has(mouvements)) this.budgets.set(mouvements, PLAFOND - this.budgets.size);
     const budgetMs = this.budgets.get(mouvements);
     fs.writeFileSync(path.join(this.dir, 'solverConfig.xml'),
       this.xml.replace('</termination>', `<moveCountLimit>${mouvements}</moveCountLimit></termination>`));
@@ -114,6 +119,9 @@ class Banc {
   constructor(version, evenement, java) {
     Object.assign(this, { version, java });
     this.pasPret = evenement.events.filter(e => e.ev === 'banc.pasPret').map(e => ({ ...e }));
+    this.jeSuisLa = evenement.events.some(e => e.ev === 'banc.jeSuisLa');
+    this.demande = null; // « Je suis là » en attente : { cle, t, libre }
+    this.presences = { confirmees: 0, passees: 0 };
     this.minuteries = new Map();
     this.suivant = 1;
     this.active = null;
@@ -131,6 +139,7 @@ class Banc {
   contexte(ctx) {
     const { s } = ctx;
     this.s = s;
+    if (this.jeSuisLa) s.opts.requirePresence = true;
     ctx.jar = this.version.sans ? null : 'banc';
     if (this.version.sans) return;
     // Le code du bar reprend la main sur les demandes et les passes.
@@ -164,7 +173,8 @@ class Banc {
   async finir(a) {
     const n = a.demande.performances.length;
     const { debit, effort } = this.version;
-    const mouvements = Math.max(1, Math.round((debit || DEBIT(n)) * a.demande.budgetMs / 1000 * effort));
+    const pleins = debit || !a.demande.moveLimit ? (debit || DEBIT(n)) * a.demande.budgetMs / 1000 : a.demande.moveLimit;
+    const mouvements = Math.max(1, Math.round(pleins * effort));
     try {
       const r = await this.java.chercher(a.demande, mouvements);
       const ligne = [a.debut, Date.now(), n, a.passe, false];
@@ -193,8 +203,44 @@ class Banc {
       await this.reposer();
     }
   }
+  // « Je suis là », comme server.js (reservePresenceNext, presenceCandidate,
+  // skipAbsentIfDue) : le prochain passage est demandé, chacun répond après un
+  // délai tiré de son nom et de son titre, une fois sur huit trop tard ; scène
+  // libre depuis 45 s sans réponse, il laisse passer le suivant. Rend l'heure
+  // où regarder de nouveau.
+  presence(ctx) {
+    const { s } = this;
+    const enCours = ctx.liveSels();
+    if (enCours.length > 1) return null;
+    const scene = enCours[0]?.ids || [];
+    s.reservePresenceNext(scene);
+    if (s.reservedNext?.byStaff && scene.includes(s.reservedNext.personId)) return null;
+    const prochain = s.presenceView(scene).find(v => !v.future && v.song);
+    if (!prochain || s.confirmedForTurn(prochain.ids)) { this.demande = null; return null; }
+    const cle = `${prochain.ids.map(pid => ctx.pid2key.get(pid)).join('+')}|${ctx.rep2real.get(prochain.song.entryId)}`;
+    if (this.demande?.cle !== cle) this.demande = { cle, t: Date.now(), libre: null };
+    const d = this.demande;
+    const h = crypto.createHash('sha256').update(`${cle}|${s.presenceSkipsOf(s.people.get(prochain.ids[0]))}`).digest();
+    const reponse = h[0] >= 32 ? d.t + (5 + h[1] / 2) * 1000 : Infinity;
+    if (Date.now() >= reponse) {
+      s.confirm(s.people.get(prochain.ids[h[2] % prochain.ids.length]));
+      this.presences.confirmees++;
+      this.demande = null;
+      return Date.now() + 1;
+    }
+    if (scene.length) { d.libre = null; return reponse; }
+    d.libre ??= Date.now();
+    if (s.isDeferred(s.people.get(prochain.ids[0]))) { this.demande = null; s.releaseAloneDeferral(); return Date.now() + 1; }
+    const absent = Math.max(d.t, d.libre) + 45000;
+    if (Date.now() < absent) return Math.min(absent, reponse);
+    this.demande = null;
+    if (s.skipUnconfirmed(prochain.ids[0], 3)) this.presences.passees++;
+    s.reservePresenceNext(scene);
+    return Date.now() + 1;
+  }
   async etape(ctx) {
     const { s } = this;
+    const reveil = this.jeSuisLa ? this.presence(ctx) : null;
     // « Pas prêt » : la première fois que son passage est annoncé.
     const annonce = s.reservedNext && ctx.pid2key.get(s.reservedNext.personId);
     const geste = annonce && this.pasPret.find(g => !g.fait && g.t <= Date.now() && g.personId === annonce);
@@ -208,6 +254,7 @@ class Banc {
     }
     if (!this.version.sans) s._maybeRequestSolver();
     await this.reposer();
+    return reveil;
   }
 }
 
@@ -241,7 +288,8 @@ async function jouer(quoi, version, noter = null) {
   waits: { replay: r.waits.replay }, stageWaits: { replay: r.stageWaits.replay }, balance: { replay: r.balance.replay },
   analysis: { longWaits: r.analysis.longWaits.map(x => x.owner), doubles: r.analysis.doubles.map(x => x.owner),
     skipped: r.analysis.skipped.map(x => x.owner), tableRepeats: r.analysis.tableRepeats },
-  ordre: r.passages.map(p => p.entryId), avertissements: r.warnings, pasPret: banc.pasPret.filter(g => g.fait && !g.refus).length,
+  ordre: r.passages.map(p => p.entryId), avertissements: r.warnings, presences: banc.presences,
+  deplacements: r.gestures?.['person.moved'] || 0, pasPret: banc.pasPret.filter(g => g.fait && !g.refus).length,
   cout: { duree, calcul: banc.calculs.reduce((n, c) => n + (c[1] - c[0]) / 1000, 0),
     premiers: { finis: finis.filter(c => !c[3]).length, utiles: finis.filter(c => !c[3] && c[4]).length },
     passes: { finies: finis.filter(c => c[3]).length, utiles: finis.filter(c => c[3] && c[4]).length },
@@ -305,7 +353,7 @@ function lireVersion(texte) {
   for (const morceau of String(texte || '').split(',').filter(Boolean)) {
     const [cle, ...reste] = morceau.split('=');
     const val = reste.join('=');
-    if (['sans', 'rapide'].includes(cle) && !val) v[cle] = true;
+    if (['sans', 'temoin'].includes(cle) && !val) v[cle] = true;
     else if (['code', 'jar'].includes(cle) && val) v[cle] = val;
     else if (['effort', 'debit', 'passes', 'arret'].includes(cle) && Number(val) >= 0 && val !== '') v[cle] = Number(val);
     else throw new rejeu.UsageError(`Version « ${morceau} » inconnue.`);
@@ -313,14 +361,14 @@ function lireVersion(texte) {
   return v;
 }
 
-// Prototype du score rapide, compilé une fois avec le jar de la version de travail.
+// Score témoin, compilé une fois avec le jar de la version de travail.
 function compiler(versions, dossier) {
-  if (!versions.some(v => v.rapide)) return;
-  if (versions.some(v => v.rapide && v.code)) throw new rejeu.UsageError('« rapide » suit le score de la version de travail : sans « code= ».');
+  if (!versions.some(v => v.temoin)) return;
+  if (versions.some(v => v.temoin && v.code)) throw new rejeu.UsageError('« temoin » suit le score de la version de travail : sans « code= ».');
   const jar = rejeu.resolveJar(true);
-  const fini = spawnSync('javac', ['-encoding', 'UTF-8', '-cp', jar, '-d', dossier, path.join(BANC_JAVA, 'QueueScoreRapide.java')], { encoding: 'utf8' });
+  const fini = spawnSync('javac', ['-encoding', 'UTF-8', '-cp', jar, '-d', dossier, path.join(TEMOIN_JAVA, 'QueueScoreTemoin.java')], { encoding: 'utf8' });
   if (fini.status !== 0) throw new Error(`javac : ${fini.error?.message || fini.stderr}`);
-  for (const v of versions) if (v.rapide) v.classes = dossier;
+  for (const v of versions) if (v.temoin) v.classes = dossier;
 }
 
 async function toutes(noms, versions, fils, garder = null) {
