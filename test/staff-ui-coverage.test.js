@@ -711,7 +711,7 @@ test('repères chanteurs : recherche, filtre de table, bonus, départ et retour'
   // Bonus réservé au bar.
   await page.change(row('bruno').querySelector('[data-person-bonus]'), '2');
   assert.deepEqual(page.lastPost('/api/staff/bonus').body, { personId: 'bruno', level: 2 });
-  assert.equal(page.toast().text, 'Bonus enregistré (invisible des clients) ; la file est recalculée');
+  assert.equal(page.toast().text, 'Bonus enregistré (invisible des clients) ; l’ordre de la file est refait');
   await page.change(row('bruno').querySelector('[data-person-bonus]'), '0');
   assert.deepEqual(page.lastPost('/api/staff/bonus').body, { personId: 'bruno', level: 0 });
   assert.equal(page.toast().text, 'Bonus retiré');
@@ -1396,14 +1396,14 @@ test('file du bar : déplacer une ligne au toucher, par glisser-déposer et au d
     [['bruno', '0'], ['duo1', '1'], ['chloe', '2']], 'seuls les titres prévus sont déplaçables');
   // Poignée puis destination.
   await page.click(page.in('qBody', '[data-handle="bruno"]'));
-  assert.match(page.$('queueHint').textContent, /^Choisis maintenant la ligne/);
+  assert.match(page.$('queueHint').textContent, /^Touche maintenant la ligne/);
   assert.ok(row('bruno').classList.contains('move-selected'));
   await page.click(page.in('qBody', '[data-handle="bruno"]'));
-  assert.match(page.$('queueHint').textContent, /^Glisse une ligne prévue/, 'retoucher la poignée annule');
+  assert.match(page.$('queueHint').textContent, /^Pour déplacer une chanson/, 'retoucher la poignée annule');
   await page.click(page.in('qBody', '[data-handle="bruno"]'));
   await page.click(row('bruno'));
   assert.equal(page.postsTo('/api/staff/move').length, 0, 'toucher la même ligne annule sans envoi');
-  assert.match(page.$('queueHint').textContent, /^Glisse/);
+  assert.match(page.$('queueHint').textContent, /^Pour déplacer/);
   await page.click(row('chloe'));
   assert.equal(page.postsTo('/api/staff/move').length, 0, 'sans poignée choisie, toucher une ligne ne déplace rien');
   await page.click(page.in('qBody', '[data-handle="bruno"]'));
@@ -1460,7 +1460,7 @@ test('file du bar : déplacer une ligne au toucher, par glisser-déposer et au d
   assert.deepEqual(page.lastPost('/api/staff/move').body, { personId: 'bruno', toIndex: 2 });
   // Le clic qui suit le geste n'arme pas un déplacement.
   dispatch(handle, 'click');
-  assert.match(page.$('queueHint').textContent, /^Glisse/);
+  assert.match(page.$('queueHint').textContent, /^Pour déplacer/);
   // Geste interrompu : la file est rechargée, rien n'est envoyé.
   const moves = page.postsTo('/api/staff/move').length;
   const fetches = page.fetches.length;
@@ -1998,14 +1998,14 @@ test('optimisation de la file : état affiché et recalcul', async () => {
   const text = () => page.$('solverText').textContent;
   const diag = () => page.$('diag').textContent;
   assert.equal(pill().textContent, 'Ordre calculé localement');
-  assert.equal(text(), 'Optimisation approfondie non utilisée dans ce mode.');
+  assert.equal(text(), 'L’ordre suit les règles de la soirée.');
   assert.match(diag(), /OrdonnancementSimulation locale/);
   // File d'attente : l'ordre vient des places, avec ou sans optimiseur installé.
   for (const configured of [false, true]) {
     await page.update({ solver: { line: true, configured, available: configured } });
     assert.equal(pill().textContent, 'File d’attente');
     assert.equal(pill().className, 'pill ok');
-    assert.equal(text(), 'On chante dans l’ordre d’attente : l’optimisation approfondie ne sert pas dans ce mode.');
+    assert.equal(text(), 'Qui attend depuis le plus longtemps chante d’abord.');
     assert.equal(page.$('solverText').classList.contains('unavailable'), false);
   }
   await page.update({ solver: { line: true, plan: 'manual' } });
@@ -2041,12 +2041,12 @@ test('optimisation de la file : état affiché et recalcul', async () => {
   await page.update({ solver: { configured: true, available: true, plan: 'manual', lastRun: { at, improved: false }, refineImprovements: 1 } });
   assert.equal(pill().textContent, 'Ordre modifié par le bar');
   assert.equal(text(), `Dernier calcul à ${hhmm(at)} : rien de mieux. 1 amélioration depuis le dernier changement de la file. Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.`);
-  assert.equal(page.$('optimizeQueue').textContent, 'Recalculer la file');
+  assert.equal(page.$('optimizeQueue').textContent, 'Refaire l’ordre');
   // Recalcul : confirmation seulement si des choix du bar seraient perdus.
   page.confirmAnswer = false;
   await page.click(page.$('optimizeQueue'));
   assert.equal(page.postsTo('/api/staff/queue-optimize').length, 0);
-  assert.match(page.confirms.at(-1), /^Recalculer toute la file \?/);
+  assert.match(page.confirms.at(-1), /^Refaire tout l’ordre de la file \?/);
   page.confirmAnswer = true;
   await page.click(page.$('optimizeQueue'));
   assert.deepEqual(page.lastPost('/api/staff/queue-optimize').body, {});
@@ -2057,16 +2057,16 @@ test('optimisation de la file : état affiché et recalcul', async () => {
     { id: 'a', kind: 'move', name: 'Ali', from: 7, to: 4, at: Date.now(), canUndo: false }] });
   // « changements » : une priorité et chaque redéplacement comptent, comme
   // dans « Changements manuels de la file ».
-  assert.equal(page.$('optimizeQueue').textContent, 'Annuler mes 2 changements et recalculer');
+  assert.equal(page.$('optimizeQueue').textContent, 'Annuler mes 2 changements et refaire l’ordre');
   assert.match(page.$('optimizeQueue').title, /^Annule les déplacements et priorités donnés par le bar/);
   page.confirmAnswer = false;
   await page.click(page.$('optimizeQueue'));
-  assert.equal(page.confirms.at(-1), 'Recalculer toute la file ? Tes 2 changements manuels seront annulés (priorité de Marine, déplacement d’Ali) : ces lignes retrouvent le calcul. Les titres déjà dans KaraFun ne bougent pas.');
+  assert.equal(page.confirms.at(-1), 'Refaire tout l’ordre de la file ? Tes 2 changements manuels seront annulés (priorité de Marine, déplacement d’Ali) : ces lignes retrouvent le calcul. Les titres déjà dans KaraFun ne bougent pas.');
   assert.equal(page.postsTo('/api/staff/queue-optimize').length, 1);
   await page.update({ manualChanges: [{ id: 'a', kind: 'move', name: 'Ali', from: 7, to: 4, at: Date.now(), canUndo: true }] });
-  assert.equal(page.$('optimizeQueue').textContent, 'Annuler mon changement et recalculer');
+  assert.equal(page.$('optimizeQueue').textContent, 'Annuler mon changement et refaire l’ordre');
   await page.click(page.$('optimizeQueue'));
-  assert.equal(page.confirms.at(-1), 'Recalculer toute la file ? Ton changement manuel sera annulé (déplacement d’Ali) : cette ligne retrouve le calcul. Les titres déjà dans KaraFun ne bougent pas.');
+  assert.equal(page.confirms.at(-1), 'Refaire tout l’ordre de la file ? Ton changement manuel sera annulé (déplacement d’Ali) : cette ligne retrouve le calcul. Les titres déjà dans KaraFun ne bougent pas.');
   page.confirmAnswer = true;
   await page.update({ manualChanges: [] });
   await page.update({ solver: { configured: true, available: true, plan: 'mystere' } });
@@ -3028,14 +3028,14 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   // Un mode par tours choisi coupe la file d'attente dans le même envoi.
   await page.change(page.$('rotationTables'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: false });
-  assert.equal(page.toast().text, 'Mode de rotation enregistré ; la file est recalculée');
+  assert.equal(page.toast().text, 'Mode de rotation enregistré ; l’ordre de la file est refait');
   await page.change(page.$('rotationCompromise'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: true });
   await page.change(page.$('rotationPeople'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: false, weightedTables: false });
   await page.change(page.$('rotationLine'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: true }, 'le mode par tours réglé reste en réserve');
-  assert.equal(page.toast().text, 'Mode de rotation enregistré ; la file est recalculée');
+  assert.equal(page.toast().text, 'Mode de rotation enregistré ; l’ordre de la file est refait');
   const count = page.posts.length;
   await page.change(page.$('rotationTables'), false);
   await page.change(page.$('rotationLine'), false);
@@ -3069,10 +3069,10 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [true, false]);
   await page.change(page.$('lineTableTurn'), false);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineTableTurn: false });
-  assert.equal(page.toast().text, 'Réglage enregistré ; la file est recalculée');
+  assert.equal(page.toast().text, 'Réglage enregistré ; l’ordre de la file est refait');
   await page.change(page.$('lineFirstFirst'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineFirstFirst: true });
-  assert.equal(page.toast().text, 'Réglage enregistré ; la file est recalculée');
+  assert.equal(page.toast().text, 'Réglage enregistré ; l’ordre de la file est refait');
   await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: true, lineFirstFirst: false } });
   assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [true, false], 'l’état du serveur l’emporte');
   await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: false, lineFirstFirst: true } });

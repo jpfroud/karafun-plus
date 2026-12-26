@@ -363,7 +363,7 @@
   .client .song-more[aria-expanded="true"] { border-color: var(--accent); }
   .client .song-stack .song-menu { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; }
   .client .song-stack .song-menu .btn { width: auto; margin: 0; min-height: 44px; padding: 6px 14px; font-size: 14px; }
-  /* Lien de la fiche (« Transférer la gestion ») et « Faire scanner ma table » replié : la forme de .join-others. */
+  /* Lien de la fiche (« Changer de téléphone ») et « Faire scanner ma table » replié : la forme de .join-others. */
   .client .person-link { display: block; margin: 8px auto 0; font-size: 14px; min-height: 44px; padding: 10px 12px; }
   .client .sheet-song { display: flex; align-items: center; gap: 12px; }
   .client .sheet-song h3 { margin: 0; overflow-wrap: anywhere; }
@@ -2010,7 +2010,7 @@
     }
     for (const person of people) {
       const key = ALERTS.nextKey(state, person);
-      if (key) infos.push({ key, tone: 'hot', next: person, text: nextText(person),
+      if (key) infos.push({ key, tone: 'hot', next: person, text: nextText(person, state),
         defer: person.canDefer && !person.needConfirm && !person.deferral ? person.id : null });
     }
     const closing = state?.closing;
@@ -2199,7 +2199,7 @@
     // restent dans la barre d'infos. « Je suis là » demandé en même temps :
     // une seule notification, la sienne.
     for (const info of fresh) {
-      if (info.next && !info.next.needConfirm) systemNotice(nextNotice(info.next), info.key);
+      if (info.next && !info.next.needConfirm) systemNotice(nextNotice(info.next, state), info.key);
       if (info.notice?.title) systemNotice({ title: info.notice.title, body: info.text }, info.key);
       // « Qui le garde ? » retient les suivis « En solo » : notifiée comme une
       // demande à traiter.
@@ -3035,7 +3035,7 @@
       </div>
       <input id="transferUrl" class="transfer-url" readonly value="${esc(share.url)}" aria-label="${esc(t('Lien de transfert'))}">
       <p class="tiny muted">${esc(until ? t('QR code et lien valables une seule fois, jusqu’à {time}.', { time: until }) : t('QR code et lien valables une seule fois.'))} ${esc(t('Ne les envoie qu’à la personne concernée.'))}${/^http:/i.test(share.url) ? ` ${esc(t('Ce lien ne fonctionne que sur le Wi-Fi du bar.'))}` : ''}</p>` : '';
-    openSheet(`<div class="row"><h3 class="grow">${esc(individual ? t('Changer de téléphone') : t('Transférer {name} vers un autre téléphone', { name }))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+    openSheet(`<div class="row"><h3 class="grow">${esc(individual ? t('Changer de téléphone') : t('Changer {name} de téléphone', { name }))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       ${linkPart}
       <details class="transfer-fallback"${share.url ? '' : ' open'}><summary>${esc(t('Impossible de scanner ? Utilise un code'))}</summary>
         <p class="small muted">${esc(individual
@@ -3416,7 +3416,7 @@
           ${canEdit ? `<button type="button" class="btn small ghost" data-join-cancel="${esc(request.ownerId)}" data-join-entry="${esc(request.entryId)}" ${by}>${esc(t('Annuler la demande'))}</button>` : ''}</div>`).join('');
       // Ordre de la fiche (E1) : en-tête et position, avis, [＋ Chanson][＋ Duo], titres, puis le lien de transfert.
       const actionsMarkup = canEdit ? `<div class="person-actions">${individual || duoOnly() ? '' : `<button type="button" class="btn primary" data-add-song="${esc(person.id)}" aria-label="${esc(t('Ajouter une chanson pour {name}', { name: person.name }))}">＋ ${esc(t('Chanson'))}</button>`}<button type="button" class="btn add-duo${duoOnly() && !individual ? ' primary' : ''}" data-duet-song="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Ajouter un duo pour {name}', { name: person.name }))}"`}>${esc(individual ? t('Chanter en duo') : `＋ ${t('Duo')}`)}</button></div>` : '';
-      const shareMarkup = canEdit ? `<button type="button" class="link-btn person-link share" data-share-person="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Transférer la gestion de {name}', { name: person.name }))}"`}>${esc(individual ? t('Changer de téléphone') : t('Transférer la gestion'))}</button>` : '';
+      const shareMarkup = canEdit ? `<button type="button" class="link-btn person-link share" data-share-person="${esc(person.id)}"${individual ? '' : ` aria-label="${esc(t('Changer {name} de téléphone', { name: person.name }))}"`}>${esc(t('Changer de téléphone'))}</button>` : '';
       return `<li class="person-card ${individual ? 'solo-person' : ''}" data-person-card="${esc(person.id)}"><div class="person-head"><span class="avatar" aria-hidden="true">${esc((person.name || '?').trim().charAt(0).toUpperCase())}</span><div class="grow" tabindex="-1" data-person-title="${esc(person.id)}"><div class="person-name">${esc(person.name)}</div><div class="person-state${stateClass}">${esc(status)}</div></div>${canEdit ? `<button type="button" class="btn small ghost icon" data-rename-person="${esc(person.id)}" aria-label="${esc(individual ? t('Corriger mon nom') : t('Renommer {name}', { name: person.name }))}" title="${esc(individual ? t('Corriger mon nom') : t('Renommer'))}">✎</button>` : ''}</div>${inviteMarkup}${joinMarkup}${guestMarkup}${presenceMarkup}${deferMarkup}${actionsMarkup}${sentMarkup}${readyMarkup}${shareMarkup}</li>`;
     }).join('');
     // Titre parti de sa liste (vers KaraFun, retiré) : son état déplié est oublié.
@@ -4408,7 +4408,7 @@
   $('peopleList').addEventListener('click', event => {
     // Poignée ⠿ touchée sans glisser : le geste rappelé ; clic de fin d'un glisser, rien.
     if (event.target.closest('[data-drag-song]')) {
-      if (!songDragClick) toast(t('Fais glisser la poignée vers le haut ou le bas pour changer l’ordre.'));
+      if (!songDragClick) toast(t('Fais glisser ⠿ vers le haut ou le bas pour changer l’ordre.'));
       songDragClick = false;
       return;
     }

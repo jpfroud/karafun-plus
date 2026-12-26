@@ -175,7 +175,7 @@ const barBox = page => page.evaluate(() => {
         next: { ours: true, ids: ['alice'], song: { entryId: 'e1' }, title: 'Mon titre' },
         closing: { at: Date.now() + 3600000, full: false, passed: false }, openDuets: opens }) });
       const box = await barBox(page);
-      assert.match(box.items[0].p, /Alice passe juste après la chanson en cours : prépare-toi|Alice is up right after the current song/, `${at} : ce téléphone d'abord (${JSON.stringify(box)})`);
+      assert.match(box.items[0].p, /Alice chante la prochaine chanson : prépare-toi|Alice sings the next song/, `${at} : ce téléphone d'abord (${JSON.stringify(box)})`);
       // Moins de 600 px de haut (E7) : une seule info, puis « +2 » ; au-dessus, deux.
       if (height < 600) {
         assert.equal(box.items.length, 1, `${at} : une info sur un petit écran`);
@@ -637,10 +637,10 @@ const barBox = page => page.evaluate(() => {
       const at = `petit écran ${width}x${height}`;
       const { page, context } = await openPage(browser, { width, height, ready: '#infoBar [data-follow-open="bob"], #infoBar [data-info-more]',
         state: relocated(imminent), ...followed });
-      await page.waitForFunction(() => /passe juste après/.test(document.getElementById('infoBar').textContent));
+      await page.waitForFunction(() => /chante la prochaine chanson/.test(document.getElementById('infoBar').textContent));
       const box = await barBox(page);
       assert.equal(box.items.length, count, `${at} : ${count} info(s) (${JSON.stringify(box)})`);
-      assert.match(box.items[0].p, /passe juste après/, `${at} : le passage d'abord`);
+      assert.match(box.items[0].p, /chante la prochaine chanson/, `${at} : le passage d'abord`);
       if (count === 1) {
         assert.equal(box.more, '+1 autre message', at);
         if (height === 568) { assert.ok(box.bottom <= 284, `${at} : barre finie avant la moitié de l'écran (${box.bottom} px)`); measures.push(`${at} barre ${box.bottom} px`); }

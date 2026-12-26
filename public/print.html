@@ -119,7 +119,7 @@
       ${t.url && t.qrUrl ? `<img src="${esc(qrSrc(t))}" alt="QR de ${esc(t.name)}">` : '<p>QR indisponible</p>'}
       <p>Un téléphone peut inscrire tous les chanteurs de la table. Un seul scan suffit.</p>
       <p><b>${access}</b></p>
-      <p>1 ticket par personne · l'ordre s'affiche sur ton téléphone</p>
+      <p>Ton tour s'affiche sur ton téléphone</p>
       <p class="url">${t.url ? esc(t.url) : 'Lien indisponible'}</p></div>`).join('');
   } catch (e) {
     info.textContent = e.message;

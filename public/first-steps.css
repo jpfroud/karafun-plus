@@ -13,6 +13,7 @@
 .first-steps .fs-choice:has(input:checked) { border-color: var(--accent); }
 .first-steps .fs-choice:has(input:focus-visible) { outline: 3px solid var(--accent-2); outline-offset: 2px; }
 .first-steps .fs-choice input { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
+.first-steps .fs-panel { margin: 0 0 16px; }
 .first-steps .fs-looks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .first-steps .fs-looks .fs-choice { flex-direction: column; align-items: flex-start; margin: 0; padding: 10px; }
 .first-steps .fs-looks img { display: block; width: 100%; max-width: 150px; height: auto; margin-bottom: 6px; border-radius: 8px; }

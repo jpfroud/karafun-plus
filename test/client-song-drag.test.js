@@ -67,7 +67,7 @@ async function openPage(browser, { width = 375, height = 667, count = 3, long = 
   return { page, context, moves };
 }
 
-const HINT = 'Fais glisser la poignée vers le haut ou le bas pour changer l’ordre.';
+const HINT = 'Fais glisser ⠿ vers le haut ou le bas pour changer l’ordre.';
 const handleOf = id => `#peopleList [data-drag-song="${id}"]`;
 const rowOf = id => `#peopleList [data-song-row="r:alice:${id}"]`;
 const order = page => page.$$eval('#peopleList [data-drag-song]', nodes => nodes.map(node => node.dataset.dragSong));

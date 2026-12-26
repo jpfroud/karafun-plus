@@ -260,7 +260,10 @@
       return open.song?.artist ? t('{name} cherche un partenaire pour « {title} » ({artist})', { ...params, artist: open.song.artist })
         : t('{name} cherche un partenaire pour « {title} »', params);
     }
-    const nextText = person => t('{name} passe juste après la chanson en cours : prépare-toi !', { name: person.name });
+    // Rien ne joue (première chanson, KaraFun en pause entre deux titres) :
+    // aucune « chanson en cours » à attendre.
+    const nextText = (person, state) => state?.stage ? t('{name} passe juste après la chanson en cours : prépare-toi !', { name: person.name })
+      : t('{name} chante la prochaine chanson : prépare-toi !', { name: person.name });
 
     // Question d'une demande (requests), en tête de sa fenêtre.
     function question(item) {
@@ -289,7 +292,8 @@
         default: return { title: question(item), body: item.battle.mode === 'songs' ? t('Choisis un titre ou « Pas de Battle ».') : t('Vote ouvert : oui ou non.') };
       }
     }
-    const nextNotice = person => ({ title: t('Prépare-toi, {name} !', { name: person.name }), body: t('Juste après la chanson en cours, c’est à toi.') });
+    const nextNotice = (person, state) => ({ title: t('Prépare-toi, {name} !', { name: person.name }),
+      body: state?.stage ? t('Juste après la chanson en cours, c’est à toi.') : t('La prochaine chanson est la tienne.') });
     // Titre d'un message notifié, '' pour ceux qui restent dans la barre d'infos.
     const noticeTitle = kind => DUO_NOTICES.has(kind) ? t('Karaoké : duo') : SONG_NOTICES.has(kind) ? t('Karaoké : titre retiré') : '';
     const callNotice = open => ({ title: t('Karaoké : duo ouvert'), body: callText(open) });

@@ -54,8 +54,8 @@
 
   <!-- ======================================================== File -->
   <section class="card queue-panel" data-tab="file">
-    <div class="section-heading"><div><div class="eyebrow">Ordre réel et prévu</div><h2>File <span class="count" id="qn">0</span></h2></div><span class="small muted" id="queueHint">Glisse une ligne prévue, ou touche sa poignée puis sa destination.</span></div>
-    <div class="solver-bar"><span id="solverPill" class="pill" role="status">Ordre local</span><span id="solverText" class="small muted"></span><button class="btn small" id="optimizeQueue" title="Recalcule tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas">Recalculer la file</button></div>
+    <div class="section-heading"><div><div class="eyebrow">Qui chante, et quand</div><h2>File <span class="count" id="qn">0</span></h2></div><span class="small muted" id="queueHint">Pour déplacer une chanson : glisse-la, ou touche ⠿ puis sa nouvelle place.</span></div>
+    <div class="solver-bar"><span id="solverPill" class="pill" role="status">Ordre de la file</span><span id="solverText" class="small muted"></span><button class="btn small" id="optimizeQueue" title="Refait tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas">Refaire l’ordre</button></div>
     <div class="bulk-bar"><button type="button" class="btn small" id="selectMode" aria-pressed="false">Sélectionner</button><label class="small bulk-only"><input type="checkbox" id="selectAllQueue"> Tout sélectionner</label><button class="btn small danger bulk-only" id="removeSelected" disabled>Retirer la sélection</button><span class="tiny muted bulk-only">Coche les titres à retirer ; les chanteurs restent inscrits.</span></div>
     <div class="queue-head"><span></span><span>#</span><span>Chanteur</span><span>Chanson</span><span>Vers</span><span></span></div>
     <div id="qBody" class="queue-rows"></div>
@@ -1403,7 +1403,7 @@
     const row = event.target?.closest?.('[data-identity-person]');
     if (!select || !row) return;
     act('/api/staff/bonus', { personId: row.dataset.identityPerson, level: Number(select.value) },
-      Number(select.value) ? 'Bonus enregistré (invisible des clients) ; la file est recalculée' : 'Bonus retiré');
+      Number(select.value) ? 'Bonus enregistré (invisible des clients) ; l’ordre de la file est refait' : 'Bonus retiré');
   });
   $('identityTable').onchange = () => renderIdentities(true);
   $('identitySearch').oninput = () => renderIdentities(true);
@@ -1562,10 +1562,10 @@
       pill.textContent = manual ? 'Ordre modifié par le bar' : 'File d’attente';
       pill.className = 'pill ok';
       $('solverText').textContent = manual ? 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.' :
-        'On chante dans l’ordre d’attente : l’optimisation approfondie ne sert pas dans ce mode.';
+        'Qui attend depuis le plus longtemps chante d’abord.';
     } else if (!solver.configured) {
       pill.textContent = 'Ordre calculé localement'; pill.className = 'pill';
-      $('solverText').textContent = 'Optimisation approfondie non utilisée dans ce mode.';
+      $('solverText').textContent = 'L’ordre suit les règles de la soirée.';
     } else if (!solver.available) {
       pill.textContent = 'Optimisation indisponible'; pill.className = 'pill warn';
       solverUnavailable = true;
@@ -1592,14 +1592,14 @@
     }
     $('solverText').classList.toggle('unavailable', solverUnavailable);
     $('optimizeQueue').disabled = !!solver.pending && !!solver.forced;
-    // « Recalculer la file » annule aussi les gestes du bar : le bouton le dit,
+    // « Refaire l’ordre » annule aussi les gestes du bar : le bouton le dit,
     // avec leur nombre (un gérant le touchait pour rafraîchir la file).
     const gestures = (S.manualChanges || []).length;
-    $('optimizeQueue').textContent = !gestures ? 'Recalculer la file' : gestures === 1 ?
-      'Annuler mon changement et recalculer' : `Annuler mes ${gestures} changements et recalculer`;
+    $('optimizeQueue').textContent = !gestures ? 'Refaire l’ordre' : gestures === 1 ?
+      'Annuler mon changement et refaire l’ordre' : `Annuler mes ${gestures} changements et refaire l’ordre`;
     $('optimizeQueue').title = gestures ?
-      'Annule les déplacements et priorités donnés par le bar, puis recalcule tout l’ordre avec les règles de la soirée ; les titres déjà dans KaraFun ne bougent pas' :
-      'Recalcule tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas';
+      'Annule les déplacements et priorités donnés par le bar, puis refait tout l’ordre avec les règles de la soirée ; les titres déjà dans KaraFun ne bougent pas' :
+      'Refait tout l’ordre avec les règles de la soirée ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas';
   }
 
   // Titre en double : déjà chanté récemment ou prévu plusieurs fois.
@@ -3112,8 +3112,8 @@
         <div class="row-actions${(actions || stageInfo) && openRowMenu === menu ? ' open' : ''}${up ? ' up' : ''}">${actions || stageInfo ? `<button type="button" class="row-menu-toggle" data-row-menu="${esc(menu || '')}" aria-expanded="${openRowMenu === menu}" aria-label="${actions ? 'Actions' : 'Solos et duos'} pour ${esc(q.name || q.singer || 'ce titre')}">⋯</button>` : ''}<div class="queue-actions">${actions}</div></div>${stageInfo && openRowMenu === menu ? stageInfo : ''}
       </div>`;
     }
-    $('queueHint').textContent = moveArmed ? 'Choisis maintenant la ligne où placer cette chanson, ou retouche sa poignée pour annuler.'
-      : 'Glisse une ligne prévue, ou touche sa poignée puis sa destination.';
+    $('queueHint').textContent = moveArmed ? 'Touche maintenant la ligne où placer cette chanson, ou retouche ⠿ pour annuler.'
+      : 'Pour déplacer une chanson : glisse-la, ou touche ⠿ puis sa nouvelle place.';
     // D4 : sous 650 px, l'aide de glisser n'apparaît qu'une poignée armée (app.css).
     $('queueHint').classList.toggle('armed', !!moveArmed);
     $('qBody').querySelectorAll('[data-handle]').forEach(b => {
@@ -3872,22 +3872,22 @@
     const changes = S?.manualChanges || [];
     const manual = changes.length || S?.solver?.plan === 'manual';
     const list = changes.map(change => `${change.kind === 'priority' ? 'priorité' : 'déplacement'} ${ofName(change.name)}`).join(', ');
-    const question = !changes.length ? 'Recalculer toute la file ? Les déplacements manuels seront abandonnés ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas.' :
-      `Recalculer toute la file ? ${changes.length === 1 ? 'Ton changement manuel sera annulé' : `Tes ${changes.length} changements manuels seront annulés`} (${list}) : ${changes.length === 1 ? 'cette ligne retrouve' : 'ces lignes retrouvent'} le calcul. Les titres déjà dans KaraFun ne bougent pas.`;
+    const question = !changes.length ? 'Refaire tout l’ordre de la file ? Les déplacements manuels seront abandonnés ; le prochain annoncé et les titres déjà dans KaraFun ne bougent pas.' :
+      `Refaire tout l’ordre de la file ? ${changes.length === 1 ? 'Ton changement manuel sera annulé' : `Tes ${changes.length} changements manuels seront annulés`} (${list}) : ${changes.length === 1 ? 'cette ligne retrouve' : 'ces lignes retrouvent'} le calcul. Les titres déjà dans KaraFun ne bougent pas.`;
     if (manual && !confirm(question)) return;
     act('/api/staff/queue-optimize', {});
   };
   $('rotationLine').onchange = () => {
-    if ($('rotationLine').checked) act('/api/staff/settings', { waitLine: true }, 'Mode de rotation enregistré ; la file est recalculée');
+    if ($('rotationLine').checked) act('/api/staff/settings', { waitLine: true }, 'Mode de rotation enregistré ; l’ordre de la file est refait');
   };
   for (const id of ['rotationPeople', 'rotationTables', 'rotationCompromise']) {
     $(id).onchange = () => {
       if (!$(id).checked) return;
-      act('/api/staff/settings', { waitLine: false, tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; la file est recalculée');
+      act('/api/staff/settings', { waitLine: false, tableRotation: id !== 'rotationPeople', weightedTables: id === 'rotationCompromise' }, 'Mode de rotation enregistré ; l’ordre de la file est refait');
     };
   }
-  $('lineTableTurn').onchange = () => act('/api/staff/settings', { lineTableTurn: $('lineTableTurn').checked }, 'Réglage enregistré ; la file est recalculée');
-  $('lineFirstFirst').onchange = () => act('/api/staff/settings', { lineFirstFirst: $('lineFirstFirst').checked }, 'Réglage enregistré ; la file est recalculée');
+  $('lineTableTurn').onchange = () => act('/api/staff/settings', { lineTableTurn: $('lineTableTurn').checked }, 'Réglage enregistré ; l’ordre de la file est refait');
+  $('lineFirstFirst').onchange = () => act('/api/staff/settings', { lineFirstFirst: $('lineFirstFirst').checked }, 'Réglage enregistré ; l’ordre de la file est refait');
   $('interleaveArrivals').onchange = () => act('/api/staff/settings', { interleaveArrivals: $('interleaveArrivals').checked }, 'Réglage enregistré');
   $('guestKeepsFirst').onchange = () => act('/api/staff/settings', { guestIsTurn: !$('guestKeepsFirst').checked }, 'Réglage enregistré');
   $('battleCloseVote').onclick = () => {

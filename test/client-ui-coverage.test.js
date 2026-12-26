@@ -1127,7 +1127,7 @@ test('transférer un chanteur : QR code, liens de partage, code, partage et copi
   assert.deepEqual(page.posts.at(-1), ['/api/table/person/share', { table: '1', access: 'secret', personId: 'alice' }]);
   assert.equal(page.sheetOpen(), true);
   const sheet = page.sheetHtml();
-  assert.match(page.find('sheetPanel', 'h3').textContent, /^Transférer Alice vers un autre téléphone$/);
+  assert.match(page.find('sheetPanel', 'h3').textContent, /^Changer Alice de téléphone$/);
   assert.equal(page.find('sheetPanel', 'img').attrs.src, 'data:image/png;base64,QRFAUX');
   assert.equal(page.find('sheetPanel', 'img').attrs.alt, 'QR code pour transférer Alice sur un autre téléphone');
   assert.match(sheet, /touche « Récupérer Alice »/);
@@ -2022,7 +2022,7 @@ test('infos : Battle, résultat, passage imminent, fermeture et messages ; deux 
   assert.equal(page.node('infoBar').hidden, false);
   // Ce qui presse pour ce téléphone (Battle lancée, passage imminent) d'abord.
   assert.deepEqual(items(), ['Le bar lance une Battle\u00a0! Tube — Groupe. Au départ de la Battle, touche « Rejoindre la Battle » sur cette page (ou scanne le QR code affiché par KaraFun) : ton téléphone sert de micro.',
-    'Alice passe juste après la chanson en cours : prépare-toi\u00a0!']);
+    'Alice chante la prochaine chanson : prépare-toi\u00a0!']);
   assert.equal(page.find('infoBar', '[data-info-more]').textContent, '+4 autres messages');
   assert.deepEqual(page.vibrations, [[120]], 'courte vibration pour les infos');
   assert.deepEqual(page.posts.filter(([url]) => url === '/api/table/notice/ack').map(([, body]) => [body.personId, body.ids]), [['carla', ['n4']]],
@@ -2511,7 +2511,7 @@ test('glisser-déposer des titres : poignée sur chaque titre de sa liste, ↑ e
 
   // Toucher sans glisser : le geste rappelé, rien d'envoyé.
   await page.click(handle('e2'));
-  assert.deepEqual(page.toast(), { text: 'Fais glisser la poignée vers le haut ou le bas pour changer l’ordre.', bad: false, warn: false, hidden: false });
+  assert.deepEqual(page.toast(), { text: 'Fais glisser ⠿ vers le haut ou le bas pour changer l’ordre.', bad: false, warn: false, hidden: false });
   assert.equal(page.posts.length, 0);
 
   // ↑ sur le deuxième titre : premier ; le focus reste sur sa poignée redessinée.
@@ -4001,7 +4001,7 @@ test('demande de duo : le duo direct n’est annoncé que pour une personne de s
 });
 
 // Regression: ISSUE-022 — les boutons d'Alice et de Bruno avaient les mêmes noms accessibles
-test('fiches : le prénom figure dans le nom accessible de « Chanson », « Duo » et « Transférer la gestion »', async () => {
+test('fiches : le prénom figure dans le nom accessible de « Chanson », « Duo » et « Changer de téléphone »', async () => {
   const state = baseState();
   state.tablePeople.push(person('bruno', 'Bruno'));
   state.managedIds = ['alice', 'bruno'];
@@ -4010,8 +4010,8 @@ test('fiches : le prénom figure dans le nom accessible de « Chanson », « Duo
   assert.equal(label('[data-add-song="alice"]'), 'Ajouter une chanson pour Alice');
   assert.equal(label('[data-add-song="bruno"]'), 'Ajouter une chanson pour Bruno');
   assert.equal(label('[data-duet-song="bruno"]'), 'Ajouter un duo pour Bruno');
-  assert.equal(label('[data-share-person="alice"]'), 'Transférer la gestion d’Alice');
-  assert.equal(label('[data-share-person="bruno"]'), 'Transférer la gestion de Bruno');
+  assert.equal(label('[data-share-person="alice"]'), 'Changer Alice de téléphone');
+  assert.equal(label('[data-share-person="bruno"]'), 'Changer Bruno de téléphone');
 });
 
 // Regression: relecture PR #11 — pendant une demande bloquante, le message de
@@ -4043,7 +4043,11 @@ test('infos : plus d’avis « c’est à toi, sur scène maintenant », l’avi
   state.tablePeople = [person('alice', 'Alice', { canDefer: true, songs: [{ entryId: 'e1', songId: 1, title: 'Mon titre' }] })];
   const page = await open({ state });
   const items = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
-  assert.deepEqual(items(), ['Alice passe juste après la chanson en cours : prépare-toi !'], 'prévenue juste avant son passage');
+  // Rien ne joue : pas de « chanson en cours ». Un autre titre démarre : même avis, sans resonner.
+  assert.deepEqual(items(), ['Alice chante la prochaine chanson : prépare-toi !'], 'prévenue juste avant son passage');
+  page.state.stage = { ours: true, ids: ['bob'], queueId: 4, title: 'Avant' };
+  await page.poll();
+  assert.deepEqual(items(), ['Alice passe juste après la chanson en cours : prépare-toi !']);
   assert.equal(page.vibrations.length, 1);
   // Sur scène : aucun nouvel avis, rien ne vibre.
   page.state.stage = { ours: true, ids: ['alice'], queueId: 5, title: 'Mon titre' };
@@ -5738,7 +5742,7 @@ test('duo ouvert : l’annonce du passage de ce téléphone passe avant la carte
     closing: { at: now + 3600000, full: false, passed: false },
     openDuets: [openDuet('o1', 'Léa', 'Titre'), openDuet('o2', 'Max', 'Rock'), openDuet('o3', 'Zoé', 'Slow')] }) });
   const texts = () => page.node('infoBar').querySelectorAll('.info-item p').map(p => p.textContent);
-  const hot = 'Alice passe juste après la chanson en cours : prépare-toi !';
+  const hot = 'Alice chante la prochaine chanson : prépare-toi !';
   const closing = `Fermeture du bar à ${timeOf(now + 3600000)}`;
   assert.deepEqual(texts(), [hot, '3 duos cherchent un partenaire']);
   assert.equal(page.find('infoBar', '[data-info-more]').textContent, '+1 autre message');
@@ -5836,7 +5840,7 @@ test('infos : les messages de ce téléphone passent avant le duo ouvert d’une
   // Ce qui presse (passage imminent) reste devant tout.
   page.state.next = { ours: true, ids: ['alice'], song: { entryId: 'e1' }, title: 'Mon titre' };
   await page.poll();
-  assert.deepEqual(texts(), ['Alice passe juste après la chanson en cours : prépare-toi !', 'Léa rejoint Alice en duo sur « Mon titre ».']);
+  assert.deepEqual(texts(), ['Alice chante la prochaine chanson : prépare-toi !', 'Léa rejoint Alice en duo sur « Mon titre ».']);
 });
 
 test('duo ouvert : un téléphone qui gère plusieurs personnes choisit qui postule, jamais par défaut ; la candidature se voit et se retire ; l’auteur ne voit rien', async () => {

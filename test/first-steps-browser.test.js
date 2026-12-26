@@ -10,10 +10,24 @@ const { choosePorts } = require('./ports');
 const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test');
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
+// Fin d'un essai : du dernier ouvert au premier. `t.after` va dans l'autre
+// sens : le serveur s'arrêterait sous une page qui l'interroge encore.
+const ends = new WeakMap();
+function atEnd(t, stop) {
+  if (!ends.has(t)) {
+    ends.set(t, []);
+    t.after(async () => {
+      const errors = [];
+      for (const end of ends.get(t).reverse()) try { await end(); } catch (error) { errors.push(error); }
+      if (errors.length) throw errors[0];
+    });
+  }
+  ends.get(t).push(stop);
+}
 async function start(t, { demo = true, env = {} } = {}) {
   const port = await choosePorts(3460), settings = serverEnv(env);
   const child = launch([...(demo ? ['--demo'] : []), '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
-  t.after(() => child.stop());
+  atEnd(t, () => child.stop());
   const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
   for (let i = 0; ; i++) {
     if (await fetch(`${base}/healthz`).then(r => r.ok, () => false)) break;
@@ -29,8 +43,10 @@ async function start(t, { demo = true, env = {} } = {}) {
 }
 async function open(t, viewport = { width: 1280, height: 860 }) {
   const browser = await loadPlaywright().launch();
-  t.after(() => browser.close());
+  atEnd(t, () => browser.close());
   const page = await browser.newPage({ viewport }), problems = [];
+  // Une interception encore en route finit en silence.
+  atEnd(t, () => page.unrouteAll({ behavior: 'ignoreErrors' }));
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => problems.push(error.message));
   return { page, problems };
@@ -76,6 +92,9 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   assert.ok(await fits(page));
   assert.deepEqual(await page.locator('#firstSteps .fs-picture img').evaluateAll(all => all.map(img => [img.complete && img.naturalWidth > 0, !!img.alt])), [[true, true]]);
   assert.equal(await page.locator('.fs-mark').count(), 2);
+  assert.match(await page.locator('#firstSteps').textContent(), /KaraFun Stage, 4 réglages\u00a0: 2 à voir, 2 déjà bons\./);
+  // À quoi sert le geste : lu avant l'image, sans défiler.
+  assert.ok(await page.getByText('Une chanson attend alors que le chanteur soit prêt.').evaluate(p => p.getBoundingClientRect().bottom < document.querySelector('.fs-foot').getBoundingClientRect().top));
   await press(page, 'C’est fait');
   await title(page, 'Vérifier que « Afficher le QR Code sur l’écran » est décoché');
   assert.equal(await page.locator('.fs-ticks li.done').count(), 3, 'options et rotation lues dans KaraFun');
@@ -128,8 +147,15 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.locator('#fsTables button').click();
   await page.getByText('✓ 3 tables prêtes.').first().waitFor();
   assert.deepEqual((await state()).tables.filter(x => x.id !== 'Comptoir').map(x => x.headcount), [5, 5, 5], 'des places, sinon aucun chanteur ne s’inscrit');
+  // Des tables et des personnes seules, le même soir.
   await page.locator('#fs-welcome-solo').check();
-  await press(page, 'Montrer un QR');
+  await page.locator('.fs-panel', { hasText: 'QR individuel' }).waitFor();
+  assert.deepEqual([await page.locator('#fs-welcome-tables').isChecked(), await page.locator('#firstSteps').getByRole('button', { name: 'Continuer' }).count()], [true, 1]);
+  // Tout décoché : rien ne se recoche seul, même les tables déjà créées.
+  for (const key of ['solo', 'tables']) await page.locator(`#fs-welcome-${key}`).uncheck();
+  assert.equal(await page.locator('#firstSteps input[name="fs-welcome"]:checked').count(), 0);
+  for (const key of ['tables', 'solo']) await page.locator(`#fs-welcome-${key}`).check();
+  await press(page, 'Montrer un QR maintenant');
   await page.locator('.fs-qr').waitFor();
   await page.locator('#fs-welcome-party').check();
   await press(page, 'Préparer le QR');
@@ -145,7 +171,7 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
 test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retour, puis se tait', async t => {
   if (!loadPlaywright()) return skipped('Premiers pas sur une installation neuve');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
+  atEnd(t, () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const put = (open, { url = 'https://exemple.fr/espace', ...more } = {}) => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify({ ...more, clientAccess: { open, link: { text: 'Ouvrir la soirée', url } } }));
   put(false);
   const { base, key, call, state } = await start(t, { demo: false, env: { KARAOKE_HOST_DIR: dir } });
@@ -161,7 +187,7 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   assert.equal(await page.locator('#firstSteps').isVisible(), false);
   await page.locator('#guideBtn').click();
   await title(page, 'Où est KaraFun ?');
-  await page.unroute('**/api/staff/state*');
+  await page.unrouteAll({ behavior: 'wait' });
   await page.goto('about:blank');
   await page.goto(`${base}/staff?key=${key}`);
   await title(page, 'Où est KaraFun ?');
@@ -208,7 +234,8 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   await title(page, 'Où est KaraFun ?');
   await call('/api/staff/first-steps', { action: 'step', step: 'ready' });
   await title(page, 'C’est prêt');
-  assert.equal(await page.locator('#firstSteps .btn.primary').textContent(), 'Ouvrir la soirée');
+  await page.locator('.fs-note', { hasText: 'à faire quand vos clients arrivent' }).waitFor();
+  assert.deepEqual(await page.locator('#firstSteps .fs-foot .btn').evaluateAll(all => all.map(b => [b.textContent, b.classList.contains('primary')])), [['Ouvrir la soirée', false], ['Terminer', false]], 'aucun ne pousse à ouvrir trop tôt');
   put(true, { serviceEndsAt: new Date(Date.now() + 5 * 3600000).toISOString() });
   await page.locator('#firstSteps .btn.primary', { hasText: 'Terminer' }).waitFor();
   assert.match(await evening.textContent(), /^Soirée ouverte jusqu’à \d/);
