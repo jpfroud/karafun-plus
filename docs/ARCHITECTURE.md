@@ -68,6 +68,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom, logo et icônes du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
+| `lib/client-link.js` | mode hébergé : lien de l'hébergeur sur le téléphone des chanteurs, et le choix du bar de le retirer |
 | `lib/assist.js` | mode hébergé : ce que l'assistance peut lire et faire, en listes fermées, et l'état construit pour elle |
 | `lib/report.js` | mode serveur : rapport d'état pour l'hébergeur ou le suivi à distance, sans nom ni secret |
 | `lib/song-allowance.js` | mode hébergé : compte des chansons permises pendant un essai |

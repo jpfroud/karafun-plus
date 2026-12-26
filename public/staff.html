@@ -140,8 +140,8 @@
       <div class="search-field"><input id="battleLaunchSearch" type="search" placeholder="Chercher un titre dans KaraFun…" autocomplete="off" enterkeyhint="search" aria-label="Chercher un titre pour la Battle"><button type="button" class="clear-input" data-clear-for="battleLaunchSearch" aria-label="Effacer la recherche" hidden>×</button></div>
       <ul class="results" id="battleLaunchResults"></ul>
     </div>
-    <details class="disclosure battle-checks"><summary>Avant de montrer le QR KaraFun : vérifications, réglages et notifications</summary>
-    <p class="battle-safety">Avant de montrer le QR KaraFun, vérifie sur l’abonnement Pro que les invités ne peuvent ni ajouter de titre ni modifier la file ou la lecture, et que le compte <b id="helperLogin">FileKaraoke</b> garde ces droits. Teste avec un téléphone client. Si ce réglage est impossible, ne montre pas le QR Battle et ferme la demande.</p>
+    <details class="disclosure battle-checks"><summary id="battleChecksTitle">Avant de montrer le QR KaraFun : vérifications, réglages et notifications</summary>
+    <p class="battle-safety" id="battleSafety">Avant de montrer le QR KaraFun, vérifie sur l’abonnement Pro que les invités ne peuvent ni ajouter de titre ni modifier la file ou la lecture, et que le compte <b id="helperLogin">FileKaraoke</b> garde ces droits. Teste avec un téléphone client. Si ce réglage est impossible, ne montre pas le QR Battle et ferme la demande.</p>
     <div class="battle-settings">
       <label for="battleCooldownMin">Délai après une Battle (1 à 120 min) <span class="field-number"><input id="battleCooldownMin" type="number" inputmode="numeric" min="1" max="120"> min</span><span class="save-status" data-save-status="battleCooldownMin" aria-live="polite"></span></label>
       <label for="battleRejectedCooldownMin">Après un refus (1 à 120 min) <span class="field-number"><input id="battleRejectedCooldownMin" type="number" inputmode="numeric" min="1" max="120"> min</span><span class="save-status" data-save-status="battleRejectedCooldownMin" aria-live="polite"></span></label>
@@ -317,6 +317,9 @@
       </figure>
     </div>
     <div class="row wrap"><button type="button" class="btn small primary" id="saveBar" disabled>Enregistrer</button><span class="save-status" id="barStatus" role="status"></span></div>
+    <!-- Mode hébergé : ligne de l'hébergeur sur le téléphone des chanteurs. -->
+    <div id="clientLinkRow" hidden><label class="switch"><input type="checkbox" id="clientLinkOn"> Montrer le lien de l’hébergeur aux chanteurs</label>
+      <p class="small muted">Une ligne tout en bas de « Ma table » : <a id="clientLinkText" target="_blank" rel="noopener noreferrer"></a></p></div>
   </section>
 
   <section class="card journal-panel" data-tab="plus">
@@ -1739,6 +1742,7 @@
     if (S.kfReleased) return { text: S.kfReleased === 'host' ? 'KaraFun déconnecté : soirée fermée' : 'KaraFun déconnecté par toi', cls: '', down: false };
     if (!kf && firstCode()) return { text: 'KaraFun à relier', cls: '', down: false };
     if (codeSilent()) return { text: 'Code KaraFun sans réponse', cls: firstCode() ? 'warn' : 'bad', down: true };
+    if (S.karafun?.demo && kf?.ready) return { text: 'KaraFun connecté (démo)', cls: 'ok', down: false };
     if (connection?.label) {
       const level = connection.level === 'ok' ? 'ok' : connection.level === 'wait' ? 'warn' : 'bad';
       return { text: connection.label, cls: level, down: connection.level === 'error' };
@@ -1980,6 +1984,7 @@
     $('oneNight').hidden = !S.oneNight;
     renderEveningLine();
     renderAllowanceLine();
+    renderClientLink();
     if ($('appName').textContent !== appName()) $('appName').textContent = appName();
     const back = S.hosted?.backLink || null;
     $('hostLink').hidden = !back;
@@ -1989,6 +1994,14 @@
     $('closeEvening').hidden = !close;
     if (close && $('closeEveningLink').textContent !== close.text) $('closeEveningLink').textContent = close.text;
     if (close && $('closeEveningLink').href !== close.url) $('closeEveningLink').href = close.url;
+  }
+  function renderClientLink() {
+    const link = S.clientLink || null;
+    $('clientLinkRow').hidden = !link;
+    if (!link) return;
+    $('clientLinkOn').checked = !link.hidden;
+    if ($('clientLinkText').textContent !== link.text) $('clientLinkText').textContent = link.text;
+    if ($('clientLinkText').href !== link.url) $('clientLinkText').href = link.url;
   }
   function renderReleased() {
     const by = S.kfReleased;
@@ -3056,7 +3069,7 @@
       const doubtful = Object.keys(LABELS).filter(key => support[key] === 'refused' || support[key] === 'silent');
       for (const key of doubtful) if (notices[key]) parts.push(notices[key]);
       if (accepted.length) parts.push(`KaraFun a accepté : ${accepted.map(key => LABELS[key]).join(', ')}.`);
-      if (!accepted.length && !doubtful.length) parts.push('Pas encore essayé avec ce KaraFun : fais un essai hors service (guide du bar, « Réglages de titre »).');
+      if (!accepted.length && !doubtful.length && !S.karafun?.demo) parts.push('Pas encore essayé avec ce KaraFun : fais un essai hors service (guide du bar, « Réglages de titre »).');
       const notAdmin = `${who} n’est pas administrateur`;
       if (perms.manageVolumes === false) parts.push(`Titre en cours : KaraFun refuse de le régler, car ${notAdmin}.`);
       if (perms.manageQueue === false) parts.push(`Titres déjà chargés : KaraFun refuse de les modifier, car ${S.kf.queueRefusal?.why || notAdmin}. Leurs réglages sont appliqués au début du titre.`);
@@ -3086,6 +3099,8 @@
     renderRemote();
     $('recoveryBox').hidden = !S.recoveredPending;
     $('helperLogin').textContent = S.kf?.username || 'FileKaraoke';
+    // Démo : pas de KaraFun, donc ni droits à vérifier ni QR à montrer.
+    if (S.karafun?.demo) { $('battleSafety').hidden = true; $('battleChecksTitle').textContent = 'Réglages et notifications'; }
     for (const id of ['battleCooldownMin', 'battleRejectedCooldownMin', 'battleVoteMin', 'battleMinVoters', 'requirePresence',
       'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'lineHeadStartMin', 'singerSongSettings',
       'duoOnly', 'onePersonPerPhone', 'maxSongOn', 'maxSongMin', 'maxSongSecPart']) syncField($(id));
@@ -3410,7 +3425,8 @@
       // titre d'avant terminé (Battle en tête de KaraFun, scène libre), sur
       // scène ou à son départ, jamais pendant le titre d'avant (battleJoinUrl
       // du serveur) : les permissions se vérifient avant.
-      : battleStep === 'queued' ? `Battle prête dans KaraFun : ${selectedSong}. ${S.karafun?.demo ? 'Montre son QR après avoir vérifié les permissions' : 'Les téléphones voient « Rejoindre la Battle » (la télécommande KaraFun) une fois le titre d’avant terminé : vérifie d’abord les permissions des invités, montre son QR'}, laisse les téléphones rejoindre, puis clique sur « ▶ Lancer la Battle » (ou lance-la dans KaraFun). Le titre suivant attendra le bar.`
+      : battleStep === 'queued' && S.karafun?.demo ? `Battle prête : ${selectedSong}. Clique sur « ▶ Lancer la Battle ». Le titre suivant attendra le bar.`
+      : battleStep === 'queued' ? `Battle prête dans KaraFun : ${selectedSong}. Les téléphones voient « Rejoindre la Battle » (la télécommande KaraFun) une fois le titre d’avant terminé : vérifie d’abord les permissions des invités, montre son QR, laisse les téléphones rejoindre, puis clique sur « ▶ Lancer la Battle » (ou lance-la dans KaraFun). Le titre suivant attendra le bar.`
       : battleStep === 'playing' ? 'Battle en cours. Après les résultats, le titre suivant attendra ton clic.'
       : battleStep === 'manual' ? 'Battle organisée manuellement : laisse les téléphones rejoindre, lance-la dans KaraFun, annonce les résultats, puis indique ici qu’elle est terminée. Un titre déjà chargé dans KaraFun devant elle passe d’abord ; ensuite, la file reste en pause.'
       : battleStep === 'after' ? `Battle terminée. Félicite les gagnants, puis clique sur « ▶ Lancer le prochain titre » dans « Sur scène ».${battle.cooldownUntil ? ` Prochaine Battle possible dans ${countdown(battle.cooldownUntil)}.` : ''}`
@@ -3769,6 +3785,7 @@
   };
   $('auto').onchange = () => act('/api/staff/settings', { auto: $('auto').checked });
   $('autoPlay').onchange = () => act('/api/staff/settings', { autoPlay: $('autoPlay').checked });
+  $('clientLinkOn').onchange = () => act('/api/staff/client-link', { hidden: !$('clientLinkOn').checked }, $('clientLinkOn').checked ? 'Lien montré aux chanteurs' : 'Lien retiré');
   $('autoNewEvening').onchange = () => act('/api/staff/settings', { autoNewEvening: $('autoNewEvening').checked });
   $('clearStageHistory').onclick = () => {
     if (confirm('Vider la liste des derniers passages sur scène ? Le passage en cours reste affiché ; les fiches des chanteurs ne changent pas.')) {

@@ -82,6 +82,7 @@ const { createRemoteWatch, CALM_MS } = require('./lib/remote-watch');
 const { fromError, fromPage, fromKaraFun, isInternal, createPageQuota } = require('./lib/bugs');
 const { eveningIn, eveningRecord } = require('./evening-record');
 const assist = require('./lib/assist');
+const { createClientLink } = require('./lib/client-link');
 const { createFirstSteps } = require('./lib/first-steps');
 const { createStaffPhones } = require('./lib/staff-phones');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
@@ -714,7 +715,8 @@ const SONG_SECONDS = parseInt(arg('song-seconds', 45), 10);
 // file, de la Battle et de Spotify, sans toucher au code de la télécommande,
 // à la connexion Spotify, à l'adresse des QR, à l'événement privé, aux tables
 // ni à la file. « Supprimer toutes les tables » garde les réglages du bar.
-const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: false,
+// En démo, la lecture automatique est cochée : la soirée montrée avance seule.
+const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: DEMO,
   // La chanson suivante est choisie le plus tard possible (pour tenir compte des derniers arrivés),
   // mais assez tôt pour que KaraFun la charge : `pushDelaySec` après le début de la chanson en cours.
   pushDelaySec: DEMO ? Math.max(1, Math.round(SONG_SECONDS / 3)) : 45, playDelaySec: 8,
@@ -860,6 +862,9 @@ const remoteWatch = report && !hosted.enabled ? createRemoteWatch({ kept: report
 // Chansons permises par l'hébergeur hors d'une soirée ; sans son réglage, aucune limite.
 const songAllowance = createSongAllowance({ file: path.join(STORE, 'data', 'chansons-permises.json'), disk: fs, persistent: !DEMO, log: line => appLog(line),
   limit: () => hosted.songAllowance() });
+// Lien de l'hébergeur en bas de « Ma table » ; le bar peut le retirer.
+const clientLink = createClientLink({ file: path.join(STORE, 'data', 'lien-chanteurs.json'), disk: fs, persistent: !DEMO, log: line => appLog(line),
+  link: () => hosted.clientLink() });
 let trialOpened = null; // table d'essai dont un téléphone a ouvert la page
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
@@ -3657,7 +3662,8 @@ function shownBanner(at, { kind = null, closed, changed }) {
 // n'a pas répondu « Oui, c'est vérifié » (settings.startReminderDone, sauvegardé avec
 // la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
 // Le début, et non l'identifiant : une soirée découpée garde le sien.
-const startReminder = () => settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
+// Jamais en démo : le faux KaraFun n'a rien à régler.
+const startReminder = () => DEMO || settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
 
 // Remise à zéro automatique (A2) : le chemin du bouton, daté de C.
 function runAutoReset({ over }, now) {
@@ -4220,7 +4226,7 @@ function publicState(person, tableId, managed = null) {
       ...(karafunReleased ? { released: true } : {}) },
     ...(paused ? { paused: true } : {}),
     stage, next, nextEta, queue, waiting, internalCount: sched.Q.length, closing,
-    catalogAvailable: !!(CODE && bridge?.ready && !DEMO),
+    catalogAvailable: !!(CODE && bridge?.ready),
     guaranteed: sched.reservedNext ? 1 : 0,
     avgSlotMin: Math.round(sched.avgSlotSec() / 6) / 10,
     // Temps entre deux titres compté dans les heures estimées (diagnostic du bar).
@@ -4293,6 +4299,8 @@ function publicState(person, tableId, managed = null) {
     // La file commune reste publique, mais les personnes sans titre et le
     // journal des actions des autres tables ne concernent pas ce téléphone.
     out.page = PHONE_PAGE;
+    const hostLink = clientLink.shown();
+    if (hostLink) out.hostLink = hostLink;
     out.waiting = out.waiting.filter(item => sched.people.get(item.id)?.tableId === tid);
     delete out.log;
     if (paused && !closing?.passed) out.closing = null; // aucun titre promis avant l'heure
@@ -4550,6 +4558,7 @@ function staffState(req) {
     ...(barIdentity.iconMissing() ? { barIconMissing: true } : {}),
     // Mode hébergé : réservé au bar, absent sinon.
     ...(hosted.enabled ? { hosted: hosted.view() } : {}),
+    ...(clientLink.view() ? { clientLink: clientLink.view() } : {}),
     ...(songAllowance.limited() ? { songAllowance: songAllowance.view(songsSent()) } : {}),
     // Suivi à distance : absent en mode PC et chez un hébergeur. Jamais son jeton.
     ...(remoteWatch ? { suivi: remoteWatch.view() } : {}),
@@ -7329,8 +7338,9 @@ let catalogApi = null;
 let catalogKey = '';
 const CATALOG_FAILURES = { timeout: 'délai dépassé', json: 'réponse illisible', invalid: 'réponse inattendue', network: 'réseau injoignable' };
 function catalog() {
-  if (DEMO || !CODE) throw new Error('Catalogue KaraFun indisponible en mode démo ou sans code.');
-  const known = bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'];
+  // Démo : le faux KaraFun seulement, jamais karafun.com.
+  if (!CODE || (DEMO && !fake)) throw new Error('Catalogue KaraFun indisponible sans code.');
+  const known = DEMO ? [fake.base] : bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'];
   const first = known.includes(bridge?.base) ? bridge.base : known[0];
   const bases = [first, ...known.filter(base => base !== first)];
   const key = `${CODE}|${[...bases].sort().join(' ')}`;
@@ -7581,7 +7591,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
     spotifyError = applied.spotifyError;
     if (spotifyError) appLog(`Fin de soirée : automatismes Spotify non remis par défaut pendant la remise à zéro automatique (${spotifyError}).`);
   }
-  settings.autoPlay = false;
+  settings.autoPlay = DEFAULT_SETTINGS.autoPlay;
   settings.autoPlayHeld = false;
   settings.closingAt = null;
   // « Duos uniquement » se décide pour une soirée chargée, comme l'heure de
@@ -8244,6 +8254,8 @@ const handlers = {
     barIdentity.save({ ...('name' in body ? { name: body.name } : {}), ...('logo' in body ? { logo: body.logo } : {}) });
     return { ok: true, bar: barIdentity.view() };
   },
+  // Lien de l'hébergeur en bas de « Ma table » : retiré ou remis par le bar.
+  'POST /api/staff/client-link': async (req, res, body) => { clientLink.hide(body.hidden); return { ok: true }; },
   // Icônes du logo `logo`, dessinées par la page du bar.
   'POST /api/staff/bar/icons': async (req, res, body) => {
     barIdentity.saveIcons({ logo: body.logo, images: body.images });

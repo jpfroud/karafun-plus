@@ -1220,7 +1220,7 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
   f.settings.baseUrl = 'http://192.168.1.20:3000';
   f.spotify.config = { ...f.spotify.config, clientId: '0123456789abcdef0123456789abcdef', refreshToken: 'jeton',
     deviceId: 'pc', deviceName: 'PC du bar' };
-  await f.call('POST /api/staff/settings', { autoPlay: true, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0,
+  await f.call('POST /api/staff/settings', { autoPlay: false, pushDelaySec: 10, playDelaySec: 2, repeatWarnMin: 0,
     presenceGraceSec: 60, presenceMaxSkips: 5, requirePresence: true, singerSongSettings: false, maxSongSec: 300, duoOnly: true,
     lineHeadStartMin: 20, lineTableTurn: false, lineFirstFirst: true,
     battleCooldownMin: 10, battleRejectedCooldownMin: 2, battleVoteMin: 3, battleMinVoters: 2 });
@@ -1237,7 +1237,8 @@ test('options par défaut : réglages d’origine, connexions, adresse des QR, t
     s.requirePresence,
     s.singerSongSettings, s.maxSongSec, s.duoOnly, s.closingAt, s.battleCooldownMin, s.battleRejectedCooldownMin, s.battleVoteMin,
     s.battleMinVoters],
-  [true, false, 15, 8, 45, 30, 3, false, true, null, false, null, 30, 5, 15, 5]);
+  // Lecture automatique : cochée en démo, le mode de ce harnais ; décochée ailleurs.
+  [true, true, 15, 8, 45, 30, 3, false, true, null, false, null, 30, 5, 15, 5]);
   assert.deepEqual([s.waitLine, s.lineHeadStartMin, s.lineTableTurn, s.lineFirstFirst], [true, 45, true, false],
     'file d’attente, son avance, ses tables qui alternent et ses premiers passages d’origine');
   const spotify = plain(f.spotify.config);

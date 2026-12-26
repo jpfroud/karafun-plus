@@ -31,10 +31,10 @@ async function until(what, check, ms = 30000) {
   const staff = await request('/api/staff/state');
   const access = new URL(staff.tables.find(t => t.id === 'scene').url).pathname.split('/').pop();
   const body = fields => ({ table: 'scene', access, ...fields });
-  // La recherche relayée donne 200 s (catalogue du faux KaraFun) : la démo
+  // La recherche relayée donne plusieurs minutes (catalogue du faux KaraFun) : la démo
   // joue pourtant --song-seconds, qui fait foi.
   const [found] = await request('/api/search?' + new URLSearchParams({ q: 'Toxic' }));
-  assert.equal(found.duration, 200);
+  assert.ok(found.duration >= 120, `durée du catalogue : ${found.duration}`);
   const lea = await request('/api/table/person', body({ name: 'Léa' }));
   await request('/api/table/song', body({ personId: lea.id, token: lea.token, song: { ...found, duration: 99999 } }));
 

@@ -31,6 +31,7 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
   },
   "closeEveningLink": { "text": "Fermer la soirée", "url": "https://exemple.fr/espace" },
+  "clientLink": { "text": "Vous tenez un bar ?", "textEn": "Do you run a bar?", "url": "https://exemple.fr/bars" },
   "oneNight": false,
   "assistance": {
     "mode": "view",
@@ -62,6 +63,7 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `clientAccess.until` | date ISO 8601 avec fuseau | aucune heure de fin |
 | `clientAccess.link` | `text` (40 caractères) et `url` | aucun lien |
 | `closeEveningLink` | `text` (40 caractères) et `url` | aucun lien |
+| `clientLink` | `text` et `textEn` (40 caractères, `textEn` facultatif) et `url` | aucun lien |
 | `oneNight` | `true` ou `false` | soirée ordinaire |
 | `assistance.mode` | `view` ou `act` | aucun bandeau |
 | `assistance.until` | date ISO 8601 avec fuseau | aucun bandeau |
@@ -86,7 +88,15 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Assistance en cours** : « Quelqu'un vous aide en ce moment », et si cette personne regarde ou peut agir. Ce bandeau ne se ferme pas ; il disparaît à l'heure `until`.
 - **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
-Les clients ne reçoivent que le nom du bar et, s'il n'en a pas, celui de l'application, sous l'icône de l'écran d'accueil.
+Les clients ne reçoivent que le nom du bar et, s'il n'en a pas, celui de l'application, sous l'icône de l'écran d'accueil ; et `clientLink`, s'il est réglé.
+
+## Un lien sur le téléphone des chanteurs
+
+`clientLink` ajoute une ligne discrète tout en bas de « Ma table », pour les personnes déjà inscrites. Elle ne paraît ni dans la file, ni dans le catalogue, ni dans une fenêtre. Un téléphone en anglais lit `textEn`, sinon `text`.
+
+Le lien s'ouvre dans un nouvel onglet, avec l'adresse exacte du fichier : l'application n'y ajoute rien et ne dit pas d'où vient la visite. N'y mets donc ni nom ni numéro de bar.
+
+Le bar peut le retirer : « Plus » → « Nom et logo du bar » → « Montrer le lien de l'hébergeur aux chanteurs ». Son choix reste d'une soirée à l'autre (`data/lien-chanteurs.json`), même si tu changes le texte ou l'adresse.
 
 ## KaraFun lâché à la fermeture de la soirée
 

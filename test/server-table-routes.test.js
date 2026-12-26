@@ -1161,12 +1161,12 @@ test('recherche KaraFun : requête trop courte, KaraFun absent ou en erreur', as
   assert.deepEqual([r.status, r.body], [200, [{ songId: 7, title: 'Waterloo', artist: 'ABBA', img: null }]]);
 });
 
-test('catalogue KaraFun en démo : indisponible avec un message, pas d’erreur muette', async () => {
+test('catalogue sans KaraFun : indisponible avec un message, pas d’erreur muette', async () => {
   const f = harness();
   for (const route of ['/api/catalog/categories?type=genre', '/api/catalog/highlights', '/api/catalog/songs?filter=x&offset=0']) {
     const r = await get(f, route);
     assert.equal(r.status, 502, route);
-    assert.equal(r.body.error, 'Catalogue KaraFun indisponible en mode démo ou sans code.', route);
+    assert.equal(r.body.error, 'Catalogue KaraFun indisponible sans code.', route);
   }
 });
 

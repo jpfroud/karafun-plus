@@ -531,6 +531,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 .bar-preview .phone-lang { flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; color: var(--muted); font-size: 12px; font-weight: 700; }
 @media (min-width: 900px) { .bar-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .save-status { font-size: 12px; color: var(--muted); font-weight: 600; }
+#clientLinkRow { margin-top: 18px; }
 .save-status:empty { display: none; }
 .save-status.ok { color: var(--ok); }
 .save-status.bad { color: var(--bad); font-weight: 750; }

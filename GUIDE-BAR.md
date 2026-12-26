@@ -199,6 +199,8 @@ Une image du PC ou du téléphone convient : la page la réduit et la pose sur u
 
 Le nom et le logo ne font pas partie de la soirée : ils restent d'un soir à l'autre, après « Supprimer toutes les tables », la nouvelle soirée du matin et « Remettre les options par défaut ». Ils sont gardés dans `data/bar.json`.
 
+**Chez un hébergeur**, une ligne de sa part peut paraître tout en bas de « Ma table », sur le téléphone de tes clients. Pour la retirer, décoche « Montrer le lien de l'hébergeur aux chanteurs », au même endroit. Ce choix reste d'un soir à l'autre. Sans la case, il n'y a pas de lien.
+
 ### Arrêter la file
 
 Pour arrêter l'application, double-clique sur `ARRETER.bat` **sur le PC du bar** (ou ferme la fenêtre du programme). La page du bar n'a pas de bouton pour cela : un appui par erreur depuis un téléphone couperait la soirée sans pouvoir revenir.

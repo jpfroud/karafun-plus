@@ -16,7 +16,8 @@
  * volume des voix du titre en cours ; chaque titre annonce ses pistes vocales
  * (4 chœurs, 5, 6 voix guides). Un titre est annoncé sans être chargé (état 1), se
  * charge (2), est prêt (3) puis joue (4). Les chansons « durent » songSeconds
- * secondes. La recherche passe par HTTP, comme sur le site de KaraFun.
+ * secondes. La recherche et le catalogue (listes, titres, sélections) passent par HTTP,
+ * dans la forme du site de KaraFun.
  * Serveur WebSocket minimal (RFC 6455) écrit avec la bibliothèque standard de Node,
  * sans dépendance, sur la boucle locale seulement. Il tourne dans le processus de la
  * démo : un client maladroit ou hostile (page web, valeur piégée, identifiant
@@ -45,7 +46,44 @@ const CATALOG = [
   ['Les Champs-Élysées', 'Joe Dassin'], ["L'Été indien", 'Joe Dassin'], ['Où sont les femmes ?', 'Patrick Juvet'],
   ['Voyage, voyage', 'Desireless'], ['Ella, elle l\'a', 'France Gall'], ['Résiste', 'France Gall'],
   ['Sympathique', 'Pink Martini'], ['Nuit de folie', 'Début de Soirée'],
-].map(([title, artist], i) => ({ songId: 70000 + i, title, artist, img: null, duration: 200 }));
+].map(([title, artist], i) => ({ songId: 70000 + i, title, artist, img: null, duration: 165 + (i * 47) % 110 }));
+
+// Listes du catalogue de la démo, comme les onglets de KaraFun : `playlist`, `styles` et
+// `top` rendent des listes à ouvrir, `news` et `featured` des titres. Un titre se nomme
+// par son texte ; un nom absent de CATALOG arrête le démarrage.
+const LISTS = [
+  ['playlist', 'Pour se lancer', ['Les Champs-Élysées', 'Sweet Caroline', 'Wonderwall', 'Toi + Moi', 'Je te promets', 'Hey Jude', 'Le Sud', 'Tout le bonheur du monde']],
+  ['playlist', 'Toute la salle chante', ['Les lacs du Connemara', 'Bohemian Rhapsody', 'Alexandrie Alexandra', 'Les démons de minuit', "Livin' on a Prayer", 'Ça plane pour moi', "Don't Stop Me Now", 'Nuit de folie', 'Mamma Mia']],
+  ['playlist', 'À chanter à deux', ['Shallow', 'Toi + Moi', "L'Été indien", 'Waterloo', 'Take On Me', 'Total Eclipse of the Heart']],
+  ['playlist', 'Grandes voix', ["Pour que tu m'aimes encore", 'I Will Survive', 'Rolling in the Deep', 'Someone Like You', 'La Bohème', 'Dernière danse', 'Zombie']],
+  ['styles', 'Chanson française', ['La Bohème', 'Emmenez-moi', 'Mistral gagnant', 'Les Champs-Élysées', "L'Été indien", 'Le Sud', 'Sympathique', 'Les lacs du Connemara', 'Je te promets', 'Quand la musique est bonne']],
+  ['styles', 'Pop', ['Toxic', 'Wannabe', 'Shallow', 'Rolling in the Deep', 'Someone Like You', 'Formidable', 'Papaoutai', 'Balance ton quoi', 'La Grenade', 'Dernière danse']],
+  ['styles', 'Rock', ['Bohemian Rhapsody', "Livin' on a Prayer", "Don't Stop Me Now", 'Wonderwall', 'Zombie', 'Hotel California', 'Hey Jude', "L'aventurier", 'Ça plane pour moi']],
+  ['styles', 'Disco et années 80', ['Alexandrie Alexandra', 'I Will Survive', 'Dancing Queen', 'Où sont les femmes ?', 'Voyage, voyage', "Ella, elle l'a", 'Résiste', 'Africa', 'Take On Me', 'Nuit de folie', 'Les démons de minuit']],
+  ['top', 'Les plus chantées', ['Les lacs du Connemara', 'Bohemian Rhapsody', 'Je te promets', 'Shallow', 'Alexandrie Alexandra', "Pour que tu m'aimes encore", 'Les Champs-Élysées', 'I Will Survive', "Don't Stop Me Now", 'Zombie']],
+  ['top', 'Les plus chantées en français', ['Les lacs du Connemara', 'Je te promets', 'Emmenez-moi', "Pour que tu m'aimes encore", 'Les démons de minuit', 'Formidable', 'Djadja', 'Résiste']],
+  ['top', 'Les plus chantées en anglais', ['Bohemian Rhapsody', 'Sweet Caroline', 'Dancing Queen', 'Wonderwall', "Livin' on a Prayer", 'Someone Like You', 'Hotel California']],
+  ['news', '', ['La Grenade', 'Balance ton quoi', 'Shallow', 'Djadja', 'Dernière danse', 'Papaoutai', 'Tous les mêmes', 'Formidable']],
+  ['featured', '', ['Le Sud', 'Femme Like U', 'Voyage, voyage', 'Sympathique', 'Où sont les femmes ?', "L'aventurier", 'Total Eclipse of the Heart', 'Africa']],
+].map(([type, name, titles], i) => ({ type, name, id: 900 + i, songs: titles.map(title => {
+  const song = CATALOG.find(one => one.title === title);
+  if (!song) throw new Error(`Liste de la démo : titre inconnu « ${title} »`);
+  return song;
+}) }));
+const SONG_PAGE = 20;
+// Réponse du catalogue pour ces paramètres d'adresse ; null : demande ou liste inconnue.
+function catalogAnswer(params) {
+  const type = params.get('type');
+  if (type === 'song_list') {
+    const [, prefix, id] = /^(pl|st)_(\d{1,10})$/.exec(params.get('filter') || '') || [];
+    const list = LISTS.find(one => one.name && one.id === Number(id) && (one.type === 'styles') === (prefix === 'st'));
+    const offset = Number(params.get('offset')) || 0;
+    return list ? { songs: list.songs.slice(offset, offset + SONG_PAGE), total: list.songs.length } : null;
+  }
+  const lists = LISTS.filter(one => one.type === type);
+  if (!lists.length) return null;
+  return lists[0].name ? lists.map(({ id, name }) => ({ id, name, img: null })) : lists[0].songs;
+}
 
 // Pistes vocales d'un titre, dans les proportions vues sur la file du bar :
 // chœurs et guide, guide seul, duo avec chœurs, duo sans chœurs.
@@ -261,6 +299,11 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
       const out = CATALOG.filter(s => (s.title + ' ' + s.artist).toLowerCase().includes(q)).slice(0, 20);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(out));
+    }
+    const answer = m && catalogAnswer(u.searchParams);
+    if (answer) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(answer));
     }
     res.writeHead(404); res.end('fake karafun');
   });
