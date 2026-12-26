@@ -3368,6 +3368,80 @@ test('barre du haut : essais KaraFun arrêtés, alerte avec Reconnecter et Saisi
   assert.equal(page.doc.activeElement, page.$('code'));
 });
 
+// Premier branchement : rien n'est en panne tant qu'aucun code n'a marché.
+test('code KaraFun : première ouverture calme, code qui n’a jamais répondu dit sous le champ', async () => {
+  const world = baseWorld();
+  world.kf = null;
+  world.kfCode = { answered: false, ever: false };
+  const page = await openPage({ world });
+  const band = () => page.in('staffAlerts', '.kf-alert');
+  assert.equal(band().className, 'staff-alert kf-alert info', 'invitation calme');
+  assert.match(band().textContent, /^Pour commencer, relie KaraFun/);
+  assert.deepEqual([page.$('kfPill').textContent, page.$('kfPill').className.trim()], ['KaraFun à relier', 'pill']);
+  assert.equal(page.$('codeProblem').hidden, true);
+  // Code faux.
+  const down = (phase, extra) => ({ ...baseWorld().kf, ready: false, connected: false, unreachable: true,
+    connection: { phase, level: phase === 'discovering' ? 'wait' : 'error', label: 'KaraFun fermé ou code changé : prochain essai à 00:19', remoteOff: true, alert: null, ...extra } });
+  await page.update({ kf: down('retry') });
+  assert.equal(page.$('codeProblem').hidden, false);
+  assert.match(page.$('codeProblem').textContent, /^Ce code ne répond pas\. Vérifie les chiffres affichés par KaraFun/);
+  assert.match(band().textContent, /^Ce code KaraFun ne répond pas/);
+  assert.equal(band().className.includes(' info'), true, 'aucun code n’a encore marché');
+  assert.equal(page.$('kfPill').textContent, 'Code KaraFun sans réponse');
+  await page.update({ kf: down('discovering', { remoteOff: false, label: 'Recherche de la télécommande KaraFun (essai 2)…' }) });
+  assert.equal(page.$('codeProblem').hidden, false, 'ne clignote pas pendant un nouvel essai');
+  await page.click(page.$('connectBtn'));
+  assert.equal(page.$('codeProblem').hidden, true, 'nouvel essai du bar');
+  // Autre panne : ce n'est pas le code.
+  await page.update({ kf: down('retry', { remoteOff: false, label: 'Réseau coupé : nouvel essai dans 5 s' }) });
+  assert.equal(page.$('codeProblem').hidden, true);
+  assert.match(band().textContent, /^Réseau coupé/);
+  // Un autre code a déjà marché : alerte rouge.
+  await page.update({ kf: down('stopped'), kfCode: { answered: false, ever: true } });
+  assert.equal(band().className.includes(' info'), false);
+  assert.match(band().textContent, /^Ce code KaraFun ne répond pas/);
+  assert.deepEqual(texts(page.all('staffAlerts', '.kf-alert button')), ['Saisir le code', 'Reconnecter']);
+  // Ce code a déjà marché : KaraFun fermé, comme avant.
+  await page.update({ kfCode: { answered: true, ever: true } });
+  assert.match(band().textContent, /^KaraFun fermé ou code changé : la file n’essaie plus seule/);
+  assert.equal(page.$('codeProblem').hidden, true);
+  await page.update({ kf: null });
+  assert.match(band().textContent, /^KaraFun n’a pas de code/);
+  assert.equal(band().className, 'staff-alert kf-alert');
+});
+
+// Page restée ouverte après l'arrêt de l'exemplaire par l'hébergeur.
+test('mode hébergé : application injoignable, la page le dit et ramène vers l’hébergeur', async () => {
+  const backLink = { text: 'Mon espace', url: 'https://exemple.fr/espace' };
+  const hosted = { appName: null, message: null, backLink, serviceEndsAt: null };
+  const page = await openPage({ world: { ...baseWorld(), app: { version: 'v4.1.0', mode: 'server' }, phoneBase: 'https://clients.exemple.fr', hosted } });
+  const line = () => page.in('staffAlerts', '.offline-alert');
+  assert.doesNotMatch(page.$('stopHint').textContent, /serveur/);
+  assert.doesNotMatch(page.$('accessMode').textContent, /ce serveur/);
+  page.stateStatus = 502;
+  await page.poll();
+  assert.equal(page.$('kfPill').textContent, 'Service injoignable');
+  assert.equal(line(), null, 'un seul essai manqué : pas de bandeau');
+  await page.poll();
+  assert.match(line().textContent, /^L’application ne répond plus/);
+  assert.equal(page.in('staffAlerts', '.offline-alert a').href, backLink.url);
+  page.stateStatus = 200;
+  await page.poll();
+  assert.equal(line(), null, 'revenue seule');
+  await page.update({ now: Date.now(), hosted: { ...hosted, serviceEndsAt: Date.now() - 1000 } });
+  page.stateStatus = 502;
+  await page.poll(); await page.poll();
+  assert.equal(page.$('kfPill').textContent, 'Service terminé');
+  assert.match(line().textContent, /^Le service est terminé/);
+  assert.equal(page.in('staffAlerts', '[data-alert="service"]'), null, 'une seule ligne sur la fin');
+  // Hors mode hébergé : comme avant.
+  const plain = await openPage();
+  plain.stateStatus = 502;
+  await plain.poll(); await plain.poll();
+  assert.equal(plain.$('kfPill').textContent, 'Programme arrêté ?');
+  assert.equal(plain.in('staffAlerts', '.offline-alert'), null);
+});
+
 test('soliste sur scène : prénom seul (carte, Repères, partenaires), autres solistes hors « Même table » (lot K)', async () => {
   const world = baseWorld();
   world.stage = { ours: true, ids: ['dora'], queueId: 'q-solo', singers: [{ id: 'dora', name: 'Dora', table: 'En solo', individual: true }], title: 'Solo' };

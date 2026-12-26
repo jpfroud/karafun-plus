@@ -337,10 +337,18 @@ const SECURITY_HEADERS = Object.freeze({ ...(SERVER ? { 'Strict-Transport-Securi
 
 const CODE_FILE = path.join(__dirname, 'data', 'last-karafun-code.json');
 function rememberedCode() {
-  try { return String(JSON.parse(fs.readFileSync(CODE_FILE, 'utf8')).code || '').replace(/\D/g, ''); }
-  catch { return ''; }
+  try {
+    const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
+    return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false };
+  } catch (error) { return { code: '', answered: false, ever: error.code !== 'ENOENT' }; } // abîmé : un code avait été saisi
 }
-let CODE = String(arg('code', '') || rememberedCode()).replace(/\D/g, '');
+const REMEMBERED = rememberedCode();
+let CODE = String(arg('code', '') || REMEMBERED.code).replace(/\D/g, '');
+// Ce code a-t-il déjà relié KaraFun, et un code l'a-t-il déjà fait ? Un code
+// jamais vu qui ne répond pas est sans doute faux ; sinon KaraFun est fermé.
+// Fichier d'une version d'avant, sans ces champs : oui, donc rien ne change.
+let codeAnswered = !!CODE && CODE === REMEMBERED.code && REMEMBERED.answered;
+let anyCodeAnswered = REMEMBERED.ever;
 const LOG_DIR = path.join(__dirname, 'journal');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 // Mode serveur : clé persistante (lien du bar stable). Mode PC : tirée à chaque démarrage.
@@ -943,7 +951,12 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
 
 function rememberCode() {
   if (DEMO || !CODE) return;
-  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE }), { disk: fs });
+  writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered }), { disk: fs });
+}
+function noteCodeAnswered() {
+  if (codeAnswered || !CODE || !bridge?.ready || bridge.code !== CODE) return;
+  codeAnswered = anyCodeAnswered = true;
+  rememberCode();
 }
 
 // Le texte reçu (prénom, titre de KaraFun, message d'erreur) est écrit sur une
@@ -1419,6 +1432,7 @@ function battleModeAnswer(answer) {
 // l'écouteur du WebSocket (setImmediate) : chacun a son filet.
 function wireBridge(b) {
   b.on('change', () => setImmediate(safeSync));
+  b.on('change', () => shielded('Code KaraFun qui a marché non retenu', noteCodeAnswered));
   b.on('add-options-refused', add => setImmediate(() => shielded('Nouvel envoi sans réglages non traité', () => resendWithoutOptions(add))));
   b.on('battle-mode-answer', answer => setImmediate(() => shielded('Réponse de KaraFun au mode Battle non traitée', () => battleModeAnswer(answer))));
 }
@@ -4355,7 +4369,7 @@ function staffState() {
       ...(tr.awaitingPlay && notYetPlayed(tr) ? { awaitingPlay: true } : {}) })),
     kf: bridge ? bridge.snapshot() : null,
     foreignSongs,
-    code: CODE,
+    code: CODE, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
 }
 
@@ -9023,7 +9037,9 @@ function connectKaraFun(code = CODE) {
   else if (fromAlert && result === 'started') alertReconnect = true;
   // Budget de l'heure épuisé et connexion prête : le pont garde son code
   // (faute de frappe probable). Le code retenu suit toujours le pont.
-  CODE = bridge.code || code;
+  const previous = CODE;
+  CODE = String(bridge.code || code).replace(/\D/g, '');
+  if (CODE !== previous) codeAnswered = false;
   restoreKaraFunDefaults();
   rememberCode();
   appLog(result === 'kept' ? `KaraFun (code ${maskCode(code)}) : connexion en cours ou prête, gardée.` :
