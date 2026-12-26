@@ -1335,10 +1335,10 @@ test('A4 : index .bornage.json impossible à lire (EIO) pendant la passe des soi
 // à checkEveningEnd, comme le veut « Même horloge »).
 const bornes = require('../evening-bounds');
 // Première activité du morceau en cours, et son C quand aucun titre n'a
-// commencé sur scène : le prochain 8 h (A1).
+// commencé sur scène : son matin de clôture (A1).
 function morningOf(f) {
   const first = bornes.firstActivityOf({ events: f.journal.current.events });
-  return bornes.morningAfter(first, bornes.safeTimeZone(f.journal.current.meta.timezone).zone);
+  return bornes.closingMorning(first, bornes.safeTimeZone(f.journal.current.meta.timezone).zone);
 }
 
 test('A2 : remise à zéro du matin : soirée close par « auto » datée de C, soirée neuve, bandeau reset, note, état vivant à neuf', async () => {

@@ -166,7 +166,11 @@ La recherche approfondie dure 3, 8 ou 15 secondes selon la charge (30 s sur dema
 - `evening-journal.js`, `evening-stats.js`, `evening-bounds.js` et `evening-split.js` : journal et statistiques des soirées.
 - Chaque soirée a son dossier `data/soirees/<id>/` : `journal.jsonl` (un événement par ligne, sans prénom), `meta.json` (début, fin, prénoms, tables) et `summary.json` (résumé de `computeStats`, écrit à la clôture).
 - **Bornage des soirées** (plan du 8 novembre 2026, `docs/designs/retours-2026-11-08.md`, lot A).
-- `evening-bounds.js`, pur, porte la règle de fin de soirée, la même en direct et à la réparation : une soirée finit à son point de clôture `C` (`closurePoint`), le premier instant calme, sans titre commencé ni relancé depuis `QUIET_MS`, 60 min, à partir de `M`, le premier 8 h local (`MORNING_HOUR`, 8 h) qui suit sa première activité (`morningAfter`).
+- `evening-bounds.js`, pur, porte la règle de fin de soirée, la même en direct et à la réparation : une soirée finit à son point de clôture `C` (`closurePoint`), le premier instant calme, sans titre commencé ni relancé depuis `QUIET_MS`, 180 min, à partir de `M` (`closingMorning`), le premier 8 h local (`MORNING_HOUR`, 8 h) qui suit sa première activité (`morningAfter`), ou celui du lendemain quand elle a commencé entre `DAY_START_HOUR`, 4 h, et 8 h.
+- Demande du gérant du 26 décembre 2026 : la file sert aussi à des événements en journée ou qui passent la nuit, et ne doit pas se vider pendant qu'ils ont lieu. Avant, `M` était toujours le premier 8 h, et le calme durait 60 min : un événement de 6 h à 14 h perdait sa file à la pause déjeuner.
+  - Trois heures, pour qu'une pause de deux heures entre deux titres ne close rien ; une soirée dont le dernier titre a commencé à 5 h au plus tard finit toujours à 8 h.
+  - Quatre heures du matin, et non « six heures après la première activité » : quelqu'un qui s'inscrit à 2 h 20, après un « Supprimer toutes les tables » de fermeture, reste clos le matin même, sinon il se mêlerait à la soirée suivante.
+  - `SPLIT_RULE` ne change pas : une soirée close et vérifiée n'est pas relue, et relue quand même (index illisible), elle n'est jamais recoupée (essai par propriétés d'`evening-split.test.js`).
 - `eveningOver` et `eveningBreaks` emploient la même fonction ; l'activité suit `ACTIVITY_TYPES` (ni « En solo », ni lignes reportées, ni `person.seen`), au fuseau de `meta.timezone`, sinon du processus.
 - `evening-split.js`, pur, calcule les morceaux d'un journal qui mêle plusieurs nuits (`planSplit`), les mêmes pour `EveningJournal.repair`, pour `splitAt` (découpage en direct de la soirée ouverte) et pour `test/rejeu-soiree.js --soiree`.
 - `repair` et `splitAt` sont les seules exceptions à l'ajout seul du journal (en-tête d'`evening-journal.js`) : copie d'abord, dans `data/soirees-originales/` (`<id>/<g>/`, une par génération g, marquée complète par `copie-complete`, gardée sans purge, prénoms compris), puis chaque morceau, puis le dossier d'origine, son `meta.json` en dernier ; chaque fichier passe par un `.tmp` créé en `'wx'`, synchronisé puis renommé.
@@ -232,7 +236,7 @@ Dans `server.js` (A2 du plan du 8 novembre).
 
 - `C`, le point de clôture (`closurePoint`), est aussi l'`at` que rend `eveningOver` et celui que reçoit `journal.close({ at })`, donc le `meta.endedAt` d'une soirée close d'office et le `closedAt` de sa ligne `evening.closed` ; c'est aussi l'heure `t` de la ligne `evening.closed` d'un morceau découpé, puis le `meta.split.cut` et le `meta.startedAt` du morceau qui continue.
 - `at` a deux sens : ce point `C`, ou l'heure réelle de l'action, à l'horloge du serveur, comme le champ `at` de la ligne `evening.closed` d'un morceau découpé.
-- Ne sont pas `C` : `karaoke.closedAt`, la fin du karaoké ; `karaoke.openedAt`, son ouverture ; `firstActivityAt`, la première activité du morceau en cours ; `M`, le premier 8 h local qui la suit.
+- Ne sont pas `C` : `karaoke.closedAt`, la fin du karaoké ; `karaoke.openedAt`, son ouverture ; `firstActivityAt`, la première activité du morceau en cours ; `M`, son matin de clôture (`closingMorning`).
 
 ### Kit Windows et essais
 

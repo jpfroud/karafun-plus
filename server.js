@@ -64,7 +64,7 @@ const { DEFAULT_REPEAT_MIN, songNotice, queueRepeats } = require('./song-repeats
 const { Lyrics } = require('./lyrics');
 const { SpotifyLink, SpotifyAutomation, OPTION_DEFAULTS: SPOTIFY_DEFAULTS } = require('./spotify');
 const { EveningJournal, validEveningId, exportFileName, errorTrace, openingLabel } = require('./evening-journal');
-const { eveningOver, eveningEndAction, firstActivityOf, morningAfter, safeTimeZone, lastSignsOf } = require('./evening-bounds');
+const { eveningOver, eveningEndAction, firstActivityOf, closingMorning, safeTimeZone, lastSignsOf } = require('./evening-bounds');
 const { computeStats, insights, exportEvening, citedIds, playedTitles, songTotals } = require('./evening-stats');
 const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateField, songTracksOf, guideVoicesOf, liveFromStatus,
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
@@ -3241,7 +3241,7 @@ function eveningEndDecision(now, { withMorning = false } = {}) {
   const over = eveningOver({ events, state, startedAt: meta.startedAt, split: meta.split, now, timeZone: meta.timezone });
   if (withMorning) {
     const first = over ? over.firstActivityAt : firstActivityOf({ events, state, startedAt: meta.startedAt, split: meta.split });
-    eveningEnd.morning = first == null ? null : morningAfter(first, safeTimeZone(meta.timezone).zone);
+    eveningEnd.morning = first == null ? null : closingMorning(first, safeTimeZone(meta.timezone).zone);
   }
   const connected = !!bridge?.ready;
   const clockBehind = clockBehindOf(events, now); // avant clockJump : un recul de plus de 24 h en est un

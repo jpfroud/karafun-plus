@@ -476,7 +476,7 @@ La file reprend sa soirée en quelques secondes. Redonne ensuite le nouveau lien
 
 ## 14. Ouverture du bar chaque soir
 
-Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. Rien à faire non plus à la fermeture : la soirée se clôt seule le matin, à partir de 8 h, après une heure sans titre (GUIDE-BAR.md, « Fin de soirée automatique, le matin »). La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
+Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. Rien à faire non plus à la fermeture : la soirée se clôt seule le matin, à partir de 8 h, après trois heures sans titre ; un événement en journée, commencé à partir de 4 h du matin, est clos le lendemain matin (GUIDE-BAR.md, « Fin de soirée automatique, le matin »). La file ne lance jamais KaraFun : il s'ouvre au PC du bar.
 
 1. Sur le PC du bar, lance KaraFun lui-même, jamais `KaraFun Plus.exe`, qui ouvrirait une seconde file. Active ensuite sa Télécommande.
 2. Ouvre la page du bar par son lien (section 13).
@@ -597,7 +597,7 @@ refusé tant que `deploy/.env` a une ligne `KARAOKE_REPAIR` (§18, « Couper la
 réparation »), et la liste « Après la mise à jour », plus bas. Une version d'avant la
 v3.5.0 lit les soirées découpées, mais compte leurs lignes reportées comme des
 inscriptions, des ouvertures de table et des bonus. En fin de soirée, plus rien à
-faire : la file remet la soirée à zéro seule, dès 8 h, après une heure sans titre
+faire : la file remet la soirée à zéro seule, dès 8 h, après trois heures sans titre
 (GUIDE-BAR, « Fin de soirée automatique, le matin »).
 
 Cette fonction concerne l'application du VPS. Le mode PC reste sans bouton de mise
@@ -699,7 +699,7 @@ la ligne `image: caddy:` du `deploy/compose.yaml` de la nouvelle version (lisibl
 précédente, avec ses données. Sinon, choisis `v3.4.0` puis **Installer cette version**,
 possible même avec une ligne `KARAOKE_REPAIR` dans `deploy/.env`. C'est refusé tant
 qu'une soirée est en mémoire, titres à retirer de KaraFun compris : possible après
-« Supprimer toutes les tables » ou la remise à zéro de 8 h, une fois ces titres retirés.
+« Supprimer toutes les tables » ou la remise à zéro du matin, une fois ces titres retirés.
 Une version d'avant la v3.5.0 lit les soirées découpées, mais compte leurs lignes
 reportées comme des inscriptions, des ouvertures de table et des bonus, et garde les
 champs nouveaux sans s'en servir. Une réparation inachevée (soirée marquée « · à
@@ -720,7 +720,7 @@ que la v3.4.0 a mélangé.
   découpée y porte « · séparée » et, une fois choisie, « séparée automatiquement
   (original conservé) » sous le titre de la page.
 - La première soirée : la nuit qui suit l'installation, ne fais pas « Supprimer toutes
-  les tables ». Le lendemain, après 8 h et une heure sans titre, la page montre
+  les tables ». Le lendemain, après 8 h et trois heures sans titre, la page montre
   « Nouvelle soirée automatique à HH:MM… », et la soirée de la veille est seule dans les
   statistiques. Sinon, fais « Supprimer toutes les tables » et préviens le mainteneur.
 - Les cinq premières minutes, aussi : la fenêtre « Détails » d'une table montre ses
@@ -850,7 +850,7 @@ Jamais : `docker compose down -v` (il efface les volumes, donc la soirée et la 
 
 ### Réparation des soirées
 
-Quand « Supprimer toutes les tables » a été oublié, une soirée peut mêler plusieurs nuits, et ses statistiques avec. À chaque démarrage, la file répare ces soirées : elle découpe chacune en une soirée par nuit, coupée le matin, au premier instant à partir de 8 h où aucun titre n'a commencé depuis une heure. Elle revoit la soirée en cours avant de répondre à la première requête, puis, une à une, les soirées closes pas encore vérifiées, jamais pendant une mise à jour. L'index `data/soirees/.bornage.json` garde l'état de chaque soirée close vérifiée, et l'original de chaque soirée découpée reste dans `data/soirees-originales/<id>/1/` (section 20).
+Quand « Supprimer toutes les tables » a été oublié, une soirée peut mêler plusieurs nuits, et ses statistiques avec. À chaque démarrage, la file répare ces soirées : elle découpe chacune en une soirée par nuit, coupée le matin, au premier instant à partir de 8 h où aucun titre n'a commencé depuis trois heures ; une journée commencée à partir de 4 h du matin est coupée le lendemain. Elle revoit la soirée en cours avant de répondre à la première requête, puis, une à une, les soirées closes pas encore vérifiées, jamais pendant une mise à jour. L'index `data/soirees/.bornage.json` garde l'état de chaque soirée close vérifiée, et l'original de chaque soirée découpée reste dans `data/soirees-originales/<id>/1/` (section 20).
 
 Le journal du serveur le dit : à chaque démarrage, une ligne d'état, « Réparation des soirées : active. » ; une ligne « Réparation : <id> … » par soirée revue ; puis le bilan « Réparation des soirées closes terminée : … ». Une ligne d'échec qui porte « essai 1 sur 3 » ou « essai 2 sur 3 » finit par « reprise au prochain démarrage » : rien à faire, la réparation se refait seule. Une ligne « notée failed » finit par ce qu'il faut faire, avec le titre de la procédure à suivre ci-dessous. Dans le menu des statistiques, une soirée découpée porte « · séparée », une soirée que la réparation n'a pas pu découper « · à vérifier » (GUIDE-BAR.md, « Statistiques de la soirée »).
 

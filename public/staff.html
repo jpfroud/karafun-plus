@@ -353,7 +353,7 @@
     <div class="table-reset" id="closeEvening" hidden><a class="btn small" id="closeEveningLink" rel="noreferrer"></a><span class="small muted">Sur la page de l’hébergeur. KaraFun est déconnecté à la fermeture de la soirée ; la file est gardée.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
-    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.</p>
+    <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.</p>
     <div class="table-reset defaults-box" id="defaultsBox">
       <div class="defaults-text">
         <p class="small" id="defaultsState">Options par défaut : les réglages d’usine.</p>
@@ -566,7 +566,7 @@
   // Clôture seule de la soirée (sous « Supprimer toutes les tables ») : le
   // texte du mode PC est celui du balisage.
   const PC_AUTO_CLOSE = $('autoCloseHint').textContent;
-  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après une heure sans titre. Les options sont alors remises par défaut.';
+  const SERVER_AUTO_CLOSE = 'Sinon, la soirée se clôt seule le matin, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.';
   const SERVER_ACCESS_OK = 'Accès Internet actif si cette adresse mène bien à ce serveur. Vérifie-la en données mobiles.';
   const SERVER_VERSION_TITLE = 'Version en service sur le serveur';
   // Ligne du Wi-Fi local cachée sur le serveur (aucune adresse locale à y choisir).
