@@ -175,7 +175,7 @@ const barBox = page => page.evaluate(() => {
         next: { ours: true, ids: ['alice'], song: { entryId: 'e1' }, title: 'Mon titre' },
         closing: { at: Date.now() + 3600000, full: false, passed: false }, openDuets: opens }) });
       const box = await barBox(page);
-      assert.match(box.items[0].p, /Alice passe juste après la chanson en cours : prépare-toi|Alice is up right after the current song/, `${at} : ce téléphone d'abord (${JSON.stringify(box)})`);
+      assert.match(box.items[0].p, /Alice chante la prochaine chanson : prépare-toi|Alice sings the next song/, `${at} : ce téléphone d'abord (${JSON.stringify(box)})`);
       // Moins de 600 px de haut (E7) : une seule info, puis « +2 » ; au-dessus, deux.
       if (height < 600) {
         assert.equal(box.items.length, 1, `${at} : une info sur un petit écran`);

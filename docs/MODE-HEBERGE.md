@@ -85,7 +85,7 @@ Sur une installation neuve, la page du bar ouvre seule un guide en six étapes, 
 
 **Annoncer l'accès des téléphones.** L'étape 4 demande de scanner un QR. Avec `clientAccess.open` à `false`, l'écran dit « Accès du téléphone en cours d'ouverture… », et montre `clientAccess.link` après 15 secondes. Le QR paraît dès que `open` passe à `true`. `clientAccess` renseigne le guide ; il n'ouvre ni ne ferme rien.
 
-**Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide fait de ce lien son bouton principal, et la page du bar affiche « Soirée pas encore ouverte » avec le lien. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
+**Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide montre ce lien à côté de « Terminer », « à faire quand vos clients arrivent », et la page du bar affiche « Soirée pas encore ouverte » avec le lien. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
 
 **Imprimer les QR.** L'hébergeur répond de leur adresse : la page d'impression ne demande aucune vérification.
 

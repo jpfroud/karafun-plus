@@ -76,6 +76,9 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   assert.ok(await fits(page));
   assert.deepEqual(await page.locator('#firstSteps .fs-picture img').evaluateAll(all => all.map(img => [img.complete && img.naturalWidth > 0, !!img.alt])), [[true, true]]);
   assert.equal(await page.locator('.fs-mark').count(), 2);
+  assert.match(await page.locator('#firstSteps').textContent(), /KaraFun Stage, 4 réglages\u00a0: 2 à voir, 2 déjà bons\./);
+  // À quoi sert le geste : lu avant l'image, sans défiler.
+  assert.ok(await page.getByText('Une chanson attend alors que le chanteur soit prêt.').evaluate(p => p.getBoundingClientRect().bottom < document.querySelector('.fs-foot').getBoundingClientRect().top));
   await press(page, 'C’est fait');
   await title(page, 'Vérifier que « Afficher le QR Code sur l’écran » est décoché');
   assert.equal(await page.locator('.fs-ticks li.done').count(), 3, 'options et rotation lues dans KaraFun');
@@ -128,8 +131,11 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.locator('#fsTables button').click();
   await page.getByText('✓ 3 tables prêtes.').first().waitFor();
   assert.deepEqual((await state()).tables.filter(x => x.id !== 'Comptoir').map(x => x.headcount), [5, 5, 5], 'des places, sinon aucun chanteur ne s’inscrit');
+  // Des tables et des personnes seules, le même soir.
   await page.locator('#fs-welcome-solo').check();
-  await press(page, 'Montrer un QR');
+  await page.getByText('Personne seule : QR individuel').first().waitFor();
+  assert.deepEqual([await page.locator('#fs-welcome-tables').isChecked(), await page.locator('#firstSteps').getByRole('button', { name: 'Continuer' }).count()], [true, 1]);
+  await press(page, 'Montrer un QR maintenant');
   await page.locator('.fs-qr').waitFor();
   await page.locator('#fs-welcome-party').check();
   await press(page, 'Préparer le QR');
@@ -208,7 +214,8 @@ test('installation neuve : s’ouvre seul, reprend ailleurs, se ferme avec Retou
   await title(page, 'Où est KaraFun ?');
   await call('/api/staff/first-steps', { action: 'step', step: 'ready' });
   await title(page, 'C’est prêt');
-  assert.equal(await page.locator('#firstSteps .btn.primary').textContent(), 'Ouvrir la soirée');
+  await page.locator('.fs-note', { hasText: 'à faire quand vos clients arrivent' }).waitFor();
+  assert.deepEqual(await page.locator('#firstSteps .fs-foot .btn').evaluateAll(all => all.map(b => [b.textContent, b.classList.contains('primary')])), [['Ouvrir la soirée', false], ['Terminer', false]], 'aucun ne pousse à ouvrir trop tôt');
   put(true, { serviceEndsAt: new Date(Date.now() + 5 * 3600000).toISOString() });
   await page.locator('#firstSteps .btn.primary', { hasText: 'Terminer' }).waitFor();
   assert.match(await evening.textContent(), /^Soirée ouverte jusqu’à \d/);

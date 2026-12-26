@@ -2981,7 +2981,7 @@ test('départ : le lien et le code de reprise en attente meurent, « Réactiver 
   // Soliste : QR de reprise donné par le bar, puis « Parti » du bar.
   const sam = await opened(f, tb, invite());
   await post(f, '/api/table/person/rename', { ...sam, name: 'Sam' }, { cookie: sam.cookie });
-  // Personne de table : « Transférer la gestion » sur son téléphone, puis « Je pars ».
+  // Personne de table : « Changer de téléphone » sur son téléphone, puis « Je pars ».
   const joined = await post(f, '/api/table/person', { ...table, name: 'Ana' });
   const ana = { ...table, personId: joined.body.id, token: joined.body.token };
   for (const [me, at, share, leave] of [

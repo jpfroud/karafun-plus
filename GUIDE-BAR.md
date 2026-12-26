@@ -80,7 +80,7 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 2. **Allumer la Télécommande**, puis recopier son code.
 3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul ; le reste se confirme par « C’est fait ».
 4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
-5. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules ou soirée privée, avec leurs QR.
+5. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
 6. **C'est prêt** : ce qu'il faut faire chaque soir.
 
 La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
@@ -196,7 +196,7 @@ Règle active ou non, « Repères » liste en tête les **téléphones qui gère
 
 Limite : un autre navigateur ou un onglet de navigation privée compte comme un autre téléphone, et une place « En solo » n'entre pas dans cette liste ; l'effectif de la table et « Je suis là » restent les garde-fous.
 
-**Changer de téléphone.** Pour changer de téléphone, le téléphone qui gère la personne touche « Transférer la gestion » : il affiche un **QR code de transfert** avec les étapes, et des boutons pour envoyer le même **lien** par WhatsApp, SMS, e-mail ou le copier. Le nouveau téléphone scanne le QR (ou ouvre le lien) et touche « Récupérer … ». Le QR et le lien valent **30 minutes et une seule fois**.
+**Changer de téléphone.** Pour changer de téléphone, le téléphone qui gère la personne touche « Changer de téléphone » : il affiche un **QR code de transfert** avec les étapes, et des boutons pour envoyer le même **lien** par WhatsApp, SMS, e-mail ou le copier. Le nouveau téléphone scanne le QR (ou ouvre le lien) et touche « Récupérer … ». Le QR et le lien valent **30 minutes et une seule fois**.
 
 En secours, la même fenêtre donne un **code à 4 chiffres** : sur la page de la table, toucher « Voir toute la table », puis « C'est moi » à côté du prénom, et saisir ce code (dix minutes, cinq essais). Le premier moyen utilisé annule l'autre, et marquer la personne partie annule les deux : réactivée, il lui faut un nouveau QR.
 
@@ -446,9 +446,9 @@ Sans cette option, les nouveaux chantent tous d'abord, d'affilée, sauf avec le 
 
 Changer de mode recalcule les passages encore prévus sans remettre à zéro le tour en cours et sans déplacer les titres déjà chargés dans KaraFun ni le prochain annoncé.
 
-### Optimisation de la file et bouton « Recalculer la file »
+### Optimisation de la file et bouton « Refaire l'ordre »
 
-**Dans la file d'attente**, l'ordre vient des places de chacun et il n'y a rien à optimiser : aucun calcul approfondi n'est lancé, même installé, et l'indicateur affiche « File d’attente » (« Ordre modifié par le bar » tant qu'un de tes changements est en vigueur). « Recalculer la file » y annule seulement tes changements, comme plus bas, puis répond « File recalculée : chacun reprend sa place dans la file d’attente. » Tout ce qui suit vaut pour les modes par tours.
+**Dans la file d'attente**, l'ordre vient des places de chacun et il n'y a rien à optimiser : aucun calcul approfondi n'est lancé, même installé, et l'indicateur affiche « File d’attente » (« Ordre modifié par le bar » tant qu'un de tes changements est en vigueur). « Refaire l'ordre » y annule seulement tes changements, comme plus bas, puis répond « Ordre refait : chacun reprend sa place dans la file d’attente. » Tout ce qui suit vaut pour les modes par tours.
 
 L'ordre affiché est calculé **immédiatement** par les règles des tours : la file n'attend jamais le calcul approfondi. Après un changement réel (titre ajouté ou retiré, duo accepté, duo noté par le bar, réglage, bonus), l'optimiseur de la file cherche en arrière-plan un meilleur ordre pour les **mêmes règles**, après une seconde de regroupement des changements rapprochés : **3 secondes** pour moins de 20 titres prêts, **8 secondes** de 20 à 59 et **15 secondes** au-delà.
 
@@ -460,7 +460,7 @@ Après plusieurs recherches sans gain, les pauses entre deux recherches s'allong
 
 Une ligne placée à la main par le bar (« Priorité », déplacement) et les lignes au-dessus d'elle ne sont jamais déplacées par cette recherche : elle ne range que les titres d'après.
 
-« **Recalculer la file** » relance tout le calcul avec le budget maximal (30 secondes) sans attendre, puis l'optimisation continue reprend.
+« **Refaire l'ordre** » relance tout le calcul avec le budget maximal (30 secondes) sans attendre, puis l'optimisation continue reprend.
 
 Tant que des changements du bar (déplacements, priorités) sont en vigueur, le bouton le dit : « Annuler mes 2 changements et recalculer », et sa confirmation nomme chacun d'eux. Il les annule alors comme « Annuler tous les changements manuels », « Priorité » comprise : un « Pas prêt » levé par un déplacement revient, le prochain annoncé d'avant une priorité aussi ; le prochain choisi par le calcul et les titres déjà dans KaraFun restent. Le journal note « Le bar a annulé … changement(s) manuel(s) dans la file », puis « Le bar relance le calcul de la file ».
 
@@ -570,13 +570,13 @@ Ces lignes gardées (la prochaine annoncée, celles qu'elle garde derrière elle
 
 Une ligne gardée que tu glisses juste après elles y reste gardée, en dernier (sauf si une personne passée faute de « Je suis là » les termine : elle passe avant ta ligne) ; plus bas, elle prend la place que tu lui donnes.
 
-La prochaine annoncée elle-même, glissée plus bas, cède sa place comme si elle prenait fin et devient une ligne placée là où tu la poses. Si tu annules ce déplacement, même après d'autres changements de la file, elle retrouve sa place d'avant parmi les lignes gardées (en tête pour la prochaine annoncée), si elle peut encore partir ; avec « Recalculer la file », sa place calculée.
+La prochaine annoncée elle-même, glissée plus bas, cède sa place comme si elle prenait fin et devient une ligne placée là où tu la poses. Si tu annules ce déplacement, même après d'autres changements de la file, elle retrouve sa place d'avant parmi les lignes gardées (en tête pour la prochaine annoncée), si elle peut encore partir ; avec « Refaire l'ordre », sa place calculée.
 
 #### Quand une place donnée par le bar prend fin
 
 La ligne placée part avant celles que tu gardais au-dessus d'elle (une personne passée faute de « Je suis là » qui repasse juste après le prochain passage, par exemple) : celles-ci retrouvent alors le calcul, et la file le montre déjà. Ta place prend fin parce que sa personne chante avant, en invitée d'un duo par exemple : elles retrouvent le calcul au départ de ce duo vers KaraFun, comme sa ligne. Jusque-là, le duo peut encore être annulé, et la file les montre à leur place.
 
-Une ligne placée reprend le calcul si la personne vide sa liste, part, si son titre est retiré faute de « Je suis là », si tu l'annules ou avec « Recalculer la file » ; un titre changé ou réordonné par la personne garde la place.
+Une ligne placée reprend le calcul si la personne vide sa liste, part, si son titre est retiré faute de « Je suis là », si tu l'annules ou avec « Refaire l'ordre » ; un titre changé ou réordonné par la personne garde la place.
 
 Les lignes au-dessus, que tu n'as pas placées toi-même, ne font chanter personne deux fois de suite : une personne qui monte sur scène en invitée d'un duo, ou que tu notes en duo improvisé, quitte l'ordre gardé pour son propre titre, qui attend alors les règles habituelles (espacement, premiers passages des autres) ; un duo formé sur une de ces lignes avec quelqu'un qui a déjà chanté repasse par le calcul. La ligne placée avance alors d'une place.
 
@@ -586,7 +586,7 @@ Le journal du bar le dit (« Léa chante avant la place donnée par le bar : sa 
 
 Si la personne ne monte finalement pas sur scène (le duo ressort de KaraFun sans être chanté : « Pas prêt », priorité donnée avant lui, absent à « Je suis là », fermeture ; elle ne chante plus le duo déjà chargé : « Je ne chante plus ce duo », ou « Chanter seul » de l'auteur ; ou tu annules ou corriges le duo improvisé noté par erreur), ta place revient, et le journal le dit (« Léa n’a finalement pas chanté : la place donnée par le bar revient ») ; une priorité reprend la tête devant ce qu'elle gardait derrière elle (une priorité plus ancienne, une personne passée faute de « Je suis là »), et le titre retiré pour elle l'attend de nouveau (« … : sa priorité revient »).
 
-Après « Recalculer la file », « Annuler tous les changements manuels » ou « Vider toutes les chansons », plus rien ne revient.
+Après « Refaire l'ordre », « Annuler tous les changements manuels » ou « Vider toutes les chansons », plus rien ne revient.
 
 Seule compte la personne de la ligne : l'invitée d'un duo que tu as placé peut chanter ailleurs avant lui sans que ta place change.
 
@@ -602,7 +602,7 @@ Sur un duo, l'invitée qui touche « Pas prêt » le repousse aussi, comme l'aut
 
 #### Ce que devient le titre retiré pour une priorité
 
-Si la priorité ne tient plus (tu l'annules, « Recalculer la file », son titre est retiré, Léa part, dit « Pas prêt » ou ne répond pas à « Je suis là »), le titre retiré reprend sa place, sans laisser passer quelqu'un d'autre devant lui : il redevient le prochain annoncé (« Prochain confirmé »), et ce qui était annoncé juste après lui quand il était chargé le suit de nouveau, tel quel (une autre priorité que tu avais donnée, une personne passée faute de « Je suis là »).
+Si la priorité ne tient plus (tu l'annules, « Refaire l'ordre », son titre est retiré, Léa part, dit « Pas prêt » ou ne répond pas à « Je suis là »), le titre retiré reprend sa place, sans laisser passer quelqu'un d'autre devant lui : il redevient le prochain annoncé (« Prochain confirmé »), et ce qui était annoncé juste après lui quand il était chargé le suit de nouveau, tel quel (une autre priorité que tu avais donnée, une personne passée faute de « Je suis là »).
 
 Un duo formé sur ce titre annoncé garde sa place, sauf si l'invitée vient de chanter : il passe alors dès le passage suivant. Une priorité que tu donnes pendant qu'il sort encore de KaraFun, après avoir annulé celle de Léa, passe juste après lui, comme le message le disait.
 
@@ -610,7 +610,7 @@ Si tu donnes « Priorité » à quelqu'un d'autre pendant que la priorité de L�
 
 Si la priorité de Léa prend fin pendant qu'elle attend ainsi (« Pas prêt », son titre retiré, Léa part), le titre retiré prend sa place, juste après la nouvelle ; si le passage de Léa revient de KaraFun sans être chanté (« Pas prêt » sur son titre chargé, absente à l'appel, titre passé dans KaraFun) ou en est retiré pour une autre priorité, le titre retiré reste le prochain, ou suit cette autre priorité : il ne passe jamais derrière une nouvelle table.
 
-Si son chanteur change l'ordre de sa liste pendant qu'il attend, ou si lui ou toi retirez ce titre alors qu'il en a un autre, ou s'il le remplace par un autre, le titre désormais en tête de sa liste garde cette place ; une ligne que tu glisses juste après la priorité se place après lui et les autres lignes gardées ; si tu le déplaces toi-même plus bas, sa place est celle que tu lui donnes ; si la priorité prend fin ensuite, « Annuler » ce déplacement ou « Recalculer la file » lui rend la tête.
+Si son chanteur change l'ordre de sa liste pendant qu'il attend, ou si lui ou toi retirez ce titre alors qu'il en a un autre, ou s'il le remplace par un autre, le titre désormais en tête de sa liste garde cette place ; une ligne que tu glisses juste après la priorité se place après lui et les autres lignes gardées ; si tu le déplaces toi-même plus bas, sa place est celle que tu lui donnes ; si la priorité prend fin ensuite, « Annuler » ce déplacement ou « Refaire l'ordre » lui rend la tête.
 
 Si tu glisses plus bas la priorité elle-même, le titre retiré reprend la tête, comme si elle avait pris fin, et elle devient une ligne placée à l'endroit choisi, au plus haut juste après les lignes gardées ; « Annuler » lui rend la tête, le titre retiré juste derrière elle.
 
@@ -951,7 +951,7 @@ Notifications et installation exigent l'**adresse HTTPS** publique (serveur, ou 
 
 Les autres messages (déplacement à une autre table, heure de fermeture) restent dans la barre en haut de l'écran, pour que les notifications restent rares.
 
-**Infos en haut de l'écran.** Une barre de couleur sous l'en-tête, au-dessus des fenêtres, annonce : Battle lancée ou décidée, Battle écartée, « passe juste après la chanson en cours » (avec « Pas prêt » si possible ; plus d'avis une fois sur scène), heure de fermeture, et les messages du serveur : duo refusé (avec sa raison et le petit mot, voir « Refus de duo motivé »), duo accepté, annulé, quitté, ajouté par quelqu'un de la table, demande acceptée, refusée ou expirée, titre retiré faute de présence ou à la fermeture.
+**Infos en haut de l'écran.** Une barre de couleur sous l'en-tête, au-dessus des fenêtres, annonce : Battle lancée ou décidée, Battle écartée, « passe juste après la chanson en cours », ou « chante la prochaine chanson » si rien ne joue (avec « Pas prêt » si possible ; plus d'avis une fois sur scène), heure de fermeture, et les messages du serveur : duo refusé (avec sa raison et le petit mot, voir « Refus de duo motivé »), duo accepté, annulé, quitté, ajouté par quelqu'un de la table, demande acceptée, refusée ou expirée, titre retiré faute de présence ou à la fermeture.
 
 Deux infos au plus, une seule dans une fenêtre de moins de 600 px de haut (petit téléphone, téléphone tenu en largeur), puis « +N », qui les déplie toutes ; dépliées, elles défilent dans une hauteur bornée et « Replier les messages » les referme ; × les ferme, et elles ne reviennent pas au rechargement de la page. Les messages sont gardés une demi-heure et ne s'affichent que sur le téléphone qui gère la personne.
 
@@ -1261,7 +1261,7 @@ Sur un serveur Linux, la variable se pose dans `deploy/.env` (DEPLOIEMENT-SERVEU
 
 3. Crée une table d'essai et scanne son QR depuis un téléphone en Wi-Fi local. Active « Un prénom par téléphone aux tables », inscris un chanteur avec un téléphone, puis un deuxième, sans téléphone, par « Demander au bar » : accepte l'alerte 📱 de la page du bar avec 2 personnes au plus, et vérifie que le téléphone l'inscrit tout seul et que « Repères » liste ce téléphone. Remets ensuite l'interrupteur comme le bar le veut ce soir-là.
 
-   Ajoute un titre, puis reprends un chanteur sur un autre téléphone en scannant le QR « Transférer la gestion » du premier téléphone (essaie aussi le lien envoyé par message et le code à 4 chiffres du bar). Vérifie que ce deuxième téléphone ne peut pas modifier le chanteur qu'il ne gère pas.
+   Ajoute un titre, puis reprends un chanteur sur un autre téléphone en scannant le QR « Changer de téléphone » du premier téléphone (essaie aussi le lien envoyé par message et le code à 4 chiffres du bar). Vérifie que ce deuxième téléphone ne peut pas modifier le chanteur qu'il ne gère pas.
 
    Essaie aussi « En solo » : dès l'ouverture du QR individuel, la personne doit apparaître au bar avec « prénom à saisir », et le téléphone doit demander le prénom. Valide le prénom, puis ouvre le même QR sur un second téléphone : il doit demander « C'est bien toi, … ? » et proposer « Récupérer mes chansons » pour la même personne, sans créer de deuxième profil (sans prénom validé, la reprise se fait sans question).
 
@@ -1515,7 +1515,7 @@ Si la panne empêche aussi de lire l'état de KaraFun, la page du bar ne se met 
 
 Les gestes ci-dessus comptent toujours, mais leur réponse se passe de ce qui dépend de KaraFun (l'avis d'un titre déjà chanté, le lien de la Battle), et « Sélectionner » ne retire de KaraFun aucun titre déjà chargé : le message les compte comme ignorés, retire-les dans KaraFun.
 
-Les gestes qui doivent d'abord lire KaraFun pour décider sont alors refusés, avec un message d'erreur, sans rien changer : sur les téléphones, « Je suis là », « Pas prêt », les réglages d'un titre, « Proposer une Battle », et, pour un duo déjà chargé dans KaraFun, « Je ne chante plus ce duo » et « Chanter seul » ; au bar, « ▶ Lecture », « ⏮ Relancer depuis le début », « Réglages en direct » et les réglages d'un titre à venir, « Parti » (ou « Marquer parti »), « Table partie », « Annuler ce changement », « Annuler tous les changements manuels », « Recalculer la file » s'il reste un changement manuel, « Vider toutes les chansons », « Supprimer toutes les tables », « Vider » les derniers passages, le duo improvisé noté, annulé ou changé de partenaire, « Priorité » qui retire un titre chargé, et, sur un serveur Linux, « Vérifier et mettre à jour ». Réessaie-les quand la mise à jour reprend.
+Les gestes qui doivent d'abord lire KaraFun pour décider sont alors refusés, avec un message d'erreur, sans rien changer : sur les téléphones, « Je suis là », « Pas prêt », les réglages d'un titre, « Proposer une Battle », et, pour un duo déjà chargé dans KaraFun, « Je ne chante plus ce duo » et « Chanter seul » ; au bar, « ▶ Lecture », « ⏮ Relancer depuis le début », « Réglages en direct » et les réglages d'un titre à venir, « Parti » (ou « Marquer parti »), « Table partie », « Annuler ce changement », « Annuler tous les changements manuels », « Refaire l'ordre » s'il reste un changement manuel, « Vider toutes les chansons », « Supprimer toutes les tables », « Vider » les derniers passages, le duo improvisé noté, annulé ou changé de partenaire, « Priorité » qui retire un titre chargé, et, sur un serveur Linux, « Vérifier et mettre à jour ». Réessaie-les quand la mise à jour reprend.
 
 « Je suis là » ne peut pas attendre si la scène était déjà libre : son délai de réponse court pendant la panne, et s'il est écoulé, la personne est traitée dès la reprise comme sans réponse (le passage suivant chante d'abord, et son titre revient juste après lui). Si elle est là, « Priorité » sur son titre lui redonne la demande.
 

@@ -8220,8 +8220,8 @@ const handlers = {
     return { ok: true, removed, skipped: skipped.length,
       message: `${removed} titre${removed > 1 ? 's' : ''} trop long${removed > 1 ? 's' : ''} retiré${removed > 1 ? 's' : ''}${skipped.length ? ` ; ${skipped.length} ignoré${skipped.length > 1 ? 's' : ''} (${[...new Set(skipped)].join(', ')})` : ''}.` };
   },
-  // « Recalculer la file » ; avec des gestes du bar, « Annuler mon changement
-  // et recalculer » : ils sont d'abord annulés comme par « Annuler tous les
+  // « Refaire l’ordre » ; avec des gestes du bar, « Annuler mon changement
+  // et refaire l’ordre » : ils sont d'abord annulés comme par « Annuler tous les
   // changements manuels » (un « Pas prêt » levé par un déplacement, le
   // prochain annoncé d'avant une priorité reviennent), puis le calcul repart.
   // Sinon les deux « Annuler » du bar laissaient la file dans des états
@@ -8232,8 +8232,8 @@ const handlers = {
     syncAfterChange();
     return { ok: true, started, message: started ?
       'Calcul complet lancé : 30 secondes au plus, puis la recherche continue tant que la file ne change pas. La file affichée reste utilisable pendant ce temps.' :
-      sched.opts.waitLine === true ? 'File recalculée : chacun reprend sa place dans la file d’attente.' :
-      'Optimisation indisponible : la file a été recalculée par la règle locale.' };
+      sched.opts.waitLine === true ? 'Ordre refait : chacun reprend sa place dans la file d’attente.' :
+      'Optimisation indisponible : l’ordre a été refait selon les règles de la soirée.' };
   },
   // Réglages d'un titre à venir (même déjà chargé dans KaraFun). Le titre en
   // cours se règle en direct : POST /api/staff/kf { action: 'pitch' | 'tempo' | 'track' }.
