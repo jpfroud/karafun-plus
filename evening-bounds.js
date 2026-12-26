@@ -7,8 +7,11 @@
  * viennent de l'appelant.
  *
  * - Une soirée se termine le matin. Son point de clôture C est le premier
- *   instant calme à partir de M, le premier 8 h locale (MORNING_HOUR)
- *   strictement après sa première activité (morningAfter).
+ *   instant calme à partir de M (closingMorning) : le premier 8 h locale
+ *   (MORNING_HOUR) strictement après sa première activité ; si elle a commencé
+ *   entre 4 h (DAY_START_HOUR) et 8 h, c'est un événement en journée, et M est
+ *   le 8 h du lendemain. Avant 4 h, c'est un reste de la nuit, clos le matin
+ *   même : deux soirées de suite ne se mélangent pas.
  * - Activité (ACTIVITY_TYPES) : stage.started, song.requested, person.joined,
  *   et table.opened d'une table ordinaire. Ni « En solo », que
  *   ensureSoloGroup() recrée à chaque soirée (table.opened individual: true),
@@ -17,7 +20,8 @@
  *   places provisoires (« Solo N » sans prénom) n'écrivent rien au journal ;
  *   en mémoire, elles ne comptent pas.
  * - Calme à l'instant t : aucun titre commencé ou relancé (stage.started,
- *   stage.restarted) dans les QUIET_MS (60 min) qui précèdent t. Aucune
+ *   stage.restarted) dans les QUIET_MS (3 h) qui précèdent t : une pause de
+ *   deux heures d'un événement qui a passé la nuit ne le clôt pas. Aucune
  *   condition sur la fin des titres : computeStats tient un titre pour fini
  *   au plus tard 20 min après son début (MAX_SONG_SEC, evening-stats.js), et
  *   une fin notée tard (retour de KaraFun) ne retient pas la soirée.
@@ -26,7 +30,7 @@
  *   comme à la réparation, une même première activité donne le même C.
  * - Une heure hors des dates que Date accepte (± 8,64e15 ms, isTime), d'une
  *   ligne ou de la mémoire, se lit comme absente : ni activité, ni début de
- *   titre, ni date locale (localParts), ni 8 h (morningAfter), comme un 8 h
+ *   titre, ni date locale (localParts), ni 8 h (closingMorning), comme un 8 h
  *   qui sortirait de ces dates. Rien ne lève (journal abîmé).
  *
  * Fuseau : celui de meta.timezone s'il est valide, sinon celui du processus
@@ -44,7 +48,8 @@
  */
 
 const MORNING_HOUR = 8;
-const QUIET_MS = 60 * 60 * 1000;
+const DAY_START_HOUR = 4;
+const QUIET_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Heure que Date accepte (± 8,64e15 ms autour de 1970, comme isTime
 // d'evening-journal.js) : au-delà, Intl et toISOString lèvent.
@@ -167,6 +172,16 @@ function morningAfter(t, timeZone) {
   return isTime(t + DAY_MS) ? t + DAY_MS : null;
 }
 
+// M, le matin où finit une soirée dont voici la première activité : le 8 h
+// qui la suit, ou celui du lendemain pour une journée commencée entre 4 h et
+// 8 h. Null comme morningAfter.
+function closingMorning(firstActivityAt, timeZone) {
+  const morning = morningAfter(firstActivityAt, timeZone);
+  if (morning === null) return null;
+  const { hour } = localParts(firstActivityAt, timeZone);
+  return hour >= DAY_START_HOUR && hour < MORNING_HOUR ? morningAfter(morning, timeZone) : morning;
+}
+
 // ----------------------------------------------------------------- règle
 // Premier indice d'une liste triée dont la valeur dépasse `value`.
 function firstAbove(sorted, value) {
@@ -185,9 +200,9 @@ const sortedTimes = (lines, keep) => {
 };
 
 // Premier instant calme à partir de `from` : un titre commencé ou relancé
-// dans l'heure qui précède (60 min tout juste avant ne compte plus) le
-// repousse à ce titre + QUIET_MS. Les débuts sont triés : chaque titre
-// suivant qui n'est pas après l'instant trouvé tombe dans son heure.
+// dans les QUIET_MS qui précèdent (QUIET_MS tout juste avant ne compte plus)
+// le repousse à ce titre + QUIET_MS. Les débuts sont triés : chaque titre
+// suivant qui n'est pas après l'instant trouvé tombe dans ce délai.
 function calmFrom(from, starts) {
   let at = from;
   for (let i = firstAbove(starts, from - QUIET_MS); i < starts.length && starts[i] <= at; i++) at = starts[i] + QUIET_MS;
@@ -196,11 +211,11 @@ function calmFrom(from, starts) {
 
 const atOrAfter = (t, startedAt) => Number.isFinite(startedAt) ? Math.max(t, startedAt) : t;
 
-// Point de clôture C : le premier instant calme à partir du premier 8 h qui
-// suit la première activité, jamais avant le début du morceau (`startedAt`) ;
-// null sans ce 8 h (morningAfter).
+// Point de clôture C : le premier instant calme à partir du matin M de la
+// première activité, jamais avant le début du morceau (`startedAt`) ; null
+// sans ce 8 h (closingMorning).
 function closurePoint({ firstActivityAt, events = [], timeZone, startedAt } = {}) {
-  const morning = morningAfter(firstActivityAt, timeZone);
+  const morning = closingMorning(firstActivityAt, timeZone);
   if (morning === null) return null;
   return calmFrom(atOrAfter(morning, startedAt), sortedTimes(listOf(events), isTitleStart));
 }
@@ -282,7 +297,7 @@ function eveningBreaks({ events = [], timeZone, startedAt, split } = {}) {
   const cuts = [];
   for (let i = 0; i < activity.length;) {
     const first = cuts.length ? activity[i] : (split ? atOrAfter(activity[i], startedAt) : activity[i]);
-    const morning = morningAfter(first, zone);
+    const morning = closingMorning(first, zone);
     if (morning === null) break; // aucun 8 h après elle dans les dates possibles
     const at = calmFrom(cuts.length ? morning : atOrAfter(morning, startedAt), starts);
     i = firstAbove(activity, at);
@@ -359,7 +374,7 @@ function lastSignsOf(events = []) {
 }
 
 module.exports = {
-  MORNING_HOUR, QUIET_MS, ACTIVITY_TYPES, DELAY_REASONS, isTime, isActivity, safeTimeZone, localParts, morningAfter,
-  closurePoint, somethingToClose, firstActivityOf, eveningOver, piecesOf, eveningBreaks, cutAllowed, eveningEndAction,
+  MORNING_HOUR, DAY_START_HOUR, QUIET_MS, ACTIVITY_TYPES, DELAY_REASONS, isTime, isActivity, safeTimeZone, localParts,
+  morningAfter, closingMorning, closurePoint, somethingToClose, firstActivityOf, eveningOver, piecesOf, eveningBreaks, cutAllowed, eveningEndAction,
   lastSignsOf,
 };

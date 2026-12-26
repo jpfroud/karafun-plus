@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { planSplit, pieceJournal, pieceMeta, splitFingerprint, SPLIT_RULE } = require('../evening-split');
-const { eveningBreaks, eveningOver, morningAfter, QUIET_MS } = require('../evening-bounds');
+const { eveningBreaks, eveningOver, morningAfter, closingMorning, QUIET_MS } = require('../evening-bounds');
 const { citedIds, computeStats, exportEvening } = require('../evening-stats');
 const { parseLines, newEveningId, validEveningId } = require('../evening-journal');
 const tires = require('./journaux-tires');
@@ -1215,20 +1215,22 @@ const isTrue = value => value === true;
 const activity = e => ['stage.started', 'song.requested', 'person.joined', 'table.opened'].includes(e.ev) && Number.isFinite(e.t)
   && !isTrue(e.carried) && !(e.ev === 'table.opened' && isTrue(e.individual));
 const titleStart = e => ['stage.started', 'stage.restarted'].includes(e.ev) && Number.isFinite(e.t) && !isTrue(e.carried);
-// Coupures par une recherche naïve : à partir du premier 8 h qui suit la
-// première activité, les instants M et « début d'un titre + 60 min », pris
-// dans l'ordre ; le premier sans titre commencé dans l'heure qui le précède.
-function naiveCuts(events, timeZone, startedAt) {
+// Coupures par une recherche naïve : à partir du matin M de la première
+// activité, les instants M et « début d'un titre + délai de calme », pris dans
+// l'ordre ; le premier sans titre commencé dans le délai qui le précède. Par
+// défaut la règle en vigueur ; AVANT, celle d'avant le 26 décembre 2026.
+const AVANT = { morning: morningAfter, quiet: 60 * 60 * 1000 };
+function naiveCuts(events, timeZone, startedAt, { morning = closingMorning, quiet = QUIET_MS } = {}) {
   const starts = events.filter(titleStart).map(e => e.t);
   const acts = events.filter(activity).map(e => e.t);
-  const calm = x => !starts.some(s => s > x - QUIET_MS && s <= x);
+  const calm = x => !starts.some(s => s > x - quiet && s <= x);
   const out = [];
   let first = Math.min(...acts);
   let firstCut = null;
   while (Number.isFinite(first)) {
-    let M = morningAfter(first, timeZone);
+    let M = morning(first, timeZone);
     if (!out.length) M = Math.max(M, startedAt);
-    const at = [M, ...starts.map(s => s + QUIET_MS).filter(x => x > M)].sort((a, b) => a - b).find(calm);
+    const at = [M, ...starts.map(s => s + quiet).filter(x => x > M)].sort((a, b) => a - b).find(calm);
     firstCut ??= at;
     const next = acts.filter(a => a > at);
     if (!next.length) break;
@@ -1287,6 +1289,22 @@ test('A7 : propriétés : chaque coupure est le premier instant calme à partir 
   // Le tirage couvre des journaux d'une à quatre nuits, coupés de zéro à trois fois.
   assert.ok(counts[0] > 0 && counts[1] > 0 && counts[2] > 0 && counts[3] > 0, `coupures par journal : ${counts}`);
   return `journaux de 0 à 3 coupures : ${counts.slice(0, 4).join(', ')}`;
+}));
+
+test('Fin de soirée (26 décembre 2026) : une soirée close sous l’ancienne règle (premier 8 h, une heure sans titre) n’est jamais recoupée par la nouvelle', () => timed('200 journaux tirés, coupés par l’ancienne règle', () => {
+  let pieces = 0, moved = 0;
+  for (const j of JOURNAUX) {
+    const { events, breaks } = analyse(j);
+    const { cuts } = naiveCuts(events, j.timeZone, j.meta.startedAt, AVANT);
+    if (JSON.stringify(cuts) !== JSON.stringify(breaks.cuts)) moved++;
+    for (const piece of planSplit({ meta: j.meta, events, cuts, citedIds }).pieces) {
+      pieces++;
+      const again = eveningBreaks({ events: pieceJournal(piece), timeZone: j.timeZone, startedAt: piece.meta.startedAt, split: piece.meta.split });
+      assert.deepEqual(again.cuts, [], `${nomDe(j)} : morceau ${piece.k} recoupé`);
+    }
+  }
+  assert.ok(moved > 0, 'le tirage a des soirées que les deux règles coupent autrement');
+  return `${pieces} morceaux, ${moved} journaux coupés autrement par la nouvelle règle`;
 }));
 
 test('A7 : propriétés : eveningOver en direct, sur le début du journal jusqu’à chaque ligne, rend null avant le premier C, puis ce C, la première coupure d’eveningBreaks', () => timed('A7 : 200 journaux tirés, eveningOver à chaque ligne', () => {
