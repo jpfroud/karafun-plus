@@ -228,16 +228,21 @@ function createServerUpdate({ directory, version, now = Date.now } = {}) {
     try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
   }
 
-  function request(blockedReason = null, { version = null } = {}) {
+  // `id` : identifiant fourni (suivi à distance), déjà gardé par l'appelant, qui
+  // retrouve ainsi sa demande après une coupure ; sinon tiré ici.
+  function request(blockedReason = null, { version = null, id = null } = {}) {
     const state = snapshot();
     if (!state.enabled || state.unavailable) throw failure(UNAVAILABLE, 503);
     if (state.busy) throw failure(state.invalid ? INVALID : 'Une mise à jour est déjà en cours.', 409);
     if (blockedReason) throw failure(String(blockedReason).slice(0, 400), 409);
     if (version !== null && !offers(version)) throw failure(NOT_OFFERED, 400);
-    const pending = { id: crypto.randomUUID(), createdAt: new Date(now()).toISOString() };
+    if (id !== null && !(typeof id === 'string' && UUID.test(id))) throw failure('Demande de mise à jour refusée.', 400);
+    const pending = { id: id ?? crypto.randomUUID(), createdAt: new Date(now()).toISOString() };
     const file = path.join(root, 'request.json');
     const temporary = path.join(root, `.request-${pending.id}.tmp`);
     let fd;
+    // Même identifiant après une coupure : ses fichiers à moitié écrits.
+    if (id !== null) for (const name of ['request', 'target']) { try { fs.unlinkSync(path.join(root, `.${name}-${id}.tmp`)); } catch (_) { /* absent */ } }
     try {
       if (version !== null) writeChoice(pending.id, version);
       else {

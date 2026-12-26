@@ -70,8 +70,9 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/bar-identity.js` | nom et logo du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
 | `lib/assist.js` | mode hébergé : ce que l'assistance peut lire et faire, en listes fermées, et l'état construit pour elle |
-| `lib/report.js` | mode hébergé : rapport d'état pour l'hébergeur, sans nom ni secret |
+| `lib/report.js` | mode serveur : rapport d'état pour l'hébergeur ou le suivi à distance, sans nom ni secret |
 | `lib/song-allowance.js` | mode hébergé : compte des chansons permises pendant un essai |
+| `lib/remote-watch.js` | mode serveur, si le bar l'accepte : envoi du rapport à un service de suivi, installation demandée par lui au vrai calme |
 | `lib/staff-phones.js` | mode PC : clés des téléphones du bar, valables après un redémarrage |
 | `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
@@ -140,6 +141,14 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 
 Le serveur a une variante, le **mode hébergé** (`KARAOKE_HOST_DIR`) : un hébergeur fait tourner un exemplaire par bar et règle de l'extérieur le nom affiché, un lien de retour, un message et l'heure de fin de service. Il lit aussi un rapport d'état et peut aider le bar sur sa page. Réglages : [docs/MODE-HEBERGE.md](MODE-HEBERGE.md).
 
+Sur son propre serveur, le bar peut accepter un **suivi à distance** (`lib/remote-watch.js`), éteint sinon :
+
+- l'application appelle un service choisi par le bar, en HTTPS ; elle n'ouvre rien et ne suit aucune redirection ;
+- elle envoie l'objet de `GET /api/staff/report`, environ une fois par minute, et rien d'autre : ni le relevé d'une soirée, ni un nom, ni un titre ;
+- le seul ordre qu'elle accepte est d'installer une version que l'agent de l'hôte propose déjà, au moins égale à `SUIVI_SINCE`, après trois heures sans activité. L'application en juge elle-même, puis prend le chemin du bouton « Vérifier et mettre à jour » (`launchUpdate`) ;
+- l'identifiant de l'ordre est écrit avant la demande : une coupure ne fait jamais installer deux fois ;
+- la file, KaraFun et les pages n'attendent jamais ces appels. Le jeton ne sort que vers ce service.
+
 ## Ce qui est écrit sur le disque
 
 Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forcé sur le disque, puis renommé.
@@ -151,7 +160,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
 | `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
-| `data/suivi.json` | mode hébergé : dernière activité, dix dernières soirées en nombres, dates des pannes, pépins |
+| `data/suivi.json` | mode serveur : dernière activité, dix dernières soirées en nombres, dates des pannes, pépins ; lien du suivi à distance et son jeton |
 | `data/chansons-permises.json` | mode hébergé : chansons déjà comptées pendant un essai |
 | `data/staff-phones.json` | mode PC : empreintes des clés des téléphones du bar |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |

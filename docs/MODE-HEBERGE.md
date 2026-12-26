@@ -164,7 +164,7 @@ La réponse ne contient ni code KaraFun, ni prénom, ni titre. Un guide rouvert 
 
 ## Le rapport d'état
 
-`GET /api/staff/report`, avec la clé du bar dans l'en-tête `x-staff-key`, dit où en est le bar : `200` et un objet JSON, `403` sans la clé. Hors du mode hébergé, la route n'existe pas (`404`). La lire ne change rien et ne compte pas comme une activité.
+`GET /api/staff/report`, avec la clé du bar dans l'en-tête `x-staff-key`, dit où en est le bar : `200` et un objet JSON, `403` sans la clé. Un bar sur son propre serveur a la même lecture ; en mode PC, la route n'existe pas (`404`). La lire ne change rien et ne compte pas comme une activité.
 
 Il ne contient que des nombres, des dates, des états et des réglages. Jamais un prénom, un nom de table, un titre, une adresse, un code, un compte ni le texte d'une erreur.
 
@@ -176,7 +176,7 @@ Il ne contient que des nombres, des dates, des états et des réglages. Jamais u
 | `activity` | `playing` (un titre est en scène, `null` sans KaraFun), `lastSongAt`, `lastAt` (dernier vrai geste ; une page qui se relit seule n'en est pas un) |
 | `evening` | la soirée en cours, ou `null` : `id`, `startedAt`, `closingAt`, `tables`, `present`, `waiting`, `sung` |
 | `past` | les dix dernières soirées finies : `id`, `startedAt`, `endedAt`, `people`, `sung` |
-| `update`, `order` | rien à proposer : l'hébergeur tient la version |
+| `update`, `order` | rien à proposer : l'hébergeur tient la version. Sur le serveur du bar, `possible`, `phase` et `offers` de la carte « Mise à jour », et l'installation demandée par le [suivi à distance](ARCHITECTURE.md) |
 | `options` | chaque option du bar : `value` ce soir, `factory` d'usine, `barDefault` enregistrée par le bar |
 | `tonight` | `auto`, `autoPlay`, `duoOnly` |
 | `karafunTells` | ce que KaraFun transmet de ses réglages et de ses droits, ou `null` |
@@ -184,7 +184,7 @@ Il ne contient que des nombres, des dates, des états et des réglages. Jamais u
 | `alerts` | clés des alertes visibles : `rotation`, `admin`, `guests`, `askOptions`, `permission`, `persistence`, `recovered`, `sync`, `evening` |
 | `errors` | pannes des sept derniers jours : `code`, `at` (la dernière), `count` |
 | `bugs` | erreurs du programme des sept derniers jours, vingt au plus : [les pépins](#les-pépins) |
-| `assist` | `1` : cette version connaît l'assistance |
+| `assist` | `1` : cette version connaît l'assistance ; absent hors du mode hébergé |
 | `songAllowance` | `{ "ref", "used" }` : chansons comptées pour ce `ref` ; `null` si aucune limite n'a jamais été lue. La clé est toujours là |
 
 - Une valeur que l'application ne connaît pas vaut `null`, jamais 0. Une clé inconnue s'ignore.

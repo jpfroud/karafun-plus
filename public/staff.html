@@ -359,6 +359,34 @@
     </div>
   </section>
 
+  <section class="card remote-panel" data-tab="plus" id="remotePanel" hidden>
+    <div class="section-heading"><div><div class="eyebrow">Application</div><h2 tabindex="-1">Suivi à distance</h2></div></div>
+    <p class="small" id="remoteIntro">Une personne de confiance peut voir de loin si tout va bien, et demander l’installation d’une nouvelle version. Elle te donne un code à coller ici. Sans ton accord, rien ne part.</p>
+    <p class="notice warn small" id="remoteProblem" role="alert" hidden></p>
+    <div id="remoteAsk">
+      <label class="field" for="remoteCode">Code de suivi</label>
+      <div class="row wrap"><input id="remoteCode" type="text" maxlength="400" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="suivi.exemple.fr/K7MX-P2QH-9RTD"><button type="button" class="btn small" id="remoteNext">Continuer</button></div>
+    </div>
+    <div id="remoteAgree" hidden>
+      <h3 id="remoteAgreeTitle" tabindex="-1">Suivi à distance par <span id="remoteAgreeHost"></span></h3>
+      <p class="small">Environ une fois par minute, ton application lui envoie&nbsp;: sa version, l’état de KaraFun et de la sauvegarde, si une soirée est en cours et depuis quand, le nombre de tables, de personnes présentes, de chansons en attente et passées, le bilan chiffré de tes dernières soirées, tes réglages de l’application, ceux que KaraFun transmet, où en est le guide «&nbsp;Premiers pas&nbsp;», les alertes et les pannes, et les erreurs de l’application (l’endroit et la sorte, jamais un texte).</p>
+      <p class="small"><strong>Jamais</strong> un prénom, un nom de table, un titre de chanson, ton code KaraFun ni tes clés.</p>
+      <p class="small">Cette personne pourra demander l’installation d’une version publiée de l’application. Elle se fait seulement après trois heures sans aucune activité, comme avec ton bouton «&nbsp;Vérifier et mettre à jour&nbsp;». Elle ne peut rien faire d’autre, et n’entre pas dans ta page.</p>
+      <p class="small">Tu peux arrêter quand tu veux.</p>
+      <div class="row wrap"><button type="button" class="btn small primary" id="remoteAccept">Accepter</button><button type="button" class="btn small" id="remoteCancel">Annuler</button></div>
+    </div>
+    <div id="remoteOn" hidden>
+      <p class="small">Suivi par <strong id="remoteHost"></strong></p>
+      <p class="small" id="remoteStatus" role="status"></p>
+      <p class="small" id="remoteOrder" hidden></p>
+      <details class="disclosure" id="remoteDetails"><summary>Voir ce qui part</summary>
+        <p class="small muted">Le dernier envoi, mot pour mot.</p>
+        <pre class="remote-sent" id="remoteSent" tabindex="0" aria-label="Dernier envoi au service de suivi"></pre>
+      </details>
+      <button type="button" class="btn small danger" id="remoteStop">Arrêter le suivi</button>
+    </div>
+  </section>
+
   <section class="card end-panel" data-tab="plus" id="endPanel">
     <div class="section-heading"><div><div class="eyebrow">Attention</div><h2 tabindex="-1">Fin de soirée</h2></div></div>
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
@@ -393,7 +421,7 @@
      champ de moins de 16 px focalisé pendant un toucher fait zoomer la page et cache une partie du QR. Un
      élément focalisé plus bas (« Fermer », le lien) ferait défiler la fenêtre à l'ouverture : titre et haut
      du QR sortiraient de l'écran d'un téléphone. -->
-<dialog id="shareDialog" class="staff-dialog" aria-labelledby="shareTitle"><div class="section-heading"><h2 id="shareTitle" tabindex="-1" autofocus>Donner un chanteur à un autre téléphone</h2></div><p class="small" id="shareHelp">Fais scanner ce QR code par le nouveau téléphone : il propose aussitôt de récupérer ce chanteur. L’ancien téléphone perd seulement ce chanteur.</p><div class="staff-qr solo-invite-qr" id="shareQrBox" hidden><img id="shareQr" alt="QR code de transfert du chanteur"></div><input id="shareUrl" class="solo-invite-url" readonly aria-label="Lien de transfert à envoyer" hidden><div class="row wrap" id="shareLinkActions" hidden><button type="button" class="btn small" id="shareCopy">Copier le lien</button></div><p class="small muted" id="shareCodeHelp">Sans appareil photo : sur la page de la table, toucher « Voir toute la table », puis « C’est moi » à côté du prénom, et saisir ce code.</p><div id="shareCode" class="share-code"></div><p class="small muted" id="shareExpires"></p><button type="button" class="btn small primary" id="shareClose">Fermer</button></dialog>
+<dialog id="shareDialog" class="staff-dialog" aria-labelledby="shareTitle"><div class="section-heading"><h2 id="shareTitle" tabindex="-1" autofocus>Donner un chanteur à un autre téléphone</h2></div><p class="small" id="shareHelp">Fais scanner ce QR code par le nouveau téléphone : il propose aussitôt de récupérer ce chanteur. L’ancien téléphone perd seulement ce chanteur.</p><div class="staff-qr solo-invite-qr" id="shareQrBox" hidden><img id="shareQr" alt="QR code de transfert du chanteur"></div><input id="lienAcces" class="solo-invite-url" readonly aria-label="Lien de transfert à envoyer" hidden><div class="row wrap" id="shareLinkActions" hidden><button type="button" class="btn small" id="shareCopy">Copier le lien</button></div><p class="small muted" id="shareCodeHelp">Sans appareil photo : sur la page de la table, toucher « Voir toute la table », puis « C’est moi » à côté du prénom, et saisir ce code.</p><div id="shareCode" class="share-code"></div><p class="small muted" id="shareExpires"></p><button type="button" class="btn small primary" id="shareClose">Fermer</button></dialog>
 <dialog id="soloInviteDialog" class="staff-dialog" aria-labelledby="soloInviteTitle"><h2 id="soloInviteTitle" tabindex="-1" autofocus>QR pour une personne seule</h2><p class="small">Montre ce QR à une seule personne. Dès son inscription, il ne fonctionnera plus pour créer un autre profil.</p><div class="staff-qr solo-invite-qr"><img id="soloInviteQr" alt="QR individuel d’inscription"></div><p class="small muted" id="soloInviteExpires"></p><input id="soloInviteUrl" class="solo-invite-url" readonly aria-label="Lien individuel d’inscription"><div class="row wrap"><button type="button" class="btn small" id="soloInviteCopy">Copier le lien</button><button type="button" class="btn small primary" id="soloInviteClose">Fermer</button></div></dialog>
 <dialog id="tableQrDialog" class="staff-dialog qr-dialog" aria-labelledby="tableQrName"><h2 id="tableQrName" tabindex="-1" autofocus>Table</h2><p class="small" id="tableQrNote" role="status"></p><div class="staff-qr big-qr"><img id="tableQrImg" alt="QR code de la table"></div><p class="qr-help">Scannez ce QR avec l’appareil photo du téléphone pour inscrire les chanteurs de la table.</p><p class="small muted">Un chanteur est déjà inscrit sur le téléphone d’un ami ? Le bar peut le donner à ce téléphone : Accueil › « Donner un chanteur à un autre téléphone ».</p><input id="tableQrUrl" class="solo-invite-url" readonly aria-label="Lien de la table"><div class="row wrap"><button type="button" class="btn small" id="tableQrCopy">Copier le lien</button><a class="btn small" id="tableQrPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small primary" id="tableQrClose">Fermer</button></div></dialog>
 <dialog id="songSheet" class="staff-dialog song-sheet" aria-labelledby="songSheetTitle"><h2 id="songSheetTitle">Réglages du titre</h2><p class="small muted" id="songSheetInfo"></p>
@@ -796,6 +824,100 @@
     }).join('');
     $('serverVersionSelect').value = choosable.some(item => item.version === kept) ? kept : (preferred?.version || '');
   }
+  // Suivi à distance (lib/remote-watch.js) : coller le code, lire l'accord, puis
+  // accepter. « Continuer » n'envoie rien, même au serveur du bar. Le serveur
+  // répond aussitôt ; la suite se lit dans l'état de la page.
+  const REMOTE_SHAPE = 'Ce code n’a pas la bonne forme. Recopie-le en entier, par exemple suivi.exemple.fr/K7MX-P2QH-9RTD.';
+  let remoteTyped = null; // { host, text } : code collé, accord affiché
+  let remoteSending = false;
+  const REMOTE_ORDER = {
+    waiting: { activity: 'elle se fera après trois heures sans aucune activité.', busy: 'elle attend la fin d’une autre action.', unsaved: 'elle attend que la sauvegarde de la soirée remarche.' },
+    refused: { invalid: 'refusée, la demande est incorrecte.', 'not-offered': 'refusée, cette version n’est pas proposée à ton serveur.', 'too-old': 'refusée, cette version est trop ancienne.',
+      'updates-off': 'refusée, la mise à jour depuis cette page n’est pas disponible sur ton serveur.', expired: 'abandonnée, la demande est trop vieille.' },
+  };
+  function remoteOrderText(order) {
+    const version = order.version || 'version inconnue', reason = REMOTE_ORDER[order.state]?.[order.reason];
+    if (reason) return `Installation demandée (${version}) : ${reason}`;
+    if (order.state === 'running') return `Installation de la ${version} en cours.`;
+    if (order.state === 'done') return `Installation demandée : la ${version} est en service.`;
+    return order.reason === 'rolled-back' ? `La ${version} n’a pas démarré : la version d’avant est revenue.` : `La ${version} n’a pas pu être installée.`;
+  }
+  function remoteStatusText(watch) {
+    if (watch.refused) return 'Le service ne reconnaît plus ce lien. Demande un nouveau code.';
+    if (watch.failing) return 'Le service ne répond pas. Ton karaoké n’est pas touché.';
+    if (!watch.lastOkAt) return 'Premier envoi en cours…';
+    const seconds = Math.max(0, Math.round((Number(S.now || Date.now()) - watch.lastOkAt) / 1000));
+    return `Dernier envoi : il y a ${seconds < 90 ? `${seconds} s` : sinceText(Math.round(seconds / 60))}`;
+  }
+  function renderRemote() {
+    const watch = S?.suivi;
+    $('remotePanel').hidden = !watch;
+    if (!watch) return;
+    const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+    if (watch.linked) remoteTyped = null;
+    $('remoteAsk').hidden = watch.linked || !!remoteTyped;
+    $('remoteIntro').hidden = watch.linked || !!remoteTyped;
+    $('remoteAgree').hidden = watch.linked || !remoteTyped;
+    $('remoteOn').hidden = !watch.linked;
+    text('remoteAgreeHost', remoteTyped?.host || '');
+    $('remoteAccept').disabled = remoteSending || watch.linking;
+    text('remoteAccept', watch.linking ? 'Demande en cours…' : 'Accepter');
+    const problem = watch.linked || watch.linking ? '' : watch.problem || (watch.endedByService ? 'Le suivi a été arrêté par le service.' : '');
+    text('remoteProblem', problem);
+    $('remoteProblem').hidden = !problem;
+    if (!watch.linked) return;
+    text('remoteHost', watch.host || '');
+    text('remoteStatus', remoteStatusText(watch));
+    $('remoteOrder').hidden = !watch.order;
+    text('remoteOrder', watch.order ? remoteOrderText(watch.order) : '');
+    $('remoteStop').disabled = remoteSending;
+  }
+  async function sendRemote(path, body) {
+    if (remoteSending) return false;
+    remoteSending = true;
+    renderRemote();
+    let done = false;
+    try {
+      const result = await post(path, body);
+      if (result.suivi) S.suivi = result.suivi;
+      if (result.message) toast(result.message, true);
+      else done = true;
+    } catch (error) { toast(error.message, true); }
+    remoteSending = false;
+    renderRemote();
+    load();
+    return done;
+  }
+  $('remoteNext').onclick = () => {
+    const text = $('remoteCode').value.trim(), host = /^(?:https:\/\/)?([a-z0-9.-]+\.[a-z0-9-]+)\/[a-z0-9-]+$/i.exec(text)?.[1];
+    if (!host) { toast(REMOTE_SHAPE, true); return; }
+    remoteTyped = { host: host.toLowerCase(), text };
+    renderRemote();
+    $('remoteAgreeTitle').focus();
+  };
+  $('remoteAccept').onclick = async () => { if (remoteTyped) await sendRemote('/api/staff/suivi/link', { code: remoteTyped.text }); };
+  $('remoteCancel').onclick = async () => {
+    // Un essai resté sans réponse est oublié aussi, chez le bar et au service.
+    const waiting = S?.suivi?.waiting || S?.suivi?.linking;
+    remoteTyped = null;
+    $('remoteCode').value = '';
+    renderRemote();
+    if (waiting) await sendRemote('/api/staff/suivi/unlink');
+  };
+  $('remoteStop').onclick = async () => {
+    if (!confirm('Arrêter le suivi à distance ? Plus rien ne partira. Pour le reprendre, il faudra un nouveau code.')) return;
+    $('remoteCode').value = '';
+    if (await sendRemote('/api/staff/suivi/unlink')) toast('Suivi arrêté : plus rien ne part.');
+  };
+  $('remoteDetails').addEventListener('toggle', async () => {
+    if (!$('remoteDetails').open || !S?.suivi?.linked) return;
+    $('remoteSent').textContent = 'Lecture…';
+    try {
+      const answer = await fetch('/api/staff/suivi/dernier' + kq, { headers: { 'x-staff-key': key } });
+      $('remoteSent').textContent = answer.ok ? JSON.stringify(await answer.json(), null, 2) : 'Rien n’est encore parti depuis le dernier démarrage.';
+    } catch (_) { $('remoteSent').textContent = 'Connexion perdue : réessaie dans un instant.'; }
+  });
+
   // Une seule demande à la fois ; même si la réponse s'est perdue, lire l'état
   // avant de proposer un nouvel essai : l'installation a pu commencer.
   async function sendUpdate(body) {
@@ -1290,8 +1412,8 @@
       $('shareCode').textContent = result.code;
       $('shareQrBox').hidden = !result.qr;
       if (result.qr) $('shareQr').src = result.qr;
-      $('shareUrl').hidden = $('shareLinkActions').hidden = !result.url;
-      $('shareUrl').value = result.url || '';
+      $('lienAcces').hidden = $('shareLinkActions').hidden = !result.url;
+      $('lienAcces').value = result.url || '';
       $('shareHelp').textContent = result.url ?
         'Fais scanner ce QR code par le nouveau téléphone (ou envoie-lui le lien) : la page propose aussitôt de récupérer ce chanteur. L’ancien téléphone perd seulement ce chanteur ; ses autres chanteurs n’y changent pas.' :
         solo ? 'Sur l’autre téléphone, ouvre la page karaoké du bar (si elle demande un prénom, touche d’abord « Déjà inscrit ? J’ai un code »), touche « Je suis … » et saisis ce code. L’ancien téléphone perdra seulement ce chanteur.' :
@@ -3031,6 +3153,7 @@
       app.mode === 'server' ? SERVER_VERSION_TITLE : 'Version installée sur ce PC';
     renderModeTexts();
     renderServerUpdate();
+    renderRemote();
     $('recoveryBox').hidden = !S.recoveredPending;
     $('helperLogin').textContent = S.kf?.username || 'FileKaraoke';
     for (const id of ['battleCooldownMin', 'battleRejectedCooldownMin', 'battleVoteMin', 'battleMinVoters', 'requirePresence',
@@ -3776,8 +3899,8 @@
     renderStaffAlerts();
   };
   $('shareClose').onclick = () => $('shareDialog').close();
-  $('shareDialog').addEventListener('close', () => { $('shareCode').textContent = ''; $('shareUrl').value = ''; $('shareQr').removeAttribute('src'); });
-  $('shareCopy').onclick = () => copyText($('shareUrl'), 'Lien copié', 'Sélectionne le lien pour le copier', false);
+  $('shareDialog').addEventListener('close', () => { $('shareCode').textContent = ''; $('lienAcces').value = ''; $('shareQr').removeAttribute('src'); });
+  $('shareCopy').onclick = () => copyText($('lienAcces'), 'Lien copié', 'Sélectionne le lien pour le copier', false);
   // ------------------------------------------------------------ événement privé
   // Bar privatisé : un seul QR, chacun scanne avec son téléphone. Couper puis
   // rallumer garde le même QR ; « Renouveler » refuse l'ancien.

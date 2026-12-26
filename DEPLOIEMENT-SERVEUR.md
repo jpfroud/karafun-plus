@@ -1087,6 +1087,8 @@ Les prénoms et les heures de présence sont des données personnelles. Voici o�
 
 **Les notifications** passent par Apple, Google, Mozilla ou Microsoft, selon le téléphone. Leur texte (prénoms, titres) est chiffré pour ce seul téléphone : le service voit l'adresse du site, l'heure et la taille d'un message, jamais son contenu. Seuls les téléphones qui les ont activées sont concernés. `data/phone-alerts.json` garde leurs adresses d'envoi le temps de la soirée ; sa fin les efface.
 
+**Le suivi à distance**, si le bar l'accepte dans sa page (GUIDE-BAR.md, « Se faire suivre à distance »), envoie des nombres et des états à un service choisi par lui, jamais un prénom ni un titre. Il n'y a rien à régler ici : ni port à ouvrir, ni variable. L'application appelle elle-même, en HTTPS sortant. Le lien et son jeton sont dans `data/suivi.json`, donc aussi dans les archives : après une restauration sur un autre serveur, arrête le suivi sur l'un des deux.
+
 `data/soirees-originales/` garde les originaux des soirées découpées par la réparation (section 18), prénoms compris. Ce dossier est gardé comme `data/soirees`, sans purge automatique, et il part dans les archives des sections 16 et 17. Supprime-le une fois le découpage vérifié : aucune soirée marquée « · à vérifier » dans le menu des statistiques, et chaque nuit seule dans la liste. Sur le serveur, hors soirée, dans `~/karafun-plus/deploy` :
 
 ```bash

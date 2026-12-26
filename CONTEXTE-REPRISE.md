@@ -1110,13 +1110,23 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 
 Pour un hébergeur qui aide ses bars à distance (`lib/report.js`, `lib/assist.js`, [docs/MODE-HEBERGE.md](docs/MODE-HEBERGE.md)). Décisions à garder :
 
-- mode hébergé seulement : chez un bar installé chez lui, ni lecture, ni en-tête, ni fichier de plus ;
+- l'assistance est du mode hébergé seulement. Le rapport existe aussi sur le serveur du bar depuis le suivi à distance (ci-dessous) ;
 - `view` regarde, `act` agit : deux listes fermées, jamais « tout sauf ». L'état et le corps de chaque geste sont refaits à partir de champs connus ;
 - ne se font jamais à la place du bar : nouvelle soirée, connexion à KaraFun, QR et liens, Spotify, mise à jour, options par défaut, exports. Un code ou une adresse resterait utilisable après l'aide ;
 - le bar voit un bandeau qui ne se ferme pas ; la page de la personne qui aide dit toujours si elle regarde ou agit ;
 - promesse faite au bar : il voit toujours quand on regarde sa page. Le bandeau et son lien d'arrêt restent visibles et cliquables, page défilée ou fenêtre ouverte ; une fenêtre rend le reste inerte, alors le bandeau y entre (`placeAssistBand`). Seule exception, les questions du navigateur (`confirm`), que la page ne peut pas couvrir ;
 - un geste de l'assistance s'écrit au journal sans son contenu (`staff.assist`). Il n'ouvre ni ne prolonge une soirée ;
 - le rapport ne contient que des nombres, des dates et des réglages. Préparer des tables n'ouvre pas une soirée ; la table d'essai ne compte pas.
+
+### Suivi à distance d'un bar sur son serveur (26 décembre 2026)
+
+Demande du propriétaire : voir de loin si une soirée va bien chez un bar qui a son propre serveur, sans entrer chez lui (`lib/remote-watch.js`). Décisions à garder :
+
+- le bar accepte d'un geste et arrête d'un geste ; sans accord, aucune requête ne part. Jamais en mode PC ni chez un hébergeur ;
+- des nombres et des états, le même objet que la lecture locale. Le relevé d'une soirée (`evening-record.js`) ne part jamais ;
+- un seul ordre, installer une version publiée, au vrai calme : trois heures sans geste ni titre. L'application en juge ; la soirée peut être encore ouverte ;
+- seul un `410` avec `liaison_coupee` défait l'accord : une panne du service ne le fait pas ;
+- pas de variable dans `deploy/.env` : l'agent de mise à jour refuserait la version chez un bar qui ne l'a pas.
 
 ### Déconnecter KaraFun (26 décembre 2026)
 
