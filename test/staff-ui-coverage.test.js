@@ -261,8 +261,7 @@ function baseWorld() {
     kf: { ready: true, connected: true, base: 'demo', code: KEY, queue: [{ queueId: 1, title: 'Titre' }], username: 'FileKaraoke',
       events: [{ t: '2026-10-02T21:15:30.000Z', dir: 'in', name: 'status', data: { state: 'playing' } }] },
     karafun: { demo: true }, code: KEY,
-    settings: { gap: 4, cap: 2, requirePresence: false, pushDelaySec: 10, playDelaySec: 8, auto: false, autoPlay: false,
-      tableRotation: false, weightedTables: false },
+    settings: { waitLine: true, lineHeadStartMin: 45, requirePresence: false, pushDelaySec: 10, playDelaySec: 8, auto: false, autoPlay: false },
     spotify: null,
     tables: [
       { id: '1', name: 'Table 1', headcount: 4, activeCount: 2, count: 2, url: 'http://192.168.1.20:3000/t/1/abc', qrUrl: '/qr/1.png' },
@@ -582,19 +581,6 @@ test('adresse des QR : le choix fait reste affiché jusqu’à « Utiliser », m
   assert.equal(page.$('customBase').value, '', 'le serveur garde l’adresse locale : le champ la suit');
 });
 
-// Regression: relecture (passe 5) — la page du bar garde sa copie des poids
-// des bonus (BONUS_WEIGHT) pour écrire la phrase de chaque niveau, et aucun
-// test ne la reliait à BONUS_WEIGHTS de lib/scheduler/common.js : un poids
-// changé côté serveur laissait « Repères » et la fiche d'une table décrire un
-// rythme que la rotation ne suit plus, tous les tests au vert.
-test('page du bar : poids des bonus identiques à BONUS_WEIGHTS de l’ordonnanceur', () => {
-  const literal = html.match(/const BONUS_WEIGHT = (\{[^}]+\});/)?.[1];
-  assert.ok(literal, 'copie des poids des bonus dans staff.html');
-  const copy = vm.runInNewContext(`(${literal})`);
-  const { BONUS_WEIGHTS } = require('../lib/scheduler/common');
-  assert.deepEqual({ ...copy }, { ...BONUS_WEIGHTS });
-});
-
 // File d'attente (v4.0.0) : la page du bar écrit un bonus en minutes avec sa
 // copie de LINE_BONUS_MIN et borne le champ de l'avance comme le serveur.
 test('page du bar : minutes d’un bonus et bornes de l’avance identiques à celles de l’ordonnanceur', () => {
@@ -620,11 +606,9 @@ test('page du bar : les cases de la file d’attente annoncent le réglage d’o
 });
 
 // Dans la file d'attente, un niveau de bonus vaut des minutes d'avance ou de
-// retard : les phrases « un tour sur deux », « deux fois plus souvent » des
-// modes par tours n'y décrivent plus rien.
+// retard.
 test('file d’attente : menu, étiquette et phrase d’un bonus en minutes d’avance ou de retard', async () => {
   const world = baseWorld();
-  world.settings = { ...world.settings, waitLine: true, lineHeadStartMin: 45 };
   world.people[1].bonus = 3;
   const page = await openPage({ world });
   const row = id => page.in('identityBody', `[data-identity-person="${id}"]`);
@@ -646,9 +630,6 @@ test('file d’attente : menu, étiquette et phrase d’un bonus en minutes d’
   assert.equal(help('bruno').title, '+2, avec le bonus de la table (+2) : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
   assert.equal(row('alice').querySelector('[data-person-bonus]').title,
     'Bonus ou malus, réservé au bar. Aucun, avec le bonus de la table (+2) : passe comme après 20 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
-  // Le bar repasse à un mode par tours : les phrases des tours reviennent.
-  await page.update({ settings: { ...world.settings, waitLine: false } });
-  assert.equal(row('bruno').querySelector('[data-person-bonus]').querySelectorAll('option')[0].textContent, '−3 : un tour sur deux');
 });
 
 test('repères chanteurs : recherche, filtre de table, bonus, départ et retour', async () => {
@@ -726,28 +707,28 @@ test('repères chanteurs : recherche, filtre de table, bonus, départ et retour'
   const help = id => row(id).querySelector('[data-person-bonus-help]');
   const tableHelp = () => page.$('identityBody').querySelectorAll('[data-table-bonus-help]').map(node => node.textContent);
   assert.equal(help('bruno').textContent, 'Malus −2');
-  assert.equal(help('bruno').title, '−2 : passe environ deux tours sur trois ; le premier passage de la soirée n’est pas retardé.');
+  assert.equal(help('bruno').title, '−2 : passe comme après 20 minutes d’attente de moins.');
   page.world.people[1].bonus = 3;
   await page.poll();
   assert.equal(help('bruno').textContent, 'Bonus +3');
   assert.equal(help('bruno').title,
-    '+3 : passe environ deux fois plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.');
+    '+3 : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
   assert.deepEqual(tableHelp(), [], 'sans bonus de table, pas de phrase sous la table');
-  // Le bonus de la table se multiplie à celui de la personne : +3 à une table
+  // Le bonus de la table s'ajoute à celui de la personne : +3 à une table
   // à −3 revient à passer comme les autres. La phrase du bonus de la table
   // s'écrit une fois, sous son nom, pas sous chacun de ses chanteurs.
   page.world.tables[0].bonus = -3;
   await page.poll();
   assert.equal(help('bruno').textContent, 'Bonus +3 · table −3');
-  assert.equal(help('bruno').title, '+3, avec le bonus de la table (−3) : passe une fois par tour, comme les autres.');
-  assert.match(row('bruno').querySelector('[data-person-bonus]').title, /\(−3\) : passe une fois par tour/);
-  assert.deepEqual(tableHelp(), ['Bonus de la table −3 : chaque personne de la table passe un tour sur deux ; le premier passage de la soirée n’est pas retardé.']);
+  assert.equal(help('bruno').title, '+3, avec le bonus de la table (−3) : passe à sa place dans la file, comme les autres.');
+  assert.match(row('bruno').querySelector('[data-person-bonus]').title, /\(−3\) : passe à sa place dans la file/);
+  assert.deepEqual(tableHelp(), ['Bonus de la table −3 : chaque personne de la table passe comme après 30 minutes d’attente de moins.']);
   page.world.people[1].bonus = 1;
   page.world.tables[0].bonus = 2;
   await page.poll();
   assert.equal(help('bruno').textContent, 'Bonus +1 · table +2');
   assert.equal(help('bruno').title,
-    '+1, avec le bonus de la table (+2) : passe environ 1,9 fois plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.');
+    '+1, avec le bonus de la table (+2) : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
   assert.equal(help('alice'), null, 'bonus de la table seul : rien de plus sur la ligne');
   assert.equal(row('alice').querySelector('[data-person-bonus]').title,
     'Bonus ou malus, réservé au bar. Aucun, avec le bonus de la table (+2) : passe environ une fois et demie plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.');
@@ -1881,18 +1862,18 @@ test('tables : tuiles, QR en grand, création, détails enregistrés seuls, bonu
   await page.flush();
   assert.equal(page.$('tableSheetNameStatus').textContent, 'Enregistré ✓', 'nom revenu à celui du serveur : rien à envoyer');
   // Bonus de table, avec ce que fait le niveau choisi.
-  assert.equal(page.$('tableSheetBonusHelp').textContent, 'Aucun : passe une fois par tour, comme les autres.');
+  assert.equal(page.$('tableSheetBonusHelp').textContent, 'Aucun : passe à sa place dans la file, comme les autres.');
   await page.change(page.$('tableSheetBonus'), '-1');
   assert.deepEqual(page.lastPost('/api/staff/bonus').body, { tableId: '2', level: -1 });
   assert.equal(page.toast().text, 'Bonus de table enregistré (invisible des clients)');
   assert.equal(page.$('tableSheetBonusHelp').textContent,
-    '−1 : chaque personne de la table passe un peu moins souvent (environ 4 passages pour 5) ; le premier passage de la soirée n’est pas retardé.');
+    '−1 : chaque personne de la table passe comme après 10 minutes d’attente de moins.');
   await page.change(page.$('tableSheetBonus'), '2');
   assert.equal(page.$('tableSheetBonusHelp').textContent,
     '+2 : chaque personne de la table passe environ une fois et demie plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.');
   await page.change(page.$('tableSheetBonus'), '0');
   assert.equal(page.toast().text, 'Bonus de table retiré');
-  assert.equal(page.$('tableSheetBonusHelp').textContent, 'Aucun : passe une fois par tour, comme les autres.');
+  assert.equal(page.$('tableSheetBonusHelp').textContent, 'Aucun : passe à sa place dans la file, comme les autres.');
   // Table partie.
   page.confirmAnswer = false;
   await page.click(page.$('tableSheetLeft'));
@@ -1992,55 +1973,28 @@ test('accueil en solo : QR individuel, copie, invitations en attente et erreurs'
   assert.equal(page.$('soloInvitationList').innerHTML, '');
 });
 
-test('optimisation de la file : état affiché et recalcul', async () => {
+test('mode par tours retiré : l’avis reste jusqu’à « J’ai compris », et ne se montre pas aux autres bars', async () => {
+  const page = await openPage();
+  assert.equal(page.$('staffAlerts').querySelector('[data-turns-notice-done]'), null);
+  await page.update({ turnsNotice: true });
+  assert.match(page.$('staffAlerts').textContent, /L’ordre de passage que tu avais choisi n’existe plus\. La file d’attente le remplace/);
+  page.replies['/api/staff/turns-notice/done'] = () => { page.world.turnsNotice = false; return { ok: true }; };
+  await page.click(page.in('staffAlerts', '[data-turns-notice-done]'));
+  assert.deepEqual(page.lastPost('/api/staff/turns-notice/done').body, {});
+  assert.equal(page.$('staffAlerts').querySelector('[data-turns-notice-done]'), null);
+});
+
+test('« Refaire l’ordre » : état affiché et recalcul', async () => {
   const page = await openPage();
   const pill = () => page.$('solverPill');
   const text = () => page.$('solverText').textContent;
-  const diag = () => page.$('diag').textContent;
-  assert.equal(pill().textContent, 'Ordre calculé localement');
-  assert.equal(text(), 'L’ordre suit les règles de la soirée.');
-  assert.match(diag(), /OrdonnancementSimulation locale/);
-  // File d'attente : l'ordre vient des places, avec ou sans optimiseur installé.
-  for (const configured of [false, true]) {
-    await page.update({ solver: { line: true, configured, available: configured } });
-    assert.equal(pill().textContent, 'File d’attente');
-    assert.equal(pill().className, 'pill ok');
-    assert.equal(text(), 'Qui attend depuis le plus longtemps chante d’abord.');
-    assert.equal(page.$('solverText').classList.contains('unavailable'), false);
-  }
+  assert.equal(pill().textContent, 'File d’attente');
+  assert.equal(pill().className, 'pill ok');
+  assert.equal(text(), 'Qui attend depuis le plus longtemps chante d’abord.');
+  assert.doesNotMatch(page.$('diag').textContent, /Ordonnancement|Optimisation/);
   await page.update({ solver: { line: true, plan: 'manual' } });
   assert.equal(pill().textContent, 'Ordre modifié par le bar');
   assert.equal(text(), 'Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.');
-  await page.update({ solver: { configured: true, available: false, fallbackLastError: 'Java absent.' } });
-  assert.equal(pill().textContent, 'Optimisation indisponible');
-  assert.equal(pill().className, 'pill warn');
-  assert.equal(text(), 'Ordre calculé localement, mêmes règles. Java absent.');
-  assert.match(diag(), /Rotation locale de secours : Java absent\./);
-  await page.update({ solver: { configured: true, available: false } });
-  assert.match(diag(), /Rotation locale de secours : solveur indisponible/);
-  await page.update({ solver: { configured: true, available: true, pending: true, forced: true,
-    pendingSince: Date.now() - 12000, budgetMs: 30000 } });
-  assert.match(pill().textContent, /^⏳ Calcul de la file en cours \(1[23] s \/ 30 s\)$/);
-  assert.equal(text(), 'La file affichée est déjà utilisable ; le calcul cherche un meilleur ordre.');
-  assert.equal(page.$('optimizeQueue').disabled, true, 'un recalcul demandé est déjà en cours');
-  assert.match(diag(), /Optimisation : calcul en cours/);
-  await page.update({ solver: { configured: true, available: true, pending: true, pendingSince: Date.now() } });
-  assert.equal(pill().textContent, '⏳ Calcul de la file en cours', 'calcul tout juste lancé : pas de durée');
-  assert.equal(page.$('optimizeQueue').disabled, false, 'calcul automatique : le bar peut quand même forcer');
-  await page.update({ solver: { configured: true, available: true, refining: true, refineSince: Date.now() - 5000 } });
-  assert.match(pill().textContent, /^🔄 Optimisation continue \([56] s\)$/);
-  assert.equal(pill().className, 'pill ok');
-  assert.equal(text(), 'La file ne change pas : la recherche continue et n’affiche un nouvel ordre que s’il est meilleur.');
-  assert.match(diag(), /Optimisation continue en cours/);
-  const at = Date.now() - 60000;
-  await page.update({ solver: { configured: true, available: true, plan: 'timefold', lastRun: { at, improved: true },
-    refineImprovements: 2, nextRefineAt: Date.now() + 20000 } });
-  assert.equal(pill().textContent, 'Ordre optimisé');
-  assert.match(text(), new RegExp(`^Dernier calcul à ${hhmm(at)} : meilleur ordre trouvé\\. 2 améliorations depuis le dernier changement de la file\\. Prochaine recherche dans (19|20) s\\.$`));
-  assert.match(diag(), /Optimisation prête/);
-  await page.update({ solver: { configured: true, available: true, plan: 'manual', lastRun: { at, improved: false }, refineImprovements: 1 } });
-  assert.equal(pill().textContent, 'Ordre modifié par le bar');
-  assert.equal(text(), `Dernier calcul à ${hhmm(at)} : rien de mieux. 1 amélioration depuis le dernier changement de la file. Ordre du bar conservé ; les lignes placées gardent leur place jusqu’à leur envoi.`);
   assert.equal(page.$('optimizeQueue').textContent, 'Refaire l’ordre');
   // Recalcul : confirmation seulement si des choix du bar seraient perdus.
   page.confirmAnswer = false;
@@ -2069,9 +2023,6 @@ test('optimisation de la file : état affiché et recalcul', async () => {
   assert.equal(page.confirms.at(-1), 'Refaire tout l’ordre de la file ? Ton changement manuel sera annulé (déplacement d’Ali) : cette ligne retrouve le calcul. Les titres déjà dans KaraFun ne bougent pas.');
   page.confirmAnswer = true;
   await page.update({ manualChanges: [] });
-  await page.update({ solver: { configured: true, available: true, plan: 'mystere' } });
-  assert.equal(pill().textContent, 'Ordre calculé localement');
-  assert.equal(text(), '');
   const asked = page.confirms.length;
   await page.click(page.$('optimizeQueue'));
   assert.equal(page.confirms.length, asked, 'sans choix manuel, pas de question');
@@ -2948,25 +2899,21 @@ test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
 test('règles de la soirée, envoi et lecture automatiques, rotation et version', async () => {
   const world = baseWorld();
   world.app = { version: '0.4.0', commit: 'abc1234', builtAt: '2026-10-01T12:00:00.000Z' };
-  world.settings = { ...world.settings, repeatWarnMin: 30, presenceGraceSec: 45, presenceMaxSkips: 2, interleaveArrivals: false,
-    guestIsTurn: true };
+  world.settings = { ...world.settings, repeatWarnMin: 30, presenceGraceSec: 45, presenceMaxSkips: 2 };
   const page = await openPage({ world });
   assert.equal(page.$('appVersion').textContent, '0.4.0 · abc1234');
   assert.match(page.$('appVersion').title, /^Version installée, construite le /);
   assert.equal(page.$('repeatWarnMin').value, 30);
-  assert.equal(page.$('interleaveArrivals').checked, false);
-  assert.equal(page.$('guestKeepsFirst').checked, false, 'duo invité compté comme le premier titre');
-  assert.equal(page.$('rotationPeople').checked, true);
-  assert.equal(page.$('rotationLine').checked, false, 'état sans `waitLine` : un mode par tours');
-  assert.deepEqual(['lineRules', 'lineChecks', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [true, true, false, false, true]);
+  for (const id of ['rotationLine', 'rotationPeople', 'rotationTables', 'rotationCompromise', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax', 'gap', 'cap']) {
+    assert.equal(page.doc.getElementById(id), null, `${id} : plus de mode par tours`);
+  }
   assert.equal(page.doc.getElementById('saveRules'), null, 'plus de bouton « Enregistrer les règles »');
   page.$('requirePresence').checked = true;
   dispatch(page.$('requirePresence'), 'input');
   await page.change(page.$('requirePresence'));
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { requirePresence: true });
   assert.equal(page.postsTo('/api/staff/settings').length, 1, 'une case cochée part une seule fois');
-  for (const [id, value, body] of [['gap', '3', { gap: 3 }], ['cap', '5', { cap: 5 }], ['firstRunMax', '2', { firstRunMax: 2 }],
-    ['playDelaySec', '6', { playDelaySec: 6 }],
+  for (const [id, value, body] of [['lineHeadStartMin', '20', { lineHeadStartMin: 20 }], ['playDelaySec', '6', { playDelaySec: 6 }],
     ['pushDelaySec', '20', { pushDelaySec: 20 }], ['repeatWarnMin', '0', { repeatWarnMin: 0 }],
     ['presenceGraceSec', '60', { presenceGraceSec: 60 }], ['presenceMaxSkips', '4', { presenceMaxSkips: 4 }]]) {
     await page.type(page.$(id), value);
@@ -2982,57 +2929,30 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   assert.equal(page.postsTo('/api/staff/settings').length, sent);
   assert.equal(page.doc.body.querySelector('[data-save-status="pushDelaySec"]').textContent, 'Non enregistré : entre 0 et 180 secondes');
   // Une règle changée ailleurs s'affiche dès que le champ n'est plus modifié.
-  await page.update({ settings: { ...world.settings, presenceGraceSec: 90, gap: 3 } });
+  await page.update({ settings: { ...world.settings, presenceGraceSec: 90, lineHeadStartMin: 20 } });
   assert.equal(page.$('presenceGraceSec').value, 90);
   assert.equal(page.$('pushDelaySec').value, '', 'la saisie refusée reste à corriger');
   // Pendant la frappe, un rafraîchissement ne remet pas l'ancienne valeur.
-  page.$('cap').focus();
-  await page.type(page.$('cap'), '7');
+  page.$('repeatWarnMin').focus();
+  await page.type(page.$('repeatWarnMin'), '7');
   page.doc.activeElement = null;
   await page.poll();
-  assert.equal(page.$('cap').value, '7');
+  assert.equal(page.$('repeatWarnMin').value, '7');
   page.runTimers(800);
   await page.flush();
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { cap: 7 });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { repeatWarnMin: 7 });
   // Page passée en arrière-plan : la saisie en attente part tout de suite.
-  await page.type(page.$('gap'), '5');
+  await page.type(page.$('playDelaySec'), '5');
   page.doc.hidden = true;
   for (const listener of page.doc.listeners.visibilitychange) listener({});
   await page.flush();
   page.doc.hidden = false;
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { gap: 5 });
+  assert.deepEqual(page.lastPost('/api/staff/settings').body, { playDelaySec: 5 });
   await page.change(page.$('auto'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { auto: true });
   await page.change(page.$('autoPlay'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { autoPlay: true });
-  // Un mode par tours choisi coupe la file d'attente dans le même envoi.
-  await page.change(page.$('rotationTables'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: false });
-  assert.equal(page.toast().text, 'Mode de rotation enregistré ; l’ordre de la file est refait');
-  await page.change(page.$('rotationCompromise'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: true, weightedTables: true });
-  await page.change(page.$('rotationPeople'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: false, tableRotation: false, weightedTables: false });
-  await page.change(page.$('rotationLine'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { waitLine: true }, 'le mode par tours réglé reste en réserve');
-  assert.equal(page.toast().text, 'Mode de rotation enregistré ; l’ordre de la file est refait');
-  const count = page.posts.length;
-  await page.change(page.$('rotationTables'), false);
-  await page.change(page.$('rotationLine'), false);
-  assert.equal(page.posts.length, count, 'un bouton radio décoché n’envoie rien');
-  await page.change(page.$('interleaveArrivals'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { interleaveArrivals: true });
-  await page.change(page.$('guestKeepsFirst'), true);
-  assert.deepEqual(page.lastPost('/api/staff/settings').body, { guestIsTurn: false });
-  await page.update({ settings: { ...world.settings, tableRotation: true, weightedTables: true }, app: {} });
-  assert.equal(page.$('rotationCompromise').checked, true);
-  assert.equal(page.$('rotationTables').checked, false);
-  // File d'attente en service (réglage d'origine) : son choix est coché même
-  // si un mode par tours reste réglé en réserve, l'avance apparaît, et les
-  // réglages propres aux tours sont repliés.
-  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, tableRotation: true, weightedTables: true } });
-  assert.deepEqual(['rotationLine', 'rotationPeople', 'rotationTables', 'rotationCompromise'].map(id => page.$(id).checked), [true, false, false, false]);
-  assert.deepEqual(['lineRules', 'lineChecks', 'turnChecks', 'turnFields', 'fairnessLineNote'].map(id => page.$(id).hidden), [false, false, true, true, false]);
+  await page.update({ settings: { ...world.settings, lineHeadStartMin: 45 }, app: {} });
   assert.equal(page.$('lineHeadStartMin').value, 45);
   await page.type(page.$('lineHeadStartMin'), '30');
   page.runTimers(800);
@@ -3053,9 +2973,9 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   await page.change(page.$('lineFirstFirst'), true);
   assert.deepEqual(page.lastPost('/api/staff/settings').body, { lineFirstFirst: true });
   assert.equal(page.toast().text, 'Réglage enregistré ; l’ordre de la file est refait');
-  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: true, lineFirstFirst: false } });
+  await page.update({ settings: { ...world.settings, lineHeadStartMin: 45, lineTableTurn: true, lineFirstFirst: false } });
   assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [true, false], 'l’état du serveur l’emporte');
-  await page.update({ settings: { ...world.settings, waitLine: true, lineHeadStartMin: 45, lineTableTurn: false, lineFirstFirst: true } });
+  await page.update({ settings: { ...world.settings, lineHeadStartMin: 45, lineTableTurn: false, lineFirstFirst: true } });
   assert.deepEqual(['lineTableTurn', 'lineFirstFirst'].map(id => page.$(id).checked), [false, true]);
   assert.equal(page.$('appVersion').textContent, '');
   assert.equal(page.$('appVersion').title, 'Version installée sur ce PC');
@@ -3104,8 +3024,8 @@ test('repère tapé puis champ quitté : le rafraîchissement ne l’efface pas'
 
 test('enregistrement automatique : une réponse en retard n’écrase pas la saisie suivante', async () => {
   const page = await openPage();
-  const field = page.$('gap');
-  const status = () => page.doc.body.querySelector('[data-save-status="gap"]').textContent;
+  const field = page.$('playDelaySec');
+  const status = () => page.doc.body.querySelector('[data-save-status="playDelaySec"]').textContent;
   let release;
   page.replies['/api/staff/settings'] = () => new Promise(resolve => { release = resolve; });
   await page.type(field, '6');
@@ -3120,11 +3040,11 @@ test('enregistrement automatique : une réponse en retard n’écrase pas la sai
   page.replies['/api/staff/settings'] = { ok: true };
   page.runTimers(800);
   await page.flush();
-  assert.deepEqual(page.postsTo('/api/staff/settings').map(post => post.body), [{ gap: 6 }, { gap: 7 }]);
+  assert.deepEqual(page.postsTo('/api/staff/settings').map(post => post.body), [{ playDelaySec: 6 }, { playDelaySec: 7 }]);
   assert.equal(status(), 'Enregistré ✓');
   // Refus pendant qu'une nouvelle saisie attend : la nouvelle saisie prime.
   page.replies['/api/staff/settings'] = () => new Promise(resolve => { release = resolve; });
-  await page.type(field, '8');
+  await page.type(field, '5');
   page.runTimers(800);
   await page.flush();
   await page.type(field, '9');
@@ -3133,7 +3053,7 @@ test('enregistrement automatique : une réponse en retard n’écrase pas la sai
   assert.equal(status(), 'Modifié…');
   // Valeur remise à celle du serveur avant l'envoi : rien ne part.
   const sent = page.postsTo('/api/staff/settings').length;
-  await page.type(field, '4');
+  await page.type(field, '8');
   page.runTimers(800);
   await page.flush();
   assert.equal(page.postsTo('/api/staff/settings').length, sent);
@@ -6327,12 +6247,11 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   assert.equal(sections[1].querySelector('.eyebrow').textContent, 'Heure de fermeture');
   assert.ok(idsInOrder(page, 'kfPanel', ['code', 'auto'])[0] < idsInOrder(page, 'kfPanel', ['code', 'auto'])[1], 'envoi automatique sous le code');
   assert.deepEqual(summaries(sections[4]).at(-1), 'Comment ça marche ?');
-  assert.deepEqual(summaries(sections[5]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais', 'Équité : réglages avancés']);
+  assert.deepEqual(summaries(sections[5]), ['Ordre de passage', 'Durée et réglages des titres', 'Délais']);
   const inFold = id => { for (let up = page.$(id).parent; up; up = up.parent) if (up.tagName === 'DETAILS') return up.querySelector('summary').textContent; return null; };
   assert.deepEqual(['duoOnly', 'requirePresence'].map(inFold), [null, null], 'visibles');
-  assert.deepEqual(['rotationLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'rotationPeople', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax'].map(inFold),
-    Array(8).fill('Ordre de passage'));
-  assert.equal(inFold('fairnessLineNote'), 'Équité : réglages avancés');
+  assert.deepEqual(['lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst'].map(inFold),
+    Array(3).fill('Ordre de passage'));
   assert.deepEqual(['singerSongSettings', 'maxSongOn', 'removeTooLong'].map(inFold), Array(3).fill('Durée et réglages des titres'));
   assert.deepEqual(['presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec'].map(inFold), Array(5).fill('Délais'));
   assert.equal(page.$('endPanel').querySelector('h2').textContent, 'Fin de soirée');
@@ -6465,8 +6384,7 @@ test('un prénom par téléphone : interrupteur coupé par défaut, téléphones
 // options par défaut », et les réglages d'usine, par un bouton discret
 // montré seulement quand il fait autre chose que la remise.
 const DEFAULT_KEYS = ['pushDelaySec', 'playDelaySec', 'repeatWarnMin', 'presenceGraceSec', 'presenceMaxSkips', 'maxSongSec', 'singerSongSettings',
-  'autoNewEvening', 'onePersonPerPhone', 'gap', 'cap', 'requirePresence', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'firstRunMax',
-  'guestIsTurn', 'waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'battleCooldownMin', 'battleRejectedCooldownMin',
+  'autoNewEvening', 'onePersonPerPhone', 'requirePresence', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'battleCooldownMin', 'battleRejectedCooldownMin',
   'battleVoteMin', 'battleMinVoters', 'autoResume', 'autoPause', 'resumeDelaySec', 'pauseLeadSec'];
 const SAVED_AT = '2026-12-21T01:10:00.000Z';
 // La date telle que la page l'écrit, dans le fuseau de la machine d'essai.
@@ -6490,18 +6408,18 @@ test('Fin de soirée › options par défaut : d’où elles viennent, ce qui di
   assert.equal(page.$('saveDefaults').disabled, true);
   assert.equal(page.$('factoryReset').hidden, true);
   assert.equal(page.$('defaultsError').hidden, true);
-  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: SAVED_AT, changed: ['maxSongSec', 'lineHeadStartMin', 'battleMinVoters'], differs: ['gap'], error: null } });
+  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: SAVED_AT, changed: ['maxSongSec', 'lineHeadStartMin', 'battleMinVoters'], differs: ['lineTableTurn'], error: null } });
   assert.equal(page.$('defaultsState').textContent, `Options par défaut : les tiennes, enregistrées ${SAVED_WHEN} ; 3 réglages diffèrent de l’usine (Durée maximale des chansons, Avance d’une première chanson, Votants minimum).`);
-  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 1 réglage diffère des options par défaut (Écart à l’inscription) : il y reviendra à la nouvelle soirée automatique, sauf si tu l’enregistres.');
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 1 réglage diffère des options par défaut (Alterner les tables) : il y reviendra à la nouvelle soirée automatique, sauf si tu l’enregistres.');
   assert.equal(page.$('saveDefaults').disabled, false);
   assert.equal(page.$('factoryReset').hidden, false);
-  // Date illisible ; trois clés de l'ordre de passage pour un seul nom ; nouvelle soirée automatique coupée : la phrase s'arrête à la liste.
+  // Date illisible ; nouvelle soirée automatique coupée : la phrase s'arrête à la liste.
   await page.update({ autoNewEvening: false, defaultOptions: { savedAt: 'illisible', changed: ['battleMinVoters'],
-    differs: ['autoNewEvening', 'gap', 'tableRotation', 'weightedTables'], error: null } });
+    differs: ['autoNewEvening', 'lineTableTurn', 'lineFirstFirst'], error: null } });
   assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les tiennes ; 1 réglage diffère de l’usine (Votants minimum).');
-  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 3 réglages diffèrent des options par défaut (Nouvelle soirée automatique le matin, Écart à l’inscription, Ordre de passage).');
-  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: null, changed: [], differs: ['gap', 'cap'], error: null } });
-  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 2 réglages diffèrent des options par défaut (Écart à l’inscription, Recul maximal) : ils y reviendront à la nouvelle soirée automatique, sauf si tu les enregistres.');
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 3 réglages diffèrent des options par défaut (Nouvelle soirée automatique le matin, Alterner les tables, Premiers passages d’abord).');
+  await page.update({ autoNewEvening: true, defaultOptions: { savedAt: null, changed: [], differs: ['lineTableTurn', 'lineFirstFirst'], error: null } });
+  assert.equal(page.$('defaultsDiffer').textContent, 'Ce soir, 2 réglages diffèrent des options par défaut (Alterner les tables, Premiers passages d’abord) : ils y reviendront à la nouvelle soirée automatique, sauf si tu les enregistres.');
   // Fichier illisible : l'erreur du serveur ; « Enregistrer » permis (il remplace le fichier) ; retour à l'usine montré.
   await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: UNREADABLE_DEFAULTS } });
   assert.equal(page.$('defaultsError').hidden, false);
@@ -6509,26 +6427,26 @@ test('Fin de soirée › options par défaut : d’où elles viennent, ce qui di
   assert.equal(page.$('defaultsState').textContent, 'Options par défaut : les réglages d’usine.');
   assert.equal(page.$('saveDefaults').disabled, false);
   assert.equal(page.$('factoryReset').hidden, false);
-  // Chacun des 29 réglages a un nom tiré de la page : jamais de nom technique.
+  // Chacun des 21 réglages a un nom tiré de la page : jamais de nom technique.
   await page.update({ defaultOptions: { savedAt: SAVED_AT, changed: DEFAULT_KEYS, differs: DEFAULT_KEYS, error: null } });
   for (const id of ['defaultsState', 'defaultsDiffer']) {
     const text = page.$(id).textContent;
-    assert.doesNotMatch(text, /\b(?:[a-z]+[A-Z]\w*|gap|cap)\b|Autre réglage/, `${id} : ${text}`);
+    assert.doesNotMatch(text, /\b[a-z]+[A-Z]\w*\b|Autre réglage/, `${id} : ${text}`);
   }
-  assert.match(page.$('defaultsDiffer').textContent, /^Ce soir, 27 réglages diffèrent des options par défaut \(/, 'l’ordre de passage compte pour un');
+  assert.match(page.$('defaultsDiffer').textContent, /^Ce soir, 21 réglages diffèrent des options par défaut \(/);
 });
 
 test('« Enregistrer comme options par défaut » : la confirmation nomme ce qui change et ce qui n’en fait pas partie ; envoi, message, fichier illisible remplacé, refus', async () => {
-  const page = await openPage({ world: defaultsWorld({ savedAt: null, changed: [], differs: ['gap', 'battleMinVoters'], error: null }) });
+  const page = await openPage({ world: defaultsWorld({ savedAt: null, changed: [], differs: ['lineTableTurn', 'battleMinVoters'], error: null }) });
   page.confirmAnswer = false;
   await page.click(page.$('saveDefaults'));
   const notPart = 'L’envoi et la lecture automatiques, « Duos uniquement » et l’heure de fermeture n’en font pas partie.';
   assert.equal(page.confirms.at(-1), 'Enregistrer les réglages de ce soir comme options par défaut ? Chaque nouvelle soirée automatique et « Remettre les options par défaut » ' +
-    `repartiront de ces valeurs. Changent : Écart à l’inscription, Votants minimum. ${notPart}`);
+    `repartiront de ces valeurs. Changent : Alterner les tables, Votants minimum. ${notPart}`);
   assert.equal(page.postsTo('/api/staff/settings-defaults').length, 0, 'rien sans confirmation');
   page.confirmAnswer = true;
   page.replies['/api/staff/settings-defaults'] = () => {
-    page.world.defaultOptions = { savedAt: SAVED_AT, changed: ['gap', 'battleMinVoters'], differs: [], error: null };
+    page.world.defaultOptions = { savedAt: SAVED_AT, changed: ['lineTableTurn', 'battleMinVoters'], differs: [], error: null };
     return { ok: true };
   };
   await page.click(page.$('saveDefaults'));
@@ -6540,9 +6458,9 @@ test('« Enregistrer comme options par défaut » : la confirmation nomme ce qui
   page.confirmAnswer = false;
   await page.click(page.$('saveDefaults'));
   assert.match(page.confirms.at(-1), / repartiront de ces valeurs\. Ce sont les réglages d’usine : le fichier illisible sera effacé\. L’envoi/);
-  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['cap'], error: UNREADABLE_DEFAULTS } });
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['lineFirstFirst'], error: UNREADABLE_DEFAULTS } });
   await page.click(page.$('saveDefaults'));
-  assert.match(page.confirms.at(-1), / Changent : Recul maximal\. Le fichier illisible sera remplacé\. L’envoi/);
+  assert.match(page.confirms.at(-1), / Changent : Premiers passages d’abord\. Le fichier illisible sera remplacé\. L’envoi/);
   page.confirmAnswer = true;
   page.replies['/api/staff/settings-defaults'] = { status: 400, error: 'Options par défaut non enregistrées : écriture impossible (ENOSPC).' };
   await page.click(page.$('saveDefaults'));
@@ -6555,9 +6473,9 @@ test('« Remettre les options par défaut » : la confirmation dit lesquelles (l
   await page.click(page.$('resetSettings'));
   assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les tiennes, enregistrées ${SAVED_WHEN}. 2 réglages de ce soir y reviennent : ` +
     `Nouvelle soirée automatique le matin, Un prénom par téléphone aux tables. ${KEPT}`);
-  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['gap'], error: null } });
+  await page.update({ defaultOptions: { savedAt: null, changed: [], differs: ['lineTableTurn'], error: null } });
   await page.click(page.$('resetSettings'));
-  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les réglages d’usine. 1 réglage de ce soir y revient : Écart à l’inscription. ${KEPT}`);
+  assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les réglages d’usine. 1 réglage de ce soir y revient : Alterner les tables. ${KEPT}`);
   await page.update({ defaultOptions: { savedAt: null, changed: [], differs: [], error: null } });
   await page.click(page.$('resetSettings'));
   assert.equal(page.confirms.at(-1), `Remettre les options par défaut ? Ce sont les réglages d’usine. Les réglages de ce soir sont déjà ceux-là. ${KEPT}`);
@@ -6565,11 +6483,11 @@ test('« Remettre les options par défaut » : la confirmation dit lesquelles (l
 });
 
 test('« Revenir aux réglages d’usine » : la confirmation nomme les options du bar effacées et ce qui change ce soir ; envoi, messages, refus', async () => {
-  const page = await openPage({ world: defaultsWorld({ savedAt: SAVED_AT, changed: ['gap', 'battleMinVoters'], differs: [], error: null }) });
+  const page = await openPage({ world: defaultsWorld({ savedAt: SAVED_AT, changed: ['lineTableTurn', 'battleMinVoters'], differs: [], error: null }) });
   page.confirmAnswer = false;
   await page.click(page.$('factoryReset'));
   const after = 'tous les réglages reprennent leur valeur d’installation, ce soir et aux soirées suivantes.';
-  assert.equal(page.confirms.at(-1), `Revenir aux réglages d’usine ? Tes options par défaut seront effacées (Écart à l’inscription, Votants minimum) : ${after} ${KEPT}`);
+  assert.equal(page.confirms.at(-1), `Revenir aux réglages d’usine ? Tes options par défaut seront effacées (Alterner les tables, Votants minimum) : ${after} ${KEPT}`);
   page.world.settings.autoPlay = true;
   await page.poll();
   await page.click(page.$('factoryReset'));

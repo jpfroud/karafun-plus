@@ -90,9 +90,9 @@ const measure = page => page.evaluate(() => {
         assert.ok(rows[id].help.text.length <= 24, `${at} : étiquette courte (${JSON.stringify(rows[id].help)})`);
       }
       assert.equal(rows.bea.help.text, 'Bonus +3');
-      assert.equal(rows.bea.help.title, '+3 : passe environ deux fois plus souvent ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.');
+      assert.equal(rows.bea.help.title, '+3 : passe comme après 30 minutes d’attente de plus ; trois chansons au moins entre deux de ses passages.');
       assert.equal(rows.max.help.text, 'Bonus +3 · table +1');
-      assert.match(rows.max.help.title, /^\+3, avec le bonus de la table \(\+1\) : passe environ deux fois plus souvent \(pas plus de deux passages par tour\)/);
+      assert.match(rows.max.help.title, /^\+3, avec le bonus de la table \(\+1\) : passe comme après 30 minutes d’attente de plus/);
       // La phrase du bonus de la table, une seule fois, sous son nom.
       assert.deepEqual(box.tables, [{ name: 'Table 12', help: [] }, { name: 'Table 4', help: [
         'Bonus de la table +1 : chaque personne de la table passe un peu plus souvent (environ 5 passages pour 4) ; passages en plus répartis dans le tour, après les premiers passages des nouveaux.'] }]);

@@ -90,22 +90,19 @@ const wait = async (predicate, label) => {
     before.filter(line => line.song.entryId !== target.song.entryId).map(line => line.song.entryId));
   assert.equal(state.solver.plan, 'manual');
 
-  // Recalcul forcé : les déplacements manuels sont abandonnés, sans erreur
-  // même quand Timefold n'est pas utilisé (mode démo ; file d'attente, où
-  // l'ordre vient des places et où il n'y a rien à optimiser).
+  // Recalcul forcé : les déplacements manuels sont abandonnés
+  // et la file d'attente reprend.
   const forced = await ok('/api/staff/queue-optimize', {});
-  assert.equal(typeof state.settings.waitLine, 'boolean');
-  assert.match(forced.message, state.settings.waitLine ? /chacun reprend sa place dans la file d’attente/ : /Timefold|règle locale/);
+  assert.match(forced.message, /chacun reprend sa place dans la file d’attente/);
   state = await staff();
   assert.equal(state.manualChanges.length, 0);
   assert.notEqual(state.solver.plan, 'manual');
 
-  // Réglages : mode et intercalage exposés au bar.
-  await ok('/api/staff/settings', { tableRotation: true, weightedTables: true, interleaveArrivals: false });
+  // Réglages : avance et alternance des tables exposées au bar.
+  await ok('/api/staff/settings', { lineHeadStartMin: 20, lineTableTurn: false });
   state = await staff();
-  assert.deepEqual([state.settings.tableRotation, state.settings.weightedTables, state.settings.interleaveArrivals],
-    [true, true, false]);
-  await ok('/api/staff/settings', { tableRotation: false, weightedTables: false, interleaveArrivals: true });
+  assert.deepEqual([state.settings.lineHeadStartMin, state.settings.lineTableTurn], [20, false]);
+  await ok('/api/staff/settings', { lineHeadStartMin: 45, lineTableTurn: true });
 
   // Historique de scène : l'envoi puis la lecture enregistrent le passage.
   await ok('/api/staff/settings', { auto: true, autoPlay: true, playDelaySec: 0, pushDelaySec: 0 });
