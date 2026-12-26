@@ -67,7 +67,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `server.js` | options, droits, routes HTTP, vues envoyées aux pages, synchronisation avec KaraFun, fin de soirée, démarrage |
 | `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
-| `lib/bar-identity.js` | nom et logo du bar |
+| `lib/bar-identity.js` | nom, logo et icônes du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
 | `lib/assist.js` | mode hébergé : ce que l'assistance peut lire et faire, en listes fermées, et l'état construit pour elle |
 | `lib/report.js` | mode serveur : rapport d'état pour l'hébergeur ou le suivi à distance, sans nom ni secret |
@@ -174,7 +174,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 
 - Chaque phrase de la page des clients passe par `t()` et a sa traduction dans `public/client-i18n.js` ; un essai échoue s'il en manque une.
 - Tout texte venu d'une personne ou de KaraFun passe par `esc()`. La politique de sécurité de chaque page n'autorise que ses propres scripts, reconnus par leur empreinte.
-- La page des clients s'installe comme une application (`public/manifest.webmanifest`) : un bouton sur Android, trois gestes sur iPhone, où c'est la condition des notifications. Ses icônes PNG viennent de `docs/images/icone.svg`. `public/sw.js` affiche les notifications et ne touche à aucune requête. Le serveur y met le nom du bar (`withBarName`).
+- La page des clients s'installe comme une application (`public/manifest.webmanifest`) : un bouton sur Android, trois gestes sur iPhone, où c'est la condition des notifications. Ses icônes PNG viennent de `docs/images/icone.svg`, ou du logo du bar : la page du bar les dessine (`public/bar-logo.js`), `data/bar.json` les garde. `public/sw.js` affiche les notifications et ne touche à aucune requête. Le serveur y met le nom du bar (`withBarName`) et ses icônes (`withBarIcon`).
 - Dans l'application installée, « Scanner un QR » lit le QR d'une table avec la caméra. Sans lecteur dans le navigateur (iPhone), la page charge celui du paquet npm `qr`, servi sous `/qr/`, au premier scan seulement. L'image reste dans le téléphone.
 - Une page de client ouverte avant une mise à jour se recharge seule quand l'empreinte de la page (`page`, dans `/api/state`) change, jamais pendant une saisie, une recherche ou une fiche ouverte (`renewPage`).
 - Le guide « Premiers pas » et l'aide « Voir où » (`public/first-steps.js`, `.css`, images dans `public/guide/`) ne se chargent qu'à leur ouverture. La page du bar leur passe l'état qu'elle vient de lire ; ils n'interrogent pas KaraFun. Les images sont de vrais écrans de KaraFun, sans code, prénom ni chanson ; l'entourage est dessiné par la page.
