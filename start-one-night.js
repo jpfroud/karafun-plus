@@ -47,15 +47,9 @@ async function choosePort(first = FIRST_PORT) {
 // Dossier d'une soirée encore ouverte : son processus vit, et tient son port ou
 // démarre à peine. Le port départage un numéro de processus repris par Windows.
 async function inUse(folder, now = Date.now()) {
-  const file = path.join(folder, OWNER);
-  let owner = null, since, opened = null;
-  try {
-    opened = fs.openSync(file, 'r');
-    since = fs.fstatSync(opened).mtimeMs;
-    owner = JSON.parse(fs.readFileSync(opened, 'utf8'));
-  } catch (_) {
-    try { since ??= fs.statSync(folder).mtimeMs; } catch (_) { return false; }
-  } finally { if (opened !== null) fs.closeSync(opened); }
+  let owner = null, since;
+  try { since = fs.statSync(folder).mtimeMs; } catch (_) { return false; }
+  try { owner = JSON.parse(fs.readFileSync(path.join(folder, OWNER), 'utf8')); } catch (_) { /* pas encore écrit, ou abîmé */ }
   const starting = now - since < STARTING_MS;
   if (!owner) return starting;
   return pidAlive(owner.pid) && (starting || !await portFree(owner.port, '0.0.0.0'));
