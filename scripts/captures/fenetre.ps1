@@ -1,7 +1,7 @@
-﻿# Photographie les écrans de KaraFun que montre le guide « Premiers pas » (Windows).
-# Appelé par karafun.py. Ne prend ni la souris ni l'écran : KaraFun est lu et touché par
+# Photographie les écrans de KaraFun que montre le guide « Premiers pas » (Windows).
+# Lancé par karafun.py, qui le lit en UTF-8 : lancé seul, Windows PowerShell 5.1 abîmerait
+# les accents des noms cherchés dans KaraFun. Ne prend ni la souris ni l'écran : KaraFun est lu et touché par
 # l'accessibilité de Windows, et photographié même derrière une autre fenêtre.
-#   fenetre.ps1 -Logiciel karafun|stage -Sortie <dossier>
 # Écrit <écran>.png et ecrans.json (version, zones privées à masquer, écrans absents).
 # Chaque réglage touché est remis comme il était, même après une erreur.
 param([Parameter(Mandatory)][ValidateSet('karafun', 'stage')][string]$Logiciel, [Parameter(Mandatory)][string]$Sortie)

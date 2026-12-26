@@ -11,7 +11,7 @@ avant/après, sans rien de privé, est dans le dossier affiché.
 Chaque image actuelle est cherchée dans la photo du bon écran : trouvée à l'identique,
 rien n'a changé ; trouvée à peu près, elle est recadrée au même endroit.
 """
-import argparse, datetime, hashlib, io, json, random, re, subprocess, sys, tempfile
+import argparse, datetime, hashlib, io, json, os, random, re, subprocess, sys, tempfile
 from pathlib import Path
 
 import numpy as np
@@ -129,8 +129,11 @@ def main():
     fiche, sortie, paires, echec = json.loads(FICHE.read_text(encoding='utf-8')), Path(tempfile.mkdtemp(prefix='captures-karafun-')), [], False
     for logiciel in choix.logiciel or IMAGES:
         with tempfile.TemporaryDirectory(prefix='karafun-photos-') as photos:
-            lance = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(ICI / 'fenetre.ps1'), '-Logiciel', logiciel, '-Sortie', photos],
-                                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+            # Lu en UTF-8, comme tous les textes du dépôt, sans marque au début du fichier.
+            commande = ('[Console]::OutputEncoding = [Text.Encoding]::UTF8; & ([scriptblock]::Create([IO.File]::ReadAllText($env:FENETRE)))'
+                        ' -Logiciel $env:LOGICIEL -Sortie $env:PHOTOS')
+            lance = subprocess.run(['powershell', '-NoProfile', '-Command', commande], capture_output=True, text=True, encoding='utf-8', errors='replace',
+                                   env={**os.environ, 'FENETRE': str(ICI / 'fenetre.ps1'), 'LOGICIEL': logiciel, 'PHOTOS': photos})
             if lance.returncode:
                 print(f'{logiciel} : {lance.stderr.strip().splitlines()[0] if lance.stderr.strip() else "échec"}')
                 echec = True
