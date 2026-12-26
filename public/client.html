@@ -1434,7 +1434,7 @@
     const here = url.origin === new URL(location.href).origin;
     if ((!here && url.protocol !== 'https:') || url.username || url.password ||
       !/^\/t\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname)) return null;
-    return { here, href: url.href, host: url.host };
+    return { here, href: url.href.split('#')[0], host: url.host };
   }
 
   // Le lecteur du téléphone (Android), sinon le nôtre (iPhone). Rend les textes
@@ -1444,7 +1444,7 @@
     try {
       if ((await window.BarcodeDetector?.getSupportedFormats())?.includes('qr_code')) native = new window.BarcodeDetector({ formats: ['qr_code'] });
     } catch (_) { /* Le nôtre. */ }
-    const ours = native ? null : await import('/qr/decode.js');
+    let ours = native ? null : await import('/qr/decode.js');
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: true });
     return async (image, width, height, sides) => {
@@ -1454,9 +1454,13 @@
         canvas.height = Math.round(height * scale);
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
         if (native) {
-          const codes = await native.detect(canvas);
-          if (codes.length) return codes.map(code => code.rawValue);
-        } else {
+          try {
+            const codes = await native.detect(canvas);
+            if (codes.length) return codes.map(code => code.rawValue);
+          } catch (_) { native = null; } // annoncé, mais en panne (services Google absents) : le nôtre
+        }
+        if (!native) {
+          ours ||= await import('/qr/decode.js');
           try { return [ours.decodeQR(context.getImageData(0, 0, canvas.width, canvas.height))]; } catch (_) { /* Aucun QR à cette taille. */ }
         }
       }

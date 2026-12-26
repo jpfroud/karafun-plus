@@ -65,7 +65,7 @@ async function icon({ video, camera = true, reader = '', standalone = true } = {
   await phone.addInitScript(({ native, iPhone }) => {
     if (iPhone) navigator.standalone = true;
     delete window.BarcodeDetector;
-    if (native) window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; } async detect() { return [{ rawValue: native }]; } };
+    if (native) window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; } async detect() { if (native === 'panne') throw new Error('service absent'); return [{ rawValue: native }]; } };
     // La vraie caméra, seulement notée : l'essai regarde si elle s'éteint.
     window.streams = [];
     const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -199,14 +199,19 @@ test('téléphone sans caméra : la page le dit', async () => {
   await says(page, 'Aucune caméra ici. Prends le QR en photo, ou scanne-le avec l’appareil photo de ton téléphone.');
 });
 
-test('Android : le lecteur du téléphone sert d’abord, le nôtre ne se charge pas', async () => {
+test('Android : le lecteur du téléphone sert d’abord ; en panne, le nôtre prend la suite', async () => {
   if (!chromium) return skipped('Lecteur de QR du téléphone');
   const tonight = await here.tablePath('2');
   const page = await icon({ video: film('sans importance', 'android'), reader: url(here, tonight) });
   await page.goto(url(here, DEAD));
   await page.click('#fatalScan');
   await page.waitForURL(url(here, tonight));
-  assert.equal(page.asked.some(name => name.startsWith('/qr/')), false);
+  assert.equal(page.asked.some(name => name.startsWith('/qr/')), false, 'le nôtre ne se charge pas');
+
+  const broken = await icon({ video: film(url(here, tonight), 'panne'), reader: 'panne' });
+  await broken.goto(url(here, DEAD));
+  await broken.click('#fatalScan');
+  await broken.waitForURL(url(here, tonight));
 });
 
 test('lecteur jamais arrivé : la page le dit, et réessaie', async () => {
