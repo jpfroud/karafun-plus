@@ -39,7 +39,13 @@ async function start(t, { demo = true, env = {} } = {}) {
     const r = await fetch(base + route, { headers: { ...headers, 'Content-Type': 'application/json' }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
     return { status: r.status, body: await r.json().catch(() => null) };
   };
-  return { base, phones, key, call, state: async () => (await call('/api/staff/state')).body };
+  const state = async () => (await call('/api/staff/state')).body;
+  // /healthz répond avant que le faux KaraFun soit relié.
+  if (demo) for (let i = 0; !(await state()).karafun.ready; i++) {
+    assert.ok(i < 200 && child.exitCode === null, `faux KaraFun relié\n${child.stdoutText}${child.stderrText}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return { base, phones, key, call, state };
 }
 async function open(t, viewport = { width: 1280, height: 860 }) {
   const browser = await loadPlaywright().launch();

@@ -71,8 +71,11 @@ const HINT = 'Fais glisser ⠿ vers le haut ou le bas pour changer l’ordre.';
 const handleOf = id => `#peopleList [data-drag-song="${id}"]`;
 const rowOf = id => `#peopleList [data-song-row="r:alice:${id}"]`;
 const order = page => page.$$eval('#peopleList [data-drag-song]', nodes => nodes.map(node => node.dataset.dragSong));
+// Lu d'un seul coup dans la page : locator.boundingBox() trouve l'élément puis le
+// mesure, et rend null si la liste est redessinée entre les deux.
 async function centerOf(page, selector) {
-  const box = await page.locator(selector).boundingBox();
+  const box = await page.$eval(selector, node => { const { x, y, width, height } = node.getBoundingClientRect(); return { x, y, width, height }; });
+  assert.ok(box.width > 0 && box.height > 0, `${selector} : affiché`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 // Le titre soulevé : sa boîte, et l'ordre de la liste pendant le geste.
@@ -87,6 +90,11 @@ const toastIs = (page, text) => page.waitForFunction(expected => {
   const node = document.getElementById('toast');
   return !node.hidden && node.textContent === expected;
 }, text);
+// Le message suit la liste relue et redessinée ; l'ordre affiché, lui, est déjà
+// le bon pendant le geste. `count` : l'ancien message peut être encore à l'écran.
+const SAVED = 'Ordre des chansons mis à jour.';
+const redrawn = (page, count) => page.waitForFunction(([text, wanted]) =>
+  window.toastsSeen.filter(seen => seen === text).length >= wanted, [SAVED, count]);
 // Liste placée au milieu de l'écran : loin des zones où la page défile seule.
 const centerList = page => page.evaluate(() => {
   document.querySelector('#peopleList .song-stack').scrollIntoView({ block: 'center' });
@@ -124,7 +132,7 @@ const centerList = page => page.evaluate(() => {
       assert.deepEqual(during.order, ['e2', 'e3', 'e1'], 'les autres titres remontent');
       await Promise.all([saved(page), page.mouse.up()]);
       assert.deepEqual(moves, [['e1', 2]], 'nouvelle place envoyée');
-      await toastIs(page, 'Ordre des chansons mis à jour.');
+      await toastIs(page, SAVED);
       assert.deepEqual(await order(page), ['e2', 'e3', 'e1']);
       assert.equal((await lifted(page)).id, null, 'plus rien de soulevé');
       assert.match(await page.locator(rowOf('e2')).textContent(), /prochain titre/, 'la liste redessinée dit le prochain titre');
@@ -156,7 +164,8 @@ const centerList = page => page.evaluate(() => {
       assert.equal(await page.evaluate(() => window.scrollY), scrolled, 'la page ne défile pas sous la poignée');
       await Promise.all([saved(page), touch('touchEnd')]);
       assert.deepEqual(moves.at(-1), ['e1', 0], 'place envoyée au doigt');
-      await page.waitForFunction(() => document.querySelector('#peopleList [data-drag-song]')?.dataset.dragSong === 'e1');
+      await redrawn(page, 2);
+      assert.deepEqual(await order(page), ['e1', 'e2', 'e3']);
 
       // Un doigt posé sur le titre lui-même ne soulève rien.
       const title = await centerOf(page, `${rowOf('e2')} .song-title`);
