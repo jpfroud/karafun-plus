@@ -145,7 +145,7 @@ Le bar demande une lecture de plus par `karafunPages.wants` dans son [rapport](#
 | plus de lecture permise | la page du bar donne l'heure du prochain essai, « au plus tard » |
 | recherches et listes de chansons | gardées 10 minutes et 1 heure, au lieu de 15 secondes et 1 à 2 minutes |
 
-`data/karafun-link.json` permet de piloter le KaraFun du bar : protège-le comme le reste de `data/`. L'application ne le montre nulle part et ne s'en sert plus après 24 heures.
+`data/karafun-link.json` permet de piloter le KaraFun du bar : protège-le comme le reste de `data/`. L'application ne le montre nulle part. Elle l'essaie d'abord tant que le code reste le même, quel que soit son âge ; refusé, il est effacé et la page est lue.
 
 ## Changer un réglage en marche
 

@@ -1365,7 +1365,7 @@ Tout est dans le dossier `data`, enregistré au fil de la soirée :
 | `data/staff-phones.json` | les téléphones qui ont posé l'icône de la page du bar, sous forme d'empreintes |
 | `data/last-karafun-code.json` | le dernier code de télécommande saisi, et si KaraFun a été déconnecté exprès |
 | `data/karafun-login.json` | le nom de la file dans KaraFun, et ce qui l'y fait reconnaître après un redémarrage |
-| `data/karafun-link.json` | chez un hébergeur seulement : le lien avec le KaraFun de ce soir, pour s'y reconnecter après un redémarrage |
+| `data/karafun-link.json` | chez un hébergeur seulement : le lien avec le KaraFun du bar, essayé d'abord après un redémarrage tant que le code reste le même |
 | `data/soirees/` | le journal et les statistiques de chaque soirée |
 
 Ces fichiers contiennent des accès privés : protège leurs copies. Pour une sauvegarde manuelle cohérente ou un transfert vers un autre PC, arrête la file avec `ARRETER.bat`, copie le dossier `data` entier, puis relance-la. Sur l'autre PC, restaure cette copie avant le premier démarrage ; conserve le même domaine HTTPS si tu veux garder les QR imprimés.

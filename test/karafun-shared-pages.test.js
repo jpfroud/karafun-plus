@@ -262,6 +262,17 @@ test('lien refusé, ou session vide : effacé, page relue aussitôt', async t =>
   }
 });
 
+test('même code six jours plus tard : le lien encore valable sert, sans aucune lecture', async t => {
+  const b = bar(t, { max: 2 });
+  b.boot().connect(CODE, { byBar: false });
+  await b.run(30);
+  b.bridge.disconnect();
+  t.mock.timers.setTime(Date.now() + 6 * 24 * HOUR);
+  b.boot().connect(CODE, { byBar: false });
+  await b.run(30);
+  assert.deepEqual([b.bridge.ready, b.reads.length], [true, 1]);
+});
+
 test('lien injoignable : la page est relue après trois essais, pas vingt', async t => {
   const b = bar(t, { max: 4 });
   b.boot().connect(CODE, { byBar: false });
@@ -273,7 +284,7 @@ test('lien injoignable : la page est relue après trois essais, pas vingt', asyn
   assert.deepEqual([b.reads.length, b.bridge.ready], [2, true]);
 });
 
-test('lien effacé : autre code, déconnexion par le bar ; ignoré s’il est vieux, abîmé, ou pour un autre code', async t => {
+test('lien effacé : autre code, déconnexion par le bar ; ignoré s’il est abîmé, ou pour un autre code', async t => {
   const b = bar(t, { max: 12 });
   const linked = async () => { b.boot().connect(CODE); await b.run(15); assert.ok(fs.existsSync(b.files.link)); };
   await linked();
@@ -286,7 +297,7 @@ test('lien effacé : autre code, déconnexion par le bar ; ignoré s’il est vi
   await b.run(5);
   assert.ok(fs.existsSync(b.files.link), 'gardé de nouveau après « Reconnecter »');
   const good = JSON.parse(fs.readFileSync(b.files.link, 'utf8'));
-  for (const bad of [{ ...good, at: Date.now() - 25 * HOUR }, { ...good, at: Date.now() + HOUR }, { ...good, code: '999999' }, { ...good, url: 'http://ailleurs.invalid/' }, { ...good, url: 5 }, null]) {
+  for (const bad of [{ ...good, code: '999999' }, { ...good, url: 'http://ailleurs.invalid/' }, { ...good, url: 5 }, null]) {
     fs.writeFileSync(b.files.link, JSON.stringify(bad));
     const before = b.reads.length;
     b.host.pages = { hour: EIGHT, max: 12, until: null };

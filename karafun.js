@@ -333,11 +333,11 @@ const HOST_CLICK_MS = 60000;
 // Même mode seulement : l'URL KCS est aussi gardée sur le disque du bar, à côté
 // de l'identité, pour qu'une file relancée rejoigne la session de KaraFun sans
 // relire la page. Elle contient un jeton : jamais dans un journal, un rapport ni
-// une page. Vieille de plus de 24 h, elle ne sert plus. Reprise du disque, ou de
-// la soirée d'avant, elle n'a encore rien prouvé (`unproven`) : une session vide
-// l'efface tout de suite, et 3 échecs du réseau (au lieu de 20) suffisent à
-// relire la page.
-const LINK_MAX_AGE_MS = 24 * HOUR_MS;
+// une page. Sans limite d'âge : l'essayer d'abord coûte une connexion, pas une
+// lecture, et un code fixe peut la garder valable d'un soir à l'autre.
+// Reprise du disque, ou de la soirée d'avant, elle n'a encore rien prouvé
+// (`unproven`) : une session vide l'efface tout de suite, et 3 échecs du réseau
+// (au lieu de 20) suffisent à relire la page.
 const LINK_FAIL_REDISCOVER = 3;
 // URL KCS gardée en échec 20 fois de suite sans refus de KaraFun (erreur,
 // coupure 1006, délai dépassé : le réseau plutôt que l'URL), soit environ
@@ -481,13 +481,13 @@ function readPages(file) {
 }
 
 // URL KCS gardée sur le disque pour ce code, ou null.
-function readLink(file, code, now = Date.now()) {
+function readLink(file, code) {
   if (!file) return null;
   try {
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8')), age = now - saved.at;
-    if (saved.code !== code || !(age >= 0 && age < LINK_MAX_AGE_MS) || typeof saved.url !== 'string') return null;
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (saved.code !== code || typeof saved.url !== 'string') return null;
     return new URL(saved.url).protocol === 'wss:' && !saved.url.includes('#') ?
-      { code, url: saved.url, at: saved.at, unproven: true, saved: true } : null;
+      { code, url: saved.url, unproven: true, saved: true } : null;
   } catch { return null; }
 }
 
@@ -588,7 +588,7 @@ class KaraFunBridge extends EventEmitter {
     // celles des essais automatiques), limite posée par un refus de KaraFun,
     // URL KCS de la dernière découverte réussie. Cette URL contient un jeton :
     // elle reste en mémoire ; seul le mode hébergé l'écrit, dans `linkFile`
-    // (LINK_MAX_AGE_MS). Le compteur et la limite, sans secret, sont gardés
+    // (readLink). Le compteur et la limite, sans secret, sont gardés
     // dans `budgetFile` pour survivre à un redémarrage.
     this.budgetFile = budgetFile;
     this.linkFile = linkFile;
@@ -762,7 +762,7 @@ class KaraFunBridge extends EventEmitter {
     const kcs = this._kcs;
     if (!this.linkFile || !kcs || kcs.saved || kcs.code !== this.code || !this._hostPages()) return;
     kcs.saved = true; // disque plein : la page sera relue au prochain démarrage
-    writeJson(this.linkFile, { code: kcs.code, url: kcs.url, at: kcs.at });
+    writeJson(this.linkFile, { code: kcs.code, url: kcs.url });
   }
 
   // Elle ne sert plus : refusée, autre code, ou KaraFun déconnecté par le bar.
@@ -1382,7 +1382,7 @@ class KaraFunBridge extends EventEmitter {
     if (!found.settings) { this._discoveryFailed({ ...found, sentAt }); return; }
     this._record('info', 'discovery', { host: found.host, status: found.status, keys: found.keys });
     if (!found.settings.kcs_url) { this._openLegacy(base, active); return; }
-    this._kcs = { code: this.code, url: found.settings.kcs_url, at: Date.now() };
+    this._kcs = { code: this.code, url: found.settings.kcs_url };
     this._urlFailures = 0;
     // Page lue pour une autre raison (clic, nouveau code, URL refusée,
     // relecture des 20 connexions) : plus de vérification avant la prochaine
