@@ -33,6 +33,7 @@ Chaque document a un seul lecteur et un seul sujet. Une information n'est écrit
 | Document | Il répond à |
 |---|---|
 | [Publier une version](../.github/RELEASE.md) | Que vérifier avant, pendant et après une publication ? |
+| [Notes de version](versions/) | Que change chaque version pour le bar, et la rotation a-t-elle bougé ? |
 | [Sécurité](../SECURITY.md) | Comment signaler une faille ? Qu'est-ce qui est automatisé, quels risques sont acceptés ? |
 
 ## Plans détaillés
