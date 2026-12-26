@@ -69,6 +69,7 @@ Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR d
 - [Test sur place au bar](#test-sur-place-au-bar)
 - [Publier les pages clients sur Internet](#publier-les-pages-clients-sur-internet)
 - [Mettre à jour](#mettre-à-jour)
+- [Se faire suivre à distance](#se-faire-suivre-à-distance), sur ton propre serveur
 - [Sauvegarde et reprise après incident](#sauvegarde-et-reprise-après-incident)
 
 ## Démarrage en un clic et essai à la maison
@@ -1412,6 +1413,30 @@ Les déplacements de personnes et les refus de duo motivés restent dans les don
 - Les cinq premières minutes, aussi : la fenêtre « Détails » d'une table montre ses personnes et ses compteurs (« 4 titres, dont 1 dans KaraFun »), les tuiles des tables leurs « titres en file », et « Plus » son nouvel ordre ; aucun geste d'essai sur la vraie soirée.
 
 - La première soirée, aussi : un premier refus de duo avec une réponse, un premier déplacement, et, sur un Android puis un iPhone, l'application installée et une notification téléphone verrouillé.
+
+## Se faire suivre à distance
+
+Sur ton propre serveur seulement. Une personne de confiance peut voir de loin si tout va bien, et demander l'installation d'une nouvelle version. C'est éteint tant que tu n'as pas accepté.
+
+1. Demande-lui un code de suivi. Il ressemble à `suivi.exemple.fr/K7MX-P2QH-9RTD`, sert une fois et vaut 72 heures.
+2. Dans « Plus » → « Suivi à distance », colle le code, puis « Continuer ». Rien n'est encore parti.
+3. Lis l'accord, vérifie le nom du service, puis « Accepter ».
+
+**Ce qui part**, environ une fois par minute :
+
+- la version de l'application, l'état de KaraFun et de la sauvegarde ;
+- si une soirée est en cours, depuis quand, et combien de tables, de personnes et de chansons ;
+- le bilan chiffré de tes dernières soirées ;
+- tes réglages, ceux que KaraFun transmet, et où en est le guide « Premiers pas » ;
+- les alertes, les pannes, et les erreurs de l'application : l'endroit et la sorte, jamais un texte.
+
+**Ce qui ne part jamais** : un prénom, un nom de table, un titre de chanson, le code KaraFun, tes clés, l'adresse de tes pages, le déroulé d'une soirée. « Voir ce qui part » montre le dernier envoi, mot pour mot.
+
+**Une installation demandée** attend trois heures sans aucune activité, puis se fait comme avec ton bouton « Vérifier et mettre à jour ». Cette personne ne peut rien faire d'autre, et n'entre pas dans ta page.
+
+**Arrêter** : « Arrêter le suivi », quand tu veux. Plus rien ne part aussitôt. Pour reprendre, il faut un nouveau code.
+
+Si le service tombe en panne, la carte le dit et ton karaoké continue comme avant.
 
 ## Sauvegarde et reprise après incident
 

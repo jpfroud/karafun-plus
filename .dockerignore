@@ -39,6 +39,7 @@
 !lib/assist.js
 !lib/hosted.js
 !lib/report.js
+!lib/remote-watch.js
 !lib/phone-alerts.js
 !lib/staff-phones.js
 !lib/static-files.js

@@ -413,3 +413,73 @@ test('A6 : carte « Mise à jour », réparation coupée par KARAOKE_REPAIR : la
   assert.equal(pc.$('serverUpdatePanel').hidden, true);
   assert.equal(pc.$('serverRepairOff').hidden, true, 'mode PC');
 });
+
+// ---------------------------------------------------- suivi à distance
+const TYPED = 'suivi.exemple.fr/K7MX-P2QH-9RTD';
+const watchOf = (more = {}) => ({ linked: false, host: null, linking: false, waiting: null, problem: null, endedByService: false, sentAt: null, lastOkAt: null, failing: false, refused: false, order: null, ...more });
+const remotePage = (more = {}) => openPage({ world: { ...serverWorld(), suivi: watchOf(more) } });
+const shown = page => ['remoteAsk', 'remoteAgree', 'remoteOn', 'remoteProblem'].filter(id => !page.$(id).hidden);
+
+test('suivi à distance : carte absente en mode PC et chez un hébergeur', async () => {
+  const pc = await openPage({ world: { ...serverWorld(), app: { mode: 'pc', version: 'v1.0.0' } } });
+  assert.equal(pc.$('remotePanel').hidden, true);
+  assert.equal((await remotePage()).$('remotePanel').hidden, false);
+});
+
+test('suivi à distance : coller, lire l’accord avec l’hôte, accepter ; rien ne part avant', async () => {
+  const page = await remotePage();
+  assert.deepEqual(shown(page), ['remoteAsk']);
+  for (const wrong of ['', 'suivi.exemple.fr', 'K7MX-P2QH-9RTD', 'suivi.exemple.fr:80/K7MX']) {
+    page.$('remoteCode').value = wrong;
+    page.$('remoteNext').onclick();
+    assert.deepEqual(shown(page), ['remoteAsk'], wrong);
+  }
+  page.$('remoteCode').value = ` https://${TYPED} `;
+  page.$('remoteNext').onclick();
+  assert.deepEqual(shown(page), ['remoteAgree']);
+  assert.equal(page.$('remoteAgreeHost').textContent, 'suivi.exemple.fr');
+  assert.equal(page.posts.length, 0, 'lire l’accord n’envoie rien');
+  page.$('remoteCancel').onclick();
+  assert.deepEqual([shown(page), page.$('remoteCode').value, page.posts.length], [['remoteAsk'], '', 0]);
+  page.$('remoteCode').value = TYPED;
+  page.$('remoteNext').onclick();
+  page.replies['/api/staff/suivi/link'] = () => { page.world.suivi = watchOf({ linking: true }); return { ok: true, suivi: page.world.suivi }; };
+  const first = page.$('remoteAccept').onclick(), second = page.$('remoteAccept').onclick();
+  await Promise.all([first, second]);
+  await page.flush();
+  assert.equal(page.postsTo('/api/staff/suivi/link').length, 1, 'un double clic, une demande');
+  assert.deepEqual(page.lastPost('/api/staff/suivi/link').body, { code: TYPED });
+  assert.deepEqual([shown(page), page.$('remoteAccept').disabled], [['remoteAgree'], true]);
+  // Réponse perdue : le même accord reste là, prêt à être réessayé.
+  page.world.suivi = watchOf({ waiting: 'suivi.exemple.fr', problem: 'Le service ne répond pas. Réessaie plus tard.' });
+  await page.poll();
+  assert.deepEqual([shown(page), page.$('remoteAccept').disabled], [['remoteAgree', 'remoteProblem'], false]);
+  await page.$('remoteCancel').onclick();
+  assert.equal(page.postsTo('/api/staff/suivi/unlink').length, 1, 'annuler oublie aussi l’essai');
+});
+
+test('suivi à distance : relié, chaque état se lit ; arrêter se confirme', async () => {
+  const world = more => watchOf({ linked: true, host: 'suivi.exemple.fr', lastOkAt: Date.now() - 40000, ...more });
+  const page = await remotePage(world());
+  assert.deepEqual([shown(page), page.$('remoteHost').textContent], [['remoteOn'], 'suivi.exemple.fr']);
+  const say = async more => { page.world.suivi = world(more); await page.poll(); return [page.$('remoteStatus').textContent, page.$('remoteOrder').hidden ? null : page.$('remoteOrder').textContent]; };
+  assert.match((await say())[0], /^Dernier envoi : il y a \d+ s$/);
+  assert.match((await say({ lastOkAt: Date.now() - 600000 }))[0], /il y a 10 min/);
+  assert.equal((await say({ failing: true }))[0], 'Le service ne répond pas. Ton karaoké n’est pas touché.');
+  assert.match((await say({ refused: true }))[0], /nouveau code/);
+  const order = (state, reason = null) => say({ order: { version: 'v4.4.0', state, reason } }).then(texts => texts[1]);
+  for (const [state, reasons] of Object.entries({ waiting: ['activity', 'busy', 'unsaved'], running: [null], done: [null], failed: ['rolled-back', 'install-failed'], refused: ['invalid', 'not-offered', 'too-old', 'updates-off', 'expired'] })) {
+    for (const reason of reasons) assert.match(await order(state, reason), /v4\.4\.0.*\.$/, `${state} ${reason}`);
+  }
+  page.confirmAnswer = false;
+  await page.$('remoteStop').onclick();
+  assert.equal(page.posts.length, 0);
+  page.confirmAnswer = true;
+  page.replies['/api/staff/suivi/unlink'] = () => { page.world.suivi = watchOf(); return { ok: true, suivi: page.world.suivi }; };
+  await page.$('remoteStop').onclick();
+  await page.flush();
+  assert.deepEqual([page.postsTo('/api/staff/suivi/unlink').length, shown(page)], [1, ['remoteAsk']]);
+  page.world.suivi = watchOf({ endedByService: true, host: 'suivi.exemple.fr' });
+  await page.poll();
+  assert.equal(page.$('remoteProblem').textContent, 'Le suivi a été arrêté par le service.');
+});

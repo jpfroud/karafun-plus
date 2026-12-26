@@ -241,9 +241,19 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   reconnaissables dans chaque réponse. Les prénoms et les titres de la file restent
   visibles : l'accord du bar doit le dire. L'hébergeur reconnaît la personne et
   tient l'heure de fin.
-- **Rapport d'état** (`lib/report.js`, mode hébergé seulement, clé du bar
+- **Rapport d'état** (`lib/report.js`, mode serveur, clé du bar
   demandée) : des nombres, des dates, des réglages. Aucun prénom, nom de table,
   titre, adresse, code, compte ni texte d'erreur.
+- **Suivi à distance** (`lib/remote-watch.js`, serveur du bar seulement, éteint
+  tant que le bar n'a pas accepté dans sa page). L'application appelle, en HTTPS,
+  certificat toujours vérifié, sans suivre de redirection : aucun port à ouvrir,
+  aucune clé du bar transmise. L'hôte est un nom de domaine public choisi par le
+  bar ; adresse IP, port et nom du réseau local sont refusés. Dix secondes et
+  4 Ko au plus par réponse. Un service piraté ne peut que demander une version
+  que l'agent de l'hôte propose déjà, jamais plus ancienne que la première qui
+  connaît le suivi, et seulement après trois heures sans activité. Le jeton est
+  tiré par l'application, gardé dans `data/suivi.json`, et n'apparaît ni dans la
+  page, ni dans un journal, ni dans un export.
 
 ## Notifications des téléphones
 

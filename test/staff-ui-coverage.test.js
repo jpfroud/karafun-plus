@@ -874,9 +874,9 @@ test('repères chanteurs : transfert vers un autre téléphone (lien, code, erre
   assert.equal(page.$('shareCode').textContent, '4821');
   assert.equal(page.$('shareQrBox').hidden, false);
   assert.equal(page.$('shareQr').src, 'data:image/png;base64,QQ');
-  assert.equal(page.$('shareUrl').hidden, false);
+  assert.equal(page.$('lienAcces').hidden, false);
   assert.equal(page.$('shareLinkActions').hidden, false);
-  assert.equal(page.$('shareUrl').value, 'https://bar.example/t/1/x?transfer=abc');
+  assert.equal(page.$('lienAcces').value, 'https://bar.example/t/1/x?transfer=abc');
   assert.match(page.$('shareHelp').textContent, /ou envoie-lui le lien/);
   assert.match(page.$('shareCodeHelp').textContent, /sur la page de la table, toucher « Voir toute la table », puis « C’est moi »/);
   assert.equal(page.$('shareExpires').textContent,
@@ -886,7 +886,7 @@ test('repères chanteurs : transfert vers un autre téléphone (lien, code, erre
   assert.equal(page.toast().text, 'Lien copié');
   page.clipboardWorks = false;
   await page.click(page.$('shareCopy'));
-  assert.equal(page.$('shareUrl').selectedAll, true, 'sans presse-papiers, le lien est sélectionné');
+  assert.equal(page.$('lienAcces').selectedAll, true, 'sans presse-papiers, le lien est sélectionné');
   assert.equal(page.toast().text, 'Sélectionne le lien pour le copier');
   page.doc.copyWorks = true;
   page.$('shareCopy').focus();
@@ -898,7 +898,7 @@ test('repères chanteurs : transfert vers un autre téléphone (lien, code, erre
   await page.click(page.$('shareClose'));
   assert.equal(page.$('shareDialog').open, false);
   assert.equal(page.$('shareCode').textContent, '', 'le code ne reste pas affiché après fermeture');
-  assert.equal(page.$('shareUrl').value, '');
+  assert.equal(page.$('lienAcces').value, '');
   assert.equal(page.$('shareQr').getAttribute('src'), null);
 
   // Personne « En solo », code seul (pas de lien ni de QR).
@@ -906,7 +906,7 @@ test('repères chanteurs : transfert vers un autre téléphone (lien, code, erre
   await page.click(row('dora').querySelector('[data-identity-share]'));
   assert.equal(page.$('shareTitle').textContent, 'Accès à Dora');
   assert.equal(page.$('shareQrBox').hidden, true);
-  assert.equal(page.$('shareUrl').hidden, true);
+  assert.equal(page.$('lienAcces').hidden, true);
   assert.equal(page.$('shareLinkActions').hidden, true);
   assert.match(page.$('shareHelp').textContent, /saisis ce code/);
   assert.match(page.$('shareCodeHelp').textContent, /ouvrir la page karaoké du bar \(si elle demande un prénom, toucher d’abord « Déjà inscrit \? J’ai un code »\), toucher « Je suis … »/);
@@ -6320,7 +6320,7 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   const sections = page.doc.body.querySelector('main').querySelectorAll('section').filter(node => node.attrs['data-tab'] === 'plus');
   assert.deepEqual(sections.map(node => node.querySelector('h2').textContent.replace(/\s+\d+$/, '')),
     ['Battle KaraFun', 'Fermeture du bar', 'Premiers pas', 'KaraFun', 'Spotify pendant les silences', 'Règles de la soirée', 'Accès et QR',
-      'Nom et logo du bar', 'Statistiques et journal', 'Mise à jour', 'Fin de soirée']);
+      'Nom et logo du bar', 'Statistiques et journal', 'Mise à jour', 'Suivi à distance', 'Fin de soirée']);
   const summaries = node => node.querySelectorAll('summary').map(summary => summary.textContent);
   assert.deepEqual(summaries(sections[0]), ['Avant de montrer le QR KaraFun : vérifications, réglages et notifications', 'Comment ça marche ?']);
   assert.deepEqual(summaries(sections[1]).at(-1), 'Comment ça marche ?');
