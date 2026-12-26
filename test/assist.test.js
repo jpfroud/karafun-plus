@@ -237,7 +237,8 @@ test('rapport : clés du contrat, réglages complets, aucun nom ni secret, aucun
   const { status, json: report, text } = await app.staff('/api/staff/report');
   assert.equal(status, 200);
   assert.deepEqual(Object.keys(report), ['format', 'sentAt', 'startedAt', 'version', 'mode', 'karafun', 'persistence', 'activity', 'evening', 'past', 'update', 'order',
-    'options', 'tonight', 'karafunTells', 'firstSteps', 'alerts', 'errors', 'bugs', 'assist']);
+    'options', 'tonight', 'karafunTells', 'firstSteps', 'alerts', 'errors', 'bugs', 'assist', 'songAllowance']);
+  assert.equal(report.songAllowance, null, 'aucune limite lue');
   assert.deepEqual([report.format, report.mode, report.order, report.assist, report.update], [1, 'server', null, 1, { possible: false, phase: 'idle', offers: [] }]);
   assert.deepEqual(Object.keys(report.evening), ['id', 'startedAt', 'closingAt', 'tables', 'present', 'waiting', 'sung']);
   assert.deepEqual([report.evening.tables, report.evening.present], [1, 2]);
