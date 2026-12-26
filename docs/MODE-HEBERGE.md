@@ -23,7 +23,12 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "text": "Entretien mardi de 9 h à 10 h.",
     "link": { "text": "En savoir plus", "url": "https://exemple.fr/entretien" }
   },
-  "serviceEndsAt": "2026-12-26T02:00:00+01:00"
+  "serviceEndsAt": "2026-12-26T02:00:00+01:00",
+  "clientAccess": {
+    "open": false,
+    "until": null,
+    "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
+  }
 }
 ```
 
@@ -38,6 +43,9 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `message.text` | texte, 300 caractères | aucun message |
 | `message.link` | `text` (40 caractères) et `url` | message sans lien |
 | `serviceEndsAt` | date ISO 8601 avec fuseau (`Z` ou `+01:00`) | aucune annonce |
+| `clientAccess.open` | `true` ou `false` | accès toujours ouvert |
+| `clientAccess.until` | date ISO 8601 avec fuseau | aucune heure de fin |
+| `clientAccess.link` | `text` (40 caractères) et `url` | aucun lien |
 
 Une `url` commence par `https://`, tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
 
@@ -64,3 +72,25 @@ Les clients ne reçoivent que le nom du bar.
 | clé inconnue | elle est ignorée |
 
 Chaque problème est écrit une fois au journal du serveur, à une ligne qui commence par « Réglages de l'hébergeur ». La soirée continue dans tous les cas.
+
+## Le guide « Premiers pas »
+
+Sur une installation neuve, la page du bar ouvre seule un guide en six étapes, jusqu'à la première chanson lancée. Il reprend où il en était, même sur un autre appareil. L'hébergeur peut y conduire et suivre l'avancement.
+
+**Y conduire.** L'adresse de la page du bar, suivie de `#premiers-pas`, ouvre le guide à l'étape en cours.
+
+**Annoncer l'accès des téléphones.** L'étape 4 demande de scanner un QR. Avec `clientAccess.open` à `false`, l'écran dit « Accès du téléphone en cours d'ouverture… », et montre `clientAccess.link` après 15 secondes. Le QR paraît dès que `open` passe à `true`. `clientAccess` renseigne le guide ; il n'ouvre ni ne ferme rien.
+
+**Suivre l'avancement.** `GET /api/staff/first-steps`, avec la clé du bar dans l'en-tête `x-staff-key` :
+
+```json
+{ "done": false, "step": "settings", "karafun": "connected" }
+```
+
+| Champ | Valeurs |
+|---|---|
+| `done` | `true` quand le guide est terminé ou passé, et pour un bar qui servait déjà avant lui |
+| `step` | `where` (où est KaraFun), `remote` (Télécommande), `settings` (réglages), `try` (essai au téléphone), `welcome` (accueil des clients), `ready` (c'est prêt) |
+| `karafun` | `never` (aucun code n'a jamais marché), `connected` ou `lost` |
+
+La réponse ne contient ni code KaraFun, ni prénom, ni titre. Un guide rouvert plus tard garde `done` à `true`, et `step` suit l'écran.

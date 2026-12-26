@@ -13,10 +13,11 @@ const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test')
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const MIN = 60000;
-const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null };
-const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null };
+const OFF = { appName: null, barName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null };
+const VIEW_OFF = { appName: null, backLink: null, message: null, serviceEndsAt: null, clientAccess: null };
 const FULL = { appName: 'Mon karaoké', barName: 'Le Petit Bar', backLink: { text: 'Mon espace', url: 'https://exemple.fr/espace?bar=1' },
-  message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } } };
+  message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } },
+  clientAccess: { open: false, until: null, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/espace' } } };
 
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));
@@ -67,6 +68,7 @@ test('valeur abîmée : elle seule est écartée, et le journal le dit une fois'
     backLink: ['https://exemple.fr', { text: 'x' }, { url: 'https://exemple.fr' }, ...['http://exemple.fr', 'javascript:alert(1)', ' https://exemple.fr',
       '//exemple.fr', 'data:text/html,x', 'https://', 'https://moi:secret@exemple.fr', `https://exemple.fr/${'x'.repeat(500)}`, 5].map(url => ({ text: 'x', url }))],
     message: ['texte', [], {}, { text: 3 }, { level: 'info' }],
+    clientAccess: [true, 'oui', [], {}, { open: 'false' }, { open: null }, { open: 0 }],
     serviceEndsAt: [0, 'demain', '2026-12-26', '2026-12-26T02:00:00', '2026-13-40T02:00:00Z', {}],
   };
   for (const [key, values] of Object.entries(bad)) for (const value of values) {
@@ -82,6 +84,15 @@ test('valeur abîmée : elle seule est écartée, et le journal le dit une fois'
   assert.deepEqual(read({ message: { level: 'rouge', text: 'Bonjour', link: { text: 'x', url: 'http://exemple.fr' } } }).message,
     { level: 'info', text: 'Bonjour', link: null }, 'le texte reste, sans son lien');
   assert.match(log[0], /message\.level .*message\.link /);
+});
+
+test('accès des clients : ouvert, fermé, et une partie abîmée écartée seule', t => {
+  const { read, log } = reader(t);
+  const until = '2026-12-26T01:30:00+01:00';
+  assert.deepEqual(read({ clientAccess: { open: true, until } }).clientAccess, { open: true, until: Date.parse(until), link: null });
+  assert.deepEqual(read({ clientAccess: { open: false, until: 'tard', link: { text: 'x', url: 'http://exemple.fr' } } }).clientAccess,
+    { open: false, until: null, link: null });
+  assert.match(log[0], /clientAccess\.until .*clientAccess\.link /);
 });
 
 test('textes trop longs : coupés, sans casser un emoji', t => {

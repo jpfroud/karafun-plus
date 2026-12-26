@@ -1,0 +1,59 @@
+/* Guide « Premiers pas » et aide « Voir où » : chargé avec first-steps.js. */
+.first-steps { width: min(560px, calc(100vw - 28px)); }
+.first-steps .fs-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.first-steps .fs-head h2 { margin: 2px 0 0; font-size: 24px; line-height: 1.2; }
+.first-steps .fs-head .eyebrow { margin: 0; }
+.first-steps .alert-close { appearance: none; flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 22px; line-height: 1; cursor: pointer; }
+.first-steps .fs-progress { display: flex; gap: 4px; margin: 12px 0 16px; }
+.first-steps .fs-progress i { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.first-steps .fs-progress i.on { background: var(--accent); }
+.first-steps fieldset { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+.first-steps legend { padding: 0; margin-bottom: 8px; font-weight: 700; }
+.first-steps .fs-choice { display: flex; gap: 10px; align-items: center; min-height: 48px; padding: 10px 14px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); cursor: pointer; }
+.first-steps .fs-choice:has(input:checked) { border-color: var(--accent); }
+.first-steps .fs-choice:has(input:focus-visible) { outline: 3px solid var(--accent-2); outline-offset: 2px; }
+.first-steps .fs-choice input { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
+.first-steps .fs-looks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.first-steps .fs-looks .fs-choice { flex-direction: column; align-items: flex-start; margin: 0; padding: 10px; }
+.first-steps .fs-looks img { display: block; width: 100%; max-width: 150px; height: auto; margin-bottom: 6px; border-radius: 8px; }
+.first-steps .fs-steps, .first-steps .fs-memo { margin: 0 0 14px; padding-left: 26px; }
+.first-steps .fs-steps li, .first-steps .fs-memo li { margin-bottom: 8px; }
+.first-steps .fs-steps li::marker, .first-steps .fs-memo li::marker { color: var(--accent); font-weight: 800; }
+.first-steps .fs-shot { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin: 0 0 14px; }
+.first-steps .fs-picture { position: relative; display: block; flex: 1 1 240px; min-width: 0; }
+.first-steps .fs-picture img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.first-steps .fs-mark { position: absolute; border: 3px solid var(--warn); border-radius: 10px; box-shadow: 0 0 0 2px #000a; }
+.first-steps .fs-mark b { position: absolute; top: -13px; right: -11px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--warn); color: var(--bg); font-size: 14px; }
+/* La fenêtre de KaraFun en petit : où regarder. */
+.first-steps .fs-window { position: relative; flex: none; width: 104px; aspect-ratio: 16 / 9; border: 1px solid var(--muted); border-radius: 5px; overflow: hidden;
+  background: linear-gradient(var(--muted) 0 0) 0 5px / 100% 1px no-repeat, linear-gradient(var(--line) 0 0) 0 6px / 12% 100% no-repeat, var(--bg); }
+.first-steps .fs-window i { position: absolute; top: 6px; bottom: 0; left: 48%; border-left: 1px solid var(--line); }
+.first-steps .fs-window.fs-stage i { left: 56%; bottom: 26%; }
+.first-steps .fs-window em { position: absolute; border: 2px solid var(--warn); border-radius: 3px; min-width: 9px; min-height: 9px; }
+.first-steps .fs-code label { display: block; margin-bottom: 6px; font-weight: 700; }
+.first-steps .fs-code .row { flex-wrap: wrap; }
+.first-steps .fs-code input { flex: 1 1 130px; width: auto; min-width: 0; font-size: 20px; }
+.first-steps .fs-note { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.first-steps .fs-note p { margin: 0 0 8px; }
+.first-steps .fs-note.ok { border-color: var(--ok); }
+.first-steps .fs-note.bad { border-color: var(--warn); }
+.first-steps .fs-ticks { list-style: none; margin: 12px 0; padding: 0; }
+.first-steps .fs-ticks li { padding: 4px 0; color: var(--muted); }
+.first-steps .fs-ticks li.done { color: var(--text); }
+.first-steps .fs-ticks li.done > span:first-child { color: var(--ok); font-weight: 800; }
+.first-steps .fs-qr { display: block; width: min(240px, 100%); height: auto; margin: 12px auto; border-radius: 12px; background: #fff; }
+.first-steps .fs-apps { display: flex; gap: 8px; margin: 12px 0; }
+.first-steps .fs-apps .btn { min-height: 44px; }
+.first-steps .fs-apps .on { border-color: var(--accent); }
+.first-steps .fs-help h3 { margin: 18px 0 8px; }
+.first-steps .fs-foot { position: sticky; bottom: -20px; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px -20px 0; padding: 12px 20px; background: var(--surface); }
+.first-steps .fs-foot:empty { display: none; }
+.first-steps .fs-foot .btn { flex: 1 1 140px; }
+.first-steps .fs-side { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.first-steps .fs-side .btn { min-height: 44px; background: transparent; border-color: transparent; color: var(--muted); }
+.first-steps .fs-side .btn:only-child { margin-left: auto; }
+@media (max-width: 480px) {
+  .first-steps { width: 100vw; max-width: 100vw; height: 100%; max-height: 100%; margin: 0; border: 0; border-radius: 0; padding: 16px; }
+  .first-steps .fs-foot { bottom: -16px; margin-inline: -16px; padding-inline: 16px; }
+  .first-steps .fs-window { width: 84px; }
+}

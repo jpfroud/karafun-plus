@@ -4,6 +4,8 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 ## L'essentiel en une page
 
+**La toute première fois**, la page du bar ouvre seule « Premiers pas » : six étapes, avec les images de KaraFun, jusqu'à la première chanson lancée. Ensuite, il se retrouve dans « Plus ».
+
 **Avant l'ouverture**
 
 1. Double-clique sur `KaraFun Plus.exe` : la page du bar s'ouvre. Sur un serveur Linux, la file est déjà allumée : ouvre la page du bar par son lien.
@@ -69,6 +71,21 @@ Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR d
 
 ## Démarrage en un clic et essai à la maison
 
+### Le guide « Premiers pas »
+
+Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi. Pour le rouvrir : « Plus » → « Premiers pas ».
+
+1. **Où est KaraFun ?** Sur cet ordinateur ou un autre, KaraFun ou KaraFun Stage.
+2. **Allumer la Télécommande**, puis recopier son code.
+3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul ; le reste se confirme par « C’est fait ».
+4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite.
+5. **Accueillir les clients** : tables, personnes seules ou soirée privée, avec leurs QR.
+6. **C'est prêt** : ce qu'il faut faire chaque soir.
+
+La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
+
+### Lancer la file
+
 1. Sur le PC du bar, décompresse **entièrement** `KIT-BAR-KARAFUN.zip`, puis double-clique sur `KaraFun Plus.exe` dans le dossier `karaoke-bar`. Le kit contient Node.js et les dépendances : ni Node.js ni outil de développement ne sont à installer.
 
    KaraFun reste à installer séparément. Le lanceur le démarre s'il le trouve aux emplacements Windows habituels ou au chemin indiqué par `KARAFUN_EXE`. Sinon, lance KaraFun manuellement. `DEMARRER.bat` reste disponible en secours pour afficher les messages techniques.
@@ -120,6 +137,8 @@ Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR d
 | « Musique d'attente » | désactivée | à vérifier à l'œil |
 
 Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a plusieurs réglages à corriger, la page montre le plus grave et rappelle les suivants dessous (« Ensuite : … »). Fermée avec **×**, une alerte revient si le réglage est corrigé puis changé de nouveau.
+
+**« Voir où ».** Chaque alerte qui demande un geste dans KaraFun, et le rappel de début de soirée, ont ce bouton. Il montre l'endroit exact sur une image de KaraFun, ou de KaraFun Stage. Les images viennent de Windows.
 
 **Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « C’est fait » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
 
