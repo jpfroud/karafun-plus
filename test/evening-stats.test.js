@@ -2150,6 +2150,8 @@ const NOT_CITING_TYPES = new Map([
     'defer.requested', 'duo.left', 'duo.openExpired', 'evening.closed', 'evening.started', 'karafun.foreignSong', 'karafun.released', 'karafun.renamed',
     'karaoke.phase', 'queue.sample', 'send.unconfirmed', 'settings.changed', 'song.settingsCaughtUp', 'song.settingsReset',
     'songLength.removed', 'spotify', 'stage.ended', 'stage.restarted',
+    // Geste de l'assistance (mode hébergé) : l'auteur et le geste, sans son contenu.
+    'staff.assist',
     // Un prénom par téléphone (18 décembre 2026) : demande d'un téléphone et
     // réponse du bar, par table, sans nommer personne.
     'phone.granted', 'phone.refused', 'phone.requested'].map(type => [type, 'sans champ']),
@@ -2167,7 +2169,7 @@ const NOT_ACTIVITY_TYPES = [
   'karaoke.phase', 'notice.sent', 'person.bonus', 'person.gaveSpot', 'person.left', 'person.reactivated', 'person.renamed',
   'person.seen', 'person.transferred', 'phone.granted', 'phone.refused', 'phone.requested', 'presence.asked', 'presence.confirmed', 'presence.skipped', 'presence.stillHere',
   'queue.entered', 'queue.sample', 'send.unconfirmed', 'settings.changed', 'song.removed', 'song.reordered', 'song.settings',
-  'song.settingsCaughtUp', 'song.settingsReset', 'songLength.refused', 'songLength.removed', 'spotify', 'staff.absent',
+  'song.settingsCaughtUp', 'song.settingsReset', 'songLength.refused', 'songLength.removed', 'spotify', 'staff.absent', 'staff.assist',
   'staff.move', 'staff.next', 'staff.play', 'staff.queueClearStopped', 'staff.queueCleared', 'staff.recalculate', 'staff.undo',
   'stage.ended', 'stage.restarted', 'table.bonus', 'table.headcount', 'table.left', 'table.renamed', 'turn.sent', 'turn.unsent',
   'person.moved',

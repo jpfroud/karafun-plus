@@ -18,6 +18,7 @@
 </header>
 <p id="oneNight" class="one-night" hidden>Soirée unique : rien ne sera gardé.</p>
 <p id="eveningLine" class="one-night" hidden></p>
+<p id="assistLine" class="assist-line" role="status" hidden></p>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
 <main class="staff-layout">
@@ -442,7 +443,10 @@
   const sessionStore = () => { try { return window.sessionStorage || null; } catch (_) { return null; } };
   const urlKey = new URLSearchParams(location.search).get('key') || '';
   let keptKey = ''; try { keptKey = sessionStore()?.getItem('bar-key') || ''; } catch (_) { /* onglet sans mémoire */ }
-  const key = urlKey || keptKey;
+  // Mode assistance (mode hébergé) : le serveur l'écrit sur la page. Ni clé ni
+  // geste automatique ; ce que le serveur refuserait est caché (app.css) ou grisé.
+  const ASSIST = document.body?.dataset?.assist || '';
+  const key = ASSIST ? '' : urlKey || keptKey;
   const kq = key ? `?key=${encodeURIComponent(key)}` : '';
   // Vrai si l'onglet garde cette clé : le retour de Spotify la retrouvera.
   const keyKept = () => { try { return sessionStore()?.getItem('bar-key') === key; } catch (_) { return false; } };
@@ -607,11 +611,12 @@
   // Une requête qui n'atteint pas le serveur dit « Connexion perdue… », pas
   // le message du navigateur ; un refus garde son statut et son code.
   async function post(path, body) {
+    if (ASSIST === 'view') throw new Error('Vous regardez seulement : rien n’est changé.');
     let r;
     try { r = await fetch(path + kq, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-staff-key': key }, body: JSON.stringify(body || {}) }); }
     catch (_) { throw Object.assign(new Error('Connexion perdue : réessaie dans un instant.'), { status: 0, code: 'NETWORK' }); }
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw Object.assign(new Error(j.error || 'Erreur'), { status: r.status, code: j.code || null });
+    if (!r.ok) throw Object.assign(new Error(j.error || j.message || 'Erreur'), { status: r.status, code: j.code || null });
     return j;
   }
   // Réponse { ok: false, message } (KaraFun limite les essais…) : toast d'erreur.
@@ -948,6 +953,7 @@
   // (jamais pour une soirée unique, S.oneNight).
   let guideOffered = false, phoneTold = false;
   function offerGuide() {
+    if (ASSIST) return;
     if (!guideOffered) {
       guideOffered = true;
       // Téléphone qui vient de scanner le QR du bar : son icône, une seule fois.
@@ -1550,6 +1556,20 @@
       toIndex: Number(target.dataset.visibleIndex) }, 'File réordonnée');
   }
 
+  // Ce que l'état du mode assistance ne contient jamais (lib/assist.js).
+  const ASSIST_MISSING = { ips: [], log: [], soloInvitations: [], phoneRequests: [], phoneShares: [], previousEvening: [] };
+  if (ASSIST) {
+    $('assistLine').hidden = false;
+    $('assistLine').textContent = ASSIST === 'act' ? 'Vous agissez à la place du bar' : 'Vous regardez';
+  }
+  // Regarder : les champs se lisent sans se laisser changer, recherches exceptées.
+  function lockFields() {
+    if (ASSIST !== 'view') return;
+    for (const field of document.querySelectorAll('main input:not([type="search"]), main select, dialog input:not([type="search"]), dialog select')) {
+      if (field.id !== 'identityTable') field.inert = true;
+    }
+  }
+
   async function load() {
     const number = ++loadsStarted;
     try {
@@ -1557,6 +1577,7 @@
       if (!r.ok) throw new Error(r.status === 403 ? 'Accès réservé aux gérants.' : 'Serveur indisponible');
       const previousBattle = S?.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
       S = await r.json();
+      if (ASSIST) S = { ...ASSIST_MISSING, ...S, kf: S.kf && { ...S.kf, events: [], username: 'le compte de la file' } };
       missedLoads = 0;
       // Mode serveur seulement : la clé de l'adresse est gardée pour cet onglet.
       if (urlKey && S.app?.mode === 'server') { try { sessionStore()?.setItem('bar-key', urlKey); } catch (_) { /* onglet sans mémoire */ } }
@@ -1567,6 +1588,7 @@
       // sinon une alerte suivante les ressortirait à sa réouverture.
       for (const [saved, keep] of savedKeep) if (!keep()) { savedKeep.delete(saved); savedAt.delete(saved); }
       if (!dragging) render();
+      lockFields();
       offerGuide();
       const currentBattle = S.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
       document.title = S.battle?.phase === 'requested' ? `🎤 Battle demandée — ${appName()}` : `${appName()} — page du bar`;
@@ -1581,8 +1603,8 @@
       }
     } catch (e) {
       const updating = updateSending || !!S?.update?.busy;
-      $('kfPill').textContent = updating ? 'Mise à jour…' : key && S?.hosted ? serviceEnded() ? 'Service terminé' : 'Service injoignable' :
-        key ? 'Programme arrêté ?' : 'Clé du bar manquante';
+      $('kfPill').textContent = updating ? 'Mise à jour…' : (key || ASSIST) && S?.hosted ? serviceEnded() ? 'Service terminé' : 'Service injoignable' :
+        ASSIST || key ? 'Programme arrêté ?' : 'Clé du bar manquante';
       $('kfPill').className = updating ? 'pill warn' : 'pill bad';
       if (updating) $('serverUpdateStatus').textContent = 'Mise à jour en cours : reconnexion automatique…';
       if (S?.hosted && ++missedLoads > 1) renderAlerts();
@@ -1920,9 +1942,11 @@
   }
   // Message de l'hébergeur (une alerte ne se ferme pas), puis fin de service.
   function hostAlerts() {
-    const { message, serviceEndsAt: end } = S.hosted || {};
+    const { message, assistance, serviceEndsAt: end } = S.hosted || {};
     const left = end ? end - S.now : 0;
     return [
+      ...(assistance ? [{ key: 'assistance', cls: ' info', keep: true, link: assistance.link,
+        text: `Quelqu’un vous aide en ce moment : ${assistance.mode === 'act' ? 'il peut agir à votre place' : 'il regarde votre page'}.` }] : []),
       ...(message ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
         cls: message.level === 'alert' ? ' rights-alert' : ' info' }] : []),
       ...(!end || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
@@ -3054,7 +3078,7 @@
       : 'Mode Wi-Fi local : les QR codes ne fonctionneront que sur le réseau local du PC. Les téléphones sans Wi-Fi ne pourront pas les ouvrir.';
     $('accessMode').style.color = publicHttps ? 'var(--ok, #167348)' : 'var(--warn, #a35b00)';
     const staffQrSource = '/qr/staff.svg' + kq;
-    if ($('staffQr').getAttribute('src') !== staffQrSource) $('staffQr').src = staffQrSource;
+    if (!ASSIST && $('staffQr').getAttribute('src') !== staffQrSource) $('staffQr').src = staffQrSource;
     // L'hébergeur a sa propre connexion : ce QR n'y suffit pas.
     $('staffAccess').hidden = !!S.hosted?.staffPhoneLink;
     $('staffPhones').hidden = !S.staffPhones;

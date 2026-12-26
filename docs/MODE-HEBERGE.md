@@ -31,7 +31,12 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
   },
   "closeEveningLink": { "text": "Fermer la soirée", "url": "https://exemple.fr/espace" },
-  "oneNight": false
+  "oneNight": false,
+  "assistance": {
+    "mode": "view",
+    "until": "2026-12-26T00:15:00+01:00",
+    "link": { "text": "Arrêter", "url": "https://exemple.fr/espace" }
+  }
 }
 ```
 
@@ -52,6 +57,9 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `clientAccess.link` | `text` (40 caractères) et `url` | aucun lien |
 | `closeEveningLink` | `text` (40 caractères) et `url` | aucun lien |
 | `oneNight` | `true` ou `false` | soirée ordinaire |
+| `assistance.mode` | `view` ou `act` | aucun bandeau |
+| `assistance.until` | date ISO 8601 avec fuseau | aucun bandeau |
+| `assistance.link` | `text` (40 caractères) et `url` | bandeau sans lien |
 
 Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton propre poste), tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
 
@@ -65,6 +73,7 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Fin de service** : annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
 - **Fermer la soirée** : `closeEveningLink` paraît dans « Plus » → « Fin de soirée ». L'application ne ferme rien elle-même : le lien mène à la page de l'hébergeur. Retire-le du fichier quand aucune soirée n'est ouverte.
 - **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
+- **Assistance en cours** : « Quelqu'un vous aide en ce moment », et si cette personne regarde ou peut agir. Ce bandeau ne se ferme pas ; il disparaît à l'heure `until`.
 - **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
 Les clients ne reçoivent que le nom du bar.
@@ -126,3 +135,65 @@ Sur une installation neuve, la page du bar ouvre seule un guide en huit étapes,
 | `karafun` | `never` (aucun code n'a jamais marché), `connected` ou `lost` (coupé, ou déconnecté exprès) |
 
 La réponse ne contient ni code KaraFun, ni prénom, ni titre. Un guide rouvert plus tard garde `done` à `true`, et `step` suit l'écran.
+
+## Le rapport d'état
+
+`GET /api/staff/report`, avec la clé du bar dans l'en-tête `x-staff-key`, dit où en est le bar : `200` et un objet JSON, `403` sans la clé. Hors du mode hébergé, la route n'existe pas (`404`). La lire ne change rien et ne compte pas comme une activité.
+
+Il ne contient que des nombres, des dates, des états et des réglages. Jamais un prénom, un nom de table, un titre, une adresse, un code, un compte ni le texte d'une erreur.
+
+| Champ | Sens |
+|---|---|
+| `format` | `1` ; change seulement si un champ change de sens |
+| `sentAt`, `startedAt`, `version`, `mode` | heure du rapport, démarrage de l'application, sa version, `server` |
+| `karafun`, `persistence` | mêmes mots que `/readyz` |
+| `activity` | `playing` (un titre est en scène, `null` sans KaraFun), `lastSongAt`, `lastAt` (dernier vrai geste ; une page qui se relit seule n'en est pas un) |
+| `evening` | la soirée en cours, ou `null` : `id`, `startedAt`, `closingAt`, `tables`, `present`, `waiting`, `sung` |
+| `past` | les dix dernières soirées finies : `id`, `startedAt`, `endedAt`, `people`, `sung` |
+| `update`, `order` | rien à proposer : l'hébergeur tient la version |
+| `options` | chaque option du bar : `value` ce soir, `factory` d'usine, `barDefault` enregistrée par le bar |
+| `tonight` | `auto`, `autoPlay`, `duoOnly` |
+| `karafunTells` | ce que KaraFun transmet de ses réglages et de ses droits, ou `null` |
+| `firstSteps` | où en est le guide, et ce que le bar a coché lui-même (`confirmed`) |
+| `alerts` | clés des alertes visibles : `rotation`, `admin`, `guests`, `askOptions`, `permission`, `persistence`, `recovered`, `sync`, `evening` |
+| `errors` | pannes des sept derniers jours : `code`, `at` (la dernière), `count` |
+| `assist` | `1` : cette version connaît l'assistance |
+
+- Une valeur que l'application ne connaît pas vaut `null`, jamais 0. Une clé inconnue s'ignore.
+- Une soirée commence à la première personne inscrite ou au premier titre, pas quand le bar prépare ses tables. Elle finit le matin, comme la fin automatique.
+- « En solo » n'est pas comptée dans `tables`, la table d'essai du guide ne compte nulle part.
+- La dernière activité, les soirées passées et les pannes sont gardées dans `data/suivi.json`.
+
+## Assistance
+
+L'hébergeur peut présenter la page du bar à quelqu'un qui l'aide, sans lui donner la clé. Il ajoute à chaque requête l'en-tête `X-Karaoke-Assist` :
+
+| Valeur | Effet |
+|---|---|
+| `view` | regarder : la page, ses fichiers et son état |
+| `act` | regarder et agir : les gestes de la liste ci-dessous |
+| autre valeur | `403`, code `ASSIST_MODE` |
+
+**Ce que l'hébergeur garantit.** Il ajoute l'en-tête lui-même et retire celui qui viendrait du navigateur. Il n'envoie jamais `X-Karaoke-Staff-Entry` ni la clé du bar en même temps. Il vérifie d'abord `"assist": 1` dans le rapport : une version plus ancienne ignorerait l'en-tête. Il reconnaît la personne, a l'accord du bar, remplit `assistance` dans `hebergeur.json` et arrête à l'heure dite : l'application ne coupe rien à `until`.
+
+**Conditions.** L'en-tête compte seulement sur le port du bar, avec l'hôte de `KARAOKE_STAFF_URL`, depuis un relais de `KARAOKE_TRUSTED_PROXIES`. Ailleurs, il est ignoré. Il l'emporte sur la clé du bar, qui n'ajoute rien.
+
+**Regarder** ouvre `/`, `/staff`, `/app.css`, `/bar-logo.js`, `/icon-180.png`, `/icon-192.png`, `/logo/*` et `/api/staff/state`, en `GET` et `HEAD`. Le reste répond `403`, code `ASSIST_VIEW`.
+
+**Agir** ajoute ces `POST` de `/api/staff/` :
+
+| Geste | Routes |
+|---|---|
+| réglages de la soirée, sauf Spotify, l'adresse des QR et « Nouvelle soirée automatique le matin » | `settings` |
+| heure de fermeture | `closing` |
+| commandes de KaraFun : lecture, suivant, relance, absent, retrait, tonalité, tempo, volumes | `kf` |
+| file | `move`, `remove`, `remove-many`, `/api/staff/songs-too-long/remove`, `/api/staff/song/settings`, `queue-recalculate`, `queue-optimize`, `manual-change-undo`, `priority-undo`, `reconcile-pending` |
+| nom et taille d'une table qui existe | `/api/staff/table/rename`, `table` |
+
+Le reste répond `403`, code `ASSIST_REFUSED` : nouvelle soirée, connexion à KaraFun, QR, invitations, Spotify, mise à jour, exports. Un geste envoyé par la page d'un autre site l'est aussi : `Sec-Fetch-Site` vaut `same-origin` ou, s'il manque, `Origin` est absent ou celui de la page du bar. Le relais transmet donc ces deux en-têtes tels quels.
+
+Un geste répond `{ "ok": true }`, ou `{ "ok": false, "message": "…", "code": null }`. Il est écrit au journal de la soirée, sans son contenu, et ne compte pas comme une activité du bar.
+
+**L'état envoyé** ne contient ni code, ni compte KaraFun ou Spotify, ni clé, ni adresse, ni note privée, ni photo, ni journal. Les prénoms, les noms de tables et les titres de la file y sont : l'accord demandé au bar doit le dire.
+
+**La page** dit « Vous regardez » ou « Vous agissez à la place du bar », et cache ce qui est refusé. Le message « Tout est prêt : lance … » n'y paraît que pour qui peut agir, sans sa croix.
