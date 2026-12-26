@@ -42,7 +42,7 @@ La soirée anonymisée est dans le dépôt, et la mesure se refait en une comman
 
 - scanner le QR de la table, donner son prénom, chercher un titre ;
 - voir son rang et une heure estimée, être prévenu quand c'est bientôt son tour, même téléphone verrouillé ;
-- garder la page comme une application, s'il le veut : son icône rouvre directement sa place ;
+- garder la page comme une application, s'il le veut : son icône, au nom du bar, rouvre directement sa place et scanne le QR du soir ;
 - chanter à deux, avec quelqu'un de sa table ou de l'autre bout de la salle ;
 - proposer une Battle KaraFun et la faire voter ;
 - venir seul : un QR personnel donne sa propre place ;
@@ -82,7 +82,7 @@ flowchart LR
     S --> D[("Soirée enregistrée<br>en continu")]
 ```
 
-- **Un seul programme**, en Node.js, sans framework ni base de données : deux dépendances en production.
+- **Un seul programme**, en Node.js, sans framework ni base de données : trois dépendances en production.
 - **Il survit aux coupures.** La soirée est enregistrée à chaque changement ; après un arrêt, un redémarrage ou une coupure de KaraFun, chacun garde sa place.
 - **Il suit KaraFun tel qu'il est** : la file réelle fait foi, et un envoi interrompu attend une vérification du bar au lieu de partir deux fois.
 

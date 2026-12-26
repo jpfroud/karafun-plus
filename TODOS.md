@@ -10,7 +10,7 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 - [Bilan de rotation : les attentes avant l'équilibre des passages](#bilan-de-rotation--les-attentes-avant-léquilibre-des-passages) (P2)
 - [Contrôle du protocole KaraFun](#contrôle-du-protocole-karafun) (P3)
 - [Accord au masculin dans d'autres messages de la page participant](#accord-au-masculin-dans-dautres-messages-de-la-page-participant) (P3)
-- [Notifications : répondre dans la notification, application au nom du bar](#notifications--répondre-dans-la-notification-application-au-nom-du-bar) (P3)
+- [Notifications : répondre dans la notification, application au logo du bar](#notifications--répondre-dans-la-notification-application-au-logo-du-bar) (P3)
 - [Demandes d'une personne passée à une autre table](#demandes-dune-personne-passée-à-une-autre-table) (P3)
 - [Étendre l'exclusion d'un appel : nouvelle place, refus « Duo ? » d'avant l'appel](#étendre-lexclusion-dun-appel--nouvelle-place-refus--duo---davant-lappel) (P3)
 - [Mot de l'auteur d'un appel de duo : le couper, l'effacer, le corriger](#mot-de-lauteur-dun-appel-de-duo--le-couper-leffacer-le-corriger) (P3)
@@ -137,16 +137,16 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 **Priority:** P3
 **Depends on:** Rien.
 
-### Notifications : répondre dans la notification, application au nom du bar
+### Notifications : répondre dans la notification, application au logo du bar
 
 **What:** Deux compléments aux notifications et à l'application du 25 décembre 2026, à choisir séparément :
 
 - mettre « Je suis là » et « Oui / Non » dans la notification même (Android ; l'iPhone n'affiche pas ces boutons) ;
-- donner à l'application installée le nom et le logo du bar, à la place de « Karaoké » et du micro.
+- donner à l'application installée le logo du bar, à la place du micro (son nom y est depuis le 26 décembre 2026).
 
-**Why:** Répondre sans rouvrir la page, c'est moins de passages sautés faute de « Je suis là ». Le bar à la place de « Karaoké », c'est son nom sur le téléphone de ses clients.
+**Why:** Répondre sans rouvrir la page, c'est moins de passages sautés faute de « Je suis là ». Le logo à la place du micro, c'est le bar reconnu d'un coup d'œil sur le téléphone de ses clients.
 
-**Context:** Non construits : ils changent ce que voient les chanteurs. Départs : `actions` dans `lib/phone-alerts.js` et `public/sw.js`, avec un jeton d'un seul usage, puisque le service worker n'a pas ceux de la page ; un manifeste rendu par `server.js` à la place du fichier.
+**Context:** Non construits : ils changent ce que voient les chanteurs. Départs : `actions` dans `lib/phone-alerts.js` et `public/sw.js`, avec un jeton d'un seul usage, puisque le service worker n'a pas ceux de la page ; pour le logo, des icônes PNG de 180, 192 et 512 px tirées de l'image du bar, puis `withBarName` dans `server.js`.
 
 **Effort:** M (humain) / S (Claude Code + gstack)
 **Priority:** P3

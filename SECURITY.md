@@ -227,6 +227,19 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   dans Safari, et ne propose de le copier que si Safari ne vient pas. Un QR de
   reprise du bar retire la personne à tous les deux.
 
+## QR scanné dans l'application
+
+- **Ce qu'un QR peut ouvrir** (`karaokePage`, `public/client.html`). Seule une
+  page de table de cette même adresse s'ouvre d'elle-même, comme si l'appareil
+  photo l'avait lue. Une page de table d'une autre adresse, en HTTPS seulement,
+  est montrée avec son nom d'hôte et attend un geste. Tout autre contenu est
+  refusé, adresse maquillée comprise (`bar@ailleurs`).
+- **L'image** de la caméra ou de la photo est lue dans le téléphone et n'en sort
+  pas. La caméra s'éteint dès que le lecteur se ferme ou que la page passe
+  derrière.
+- **Le lecteur** (paquet npm `qr`, version figée) est servi par la file, pas par
+  un site tiers : la politique de contenu ne change pas.
+
 ## Risques connus et acceptés
 
 - **Socket.IO 2.x** : le client parle le protocole historique de la

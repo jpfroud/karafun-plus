@@ -1784,8 +1784,8 @@ test('lien mort : la page va à la place que le serveur lui donne ; l’applicat
 
   place = null;
   const back = async page => { page.dispatch(page.document, 'visibilitychange'); await page.settle(); };
-  const texts = { fr: 'Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Nouvelle soirée ? Scanne le QR de ta table avec l’appareil photo et inscris-toi, puis reviens ici : l’application retrouvera ta place.',
-    en: 'This link no longer works: the evening is over or its QR code changed. New night? Scan your table’s QR code with your camera and sign up, then come back here: the app will find your spot.' };
+  const texts = { fr: 'Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Nouvelle soirée ? Scanne le QR de ta table : elle s’ouvre ici. Dans un autre bar, son QR ouvre sa propre page.',
+    en: 'This link no longer works: the evening is over or its QR code changed. New night? Scan your table’s QR code: it opens right here. In another bar, its QR code opens its own page.' };
   const page = await open({ respond, installed: true });
   assertInvalidLink(page, { text: texts.fr });
   assertInvalidLink(await open({ respond, standalone: true, languages: ['en'] }), { who: 'Expired link', conn: 'Expired link', text: texts.en });

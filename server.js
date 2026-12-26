@@ -4586,10 +4586,25 @@ const OPEN_FILES = { '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': J
   ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),
   '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',
   '/icon-180.png': 'image/png', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png', '/badge.png': 'image/png' };
+// Lecteur de QR des téléphones sans le leur (iPhone) : le paquet npm `qr`, que
+// la page des chanteurs ne charge que pour scanner.
+const QR_READER = { '/qr/decode.js': 'qr/decode.js', '/qr/index.js': 'qr' };
 const staticFile = createStaticFiles();
-const sendFile = (res, file, type, code = 200) => fs.readFile(path.join(PUB, file), (err, buf) => {
+// Application posée sur l'écran d'accueil : elle porte le nom du bar, dans la
+// page pour l'iPhone, dans le manifeste pour Android. Rien d'autre n'y change :
+// ce qui l'identifie sur Android reste l'adresse d'où elle vient.
+const APP_TITLE = '<meta name="apple-mobile-web-app-title" content="Karaoké">';
+function withBarName(file, buf) {
+  if (file !== 'client.html' && file !== 'manifest.webmanifest') return buf;
+  const app = barIdentity.app();
+  if (!app) return buf;
+  if (file === 'manifest.webmanifest') return Buffer.from(JSON.stringify({ ...JSON.parse(buf.toString('utf8')), name: app.name, short_name: app.icon }));
+  const title = app.icon.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+  return Buffer.from(buf.toString('utf8').replace(APP_TITLE, () => APP_TITLE.replace('Karaoké', () => title)));
+}
+const sendFile = (res, file, type, code = 200) => fs.readFile(path.resolve(PUB, file), (err, buf) => {
   if (err) return send(res, 404, 'Introuvable', 'text/plain');
-  const { raw, gzip, policy } = staticFile(file, buf), zipped = acceptsGzip(res.req);
+  const { raw, gzip, policy } = staticFile(file, withBarName(file, buf)), zipped = acceptsGzip(res.req);
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
   res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
@@ -8825,6 +8840,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
+      if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);
       // Logo du bar, public comme la page : son adresse change avec lui.
       if (p.startsWith('/logo/')) {
         const logo = barIdentity.logo(p.slice(6));
