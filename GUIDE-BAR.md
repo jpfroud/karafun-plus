@@ -185,6 +185,7 @@ Les clients les voient sans que l'en-tête de leur page prenne plus de place (se
 
 - **en haut de leur page** : le logo remplace le micro 🎤, le nom du bar se place au-dessus de celui de la table ; le nom sert aussi de titre à l'onglet du navigateur ;
 - **à leur arrivée**, dans la fenêtre qui demande leur prénom ;
+- **sous l'icône de l'application**, chez qui la pose sur son téléphone (le nom seulement, pas le logo). Un téléphone n'y montre qu'une douzaine de lettres : au-delà, le nom perd son article (« Comptoir du Port » pour « Le Comptoir du Port ») et le téléphone coupe la suite. Règle le nom avant la soirée : une icône déjà posée garde le sien, et il faut la supprimer puis la reposer pour en changer ;
 - **sur les QR imprimés** : réimprime ceux d'avant si tu veux qu'ils les portent, les anciens restent valables.
 
 Une image du PC ou du téléphone convient : la page la réduit et la pose sur un fond uni. Pour un logo sans fond, choisis « Clair » ou « Sombre » selon ce qui se lit le mieux. Pour les enlever, « Retirer le logo » ou un nom vide, puis « Enregistrer » : la page des clients redevient celle d'origine.
@@ -962,7 +963,11 @@ Une pastille sur l'onglet « Ma table » compte les demandes qui attendent, cell
 | **iPhone ou iPad** (iOS 17.2 ou plus récent), avec Safari, Chrome, Firefox ou Edge | trois gestes, que la page montre : Partager, « Sur l'écran d'accueil », puis ouvrir l'icône, qui propose les notifications. Apple n'accorde aux sites ni bouton d'installation, ni notification dans le navigateur. |
 | **iPhone ou iPad**, avec Brave, Opera, ou une page ouverte dans Instagram, Snapchat… | « Continuer dans Safari » : ces applications ne savent pas poser l'icône. Sa place et ses chansons l'y suivent, sans nouvelle inscription, puis viennent les trois gestes. Brave demande d'abord la permission d'ouvrir Safari. |
 
-**L'application « Karaoké ».** C'est la page elle-même, avec son icône sur le téléphone : gratuite, sans compte, et elle se supprime comme les autres. Elle ouvre directement la place de la personne, sans rescanner. Un autre soir, la personne scanne le QR de sa table et s'inscrit comme d'habitude ; l'application retrouve ensuite cette nouvelle place. Si tu la changes de table en cours de soirée, l'application le dit et montre « Ouvrir ma place ».
+**L'application au nom de ton bar** (« Karaoké » si tu n'en as pas réglé). C'est la page elle-même, avec son icône sur le téléphone : gratuite, sans compte, et elle se supprime comme les autres. Elle ouvre directement la place de la personne, sans rescanner. Si tu la changes de table en cours de soirée, l'application le dit et montre « Ouvrir ma place ».
+
+- **Un autre soir** : elle ouvre l'application, touche « Scanner un QR », vise le QR de sa table et s'inscrit. Tous les QR du bar conviennent : table, personne seule, événement privé, reprise. Scanner avec l'appareil photo marche aussi : l'application retrouve ensuite la place. Le même bouton est en bas de « Ma table ».
+- **Dans un autre bar** qui utilise ce programme : le même bouton montre l'adresse de cet autre bar et l'ouvre dans le navigateur, où il propose sa propre application. Un bar, une icône.
+- **Caméra refusée** : la page propose de prendre le QR en photo. L'image de la caméra et les photos ne quittent pas le téléphone.
 
 Notifications et installation exigent l'**adresse HTTPS** publique (serveur, ou PC avec un tunnel). Une page ouverte en `http://` par le Wi-Fi du PC du bar n'y a pas droit, quel que soit le navigateur : elle ne propose ni l'une ni l'autre.
 
@@ -1072,7 +1077,15 @@ Elle lit d'abord l'état réel de Spotify : elle ne relance pas une musique déj
 
 Spotify est piloté par Internet (Spotify Connect) : il peut jouer sur ce PC, sur celui de KaraFun ou sur une enceinte. Il faut un compte **Spotify Premium**.
 
-Mise en place, une seule fois, **depuis le PC qui fait tourner l'application** : sur [developer.spotify.com](https://developer.spotify.com/dashboard), crée une application avec le compte Spotify du bar (« Web API »), ajoute l'adresse de retour affichée dans le panneau (`http://127.0.0.1:3000/spotify/callback` pour le port habituel), copie son « Client ID » dans le panneau, puis « Se connecter à Spotify ». Choisis ensuite l'appareil qui joue la musique (ouvre Spotify dessus, puis « Vérifier Spotify » pour le voir dans la liste). L'identifiant et le jeton restent dans `data\spotify.json`, jamais dans la page. Sur un serveur Linux, voir DEPLOIEMENT-SERVEUR.md, section Spotify.
+**Le connecter, une seule fois.** « Plus », « Spotify pendant les silences », « Connecter Spotify » :
+
+1. Ouvre [la page « Create app » de Spotify](https://developer.spotify.com/dashboard/create) et connecte-toi avec le compte Spotify Premium du bar. Écris un nom et une description, puis coche « Web API ».
+2. Colle dans « Redirect URIs » l'adresse affichée par la page du bar (bouton « Copier »), puis « Add » et « Save ».
+3. Copie le « Client ID » que Spotify affiche, colle-le dans la page du bar, puis « Se connecter à Spotify ».
+
+Choisis ensuite l'appareil qui joue la musique (ouvre Spotify dessus, puis « Vérifier Spotify » pour le voir dans la liste). Avec le kit Windows, fais-le sur le PC qui fait tourner l'application : ailleurs, la page le demande. Sur un serveur, n'importe quel appareil convient, depuis la page du bar en `https://`. L'identifiant et le jeton restent dans `data\spotify.json` ; le jeton n'est jamais envoyé à la page.
+
+**Avant de t'en servir**, sache que [le règlement de Spotify](https://developer.spotify.com/policy) réserve ses comptes à un usage personnel : il n'autorise ni la diffusion dans un lieu public comme un bar, ni les outils destinés aux entreprises. L'application le permet techniquement ; le choix et ses suites sont les tiens.
 
 **Spotify connecté : la pastille.** L'application vérifie Spotify toutes les minutes (liste des appareils et lecteur), après la connexion, après un choix d'appareil et sur « Vérifier Spotify ». La pastille du panneau, la même sur l'écran Scène dès que Spotify est configuré (la toucher ouvre le panneau), dit où on en est en quelques mots :
 
@@ -1080,7 +1093,7 @@ Mise en place, une seule fois, **depuis le PC qui fait tourner l'application** :
 - « Spotify : aucun appareil » (orange, « Spotify connecté, aucun appareil : ouvre Spotify sur PC du bar ») ;
 - « Spotify injoignable » (rouge, « Spotify injoignable, nouvel essai à 23:42 » : réseau ou Spotify en panne, l'application réessaie seule, 30 secondes puis de plus en plus longtemps, jusqu'à 5 minutes) ;
 - « Spotify refuse la demande » (rouge : Spotify a répondu mais refuse, par exemple compte sans Premium ; la phrase donne sa raison, sans promesse de nouvel essai) ;
-- « Spotify non connecté » (rouge : Spotify a refusé le jeton, touche « Reconnecter Spotify » **depuis le PC du bar** ; sur un serveur Linux, depuis un PC relié au serveur par le tunnel SSH, DEPLOIEMENT-SERVEUR.md, section 15).
+- « Spotify non connecté » (rouge : Spotify a refusé le jeton, touche « Reconnecter Spotify » ; avec le kit Windows, sur le PC du bar).
 
 Une vérification réussie efface l'ancienne erreur.
 
@@ -1190,7 +1203,7 @@ Coupe l'interrupteur avant un karaoké commencé avant 4 h du matin, ou la veill
 
 « Remettre les options par défaut » le remet comme dans tes options par défaut (allumé d'usine).
 
-**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close, ou qui la rouvre (ancien QR, favori, icône de l'écran d'accueil), lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar. Un téléphone déjà inscrit ailleurs ce soir va droit à sa place ; l'application installée le dit : « Scanne le QR de ta table avec l'appareil photo et inscris-toi, puis reviens ici ».
+**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close, ou qui la rouvre (ancien QR, favori, icône de l'écran d'accueil), lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar. Un téléphone déjà inscrit ailleurs ce soir va droit à sa place ; l'application installée propose « Scanner un QR ».
 
 ### Fin de soirée en retard ou impossible
 
@@ -1342,7 +1355,7 @@ Sur un serveur Linux, la clé reste la même jusqu'à son renouvellement (DEPLOI
 
 ### Sur un serveur Linux (VPS)
 
-Sur un serveur Linux, Caddy est la seule voie depuis Internet : le nom des clients mène au port 3001, le nom de la page du bar au port 3000, derrière un mot de passe en plus de la clé du bar. Les gérants n'ont ni tunnel ni VPN à installer. Le port 3000 n'est publié que sur la boucle locale du serveur, pour le tunnel SSH de l'administrateur : reconnexion à Spotify, secours si Caddy tombe.
+Sur un serveur Linux, Caddy est la seule voie depuis Internet : le nom des clients mène au port 3001, le nom de la page du bar au port 3000, derrière un mot de passe en plus de la clé du bar. Les gérants n'ont ni tunnel ni VPN à installer. Le port 3000 n'est publié que sur la boucle locale du serveur, pour le tunnel SSH de l'administrateur : secours si Caddy tombe.
 
 La clé du bar est stable ; le lien s'obtient sur le serveur par `docker compose exec app node server.js --print-staff-url`. Tout le détail est dans [DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md).
 

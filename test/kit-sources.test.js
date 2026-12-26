@@ -235,7 +235,10 @@ test('K2 graphe des require dans le manifeste', () => {
     }
   }
   const dependencies = Object.keys(JSON.parse(read('package.json')).dependencies).sort();
-  assert.deepEqual([...all.packages].sort(), dependencies);
+  // Paquets servis à la page sans être chargés par le serveur (QR_READER).
+  const [, reader] = /^const QR_READER = \{(.+)\};$/m.exec(read('server.js').replace(/\r/g, ''));
+  const served = [...reader.matchAll(/: '([^'/]+)[^']*'/g)].map(([, name]) => name);
+  assert.deepEqual([...new Set([...all.packages, ...served])].sort(), dependencies);
   // Le parcours refuse ce qu'il ne sait pas lire : un require non littéral.
   assert.throws(() => requiresOf('exemple.js', 'const a = 1;\nconst m = require(nom);\n'),
     { message: 'require non résolu : exemple.js:2' });

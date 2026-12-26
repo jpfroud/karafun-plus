@@ -36,6 +36,9 @@ class SpotifyError extends Error {
 // Messages lisibles au bar pour les réponses connues de Spotify.
 function explain(status, reason = '') {
   if (status === 401) return 'Connexion Spotify expirée : reconnecte Spotify depuis la page du bar.';
+  if (status === 403 && /not registered/i.test(reason)) {
+    return 'Ce compte Spotify n’est pas autorisé : connecte-toi avec le compte qui a créé l’application Spotify, ou ajoute-le dans son onglet « User Management ».';
+  }
   if (status === 403) return /PREMIUM/i.test(reason) ? 'Spotify refuse la commande : un abonnement Premium est nécessaire.' :
     'Spotify refuse la commande pour ce compte.';
   if (status === 404) return 'Aucun appareil Spotify actif : ouvre Spotify sur l’appareil choisi, puis réessaie.';
@@ -176,8 +179,8 @@ class SpotifyLink {
     this._save();
   }
 
-  // Adresse de connexion à ouvrir sur le PC du bar. Spotify n'accepte en
-  // HTTP qu'une adresse de bouclage : http://127.0.0.1:<port>/spotify/callback.
+  // Adresse de connexion à ouvrir. Spotify n'accepte comme retour qu'une adresse
+  // https://, ou la boucle locale http://127.0.0.1:<port> (server.js, spotifyRedirect).
   authUrl(redirectUri) {
     if (!this.configured) throw new Error('Indique d’abord le Client ID de l’application Spotify du bar.');
     const verifier = crypto.randomBytes(48).toString('base64url');
@@ -216,7 +219,7 @@ class SpotifyLink {
         this.log('Spotify a refusé le jeton enregistré : reconnecte Spotify depuis la page du bar.');
       }
       throw new SpotifyError(data.error === 'invalid_grant' ? 'Connexion Spotify refusée ou expirée : reconnecte Spotify.' :
-        `Connexion Spotify impossible (${data.error_description || data.error || response.status}).`, { status: response.status });
+        `Connexion Spotify impossible (${data.error_description || data.error || response.status})${response.status < 500 ? ' : vérifie le « Client ID », puis réessaie' : ''}.`, { status: response.status });
     }
     this.access = { token: data.access_token, expiresAt: this.now() + (Number(data.expires_in) || 3600) * 1000 - 60000 };
     if (data.refresh_token) this.config.refreshToken = data.refresh_token;
@@ -297,7 +300,7 @@ class SpotifyLink {
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
     if (!response.ok) {
-      throw new SpotifyError(explain(response.status, data?.error?.reason || data?.error?.message || ''), {
+      throw new SpotifyError(explain(response.status, data?.error?.reason || data?.error?.message || (data ? '' : text.slice(0, 200))), {
         status: response.status, retryAfterSec: Number(response.headers?.get?.('retry-after')) || 0 });
     }
     return data;
