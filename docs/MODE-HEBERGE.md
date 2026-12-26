@@ -197,7 +197,7 @@ Les pages chargent `public/page-errors.js`, qui envoie à `POST /api/page-error`
 
 | `anomalies[].kind` | Sens, et `value` |
 |---|---|
-| `long-wait` | attente plus longue que le plus long tour de la file ; minutes |
+| `long-wait` | attente plus longue que le plus long tour de la file, et de plus de dix minutes ; minutes |
 | `passed-over` | quelqu'un attendait son premier passage pendant qu'une même personne passait au moins deux fois ; nombre de passages |
 | `back-to-back` | la même personne sous l'écart réglé alors que d'autres attendaient ; chansons entre les deux. En « File d'attente », seulement deux fois de suite |
 | `left-unsung` | parti ou retiré sans avoir chanté, après avoir demandé ; minutes d'attente |

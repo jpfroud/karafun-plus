@@ -43,6 +43,7 @@ test('la vraie soirée du dépôt se rejoue à l’identique depuis le relevé',
       (key, value) => key === 'title' ? undefined : key === 'entryId' ? numbers.get(value) ?? null : value));
   };
   for (const run of [runForced, runFree]) assert.deepEqual(seen(await run(loadEvening(record))), seen(await run(loadEvening(full))), run.name);
+  assert.deepEqual(record.review.anomalies.filter(row => row.kind === 'long-wait').map(row => row.value), [64.1, 71.7, 64.2, 80.6]);
   assert.deepEqual([record.review.people, record.review.sang, record.review.songs, record.review.balance, record.review.wait.max], [18, 17, 57, 0.784, 80.6]);
 });
 

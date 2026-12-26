@@ -170,6 +170,10 @@ function lookup(stats) {
   return { singers, stages, ours, sung, waitingSince, others };
 }
 
+// Sous dix minutes, une attente n'est pas longue, même en début de soirée où un
+// tour dure une chanson.
+const LONG_WAIT_SEC = 600;
+
 // Le plus long tour complet de la file, d'un début de tour (`newRound`) au
 // suivant, comme test/rejeu-soiree.js. Sans tour noté (« File d'attente » les
 // ignore) : tous ceux qui attendaient au plus fort de la soirée, à la suite.
@@ -186,7 +190,7 @@ function anomaliesOf(stats, events, look, rules, at) {
   const roundSec = longestRoundSec(events, ours, g);
   if (roundSec > 0) for (const st of ours) {
     const wait = (st.waitSec ?? 0) - (st.deferSec ?? 0);
-    if (wait > roundSec) add('long-wait', st.start, wait / 60);
+    if (wait > Math.max(roundSec, LONG_WAIT_SEC)) add('long-wait', st.start, wait / 60);
   }
   for (const s of stats.singers) {
     const first = ours.find(st => st.ids.includes(s.id)), asked = Math.min(...s.songs.map(song => song.requestedAt), Infinity);
