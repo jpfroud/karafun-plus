@@ -290,20 +290,27 @@ test('en navigateur : nom, lien, message et fin de service, sans HTML exécuté,
   assert.equal(await page.inputValue('#barName'), 'Le Petit Bar');
 
   const at = left => new Date(Date.now() + left).toISOString();
-  put(dir, { message: { text: 'Une information' }, serviceEndsAt: at(40 * MIN) });
+  put(dir, { serviceEndsAt: at(40 * MIN) });
   await page.waitForFunction(() => /^Fin de service à \d\d:\d\d, annoncée/.test(document.querySelector('[data-alert="service"] span')?.textContent));
   assert.deepEqual([await page.textContent('#appName'), await page.locator('#hostLink').isVisible()], ['File karaoké', false]);
-  await host.locator('.alert-close').click();
   await service.locator('.alert-close').click();
-  await host.waitFor({ state: 'detached' });
   await service.waitFor({ state: 'detached' });
+  put(dir, { message: { text: 'Une information' }, serviceEndsAt: at(40 * MIN) });
+  await host.locator('.alert-close').click();
+  await host.waitFor({ state: 'detached' });
   await page.reload();
   await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
   assert.deepEqual([await host.count(), await service.count()], [0, 0], 'fermés, ils le restent');
-  put(dir, { message: { text: 'Une autre information' }, serviceEndsAt: at(10 * MIN) });
-  await host.waitFor();
+  put(dir, { serviceEndsAt: at(10 * MIN) });
   await service.waitFor();
   assert.match(await service.locator('span').first().textContent(), /^Fin de service dans moins de 15 minutes, à \d\d:\d\d\./);
+  // L'hébergeur prévient lui-même : son message seul, avant l'heure comme après.
+  for (const left of [40 * MIN, 10 * MIN, -MIN]) {
+    const text = `Ton accès finit bientôt (${left}).`;
+    put(dir, { message: { text }, serviceEndsAt: at(left) });
+    await page.waitForFunction(wanted => document.querySelector('[data-alert="host"] span')?.textContent === wanted, text);
+    assert.equal(await service.count(), 0, text);
+  }
   put(dir, { serviceEndsAt: at(-MIN) });
   await host.waitFor({ state: 'detached' });
   await page.waitForFunction(() => /est passée \(\d\d:\d\d\)/.test(document.querySelector('[data-alert="service"] span')?.textContent));
