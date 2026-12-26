@@ -3547,7 +3547,7 @@
   // l'onglet garde la clé du bar (/staff la relit). Sinon, un nouvel onglet.
   $('spotifyLogin').onclick = $('spotifyReconnect').onclick = async () => {
     try {
-      const { url } = await post('/api/staff/spotify', { action: 'auth-url' });
+      const { url } = await post('/api/staff/spotify/login', {});
       if (S?.app?.mode !== 'server') { window.open(url, '_blank', 'noopener'); return; }
       if (keyKept() && String(S.spotify?.redirectUri || '').startsWith(`${location.origin}/`)) { location.assign(url); return; }
       window.open(url, '_blank', 'noopener');

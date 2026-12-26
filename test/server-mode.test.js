@@ -412,7 +412,7 @@ function fakeSpotifyFetch(f) {
 async function spotifyAuthUrl(f, remote = DOCKER_REMOTE, headers = {}) {
   const client = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'client', clientId: SPOTIFY_CLIENT_ID }, { remote, headers });
   assert.equal(client.status, 200, 'Client ID enregistré');
-  const auth = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'auth-url' }, { remote, headers });
+  const auth = await post(f, withKey('/api/staff/spotify/login', f.STAFF_KEY), {}, { remote, headers });
   assert.equal(auth.status, 200, 'adresse de connexion rendue');
   return new URL(auth.body.url);
 }
@@ -424,7 +424,7 @@ test('SP3 adresse de retour du serveur : celle de la page du bar en https, l’a
   const local = `http://127.0.0.1:${f.PORT}/spotify/callback`;
   await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'client', clientId: SPOTIFY_CLIENT_ID });
   const seen = async headers => {
-    const auth = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'auth-url' }, { remote: DOCKER_REMOTE, headers });
+    const auth = await post(f, withKey('/api/staff/spotify/login', f.STAFF_KEY), {}, { remote: DOCKER_REMOTE, headers });
     const state = await get(f, withKey('/api/staff/state', f.STAFF_KEY), { remote: DOCKER_REMOTE, headers });
     const url = new URL(auth.body.url);
     assert.equal(url.origin, 'https://accounts.spotify.com');
@@ -433,6 +433,7 @@ test('SP3 adresse de retour du serveur : celle de la page du bar en https, l’a
   };
   assert.equal(await seen({ host: BAR_HOST }), BAR_RETURN, 'page ouverte en https : aucun tunnel');
   assert.equal(await seen({ host: `127.0.0.1:${f.PORT}` }), local, 'déjà déclarée par un bar : gardée');
+  assert.equal((await post(f, '/api/staff/spotify/login', {}, { remote: DOCKER_REMOTE, headers: { host: BAR_HOST } })).status, 403, 'sans la clé du bar');
   // Un en-tête choisit entre ces deux adresses, sans jamais en fournir une.
   for (const headers of [{}, { host: 'pirate.exemple.com' }, { host: `127.0.0.1:${f.PORT}.pirate.exemple.com` }, { host: 'clients.exemple.fr' },
     { host: 'pirate.exemple.com', 'x-forwarded-host': 'pirate.exemple.com', 'x-forwarded-proto': 'http', origin: 'https://pirate.exemple.com' },

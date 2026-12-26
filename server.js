@@ -8424,10 +8424,11 @@ const handlers = {
     sched.version++;
     return { ok: true, closingAt: settings.closingAt };
   },
+  // Adresse de connexion à Spotify : sa propre route, jamais choisie par un champ de la demande.
+  'POST /api/staff/spotify/login': async req => ({ ok: true, url: spotify.authUrl(spotifyRedirect(req)) }),
   'POST /api/staff/spotify': async (req, res, body) => {
     const action = String(body.action || '');
     if (action === 'client') spotify.setClientId(body.clientId);
-    else if (action === 'auth-url') return { ok: true, url: spotify.authUrl(spotifyRedirect(req)) };
     else if (action === 'disconnect') spotify.disconnect();
     else if (action === 'device') { spotify.setDevice(body.deviceId, body.deviceName); await spotifyCheck(); }
     else if (action === 'options') spotify.setOptions({

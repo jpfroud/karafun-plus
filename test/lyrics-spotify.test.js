@@ -575,10 +575,6 @@ test('Spotify : déconnexion pendant une vérification, rien n’est gardé', as
   }
 });
 
-// Regression: U11 (relecture finale) — toute erreur de vérification était
-// « error », affichée « Spotify injoignable, nouvel essai à … », même quand
-// Spotify avait répondu en refusant (401, 403). Réseau, 5xx et 429 restent
-// « injoignable » ; un autre refus garde son code dans l'état vu par le bar.
 test('Spotify : compte non autorisé dans l’application Spotify : la phrase dit quoi faire', async () => {
   const link = new SpotifyLink({ fetchImpl: async url => url.endsWith('/api/token') ?
     { ok: true, status: 200, json: async () => ({ access_token: 'jeton', expires_in: 3600 }) } :
@@ -587,6 +583,10 @@ test('Spotify : compte non autorisé dans l’application Spotify : la phrase di
   assert.match((await link.checkHealth()).message, /compte qui a créé l’application Spotify.*User Management/);
 });
 
+// Regression: U11 (relecture finale) — toute erreur de vérification était
+// « error », affichée « Spotify injoignable, nouvel essai à … », même quand
+// Spotify avait répondu en refusant (401, 403). Réseau, 5xx et 429 restent
+// « injoignable » ; un autre refus garde son code dans l'état vu par le bar.
 test('Spotify : vérification refusée (401, 403) distincte d’un Spotify injoignable (réseau, 5xx, 429)', async () => {
   const answer = (status, error = {}) => ({ ok: status < 300, status, headers: { get: () => null },
     json: async () => ({ error }), text: async () => JSON.stringify({ error }) });

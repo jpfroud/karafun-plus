@@ -2576,17 +2576,17 @@ test('Spotify : configuration, connexion, appareils et commandes', async () => {
   assert.equal(page.$('spotifyClientId').value, '0123456789abcdef');
 
   // Connexion depuis le PC du bar : la page Spotify s'ouvre, sans avertissement.
-  page.replies['/api/staff/spotify'] = body => body.action === 'auth-url' ? { url: 'https://accounts.spotify.com/authorize?client_id=fake' } : { ok: true };
+  page.replies['/api/staff/spotify/login'] = { url: 'https://accounts.spotify.com/authorize?client_id=fake' };
   await page.click(page.$('spotifyLogin'));
-  assert.deepEqual(page.lastPost('/api/staff/spotify').body, { action: 'auth-url' });
+  assert.equal(page.postsTo('/api/staff/spotify/login').length, 1);
   assert.deepEqual(page.opened, [['https://accounts.spotify.com/authorize?client_id=fake', '_blank', 'noopener']]);
   assert.equal(page.$('spotifyElsewhere').hidden, true);
   // « Reconnecter Spotify » : même parcours que la première connexion.
   await page.click(page.$('spotifyReconnect'));
-  assert.deepEqual(page.lastPost('/api/staff/spotify').body, { action: 'auth-url' });
+  assert.equal(page.postsTo('/api/staff/spotify/login').length, 2);
   assert.equal(page.opened.length, 2);
   // Refus du serveur : dit au bar, sans page Spotify.
-  page.replies['/api/staff/spotify'] = { status: 400, error: 'Client ID Spotify manquant.' };
+  page.replies['/api/staff/spotify/login'] = { status: 400, error: 'Client ID Spotify manquant.' };
   await page.click(page.$('spotifyLogin'));
   assert.deepEqual(page.toast(), { text: 'Client ID Spotify manquant.', bad: true });
   assert.equal(page.opened.length, 2);
@@ -2842,12 +2842,12 @@ test('SP10 connexion Spotify du mode serveur : depuis la page en https, sans tun
   const open = async (options = {}) => {
     const page = await openPage({ world: serverWorld({ spotify: { ...spotify, ...options.spotify } }), session: sessionMap(),
       origin: 'https://bar.exemple.fr', hostname: 'bar.exemple.fr', ...options });
-    page.replies['/api/staff/spotify'] = body => body.action === 'auth-url' ? { url } : { ok: true };
+    page.replies['/api/staff/spotify/login'] = { url };
     return page;
   };
   const page = await open();
   await page.click(page.$('spotifyLogin'));
-  assert.deepEqual(page.postsTo('/api/staff/spotify').map(post => post.body), [{ action: 'auth-url' }]);
+  assert.equal(page.postsTo('/api/staff/spotify/login').length, 1);
   assert.deepEqual(page.assigned, [url], 'même onglet : le retour retrouve la clé de l’onglet');
   assert.deepEqual(page.opened, [], 'aucun nouvel onglet');
   await page.click(page.$('spotifyReconnect'));
@@ -2877,7 +2877,7 @@ test('SP10 connexion Spotify du mode serveur : depuis la page en https, sans tun
   }
   // Refus du serveur : message rouge, rien d'ouvert.
   const refused = await open();
-  refused.replies['/api/staff/spotify'] = { status: 400, error: 'Client ID Spotify manquant.' };
+  refused.replies['/api/staff/spotify/login'] = { status: 400, error: 'Client ID Spotify manquant.' };
   await refused.click(refused.$('spotifyLogin'));
   assert.deepEqual(refused.toast(), { text: 'Client ID Spotify manquant.', bad: true });
   assert.deepEqual([refused.assigned, refused.opened], [[], []]);
