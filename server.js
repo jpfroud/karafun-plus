@@ -8890,7 +8890,7 @@ const server = http.createServer(async (req, res) => {
         let message = 'Spotify est connecté. Choisis l’appareil qui joue la musique dans la page du bar.';
         try {
           if (hosted.spotifyRemoved()) throw new Error(SPOTIFY_REMOVED);
-          if (u.searchParams.get('error')) throw new Error('Connexion Spotify annulée.');
+          if (u.searchParams.get('error')) throw new Error('Connexion Spotify annulée : relance-la depuis la page du bar.');
           await spotify.finishAuth({ code: u.searchParams.get('code'), state: u.searchParams.get('state') });
           sched.note('Spotify connecté à la file karaoké.', 'staff');
         } catch (error) { message = error.message; }

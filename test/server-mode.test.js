@@ -520,7 +520,7 @@ test('SP4 retour Spotify du serveur protégé par le seul state, port clients re
     page(await get(f, '/spotify/callback?code=c&state=invente', { remote, port: f.PORT }), expired, `${remote}, state inventé`);
     const before = finished;
     page(await get(f, '/spotify/callback?error=access_denied&state=invente', { remote, port: f.PORT }),
-      'Connexion Spotify annulée.', `${remote}, refus dans Spotify`);
+      'Connexion Spotify annulée : relance-la depuis la page du bar.', `${remote}, refus dans Spotify`);
     assert.equal(finished, before, `${remote} : refus dans Spotify sans finishAuth`);
   }
   // Retour sans state, ou avec un state vide : même refus, la demande reste en cours.

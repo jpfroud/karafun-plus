@@ -219,7 +219,7 @@ class SpotifyLink {
         this.log('Spotify a refusé le jeton enregistré : reconnecte Spotify depuis la page du bar.');
       }
       throw new SpotifyError(data.error === 'invalid_grant' ? 'Connexion Spotify refusée ou expirée : reconnecte Spotify.' :
-        `Connexion Spotify impossible (${data.error_description || data.error || response.status}).`, { status: response.status });
+        `Connexion Spotify impossible (${data.error_description || data.error || response.status})${response.status < 500 ? ' : vérifie le « Client ID », puis réessaie' : ''}.`, { status: response.status });
     }
     this.access = { token: data.access_token, expiresAt: this.now() + (Number(data.expires_in) || 3600) * 1000 - 60000 };
     if (data.refresh_token) this.config.refreshToken = data.refresh_token;
