@@ -687,6 +687,9 @@
       'Fermeture du bar à {time}': 'The bar closes at {time}',
       'Fermeture du bar atteinte : plus de titre lancé, sauf si le bar décale l’heure.': 'Closing time reached: no more songs will start unless the bar moves the time.',
       'Fermeture du bar atteinte': 'Closing time reached',
+      'Le karaoké est en pause': 'Karaoke is paused',
+      'Les chansons et les places sont gardées. La file reprendra quand le bar la relancera.': 'Songs and places are kept. The queue will resume when the bar restarts it.',
+      'Le catalogue reviendra quand le bar relancera la file.': 'The catalogue will be back when the bar restarts the queue.',
       'Les titres prévus après l’heure ne seront pas lancés, sauf si le bar la décale.': 'Songs planned after closing time will not be started, unless the bar moves the time.',
       'La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : la rotation décide s’il passe avant.': 'The queue is full until then. You can still add a song: the rotation decides whether it plays before closing.',
       '{n} titre prévu passera avant la fermeture : il reste de la place.': [

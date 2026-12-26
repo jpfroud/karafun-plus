@@ -465,6 +465,7 @@
   </div>
   <button type="button" class="btn primary wide" id="fatalScan" data-scan hidden data-i18n>Scanner un QR</button>
 
+  <div id="pausedBox" class="card notice closing-box" role="status" hidden><b data-i18n>Le karaoké est en pause</b><span class="small" data-i18n>Les chansons et les places sont gardées. La file reprendra quand le bar la relancera.</span></div>
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
 
   <section id="tab-table" role="tabpanel" aria-labelledby="nav-table">
@@ -3080,7 +3081,7 @@
       && !$('searchInput').value.trim()) {
       showCategories(catalogDeferred);
     } else if (state.catalogAvailable === false && activeTab === 'catalog' && catalogMode === 'categories' && !categories.length) {
-      showCatalogView(catalogMessage(() => t('Le catalogue est momentanément indisponible. Réessaie dans un instant.')));
+      showCatalogView(catalogMessage(catalogOffText));
     }
     const freshInfo = renderInfos();
     signalAttention(renderAttention(), freshInfo);
@@ -3091,7 +3092,10 @@
   // Simple information tant qu'il reste de la place, alerte une fois la file
   // complète. Le texte n'est réécrit que s'il change (zone lue à voix haute).
   let closingShown = '';
+  const catalogOffText = () => state?.karafun?.released ? t('Le catalogue reviendra quand le bar relancera la file.')
+    : t('Le catalogue est momentanément indisponible. Réessaie dans un instant.');
   function renderClosing() {
+    $('pausedBox').hidden = !state?.karafun?.released; // KaraFun déconnecté exprès par le bar
     const closing = state?.closing;
     const box = $('closingBox');
     box.hidden = !closing;
@@ -3391,7 +3395,7 @@
     const stageCover = stage ? cover({ title: stage.title, img: stage.img }, 'sm') : '<span class="avatar">🎤</span>';
     if (stageCover !== stageCoverShown) { $('stageCover').innerHTML = stageCover; stageCoverShown = stageCover; }
     $('stageWho').textContent = stage ? singerLabel(stage) : t('Personne sur scène');
-    $('stageWhat').textContent = stage ? fullSong(stage) : t('La prochaine chanson arrive bientôt.');
+    $('stageWhat').textContent = stage ? fullSong(stage) : state?.karafun?.released ? t('Le karaoké est en pause') : t('La prochaine chanson arrive bientôt.');
     const next = state.next || queue[0];
     $('nextBox').hidden = !next;
     if (next) {
@@ -5298,7 +5302,7 @@
     if (state?.catalogAvailable === false) {
       catalogMode = highlights ? 'highlights' : 'categories';
       catalogDeferred = type;
-      showCatalogView(catalogMessage(() => t('Le catalogue est momentanément indisponible. Réessaie dans un instant.')));
+      showCatalogView(catalogMessage(catalogOffText));
       return;
     }
     catalogDeferred = null;

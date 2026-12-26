@@ -39,6 +39,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 | « Ce code KaraFun ne répond pas » | Recopie les chiffres affichés par KaraFun, et vérifie que sa Télécommande est activée. |
 | « KaraFun fermé ou code changé » | Lance KaraFun, active sa Télécommande, puis clique **une fois** sur « Reconnecter ». |
 | « KaraFun limite les essais jusqu'à 20:00 » | Attends l'heure affichée et pilote depuis KaraFun d'ici là. Relancer la file ne sert à rien. |
+| « KaraFun déconnecté par toi » | Rien d'anormal : quelqu'un a touché « Déconnecter KaraFun ». « Plus » → « KaraFun » → « Reconnecter » reprend, sans retaper le code. |
 | « Message de KaraFun illisible » | Pilote depuis KaraFun, puis touche le « Reconnecter » de l'alerte. |
 | Un réglage de KaraFun à corriger (« Rotation des chanteurs », administrateur, invités, « Demander les options ») | Clique dans KaraFun là où l'alerte le dit : elle part seule. Tous les réglages : [Les réglages de KaraFun](#les-réglages-de-karafun). |
 | « Sauvegarde impossible » | Garde le programme ouvert et libère de la place sur le disque. |
@@ -1396,7 +1397,7 @@ Tout est dans le dossier `data`, enregistré au fil de la soirée :
 | `data/battle-vote.json` | le vote Battle |
 | `data/default-options.json` | tes options par défaut, s'il y en a |
 | `data/bar.json` | le nom et le logo du bar, s'il y en a |
-| `data/last-karafun-code.json` | le dernier code de télécommande saisi |
+| `data/last-karafun-code.json` | le dernier code de télécommande saisi, et si KaraFun a été déconnecté exprès |
 | `data/karafun-login.json` | le nom de la file dans KaraFun, et ce qui l'y fait reconnaître après un redémarrage |
 | `data/soirees/` | le journal et les statistiques de chaque soirée |
 
@@ -1426,6 +1427,16 @@ La page du bar dit où en est la connexion, en une phrase : recherche de la tél
 - **« Réseau coupé » / « KaraFun trop lent »** : vérifie la connexion Internet de l'ordinateur qui fait tourner la file. Sur un serveur Linux, vérifie aussi celle du PC du bar, où tourne KaraFun.
 - **« KaraFun garde encore l'ancienne connexion de FileKaraoke-… »** : première connexion depuis la mise à jour qui garde ce nom (voir « Avant de montrer le QR KaraFun à la salle »), ou autre File karaoké avec le même nom. La file redemande son nom toutes les 4 s pendant **deux minutes au total**, même si la connexion se coupe entre-temps, puis prend un autre nom. D'ici là, KaraFun refuse ses commandes : elle garde les titres et les envoie ensuite ; « Lecture » et « Suivant » se font dans KaraFun. Un réglage fait entre-temps sur un titre déjà dans KaraFun affiche « pas encore envoyé » : il part ensuite si le titre n'a pas commencé, sinon règle-le dans KaraFun. Le message affiche le temps restant ; « Prendre un autre nom maintenant » le fait tout de suite. Dans les deux cas, redonne les droits d'administrateur au nouveau nom dans les Participants de KaraFun.
 - **« Une autre File karaoké est connectée à KaraFun avec le même nom … »** : le dossier de la file a été copié (autre PC, kit d'essai), et les deux copies se sont connectées au même KaraFun. Celle qui tournait déjà garde son nom et ses droits ; la nouvelle venue, qui affiche l'alerte, en prend un autre, sinon les deux se couperaient l'une l'autre. Ferme celle qui ne sert pas.
+
+### Déconnecter KaraFun
+
+Pour te servir de KaraFun sans la file, ou le laisser à un autre appareil : « Plus » → « KaraFun » → « Déconnecter KaraFun ».
+
+- La file est gardée, et les clients peuvent encore choisir par la recherche ; plus aucun titre ne part. Ce qui est déjà dans KaraFun y reste.
+- La page du bar indique « KaraFun déconnecté par toi », sans alerte. Les téléphones lisent « Le karaoké est en pause ».
+- La file ne se reconnecte pas seule, même après un redémarrage ou le lendemain. « Reconnecter », au même endroit, reprend avec le même code.
+
+Chez un hébergeur, fermer la soirée déconnecte aussi KaraFun ; la soirée suivante le reprend seule, sauf si tu l'avais déconnecté toi-même.
 
 ### Limite horaire de KaraFun
 
