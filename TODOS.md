@@ -10,7 +10,7 @@ Chaque entrée dit quoi (**What**), pourquoi (**Why**), d'où elle vient et par 
 - [Bilan de rotation : les attentes avant l'équilibre des passages](#bilan-de-rotation--les-attentes-avant-léquilibre-des-passages) (P2)
 - [Contrôle du protocole KaraFun](#contrôle-du-protocole-karafun) (P3)
 - [Accord au masculin dans d'autres messages de la page participant](#accord-au-masculin-dans-dautres-messages-de-la-page-participant) (P3)
-- [Notifications : répondre dans la notification, application au nom du bar](#notifications--répondre-dans-la-notification-application-au-nom-du-bar) (P3)
+- [Notifications : répondre dans la notification, application au logo du bar](#notifications--répondre-dans-la-notification-application-au-logo-du-bar) (P3)
 - [Demandes d'une personne passée à une autre table](#demandes-dune-personne-passée-à-une-autre-table) (P3)
 - [Étendre l'exclusion d'un appel : nouvelle place, refus « Duo ? » d'avant l'appel](#étendre-lexclusion-dun-appel--nouvelle-place-refus--duo---davant-lappel) (P3)
 - [Mot de l'auteur d'un appel de duo : le couper, l'effacer, le corriger](#mot-de-lauteur-dun-appel-de-duo--le-couper-leffacer-le-corriger) (P3)
