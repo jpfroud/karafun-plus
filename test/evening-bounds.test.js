@@ -3,8 +3,8 @@
 // d'A7) : la règle pure de fin de soirée, la même pour la clôture en direct
 // (eveningOver) et pour la réparation des journaux fusionnés (eveningBreaks).
 // Une soirée se termine le matin à 8 h locale, au premier instant calme
-// (aucun titre commencé ou relancé depuis 60 min) qui suit le premier 8 h
-// après sa première activité.
+// (aucun titre commencé ou relancé depuis 3 h) qui suit le premier 8 h après
+// sa première activité, ou celui du lendemain si elle a commencé dès 4 h.
 //
 // process.env.TZ est changé en cours d'exécution, puis toujours rendu (comme
 // dans fuseau.test.js). Les heures sont écrites avec leur décalage : +02:00
@@ -17,7 +17,7 @@ const bounds = require('../evening-bounds');
 const { computeStats } = require('../evening-stats');
 
 const {
-  MORNING_HOUR, QUIET_MS, ACTIVITY_TYPES, isActivity, safeTimeZone, localParts, morningAfter, closurePoint,
+  MORNING_HOUR, DAY_START_HOUR, QUIET_MS, ACTIVITY_TYPES, isActivity, safeTimeZone, localParts, morningAfter, closingMorning, closurePoint,
   somethingToClose, firstActivityOf, eveningOver, eveningBreaks, cutAllowed,
 } = bounds;
 
@@ -73,7 +73,8 @@ const seqs = list => list.map(e => e.seq);
 
 test('A1 : constantes et types d’activité', () => {
   assert.equal(MORNING_HOUR, 8);
-  assert.equal(QUIET_MS, 60 * MIN);
+  assert.equal(DAY_START_HOUR, 4);
+  assert.equal(QUIET_MS, 3 * H);
   assert.deepEqual([...ACTIVITY_TYPES].sort(), ['person.joined', 'song.requested', 'stage.started', 'table.opened']);
   assert.ok(Object.isFrozen(ACTIVITY_TYPES), 'liste figée');
 });
@@ -114,21 +115,21 @@ test('A1 : frontière de 8 h sous TZ=UTC pour Europe/Paris, passage à l’heure
   assert.equal(paris.processZone, Date.parse('2026-10-17T08:00+02:00'), '7 h 30 UTC : 9 h 30 à Paris, 8 h le lendemain');
 });
 
-test('A1 : karaoké qui continue après 8 h : clôture et coupure à 9 h 55, dans closurePoint comme dans eveningBreaks', () => {
+test('A1 : karaoké qui continue après 8 h : clôture et coupure à 11 h 55, dans closurePoint comme dans eveningBreaks', () => {
   const events = journal([
     ...opening(P('2026-10-15T19:00')),
     ...title(P('2026-10-15T22:00')),
     ...title(P('2026-10-16T07:50')), ...title(P('2026-10-16T08:10')), ...title(P('2026-10-16T08:55')),
     ...title(P('2026-10-16T20:00')),
   ]);
-  const C = P('2026-10-16T09:55');
+  const C = P('2026-10-16T11:55');
   assert.equal(closurePoint({ firstActivityAt: P('2026-10-15T19:00'), events, timeZone: PARIS }), C);
   const { cuts, pieces } = eveningBreaks({ events, timeZone: PARIS });
   assert.deepEqual(cuts, [C]);
   assert.equal(pieces.length, 2);
   assert.ok(pieces[0].every(e => e.t <= C) && pieces[1].every(e => e.t > C));
   assert.deepEqual(pieces[1].map(e => e.ev), ['song.requested', 'stage.started'], 'le titre de 20 h ouvre le second morceau');
-  // En direct : pas avant 9 h 55, et jamais repoussé au lendemain.
+  // En direct : pas avant 11 h 55, et jamais repoussé au lendemain.
   assert.equal(eveningOver({ events: upTo(events, C - 1), now: C - 1, timeZone: PARIS }), null);
   assert.deepEqual(eveningOver({ events: upTo(events, C), now: C, timeZone: PARIS }),
     { at: C, reason: 'morning', activityAfter: false, firstActivityAt: P('2026-10-15T19:01') });
@@ -213,16 +214,16 @@ test('A1 : fin de titre notée au retour de KaraFun : coupure à 8 h, tables de 
     { at: C, reason: 'morning', activityAfter: true, firstActivityAt: P('2026-10-15T20:01') });
 });
 
-test('A1 : titre sans durée connue resté sur scène sans fin notée : C = 8 h 30, plus en cours pour computeStats à 8 h 29', () => {
-  // KaraFun en pause sur le titre de 7 h 30 jusqu'à 9 h 30, sans fin notée.
+test('A1 : titre sans durée connue resté sur scène sans fin notée : C = 10 h 30, plus en cours pour computeStats à 10 h 29', () => {
+  // KaraFun en pause sur le titre de 7 h 30 jusqu'à 11 h 30, sans fin notée.
   const events = journal([...opening(P('2026-10-15T20:00')), ...title(P('2026-10-16T07:30'))]);
   assert.equal(events.at(-1).durationSec, undefined);
-  const C = P('2026-10-16T08:30');
+  const C = P('2026-10-16T10:30');
   assert.equal(closurePoint({ firstActivityAt: P('2026-10-15T20:01'), events, timeZone: PARIS }), C);
   assert.equal(eveningOver({ events, now: C - MIN, timeZone: PARIS }), null);
   assert.equal(eveningOver({ events, now: C, timeZone: PARIS }).at, C);
   // La durée maximale des statistiques (20 min) passe sous QUIET_MS : en
-  // direct à 8 h 29, le titre n'est plus en cours et finit au plus tard à 7 h 50.
+  // direct à 10 h 29, le titre n'est plus en cours et finit au plus tard à 7 h 50.
   const stats = computeStats({ events, now: C - MIN, live: true });
   const stage = stats.timeline.stages.at(-1);
   assert.equal(stage.start, P('2026-10-16T07:30'));
@@ -231,7 +232,7 @@ test('A1 : titre sans durée connue resté sur scène sans fin notée : C = 8 h 
   assert.ok(stage.end - stage.start < QUIET_MS);
 });
 
-test('A1 : titre relancé par le bar à 8 h 10 : eveningOver nul à 8 h 20, puis C = 9 h 10, comme eveningBreaks', () => {
+test('A1 : titre relancé par le bar à 8 h 10 : eveningOver nul à 10 h 20, puis C = 11 h 10, comme eveningBreaks', () => {
   const first = title(P('2026-10-16T07:20'));
   const events = journal([
     ...opening(P('2026-10-15T20:00')),
@@ -239,16 +240,16 @@ test('A1 : titre relancé par le bar à 8 h 10 : eveningOver nul à 8 h 20, puis
     [P('2026-10-16T08:10'), 'stage.restarted', { queueId: first[1][2].queueId, entryId: first[1][2].entryId, by: 'staff' }],
     ...title(P('2026-10-16T20:00')),
   ]);
-  const C = P('2026-10-16T09:10');
-  assert.equal(eveningOver({ events: upTo(events, P('2026-10-16T08:20')), now: P('2026-10-16T08:20'), timeZone: PARIS }), null,
-    'sans compter la relance, C vaudrait 8 h 20');
+  const C = P('2026-10-16T11:10');
+  assert.equal(eveningOver({ events: upTo(events, P('2026-10-16T10:20')), now: P('2026-10-16T10:20'), timeZone: PARIS }), null,
+    'sans compter la relance, C vaudrait 10 h 20');
   assert.equal(eveningOver({ events: upTo(events, C), now: C, timeZone: PARIS }).at, C);
   assert.equal(closurePoint({ firstActivityAt: P('2026-10-15T20:01'), events, timeZone: PARIS }), C);
   assert.deepEqual(eveningBreaks({ events, timeZone: PARIS }).cuts, [C]);
 });
 
-test('A1 : borne du calme, M = 8 h : titre à 7 h 00 tout juste, C = 8 h ; à 7 h 00 et 1 ms, C = 8 h et 1 ms', () => {
-  for (const [start, C] of [[P('2026-10-16T07:00'), P('2026-10-16T08:00')], [P('2026-10-16T07:00') + 1, P('2026-10-16T08:00') + 1]]) {
+test('A1 : borne du calme, M = 8 h : titre à 5 h 00 tout juste, C = 8 h ; à 5 h 00 et 1 ms, C = 8 h et 1 ms', () => {
+  for (const [start, C] of [[P('2026-10-16T05:00'), P('2026-10-16T08:00')], [P('2026-10-16T05:00') + 1, P('2026-10-16T08:00') + 1]]) {
     const events = journal([...opening(P('2026-10-15T20:00')), ...title(start), ...title(P('2026-10-16T20:00'))]);
     assert.equal(closurePoint({ firstActivityAt: P('2026-10-15T20:01'), events, timeZone: PARIS }), C, new Date(start).toISOString());
     assert.deepEqual(eveningBreaks({ events, timeZone: PARIS }).cuts, [C], new Date(start).toISOString());
@@ -375,7 +376,7 @@ test('A1 : ligne datée avant C écrite après des lignes d’après C : rangée
   assert.deepEqual(eveningBreaks({ events: untimed, timeZone: PARIS }).pieces.map(seqs), [[1, 2, 3, 4, 5, 6, 7, 11], [8, 9, 10, 12, 13]]);
 });
 
-test('A1 : morceau découpé à 9 h 55 avec une activité datée de 7 h 50 (heure du PC reculée) : C le lendemain, accepté par cutAllowed', () => {
+test('A1 : morceau découpé à 9 h 55 avec une activité datée de 3 h 50 (heure du PC reculée) : C le lendemain, accepté par cutAllowed', () => {
   const startedAt = P('2026-10-16T09:55');
   const split = { from: '2026-10-15_2000_ab12', part: 2, generation: 1, rule: 'v1', cut: startedAt };
   const events = journal([
@@ -383,7 +384,7 @@ test('A1 : morceau découpé à 9 h 55 avec une activité datée de 7 h 50 (heur
     [startedAt, 'table.opened', { tableId: '1', individual: false, carried: true }],
     [startedAt, 'person.joined', { personId: 'p1', tableId: '1', carried: true }],
     // Heure du PC reculée : lignes écrites après la coupure, datées d'avant.
-    ...title(P('2026-10-16T07:52')),
+    ...title(P('2026-10-16T03:52')),
     ...title(P('2026-10-16T21:00')),
   ], 'apres-coupure');
   assert.equal(firstActivityOf({ events, state: null, startedAt, split }), startedAt, 'compte à meta.startedAt');
@@ -391,11 +392,11 @@ test('A1 : morceau découpé à 9 h 55 avec une activité datée de 7 h 50 (heur
   const over = eveningOver({ events, state: null, startedAt, split, now, timeZone: PARIS });
   assert.deepEqual(over, { at: P('2026-10-17T08:00'), reason: 'morning', activityAfter: false, firstActivityAt: startedAt });
   assert.equal(cutAllowed({ at: over.at, startedAt, split }), true);
-  assert.deepEqual(eveningBreaks({ events, timeZone: PARIS, startedAt, split }).cuts, [], 'aucune recoupe à 8 h 52 le 16');
-  // Sans la règle du morceau découpé, C tomberait à 8 h 52 le 16, avant le
+  assert.deepEqual(eveningBreaks({ events, timeZone: PARIS, startedAt, split }).cuts, [], 'aucune recoupe à 8 h le 16');
+  // Sans la règle du morceau découpé, C tomberait à 8 h le 16, avant le
   // début du morceau : cutAllowed le refuse, une soirée jamais découpée non.
-  const early = closurePoint({ firstActivityAt: P('2026-10-16T07:50'), events, timeZone: PARIS });
-  assert.equal(early, P('2026-10-16T08:52'));
+  const early = closurePoint({ firstActivityAt: P('2026-10-16T03:50'), events, timeZone: PARIS });
+  assert.equal(early, P('2026-10-16T08:00'));
   assert.equal(cutAllowed({ at: early, startedAt, split }), false);
   assert.equal(cutAllowed({ at: startedAt, startedAt, split }), false, 'coupure au début même : refusée');
   assert.equal(cutAllowed({ at: early, startedAt, split: null }), true);
@@ -484,7 +485,7 @@ test('A1 : booléen de mauvais type lu comme absent (A7) : carried et individual
   };
   const absent = {
     tableCuts: [C], tableAfter: true, joinedCuts: [C],
-    startedCuts: [P('2026-10-16T08:30')], startedAt815: null, closure: P('2026-10-16T08:30'),
+    startedCuts: [P('2026-10-16T10:30')], startedAt815: null, closure: P('2026-10-16T10:30'),
     firstAt: P('2026-10-15T21:00'), toClose: true,
   };
   for (const value of ['false', 0, 1, null]) assert.deepEqual(read(value), absent, `${JSON.stringify(value)} : lu comme absent`);
@@ -494,6 +495,77 @@ test('A1 : booléen de mauvais type lu comme absent (A7) : carried et individual
     startedCuts: [C], startedAt815: C, closure: C,
     firstAt: null, toClose: false,
   });
+});
+
+// Demande du 26 décembre 2026 : la file sert aussi à des événements en
+// journée ou qui passent la nuit ; jamais vidée pendant qu'ils ont lieu.
+const songsAt = (day, hours) => hours.flatMap(hour => title(P(`${day}T${hour}`)));
+// Premier instant où la soirée serait close, vérifiée chaque minute comme en direct.
+function closedAt(events, from, to, timeZone = PARIS) {
+  for (let now = from; now <= to; now += MIN) {
+    if (eveningOver({ events: upTo(events, now), now, timeZone })) return now;
+  }
+  return null;
+}
+
+test('Fin de soirée : événement de 6 h à 14 h, pause déjeuner d’une heure et demie : jamais clos pendant qu’il a lieu, clos le lendemain à 8 h', () => {
+  for (const [label, prep] of [['ouvert à 6 h', '06:00'], ['tables préparées à 4 h', '04:00'], ['tables à 7 h 59', '07:59']]) {
+    const events = journal([
+      ...opening(P(`2026-10-16T${prep}`)),
+      ...songsAt('2026-10-16', ['08:30', '09:30', '11:00', '12:30', '13:50']),
+    ]);
+    const next = P('2026-10-17T08:00');
+    assert.equal(closedAt(events, P('2026-10-16T04:00'), next), next, label);
+    assert.deepEqual(eveningBreaks({ events, timeZone: PARIS }).cuts, [], `${label} : pas découpé à la réparation`);
+  }
+});
+
+test('Fin de soirée : événement du samedi 14 h au dimanche 14 h, pauses de deux heures au petit-déjeuner puis à midi : ni clos ni découpé avant sa fin', () => {
+  const events = journal([
+    ...opening(P('2026-10-17T14:00')),
+    ...songsAt('2026-10-17', ['15:00', '18:00', '20:00', '22:00', '23:30']),
+    ...songsAt('2026-10-18', ['01:00', '03:00', '05:00', '06:40', '08:45', '10:00', '12:05', '13:50']),
+  ]);
+  const C = P('2026-10-18T16:50');
+  assert.equal(closedAt(events, P('2026-10-17T14:00'), P('2026-10-18T20:00')), C, 'trois heures après le dernier titre');
+  assert.deepEqual(eveningBreaks({ events, timeZone: PARIS }).cuts, []);
+});
+
+test('Fin de soirée : frontière de 4 h : avant, une fin de nuit close le matin même ; à partir de 4 h, une journée close le lendemain ; changements d’heure et TZ=UTC compris', () => {
+  const rows = () => [
+    ['2026-10-16T03:59:59.999+02:00', '2026-10-16T08:00+02:00'],
+    ['2026-10-16T04:00+02:00', '2026-10-17T08:00+02:00'],
+    ['2026-10-16T07:59+02:00', '2026-10-17T08:00+02:00'],
+    ['2026-10-16T08:00+02:00', '2026-10-17T08:00+02:00'],
+    ['2026-10-16T20:00+02:00', '2026-10-17T08:00+02:00'],
+    // Nuit du passage à l'heure d'hiver, puis veille.
+    ['2026-10-25T03:59+01:00', '2026-10-25T08:00+01:00'],
+    ['2026-10-25T04:00+01:00', '2026-10-26T08:00+01:00'],
+    ['2026-10-24T06:00+02:00', '2026-10-25T08:00+01:00'],
+    // Nuit du passage à l'heure d'été, puis veille.
+    ['2027-03-28T03:59+02:00', '2027-03-28T08:00+02:00'],
+    ['2027-03-28T04:00+02:00', '2027-03-29T08:00+02:00'],
+    ['2027-03-27T06:00+01:00', '2027-03-28T08:00+02:00'],
+  ].map(([first, morning]) => [first, closingMorning(Date.parse(first), PARIS), Date.parse(morning)]);
+  for (const zone of ['UTC', PARIS]) for (const [first, got, wanted] of inZone(zone, rows)) assert.equal(got, wanted, `${first} (TZ=${zone})`);
+  assertRestored();
+  assert.equal(closingMorning(Date.parse('2026-10-16T06:00-04:00'), 'America/New_York'), Date.parse('2026-10-17T08:00-04:00'));
+  assert.equal(closingMorning(1e16, PARIS), null);
+});
+
+test('Fin de soirée : soirée ordinaire : close à 8 h tout juste, dernier titre jusqu’à 5 h ; vendredi et samedi séparés, reste de table après une remise à zéro de nuit compris', () => {
+  for (const last of ['01:50', '03:30', '05:00']) {
+    const events = journal([
+      ...opening(P('2026-10-16T18:00')), ...songsAt('2026-10-16', ['21:00', '23:00']), ...songsAt('2026-10-17', [last]),
+      ...opening(P('2026-10-17T18:00')), ...songsAt('2026-10-17', ['21:00', '23:00']),
+    ]);
+    const C = P('2026-10-17T08:00');
+    assert.equal(closedAt(events, P('2026-10-16T18:00'), P('2026-10-17T12:00')), C, `dernier titre à ${last}`);
+    assert.deepEqual(eveningBreaks({ events, timeZone: PARIS }).cuts, [C], `dernier titre à ${last}`);
+  }
+  // « Supprimer toutes les tables » à 2 h 15, puis un client encore là s'inscrit.
+  const rest = journal([...opening(P('2026-10-17T02:20')), ...opening(P('2026-10-17T18:00')), ...songsAt('2026-10-17', ['21:00'])]);
+  assert.deepEqual(eveningBreaks({ events: rest, timeZone: PARIS }).cuts, [P('2026-10-17T08:00')]);
 });
 
 // La fixture du 15 octobre recopiée n fois à +24 h : heures des lignes et
