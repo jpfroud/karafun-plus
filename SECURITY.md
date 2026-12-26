@@ -26,7 +26,7 @@ plus et refuse de l'installer.
 | Domaine | Mise en place | Où |
 |---|---|---|
 | Dépendances npm (application et `tools/lint`), Maven, actions, images Docker | Dependabot chaque lundi, alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
-| Nouvelles LTS, fins de support, outils hors Dependabot | Veille chaque lundi : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
+| Nouvelles LTS, fins de support, outils hors Dependabot, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
 | Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, l'optimiseur (Timefold et ses autres dépendances Maven : bilan avant/après exigé), Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
 | Code | CodeQL (JavaScript, Java, Python, workflows), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
 | JavaScript | ESLint, règles de correction seulement (`npm run lint`), à chaque PR | `.github/workflows/ci.yml`, `tools/lint/eslint.config.js` |
@@ -39,6 +39,23 @@ plus et refuse de l'installer.
 | Rotation | Bilan avant/après d'une vraie soirée pour toute PR qui touche Timefold ou l'ordonnanceur | `.github/workflows/bilan-timefold.yml` |
 | Régressions de ces règles | `node test/workflows.test.js` (suite hors ligne) | `test/workflows.test.js` |
 
+## Captures du guide
+
+Le guide « Premiers pas » montre des écrans de KaraFun, qui se met à jour souvent.
+
+- **Qui prévient.** La veille des versions lit chaque jour le numéro que porte l'adresse
+  officielle de téléchargement de KaraFun et de KaraFun Stage, pour Windows et pour Mac,
+  sans rien télécharger, et le compare à `scripts/guide-captures.json`. Même issue et même
+  échec qu'au-dessous quand une adresse devient illisible, sans délai de 7 jours.
+- **La fiche.** Une ligne par image de `public/guide` : logiciel, système, version, date
+  et empreinte. `test/guide-captures.test.js` refuse une image sans fiche, ou changée sans
+  elle.
+- **À une alerte.** Comparer chaque image au nouveau KaraFun et refaire celles qui ont
+  changé. Mettre ensuite la version, la date et l'empreinte à jour dans la fiche : une image
+  revue sans changement prend aussi la nouvelle version.
+- **Ce qu'elle ne voit pas.** Un changement fait par KaraFun sur ses serveurs, sans nouvelle
+  version du logiciel.
+
 ## Règle de la dernière LTS
 
 Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 novembre 2026).
@@ -49,11 +66,11 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
 | Debian des images, Maven de l'image | dernière version stable (pas de LTS) | `Dockerfile` |
 | Playwright, Trivy, zizmor, actionlint | dernière version parue depuis 7 jours | workflows |
 
-- **Qui prévient.** Chaque lundi, le workflow « Veille des versions » signale une
+- **Qui prévient.** Chaque jour, le workflow « Veille des versions » signale une
   nouvelle version de ce tableau, une ligne en service hors LTS ou une fin de support
   à moins de 180 jours : une seule issue, assignée au propriétaire du dépôt (GitHub
   envoie alors une notification), mise à jour avec un message à chaque alerte nouvelle,
-  fermée seule quand tout est à jour ; fermée à la main, elle revient le lundi suivant
+  fermée seule quand tout est à jour ; fermée à la main, elle revient le lendemain
   tant que l'alerte tient. Il lit endoflife.date, le registre npm et les releases
   GitHub. Une source illisible fait échouer l'exécution, et GitHub prévient alors par
   e-mail : le silence ne veut jamais dire « tout est à jour ». GitHub coupe les tâches
