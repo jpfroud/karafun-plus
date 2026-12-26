@@ -909,7 +909,7 @@
     if (await sendRemote('/api/staff/suivi/unlink')) toast('Suivi arrêté : plus rien ne part.');
   };
   $('remoteDetails').addEventListener('toggle', async () => {
-    if (!$('remoteDetails').open) return;
+    if (!$('remoteDetails').open || !S?.suivi?.linked) return;
     $('remoteSent').textContent = 'Lecture…';
     try {
       const answer = await fetch('/api/staff/suivi/dernier' + kq, { headers: { 'x-staff-key': key } });
