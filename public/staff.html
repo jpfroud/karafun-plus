@@ -201,14 +201,17 @@
   <section class="card spotify-panel" data-tab="plus" id="spotifyPanel">
     <div class="section-heading"><div><div class="eyebrow">Musique d’ambiance</div><h2>Spotify pendant les silences</h2></div><span class="pill" id="spotifyPill">Non connecté</span></div>
     <p class="small" id="spotifyText" role="status"></p>
-    <div class="row wrap" id="spotifyReconnectRow" hidden><button class="btn small primary" id="spotifyReconnect">Reconnecter Spotify</button><span class="small muted" id="spotifyReconnectHint">depuis ce PC : Spotify revient sur son adresse locale.</span></div>
+    <p class="small" id="spotifyElsewhere" hidden>Pour connecter Spotify, ouvre la page du bar sur l’ordinateur où tourne l’application.</p>
+    <div class="row wrap" id="spotifyReconnectRow" hidden><button class="btn small primary" id="spotifyReconnect">Reconnecter Spotify</button><span class="small muted">Si Spotify refuse l’adresse de retour, ouvre <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">ton application Spotify</a>, « Settings », et ajoute l’adresse de l’étape 2 ci-dessous.</span></div>
     <details class="disclosure" id="spotifySetup"><summary>Connecter Spotify (une seule fois)</summary>
       <ol class="small">
-        <li>Sur <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a>, connecte-toi avec le compte Spotify du bar et crée une application (cocher « Web API »).</li>
-        <li>Dans ses réglages, ajoute l’adresse de retour : <code id="spotifyRedirect">http://127.0.0.1:3000/spotify/callback</code></li>
-        <li>Colle son « Client ID » ici (il s’enregistre en quittant le champ), puis clique sur « Se connecter à Spotify » <b id="spotifyLoginWhere">depuis ce PC</b>.</li>
+        <li>Ouvre <a href="https://developer.spotify.com/dashboard/create" target="_blank" rel="noopener">la page « Create app » de Spotify</a> et connecte-toi avec le compte Spotify Premium du bar. Écris un nom et une description, par exemple « Musique du bar », et coche « Web API ».</li>
+        <li>Sur cette même page, colle cette adresse dans « Redirect URIs », puis touche « Add » et « Save » :
+          <span class="row wrap"><input id="spotifyRedirect" class="grow" type="text" readonly aria-label="Adresse à donner à Spotify"><button type="button" class="btn small" id="spotifyRedirectCopy">Copier</button></span></li>
+        <li>Copie le « Client ID » que Spotify affiche alors, colle-le ici, puis touche « Se connecter à Spotify » et accepte.
+          <span class="row wrap"><input id="spotifyClientId" class="grow" type="text" autocomplete="off" placeholder="Client ID" aria-label="Client ID Spotify"><span class="save-status" data-save-status="spotifyClientId" aria-live="polite"></span><button type="button" class="btn small primary" id="spotifyLogin">Se connecter à Spotify</button></span></li>
       </ol>
-      <div class="row wrap"><input id="spotifyClientId" type="text" autocomplete="off" placeholder="Client ID de l’application Spotify" aria-label="Client ID Spotify"><span class="save-status" data-save-status="spotifyClientId" aria-live="polite"></span><button class="btn small primary" id="spotifyLogin">Se connecter à Spotify</button></div>
+      <p class="small muted">Spotify réserve ses comptes à un usage personnel : ses règles n’autorisent pas la diffusion dans un lieu public comme un bar. À toi de voir si tu l’utilises.</p>
     </details>
     <div id="spotifyConnected" hidden>
       <div class="row wrap"><label class="small" for="spotifyDevice">Appareil qui joue la musique</label><select id="spotifyDevice"><option value="">Appareil actif de Spotify</option></select><button class="btn small" id="spotifyCheck">Vérifier Spotify</button></div>
@@ -441,7 +444,6 @@
   let keptKey = ''; try { keptKey = sessionStore()?.getItem('bar-key') || ''; } catch (_) { /* onglet sans mémoire */ }
   const key = urlKey || keptKey;
   const kq = key ? `?key=${encodeURIComponent(key)}` : '';
-  const SPOTIFY_TUNNEL = 'depuis un PC relié au serveur par un tunnel SSH (voir DEPLOIEMENT-SERVEUR.md)';
   // Vrai si l'onglet garde cette clé : le retour de Spotify la retrouvera.
   const keyKept = () => { try { return sessionStore()?.getItem('bar-key') === key; } catch (_) { return false; } };
   let S = null; let dragging = null; let moveArmed = null; let renderedOnce = false;
@@ -1063,7 +1065,7 @@
     spotifyClientId: { text: true, delay: null,
       validate: value => /^[A-Za-z0-9]{16,64}$/.test(value) ? null : 'colle le « Client ID » de ton application Spotify (16 à 64 lettres et chiffres)',
       confirm: value => !S.spotify?.connected || value === S.spotify.clientId ||
-        confirm(`Changer le Client ID déconnecte Spotify : il faudra se reconnecter ${S.app?.mode === 'server' ? SPOTIFY_TUNNEL : 'depuis ce PC'}. Continuer ?`),
+        confirm('Changer le Client ID déconnecte Spotify : il faudra se reconnecter. Continuer ?'),
       send: value => post('/api/staff/spotify', { action: 'client', clientId: value }), server: () => S.spotify?.clientId || '' },
     note: { text: true, delay: 1000, validate: value => value.length > 140 ? 'au plus 140 caractères' : null,
       send: (value, id) => post('/api/staff/person/identify', { personId: id, note: value }), server: id => personOf(id)?.privateNote || '' },
@@ -2326,14 +2328,14 @@
   function renderSpotify() {
     const sp = S.spotify;
     $('spotifyChip').hidden = !sp?.configured;
-    // Mode serveur : Spotify se reconnecte par un tunnel SSH, pas depuis « ce PC ».
-    if (S.app?.mode === 'server') {
-      $('spotifyDevicesHint').textContent = 'le PC de KaraFun, un téléphone, une enceinte';
-      $('spotifyReconnectHint').textContent = `${SPOTIFY_TUNNEL}.`;
-      $('spotifyLoginWhere').textContent = SPOTIFY_TUNNEL;
-    }
+    if (S.app?.mode === 'server') $('spotifyDevicesHint').textContent = 'le PC de KaraFun, un téléphone, une enceinte';
     if (!sp) return;
-    $('spotifyRedirect').textContent = sp.redirectUri || '';
+    // Mode PC : Spotify revient sur 127.0.0.1, donc sur l'appareil qui se connecte.
+    const here = S.app?.mode === 'server' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    $('spotifyElsewhere').hidden = here || sp.connected;
+    $('spotifySetup').hidden = !here;
+    const redirect = here ? sp.redirectUri || '' : '';
+    if ($('spotifyRedirect').value !== redirect) $('spotifyRedirect').value = redirect;
     syncField($('spotifyClientId'));
     $('spotifyConnected').hidden = !sp.connected;
     $('spotifySetup').open = !sp.connected && !!$('spotifySetup').open;
@@ -2343,7 +2345,7 @@
     $('spotifyPill').className = 'pill' + (sp.configured && health.cls ? ` ${health.cls}` : '');
     $('spotifyChip').textContent = health.chip;
     $('spotifyChip').className = 'pill' + (health.cls ? ` ${health.cls}` : '');
-    $('spotifyReconnectRow').hidden = !sp.configured || sp.connected;
+    $('spotifyReconnectRow').hidden = !here || !sp.configured || sp.connected;
     const last = sp.lastAction;
     const lastText = last ? `Dernière action à ${hhmm(last.at)} : ${last.kind === 'resume' ? 'relance' : 'pause'}${last.result === 'already' ? ' (rien à faire)' : last.ok ? '' : ' en échec'}.` : '';
     const checked = sp.connected && sp.health?.checkedAt ? `Vérifié à ${hhmm(sp.health.checkedAt)}.` : '';
@@ -3607,34 +3609,18 @@
     if (clear) clear.hidden = !input.value;
   });
   const spotifyAction = (body, message) => act('/api/staff/spotify', body, message);
-  // Mode serveur : Spotify revient sur http://127.0.0.1:<port>, par le tunnel SSH. La
-  // connexion part seulement de cette origine, et dans le même onglet : la page de
-  // retour mène à /staff, qui relit la clé gardée par l'onglet.
-  async function connectSpotifyServer() {
-    let returnOrigin = '';
-    try { returnOrigin = new URL(S.spotify.redirectUri).origin; } catch (_) { /* adresse illisible */ }
-    if (returnOrigin !== location.origin) {
-      toast(returnOrigin ? `Connecte Spotify ${SPOTIFY_TUNNEL} : ouvre la page du bar par ${returnOrigin}.` : `Connecte Spotify ${SPOTIFY_TUNNEL}.`, true);
-      return;
-    }
-    try {
-      const { url } = await post('/api/staff/spotify', { action: 'auth-url' });
-      if (keyKept()) location.assign(url);
-      else {
-        window.open(url, '_blank', 'noopener');
-        toast('Spotify s’ouvre dans un nouvel onglet : une fois connecté, ferme-le et reviens sur cette page.');
-      }
-    } catch (e) { toast(e.message, true); }
-  }
+  // Mode serveur : même onglet quand Spotify revient sur cette page et que
+  // l'onglet garde la clé du bar (/staff la relit). Sinon, un nouvel onglet.
   $('spotifyLogin').onclick = $('spotifyReconnect').onclick = async () => {
-    if (S?.app?.mode === 'server') return connectSpotifyServer();
     try {
-      const { url } = await post('/api/staff/spotify', { action: 'auth-url' });
-      // Spotify revient sur 127.0.0.1 : la connexion doit se faire sur ce PC.
-      if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) toast('Fais cette connexion depuis le PC du bar : Spotify revient sur son adresse locale.', true);
+      const { url } = await post('/api/staff/spotify/login', {});
+      if (S?.app?.mode !== 'server') { window.open(url, '_blank', 'noopener'); return; }
+      if (keyKept() && String(S.spotify?.redirectUri || '').startsWith(`${location.origin}/`)) { location.assign(url); return; }
       window.open(url, '_blank', 'noopener');
+      toast('Spotify s’ouvre dans un nouvel onglet : une fois connecté, ferme-le et reviens sur cette page.');
     } catch (e) { toast(e.message, true); }
   };
+  $('spotifyRedirectCopy').onclick = () => copyText($('spotifyRedirect'), 'Adresse copiée', 'Sélectionne l’adresse pour la copier.', true);
   // « Vérifier Spotify » : le serveur relit les appareils, reprend l'appareil
   // choisi s'il a changé d'identifiant et dit où on en est.
   $('spotifyCheck').onclick = async () => {

@@ -124,9 +124,9 @@ const clock = at => { const d = new Date(at); return `${pad(d.getHours())}:${pad
   assert.equal((await request('/api/lyrics?title=Toxic')).status, 400);
   assert.equal((await request(`/api/lyrics?table=A&access=${access('A')}`)).status, 400);
   assert.equal((await request('/api/staff/spotify', { action: 'client', clientId: 'pas bon' })).status, 400);
-  assert.equal((await request('/api/staff/spotify', { action: 'auth-url' })).status, 400, 'Client ID nécessaire');
+  assert.equal((await request('/api/staff/spotify/login', {})).status, 400, 'Client ID nécessaire');
   await ok('/api/staff/spotify', { action: 'client', clientId: '0123456789abcdef0123456789abcdef' });
-  const auth = new URL((await ok('/api/staff/spotify', { action: 'auth-url' })).url);
+  const auth = new URL((await ok('/api/staff/spotify/login', {})).url);
   assert.equal(auth.origin, 'https://accounts.spotify.com');
   assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
   assert.match(auth.searchParams.get('redirect_uri'), /^http:\/\/127\.0\.0\.1:\d+\/spotify\/callback$/);

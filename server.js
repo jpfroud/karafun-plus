@@ -4235,7 +4235,7 @@ async function removeTrialTable(id) {
   if (playing && bridge?.ready) bridge.next();
 }
 
-function staffState() {
+function staffState(req) {
   const pub = publicState(null, null);
   const presence = presenceCandidate();
   const presenceIds = new Set(presenceMissing(presence));
@@ -4392,7 +4392,7 @@ function staffState() {
     app: { ...BUILD, mode: SERVER ? 'server' : 'pc' }, bootId: BOOT_ID,
     update: updateState(),
     stageHistory: stageHistoryView(),
-    spotify: spotify.view(spotifyRedirect()),
+    spotify: spotify.view(spotifyRedirect(req)),
     restarting: !!restartOp,
     // Alerte d'un message illisible, KaraFun connecté : ⏮ est refusé avec son
     // remède (startRestart), sans compte à rebours figé sur le bouton.
@@ -6717,7 +6717,14 @@ function tooLongEntries() {
 }
 
 // ------------------------------------------------------------------ Spotify
-const spotifyRedirect = () => `http://127.0.0.1:${PORT}/spotify/callback`;
+// Adresse de retour de la connexion. Mode PC : ce PC. Mode serveur : la page du
+// bar (KARAOKE_STAFF_URL), sauf page ouverte par la boucle locale (tunnel de
+// l'administrateur) : l'adresse d'avant, qu'un bar peut avoir déclarée seule.
+// L'en-tête Host choisit entre ces deux adresses ; il n'en fournit jamais une.
+function spotifyRedirect(req) {
+  const local = `127.0.0.1:${PORT}`;
+  return `${SERVER && req?.headers?.host !== local ? SERVER.staffUrl : `http://${local}`}/spotify/callback`;
+}
 // spotifyBusy : passages de l'automate et pauses d'avant-titre en cours ;
 // spotifyWork : passage de l'automate en cours, qu'une pause d'avant-titre attend.
 let spotifyBusy = 0;
@@ -8464,10 +8471,11 @@ const handlers = {
     sched.version++;
     return { ok: true, closingAt: settings.closingAt };
   },
+  // Adresse de connexion à Spotify : sa propre route, jamais choisie par un champ de la demande.
+  'POST /api/staff/spotify/login': async req => ({ ok: true, url: spotify.authUrl(spotifyRedirect(req)) }),
   'POST /api/staff/spotify': async (req, res, body) => {
     const action = String(body.action || '');
     if (action === 'client') spotify.setClientId(body.clientId);
-    else if (action === 'auth-url') return { ok: true, url: spotify.authUrl(spotifyRedirect()) };
     else if (action === 'disconnect') spotify.disconnect();
     else if (action === 'device') { spotify.setDevice(body.deviceId, body.deviceName); await spotifyCheck(); }
     else if (action === 'options') spotify.setOptions({
@@ -8898,7 +8906,7 @@ const server = http.createServer(async (req, res) => {
       if (['/stats', '/api/staff/stats', '/api/staff/stats/evenings', '/api/staff/stats/songs', '/api/staff/stats/export'].includes(p)) {
         return statsRoute(p, u, req, res);
       }
-      if (p === '/api/staff/state') { if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' }); return send(res, 200, staffState()); }
+      if (p === '/api/staff/state') { if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' }); return send(res, 200, staffState(req)); }
       if (p === '/api/song/notice') {
         const table = tableByAccess(u.searchParams.get('table'), u.searchParams.get('access'));
         const song = { songId: Number(u.searchParams.get('songId')) || null,
@@ -8917,7 +8925,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { lines: found.lines, url: found.url, exact: found.exact, unavailable: !!found.unavailable });
       }
       if (p === '/spotify/callback') {
-        // Retour de la connexion Spotify, sur http://127.0.0.1:<port>/spotify/callback dans les deux modes. Mode PC : navigateur de ce PC seulement. Mode serveur : port du bar, atteint par un tunnel SSH ; protégé par le seul state PKCE (usage unique, 10 min).
+        // Retour de la connexion Spotify (spotifyRedirect). Mode PC : navigateur de ce PC seulement. Mode serveur : port du bar, par le relais HTTPS ou un tunnel SSH ; protégé par le seul state PKCE (usage unique, 10 min).
         if (SERVER) { if (req.socket.localPort === PUBLIC_PORT) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); }
         else if (!isLocal(req)) return send(res, 403, 'Connecte Spotify depuis le PC du bar.', 'text/plain; charset=utf-8');
         if (serverUpdate.isBusy()) return send(res, 503, 'Mise à jour en cours. Actualise cette page dans quelques instants pour terminer la connexion Spotify.',
@@ -8926,7 +8934,7 @@ const server = http.createServer(async (req, res) => {
         try {
         let message = 'Spotify est connecté. Choisis l’appareil qui joue la musique dans la page du bar.';
         try {
-          if (u.searchParams.get('error')) throw new Error('Connexion Spotify annulée.');
+          if (u.searchParams.get('error')) throw new Error('Connexion Spotify annulée : relance-la depuis la page du bar.');
           await spotify.finishAuth({ code: u.searchParams.get('code'), state: u.searchParams.get('state') });
           sched.note('Spotify connecté à la file karaoké.', 'staff');
         } catch (error) { message = error.message; }

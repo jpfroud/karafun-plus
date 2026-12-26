@@ -1081,7 +1081,7 @@ Toute consigne sur le PC, les `.bat`, le Wi-Fi local ou une clé qui change a sa
 
 ### Tunnel SSH
 
-Le port du bar n'est publié que sur `127.0.0.1:3000` du VPS. L'administrateur y passe par un tunnel SSH pour reconnecter Spotify (adresse de retour `http://127.0.0.1:3000/spotify/callback`, inchangée) ou quand Caddy tombe.
+Le port du bar n'est publié que sur `127.0.0.1:3000` du VPS. L'administrateur y passe par un tunnel SSH quand Caddy tombe. Spotify se connecte depuis la page du bar en `https://` (demande du 26 décembre 2026) : `spotifyRedirect(req)` rend `KARAOKE_STAFF_URL`, ou l'ancienne `http://127.0.0.1:3000/spotify/callback` pour une page ouverte par le tunnel ; `Host` choisit entre les deux, sans jamais fournir une adresse.
 
 ### Mise à jour du serveur
 
