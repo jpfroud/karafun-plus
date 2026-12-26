@@ -6,19 +6,21 @@
 /* global Application, delay */
 const masquer = texte => String(texte).replace(/\d{6}/g, '••••••');
 
+// Une visite qui rend `false` arrête tout le parcours : un seul élément touché.
 function parcourir(element, visite, chemin = [], reste = { nombre: 600 }) {
-  if (chemin.length > 14 || reste.nombre <= 0) return;
+  if (chemin.length > 14 || reste.nombre <= 0) return true;
   let enfants = [];
-  try { enfants = element.uiElements(); } catch { return; }
+  try { enfants = element.uiElements(); } catch { return true; }
   for (let i = 0; i < enfants.length && reste.nombre > 0; i++) {
     reste.nombre--;
     const lu = {};
     for (const champ of ['role', 'name', 'description', 'title', 'value', 'help', 'enabled', 'position', 'size']) {
       try { const v = enfants[i][champ](); if (v !== null && v !== '' && v !== undefined) lu[champ] = v; } catch { /* champ absent */ }
     }
-    if (visite(enfants[i], lu, chemin) === false) return;
-    parcourir(enfants[i], visite, [...chemin, i], reste);
+    if (visite(enfants[i], lu, chemin) === false) return false;
+    if (!parcourir(enfants[i], visite, [...chemin, i], reste)) return false;
   }
+  return true;
 }
 
 // eslint-disable-next-line no-unused-vars -- appelée par osascript
