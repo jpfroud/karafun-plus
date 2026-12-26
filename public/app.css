@@ -235,6 +235,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 .remote-sent { max-height: 320px; margin: 8px 0 12px; padding: 10px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .remote-panel h3 { margin: 0 0 6px; font-size: 15px; overflow-wrap: anywhere; }
 #remoteCode { flex: 1 1 16em; min-width: 0; }
+#remoteStop { margin-top: 12px; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .count { display: inline-block; min-width: 32px; padding: 1px 8px; border-radius: 99px; text-align: center; font-size: 15px; color: var(--accent); background: rgba(255,79,163,.13); vertical-align: middle; }
 .live-stage { padding: 11px 0; display: grid; grid-template-columns: 78px minmax(0,1fr); gap: 10px; border-bottom: 1px solid var(--line); }
