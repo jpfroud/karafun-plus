@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Scheduler, DEFER_MAX } = require('./scheduler');
 const { STAGE_ENDS_LIMIT } = require('./lib/scheduler/passages');
-const { BEHIND_MAX, DECLINE_REASONS, duetLevel, shortText } = require('./lib/scheduler/common');
+const { BEHIND_MAX, DECLINE_REASONS, RETIRED_OPTIONS, duetLevel, shortText } = require('./lib/scheduler/common');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent } = require('./private-event');
@@ -246,7 +246,7 @@ function savePhoto(photo, directory) {
 
 // Titres que le plan range. En « Duos uniquement », un duo ouvert sans
 // partenaire ne part pas (_openHeld) : _pick le saute avec les titres
-// suivants de son auteur, la prévision et la graine de Timefold aussi.
+// suivants de son auteur, la prévision aussi.
 function queuedEntries(scheduler) {
   return new Set(scheduler.Q.flatMap(pid => {
     const person = scheduler.people.get(pid);
@@ -257,18 +257,19 @@ function queuedEntries(scheduler) {
   }));
 }
 
-// Le plan est dérivé de la file : absent, périmé ou abîmé, il est oublié sans
-// perdre la soirée. Un plan valide reprend sa source et peut donc continuer
-// à être amélioré normalement, sans devenir un déplacement manuel du bar.
-function usableSolverPlan(plan, scheduler, entries = queuedEntries(scheduler)) {
-  if (!plan || typeof plan !== 'object' || Array.isArray(plan) ||
-      !['timefold', 'confirmed', 'manual'].includes(plan.source) ||
+// L'ordre gardé après un geste du bar (plan.js) est dérivé de la file :
+// absent, périmé ou abîmé, il est oublié sans perdre la soirée. `trusted` :
+// sauvegarde d'avant le retrait des modes par tours, dont l'empreinte se
+// calculait autrement ; elle n'écrivait qu'un plan valable, il prend la nôtre.
+function usablePlan(plan, scheduler, entries = queuedEntries(scheduler), trusted = false) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan) || plan.source !== 'manual' ||
       typeof plan.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(plan.fingerprint) ||
       !Array.isArray(plan.order) || plan.order.length !== entries.size ||
       new Set(plan.order).size !== plan.order.length ||
-      plan.order.some(entry => typeof entry !== 'string' || !entries.has(entry)) ||
-      plan.fingerprint !== scheduler.solverContextFingerprint()) return null;
-  return { source: plan.source, fingerprint: plan.fingerprint, order: [...plan.order] };
+      plan.order.some(entry => typeof entry !== 'string' || !entries.has(entry))) return null;
+  const fingerprint = scheduler.queueFingerprint();
+  if (!trusted && plan.fingerprint !== fingerprint) return null;
+  return { source: 'manual', fingerprint, order: [...plan.order] };
 }
 
 // Empreintes de la file sous l'état d'avant chaque geste du bar, comme ses
@@ -285,7 +286,7 @@ function gesturePrints(scheduler) {
   const prints = [];
   for (const change of [...scheduler.manualChanges].reverse()) {
     scheduler.restoreManualOverride(change.before, { deferrals: true });
-    prints.unshift(scheduler.solverContextFingerprint());
+    prints.unshift(scheduler.queueFingerprint());
   }
   scheduler.restoreManualOverride(override);
   for (const [p, had, deferral, hadRetry, retry] of kept) {
@@ -295,14 +296,14 @@ function gesturePrints(scheduler) {
   return prints;
 }
 
-function snapshotSolverPlan(scheduler) {
+function snapshotPlan(scheduler) {
   const plan = scheduler._planSnapshot();
   if (!plan) return null;
   const entries = queuedEntries(scheduler);
   // Un plan adopté survit aux passages qu'il prévoyait : ses rangs peuvent
   // encore contenir les titres déjà envoyés ou chantés, inutiles à la reprise.
   plan.order = plan.order.filter(entry => entries.has(entry));
-  return usableSolverPlan(plan, scheduler, entries);
+  return usablePlan(plan, scheduler, entries);
 }
 
 function snapshotNight({ scheduler, access, settings, pending = null, tracked = [], photoDir = null,
@@ -335,7 +336,9 @@ function snapshotNight({ scheduler, access, settings, pending = null, tracked = 
       opts: clone(scheduler.opts), tables, people,
       Q: [...scheduler.Q], lastGroup: clone(scheduler.lastGroup),
       reservedNext: scheduler.reservedNext ? clone(scheduler.reservedNext) : null,
-      roundGroups: [...scheduler.roundGroups], roundPeople: [...scheduler.roundPeople],
+      // `roundGroups`, `tableServeCounts` et `duetCooldowns` : listes vides que
+      // les versions d'avant exigent (retour à la version précédente).
+      roundGroups: [], roundPeople: [...scheduler.roundPeople],
       roundPeoplePhysical: true,
       appearanceSerial: scheduler.appearanceSerial,
       manualOrder: [...scheduler.manualOrder],
@@ -343,15 +346,10 @@ function snapshotNight({ scheduler, access, settings, pending = null, tracked = 
       manualChanges: clone(scheduler.manualChanges),
       // Abandons de tous les gestes : un geste gardé dans un reçu d'avant ne revient plus.
       manualEpoch: scheduler.manualEpoch || 0,
-      solverPlan: snapshotSolverPlan(scheduler),
-      tableServeCounts: [...scheduler.tableServeCounts],
-      duetCooldowns: [...scheduler.duetCooldowns],
-      recentGroups: clone(scheduler.recentGroups || []), roundUse: [...(scheduler.roundUse || new Map())],
+      solverPlan: snapshotPlan(scheduler),
+      tableServeCounts: [], duetCooldowns: [],
+      roundUse: [...(scheduler.roundUse || new Map())],
       roundApps: [...(scheduler.roundApps || new Map())],
-      roundOwed: [...(scheduler.roundOwed || new Set())],
-      firstCycle: [...(scheduler.firstCycle || new Set())],
-      departureSerial: scheduler.departureSerial || 0,
-      groupDepartures: [...(scheduler.groupDepartures || new Map())],
       unstartedTurn: scheduler.unstartedTurn || 0,
       stageEnds: [...(scheduler.stageEnds || new Map())],
       stageHistory: clone(scheduler.stageHistory || []),
@@ -446,9 +444,8 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   const data = object(snapshot.scheduler, 'ordonnanceur');
   const restoredSoloInvitations = new SoloInvitations(snapshot.soloInvitations ?? []);
   object(data.opts, 'règles');
-  // `solverEnabled` : gardé vrai par les sauvegardes d'avant la v4.4.0, il
-  // lancerait l'optimiseur retiré.
-  const tmp = new Scheduler({ ...data.opts, solverEnabled: false });
+  // Réglages des modes par tours et de l'optimiseur, retirés : oubliés.
+  const tmp = new Scheduler(Object.fromEntries(Object.entries(data.opts).filter(([key]) => !RETIRED_OPTIONS.includes(key))));
   const tmpAccess = new TableAccess();
   const warnings = [];
   const newInstances = new Set();
@@ -592,7 +589,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     // l'attend dans la chaîne (`forId`, `forAt` : cette priorité) ; `retry` :
     // personne sautée faute de « Je suis là » (Scheduler#staffMove les garde) ;
     // `back` : titre revenu de KaraFun gardé dans la chaîne (_plainReservation).
-    const flags = row => ({ ...(row.byStaff === true ? { byStaff: true } : {}), ...(row.borrowable === true ? { borrowable: true } : {}),
+    const flags = row => ({ ...(row.byStaff === true ? { byStaff: true } : {}),
       ...(row.pulled === true ? { pulled: true } : {}), ...(row.retry === true ? { retry: true } : {}),
       ...(row.back === true ? { back: true } : {}),
       ...(row.pulled === true && typeof row.forId === 'string' && Number.isFinite(row.forAt) ? { forId: row.forId, forAt: row.forAt } : {}) });
@@ -617,7 +614,6 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
       ...(Number.isFinite(reserved.pulledBack) ? { pulledBack: reserved.pulledBack } : {}),
       ...(keptThen ? { then: keptThen } : {}) };
   }
-  tmp.roundGroups = new Set(list(data.roundGroups, 'tables du tour'));
   tmp.roundPeople = new Set(list(data.roundPeople, 'personnes du tour'));
   tmp.appearanceSerial = data.appearanceSerial == null ?
     Math.max(0, ...[...tmp.people.values()].map(p => p.lastAppearanceTurn || 0)) :
@@ -757,25 +753,11 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     warnings.push(`${forgotten} mention${forgotten > 1 ? 's' : ''} d’une personne supprimée oubliée${forgotten > 1 ? 's' : ''} ` +
       'dans les changements manuels du bar');
   }
-  tmp.tableServeCounts = new Map(list(data.tableServeCounts, 'compteurs des tables'));
-  tmp.duetCooldowns = new Map(list(data.duetCooldowns, 'répit des duos'));
   // Champs ajoutés après la v0.1.1 : absents des anciennes sauvegardes.
-  tmp.recentGroups = list(data.recentGroups ?? [], 'historique des tables')
-    .filter(groups => Array.isArray(groups) && groups.every(g => typeof g === 'string')).slice(-120);
   tmp.roundUse = new Map(list(data.roundUse ?? [], 'crédits de tour').filter(row =>
     Array.isArray(row) && tmp.people.has(row[0]) && Number.isFinite(row[1]) && row[1] >= 0 && row[1] <= 10));
   tmp.roundApps = new Map(list(data.roundApps ?? [], 'passages du tour').filter(row =>
     Array.isArray(row) && tmp.people.has(row[0]) && Number.isInteger(row[1]) && row[1] >= 1 && row[1] <= 20));
-  tmp.roundOwed = new Set(list(data.roundOwed ?? [], 'passages dus du tour').filter(pid => tmp.people.has(pid)));
-  // Tables déjà passées dans le cycle des premiers passages (absent d'une
-  // sauvegarde d'avant ce champ : le cycle repart vide).
-  tmp.firstCycle = new Set(list(data.firstCycle ?? [], 'cycle des premiers passages').filter(group => typeof group === 'string'));
-  // Départs de tables numérotés, que les reçus des passages comparent
-  // (_presentGroups) : absents d'une ancienne sauvegarde, aucun (ses reçus
-  // n'ont pas de numéro non plus, seules les tables présentes comptent).
-  tmp.departureSerial = Number.isSafeInteger(data.departureSerial) && data.departureSerial >= 0 ? data.departureSerial : 0;
-  tmp.groupDepartures = new Map(list(data.groupDepartures ?? [], 'départs de tables').filter(row => Array.isArray(row) &&
-    typeof row[0] === 'string' && Number.isSafeInteger(row[1]) && row[1] > 0 && row[1] <= tmp.departureSerial));
   // Tour du passage envoyé à KaraFun, pas encore commencé (Scheduler#_waitSerial) :
   // absent d'une ancienne sauvegarde, ou abîmé, aucun.
   tmp.unstartedTurn = Number.isSafeInteger(data.unstartedTurn) && data.unstartedTurn > 0 &&
@@ -797,7 +779,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
       count[`${kind}At`] = Math.max(count[`${kind}At`] || 0, item.at);
     }
   }
-  // Fin de chaque passage récent (Scheduler#_stageEnd) : absente d'une
+  // Fin de chaque passage récent (line.js#_lineEnd) : absente d'une
   // sauvegarde d'avant ce champ, reprise des passages finis de l'historique
   // de scène ; une ligne abîmée est ignorée (fin inconnue : après toute demande).
   // Comme en direct (endStage), au plus STAGE_ENDS_LIMIT fins, celles des plus
@@ -902,11 +884,10 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // (empreinte d'un duo ouvert, titres retenus), comme à la sauvegarde.
   const duoOnly = !!('duoOnly' in restoredSettings ? restoredSettings.duoOnly : settings.duoOnly);
   tmp.duoOnlyRule = () => duoOnly;
-  const restoredPlan = usableSolverPlan(data.solverPlan, tmp);
-  // Débuts d'attente (`readySince`), fins de passage (`stageEnds`) et heure
-  // du choix d'un passage envoyé (`pickedAt`), datés sur la même horloge
-  // (Scheduler#_readyStamp) et comparés entre eux (rotation.js#_waitSince,
-  // _commit) : une sauvegarde faite sur une horloge en avance sur celle de la
+  const restoredPlan = usablePlan(data.solverPlan, tmp, queuedEntries(tmp), data.opts.waitLine === true);
+  // Débuts d'attente (`readySince`) et fins de passage (`stageEnds`), datés
+  // sur la même horloge (Scheduler#_readyStamp) et comparés entre eux
+  // (line.js#_linePlace) : une sauvegarde faite sur une horloge en avance sur celle de la
   // reprise (autre PC, horloge reculée entre-temps) les daterait dans le
   // futur. Chaque demande faite après la reprise prendrait alors la suite de
   // la plus tardive (Scheduler#_readyStamp), des minutes après sa vraie heure
@@ -915,15 +896,15 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // reculent ensemble, du même écart, la plus tardive à l'heure de la
   // reprise : leur ordre et leurs écarts ne changent pas. Leurs copies aussi :
   // l'heure de la demande du premier titre (`firstAskedAt`, relevée à son
-  // envoi, rotation.js#_pick la compare à _waitSince), l'attente d'une place
+  // envoi), l'attente d'une place
   // cédée à quelqu'un encore sans titre (`givenWait`, giveSpot), les heures
   // de demande gardées par son reçu (`turnCredit`, avec la première demande),
   // qu'un retrait sans chanter rend à ses chanteurs (rollbackUnplayed), et
   // celles des reçus d'avant un duo noté par le bar (`staffDuo`), que son
   // annulation rend aux titres encore suivis (staffUncountPartner). Moins
   // d'une seconde : des ajouts de la même milliseconde, qui prennent chacun
-  // la suivante (_readyStamp), rien à corriger. Le plan Timefold repris reste
-  // valable (mêmes rangs d'ajout, `addedOrder`) : il prend l'empreinte de la
+  // la suivante (_readyStamp), rien à corriger. Le plan repris reste
+  // valable (mêmes places) : il prend l'empreinte de la
   // file aux heures corrigées, comme les plans gardés avec les gestes du bar
   // (gesturePrints).
   const givenSince = p => Number.isFinite(p.givenWait?.readySince) ? p.givenWait.readySince : 0;
@@ -931,7 +912,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // Heures de la sauvegarde sur cette horloge, places cédées comprises : la
   // plus tardive se ramène à l'heure de la reprise, l'horloge repart d'elle.
   const clockTimes = () => [...[...tmp.people.values()].flatMap(p => [p.readySince || 0, givenSince(p)]),
-    ...tmp.stageEnds.values(), ...holders.map(holder => Number.isFinite(holder.sel?.pickedAt) ? holder.sel.pickedAt : 0)];
+    ...tmp.stageEnds.values()];
   const latest = Math.max(0, ...clockTimes());
   if (latest - restoredAt >= 1000) {
     const ahead = latest - restoredAt;
@@ -954,16 +935,13 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
         }
       }
     };
-    for (const holder of holders) {
-      if (Number.isFinite(holder.sel?.pickedAt)) holder.sel.pickedAt -= ahead;
-      shiftCredit(holder.sel?.turnCredit);
-    }
+    for (const holder of holders) shiftCredit(holder.sel?.turnCredit);
     for (const record of [...holders.map(holder => holder.sel?.staffDuo), ...tmp.stageHistory.map(item => item.staffDuo)]) {
       if (!record || typeof record !== 'object') continue;
       shiftCredit(record.creditBefore);
       for (const row of Array.isArray(record.inFlight) ? record.inFlight : []) shiftCredit(row?.creditBefore);
     }
-    if (restoredPlan) restoredPlan.fingerprint = tmp.solverContextFingerprint();
+    if (restoredPlan) restoredPlan.fingerprint = tmp.queueFingerprint();
     const printsAfter = gesturePrints(tmp);
     tmp.manualChanges.forEach((change, index) => {
       if (change.planBefore?.fingerprint === printsBefore[index]) change.planBefore.fingerprint = printsAfter[index];
@@ -974,17 +952,17 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
   // Aucun effet sur les objets fournis avant ce point.
   for (const id of scheduler.tables.keys()) access.revoke(id);
   scheduler.opts = tmp.opts;
-  for (const field of ['tables', 'people', 'byToken', 'Q', 'lastGroup', 'reservedNext', 'roundGroups',
-    'roundPeople', 'appearanceSerial', 'manualOrder', 'manualOrderActive', 'manualChanges', 'manualEpoch', 'tableServeCounts', 'duetCooldowns', 'log',
-    'slotSamples', 'songGapSamples', 'version', 'recentGroups', 'roundUse', 'roundApps', 'roundOwed', 'firstCycle', 'departureSerial', 'groupDepartures', 'unstartedTurn', 'stageEnds', 'stageHistory', 'playedSongs']) scheduler[field] = tmp[field];
+  for (const field of ['tables', 'people', 'byToken', 'Q', 'lastGroup', 'reservedNext',
+    'roundPeople', 'appearanceSerial', 'manualOrder', 'manualOrderActive', 'manualChanges', 'manualEpoch', 'log',
+    'slotSamples', 'songGapSamples', 'version', 'roundUse', 'roundApps', 'unstartedTurn', 'stageEnds', 'stageHistory', 'playedSongs']) scheduler[field] = tmp[field];
   // Un ajout après la reprise part après toutes les heures sauvegardées sur
   // cette horloge (clockTimes), même si l'horloge du serveur recule ensuite
   // (Scheduler#_readyStamp) ; elles ne dépassent pas l'heure de la reprise
-  // (plus haut) : il est daté à son heure. Les fins de passage et les choix
-  // des passages envoyés en font partie (relecture de la passe 5) : sinon une
+  // (plus haut) : il est daté à son heure. Les fins de passage en font
+  // partie (relecture de la passe 5) : sinon une
   // demande faite après la fin d'un titre, l'horloge du PC reculée depuis la
   // reprise, était datée avant elle et passait devant le titre suivant de son
-  // chanteur ; une table arrivée pendant un envoi, avant son choix.
+  // chanteur.
   scheduler._readyClock = Math.max(0, ...clockTimes());
   scheduler._restorePlan(restoredPlan);
   for (const t of tmp.tables.values()) access.restore(t.id, tmpAccess.get(t.id));

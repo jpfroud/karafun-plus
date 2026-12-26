@@ -2,15 +2,8 @@
 /*
  * Règles de la file d'attente (logique pure, sans réseau).
  *
- * Mode « File d'attente » (`opts.waitLine`, en service par défaut depuis la
- * v4.0.0) : une seule file, la plus ancienne attente d'abord. Sa règle, ses
- * exceptions et leurs raisons sont dans lib/scheduler/line.js. Le prochain
- * annoncé, les gestes du bar, les duos, la présence et les tables ci-dessous
- * y valent aussi ; les tours, la patience, la rotation des tables, le cycle
- * des premiers passages et la fréquence des bonus n'y rangent plus personne :
- * ce sont les règles des trois modes par tours (« Chacun son tour », « Tables
- * à tour de rôle », « Compromis »), repris dès que le bar coupe la file
- * d'attente.
+ * Une seule file, la plus ancienne attente d'abord : sa règle, ses exceptions
+ * et leurs raisons sont dans lib/scheduler/line.js.
  *
  * - Un ticket par chanteur. On entre dans la file quand on choisit sa 1re chanson.
  * - Nouveau : au milieu de la file, jamais dans les 5 prochains, derrière les nouveaux
@@ -19,16 +12,12 @@
  * - Personne ne recule de plus de `cap` places pendant une même attente, et jamais une
  *   fois dans la 1re moitié de la file (place garantie).
  * - Après avoir chanté : retour en fin de file.
- * - Chaque chanteur prêt passe une fois par tour ; parmi eux, on sert d'abord
- *   les tables qui n'ont pas encore chanté pendant ce tour.
- * - Avant tout deuxième passage physique, servir les premiers passages prêts
- *   (un invité de duo compte comme déjà entendu mais garde son ticket).
  * - Le prochain chanteur annoncé peut être réservé : seul le bar, son retrait
  *   ou son indisponibilité peuvent changer cette annonce.
  * - Un geste du bar (déplacement, « Priorité ») passe avant le calcul : la
  *   ligne placée et celles devant elle gardent leur ordre jusqu'au départ de
- *   leur titre vers KaraFun ; titres ajoutés, arrivées et Timefold ne
- *   passent jamais devant (staffMove, _unpinManual).
+ *   leur titre vers KaraFun ; titres ajoutés et arrivées ne passent
+ *   jamais devant (staffMove, _unpinManual).
  * - Pas de chanson prête à son tour : on garde sa place, les suivants passent ; dès qu'on
  *   choisit, on passe au prochain tour. Jamais de cumul (un seul ticket).
  * - Duo : le partenaire accepte l'invitation ; seul l'initiateur dépense son
@@ -37,45 +26,15 @@
  *   et, à son tour, part en solo ; l'invitation expire alors. Un duo ouvert
  *   (sans partenaire, proposé à toute la salle) fait de même, sauf en « Duos
  *   uniquement », où il attend ; le premier volontaire devient l'invité.
- * - Présence sur scène : au plus deux passages par personne et par tour, quel
- *   que soit son rôle (son titre ou invitée d'un duo) ; au-delà, le duo attend
- *   le tour suivant. Au moins trois autres chansons entre deux passages d'une
- *   même personne quand un autre passage du tour le permet.
+ * - Au moins trois autres chansons entre deux passages d'une même personne
+ *   quand un autre passage le permet, quel que soit son rôle (son titre ou
+ *   invitée d'un duo).
  * - Table plafonnée à son nombre de personnes (anti faux noms / navigation privée).
- * - Dans un tour, les tables se partagent les passages selon le mode : au
- *   prorata des chanteurs (par défaut), à parts égales, ou entre les deux.
- *   La même table ne reprend pas le micro quand une autre peut chanter (en
- *   « Chacun son tour », sauf pour respecter la patience). En compromis, la
- *   taille d'une table est son nombre de chanteurs inscrits (titre en attente
- *   ou déjà chanté ce soir).
- * - Premiers passages : les tables tournent, premier de chaque table (décision
- *   du gérant du 26 octobre). En « Chacun son tour », un cycle où chaque table
- *   (chaque soliste « En solo » est la sienne) fait passer une personne : les
- *   tables dans l'ordre d'ajout de leur prochain titre, dans une table ses
- *   personnes dans l'ordre d'ajout (heure où l'attente a commencé, celle de
- *   l'auteur pour un duo) ; avant la règle des tables, qui ne fait plus que
- *   départager. Dans les modes de tables, l'ordre d'ajout départage les
- *   passages de même part.
- * - Patience : personne ne voit quelqu'un chanter deux fois pendant sa propre
- *   attente quand un autre passage permis l'évite. Selon le mode (choix du
- *   bar après le 12 octobre) : « Chacun son tour » la fait passer avant la
- *   règle des tables, puis, à patience égale, la plus ancienne attente
- *   (dernier passage, ou demande après une liste vide ; une demande faite
- *   pendant l'envoi d'un passage compte d'avant lui ; à compteur égal, à
- *   l'heure : la fin du passage, les demandes à leur heure) ; « Tables à
- *   tour de rôle » et « Compromis » après la règle des tables. Un
- *   bonus peut doubler, mais pas juste après sa chanson ; un malus n'est pas
- *   protégé. Un titre échangé (retrait du dernier titre puis ajout, sans
- *   passage entre les deux, ticket resté dans la file) garde l'attente en cours.
  * - Le bar peut accorder un bonus ou un malus (niveaux -3 à +3) à une table
- *   ou à une personne : il change la fréquence de passage, jamais la priorité
- *   des premiers passages. Les clients ne le voient pas. Les passages en plus
- *   d'un bonus sont étalés : environ n/poids chansons entre deux passages (n :
- *   personnes du tour), et non deux passages rapprochés puis un tour d'attente.
- *   Seuls les titres de la personne sont retenus : invitée d'un duo, elle ne
- *   retarde pas la personne qui l'invite.
+ *   ou à une personne : des minutes d'avance ou de retard sur sa place. Les
+ *   clients ne le voient pas.
  */
-const { crypto, TimefoldBridge, DEFAULTS, bonusWeight, HISTORY_LIMIT, DEFER_MAX, INBOX_MAX, INBOX_TTL_MS, EPS, id, token,
+const { crypto, DEFAULTS, bonusWeight, DEFER_MAX, INBOX_MAX, INBOX_TTL_MS, EPS, id, token,
   SONG_GAP_MAX_SEC, SONG_GAP_SAMPLES, SONG_GAP_MIN_SAMPLES, BEHIND_MAX, LINE_HEAD_START_MAX } = require('./lib/scheduler/common');
 
 class Scheduler {
@@ -108,13 +67,8 @@ class Scheduler {
   constructor(opts = {}) {
     this.opts = Object.assign({}, DEFAULTS, opts);
     // Réglages de la file relus d'une sauvegarde ou d'un rejeu : une valeur
-    // abîmée prend celle d'origine, comme la lit rotation.js#_pick (la page
-    // du bar et le journal montrent ainsi ce qui s'applique).
-    if (!(Number.isInteger(this.opts.firstRunMax) && this.opts.firstRunMax >= 0 && this.opts.firstRunMax <= 50)) {
-      this.opts.firstRunMax = DEFAULTS.firstRunMax;
-    }
-    if (typeof this.opts.guestIsTurn !== 'boolean') this.opts.guestIsTurn = DEFAULTS.guestIsTurn;
-    if (typeof this.opts.waitLine !== 'boolean') this.opts.waitLine = DEFAULTS.waitLine;
+    // abîmée prend celle d'origine (la page du bar et le journal montrent
+    // ainsi ce qui s'applique).
     if (!(Number.isInteger(this.opts.lineHeadStartMin) && this.opts.lineHeadStartMin >= 0 &&
         this.opts.lineHeadStartMin <= LINE_HEAD_START_MAX)) {
       this.opts.lineHeadStartMin = DEFAULTS.lineHeadStartMin;
@@ -126,21 +80,15 @@ class Scheduler {
     this.tables = new Map();  // tableId -> table
     this.Q = [];              // ordre de passage (personIds)
     this.lastGroup = null;    // groupe (table) de la dernière chanson envoyée
-    this.roundGroups = new Set(); // groupes déjà servis dans le tour courant
     this.roundPeople = new Set(); // personnes déjà montées sur scène dans le tour, invitées comprises
     this.manualOrder = [];    // ordre fixé par le bar : jusqu'à la dernière ligne qu'il a placée, celle-ci comprise
     this.manualOrderActive = false; // ordre fixé en vigueur, jusqu'au départ de ses lignes vers KaraFun
     this.manualChanges = [];  // gestes du bar encore valables et annulables, du plus ancien au plus récent
     this.manualEpoch = 0;     // abandons de tous les gestes par le bar (« Refaire l'ordre »…), voir _restorePlaced
-    this.tableServeCounts = new Map(); // passages par groupe (historique, affichage)
-    this.recentGroups = [];   // groupes des derniers passages, pour le partage entre tables
     this.roundUse = new Map(); // crédit de tour consommé par les personnes avec bonus/malus
     this.roundApps = new Map(); // passages sur scène de chaque personne dans le tour, invitées comprises
-    this.roundOwed = new Set(); // privées de passage par le plafond au tour précédent : en tête du tour
-    this.firstCycle = new Set(); // tables déjà passées dans le cycle en cours des premiers passages
     this.unstartedTurn = 0;   // tour du passage envoyé à KaraFun pas encore commencé sur scène (0 : aucun)
     this.stageEnds = new Map(); // tour d'un passage fini sur scène → heure de sa fin (début d'attente de ses chanteurs)
-    this.duetCooldowns = new Map(); // invité : nombre d'autres chansons à laisser passer
     this.reservedNext = null; // personne annoncée comme prochain passage, hors KaraFun
     this.stageHistory = [];   // derniers passages sur scène (bar uniquement)
     this.playedSongs = [];    // titres lancés dans KaraFun, y compris hors file, pour les doublons
@@ -151,31 +99,10 @@ class Scheduler {
     this._duetSends = new Map(); // envois récents d'une demande de duo, par titre (ou appel) et par personne (jamais sauvegardés)
     this.version = 0;
     this.appearanceSerial = 0; // passages physiques, invités de duo compris
-    // Départs de tables (dernière personne partie), numérotés : un reçu de
-    // passage note le dernier numéro (`departures`) ; une table partie après
-    // lui ne revient pas dans le tour qu'il rend, rouverte ou non
-    // (_presentGroups).
-    this.departureSerial = 0;
-    this.groupDepartures = new Map(); // table -> numéro de son dernier départ
-    this.solverBridge = this.opts.solverEnabled ? new TimefoldBridge() : null;
-    // Plan adopté (Timefold ou ordre manuel du bar) : un classement des titres
-    // prêts, valable tant que l'état de la file n'a pas changé autrement que
-    // par le passage attendu de sa tête.
-    this.solverPlan = null;
-    this.solverRequestedFingerprint = null;
-    this.solverPendingFingerprint = null;
-    this.solverPendingRequestId = null;
-    this.solverPendingSince = 0;
-    this.solverPendingBudgetMs = 0;
-    this.solverPromise = null;
-    this.solverLastError = null;
-    this.solverLastRun = null;
-    this.solverForced = null;
-    // Optimisation continue : passes successives sur une file inchangée.
-    this.solverRefine = null;       // passe en cours
-    this.solverRefineTimer = null;
-    this.solverRefineAt = null;     // heure de la prochaine passe
-    this.solverRefineStats = { fingerprint: null, runs: 0, improvements: 0, fruitless: 0 };
+    // Ordre affiché au moment d'un geste du bar (plan.js) : un classement des
+    // titres prêts, valable tant que l'état de la file n'a pas changé
+    // autrement que par le passage attendu de sa tête.
+    this.keptPlan = null;
     // Journal de soirée : branché par le serveur (voir evening-journal.js).
     this.onEvent = null;
     // « Duos uniquement » du bar (settings.duoOnly) : branché par le serveur.
@@ -231,20 +158,6 @@ class Scheduler {
     return Number.isInteger(spacing) && spacing >= 0 && spacing <= 10 ? spacing : DEFAULTS.spacingSongs;
   }
 
-  // `owners` : groupe → première personne de ce groupe (_groupOwners), pour
-  // ne pas reparcourir toutes les personnes à chaque groupe.
-  tableWeight(group, owners = null) {
-    const person = owners ? owners.get(group) : [...this.people.values()].find(p => p.group === group);
-    const tableId = person ? person.tableId : group;
-    return bonusWeight(this.tables.get(tableId)?.bonus);
-  }
-
-  _groupOwners() {
-    const owners = new Map();
-    for (const p of this.people.values()) if (!owners.has(p.group)) owners.set(p.group, p);
-    return owners;
-  }
-
   personWeight(pid) {
     const p = this.people.get(pid);
     if (!p) return 1;
@@ -253,29 +166,16 @@ class Scheduler {
 
   // Un passage consomme 1/poids de crédit de tour. Sans bonus ni malus, cela
   // revient exactement à « une fois par tour » (ensemble roundPeople).
-  // `borrowed` : passage accordé par la règle anti-série à une personne déjà
-  // passée dans ce tour. Il est pris sur son tour suivant (dette), comme un
-  // malus : sans cela, ce second passage était gratuit et la personne
-  // repassait aussi tôt que les autres au tour suivant (un soliste deux fois
-  // pendant une attente de 65 min, soirée du 10 octobre). Le prochain annoncé
-  // quand le tour semblait fini, puis rattrapé par une arrivée, est dans le
-  // même cas (`reservedNext.borrowable`), comme le passage choisi pendant le
-  // répit de l'invitée d'un duo quand tous ceux qui peuvent partir ont déjà
-  // chanté dans le tour (`restBorrow`), et celui d'un habitué intercalé entre
-  // des arrivées par « Nouveaux de suite au plus » (rotation.js#_pick). Une dette pèse sur les titres du
-  // débiteur : invité du duo d'un auteur encore neuf dans le tour, il ne
-  // retarde pas cet auteur (`inRound` dans `_pick`). Sans bonus ni malus, un
-  // passage non emprunté d'une personne déjà comptée dans le tour (invitée de
-  // duo, ordre du bar) ne coûte rien de plus, dette en cours ou non.
+  // Sans bonus ni malus, un passage d'une personne déjà comptée dans le tour
+  // (invitée de duo, ordre du bar) ne coûte rien de plus.
   // Rend la hausse de roundUse (0 quand seul roundPeople change), pour que
   // le retrait d'une invitée rende exactement ce qui a été ajouté.
-  _useRound(roundPeople, roundUse, pid, borrowed = false) {
+  _useRound(roundPeople, roundUse, pid) {
     const cost = 1 / this.personWeight(pid);
-    if (Math.abs(cost - 1) < EPS && !borrowed && roundPeople.has(pid)) return 0;
-    const already = borrowed && roundPeople.has(pid);
-    if (Math.abs(cost - 1) < EPS && !roundUse.has(pid) && !already) { roundPeople.add(pid); return 0; }
+    if (Math.abs(cost - 1) < EPS && roundPeople.has(pid)) return 0;
+    if (Math.abs(cost - 1) < EPS && !roundUse.has(pid)) { roundPeople.add(pid); return 0; }
     const previous = roundUse.get(pid) || 0;
-    const used = (roundUse.get(pid) ?? (already ? 1 : 0)) + cost;
+    const used = previous + cost;
     roundUse.set(pid, used);
     if (used >= 1 - EPS) roundPeople.add(pid);
     return used - previous;
@@ -480,9 +380,9 @@ class Scheduler {
   // au bar) : le geste prend fin. Sa ligne quitte l'ordre fixé et retourne au
   // calcul (_unpinManual), sa priorité ne la garde plus en tête, le geste
   // n'est plus annulable et le journal du bar le dit ; les autres gestes
-  // restent. Le plan affiché (ordre du bar, Timefold) la plaçait encore à la
+  // restent. Le plan affiché (ordre du bar) la plaçait encore à la
   // place du geste : il est abandonné (_carryPlanAcross ne le reporte pas),
-  // le calcul et Timefold repartent de l'ordre fixé qui reste. L'invitée d'un
+  // le calcul repart de l'ordre fixé qui reste. L'invitée d'un
   // duo placé qui chante ailleurs avant lui ne met pas fin au geste : il
   // appartient à l'auteur du titre. Rend de quoi le rétablir (_restorePlaced),
   // sérialisable (reçu du passage, sauvegardé avec la soirée), ou null.
@@ -516,7 +416,7 @@ class Scheduler {
     // Gardée derrière l'annonce en cours : son maillon tombe, le titre retiré
     // de KaraFun pour elle prend sa place (_endLine).
     else if (behind) this._endLine(pid);
-    this.solverPlan = null;
+    this.keptPlan = null;
     this._planDropped = true;
     const p = this.people.get(pid);
     const what = changes.some(change => change.kind === 'priority') && priority ? 'sa priorité' : 'la place donnée par le bar';
@@ -631,7 +531,7 @@ class Scheduler {
         if (changes.includes(change) || !Array.isArray(before?.manualOrder) || before.manualOrder.includes(p.id)) continue;
         before.manualOrder = place(before.manualOrder, before.reservedNext);
       }
-      this.solverPlan = null;
+      this.keptPlan = null;
       this._planDropped = true;
       this.note(`${p.name} n’a finalement pas chanté : ${reserved ? 'sa priorité' : 'la place donnée par le bar'} revient`, 'staff');
       this.version++;
@@ -697,8 +597,8 @@ class Scheduler {
     // bar, ou prochain annoncé.
     const stays = line => line !== guest.id || anchors.has(line) || line === reserved;
     // Déjà entendue : un de ses titres chanté ; un duo où elle n'était
-    // qu'invitée ne compte pas, comme dans la file (case du bar `guestIsTurn`).
-    const heard = p => (p.sung || 0) + (this.opts.guestIsTurn === true ? p.duetGuestCount || 0 : 0) > 0;
+    // qu'invitée ne compte pas.
+    const heard = p => (p.sung || 0) > 0;
     // `at` passages partent avant cette ligne : espacement compté comme _pick.
     const last = guest.lastAppearanceTurn || 0;
     return (heard(guest) && !heard(owner)) ||
@@ -852,10 +752,7 @@ class Scheduler {
         (p.backlog || []).map(song => [song.entryId, this._duetKey(song)])] : [pid];
     });
     const context = { people, Q: this.Q, lastGroup: this.lastGroup,
-      roundGroups: [...this.roundGroups], roundPeople: [...this.roundPeople], firstCycle: [...this.firstCycle],
-      roundUse: [...this.roundUse], roundApps: [...this.roundApps], roundOwed: [...this.roundOwed],
-      recentGroups: this.recentGroups.slice(-40),
-      tableServeCounts: [...this.tableServeCounts], duetCooldowns: [...this.duetCooldowns],
+      roundPeople: [...this.roundPeople], roundUse: [...this.roundUse], roundApps: [...this.roundApps],
       opts: this.opts, appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
       ...this.manualOverrideState() };
     return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
@@ -868,14 +765,8 @@ class Scheduler {
 
   // Empreinte de tout ce qui détermine l'ordre prévu. Les heures, reculs,
   // confirmations, notes et photos n'y figurent pas : la fin d'une chanson ou
-  // une inscription sans titre ne relancent donc pas Timefold. En
-  // « Compromis », la part d'une table suit ses chanteurs inscrits
-  // (_registeredWeights) : un changement de ce nombre (départ de quelqu'un
-  // qui compte, premier titre, retrait du dernier titre de quelqu'un qui n'a
-  // pas encore chanté) à une table présente dans la file (titre en attente,
-  // prêt ou non, ou invitée d'un duo accepté) la relance ; pas à une autre
-  // table.
-  solverContextFingerprint() {
+  // une inscription sans titre n'y changent donc rien.
+  queueFingerprint() {
     const readyQ = this.Q.filter(pid => {
       const p = this.people.get(pid);
       return p && !p.withdrawnAt && this.songsOf(p).length > 0;
@@ -899,19 +790,10 @@ class Scheduler {
       return p ? [pid, p.group, p.withdrawnAt, p.sung, p.duetGuestCount || 0,
         p.lastAppearanceTurn || 0, this._isPresenceRetry(p), this._deferralKey(p)] : [pid];
     });
-    // Tailles envoyées au solveur (groupSizes) : tables des passages prévus.
-    const sized = new Set([...relevant].map(pid => this.people.get(pid)?.group));
     const context = { entries, physical, lastGroup: this.lastGroup,
-      roundGroups: [...this.roundGroups], roundPeople: [...this.roundPeople], firstCycle: [...this.firstCycle],
-      roundUse: [...this.roundUse], roundApps: [...this.roundApps], roundOwed: [...this.roundOwed],
-      recentGroups: this.recentGroups.slice(-HISTORY_LIMIT),
-      duetCooldowns: [...this.duetCooldowns],
-      rotation: [!!this.opts.tableRotation, !!this.opts.weightedTables, this.opts.interleaveArrivals !== false,
-        this.opts.firstRunMax, this.opts.guestIsTurn === true, this._lineOn(), this.opts.lineHeadStartMin,
-        this.opts.lineTableTurn !== false, this.opts.lineFirstFirst === true],
+      roundPeople: [...this.roundPeople], roundUse: [...this.roundUse], roundApps: [...this.roundApps],
+      rotation: [this.opts.lineHeadStartMin, this.opts.lineTableTurn !== false, this.opts.lineFirstFirst === true],
       appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
-      registered: this.opts.tableRotation && this.opts.weightedTables ?
-        [...this._registeredWeights()].filter(([group]) => sized.has(group)) : null,
       ...this.manualOverrideState() };
     return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
   }
@@ -938,16 +820,15 @@ class Scheduler {
   }
 
   _planSnapshot() {
-    const plan = this.solverPlan;
-    if (!plan?.ranks || plan.fingerprint === undefined) return null;
-    return { source: plan.source || 'timefold', fingerprint: plan.fingerprint,
+    const plan = this.keptPlan;
+    if (!plan) return null;
+    return { source: 'manual', fingerprint: plan.fingerprint,
       order: [...plan.ranks].sort((a, b) => a[1] - b[1]).map(([entry]) => entry) };
   }
 
   // Revenir sur une intervention redonne aussi l'ordre affiché avant elle.
   _restorePlan(snapshot) {
-    this.solverPlan = snapshot && Array.isArray(snapshot.order) ? { version: this.version,
-      fingerprint: snapshot.fingerprint, source: snapshot.source,
+    this.keptPlan = snapshot && Array.isArray(snapshot.order) ? { fingerprint: snapshot.fingerprint,
       ranks: new Map(snapshot.order.map((entry, index) => [entry, index])) } : null;
   }
 
@@ -1217,7 +1098,7 @@ class Scheduler {
   }
 
   // Tous les gestes, du plus récent au plus ancien : leurs lignes reviennent
-  // au calcul, sans relancer Timefold (voir forceReplan). Ceux qu'un duo
+  // au calcul, comme forceReplan. Ceux qu'un duo
   // avait terminés ne reviennent plus (`manualEpoch`, _restorePlaced).
   undoAllManualChanges(nativeFingerprint, { excludeIds = [], busyIds = [] } = {}) {
     if (!this.manualChanges.length) throw new Error('Aucun changement manuel à annuler.');
@@ -1470,18 +1351,8 @@ class Scheduler {
     this.byToken.delete(p.token);
     this.roundPeople.delete(p.id);
     this.roundApps.delete(p.id);
-    this.roundOwed.delete(p.id);
-    this.duetCooldowns.delete(p.id);
     this._unpinManual(p.id);
     this._forgetManual(p.id);
-    // Dernière personne de sa table : la table quitte le tour et le cycle des
-    // premiers passages. Rouverte avec le même numéro, sa nouvelle tablée
-    // rejoint le cycle en cours comme toute table qui arrive (relecture).
-    if (![...this.people.values()].some(q => q.group === p.group)) {
-      this.roundGroups.delete(p.group);
-      this.firstCycle.delete(p.group);
-      this.groupDepartures.set(p.group, ++this.departureSerial);
-    }
     this.version++;
   }
 
@@ -1513,8 +1384,7 @@ class Scheduler {
     const gone = mode !== 'replace' ? [] : whole ? this.songsOf(p) : [p.song].filter(Boolean);
     const replaced = gone.map(s => s.entryId);
     // Début de l'attente pour ce titre : ceux qui ont chanté avant ne sont pas
-    // passés « devant » cette personne (voir l'anti-série et la patience de
-    // _pick). Un titre échangé (retrait du dernier titre puis ajout, sans
+    // passés « devant » cette personne (line.js). Un titre échangé (retrait du dernier titre puis ajout, sans
     // passage entre les deux) garde l'attente en cours.
     // Échange seulement si le ticket est resté dans la file : « Je pars » et
     // « Vider toutes les chansons » la vident, et l'attente recommence.
@@ -1583,8 +1453,7 @@ class Scheduler {
     this.note(`${p.name} a retiré une chanson de sa liste`);
   }
 
-  // Nouvelle attente : `readySerial` (compteur des passages, patience et
-  // anti-série) et `readySince` (heure, premier ajouté premier servi parmi
+  // Nouvelle attente : `readySerial` (compteur des passages) et `readySince` (heure, premier ajouté premier servi parmi
   // les premiers passages, puis la plus ancienne attente d'abord). Deux
   // attentes ouvertes dans la même milliseconde gardent leur ordre : l'heure
   // ne recule jamais d'un ajout au suivant. Place cédée par quelqu'un de sa
@@ -1613,20 +1482,9 @@ class Scheduler {
     return sent > 0 && sent <= this.appearanceSerial ? sent - 1 : this.appearanceSerial;
   }
 
-  // Heure où l'attente commence pour les chanteurs du passage `turn` : la fin
-  // de ce passage sur scène (endStage), comme dans les statistiques, où
-  // l'attente d'un titre commence au plus tôt à la fin du précédent. Passage
-  // pas encore fini (sur scène, envoyé, ou prévu par _forecast) : après
-  // toute demande déjà faite. Sert à départager, à compteur égal, ce passage
-  // et les demandes faites pendant lui (avant sa fin) ou juste après.
-  _stageEnd(turn) {
-    if (!turn || turn > this.appearanceSerial) return Infinity;
-    return this.stageEnds.get(turn) ?? Infinity;
-  }
-
   // Heure d'un début d'attente, strictement après la précédente (et après
   // toutes celles d'une sauvegarde reprise, même si l'horloge a reculé).
-  // Même horloge pour les fins de passage (endStage) : _waitSince les compare.
+  // Même horloge pour les fins de passage (endStage) : line.js les compare.
   _readyStamp() {
     this._readyClock = Math.max(Date.now(), (this._readyClock || 0) + 1);
     return this._readyClock;
@@ -1635,9 +1493,8 @@ class Scheduler {
   // Repère sur cette horloge, sans la faire avancer : la dernière heure
   // donnée par _readyStamp (0 : aucune). Une attente déjà commencée ne le
   // dépasse pas ; toute attente commencée ensuite vient strictement après,
-  // même si l'horloge du PC recule entre-temps. Heure du choix d'un passage
-  // (`pickedAt`, rotation.js#_pick), comparée aux débuts d'attente par
-  // _commit : lue sans rien changer, car _pick sert aussi aux prévisions.
+  // même si l'horloge du PC recule entre-temps. Lue sans rien changer, car
+  // _pick sert aussi aux prévisions (line.js#_lineClock).
   _readyMark() {
     return this._readyClock || 0;
   }
@@ -1764,7 +1621,7 @@ class Scheduler {
 
 // La classe est répartie par thème dans lib/scheduler/ : chaque fichier
 // déclare une classe de méthodes, recopiées ici sur Scheduler.prototype.
-for (const part of ['duets', 'presence', 'staff', 'solver', 'rotation', 'line', 'passages', 'tables']) {
+for (const part of ['duets', 'presence', 'staff', 'plan', 'rotation', 'line', 'passages', 'tables']) {
   const methods = Object.getOwnPropertyDescriptors(require(`./lib/scheduler/${part}`).prototype);
   for (const [name, descriptor] of Object.entries(methods)) {
     if (name === 'constructor') continue;

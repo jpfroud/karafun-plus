@@ -27,31 +27,12 @@
  *                          automatique coupé, rien n'est envoyé mais le passage suivant
  *                          reste réservé, comme sur le serveur ; rien ne part ni ne
  *                          démarre après la fin du karaoké.
- *   --solveur [jar]        avec le plan Timefold (solver/bridge.js), attendu à chaque
- *                          décision. Jar par défaut : solver/target/karafun-solver.jar,
- *                          sinon solver/karafun-solver.jar. En « File d'attente »,
- *                          Timefold n'est pas demandé, comme sur le serveur : l'en-tête
- *                          le dit.
- *   --mouvements <n>       effort de Timefold par décision, en mouvements (20000) : même
- *                          résultat sur toute machine, même chargée ; 0 = limite de temps
- *                          seule, comme au bar (résultat qui dépend de la charge). Limite
- *                          écrite dans la configuration du solveur des sources de chaque
- *                          version ; le solveur d'une version d'avant le 17 octobre 2026,
- *                          qui pouvait couper sa propre recherche, calcule chaque décision
- *                          deux fois et la meilleure réponse est gardée.
- *   --budget <ms>          plafond de temps de Timefold par décision (30000) ; avec
- *                          --mouvements 0, son temps de calcul (3000)
+ *   --solveur [jar]        accepté, sans effet : l'optimiseur a été retiré après la v4.4.0
  *   --trace HH:MM[,HH:MM]  détail des décisions prises à ces minutes (heure de la soirée)
  *   --json <fichier>       décisions, passages, attentes et anomalies en JSON
  *   --option clé=valeur    remplace une règle de la soirée (répétable), par exemple
- *                          spacingSongs=2, roundAppearanceCap=0, interleaveArrivals=false,
+ *                          spacingSongs=2, lineHeadStartMin=30, lineTableTurn=false,
  *                          pushDelaySec=30 (rejeu libre) : compare les réglages du bar.
- *                          firstRunMax=2 (réglage du bar « Nouveaux de suite au plus »,
- *                          0 par défaut) mesure la protection des habitués face aux
- *                          arrivées ; guestIsTurn=true (case du bar « Un duo où l'on
- *                          est invité ne fait pas perdre son premier titre »
- *                          décochée) rejoue la règle d'avant le 1er décembre 2026.
- *                          Les deux sont notés dans le journal et rejoués avec lui.
  *   --reference <export>   BILAN DES DÉPLACEMENTS : rejoue librement l'export de référence, puis
  *                          l'export donné, avec la version de travail des deux côtés et les
  *                          mêmes options ; colonnes « référence » et « avec gestes ». Les deux
@@ -84,21 +65,17 @@
  *                          puis avec la version de travail, mesurées toutes deux par
  *                          evening-stats.js d'aujourd'hui : attentes, passages de chacun,
  *                          équilibre (indice de Jain, part de chacun), anomalies.
- *                          Avec --solveur, le jar de l'autre version est pris dans son
- *                          dossier, ou construit par Maven pour une révision git.
- *   --solveur-avant <jar>  jar Timefold de la version « avant » ; « sans » : version
- *                          « avant » sans Timefold. Ce qu'apporte Timefold :
- *                          --avant . --solveur --solveur-avant sans
+ *                          Une version qui avait les modes par tours est rejouée dans sa
+ *                          file d'attente ; --option waitLine=false la rejoue dans le mode
+ *                          par tours de la soirée (la version de travail garde sa file).
  *
  * Programmatique : const r = require('./rejeu-soiree');
  *   const ev = r.loadEvening('export.json');
- *   const res = await r.runForced(ev, { solver, moves, budget, options, until });   // ou r.runFree
+ *   const res = await r.runForced(ev, { options, until });   // ou r.runFree
  *   (`until` : rejeu forcé arrêté après cette heure, en ms)
  *   res.decisions, res.passages (attente par titre), res.analysis ; r.report(res)
- *   const cmp = await r.runCompare(ev, { before: { code: 'fd27698', solver: true },
- *     after: { solver: true }, moves, budget, options });  r.compareReport(cmp)
- *   (`code` : révision git ou dossier, version de travail par défaut ; `solver`
- *   comme ci-dessus, true = jar de cette version)
+ *   const cmp = await r.runCompare(ev, { before: { code: 'fd27698' }, after: {}, options });
+ *   r.compareReport(cmp)   (`code` : révision git ou dossier, version de travail par défaut)
  *   Export qui mêle plusieurs soirées : r.soireesOf(exp) les décrit (--soiree
  *   liste : { k, openedAt, opening, cut, cutLabel, lines }), r.soireeOf(exp, k)
  *   rend la k-ième en export, à donner à loadEvening (--soiree k) ; `exp` :
@@ -136,11 +113,9 @@
  * pendant un rejeu, puis rendu. Ne parle jamais à KaraFun.
  */
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const { execFileSync, spawn } = require('child_process');
+const { execFileSync } = require('child_process');
 const { Scheduler } = require('../scheduler');
-const { BUNDLED_JAVA } = require('../solver/bridge');
 const eveningStats = require('../evening-stats');
 const { renameRetry } = require('../lib/durable-write');
 // Découpage d'un export qui mêle plusieurs soirées (--soiree) : le calcul de la
@@ -151,22 +126,15 @@ const { pieceJournal } = require('../evening-split');
 const { movedTables } = eveningStats;
 
 const ROOT = path.join(__dirname, '..');
-const jarsIn = dir => [path.join(dir, 'solver', 'target', 'karafun-solver.jar'), path.join(dir, 'solver', 'karafun-solver.jar')];
 const EPS = 1e-9;
 // Erreur d'utilisation (fichier, option, version) : message seul, sans trace.
 class UsageError extends Error {}
 // Règles de la soirée qui sont des options de l'ordonnanceur.
-// `firstRunMax` (« Nouveaux de suite au plus ») et `guestIsTurn` (case du duo
-// invité, vraie quand elle est décochée) : réglages du bar notés dans le
-// journal ; --option guestIsTurn=true rejoue l'ancien compte des duos.
-// `waitLine` (« File d'attente », mode par défaut depuis la v4.0.0) et son
-// avance `lineHeadStartMin` : un journal d'avant ce mode ne les note pas, la
-// soirée s'est jouée dans un mode par tours et se rejoue ainsi (makeContext) ;
-// --option waitLine=true la rejoue dans la file d'attente. `lineTableTurn`
-// (alternance des tables) et `lineFirstFirst` (premiers passages d'abord) sont
-// les deux réglages de cette file : absents du journal, ceux d'origine.
-const SCHED_RULES = ['waitLine', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'roundAppearanceCap',
-  'spacingSongs', 'requirePresence', 'gap', 'cap', 'firstRunMax', 'guestIsTurn'];
+// Un journal d'avant la v4.0.0 ne note pas ceux de la file d'attente : ceux
+// d'origine. Les règles des modes par tours, retirés, restent lues pour une
+// version « avant » qui les avait encore ; la version de travail les ignore.
+const SCHED_RULES = ['lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst', 'roundAppearanceCap', 'spacingSongs', 'requirePresence', 'gap', 'cap',
+  'waitLine', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'firstRunMax', 'guestIsTurn'];
 // Événements du journal que le rejeu sait refaire (les autres sont ignorés).
 const REPLAYED = new Set(['table.opened', 'table.headcount', 'person.joined', 'song.requested',
   'duo.invited', 'duo.answered', 'duo.cancelled', 'duo.left', 'duo.joinRequested', 'duo.joinAnswered',
@@ -216,16 +184,6 @@ const SYNC_SLACK_MS = 5000;    // retard possible de sync() sur ce délai
 const DEFAULT_SONG_SEC = 200;   // titre ou passage hors file sans durée connue
 const DEFAULT_BATTLE_SEC = 260; // Battle sans fin notée
 const ACK_MS = 100;      // accusé de KaraFun après un envoi
-// Effort de Timefold par décision : un nombre de mouvements, pas un temps.
-// Limité au temps, un solveur privé de processeur (machine chargée) rend
-// l'ordre de départ et le bilan change d'une fois à l'autre. Sur la soirée du
-// 15 octobre, 1 000 mouvements rendent déjà l'ordre de 3 s de calcul pour
-// chacune des 40 demandes ; au bar, 3 s font 26 000 à 450 000 mouvements.
-const SOLVER_MOVES = 20000;
-const SOLVER_MOVES_MAX = 1_000_000_000;
-const SOLVER_CEILING_MS = 30000; // plafond de temps (le plus haut accepté par le solveur)
-const SOLVER_TIME_MS = 3000;     // budget de temps seul, comme au bar (--mouvements 0)
-const SOLVER_MAIN = 'fr.karafun.plus.solver.Main';
 
 // ------------------------------------------------------------------ horloge
 // Une seule horloge par processus : deux rejeux en même temps mélangeraient
@@ -714,7 +672,7 @@ function summary(waitsSec) {
 // le dossier git du dépôt (`.git/karafun-rejeu/<sha>`, propre à l'utilisateur
 // et jamais suivi ; KARAFUN_REJEU_CACHE pour un autre dossier), les 5 plus
 // récentes gardées. Seuls scheduler.js et ce qu'il charge (lib/scheduler,
-// solver/bridge.js, song-repeats.js) viennent de l'autre version ; le rejeu
+// song-repeats.js) viennent de l'autre version ; le rejeu
 // et la mesure (evening-stats.js) restent ceux d'aujourd'hui.
 const CURRENT = { label: 'version de travail', dir: ROOT, Scheduler, extracted: false };
 const codeCache = new Map();
@@ -830,99 +788,14 @@ function loadCode(where) {
   return code;
 }
 
-// Jar plus ancien que les sources Java de sa version : les règles de Timefold
-// ne seraient pas celles du code mesuré.
-function staleJar(jar, dir) {
-  const src = path.join(dir, 'solver', 'src');
-  if (!fs.existsSync(src)) return false;
-  const built = fs.statSync(jar).mtimeMs;
-  const walk = d => fs.readdirSync(d, { withFileTypes: true }).some(f =>
-    f.isDirectory() ? walk(path.join(d, f.name)) : fs.statSync(path.join(d, f.name)).mtimeMs > built);
-  const pom = path.join(dir, 'solver', 'pom.xml');
-  return walk(src) || (fs.existsSync(pom) && fs.statSync(pom).mtimeMs > built);
-}
-
-// Construction du jar d'une autre version : au plus MVN_TIMEOUT_MS (premier
-// téléchargement des dépendances compris) ; un verrou plus vieux que
-// LOCK_STALE_MS (toujours plus long) a été laissé par une construction
-// interrompue.
-const MVN_TIMEOUT_MS = 20 * 60_000;
-const LOCK_STALE_MS = 25 * 60_000;
-// Reprise d'un verrou abandonné : un seul rejeu à la fois (fichier de reprise
-// créé d'un coup), qui revérifie l'âge du verrou avant de le prendre. Une
-// reprise interrompue (plus d'une minute) est effacée : relancer.
-function takeOverLock(lock) {
-  const claim = `${lock}.reprise`;
-  try { fs.closeSync(fs.openSync(claim, 'wx')); } catch (err) {
-    try { if (err.code === 'EEXIST' && ageMs(claim) > 60_000) fs.rmSync(claim, { force: true }); } catch (_) { /* rendue entre-temps */ }
-    return false;
-  }
-  try {
-    let age;
-    try { age = ageMs(lock); } catch (_) { return false; } // rendu entre-temps : relancer
-    if (age < LOCK_STALE_MS) return false;
-    fs.writeFileSync(lock, '');
-    return true;
-  } finally { fs.rmSync(claim, { force: true }); }
-}
-
-function resolveJar(solver, code = CURRENT) {
-  if (!solver) return null;
-  if (typeof solver === 'string') {
-    if (!fs.existsSync(solver)) throw new UsageError(`Jar Timefold introuvable : ${solver}`);
-    return solver;
-  }
-  // Révision extraite : son solveur est construit une fois, gardé avec elle ;
-  // seul un jar dont la construction a abouti (marqueur) sert.
-  const built = path.join(code.dir, 'solver', '.rejeu-jar-ok');
-  let jar = code.extracted && !fs.existsSync(built) ? null : jarsIn(code.dir).find(fs.existsSync);
-  if (!jar && code.extracted) {
-    const lock = path.join(code.dir, 'solver', '.rejeu-mvn.lock');
-    const busy = () => new UsageError(`Jar Timefold de ${code.label} : construction déjà en cours (${lock}) ; relancer ensuite.`);
-    try {
-      try { fs.closeSync(fs.openSync(lock, 'wx')); } catch (err) {
-        if (err.code !== 'EEXIST' || !takeOverLock(lock)) throw busy();
-      }
-      // Windows : mvn.cmd passe par le shell, chemin entre guillemets (espaces).
-      const pom = path.join(code.dir, 'solver', 'pom.xml');
-      const win = process.platform === 'win32';
-      execFileSync('mvn', ['-q', '-B', '-DskipTests', 'package', '-f', win ? `"${pom}"` : pom],
-        { stdio: ['ignore', 'pipe', 'pipe'], shell: win, timeout: MVN_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
-      fs.writeFileSync(built, '');
-    } catch (err) {
-      if (err instanceof UsageError) throw err;
-      fs.rmSync(lock, { force: true });
-      // Cause : la première ligne [ERROR] de Maven qui dit quelque chose (sur
-      // sa sortie standard ; « COMPILATION ERROR : » annonce la suivante), sinon
-      // la première ligne de l'erreur qui ne vient pas de Java (« Picked up
-      // JAVA_TOOL_OPTIONS », WARNING) : JAVA_HOME faux, mvn introuvable sous
-      // Windows (cmd.exe) ; sinon la commande en échec ou mvn introuvable.
-      const lines = out => String(out || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      const cause = lines(err.stdout).concat(lines(err.stderr))
-        .find(l => l.startsWith('[ERROR]') && !/^\[ERROR\]\s*COMPILATION ERROR\b/.test(l)) ||
-        lines(err.stderr).find(l => !/^(Picked up |WARNING:)/.test(l)) || err.message.split('\n')[0];
-      throw new UsageError(`Jar Timefold de ${code.label} : construction par Maven impossible (${cause}) ; ` +
-        'donner --solveur-avant <jar> ou retirer --solveur.');
-    }
-    fs.rmSync(lock, { force: true });
-    jar = jarsIn(code.dir).find(fs.existsSync);
-  }
-  if (!jar) {
-    throw new UsageError(code === CURRENT ?
-      'Jar Timefold absent (solver/target/karafun-solver.jar) : construire le solveur ou retirer --solveur.' :
-      `Jar Timefold absent pour ${code.label} : le construire dans ${path.join(code.dir, 'solver')}, ou donner --solveur-avant <jar>.`);
-  }
-  return jar;
-}
-
 // ------------------------------------------------------------------ contexte de rejeu
 function makeContext(ev, opts) {
   const code = loadCode(opts.code);
   const overrides = { ...(opts.options || {}) };
   const rules = { ...ev.rules, ...overrides };
-  // Soirée d'avant la file d'attente : sans cette ligne, le code d'aujourd'hui
-  // la rejouerait dans son mode par défaut, qui n'était pas le sien.
-  if (rules.waitLine === undefined) rules.waitLine = false;
+  // La file d'attente est le seul ordre de passage : une version « avant » qui
+  // avait aussi les modes par tours y est mise, sauf --option waitLine=false.
+  rules.waitLine = overrides.waitLine !== false;
   const schedOpts = {};
   for (const k of SCHED_RULES) if (rules[k] !== undefined) schedOpts[k] = rules[k];
   // « Je suis là » obligatoire : ni les confirmations ni les passages laissés
@@ -933,13 +806,11 @@ function makeContext(ev, opts) {
     warnings.push('« Je suis là » obligatoire non rejoué (confirmations, passages laissés faute de réponse) : rejeu fait sans');
   }
   const s = new code.Scheduler(schedOpts);
-  for (const m of ['_maybeRequestSolver', '_scheduleRefine', '_requestSolver', 'solverContextFingerprint', 'select', 'reserveNext', 'commit']) {
+  for (const m of ['select', 'reserveNext', 'commit']) {
     if (typeof s[m] !== 'function') throw new UsageError(`${code.label} : pas de méthode ${m}, version trop éloignée de l'outil de rejeu.`);
   }
-  // Le rejeu demande lui-même le plan à chaque décision (ensurePlan) : pas de
-  // calcul lancé en tâche de fond ni d'optimisation continue.
-  s._maybeRequestSolver = () => false;
-  s._scheduleRefine = () => {};
+  // Version « avant » qui avait un optimiseur : jamais lancé ici.
+  if (s._maybeRequestSolver) s._maybeRequestSolver = () => false;
   s.solverBridge = null;
   // « Duos uniquement » : un duo ouvert sans partenaire ne part pas (règle
   // lue par l'ordonnanceur ; une version d'avant le duo ouvert l'ignore).
@@ -960,146 +831,28 @@ function makeContext(ev, opts) {
   s.openCallRule = song => (ctx.duoOnly && !ctx.recordedDuoOnly) || reopenedReal.has(ctx.rep2real.get(song?.entryId));
   const ctx = { ev, s, rules, overrides, duoOnly: !!rules.duoOnly, recordedDuoOnly: !!ev.rules.duoOnly, key2pid: new Map(), pid2key: new Map(), real2rep: new Map(), rep2real: new Map(),
     notes: [], ignored: {}, notReplayed: {}, gestures: opts.gestures ? {} : null, barGestures: [],
-    decisions: [], budget: opts.budget || SOLVER_TIME_MS, moves: 0, solver: null, jar: null,
-    solverDir: null, code, warnings, plans: { asked: 0, ok: 0, failed: 0, lastError: null, ceiling: 0, retried: 0, line: 0 }, unapplied: new Set(), aliases: new Map(), added: new Map(),
+    decisions: [], code, warnings, unapplied: new Set(), aliases: new Map(), added: new Map(),
     // Déplacements de table (C5) : lignes déjà refaites avec leur bloc, blocs
     // refusés pour un duo dans KaraFun (refaits dès que possible), tables de
     // chaque instant données par le rejeu, titres envoyés du rejeu (reçus).
     moveDone: new Set(), pendingMoves: [], seatMoves: [], liveSels: () => [],
     requestedAt: new Map(ev.events.filter(e => e.ev === 'song.requested').map(e => [e.entryId, e.t])) };
-  const jar = resolveJar(opts.solver, code);
-  if (jar) {
-    const { TimefoldBridge } = require(path.join(code.dir, 'solver', 'bridge'));
-    const moves = opts.moves ?? SOLVER_MOVES;
-    let limited = moves ? movesLimited(code, jar, moves) : null;
-    if (limited?.reason) {
-      ctx.warnings.push(`limite de ${count(moves)} mouvements non appliquée (${limited.reason} dans ${code.label}) : ` +
-        'Timefold limité au temps, résultat qui dépend de la charge de la machine');
-      limited = null;
-    }
-    if (limited) { ctx.moves = moves; ctx.solverDir = limited.dir; ctx.budget = opts.budget || SOLVER_CEILING_MS; }
-    // Java de la version de travail (runtime du kit s'il est là) des deux côtés.
-    s.solverBridge = new TimefoldBridge({ jar, settleMs: 0, ...(fs.existsSync(BUNDLED_JAVA) ? { java: BUNDLED_JAVA } : {}),
-      ...(limited ? { spawn: limited.spawn } : {}) });
-    ctx.solver = s.solverBridge; ctx.jar = jar;
-    // Solveur qui peut couper la recherche qu'il vient de recevoir (`racy`) :
-    // chaque demande est faite deux fois et la réponse au meilleur score est
-    // gardée. Avec la limite de mouvements et la même graine, une recherche
-    // coupée suit le début du chemin de la recherche complète : son score ne
-    // la dépasse jamais. Seconde demande en échec : la première reste.
-    const solve = ctx.solver.solve.bind(ctx.solver);
-    ctx.solver.solve = async (request, o) => {
-      let response = await solve(request, o);
-      if (limited?.racy) {
-        ctx.plans.retried++;
-        const again = await solve(request, o).catch(() => null);
-        if (again && scoreBelow(response.score, again.score)) response = again;
-      }
-      ctx.solverElapsedMs = Number(response?.elapsedMs);
-      return response;
-    };
-    if (!(code.extracted && typeof opts.solver === 'string') && staleJar(jar, code.dir)) {
-      ctx.warnings.push(`jar Timefold plus ancien que ${path.join(code.dir, 'solver', 'src')} : reconstruire (mvn -q -DskipTests package -f ${path.join(code.dir, 'solver', 'pom.xml')})`);
-    }
-  }
   return ctx;
 }
 
-// Configuration Timefold de cette version, avec une limite de mouvements, placée
-// avant le jar dans le classpath : Main la relit pour chaque budget et n'y
-// change que la limite de temps, qui reste un plafond. Ni le jar ni le
-// solveur du bar ne changent. Dossier privé (mkdtemp), effacé en fin de rejeu.
-// `racy` : Main.java lit la recherche en cours APRÈS avoir déposé la ligne
-// reçue (avant le 17 octobre 2026) ; il peut alors couper la recherche de
-// cette ligne même, qui rend l'ordre de départ (rare, machine chargée).
-function movesLimited(code, jar, moves) {
-  const solver = path.join(code.dir, 'solver', 'src', 'main');
-  let xml, main;
-  try {
-    main = fs.readFileSync(path.join(solver, 'java', ...SOLVER_MAIN.split('.')) + '.java', 'utf8');
-    xml = fs.readFileSync(path.join(solver, 'resources', 'solverConfig.xml'), 'utf8');
-  } catch (_) { return { reason: 'configuration du solveur introuvable' }; }
-  // Une seule terminaison, celle du solveur, sans limite de mouvements à elle.
-  if (!main.includes('createFromXmlResource("solverConfig.xml")') || xml.split('<termination>').length !== 2 ||
-    !xml.includes('</termination>') || xml.includes('moveCountLimit')) return { reason: 'configuration du solveur non reconnue' };
-  const put = main.indexOf('inbox.put(line)'), get = main.indexOf('active.get()');
-  const racy = put < 0 || get < 0 || put < get;
-  // Rejeu interrompu (Ctrl+C) : son dossier reste ; effacé un jour après.
-  for (const f of fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('rejeu-timefold-'))) {
-    try {
-      const old = path.join(os.tmpdir(), f), st = fs.lstatSync(old);
-      if (st.isDirectory() && st.uid === (process.getuid?.() ?? st.uid) && realNow() - st.mtimeMs > 24 * HOUR) {
-        fs.rmSync(old, { recursive: true, force: true, maxRetries: 3 });
-      }
-    } catch (_) { /* effacé entre-temps */ }
-  }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-timefold-'));
-  fs.writeFileSync(path.join(dir, 'solverConfig.xml'),
-    xml.replace('</termination>', `  <moveCountLimit>${moves}</moveCountLimit>\n  </termination>`), { mode: 0o600 });
-  const classpath = dir + path.delimiter + path.resolve(jar);
-  return { dir, racy, spawn: (cmd, args, o) => {
-    const k = args.indexOf('-jar');
-    return spawn(cmd, k < 0 ? args : [...args.slice(0, k), '-cp', classpath, SOLVER_MAIN, ...args.slice(k + 2)], o);
-  } };
-}
-function closeSolver(ctx) {
-  if (ctx.solver) ctx.solver.close();
-  // Java encore en train de s'arrêter (Windows) : le ménage suivant l'effacera.
-  try { if (ctx.solverDir) fs.rmSync(ctx.solverDir, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* gardé */ }
-}
 const count = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-// Score Timefold « 0hard/-32medium/-40soft » : a strictement moins bon que b.
-function scoreBelow(a, b) {
-  const parse = t => /^(-?\d+)hard\/(-?\d+)medium\/(-?\d+)soft$/.exec(String(t))?.slice(1).map(Number);
-  const x = parse(a), y = parse(b);
-  if (!x || !y) return false;
-  const k = x.findIndex((v, i) => v !== y[i]);
-  return k >= 0 && x[k] < y[k];
-}
 
 const keyOf = (ctx, pid) => ctx.pid2key.get(pid) || pid;
 // Après la boucle du rejeu, « à la fin » plutôt que l'heure de l'horloge,
 // qui diffère d'une version à l'autre (même note des deux côtés du bilan).
 const note = (ctx, msg) => ctx.notes.push(`${ctx.done ? 'à la fin,' : timeOf(clock.now, ctx.ev.timezone)} ${msg}`);
 
-// Plan Timefold à jour pour l'état courant, attendu avant la décision.
-async function ensurePlan(ctx) {
-  const s = ctx.s;
-  if (!ctx.solver) return;
-  const fp = s.solverContextFingerprint();
-  if (s.solverPlan && s.solverPlan.fingerprint === fp) return;
-  s.solverPlan = null;
-  s.solverRequestedFingerprint = null;
-  // « File d'attente » (lib/scheduler/line.js) : l'ordre vient des places, le
-  // serveur ne demande rien à Timefold (_maybeRequestSolver) et le rejeu non
-  // plus. Décisions comptées (`line`) : l'en-tête ne doit pas laisser croire
-  // que Timefold a décidé. Une version d'avant ce mode n'a pas _lineOn.
-  if (s._lineOn?.()) { ctx.plans.line++; return; }
-  const started = s._requestSolver(fp, { budgetMs: ctx.budget, forced: true });
-  // Moins de deux titres : rien à ordonner, ce n'est pas une demande à Timefold.
-  if (!started && !s.solverLastError) return;
-  ctx.plans.asked++;
-  // Échec ou solveur indisponible : ordre local, compté et signalé au rapport.
-  ctx.solverElapsedMs = null;
-  const ok = started && s.solverPromise ? await s.solverPromise.catch(() => false) : false;
-  // Plafond de temps atteint avant la limite de mouvements : machine trop
-  // chargée (temps du calcul rendu par le solveur, démarrage de Java exclu).
-  if (ok && ctx.moves && ctx.solverElapsedMs >= ctx.budget) ctx.plans.ceiling++;
-  if (ok) ctx.plans.ok++;
-  else {
-    ctx.plans.failed++;
-    ctx.plans.lastError = s.solverLastError || ctx.solver.lastError ||
-      (ctx.solver.available ? null : 'solveur indisponible') || ctx.plans.lastError;
-  }
-}
-
 // Choix rendu par select()/reserveNext(), en clés de l'export.
 function pickOf(ctx, sel) {
   if (!sel) return null;
   return { ids: sel.ids.map(pid => keyOf(ctx, pid)), entryId: ctx.rep2real.get(sel.song?.entryId) || sel.song?.entryId || null,
-    title: sel.song?.title || '', borrowedIds: (sel.borrowedIds || []).map(pid => keyOf(ctx, pid)),
-    newRound: !!(sel.roundResets || sel.newPersonRound), roundResets: sel.roundResets || 0, borrowable: !!sel.borrowable,
-    owed: (sel.owed || []).map(pid => keyOf(ctx, pid)) };
+    title: sel.song?.title || '',
+    newRound: !!(sel.roundResets || sel.newPersonRound), roundResets: sel.roundResets || 0 };
 }
 
 // État de l'ordonnanceur au moment d'une décision : les candidats de la file
@@ -1114,13 +867,10 @@ function explain(ctx) {
     const apps = s.roundApps.get(pid) || 0;
     const use = s.roundUse.get(pid) || 0;
     const last = p.lastAppearanceTurn || 0;
-    // roundMember : compté dans le tour (passage ou dette) ; la rotation ne
-    // compte une invitée en dette dans le duo d'un auteur neuf qu'une fois
-    // montée sur scène dans ce tour (roundApps).
+    // roundMember : compté dans le tour (passage ou malus).
     return { key: keyOf(ctx, pid), roundMember: s.roundPeople.has(pid), roundApps: apps, roundUse: +use.toFixed(3),
-      debt: use >= 1 - EPS && apps === 0, owed: s.roundOwed.has(pid), last, waitStart: Math.max(last, p.readySerial || 0),
-      spaced: !last || last <= serial - spacing, cooldown: s.duetCooldowns.get(pid) || 0,
-      appearances: (p.sung || 0) + (p.duetGuestCount || 0), table: p.tableId || null };
+      last, waitStart: Math.max(last, p.readySerial || 0),
+      spaced: !last || last <= serial - spacing, appearances: (p.sung || 0) + (p.duetGuestCount || 0), table: p.tableId || null };
   };
   const candidates = [];
   s.Q.forEach((pid, at) => {
@@ -1135,7 +885,7 @@ function explain(ctx) {
   });
   return { serial, spacing, lastGroup: s.lastGroup, plan: !!ranks,
     reserved: s.reservedNext ? keyOf(ctx, s.reservedNext.personId) : null,
-    roundPeople: [...s.roundPeople].map(pid => keyOf(ctx, pid)), roundOwed: [...s.roundOwed].map(pid => keyOf(ctx, pid)),
+    roundPeople: [...s.roundPeople].map(pid => keyOf(ctx, pid)),
     candidates };
 }
 
@@ -1551,7 +1301,7 @@ function applyExternal(ctx, e, upcoming) {
         if (e.setting === 'duoOnly') ctx.recordedDuoOnly = !!e.to;
         // Une règle remplacée par --option garde la valeur demandée.
         if (e.setting === 'duoOnly' && !(e.setting in ctx.overrides)) { ctx.duoOnly = !!e.to; return true; }
-        if (!SCHED_RULES.includes(e.setting) || e.setting in ctx.overrides) return false;
+        if (!SCHED_RULES.includes(e.setting) || e.setting === 'waitLine' || e.setting in ctx.overrides) return false; // `waitLine` : makeContext
         if (e.setting === 'requirePresence') {
           const warning = '« Je suis là » obligatoire non rejoué (confirmations, passages laissés faute de réponse) : rejeu fait sans';
           if (e.to && !ctx.warnings.includes(warning)) ctx.warnings.push(warning);
@@ -1606,171 +1356,161 @@ async function runForced(evening, opts = {}) {
     const onStage = () => !!current && !current.paused;
     const reserveIfDue = async why => {
       if (!onStage() || current.kind === 'battle' || upcoming || holding() || s.reservedNext) return;
-      await ensurePlan(ctx);
       const sel = s.reserveNext();
       if (sel) reservation = { at: clock.now, time: timeOf(clock.now, ev.timezone), why, pick: pickOf(ctx, sel), state: explain(ctx) };
     };
-    try {
-      for (let i = 0; i < ev.events.length; i++) {
-        const e = ev.events[i];
-        if (opts.until != null && e.t > opts.until) break; // arrêt anticipé (heure en ms)
-        clock.now = e.t;
-        countIgnored(ctx, e);
-        const soon = ev.events.slice(i + 1, i + 6).filter(x => x.t - e.t < 1000);
-        // Passage engagé, pas encore lancé, que le geste touche (comme le serveur).
-        const target = e.ev === 'duo.left' || e.ev === 'duo.cancelled' ? sels.get(e.entryId) : upcoming;
-        let sent = { handled: false, cancel: false };
-        if (target && !started.has(target)) {
-          try { sent = sentGesture(ctx, e, target); } catch (err) { note(ctx, `${e.ev} sur le titre envoyé : ${err.message}`); }
-        }
-        if (sent.handled) { await reserveIfDue(e.ev); continue; }
-        const applied = applyExternal(ctx, e, soon);
-        if (sent.cancel) {
-          if (target.turnCredit) s.rollbackUnplayed(target);
-          note(ctx, `titre envoyé retiré au départ de ${keyOf(ctx, target.ids[0])} : « ${target.song?.title || ''} »`);
-          if (upcoming === target) upcoming = null;
-        }
-        if (applied) { await reserveIfDue(e.ev); continue; }
-        switch (e.ev) {
-          case 'turn.sent': {
-            const owner = ctx.key2pid.get(e.ownerId || e.ids?.[0]);
-            const entry = ctx.real2rep.get(e.entryId);
-            if (!owner || !entry) { note(ctx, `envoi réel sans titre connu (${e.entryId}) : ignoré`); break; }
-            await ensurePlan(ctx);
-            const state = explain(ctx);
-            const held = s.reservedNext ? { ...s.reservedNext } : null;
-            const sel = s.select({ stageFree: !onStage() });
-            // Choix sans la réservation, pour comparaison (réservation rendue ensuite).
-            let freeAtSend = null;
-            if (held) {
-              s.reservedNext = null;
-              freeAtSend = pickOf(ctx, s.select({ stageFree: !onStage() }));
-              s.reservedNext = held;
-            }
-            const match = !!sel && sel.ids[0] === owner && sel.song.entryId === entry;
-            let committed = sel;
-            if (!match) {
-              // Engager le passage réel : réservation sur son auteur ; un solo dont
-              // l'auteur a déjà sa place dans le tour ne peut venir que de l'anti-série.
-              const p = s.people.get(owner);
-              if (p && p.song?.entryId !== entry && s.songsOf(p).some(x => x.entryId === entry)) {
-                note(ctx, `titre réel pas en tête de la liste de ${e.ownerId} : remis en tête`);
-                s.reorderSongs(p, entry, 0);
-              }
-              const isSolo = !(p?.song?.duet?.state === 'accepted');
-              const borrowable = isSolo && s.roundPeople.has(owner);
-              s.reservedNext = { personId: owner, reservedAt: clock.now, ...(borrowable ? { borrowable: true } : {}) };
-              committed = s.select({ stageFree: !onStage() });
-              if (!committed || committed.ids[0] !== owner || committed.song.entryId !== entry) {
-                note(ctx, `impossible d'engager le passage réel ${e.ownerId} ${e.entryId} : l'état peut dériver`);
-                s.reservedNext = held;
-                break;
-              }
-            }
-            const realIds = (e.ids || [e.ownerId]).filter(Boolean);
-            const engaged = committed.ids.map(pid => keyOf(ctx, pid));
-            if (JSON.stringify(engaged) !== JSON.stringify(realIds)) note(ctx, `chanteurs engagés ${engaged} ≠ réels ${realIds}`);
-            s.commit(committed);
-            sels.set(e.entryId, committed);
-            upcoming = committed;
-            const resv = reservation && held && reservation.pick?.ids[0] === keyOf(ctx, held.personId) ? reservation : null;
-            ctx.decisions.push({ kind: 'send', at: clock.now, time: timeOf(clock.now, ev.timezone),
-              real: { ids: realIds, entryId: e.entryId, title: committed.song.title, newRound: !!e.newRound },
-              reservation: resv ? { at: resv.at, time: resv.time, why: resv.why, pick: resv.pick,
-                match: resv.pick.ids[0] === e.ownerId && resv.pick.entryId === e.entryId, state: resv.state } : null,
-              pick: pickOf(ctx, sel), match, freeAtSend, forced: !match, state,
-              committed: pickOf(ctx, committed) });
-            reservation = null;
-            break;
+    for (let i = 0; i < ev.events.length; i++) {
+      const e = ev.events[i];
+      if (opts.until != null && e.t > opts.until) break; // arrêt anticipé (heure en ms)
+      clock.now = e.t;
+      countIgnored(ctx, e);
+      const soon = ev.events.slice(i + 1, i + 6).filter(x => x.t - e.t < 1000);
+      // Passage engagé, pas encore lancé, que le geste touche (comme le serveur).
+      const target = e.ev === 'duo.left' || e.ev === 'duo.cancelled' ? sels.get(e.entryId) : upcoming;
+      let sent = { handled: false, cancel: false };
+      if (target && !started.has(target)) {
+        try { sent = sentGesture(ctx, e, target); } catch (err) { note(ctx, `${e.ev} sur le titre envoyé : ${err.message}`); }
+      }
+      if (sent.handled) { await reserveIfDue(e.ev); continue; }
+      const applied = applyExternal(ctx, e, soon);
+      if (sent.cancel) {
+        if (target.turnCredit) s.rollbackUnplayed(target);
+        note(ctx, `titre envoyé retiré au départ de ${keyOf(ctx, target.ids[0])} : « ${target.song?.title || ''} »`);
+        if (upcoming === target) upcoming = null;
+      }
+      if (applied) { await reserveIfDue(e.ev); continue; }
+      switch (e.ev) {
+        case 'turn.sent': {
+          const owner = ctx.key2pid.get(e.ownerId || e.ids?.[0]);
+          const entry = ctx.real2rep.get(e.entryId);
+          if (!owner || !entry) { note(ctx, `envoi réel sans titre connu (${e.entryId}) : ignoré`); break; }
+          const state = explain(ctx);
+          const held = s.reservedNext ? { ...s.reservedNext } : null;
+          const sel = s.select({ stageFree: !onStage() });
+          // Choix sans la réservation, pour comparaison (réservation rendue ensuite).
+          let freeAtSend = null;
+          if (held) {
+            s.reservedNext = null;
+            freeAtSend = pickOf(ctx, s.select({ stageFree: !onStage() }));
+            s.reservedNext = held;
           }
-          case 'stage.started': {
-            const sel = e.entryId ? sels.get(e.entryId) : null;
-            // Même titre repris sous sa file (redémarrage, reconnexion) : le
-            // passage continue, son début reste celui noté (server.js).
-            if (current && e.queueId != null && String(e.queueId) === current.queueId) {
-              current.paused = false;
-              await reserveIfDue('stage.started');
+          const match = !!sel && sel.ids[0] === owner && sel.song.entryId === entry;
+          let committed = sel;
+          if (!match) {
+            // Engager le passage réel : réservation sur son auteur.
+            const p = s.people.get(owner);
+            if (p && p.song?.entryId !== entry && s.songsOf(p).some(x => x.entryId === entry)) {
+              note(ctx, `titre réel pas en tête de la liste de ${e.ownerId} : remis en tête`);
+              s.reorderSongs(p, entry, 0);
+            }
+            s.reservedNext = { personId: owner, reservedAt: clock.now };
+            committed = s.select({ stageFree: !onStage() });
+            if (!committed || committed.ids[0] !== owner || committed.song.entryId !== entry) {
+              note(ctx, `impossible d'engager le passage réel ${e.ownerId} ${e.entryId} : l'état peut dériver`);
+              s.reservedNext = held;
               break;
             }
-            const queueId = e.queueId == null ? null : String(e.queueId);
-            if (sel) {
-              started.add(sel);
-              s.recordStage(sel, clock.now);
-              current = { kind: 'song', sel, start: clock.now, queueId };
-              if (upcoming === sel) upcoming = null;
-            } else current = { kind: e.source || 'native', start: clock.now, queueId };
+          }
+          const realIds = (e.ids || [e.ownerId]).filter(Boolean);
+          const engaged = committed.ids.map(pid => keyOf(ctx, pid));
+          if (JSON.stringify(engaged) !== JSON.stringify(realIds)) note(ctx, `chanteurs engagés ${engaged} ≠ réels ${realIds}`);
+          s.commit(committed);
+          sels.set(e.entryId, committed);
+          upcoming = committed;
+          const resv = reservation && held && reservation.pick?.ids[0] === keyOf(ctx, held.personId) ? reservation : null;
+          ctx.decisions.push({ kind: 'send', at: clock.now, time: timeOf(clock.now, ev.timezone),
+            real: { ids: realIds, entryId: e.entryId, title: committed.song.title, newRound: !!e.newRound },
+            reservation: resv ? { at: resv.at, time: resv.time, why: resv.why, pick: resv.pick,
+              match: resv.pick.ids[0] === e.ownerId && resv.pick.entryId === e.entryId, state: resv.state } : null,
+            pick: pickOf(ctx, sel), match, freeAtSend, forced: !match, state,
+            committed: pickOf(ctx, committed) });
+          reservation = null;
+          break;
+        }
+        case 'stage.started': {
+          const sel = e.entryId ? sels.get(e.entryId) : null;
+          // Même titre repris sous sa file (redémarrage, reconnexion) : le
+          // passage continue, son début reste celui noté (server.js).
+          if (current && e.queueId != null && String(e.queueId) === current.queueId) {
+            current.paused = false;
             await reserveIfDue('stage.started');
             break;
           }
-          case 'stage.ended': {
-            // Prochain événement de scène, quelle que soit son heure : relance
-            // (« Relancer depuis le début ») ou même titre revenu sous sa file
-            // (pause, reconnexion) : le passage continue et ne finit qu'avec
-            // lui (server.js ; evening-stats.js, reopen).
-            let k = i + 1;
-            while (k < ev.events.length && !STAGE_SEQ.has(ev.events[k].ev)) k++;
-            const next = ev.events[k];
-            if (current && (next?.ev === 'stage.restarted' ||
-              (next?.ev === 'stage.started' && next.queueId != null && String(next.queueId) === current.queueId))) {
-              current.paused = true;
-              break;
-            }
-            if (current?.kind === 'song' && current.sel) {
-              s.recordSlot((clock.now - (current.restartedAt ?? current.start)) / 1000);
-              s.songEnded(current.sel.ids);
-              s.endStage(current.sel);
-            }
-            current = null;
-            break;
-          }
-          case 'stage.restarted': {
-            // La durée mesurée repart de la relance, sous la file de la copie
-            // (server.js).
-            if (current) {
-              current.restartedAt = clock.now;
-              current.paused = false;
-              if (e.queueId != null) current.queueId = String(e.queueId);
-              await reserveIfDue('stage.restarted');
-            }
-            break;
-          }
-          case 'battle.decided':
-          case 'battle.staffLaunch':
-            if (e.ev === 'battle.staffLaunch' || e.outcome === 'approved') battleState = 'waiting';
-            break;
-          // Battle ajoutée par le bar dans KaraFun : en file dès qu'elle y est
-          // vue (observeExternalBattle).
-          case 'battle.external':
-            battleState = 'queued';
-            break;
-          // File vidée par le bar : suivi de la Battle effacé (battleVote.reset).
-          case 'staff.queueCleared':
-            battleState = null;
-            await reserveIfDue('staff.queueCleared');
-            break;
-          case 'battle.resolved':
-            // Écartée : relâchée ; faite par le bar avant ou après un échec
-            // d'envoi : « manual » (battle-vote.js, resolve).
-            if (e.outcome === 'dismissed') battleState = 'released';
-            else if (['waiting', 'failed'].includes(battleState)) battleState = 'manual';
-            if (!holding()) await reserveIfDue('battle');
-            break;
-          case 'battle.automation': {
-            battleState = e.status;
-            if (!holding()) await reserveIfDue('battle');
-            break;
-          }
-          default: break;
+          const queueId = e.queueId == null ? null : String(e.queueId);
+          if (sel) {
+            started.add(sel);
+            s.recordStage(sel, clock.now);
+            current = { kind: 'song', sel, start: clock.now, queueId };
+            if (upcoming === sel) upcoming = null;
+          } else current = { kind: e.source || 'native', start: clock.now, queueId };
+          await reserveIfDue('stage.started');
+          break;
         }
+        case 'stage.ended': {
+          // Prochain événement de scène, quelle que soit son heure : relance
+          // (« Relancer depuis le début ») ou même titre revenu sous sa file
+          // (pause, reconnexion) : le passage continue et ne finit qu'avec
+          // lui (server.js ; evening-stats.js, reopen).
+          let k = i + 1;
+          while (k < ev.events.length && !STAGE_SEQ.has(ev.events[k].ev)) k++;
+          const next = ev.events[k];
+          if (current && (next?.ev === 'stage.restarted' ||
+            (next?.ev === 'stage.started' && next.queueId != null && String(next.queueId) === current.queueId))) {
+            current.paused = true;
+            break;
+          }
+          if (current?.kind === 'song' && current.sel) {
+            s.recordSlot((clock.now - (current.restartedAt ?? current.start)) / 1000);
+            s.songEnded(current.sel.ids);
+            s.endStage(current.sel);
+          }
+          current = null;
+          break;
+        }
+        case 'stage.restarted': {
+          // La durée mesurée repart de la relance, sous la file de la copie
+          // (server.js).
+          if (current) {
+            current.restartedAt = clock.now;
+            current.paused = false;
+            if (e.queueId != null) current.queueId = String(e.queueId);
+            await reserveIfDue('stage.restarted');
+          }
+          break;
+        }
+        case 'battle.decided':
+        case 'battle.staffLaunch':
+          if (e.ev === 'battle.staffLaunch' || e.outcome === 'approved') battleState = 'waiting';
+          break;
+        // Battle ajoutée par le bar dans KaraFun : en file dès qu'elle y est
+        // vue (observeExternalBattle).
+        case 'battle.external':
+          battleState = 'queued';
+          break;
+        // File vidée par le bar : suivi de la Battle effacé (battleVote.reset).
+        case 'staff.queueCleared':
+          battleState = null;
+          await reserveIfDue('staff.queueCleared');
+          break;
+        case 'battle.resolved':
+          // Écartée : relâchée ; faite par le bar avant ou après un échec
+          // d'envoi : « manual » (battle-vote.js, resolve).
+          if (e.outcome === 'dismissed') battleState = 'released';
+          else if (['waiting', 'failed'].includes(battleState)) battleState = 'manual';
+          if (!holding()) await reserveIfDue('battle');
+          break;
+        case 'battle.automation': {
+          battleState = e.status;
+          if (!holding()) await reserveIfDue('battle');
+          break;
+        }
+        default: break;
       }
-    } finally {
-      closeSolver(ctx);
     }
-    // Passages : ceux de la soirée réelle (l'état les a suivis), avec la dette
-    // de tour comptée par l'ordonnanceur à chaque engagement.
+    // Passages : ceux de la soirée réelle (l'état les a suivis).
     const byEntry = new Map(ctx.decisions.map(d => [d.real.entryId, d]));
     const passages = computeWaits(ev.realPassages, ev).map(w => ({ ...w,
-      borrowedIds: byEntry.get(w.entryId)?.committed?.borrowedIds || [], newRound: !!byEntry.get(w.entryId)?.real.newRound }));
+      newRound: !!byEntry.get(w.entryId)?.real.newRound }));
     return finish(ctx, 'forcé', passages, null);
   });
 }
@@ -1954,7 +1694,6 @@ async function runFree(evening, opts = {}) {
         noReserveAt(clock.now) || outsideFirst ||
         current?.source === 'battle';
       if (!upcoming && !hold && current && !s.reservedNext && !over()) {
-        await ensurePlan(ctx);
         const state = explain(ctx);
         const sel = s.reserveNext();
         if (sel) ctx.decisions.push({ kind: 'reserve', at: clock.now, time: timeOf(clock.now, ev.timezone), pick: pickOf(ctx, sel), state });
@@ -1962,7 +1701,6 @@ async function runFree(evening, opts = {}) {
       const canPush = !current || clock.now - current.start >= pushMs;
       const duoHeld = clock.now < (duoHoldUntil() ?? -Infinity);
       if (!upcoming && !hold && !duoHeld && canPush && !closingBlocks() && !over() && !noSendAt(clock.now)) {
-        await ensurePlan(ctx);
         const state = explain(ctx);
         // Envoi réel : un duo ouvert sans choix de son auteur prend son
         // meilleur candidat (une version d'avant ignore `sending`).
@@ -2009,57 +1747,53 @@ async function runFree(evening, opts = {}) {
     clock.now = ext[0]?.t || 0;
     let steps = 0;
     const maxSteps = opts.maxSteps || MAX_STEPS;
-    try {
-      for (; steps < maxSteps; steps++) {
-        while (i < ext.length && ext[i].t <= clock.now) {
-          const e = ext[i++];
-          if (['battle.decided', 'battle.staffLaunch', 'battle.external'].includes(e.ev)) {
-            if (battleOf.has(e)) battleQueue.push(battleOf.get(e));
-            continue;
-          }
-          if (e.ev === 'closing.set') { closingAt = Number.isFinite(e.closingAt) ? e.closingAt : Infinity; continue; }
-          if (e.ev === 'closing.cleared') { closingAt = Infinity; continue; }
-          const soon = ext.slice(i, i + 5).filter(x => x.t - e.t < 1000);
-          if (e.ev === 'song.requested' && e.mode === 'replace') {
-            for (const d of ctx.deferred.filter(x => (e.replacedEntryIds || []).includes(x.e.entryId))) {
-              dropDeferred(d, 'titre remplacé avant que la même chanson quitte la liste');
-            }
-          }
-          // Gestes rejoués sur le titre d'une demande différée : ils l'attendent.
-          const held = e.entryId && REPLAYED.has(e.ev) && e.ev !== 'song.requested' && ctx.deferred.find(d => d.e.entryId === e.entryId);
-          if (held) {
-            held.follow.push({ e, soon });
-            if (e.ev === 'song.removed') dropDeferred(held, 'titre retiré avant que la même chanson quitte la liste');
-            continue;
-          }
-          let sent = { handled: false, cancel: false };
-          try { sent = sentGesture(ctx, e, upcoming?.sel); } catch (err) { note(ctx, `${e.ev} sur le titre envoyé : ${err.message}`); }
-          if (!sent.handled) applyExternal(ctx, e, soon);
-          if (sent.cancel) {
-            if (upcoming.sel.turnCredit) s.rollbackUnplayed(upcoming.sel);
-            note(ctx, `titre envoyé retiré au départ de ${keyOf(ctx, upcoming.sel.ids[0])} : « ${upcoming.sel.song?.title || ''} »`);
-            upcoming = null;
+    for (; steps < maxSteps; steps++) {
+      while (i < ext.length && ext[i].t <= clock.now) {
+        const e = ext[i++];
+        if (['battle.decided', 'battle.staffLaunch', 'battle.external'].includes(e.ev)) {
+          if (battleOf.has(e)) battleQueue.push(battleOf.get(e));
+          continue;
+        }
+        if (e.ev === 'closing.set') { closingAt = Number.isFinite(e.closingAt) ? e.closingAt : Infinity; continue; }
+        if (e.ev === 'closing.cleared') { closingAt = Infinity; continue; }
+        const soon = ext.slice(i, i + 5).filter(x => x.t - e.t < 1000);
+        if (e.ev === 'song.requested' && e.mode === 'replace') {
+          for (const d of ctx.deferred.filter(x => (e.replacedEntryIds || []).includes(x.e.entryId))) {
+            dropDeferred(d, 'titre remplacé avant que la même chanson quitte la liste');
           }
         }
-        retryDeferred();
-        // Plusieurs passages du serveur au même instant (fin → début → envoi).
-        for (let k = 0; k < 4; k++) await stepServer();
-        retryDeferred();
-        const next = [];
-        if (i < ext.length) next.push(ext[i].t);
-        if (current) next.push(current.end, current.start + pushMs, duoHoldUntil() ?? -Infinity);
-        if (!current && upcoming) next.push(startAt());
-        if (!current && (!upcoming || battleFirst()) && battle === 'queued') next.push(Math.max(lastEnd, battleQueuedAt) + battleNow.preGapMs);
-        if (battle === 'after' && Number.isFinite(afterUntil)) next.push(afterUntil);
-        if (outside.length) next.push(outside[0].t);
-        if (!current && (!upcoming || firstWaiting()) && outsideDue.length) next.push(lastEnd + GAP_MS);
-        for (const [, b] of ev.noSend) if (Number.isFinite(b)) next.push(b);
-        const future = next.filter(t => t > clock.now);
-        if (!future.length) break;
-        clock.now = Math.min(...future);
+        // Gestes rejoués sur le titre d'une demande différée : ils l'attendent.
+        const held = e.entryId && REPLAYED.has(e.ev) && e.ev !== 'song.requested' && ctx.deferred.find(d => d.e.entryId === e.entryId);
+        if (held) {
+          held.follow.push({ e, soon });
+          if (e.ev === 'song.removed') dropDeferred(held, 'titre retiré avant que la même chanson quitte la liste');
+          continue;
+        }
+        let sent = { handled: false, cancel: false };
+        try { sent = sentGesture(ctx, e, upcoming?.sel); } catch (err) { note(ctx, `${e.ev} sur le titre envoyé : ${err.message}`); }
+        if (!sent.handled) applyExternal(ctx, e, soon);
+        if (sent.cancel) {
+          if (upcoming.sel.turnCredit) s.rollbackUnplayed(upcoming.sel);
+          note(ctx, `titre envoyé retiré au départ de ${keyOf(ctx, upcoming.sel.ids[0])} : « ${upcoming.sel.song?.title || ''} »`);
+          upcoming = null;
+        }
       }
-    } finally {
-      closeSolver(ctx);
+      retryDeferred();
+      // Plusieurs passages du serveur au même instant (fin → début → envoi).
+      for (let k = 0; k < 4; k++) await stepServer();
+      retryDeferred();
+      const next = [];
+      if (i < ext.length) next.push(ext[i].t);
+      if (current) next.push(current.end, current.start + pushMs, duoHoldUntil() ?? -Infinity);
+      if (!current && upcoming) next.push(startAt());
+      if (!current && (!upcoming || battleFirst()) && battle === 'queued') next.push(Math.max(lastEnd, battleQueuedAt) + battleNow.preGapMs);
+      if (battle === 'after' && Number.isFinite(afterUntil)) next.push(afterUntil);
+      if (outside.length) next.push(outside[0].t);
+      if (!current && (!upcoming || firstWaiting()) && outsideDue.length) next.push(lastEnd + GAP_MS);
+      for (const [, b] of ev.noSend) if (Number.isFinite(b)) next.push(b);
+      const future = next.filter(t => t > clock.now);
+      if (!future.length) break;
+      clock.now = Math.min(...future);
     }
     ctx.done = true;
     for (const d of [...ctx.deferred]) dropDeferred(d, 'même chanson restée à chanter jusqu\'à la fin');
@@ -2076,13 +1810,13 @@ async function runFree(evening, opts = {}) {
     const replayPassages = stages.map(st => st.kind === 'song' ? {
       entryId: ctx.rep2real.get(st.sel.song.entryId) || st.sel.song.entryId, ids: st.sel.ids.map(pid => keyOf(ctx, pid)),
       start: st.start, end: st.end, sentAt: st.sentAt, source: 'queue', title: st.sel.song.title,
-      newRound: !!st.decision?.pick.newRound, borrowedIds: st.decision?.pick.borrowedIds || [] } :
+      newRound: !!st.decision?.pick.newRound } :
       { entryId: null, ids: [], start: st.start, end: st.end, source: st.source || st.kind, title: st.source || st.kind });
     // Personnes et titres du rejeu aux clés de l'export, comme ses passages.
     const own = ctx.own.map(e => ({ ...e, ...Object.fromEntries(['personId', 'ownerId', 'requesterId']
       .filter(k => e[k] != null).map(k => [k, keyOf(ctx, e[k])])), entryId: ctx.rep2real.get(e.entryId) || e.entryId }));
     const journal = replayJournal(ev, replayPassages, ctx.unapplied, ctx.aliases, ctx.added, own);
-    const passages = computeWaits(replayPassages, ev, journal).map(w => ({ ...w, borrowedIds: w.borrowedIds || [] }));
+    const passages = computeWaits(replayPassages, ev, journal);
     return finish(ctx, 'libre', passages, compareOrders(ev, passages), journal);
   });
 }
@@ -2134,22 +1868,16 @@ function analyse(passages, groupOf = () => null) {
     for (const [id, n] of seen) if (n >= 2) doubles.push({ owner: p.owner, title: p.title, start: p.start, waitSec: p.waitSec, saw: id, times: n });
   }
   // Prêt pendant tout un tour complet sans y monter sur scène.
-  const debtors = new Map(); // clé → heure de la dernière dette créée
-  for (const p of passages) for (const id of p.borrowedIds || []) debtors.set(id, p.start);
   const skipped = [];
   for (const r of complete) {
     const on = new Set(r.passages.flatMap(p => p.ids));
     for (const p of passages) {
       if (p.readyAt <= r.start && p.start >= r.end && !on.has(p.owner)) {
-        skipped.push({ owner: p.owner, title: p.title, round: r.index, roundStart: r.start, roundEnd: r.end,
-          debt: debtors.has(p.owner) && debtors.get(p.owner) < r.start });
+        skipped.push({ owner: p.owner, title: p.title, round: r.index, roundStart: r.start, roundEnd: r.end });
       }
     }
   }
-  const debts = passages.filter(p => (p.borrowedIds || []).length)
-    .map(p => ({ start: p.start, ids: p.ids, title: p.title, borrowedIds: p.borrowedIds }));
-  // Reprises de table : deux passages de la file de suite pour le même groupe
-  // (ce que Timefold cherche d'abord à éviter).
+  // Reprises de table : deux passages de la file de suite pour le même groupe.
   let tableRepeats = 0;
   passages.forEach((p, k) => {
     if (!k) return;
@@ -2159,7 +1887,7 @@ function analyse(passages, groupOf = () => null) {
   return { rounds: rounds.map(r => ({ index: r.index, start: r.start, end: r.end, passages: r.passages.length,
     minutes: r.end != null ? Math.round((r.end - r.start) / 6000) / 10 : null })),
   longestRoundMin: longestRoundMs == null ? null : Math.round(longestRoundMs / 6000) / 10,
-  longWaits, doubles, skipped, debts, tableRepeats };
+  longWaits, doubles, skipped, tableRepeats };
 }
 
 // Équilibre des passages, mesuré par evening-stats.js (page des statistiques) :
@@ -2214,26 +1942,14 @@ function finish(ctx, mode, passages, order, journal = null) {
     matchFreeAtSend: sends.filter(d => d.freeAtSend ? d.freeAtSend.ids[0] === d.real.ids[0] && d.freeAtSend.entryId === d.real.entryId : d.match).length,
     newRoundAgree: sends.filter(d => d.committed && d.committed.newRound === d.real.newRound).length,
   } : order;
-  // Fiabilité : Timefold qui n'a rien rendu, titres perdus par le rejeu.
+  // Fiabilité : titres perdus par le rejeu.
   const warnings = [...ctx.warnings];
-  const plans = ctx.plans;
-  if (ctx.solver && plans.asked && !plans.ok) {
-    warnings.push(`Timefold n'a rendu aucun plan sur ${plans.asked} demandes (${plans.lastError || 'sans réponse'}) : rejeu fait avec la règle locale seule`);
-  } else if (ctx.solver && plans.failed) {
-    warnings.push(`Timefold sans plan pour ${plans.failed} décisions sur ${plans.asked} (${plans.lastError || 'sans réponse'}) : règle locale seule pour celles-là`);
-  }
-  if (plans.ceiling) {
-    warnings.push(`Timefold arrêté au plafond de ${String(ctx.budget / 1000).replace('.', ',')} s avant ${count(ctx.moves)} mouvements pour ${plans.ceiling} décision${plans.ceiling > 1 ? 's' : ''} ` +
-      `sur ${plans.asked} (machine trop chargée ?) : résultat qui dépend de la machine, relancer sur une machine libre`);
-  }
   const refused = [...ctx.unapplied].filter(e => e.ev === 'song.requested').length;
   if (refused) warnings.push(`${refused} demande${refused > 1 ? 's' : ''} de titre non rejouée${refused > 1 ? 's' : ''} (voir les notes)`);
   if (mode === 'libre' && passages.length < real.length) {
     warnings.push(`le rejeu chante ${passages.length} titres de la file, la soirée ${real.length}`);
   }
-  // Avec Timefold : solveur lancé et au moins un plan rendu (ou aucun demandé).
-  return { mode, code: ctx.code.label, solver: !!ctx.solver && (!plans.asked || plans.ok > 0), jar: ctx.jar, options: ctx.overrides, timezone: ev.timezone,
-    timefold: ctx.solver ? { ...plans, moves: ctx.moves, budgetMs: ctx.budget } : null,
+  return { mode, code: ctx.code.label, options: ctx.overrides, timezone: ev.timezone,
     names: Object.fromEntries([...ev.people].map(([k, p]) => [k, p.name])),
     decisions: ctx.decisions, passages, realWaits: real, fidelity, definitionCheck,
     waits: { real: summary(real.map(w => w.waitSec)), replay: summary(passages.map(w => w.waitSec)) },
@@ -2249,7 +1965,7 @@ function finish(ctx, mode, passages, order, journal = null) {
 // mesurée par la même définition (evening-stats.js de la version de travail).
 async function runCompare(evening, opts = {}) {
   const ev = asEvening(evening);
-  const side = s => ({ budget: opts.budget, moves: opts.moves, options: opts.options, gestures: opts.gestures, ...(s || {}) });
+  const side = s => ({ options: opts.options, gestures: opts.gestures, ...(s || {}) });
   // Version « avant » chargée (et extraite) avant tout rejeu : une erreur de
   // version arrête tout de suite.
   const beforeOpts = side(opts.before);
@@ -2305,7 +2021,7 @@ function sameEvening(gestes, reference, files) {
 async function runReference(evening, reference, opts = {}) {
   const ev = asEvening(evening), ref = asEvening(reference);
   sameEvening(ev, ref, [opts.files?.[0] || 'l’export donné', opts.files?.[1] || 'l’export de référence']);
-  const side = { solver: opts.solver, budget: opts.budget, moves: opts.moves, options: opts.options, gestures: opts.gestures };
+  const side = { options: opts.options, gestures: opts.gestures };
   const before = await runFree(ref, side);
   const after = await runFree(ev, side);
   return { mode: 'référence', before, after, timezone: ev.timezone, names: after.names, statsDiffer: false, sameCode: true,
@@ -2388,15 +2104,6 @@ function peopleChanges(cmp) {
 const printable = text => String(text)
   .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, '\ufffd');
 
-// Effort de Timefold par décision, dans l'en-tête du rejeu et du bilan.
-const effort = t => !t ? '' : `, ${t.moves ? `${count(t.moves)} mouvements` : `${String((t.budgetMs ?? SOLVER_TIME_MS) / 1000).replace('.', ',')} s`} par décision` +
-  (t.retried ? ', chaque calcul fait deux fois (solveur qui pouvait couper sa recherche)' : '');
-// Étiquette d'un rejeu lancé avec Timefold. En « File d'attente », Timefold
-// n'est pas demandé (ensurePlan) : dit à la place d'un effort que personne n'a
-// fourni, ou à sa suite si le bar a changé de mode pendant la soirée.
-const timefoldTag = t => !t?.line ? `Timefold${effort(t)}` :
-  !t.asked ? 'file d\'attente : Timefold pas demandé' :
-    `Timefold${effort(t)} ; pas demandé pour ${t.line} décision${t.line > 1 ? 's' : ''} en file d'attente`;
 function compareReport(cmp, { short = false } = {}) {
   const { before, after } = cmp;
   // --reference (C6) : colonnes « référence » et « avec gestes », la colonne
@@ -2409,10 +2116,9 @@ function compareReport(cmp, { short = false } = {}) {
   const fmt = (v, ind) => v == null ? '—' : ind.digits ? v.toFixed(ind.digits).replace('.', ',') : String(v).replace('.', ',');
   const out = [];
   // Fidélité : titres rejoués au même rang que dans la soirée vécue. La version
-  // de ce soir-là, avec Timefold, doit refaire l'ordre réel (sinon le rejeu
+  // de ce soir-là doit refaire l'ordre réel (sinon le rejeu
   // s'écarte de la soirée et le bilan se lit avec prudence).
-  const tag = r => r.solver ? `[${timefoldTag(r.timefold)}]` : r.timefold ? `[Timefold sans plan, 0/${r.timefold.asked}]` : '[sans Timefold]';
-  const side = r => `${r.code} ${tag(r)} ; ` +
+  const side = r => `${r.code} ; ` +
     `ordre vécu refait : ${r.fidelity.samePosition}/${r.fidelity.songsReal} titres au même rang`;
   out.push(reference ? 'BILAN DES DÉPLACEMENTS : l\'export de référence et l\'export avec gestes, rejoués par la version de travail, mesurés par evening-stats.js' :
     'BILAN AVANT / APRÈS : la même soirée rejouée par deux versions, mesurée par evening-stats.js');
@@ -2422,37 +2128,12 @@ function compareReport(cmp, { short = false } = {}) {
   out.push(reference ? '  réel  : l\'export de référence tel qu\'il est écrit, pour repère ; le verdict compare référence et avec gestes' :
     '  réel  : la soirée vécue (gestes du bar compris, version de ce soir-là), pour repère ; le verdict compare avant et après');
   for (const w of [...before.warnings.map(w => `${colA} : ${w}`), ...after.warnings.map(w => `${colB} : ${w}`)]) out.push(`  ATTENTION ${w}`);
-  // Timefold lancé sans plan rendu (jar ou Java en cause) : à réparer, pas à
-  // relancer avec --solveur, et jamais lu comme l'apport de Timefold.
-  const broken = [['avant', before], ['après', after]].filter(([, r]) => !r.solver && r.timefold);
-  if (broken.length) {
-    out.push(`  ATTENTION Timefold lancé sans plan (${broken.map(([k, r]) => `${k} : ${r.jar || 'jar inconnu'}`).join(' ; ')}) : ` +
-      'vérifier ce jar et Java, le reconstruire (mvn -q -DskipTests package dans son dossier solver) ou en donner un autre ' +
-      '(--solveur pour la version de travail, --solveur-avant pour la version « avant »), puis relancer ; ' +
-      `${broken.length > 1 ? 'les deux côtés sont rejoués' : 'ce côté est rejoué'} avec la règle locale seule`);
-  }
-  if (!before.solver && !after.solver) {
-    if (!broken.length) out.push('  ATTENTION rejeu sans Timefold : au bar, Timefold aide à décider ; relancer avec --solveur pour le bilan à présenter');
-  } else if (!before.solver || !after.solver) {
-    const withoutSolver = !before.solver ? 'avant' : 'après';
-    if (broken.length) {
-      out.push(cmp.sameCode ?
-        `  ATTENTION ${withoutSolver} sans plan Timefold : l'écart vient de la panne du solveur, pas d'un changement de code` :
-        `  ATTENTION ${withoutSolver} sans plan Timefold et version différente : le bilan mêle le changement de code et la panne du solveur ; ` +
-        'ne pas le présenter avant d\'avoir réparé Timefold');
-    } else {
-      out.push(cmp.sameCode ?
-        `  NOTE ${withoutSolver} sans Timefold : ce bilan mesure l'apport de Timefold, pas un changement de code` :
-        `  ATTENTION ${withoutSolver} sans Timefold et version différente : le bilan mêle le changement de code et l'apport de Timefold ; ` +
-        'relancer avec Timefold des deux côtés pour le bilan à présenter');
-    }
-  }
   if (cmp.statsDiffer) {
     out.push('  ATTENTION evening-stats.js diffère entre les deux versions : les deux côtés sont mesurés par celui de la version de travail ; ' +
       'un changement des seules statistiques ne se voit pas ici');
   }
   const f = before.fidelity;
-  if (!reference && before.solver && f.songsReal && f.samePosition < f.songsReal * 0.9) {
+  if (!reference && f.songsReal && f.samePosition < f.songsReal * 0.9) {
     out.push(`  ATTENTION la version « avant » ne refait que ${f.samePosition}/${f.songsReal} titres au rang vécu : ` +
       'si c\'était la version de la soirée, le rejeu s\'en écarte ; bilan à lire avec prudence');
   }
@@ -2530,7 +2211,7 @@ function report(res, { traces = [], short = false } = {}) {
   const W = ids => ids.map(nm).join(' & ');
   const min = sec => `${Math.round(sec / 60)} min`;
   const out = [];
-  const head = `REJEU ${res.mode.toUpperCase()}${res.solver ? ` [${timefoldTag(res.timefold)}]` : res.timefold ? ' [Timefold sans plan]' : ' [sans Timefold]'}` +
+  const head = `REJEU ${res.mode.toUpperCase()}` +
     `${Object.keys(res.options).length ? ' options ' + Object.entries(res.options).map(([k, v]) => `${k}=${v}`).join(',') : ''}`;
   out.push(head);
   for (const w of res.warnings || []) out.push(`ATTENTION ${w}`);
@@ -2561,10 +2242,10 @@ function report(res, { traces = [], short = false } = {}) {
         const nr = d.real.newRound !== d.committed?.newRound ? ` [nouveau tour réel=${d.real.newRound} rejeu=${d.committed?.newRound}]` :
           d.real.newRound ? ' [nouveau tour]' : '';
         out.push(`${d.time}${flag}réel ${W(d.real.ids)} «${d.real.title}»${d.match ? '' : ` | rejeu ${pk(d.pick)}`}` +
-          `${d.committed?.borrowedIds.length ? ` [dette : ${W(d.committed.borrowedIds)}]` : ''}${nr}` +
+          `${nr}` +
           `${d.reservation ? ` (réservé ${d.reservation.time}${d.reservation.match ? '' : ` : ${pk(d.reservation.pick)}`})` : ''}`);
       } else if (d.kind === 'send') {
-        out.push(`${d.time}  envoi ${pk(d.pick)}${d.pick.borrowedIds.length ? ` [dette : ${W(d.pick.borrowedIds)}]` : ''}${d.pick.newRound ? ' [nouveau tour]' : ''}`);
+        out.push(`${d.time}  envoi ${pk(d.pick)}${d.pick.newRound ? ' [nouveau tour]' : ''}`);
       }
       if (traces.some(t => d.time.startsWith(t))) out.push(...traceLines(res, d));
     }
@@ -2589,9 +2270,7 @@ function report(res, { traces = [], short = false } = {}) {
   out.push(`  quelqu'un vu deux fois pendant l'attente : ${a.doubles.length ? '' : 'personne'}`);
   for (const x of a.doubles) out.push(`    ${T(x.start)} ${nm(x.owner)} «${x.title}» (${min(x.waitSec)}) a vu ${nm(x.saw)} ${x.times} fois`);
   out.push(`  prêt pendant tout un tour sans passer : ${a.skipped.length ? '' : 'personne'}`);
-  for (const x of a.skipped) out.push(`    tour ${x.round} (${T(x.roundStart)}–${T(x.roundEnd)}) ${nm(x.owner)} «${x.title}»${x.debt ? ' — dette de tour en cours' : ''}`);
-  out.push(`  dettes de tour créées : ${a.debts.length ? '' : 'aucune'}`);
-  for (const x of a.debts) out.push(`    ${T(x.start)} ${W(x.ids)} «${x.title}» : ${W(x.borrowedIds)}`);
+  for (const x of a.skipped) out.push(`    tour ${x.round} (${T(x.roundStart)}–${T(x.roundEnd)}) ${nm(x.owner)} «${x.title}»`);
   const extra = [];
   if (res.gestures) extra.push('gestes du bar rejoués (--gestes) : ' + (Object.entries(res.gestures).map(([k, n]) => `${k}×${n}`).join(', ') || 'aucun'));
   if (Object.keys(res.notReplayed).length) extra.push('gestes non rejoués : ' + Object.entries(res.notReplayed).map(([k, n]) => `${k}×${n}`).join(', '));
@@ -2607,18 +2286,18 @@ function traceLines(res, d) {
   const lines = [];
   const block = (title, st, pick) => {
     if (!st) return;
-    lines.push(`    ── ${title} : tour [${st.roundPeople.map(nm).join(', ')}]${st.roundOwed.length ? ` dus [${st.roundOwed.map(nm).join(', ')}]` : ''}` +
-      ` passage n° ${st.serial}, espacement ${st.spacing}${st.reserved ? `, annoncé ${nm(st.reserved)}` : ''}${st.plan ? ', plan Timefold actif' : ''}`);
+    lines.push(`    ── ${title} : tour [${st.roundPeople.map(nm).join(', ')}]` +
+      ` passage n° ${st.serial}, espacement ${st.spacing}${st.reserved ? `, annoncé ${nm(st.reserved)}` : ''}${st.plan ? ', ordre du bar gardé' : ''}`);
     for (const c of st.candidates) {
       const people = c.singers.map(p => `${nm(p.key)}[${p.roundMember ? 'compté dans le tour' : 'pas compté'} scène=${p.roundApps}` +
-        `${p.debt ? ' DETTE' : ''}${p.owed ? ' dû' : ''} dernier=${p.last} attend-depuis=${p.waitStart}${p.spaced ? '' : ' trop-proche'}` +
-        `${p.cooldown ? ` répit=${p.cooldown}` : ''} table=${p.table}]`).join(' + ');
+        ` dernier=${p.last} attend-depuis=${p.waitStart}${p.spaced ? '' : ' trop-proche'}` +
+        ` table=${p.table}]`).join(' + ');
       const chosen = pick && pick.ids[0] === c.owner && pick.entryId === c.entryId ? '→' : ' ';
       lines.push(`     ${chosen} ${String(c.at).padStart(2)} «${c.title}»${c.pendingDuo ? ' (duo en attente de réponse)' : ''}` +
         `${c.planRank != null ? ` plan#${c.planRank}` : ''} : ${people}`);
     }
-    if (pick) lines.push(`       choix : ${pick.ids.map(nm).join(' & ')} «${pick.title}»${pick.borrowedIds.length ? ` emprunt (dette) ${pick.borrowedIds.map(nm)}` : ''}` +
-      `${pick.newRound ? ` nouveau tour (${pick.roundResets})` : ''}${pick.borrowable ? ' empruntable' : ''}`);
+    if (pick) lines.push(`       choix : ${pick.ids.map(nm).join(' & ')} «${pick.title}»` +
+      `${pick.newRound ? ` nouveau tour (${pick.roundResets})` : ''}`);
   };
   if (d.reservation) block(`à la réservation ${d.reservation.time} (${d.reservation.why})`, d.reservation.state, d.reservation.pick);
   block(d.kind === 'reserve' ? 'réservation' : 'à l\'envoi', d.state, d.pick);
@@ -2628,8 +2307,8 @@ function traceLines(res, d) {
 
 // ------------------------------------------------------------------ CLI
 function parseArgs(argv) {
-  const o = { file: null, free: false, solver: false, budget: null, moves: null, traces: [], json: null, options: {}, short: false,
-    before: null, solverBefore: null, keys: false, names: false, soiree: null, gestures: false, reference: null };
+  const o = { file: null, free: false, traces: [], json: null, options: {}, short: false,
+    before: null, keys: false, names: false, soiree: null, gestures: false, reference: null };
   const value = (k, name) => {
     if (argv[k] == null || argv[k].startsWith('--')) throw new Error(`${name} attend une valeur`);
     return argv[k];
@@ -2639,10 +2318,7 @@ function parseArgs(argv) {
     if (a === '--libre') o.free = true;
     else if (a === '--avant') o.before = value(++k, '--avant');
     else if (a === '--reference') o.reference = value(++k, '--reference');
-    else if (a === '--solveur-avant') o.solverBefore = value(++k, '--solveur-avant');
-    else if (a === '--solveur') o.solver = argv[k + 1] && !argv[k + 1].startsWith('--') && /\.jar$/i.test(argv[k + 1]) ? argv[++k] : true;
-    else if (a === '--budget') { const raw = value(++k, '--budget'); o.budget = /^\d+$/.test(raw) ? Number(raw) : NaN; }
-    else if (a === '--mouvements') { const raw = value(++k, '--mouvements'); o.moves = /^\d+$/.test(raw) ? Number(raw) : NaN; }
+    else if (a === '--solveur') { if (/^(?!--).*\.jar$/i.test(argv[k + 1] || '')) k++; } // sans effet
     else if (a === '--trace') o.traces.push(...value(++k, '--trace').split(',').filter(Boolean));
     else if (a === '--json') o.json = value(++k, '--json');
     else if (a === '--court') o.short = true;
@@ -2666,14 +2342,6 @@ function parseArgs(argv) {
     else if (!a.startsWith('--') && !o.file) o.file = a;
     else throw new Error(`Option inconnue : ${a}`);
   }
-  if (o.budget !== null && !(Number.isInteger(o.budget) && o.budget >= 100 && o.budget <= SOLVER_CEILING_MS)) {
-    throw new Error(`--budget attend un nombre de millisecondes de 100 à ${SOLVER_CEILING_MS}`);
-  }
-  if (o.moves !== null && !(Number.isInteger(o.moves) && o.moves <= SOLVER_MOVES_MAX)) {
-    throw new Error(`--mouvements attend un nombre entier de 0 à ${count(SOLVER_MOVES_MAX)} (0 : limite de temps seule)`);
-  }
-  if (o.solverBefore && !o.before) throw new Error('--solveur-avant va avec --avant');
-  if (o.solverBefore && !o.solver) throw new Error('--solveur-avant demande aussi --solveur : les deux versions avec Timefold');
   if (o.before && o.traces.length) throw new Error('--trace détaille un seul rejeu : le lancer sans --avant');
   if (o.reference && o.before) throw new Error('--reference compare deux exports avec la version de travail : la lancer sans --avant.');
   if (o.reference && o.traces.length) throw new Error('--trace détaille un seul rejeu : le lancer sans --reference.');
@@ -2731,19 +2399,14 @@ async function main(argv = process.argv.slice(2), print = console.log, printErro
         for (const p of ref.people.values()) p.name = p.key;
         for (const tb of ref.tables.values()) tb.name = tb.key;
       }
-      res = await runReference(ev, ref, { solver: o.solver, budget: o.budget, moves: o.moves, options: o.options, gestures: o.gestures,
+      res = await runReference(ev, ref, { options: o.options, gestures: o.gestures,
         files: [path.basename(o.file), path.basename(o.reference)] });
       text = compareReport(res, { short: o.short });
     } else if (o.before) {
-      res = await runCompare(ev, { budget: o.budget, moves: o.moves, options: o.options, gestures: o.gestures,
-        // Timefold des deux côtés : le jar de chaque version (un jar donné pour
-        // la version de travail ne vaut pas pour l'autre).
-        before: { code: o.before, solver: o.solverBefore === 'sans' ? false : o.solverBefore || !!o.solver },
-        after: { solver: o.solver } });
+      res = await runCompare(ev, { options: o.options, gestures: o.gestures, before: { code: o.before }, after: {} });
       text = compareReport(res, { short: o.short });
     } else {
-      res = await (o.free ? runFree : runForced)(ev, { solver: o.solver, budget: o.budget, moves: o.moves, options: o.options,
-        gestures: o.gestures });
+      res = await (o.free ? runFree : runForced)(ev, { options: o.options, gestures: o.gestures });
       text = report(res, { traces: o.traces, short: o.short });
     }
     print(masked ? `${MASKED}\n${text}` : text);
