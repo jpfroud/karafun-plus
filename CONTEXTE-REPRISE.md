@@ -1106,6 +1106,17 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 
+### Rapport d'état et assistance (26 décembre 2026)
+
+Pour un hébergeur qui aide ses bars à distance (`lib/report.js`, `lib/assist.js`, [docs/MODE-HEBERGE.md](docs/MODE-HEBERGE.md)). Décisions à garder :
+
+- mode hébergé seulement : chez un bar installé chez lui, ni lecture, ni en-tête, ni fichier de plus ;
+- `view` regarde, `act` agit : deux listes fermées, jamais « tout sauf ». L'état et le corps de chaque geste sont refaits à partir de champs connus ;
+- ne se font jamais à la place du bar : nouvelle soirée, connexion à KaraFun, QR et liens, Spotify, mise à jour, options par défaut, exports. Un code ou une adresse resterait utilisable après l'aide ;
+- le bar voit un bandeau qui ne se ferme pas ; la page de la personne qui aide dit toujours si elle regarde ou agit ;
+- un geste de l'assistance s'écrit au journal sans son contenu (`staff.assist`). Il n'ouvre ni ne prolonge une soirée ;
+- le rapport ne contient que des nombres, des dates et des réglages. Préparer des tables n'ouvre pas une soirée ; la table d'essai ne compte pas.
+
 ### Déconnecter KaraFun (26 décembre 2026)
 
 Demande du propriétaire : il avait fini sa soirée et ne savait pas comment libérer son KaraFun. Décisions à garder :

@@ -158,6 +158,21 @@ body.staff { padding: clamp(12px, 2vw, 28px); max-width: 1800px; margin: 0 auto;
 .one-night { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .staff-alerts { display: grid; gap: 8px; margin-top: 12px; }
 .staff-alerts:empty { display: none; }
+/* Mode assistance (hébergé) : <body data-assist>, posé par le serveur. Ce qu'il refuse
+   (lib/assist.js) est caché. Regarder : aucun bouton, sauf ceux qui ne changent que la vue. */
+.assist-line { position: sticky; top: 0; z-index: 30; margin: 8px 0 0; padding: 10px 14px; border-radius: 12px; border: 2px solid var(--accent-2); background: var(--surface-2); font-weight: 800; text-align: center; }
+body[data-assist="act"] .assist-line { border-color: var(--warn); }
+body[data-assist] .table-tile { pointer-events: none; opacity: 1; }
+body[data-assist] :is(#phoneBtn, #spotifyChip, #spotifyPanel, #serverUpdatePanel, .access-panel, .bar-panel, .journal-panel, .connect-controls,
+  .diagnostics-panel > .disclosure,
+  .new-table, .private-event-fold, .transfer-fold, #soloInviteBlock, .guide-panel, .marker, .identity-note, #identityIntro, #tablesHelp, .table-tile-cta, .soloists > .welcome-title + p, .identity-actions, #markDuoBox, #battleActions, #battleFinished,
+  #battleCloseVote, #battleResetCooldown, .battle-launch, #tableMoveBar, #tableSheetQr, #tableSheetPage, #tableSheetLeft, #tableSheetBonus, #tableSheetBonusHelp,
+  [for="tableSheetBonus"], #testSearch, .search-field:has(> #testQ), #enableStaffAlerts, #endPanel .table-reset:not(.defaults-box), #resetSettings, #saveDefaults, #factoryReset,
+  .evening-switch, #autoCloseHint, #defaultsHint, [data-soloist-share], #clearStageHistory, .stage-history-actions, [data-history-change], [data-history-unmark], [data-identity-share], [data-alert-goto],
+  [data-alert-reconnect], [data-alert-rename], [data-alert-stop-clear], [data-see], [data-gone-present], [data-gone-leave], [data-start-reminder-done], [data-launch-close]) { display: none !important; }
+body[data-assist="view"] :is(main, dialog, .staff-alerts) button:not(.clear-input, .alert-close, .person, .table-tile, #autoWarn, #duoOnlyChip, #tableSheetClose, #songSheetClose, [data-table-more]) { display: none !important; }
+body[data-assist="view"] :is(#queueHint, .bulk-bar, .row-pick, .launch-alert .switch) { visibility: hidden; }
+body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main select:not(#identityTable)) { pointer-events: none; opacity: .75; }
 .staff-alert { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 17px; border: 2px solid var(--accent); border-radius: 12px; background: rgba(255,79,163,.15); font-weight: 750; }
 .staff-alert > span:first-child { flex: 1; min-width: 0; }
 .staff-alert .alert-close { appearance: none; flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }

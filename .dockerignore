@@ -34,7 +34,9 @@
 !lib/bar-identity.js
 !lib/durable-write.js
 !lib/first-steps.js
+!lib/assist.js
 !lib/hosted.js
+!lib/report.js
 !lib/phone-alerts.js
 !lib/staff-phones.js
 !lib/static-files.js

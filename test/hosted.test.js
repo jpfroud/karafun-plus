@@ -13,13 +13,14 @@ const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test')
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const MIN = 60000;
-const OFF = { appName: null, barName: null, backLink: null, staffPhoneLink: null, message: null, serviceEndsAt: null, clientAccess: null, closeEveningLink: null };
-const VIEW_OFF = { appName: null, backLink: null, staffPhoneLink: null, message: null, serviceEndsAt: null, clientAccess: null, closeEveningLink: null, openUntil: null };
+const OFF = { appName: null, barName: null, backLink: null, staffPhoneLink: null, message: null, serviceEndsAt: null, clientAccess: null, closeEveningLink: null, assistance: null };
+const VIEW_OFF = { appName: null, backLink: null, staffPhoneLink: null, message: null, serviceEndsAt: null, clientAccess: null, closeEveningLink: null, openUntil: null, assistance: null };
 const FULL = { appName: 'Mon karaoké', barName: 'Le Petit Bar', backLink: { text: 'Mon espace', url: 'https://exemple.fr/espace?bar=1' },
   staffPhoneLink: { text: 'Ouvrir sur mon téléphone', url: 'https://exemple.fr/telephone' },
   message: { level: 'alert', text: 'Entretien ce soir.', link: { text: 'Détails', url: 'https://exemple.fr/entretien' } },
   clientAccess: { open: false, until: null, link: { text: 'Ouvrir la soirée', url: 'https://exemple.fr/espace' } },
-  closeEveningLink: { text: 'Fermer la soirée', url: 'https://exemple.fr/fermer' } };
+  closeEveningLink: { text: 'Fermer la soirée', url: 'https://exemple.fr/fermer' },
+  assistance: null };
 
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-heberge-'));

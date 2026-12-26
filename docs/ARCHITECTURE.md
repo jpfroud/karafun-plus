@@ -69,6 +69,8 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom et logo du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
+| `lib/assist.js` | mode hébergé : ce que l'assistance peut lire et faire, en listes fermées, et l'état construit pour elle |
+| `lib/report.js` | mode hébergé : rapport d'état pour l'hébergeur, sans nom ni secret |
 | `lib/staff-phones.js` | mode PC : clés des téléphones du bar, valables après un redémarrage |
 | `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
@@ -134,7 +136,7 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 
 `livrable.json` liste ce qui part dans le kit et dans l'image : un nouveau module s'y ajoute. Un texte qui parle du PC ou du Wi-Fi a sa variante pour le serveur, avec un essai dans chaque mode. Le détail du serveur est dans [DEPLOIEMENT-SERVEUR.md](../DEPLOIEMENT-SERVEUR.md).
 
-Le serveur a une variante, le **mode hébergé** (`KARAOKE_HOST_DIR`) : un hébergeur fait tourner un exemplaire par bar et règle de l'extérieur le nom affiché, un lien de retour, un message et l'heure de fin de service. Réglages : [docs/MODE-HEBERGE.md](MODE-HEBERGE.md).
+Le serveur a une variante, le **mode hébergé** (`KARAOKE_HOST_DIR`) : un hébergeur fait tourner un exemplaire par bar et règle de l'extérieur le nom affiché, un lien de retour, un message et l'heure de fin de service. Il lit aussi un rapport d'état et peut aider le bar sur sa page. Réglages : [docs/MODE-HEBERGE.md](MODE-HEBERGE.md).
 
 ## Ce qui est écrit sur le disque
 
@@ -147,6 +149,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
 | `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
+| `data/suivi.json` | mode hébergé : dernière activité, dix dernières soirées en nombres, dates des pannes |
 | `data/staff-phones.json` | mode PC : empreintes des clés des téléphones du bar |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |

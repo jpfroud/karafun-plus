@@ -48,6 +48,7 @@ function readBuildInfo() {
   return { version, commit, builtAt: null };
 }
 const BUILD = readBuildInfo();
+const STARTED_AT = Date.now();
 // Identifie ce démarrage : une alerte fermée au bar revient après un redémarrage.
 const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const { Scheduler, DEFER_MAX, SONG_GAP_MIN_SAMPLES, DEFAULTS: SCHED_DEFAULTS } = require('./scheduler');
@@ -73,6 +74,8 @@ const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
+const { createReport } = require('./lib/report');
+const assist = require('./lib/assist');
 const { createFirstSteps } = require('./lib/first-steps');
 const { createStaffPhones } = require('./lib/staff-phones');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
@@ -546,6 +549,8 @@ function journalEvent(type, fields = {}) {
   // QR ouvert sans prénom (peut-être abandonné) : rien au journal tant que la
   // personne ne s'est pas vraiment inscrite. Les statistiques l'ignorent.
   if (typeof fields?.personId === 'string' && sched.people.get(fields.personId)?.nameRequired) return null;
+  // Inscription à la table d'essai du guide : hors du rapport de l'hébergeur.
+  if (type === 'person.joined' && report && fields.tableId === firstSteps.trialTable()) fields = { ...fields, trial: true };
   try { journalNames(fields, type); } catch (_) { /* noms au mieux */ }
   return journal.append(type, fields);
 }
@@ -823,6 +828,8 @@ const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-p
   // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
   fresh: () => !anyCodeAnswered && !CODE && !sched.people.size && [...sched.tables.keys()].every(id => id === '1' || id === 'Comptoir') && !journal.list().some(evening => evening.people > 0),
   trial: { create: createTrialTable, facts: trialFacts, remove: removeTrialTable } });
+// Rapport d'état pour l'hébergeur (lib/report.js) ; null hors mode hébergé.
+const report = hosted.enabled ? createReport({ file: path.join(STORE, 'data', 'suivi.json'), disk: fs, persistent: !DEMO, log: line => appLog(line) }) : null;
 let trialOpened = null; // table d'essai dont un téléphone a ouvert la page
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
@@ -1011,6 +1018,7 @@ function stopHelper(reason = 'stop') {
   shuttingDown = true;
   journalEvent('app.stopped', { reason });
   saveNight();
+  report?.flush();
   appLog(reason === 'stop' ? 'Arrêt de la file karaoké demandé par le bar.' : `Arrêt de la file karaoké (signal ${reason}).`);
   sched.closeSolver();
   try { bridge?.disconnect(); bridge?.releaseIdentity(); } catch (_) { /* arrêt en cours */ }
@@ -3084,6 +3092,7 @@ function journalTurnSent(sent, queueId, now) {
 function journalStageStarted(current) {
   const tr = tracked.find(item => isOnStage(item, current));
   const duration = Number(tr?.sel.song.duration ?? current.duration);
+  report?.active({ song: !tr || !onlyTrial(tr.sel.ids) });
   journalEvent('stage.started', { queueId: current.queueId ?? null, songId: Number(current.songId) || null,
     title: tr?.sel.song.title || current.title || '', artist: tr?.sel.song.artist || current.artist || '',
     durationSec: duration > 0 ? duration : null,
@@ -3157,6 +3166,7 @@ function noteSeen(person, now = Date.now()) {
 
 // Clôture de la soirée : résumé écrit avant la remise à zéro.
 function closeEvening(by, fields = {}, { reason = null, at = null } = {}) {
+  report?.ended(journalNow());
   return journal.close({ by, reason, at, fields, summarize: summarizeEvening });
 }
 
@@ -3511,6 +3521,7 @@ function runAutoSplit({ over }, now) {
   const cut = over.at;
   const zone = eveningZone();
   const before = journal.id;
+  report?.ended(journalNow(), { open: true });
   const result = journal.splitAt(cut, { summarize: summarizeEvening });
   if (!result || result.refused) {
     if (result) eveningEnd.refusedCut = { id: before, cut };
@@ -4255,6 +4266,52 @@ async function removeTrialTable(id) {
   if (playing && bridge?.ready) bridge.next();
 }
 
+// ------------------------------------------------- rapport pour l'hébergeur
+const journalNow = () => journal.current ? { id: journal.id, meta: journal.current.meta, events: journal.current.events } : { id: null, events: [] };
+// Passage de la seule table d'essai du guide : ni soirée, ni titre lancé.
+const onlyTrial = ids => ids.length > 0 && ids.every(pid => sched.people.get(pid)?.tableId === firstSteps.trialTable());
+// Gestes que la page d'un client ou du bar envoie toute seule : pas une activité.
+const AUTOMATIC_POSTS = new Set(['/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
+const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
+let karafunSeen = false; // KaraFun a été connecté depuis le dernier code ou la dernière déconnexion voulue
+function watchFailures() {
+  if (bridge?.ready) karafunSeen = true;
+  else if (!bridge || karafunReleased) karafunSeen = false;
+  report.watch({ 'karafun-lost': karafunSeen && !bridge.ready, 'sync-failed': !!syncFailure, 'save-failed': persistenceError !== null,
+    'evening-end-failed': !!eveningEnd.series, 'spotify-failed': spotify.connected && spotify.health.state === 'error' });
+}
+function reportAlerts() {
+  return [...(bridge?.settingsIssues() || []).map(issue => issue.key), ...(bridge?.permissionWarning ? ['permission'] : []),
+    ...(persistenceError !== null ? ['persistence'] : []), ...(recoveredPending ? ['recovered'] : []),
+    ...(syncFailure ? ['sync'] : []), ...(eveningIssue() ? ['evening'] : [])];
+}
+// Personnes, tables et titres du moment, sans la table d'essai. Un duo est un
+// seul titre, celui de son auteur ; « En solo » n'est pas une table.
+function reportCounts(current) {
+  const people = [...sched.people.values()].filter(p => p.tableId !== firstSteps.trialTable());
+  const here = people.filter(countsAsPresent);
+  const { songCount, sentCount } = songCounts(people, current);
+  return { present: here.length, waiting: songCount + sentCount,
+    tables: new Set(here.map(p => p.tableId).filter(id => sched.table(id, false) && !sched.table(id, false).individual)).size };
+}
+// Construit de mémoire : ni disque, ni calcul demandé au solveur. Un message de
+// KaraFun illisible laisse les valeurs inconnues à null.
+function staffReport() {
+  const state = readiness(), ready = !!bridge?.ready;
+  let current = null, playing = null, live = { present: null, waiting: null, tables: null };
+  try { ({ current } = analyze()); playing = ready ? !!current : null; } catch (_) { /* KaraFun illisible */ }
+  try { live = reportCounts(current); } catch (_) { /* même cause */ }
+  const factory = factoryOptions(), tonight = currentOptions();
+  const right = key => bridge.rightsPending ? null : bridge.permissions?.[key];
+  return report.build({ startedAt: STARTED_AT, version: BUILD.version, mode: state.mode, karafun: state.karafun, persistence: state.persistence,
+    playing, live, journal: journalNow(), closingAt: closingAt(),
+    options: DEFAULT_OPTION_KEYS.map(key => ({ key, value: tonight[key], factory: factory[key],
+      barDefault: Object.hasOwn(barOptions.options, key) ? barOptions.options[key] : factory[key] })),
+    tonight: settings, firstSteps: firstSteps.report(), alerts: reportAlerts(),
+    tells: ready ? { askOptions: bridge.preferences?.askOptions, singerRotation: bridge.preferences?.singerRotation,
+      rights: Object.fromEntries(['viewQueue', 'addToQueue', 'manageQueue', 'managePlayback', 'manageVolumes'].map(key => [key, right(key)])) } : null });
+}
+
 function staffState(req) {
   const pub = publicState(null, null);
   const presence = presenceCandidate();
@@ -4623,15 +4680,24 @@ function withBarName(file, buf) {
   const title = app.icon.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   return Buffer.from(buf.toString('utf8').replace(APP_TITLE, () => APP_TITLE.replace('Karaoké', () => title)));
 }
-const sendFile = (res, file, type, code = 200) => fs.readFile(path.resolve(PUB, file), (err, buf) => {
+// Page du bar en mode assistance : elle le sait avant son premier affichage.
+const STAFF_BODY = '<body class="staff"';
+const withAssist = (buf, mode) => mode ? Buffer.from(buf.toString('utf8').replace(STAFF_BODY, () => `${STAFF_BODY} data-assist="${mode}"`)) : buf;
+const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => fs.readFile(path.resolve(PUB, file), (err, buf) => {
   if (err) return send(res, 404, 'Introuvable', 'text/plain');
-  const { raw, gzip, policy } = staticFile(file, withBarName(file, buf)), zipped = acceptsGzip(res.req);
+  const { raw, gzip, policy } = staticFile(mode ? `${mode}-${file}` : file, withAssist(withBarName(file, buf), mode)), zipped = acceptsGzip(res.req);
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
   res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
     ...(policy ? { 'Content-Security-Policy': policy } : {}) });
   res.end(zipped ? gzip : raw);
 });
+
+function sendLogo(res, p) {
+  const logo = barIdentity.logo(p.slice(6));
+  return logo ? send(res, 200, logo.buf, logo.type, { 'Cache-Control': 'public, max-age=31536000, immutable' })
+    : send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
+}
 
 function readBody(req, limit = 900 * 1024) {
   return new Promise((resolve, reject) => {
@@ -4692,14 +4758,70 @@ function isStaff(req, u) {
 // l'efface sur le domaine clients. Il ouvre la session de la page, jamais
 // directement l'API. Un hôte ou un relais non prévu ne reçoit aucun secret.
 function authenticatedStaffEntry(req) {
-  if (!SERVER || req.socket.localPort !== PORT || req.headers['x-karaoke-staff-entry'] !== '1' ||
-      req.headers.host !== new URL(SERVER.staffUrl).host) return false;
+  return req.headers['x-karaoke-staff-entry'] === '1' && staffRelay(req);
+}
+// Relais de confiance de la page du bar, sur son port et avec son hôte.
+function staffRelay(req) {
+  if (!SERVER || req.socket.localPort !== PORT || req.headers.host !== new URL(SERVER.staffUrl).host) return false;
   const remote = req.socket.remoteAddress || '';
   return !!net.isIP(remote) && SERVER.trustedProxies.check(remote, net.isIPv6(remote) ? 'ipv6' : 'ipv4');
 }
 
 function redirectStaffEntry(res) {
   return send(res, 303, '', 'text/plain; charset=utf-8', { Location: `/staff?key=${encodeURIComponent(STAFF_KEY)}` });
+}
+
+// ------------------------------------------------------- mode assistance
+// Requête que l'hébergeur présente pour quelqu'un qui aide le bar (en-tête
+// X-Karaoke-Assist, lib/assist.js) : la valeur de l'en-tête, retenue dans les
+// mêmes conditions que la page du bar ; null ailleurs, où il est ignoré.
+function assistHeader(req) {
+  const value = req.headers['x-karaoke-assist'];
+  return hosted.enabled && value !== undefined && staffRelay(req) ? value : null;
+}
+// Envoyée par la page elle-même : c'est l'hébergeur qui reconnaît la personne,
+// sans clé, donc la page d'un autre site ne doit pas pouvoir agir à sa place.
+function fromAssistPage(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined) return site === 'same-origin';
+  return req.headers.origin === undefined || req.headers.origin === new URL(SERVER.staffUrl).origin;
+}
+// Traite toute la requête : rien de ce qui suit dans le routeur n'est atteint.
+// L'en-tête remplace la clé du bar, et l'entrée X-Karaoke-Staff-Entry.
+async function assistRequest(req, res, u, mode) {
+  const p = u.pathname;
+  if (!assist.MODES.includes(mode)) return send(res, 403, assist.HEADER_REFUSED);
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    if (p === '/' || (p === '/staff' && u.searchParams.has('key'))) return send(res, 303, '', 'text/plain; charset=utf-8', { Location: '/staff' });
+    if (p === '/staff') return sendFile(res, 'staff.html', 'text/html; charset=utf-8', 200, { assist: mode });
+    if (assist.FILES.includes(p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
+    if (p.startsWith('/logo/')) return sendLogo(res, p);
+    if (p === '/api/staff/state') return send(res, 200, assist.stateFor(staffState(req), mode));
+  }
+  if (mode === 'view') return send(res, 403, assist.VIEW_REFUSED);
+  const refuse = () => send(res, 403, req.method === 'POST' ? { ok: false, message: assist.ACT_REFUSED.error, code: assist.ACT_REFUSED.code } : assist.ACT_REFUSED);
+  if (req.method !== 'POST' || !assist.gestureOf(p) || !Object.hasOwn(handlers, `POST ${p}`) || !fromAssistPage(req)) return refuse();
+  return assistGesture(req, res, p, refuse);
+}
+async function assistGesture(req, res, p, refuse) {
+  const secrets = () => ({ code: CODE, secrets: [STAFF_KEY, bridge?.username, ...[...sched.tables.keys()].map(id => access.get(id)),
+    ...[...sched.people.values()].flatMap(person => [person.token, person.privateNote])] });
+  let done = false, gesture = assist.gestureOf(p);
+  try {
+    const body = assist.gestureBody(p, await readBody(req), { tableExists: id => !!sched.table(TableAccess.key(id ?? ''), false) });
+    if (!body) return refuse();
+    if (gesture === 'kf') gesture = `kf:${body.action}`;
+    if (serverUpdate.isBusy()) return send(res, 503, { ok: false, message: 'Mise à jour en cours. Réessaie dans quelques instants.', code: 'SERVER_UPDATING' });
+    const out = await runAction(p, handlers[`POST ${p}`], req, res, body, null);
+    done = out?.ok !== false;
+    return send(res, 200, assist.answerOf(out, secrets()));
+  } catch (error) {
+    return send(res, errorStatus(error), assist.answerError(error, secrets()));
+  } finally {
+    // L'auteur et le geste, jamais son contenu ; pas une activité du bar.
+    journalEvent('staff.assist', { by: 'assistance', action: gesture, done });
+    if (done) sched.note(`Geste fait par l’assistance, à la place du bar (${gesture}).`, 'staff');
+  }
 }
 
 // Page du bar seule (pas l'API, ni /print, /stats ou /qr) : en mode serveur, /staff sans
@@ -8824,6 +8946,38 @@ const handlers = {
   },
 };
 
+// Traite un geste accepté par le routeur, puis enregistre la soirée. Rend la
+// réponse du traitement, ou lève son erreur.
+async function runAction(p, h, req, res, body, me) {
+  let out;
+  const mutation = p !== '/api/staff/update';
+  if (mutation) activeMutations++;
+  // Traitement dans l'état de sa requête : une panne de la mise à jour
+  // avec KaraFun après le geste n'en fait pas une erreur (syncAfterChange).
+  const request = { finished: false };
+  try {
+    // Toute action peut ajouter ou nommer une personne : un vote Battle
+    // ouvert l'accueille aussitôt, même si l'action échoue ensuite.
+    try { out = await routeRequest.run(request, () => h(req, res, body, me)); }
+    finally {
+      request.finished = true;
+      // Une écriture impossible ne doit ni masquer l'erreur de l'action, ni
+      // faire échouer une action réussie : le vote réessaiera.
+      try { syncBattleElectorate(); }
+      catch (error) { appLog(`Électorat Battle non mis à jour : ${error.message}`); }
+    }
+    // Seule une action acceptée compte comme activité (une action refusée
+    // a levé son erreur avant d'arriver ici), y compris pendant une panne
+    // de la mise à jour avec KaraFun (syncAfterChange).
+    creditActivity(body);
+    if (p !== '/api/table/person/claim' && !res.nightAlreadySaved) saveNight({ required: true });
+    return out;
+  } finally { if (mutation) activeMutations--; }
+}
+const FORBIDDEN = new Set(['TABLE_ACCESS', 'PERSON_ACCESS', 'PERSON_LEFT', 'SOLO_DEVICE_USED', 'SOLO_DEVICE_ACCESS', 'SOLO_INVITATION', 'SOLO_KEY_REVOKED',
+  'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED']);
+const errorStatus = e => FORBIDDEN.has(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400;
+
 const server = http.createServer(async (req, res) => {
   // Cible de requête que URL ne sait pas lire (//x:99999/, http://[), deux
   // ports, sans clé : 400. Levée hors du try, l'exception deviendrait un rejet
@@ -8833,6 +8987,8 @@ const server = http.createServer(async (req, res) => {
   catch (_) { return send(res, 400, 'Requête invalide', 'text/plain; charset=utf-8'); }
   const p = u.pathname;
   try {
+    const assistMode = assistHeader(req);
+    if (assistMode !== null) return await assistRequest(req, res, u, assistMode);
     // Sonde de vie (deux modes) : deux ports, toute adresse, aucun secret.
     if (p === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) return send(res, 200, 'ok', 'text/plain; charset=utf-8');
     if (req.method === 'GET') {
@@ -8871,11 +9027,7 @@ const server = http.createServer(async (req, res) => {
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);
       // Logo du bar, public comme la page : son adresse change avec lui.
-      if (p.startsWith('/logo/')) {
-        const logo = barIdentity.logo(p.slice(6));
-        return logo ? send(res, 200, logo.buf, logo.type, { 'Cache-Control': 'public, max-age=31536000, immutable' })
-          : send(res, 404, 'Introuvable', 'text/plain; charset=utf-8');
-      }
+      if (p.startsWith('/logo/')) return sendLogo(res, p);
       if (p === '/api/state') {
         const me = sched.person(u.searchParams.get('token') || '');
         if (me && !u.searchParams.has('table')) {
@@ -9062,6 +9214,8 @@ const server = http.createServer(async (req, res) => {
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
+      // Réglages et état du bar pour l'hébergeur ; route absente ailleurs.
+      if (p === '/api/staff/report' && report) return isStaff(req, u) ? send(res, 200, staffReport()) : send(res, 403, { error: 'Réservé au bar' });
       // Où en est le guide « Premiers pas », pour l'hébergeur (docs/MODE-HEBERGE.md).
       if (p === '/api/staff/first-steps') {
         if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
@@ -9116,30 +9270,9 @@ const server = http.createServer(async (req, res) => {
           if (!owner || owner.id !== String(body.personId || '')) throw soloDeviceError('SOLO_DEVICE_ACCESS');
         }
       }
-      let out;
-      const mutation = p !== '/api/staff/update';
-      if (mutation) activeMutations++;
-      // Traitement dans l'état de sa requête : une panne de la mise à jour
-      // avec KaraFun après le geste n'en fait pas une erreur (syncAfterChange).
-      const request = { finished: false };
-      try {
-      // Toute action peut ajouter ou nommer une personne : un vote Battle
-      // ouvert l'accueille aussitôt, même si l'action échoue ensuite.
-      try { out = await routeRequest.run(request, () => h(req, res, body, me)); }
-      finally {
-        request.finished = true;
-        // Une écriture impossible ne doit ni masquer l'erreur de l'action, ni
-        // faire échouer une action réussie : le vote réessaiera.
-        try { syncBattleElectorate(); }
-        catch (error) { appLog(`Électorat Battle non mis à jour : ${error.message}`); }
-      }
-      // Seule une action acceptée compte comme activité (une action refusée
-      // a levé son erreur avant d'arriver ici), y compris pendant une panne
-      // de la mise à jour avec KaraFun (syncAfterChange).
-      creditActivity(body);
-      if (p !== '/api/table/person/claim' && !res.nightAlreadySaved) saveNight({ required: true });
+      const out = await runAction(p, h, req, res, body, me);
+      if (report && !automaticPost(p, body)) report.active();
       return send(res, 200, out || { ok: true });
-      } finally { if (mutation) activeMutations--; }
     }
     send(res, 405, 'Méthode non gérée', 'text/plain');
   } catch (e) {
@@ -9147,8 +9280,7 @@ const server = http.createServer(async (req, res) => {
     if (e.code === 'PRIVATE_EVENT_BUSY') {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
     }
-    send(res, ['TABLE_ACCESS', 'PERSON_ACCESS', 'PERSON_LEFT', 'SOLO_DEVICE_USED', 'SOLO_DEVICE_ACCESS', 'SOLO_INVITATION', 'SOLO_KEY_REVOKED',
-      'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED'].includes(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400, { error: e.message, code: e.code || null,
+    send(res, errorStatus(e), { error: e.message, code: e.code || null,
       ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}) });
   }
 });
@@ -9487,6 +9619,7 @@ function startNight() {
   // Vérification de démarrage (A2, A3) : après la restauration et la première
   // sauvegarde obligatoire, avant toute connexion à KaraFun ; jamais en démo.
   if (!DEMO) checkEveningEnd(Date.now(), 'startup');
+  if (report?.evening(journalNow())) report.failed('restarted');
 }
 
 // Soirée déjà close que désigne la sauvegarde (meta.endedAt ou ligne
@@ -9712,6 +9845,7 @@ function clientsListening() {
     setInterval(() => { if (!serverUpdate.isBusy()) phoneAlerts.tick().catch(error => appLog(`Notifications : ${error.message}`)); }, 1000);
     // Fin de soirée (A2) : chaque minute, KaraFun absent compris ; jamais en démo.
     if (!DEMO) setInterval(() => checkEveningEnd(Date.now(), 'minute'), 60000);
+    if (report) setInterval(watchFailures, 2000);
     setInterval(() => { if (!serverUpdate.isBusy()) spotifyTick().catch(() => {}); }, 3000);
     setImmediate(repairClosedEvenings);
   } catch (error) { failStart(error); }

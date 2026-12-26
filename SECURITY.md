@@ -229,6 +229,21 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   échappés, adresses en `https://` sans identifiants (`http://localhost` admis,
   pour les essais de l'hébergeur). Seule la page du bar les
   reçoit ; les clients n'en voient que le nom du bar.
+- **Assistance de l'hébergeur** (`lib/assist.js`, mode hébergé seulement).
+  L'en-tête `X-Karaoke-Assist` n'a d'effet que sur le port du bar, avec l'hôte du
+  bar, depuis un relais de confiance : ailleurs il est ignoré. Il remplace la clé
+  du bar et n'ouvre que des listes fermées : une route, un réglage ou un champ de
+  l'état ajouté plus tard est refusé tant que personne ne l'inscrit. L'état est
+  construit champ par champ : ni clé, ni code, ni compte KaraFun ou Spotify, ni
+  adresse de table, d'invitation ou d'événement, ni note privée, ni photo. Un geste
+  venu d'un autre site est refusé, et sa réponse ne rend que son résultat.
+  `test/assist.test.js` demande chaque route tirée du code et cherche des secrets
+  reconnaissables dans chaque réponse. Les prénoms et les titres de la file restent
+  visibles : l'accord du bar doit le dire. L'hébergeur reconnaît la personne et
+  tient l'heure de fin.
+- **Rapport d'état** (`lib/report.js`, mode hébergé seulement, clé du bar
+  demandée) : des nombres, des dates, des réglages. Aucun prénom, nom de table,
+  titre, adresse, code, compte ni texte d'erreur.
 
 ## Notifications des téléphones
 
