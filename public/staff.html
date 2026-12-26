@@ -175,7 +175,9 @@
       <input id="code" type="text" inputmode="numeric" autocomplete="off" placeholder="Code actuel">
       <button class="btn small primary" id="connectBtn">Connecter</button>
       <button class="btn small" id="reconnectBtn">Reconnecter</button>
+      <button type="button" class="btn small" id="disconnectBtn" hidden>Déconnecter KaraFun</button>
     </div>
+    <p class="small muted" id="kfReleased" role="status" hidden></p>
     <p class="small code-problem" id="codeProblem" role="status" hidden></p>
     <h3>Envoi automatique</h3>
     <div class="control-stack">
@@ -348,6 +350,7 @@
   <section class="card end-panel" data-tab="plus" id="endPanel">
     <div class="section-heading"><div><div class="eyebrow">Attention</div><h2 tabindex="-1">Fin de soirée</h2></div></div>
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
+    <div class="table-reset" id="closeEvening" hidden><a class="btn small" id="closeEveningLink" rel="noreferrer"></a><span class="small muted">Sur la page de l’hébergeur. KaraFun est déconnecté à la fermeture de la soirée ; la file est gardée.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
     <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.</p>
@@ -1629,6 +1632,8 @@
   function kfStatus() {
     const kf = S.kf;
     const connection = kf?.connection;
+    // Lâché exprès : un état calme, ni panne ni alerte.
+    if (S.kfReleased) return { text: S.kfReleased === 'host' ? 'KaraFun déconnecté : soirée fermée' : 'KaraFun déconnecté par toi', cls: '', down: false };
     if (!kf && firstCode()) return { text: 'KaraFun à relier', cls: '', down: false };
     if (codeSilent()) return { text: 'Code KaraFun sans réponse', cls: firstCode() ? 'warn' : 'bad', down: true };
     if (connection?.label) {
@@ -1839,6 +1844,19 @@
     $('hostLink').hidden = !back;
     if (back && $('hostLink').textContent !== back.text) $('hostLink').textContent = back.text;
     if (back && $('hostLink').href !== back.url) $('hostLink').href = back.url;
+    const close = S.hosted?.closeEveningLink || null;
+    $('closeEvening').hidden = !close;
+    if (close && $('closeEveningLink').textContent !== close.text) $('closeEveningLink').textContent = close.text;
+    if (close && $('closeEveningLink').href !== close.url) $('closeEveningLink').href = close.url;
+  }
+  function renderReleased() {
+    const by = S.kfReleased;
+    $('disconnectBtn').hidden = !S.code || !!by;
+    $('reconnectBtn').className = `btn small${by ? ' primary' : ''}`;
+    $('connectBtn').className = `btn small${by ? '' : ' primary'}`;
+    $('kfReleased').hidden = !by;
+    const text = !by ? '' : `${by === 'host' ? 'La soirée est fermée : KaraFun est déconnecté, et reprendra seul à la prochaine soirée.' : 'Tu as déconnecté KaraFun.'} La file est gardée, aucun titre ne part. « Reconnecter » reprend avec le même code.`;
+    if ($('kfReleased').textContent !== text) $('kfReleased').textContent = text;
   }
   // Application injoignable : l'hébergeur l'a sans doute arrêtée, la page le dit
   // et propose son lien de retour, seul endroit où continuer.
@@ -1924,7 +1942,7 @@
     // tout de suite).
     const connection = S.kf?.connection;
     const enterCode = primary => `<button type="button" class="btn small${primary ? ' primary' : ''}" data-alert-goto="kfPanel">Saisir le code</button>`;
-    const kfAlert = !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
+    const kfAlert = S.kfReleased ? '' : !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun : recopie ici le code affiché dans sa « Télécommande ».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
       !S.kf ? `<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions">${enterCode()}${seeButton('remote')}</span></div>` :
       connection?.alert && !connection.nameConflict && !connection.canRename ? `<div class="staff-alert kf-alert${connection.canReconnect ? ' with-actions' : ''}"><span>${esc(connection.alert)}</span>${connection.canReconnect ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span>' : ''}</div>` :
       codeSilent() ? `<div class="staff-alert kf-alert kf-stopped${firstCode() ? ' info' : ''}"><span>Ce code KaraFun ne répond pas : aucun titre ne part. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.</span><span class="alert-actions">${enterCode(true)}<button type="button" class="btn small" data-alert-reconnect>Reconnecter</button>${seeButton('remote')}</span></div>` :
@@ -2875,6 +2893,7 @@
     $('kfPill').className = 'pill ' + status.cls;
     $('connectBtn').textContent = kf && kf.ready ? 'Changer le code' : 'Connecter';
     renderHosted();
+    renderReleased();
     renderCodeProblem();
     renderAlerts();
     const app = S.app || {};
@@ -3278,6 +3297,11 @@
 
   $('connectBtn').onclick = () => { $('codeProblem').hidden = true; act('/api/staff/connect', { code: $('code').value }, 'Connexion…'); };
   $('reconnectBtn').onclick = () => act('/api/staff/kf', { action: 'reconnect' }, 'Reconnexion…');
+  $('disconnectBtn').onclick = () => {
+    if (confirm('Déconnecter KaraFun ? La file est gardée, mais plus aucun titre ne partira. Ce qui est déjà dans KaraFun y reste. « Reconnecter » reprendra avec le même code.')) {
+      act('/api/staff/disconnect', {}, 'KaraFun déconnecté : la file est gardée');
+    }
+  };
   $('reconcilePending').onclick = () => act('/api/staff/reconcile-pending', {}, 'File KaraFun vérifiée ; envoi repris');
   $('clearTables').onclick = async () => {
     if (!S?.tables.length) return toast('Aucune table à supprimer.');

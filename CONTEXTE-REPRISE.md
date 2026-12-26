@@ -1100,6 +1100,16 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 
+### Déconnecter KaraFun (26 décembre 2026)
+
+Demande du propriétaire : il avait fini sa soirée et ne savait pas comment libérer son KaraFun. Décisions à garder :
+
+- « Déconnecter KaraFun » est un choix, pas une panne : gardé avec le code (`data/last-karafun-code.json`), aucune reconnexion automatique, ni alerte ni rappel. Seuls « Reconnecter », « Connecter » ou un autre code donné au lancement le lèvent ;
+- la file n'est ni vidée ni fermée, et rien n'est retiré de KaraFun ;
+- chez un hébergeur, la fin d'une vraie soirée lâche KaraFun, sa réouverture le reprend. Un essai du téléphone n'est pas une soirée : le guide garde KaraFun ;
+- le choix du bar l'emporte sur l'hébergeur, dans les deux sens ;
+- une version plus ancienne ignore ce choix et se reconnecte.
+
 ### Guide « Premiers pas » (26 décembre 2026)
 
 Six écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :

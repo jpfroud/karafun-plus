@@ -1087,6 +1087,10 @@ class KaraFunBridge extends EventEmitter {
     return 'started';
   }
 
+  // Code retenu sans rien ouvrir (KaraFun déconnecté par le bar, application
+  // redémarrée) : la recherche de chansons marche, connect() reprend ensuite.
+  hold(code) { if (this.code == null) this._restart(String(code).replace(/\D/g, ''), false); }
+
   _restart(code, sameCode) {
     // Autre installation : chœurs par défaut à relever de nouveau. Le même
     // KaraFun peut continuer sous un nouveau code avec des chœurs réglés en
