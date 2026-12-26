@@ -48,6 +48,7 @@ Une `url` commence par `https://`, tient en 500 caractères et ne contient ni no
 - **Lien de retour** : à côté du nom de l'application.
 - **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier.
 - **Fin de service** : annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
+- **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
 Les clients ne reçoivent que le nom du bar.
 
