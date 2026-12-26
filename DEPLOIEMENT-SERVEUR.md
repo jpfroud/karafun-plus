@@ -459,7 +459,7 @@ Sur le serveur, dans `~/karafun-plus/deploy` :
 docker compose exec app node server.js --print-staff-url
 ```
 
-La commande affiche `https://bar.exemple.fr/staff?key=<clé>`. Son hôte doit être exactement `HOTE_BAR` de `.env`, lettre pour lettre ; sinon, corrige `.env` (section 10), relance `docker compose up -d`, puis relis le lien. Ce lien et le QR privé restent utilisables, notamment pour le tunnel Spotify ; l'adresse simple ci-dessus suffit pour l'ouverture habituelle. Garde les liens signés et le mot de passe privés, et transmets-les par deux canaux différents. Le navigateur demande d'abord le nom `BAR_USER` (`bar`) et le mot de passe, puis la page s'ouvre. Le lien ne change pas au redémarrage.
+La commande affiche `https://bar.exemple.fr/staff?key=<clé>`. Son hôte doit être exactement `HOTE_BAR` de `.env`, lettre pour lettre ; sinon, corrige `.env` (section 10), relance `docker compose up -d`, puis relis le lien. Ce lien et le QR privé restent utilisables, notamment à travers le tunnel SSH ; l'adresse simple ci-dessus suffit pour l'ouverture habituelle. Garde les liens signés et le mot de passe privés, et transmets-les par deux canaux différents. Le navigateur demande d'abord le nom `BAR_USER` (`bar`) et le mot de passe, puis la page s'ouvre. Le lien ne change pas au redémarrage.
 
 Un mot de passe divulgué permet d'ouvrir l'administration depuis l'adresse simple : remplace immédiatement `BAR_PASSWORD_HASH` comme ci-dessous. Renouvelle aussi la clé pour invalider les anciennes sessions et liens signés, puis redémarre la file. Si seul un lien signé a fui, renouvelle la clé de préférence hors soirée ; Caddy exige toujours le mot de passe.
 
@@ -487,17 +487,11 @@ Sur le serveur, rien à lancer : la file reste allumée, nuit comprise. Rien à 
 
 ## 15. Spotify
 
-Rien n'est à déclarer chez Spotify : l'adresse de retour reste `http://127.0.0.1:3000/spotify/callback`. Le jeton, `data/spotify.json`, part avec `data/` : au quotidien, Spotify marche sans rien faire. La musique ne joue jamais sur le serveur : Spotify Connect la joue sur le PC du bar ou sur une enceinte.
+Le jeton, `data/spotify.json`, part avec `data/` : un bar déjà connecté le reste, sans rien faire. La musique ne joue jamais sur le serveur : Spotify Connect la joue sur le PC du bar ou sur une enceinte. Avant de t'en servir, lis ce que dit GUIDE-BAR.md du règlement de Spotify, qui n'autorise pas la diffusion dans un bar.
 
-Reconnexion, rare (pastille « Spotify non connecté ») : depuis le PC d'administration, sans kit lancé, ouvre le tunnel SSH. Le port 3000 de ce PC doit être libre.
+Première connexion : les trois étapes de la page du bar (GUIDE-BAR.md, « Spotify pendant les silences »), ouverte par son adresse `https://`. L'adresse de retour à déclarer chez Spotify est `https://<HOTE_BAR>/spotify/callback` ; elle vient de `KARAOKE_STAFF_URL`.
 
-```powershell
-ssh -N -L 3000:127.0.0.1:3000 karaoke@<IPv4 du VPS>
-```
-
-Laisse cette fenêtre ouverte. Dans le navigateur de ce PC, ouvre d'abord `http://127.0.0.1:3000/readyz`, sans clé : la réponse doit contenir `"mode":"server"`. Sinon, un autre programme tient le port 3000 de ce PC : ferme le tunnel et n'envoie pas la clé. Ouvre ensuite `http://127.0.0.1:3000/staff?key=<clé>`, avec la clé du lien de la section 13. Puis « Plus », « Reconnecter Spotify ». Après le retour de Spotify, Ctrl+C dans la fenêtre PowerShell ferme le tunnel.
-
-Sur un serveur neuf, sans soirée reprise d'un PC, la première connexion à Spotify passe par le même tunnel, avec le panneau Spotify décrit dans GUIDE-BAR.md.
+Reconnexion, rare (pastille « Spotify non connecté ») : « Plus », « Reconnecter Spotify ». Pour un bar connecté avant cette version, Spotify ne connaît que l'ancienne adresse, `http://127.0.0.1:3000/spotify/callback`, et refuse la nouvelle : ajoute la nouvelle dans les réglages de l'application Spotify (« Redirect URIs », étape 2 de la page du bar). L'ancienne marche encore pour une page du bar ouverte par `http://127.0.0.1:3000`, à travers le tunnel SSH de la partie « Caddy en panne ».
 
 **Contrôle** : la pastille Spotify de la page du bar redevient verte, « Spotify · » suivi du nom de l'appareil.
 
@@ -823,7 +817,15 @@ docker compose ps
 
 La dernière commande compare le noyau en marche au plus récent installé. Si elle affiche `Redémarrage nécessaire`, ou si le fichier `/var/run/reboot-required` existe (Ubuntu seulement : Debian ne le crée pas), redémarre par `sudo reboot` : la file repart seule. Vérifie ensuite que `docker compose ps` montre `app` en `(healthy)`.
 
-**Caddy en panne** (pages injoignables, `caddy` arrêté dans `docker compose ps`) : la page du bar reste joignable par le tunnel de la section 15. `docker compose logs caddy` en donne la cause : `wrong argument count` y signale un `ACME_EMAIL` resté au texte d'exemple (section 10).
+**Caddy en panne** (pages injoignables, `caddy` arrêté dans `docker compose ps`) : la page du bar reste joignable par le tunnel ci-dessous. `docker compose logs caddy` en donne la cause : `wrong argument count` y signale un `ACME_EMAIL` resté au texte d'exemple (section 10).
+
+Le tunnel SSH, depuis le PC d'administration, sans kit lancé (le port 3000 de ce PC doit être libre) :
+
+```powershell
+ssh -N -L 3000:127.0.0.1:3000 karaoke@<IPv4 du VPS>
+```
+
+Laisse cette fenêtre ouverte. Dans le navigateur de ce PC, ouvre d'abord `http://127.0.0.1:3000/readyz`, sans clé : la réponse doit contenir `"mode":"server"`. Sinon, un autre programme tient le port 3000 de ce PC : ferme le tunnel et n'envoie pas la clé. Ouvre ensuite `http://127.0.0.1:3000/staff?key=<clé>`, avec la clé du lien de la section 13. Ctrl+C dans la fenêtre PowerShell ferme le tunnel.
 
 **`app` redémarre en boucle** (`Restarting` dans `docker compose ps`), le journal dit `Impossible de démarrer : data/staff-key ne contient pas une clé valable`, et `docker compose exec` échoue. Voici la seule exception permise : une commande ponctuelle écrit une clé neuve, puis s'arrête sans ouvrir de port.
 

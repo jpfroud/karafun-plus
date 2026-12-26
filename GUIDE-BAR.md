@@ -1051,7 +1051,15 @@ Elle lit d'abord l'état réel de Spotify : elle ne relance pas une musique déj
 
 Spotify est piloté par Internet (Spotify Connect) : il peut jouer sur ce PC, sur celui de KaraFun ou sur une enceinte. Il faut un compte **Spotify Premium**.
 
-Mise en place, une seule fois, **depuis le PC qui fait tourner l'application** : sur [developer.spotify.com](https://developer.spotify.com/dashboard), crée une application avec le compte Spotify du bar (« Web API »), ajoute l'adresse de retour affichée dans le panneau (`http://127.0.0.1:3000/spotify/callback` pour le port habituel), copie son « Client ID » dans le panneau, puis « Se connecter à Spotify ». Choisis ensuite l'appareil qui joue la musique (ouvre Spotify dessus, puis « Vérifier Spotify » pour le voir dans la liste). L'identifiant et le jeton restent dans `data\spotify.json`, jamais dans la page. Sur un serveur Linux, voir DEPLOIEMENT-SERVEUR.md, section Spotify.
+**Le connecter, une seule fois.** « Plus », « Spotify pendant les silences », « Connecter Spotify » :
+
+1. Ouvre [la page « Create app » de Spotify](https://developer.spotify.com/dashboard/create) et connecte-toi avec le compte Spotify Premium du bar. Écris un nom et une description, puis coche « Web API ».
+2. Colle dans « Redirect URIs » l'adresse affichée par la page du bar (bouton « Copier »), puis « Add » et « Save ».
+3. Copie le « Client ID » que Spotify affiche, colle-le dans la page du bar, puis « Se connecter à Spotify ».
+
+Choisis ensuite l'appareil qui joue la musique (ouvre Spotify dessus, puis « Vérifier Spotify » pour le voir dans la liste). Avec le kit Windows, fais-le sur le PC qui fait tourner l'application : ailleurs, la page le demande. Sur un serveur, n'importe quel appareil convient, depuis la page du bar en `https://`. L'identifiant et le jeton restent dans `data\spotify.json` ; le jeton n'est jamais envoyé à la page.
+
+**Avant de t'en servir**, sache que [le règlement de Spotify](https://developer.spotify.com/policy) réserve ses comptes à un usage personnel : il n'autorise ni la diffusion dans un lieu public comme un bar, ni les outils destinés aux entreprises. L'application le permet techniquement ; le choix et ses suites sont les tiens.
 
 **Spotify connecté : la pastille.** L'application vérifie Spotify toutes les minutes (liste des appareils et lecteur), après la connexion, après un choix d'appareil et sur « Vérifier Spotify ». La pastille du panneau, la même sur l'écran Scène dès que Spotify est configuré (la toucher ouvre le panneau), dit où on en est en quelques mots :
 
@@ -1059,7 +1067,7 @@ Mise en place, une seule fois, **depuis le PC qui fait tourner l'application** :
 - « Spotify : aucun appareil » (orange, « Spotify connecté, aucun appareil : ouvre Spotify sur PC du bar ») ;
 - « Spotify injoignable » (rouge, « Spotify injoignable, nouvel essai à 23:42 » : réseau ou Spotify en panne, l'application réessaie seule, 30 secondes puis de plus en plus longtemps, jusqu'à 5 minutes) ;
 - « Spotify refuse la demande » (rouge : Spotify a répondu mais refuse, par exemple compte sans Premium ; la phrase donne sa raison, sans promesse de nouvel essai) ;
-- « Spotify non connecté » (rouge : Spotify a refusé le jeton, touche « Reconnecter Spotify » **depuis le PC du bar** ; sur un serveur Linux, depuis un PC relié au serveur par le tunnel SSH, DEPLOIEMENT-SERVEUR.md, section 15).
+- « Spotify non connecté » (rouge : Spotify a refusé le jeton, touche « Reconnecter Spotify » ; avec le kit Windows, sur le PC du bar).
 
 Une vérification réussie efface l'ancienne erreur.
 
@@ -1316,7 +1324,7 @@ Sur un serveur Linux, la clé reste la même jusqu'à son renouvellement (DEPLOI
 
 ### Sur un serveur Linux (VPS)
 
-Sur un serveur Linux, Caddy est la seule voie depuis Internet : le nom des clients mène au port 3001, le nom de la page du bar au port 3000, derrière un mot de passe en plus de la clé du bar. Les gérants n'ont ni tunnel ni VPN à installer. Le port 3000 n'est publié que sur la boucle locale du serveur, pour le tunnel SSH de l'administrateur : reconnexion à Spotify, secours si Caddy tombe.
+Sur un serveur Linux, Caddy est la seule voie depuis Internet : le nom des clients mène au port 3001, le nom de la page du bar au port 3000, derrière un mot de passe en plus de la clé du bar. Les gérants n'ont ni tunnel ni VPN à installer. Le port 3000 n'est publié que sur la boucle locale du serveur, pour le tunnel SSH de l'administrateur : secours si Caddy tombe.
 
 La clé du bar est stable ; le lien s'obtient sur le serveur par `docker compose exec app node server.js --print-staff-url`. Tout le détail est dans [DEPLOIEMENT-SERVEUR.md](DEPLOIEMENT-SERVEUR.md).
 

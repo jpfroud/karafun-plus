@@ -134,7 +134,7 @@ function harness({ persistent = false, files = {}, modules = {}, serverEnv = tru
         ensureSoloGroup, clearEvening, battleElectorate, saveNight, journalRoster, journalSample, publicState, transferSnapshot, personShareCodes,
         STAFF_KEY, PORT, PUBLIC_PORT, handle: server.listeners('request')[0], setTracked: value => { tracked = value; },
         setPending: value => { pending = value; },
-        spotify, loadTables, normalizeBaseUrl, SERVER, STAFF_KEY_INFO, STOP_KEY, server, publicServer,
+        spotify, spotifyTick, pauseSpotifyBeforeStart, loadTables, normalizeBaseUrl, SERVER, STAFF_KEY_INFO, STOP_KEY, server, publicServer,
         isShuttingDown: () => shuttingDown, readServerConfig, loadStaffKey, staffKeyFingerprint, serverStartupLines,
         phoneBase, BUILD, rotateStaffKey, staffKeyCommand, printedBaseUrlWarning, serverClientAddress, karafunBridgeOptions, portInUseMessage,
         setRestartSweep: value => { restartSweep = value; },
@@ -409,30 +409,82 @@ function fakeSpotifyFetch(f) {
   return requests;
 }
 // Client ID enregistré puis adresse de connexion demandée par la page du bar.
-async function spotifyAuthUrl(f, remote = DOCKER_REMOTE) {
-  const client = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'client', clientId: SPOTIFY_CLIENT_ID }, { remote });
+async function spotifyAuthUrl(f, remote = DOCKER_REMOTE, headers = {}) {
+  const client = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'client', clientId: SPOTIFY_CLIENT_ID }, { remote, headers });
   assert.equal(client.status, 200, 'Client ID enregistré');
-  const auth = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'auth-url' }, { remote });
+  const auth = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'auth-url' }, { remote, headers });
   assert.equal(auth.status, 200, 'adresse de connexion rendue');
   return new URL(auth.body.url);
 }
 
-test('SP3 adresse de retour du serveur : http://127.0.0.1:<port>/spotify/callback, jamais les adresses publiques', async () => {
+const BAR_HOST = 'bar.exemple.fr';
+const BAR_RETURN = `https://${BAR_HOST}/spotify/callback`;
+test('SP3 adresse de retour du serveur : celle de la page du bar en https, l’ancienne sur la boucle locale, jamais celle d’un en-tête inventé', async () => {
   const f = harness();
-  assert.ok(f.SERVER, 'mode serveur actif dans le harnais');
-  const url = await spotifyAuthUrl(f);
-  assert.equal(url.origin, 'https://accounts.spotify.com');
-  const expected = `http://127.0.0.1:${f.PORT}/spotify/callback`;
-  assert.equal(url.searchParams.get('redirect_uri'), expected);
-  const view = f.staffState().spotify;
-  assert.equal(view.redirectUri, expected, 'même adresse affichée dans la page du bar');
-  const text = JSON.stringify(view);
-  assert.equal(text.includes('bar.exemple.fr'), false, 'pas l’adresse de KARAOKE_STAFF_URL');
-  assert.equal(text.includes('clients.exemple.fr'), false, 'pas l’adresse de KARAOKE_PUBLIC_URL');
+  const local = `http://127.0.0.1:${f.PORT}/spotify/callback`;
+  await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'client', clientId: SPOTIFY_CLIENT_ID });
+  const seen = async headers => {
+    const auth = await post(f, withKey('/api/staff/spotify', f.STAFF_KEY), { action: 'auth-url' }, { remote: DOCKER_REMOTE, headers });
+    const state = await get(f, withKey('/api/staff/state', f.STAFF_KEY), { remote: DOCKER_REMOTE, headers });
+    const url = new URL(auth.body.url);
+    assert.equal(url.origin, 'https://accounts.spotify.com');
+    assert.equal(state.body.spotify.redirectUri, url.searchParams.get('redirect_uri'), 'même adresse affichée et envoyée');
+    return state.body.spotify.redirectUri;
+  };
+  assert.equal(await seen({ host: BAR_HOST }), BAR_RETURN, 'page ouverte en https : aucun tunnel');
+  assert.equal(await seen({ host: `127.0.0.1:${f.PORT}` }), local, 'déjà déclarée par un bar : gardée');
+  // Un en-tête choisit entre ces deux adresses, sans jamais en fournir une.
+  for (const headers of [{}, { host: 'pirate.exemple.com' }, { host: `127.0.0.1:${f.PORT}.pirate.exemple.com` }, { host: 'clients.exemple.fr' },
+    { host: 'pirate.exemple.com', 'x-forwarded-host': 'pirate.exemple.com', 'x-forwarded-proto': 'http', origin: 'https://pirate.exemple.com' },
+    { host: `localhost:${f.PORT}` }]) {
+    assert.equal(await seen(headers), BAR_RETURN, JSON.stringify(headers));
+  }
+});
+
+test('SP3b connexion en https de bout en bout, puis jeton gardé quand l’adresse change', async () => {
+  const f = harness();
+  const requests = fakeSpotifyFetch(f);
+  const connect = async host => {
+    const url = await spotifyAuthUrl(f, DOCKER_REMOTE, { host });
+    const back = await get(f, `/spotify/callback?code=c&state=${encodeURIComponent(url.searchParams.get('state'))}`, { remote: DOCKER_REMOTE, headers: { host } });
+    assert.ok(back.text.includes('Spotify est connecté.'), back.text);
+    return new URLSearchParams(requests.at(-1).body).get('redirect_uri');
+  };
+  assert.equal(await connect(`127.0.0.1:${f.PORT}`), `http://127.0.0.1:${f.PORT}/spotify/callback`);
+  const view = await get(f, withKey('/api/staff/state', f.STAFF_KEY), { headers: { host: BAR_HOST } });
+  assert.equal(view.body.spotify.connected, true, 'bar déjà connecté par l’ancienne adresse : il le reste');
+  assert.equal(f.spotify.config.refreshToken, 'rt');
+  assert.equal(await connect(BAR_HOST), BAR_RETURN);
+});
+
+test('SP3c hébergeur sans Spotify : plus de connexion ni de commande, déconnexion possible', async () => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'karaoke-musique-'));
+  try {
+    const setting = value => fs.writeFileSync(path.join(dir, 'hebergeur.json'), JSON.stringify(value));
+    setting({ spotify: false });
+    const f = harness({ env: { KARAOKE_HOST_DIR: dir } });
+    const requests = fakeSpotifyFetch(f);
+    f.spotify.config.clientId = SPOTIFY_CLIENT_ID;
+    f.spotify.config.refreshToken = 'rt';
+    const act = body => post(f, withKey('/api/staff/spotify', f.STAFF_KEY), body);
+    assert.equal(f.staffState().spotify.removed, true);
+    for (const body of [{ action: 'client', clientId: SPOTIFY_CLIENT_ID }, { action: 'auth-url' }, { action: 'play' }, { action: 'pause' },
+      { action: 'refresh' }, { action: 'device', deviceId: 'x' }]) {
+      const r = await act(body);
+      assert.equal(r.status, 409, body.action);
+      assert.match(r.body.error, /hébergeur/);
+    }
+    await f.spotifyTick();
+    assert.equal(requests.length, 0, 'Spotify n’est plus appelé');
+    assert.equal(f.pauseSpotifyBeforeStart(), null, 'aucun silence ajouté avant un titre');
+    assert.equal(f.spotify.connected, true, 'le compte reste connecté tant que le bar ne le retire pas');
+    assert.equal((await act({ action: 'disconnect' })).status, 200);
+    assert.equal(f.spotify.connected, false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 // Remplace T3 de #24 : en mode serveur, le retour arrive par le réseau Docker
-// (tunnel SSH), jamais par la boucle locale du conteneur ; seul le state PKCE
+// (relais HTTPS ou tunnel SSH), jamais par la boucle locale du conteneur ; seul le state PKCE
 // le protège, et le port clients ne le voit jamais.
 test('SP4 retour Spotify du serveur protégé par le seul state, port clients refusé, page sans clé', async () => {
   const f = harness();
@@ -489,7 +541,7 @@ test('SP4 retour Spotify du serveur protégé par le seul state, port clients re
   assert.equal(requests[0].url, 'https://accounts.spotify.com/api/token');
   const form = new URLSearchParams(requests[0].body);
   assert.equal(form.get('grant_type'), 'authorization_code');
-  assert.equal(form.get('redirect_uri'), `http://127.0.0.1:${f.PORT}/spotify/callback`);
+  assert.equal(form.get('redirect_uri'), BAR_RETURN);
   assert.ok(f.sched.log.some(line => line.msg === 'Spotify connecté à la file karaoké.' && line.kind === 'staff'), 'note au journal du bar');
 
   // Rejeu du même state : refusé, sans nouvelle requête.

@@ -2549,7 +2549,7 @@ test('Spotify : configuration, connexion, appareils et commandes', async () => {
   assert.equal(page.$('spotifyReconnectRow').hidden, true);
   assert.equal(page.$('spotifyLogin').disabled, true, 'sans Client ID, pas de connexion possible');
   assert.equal(page.$('spotifyConnected').hidden, true);
-  assert.equal(page.$('spotifyRedirect').textContent, 'http://127.0.0.1:3000/spotify/callback');
+  assert.equal(page.$('spotifyRedirect').value, 'http://127.0.0.1:3000/spotify/callback');
   // Client ID : enregistré en quittant le champ, jamais pendant la frappe ou le collage.
   const clientId = page.$('spotifyClientId');
   const status = id => page.doc.body.querySelector(`[data-save-status="${id}"]`).textContent;
@@ -2580,21 +2580,23 @@ test('Spotify : configuration, connexion, appareils et commandes', async () => {
   await page.click(page.$('spotifyLogin'));
   assert.deepEqual(page.lastPost('/api/staff/spotify').body, { action: 'auth-url' });
   assert.deepEqual(page.opened, [['https://accounts.spotify.com/authorize?client_id=fake', '_blank', 'noopener']]);
-  assert.notEqual(page.toast().text, 'Fais cette connexion depuis le PC du bar : Spotify revient sur son adresse locale.');
+  assert.equal(page.$('spotifyElsewhere').hidden, true);
   // « Reconnecter Spotify » : même parcours que la première connexion.
   await page.click(page.$('spotifyReconnect'));
   assert.deepEqual(page.lastPost('/api/staff/spotify').body, { action: 'auth-url' });
   assert.equal(page.opened.length, 2);
-  // Depuis un téléphone : la page s'ouvre aussi, avec l'avertissement.
+  // Refus du serveur : dit au bar, sans page Spotify.
+  page.replies['/api/staff/spotify'] = { status: 400, error: 'Client ID Spotify manquant.' };
+  await page.click(page.$('spotifyLogin'));
+  assert.deepEqual(page.toast(), { text: 'Client ID Spotify manquant.', bad: true });
+  assert.equal(page.opened.length, 2);
+  // Depuis un téléphone : Spotify n'y reviendrait pas. La page dit où aller, sans adresse technique.
   const phone = await openPage({ world, hostname: '192.168.1.20' });
-  phone.replies['/api/staff/spotify'] = { url: 'https://accounts.spotify.com/authorize?client_id=fake' };
-  await phone.click(phone.$('spotifyLogin'));
-  assert.deepEqual(phone.toast(), { text: 'Fais cette connexion depuis le PC du bar : Spotify revient sur son adresse locale.', bad: true });
-  assert.equal(phone.opened.length, 1);
-  phone.replies['/api/staff/spotify'] = { status: 400, error: 'Client ID Spotify manquant.' };
-  await phone.click(phone.$('spotifyLogin'));
-  assert.deepEqual(phone.toast(), { text: 'Client ID Spotify manquant.', bad: true });
-  assert.equal(phone.opened.length, 1, 'pas de page Spotify après un refus');
+  assert.equal(phone.$('spotifyElsewhere').hidden, false);
+  assert.equal(phone.$('spotifyElsewhere').textContent, 'Pour connecter Spotify, ouvre la page du bar sur l’ordinateur où tourne l’application.');
+  assert.equal(phone.$('spotifySetup').hidden, true);
+  assert.equal(phone.$('spotifyReconnectRow').hidden, true);
+  assert.equal(phone.$('spotifyRedirect').value, '', 'aucune adresse 127.0.0.1 hors de ce PC');
 
   // Connecté, pas encore vérifié : pastille neutre.
   const at = Date.now() - 60000;
@@ -2832,57 +2834,47 @@ test('SP9 relecture sans ?key= : la clé gardée sert, celle de l’adresse l’
   assert.equal(kept.$('kfPill').className, 'pill bad');
 });
 
-test('SP10 connexion Spotify du mode serveur : même onglet, origine du retour, textes du tunnel SSH', async () => {
-  const redirectUri = 'http://127.0.0.1:3000/spotify/callback';
+test('SP10 connexion Spotify du mode serveur : depuis la page en https, sans tunnel ni mot technique', async () => {
+  const redirectUri = 'https://bar.exemple.fr/spotify/callback';
   const spotify = { configured: true, connected: false, redirectUri, clientId: '0123456789abcdef',
     health: { state: 'disconnected', device: null, checkedAt: 0, retryAt: 0 } };
   const url = 'https://accounts.spotify.com/authorize?client_id=fake';
   const open = async (options = {}) => {
-    const page = await openPage({ world: serverWorld({ spotify: { ...spotify, ...options.spotify } }), session: sessionMap(), ...options });
+    const page = await openPage({ world: serverWorld({ spotify: { ...spotify, ...options.spotify } }), session: sessionMap(),
+      origin: 'https://bar.exemple.fr', hostname: 'bar.exemple.fr', ...options });
     page.replies['/api/staff/spotify'] = body => body.action === 'auth-url' ? { url } : { ok: true };
     return page;
   };
-  const pcWarning = 'Fais cette connexion depuis le PC du bar : Spotify revient sur son adresse locale.';
-  const tunnel = 'depuis un PC relié au serveur par un tunnel SSH (voir DEPLOIEMENT-SERVEUR.md)';
-
-  // Page ouverte par le tunnel, sur l'origine du retour : Spotify dans le même onglet.
   const page = await open();
   await page.click(page.$('spotifyLogin'));
   assert.deepEqual(page.postsTo('/api/staff/spotify').map(post => post.body), [{ action: 'auth-url' }]);
   assert.deepEqual(page.assigned, [url], 'même onglet : le retour retrouve la clé de l’onglet');
   assert.deepEqual(page.opened, [], 'aucun nouvel onglet');
-  assert.notEqual(page.toast().text, pcWarning, 'pas d’avertissement du mode PC');
   await page.click(page.$('spotifyReconnect'));
   assert.deepEqual(page.assigned, [url, url], '« Reconnecter Spotify » : même parcours');
-  assert.deepEqual(page.opened, []);
+  // Trois étapes, l'adresse à copier, le lien direct vers la page de Spotify.
+  assert.equal(page.$('spotifySetup').querySelectorAll('li').length, 3);
+  assert.equal(page.in('spotifySetup', 'a').href, 'https://developer.spotify.com/dashboard/create');
+  assert.equal(page.$('spotifyRedirect').value, redirectUri);
+  await page.click(page.$('spotifyRedirectCopy'));
+  assert.deepEqual(page.clipboard, [redirectUri]);
+  assert.deepEqual(page.toast(), { text: 'Adresse copiée', bad: false });
+  assert.equal(page.$('spotifyElsewhere').hidden, true);
+  assert.doesNotMatch(page.$('spotifyPanel').textContent, /SSH|tunnel|\.md|127\.0\.0\.1|serveur/i);
+  assert.equal(page.$('spotifyDevicesHint').textContent, 'le PC de KaraFun, un téléphone, une enceinte');
   // Relecture sans ?key= : même onglet aussi.
   const reread = await open({ search: '', session: sessionMap({ 'bar-key': KEY }) });
   await reread.click(reread.$('spotifyLogin'));
   assert.deepEqual(reread.assigned, [url]);
 
-  // Page ouverte par une autre origine : le retour ne l'atteindrait pas.
-  // 127.0.0.1:3001 : tunnel ouvert sur un autre port local (kit Windows sur 3000).
-  for (const [origin, hostname] of [['https://bar.exemple.fr', 'bar.exemple.fr'], ['http://localhost:3000', 'localhost'],
-    ['http://127.0.0.1:3001', '127.0.0.1']]) {
-    const elsewhere = await open({ origin, hostname });
-    await elsewhere.click(elsewhere.$('spotifyLogin'));
-    assert.deepEqual(elsewhere.toast(), { text: `Connecte Spotify ${tunnel} : ouvre la page du bar par http://127.0.0.1:3000.`, bad: true }, origin);
-    assert.equal(elsewhere.postsTo('/api/staff/spotify').length, 0, `${origin} : aucune demande`);
-    assert.deepEqual(elsewhere.assigned, [], origin);
-    assert.deepEqual(elsewhere.opened, [], origin);
+  // Le retour n'aura pas la clé de cet onglet (autre adresse, mémoire bloquée) : nouvel onglet.
+  for (const options of [{ origin: 'http://localhost:3000', hostname: 'localhost' }, { session: sessionMap({}, { throws: true }) }, { spotify: { redirectUri: '' } }]) {
+    const other = await open(options);
+    await other.click(other.$('spotifyLogin'));
+    assert.deepEqual(other.opened, [[url, '_blank', 'noopener']]);
+    assert.deepEqual(other.assigned, []);
+    assert.deepEqual(other.toast(), { text: 'Spotify s’ouvre dans un nouvel onglet : une fois connecté, ferme-le et reviens sur cette page.', bad: false });
   }
-  // Adresse de retour illisible : texte court.
-  const unknown = await open({ spotify: { redirectUri: '' } });
-  await unknown.click(unknown.$('spotifyLogin'));
-  assert.deepEqual(unknown.toast(), { text: `Connecte Spotify ${tunnel}.`, bad: true });
-  assert.equal(unknown.postsTo('/api/staff/spotify').length, 0);
-  assert.deepEqual([unknown.assigned, unknown.opened], [[], []]);
-  // Mémoire de l'onglet bloquée : le retour ne retrouverait pas la clé, nouvel onglet.
-  const blocked = await open({ session: sessionMap({}, { throws: true }) });
-  await blocked.click(blocked.$('spotifyLogin'));
-  assert.deepEqual(blocked.opened, [[url, '_blank', 'noopener']]);
-  assert.deepEqual(blocked.assigned, []);
-  assert.deepEqual(blocked.toast(), { text: 'Spotify s’ouvre dans un nouvel onglet : une fois connecté, ferme-le et reviens sur cette page.', bad: false });
   // Refus du serveur : message rouge, rien d'ouvert.
   const refused = await open();
   refused.replies['/api/staff/spotify'] = { status: 400, error: 'Client ID Spotify manquant.' };
@@ -2890,25 +2882,38 @@ test('SP10 connexion Spotify du mode serveur : même onglet, origine du retour, 
   assert.deepEqual(refused.toast(), { text: 'Client ID Spotify manquant.', bad: true });
   assert.deepEqual([refused.assigned, refused.opened], [[], []]);
 
-  // Textes du mode serveur.
-  assert.equal(page.$('spotifyDevicesHint').textContent, 'le PC de KaraFun, un téléphone, une enceinte');
-  assert.equal(page.$('spotifyReconnectHint').textContent, `${tunnel}.`);
-  assert.equal(page.$('spotifyLoginWhere').textContent, tunnel);
   const connected = await open({ spotify: { connected: true, health: { state: 'unknown', device: null, checkedAt: 0 } } });
   connected.confirmAnswer = false;
   await connected.type(connected.$('spotifyClientId'), 'fedcba98765432100');
   await connected.change(connected.$('spotifyClientId'));
-  assert.equal(connected.confirms.at(-1), `Changer le Client ID déconnecte Spotify : il faudra se reconnecter ${tunnel}. Continuer ?`);
-  // Mode PC : textes inchangés, jamais touchés par le script.
-  const pc = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'pc' }, spotify: { ...spotify, connected: true,
-    health: { state: 'unknown', device: null, checkedAt: 0 } } } });
+  assert.equal(connected.confirms.at(-1), 'Changer le Client ID déconnecte Spotify : il faudra se reconnecter. Continuer ?');
+  const pc = await openPage({ world: { ...baseWorld(), app: { version: '1.0.0', mode: 'pc' }, spotify } });
   assert.equal(pc.$('spotifyDevicesHint').textContent, 'ce PC, celui de KaraFun, une enceinte');
-  assert.equal(pc.$('spotifyReconnectHint').textContent, 'depuis ce PC : Spotify revient sur son adresse locale.');
-  assert.equal(pc.$('spotifyLoginWhere').textContent, 'depuis ce PC');
-  pc.confirmAnswer = false;
-  await pc.type(pc.$('spotifyClientId'), 'fedcba98765432100');
-  await pc.change(pc.$('spotifyClientId'));
-  assert.equal(pc.confirms.at(-1), 'Changer le Client ID déconnecte Spotify : il faudra se reconnecter depuis ce PC. Continuer ?');
+});
+
+test('hébergeur sans Spotify : la carte montre la musique de KaraFun, et permet encore de déconnecter', async () => {
+  const spotify = { configured: true, connected: true, removed: true, lastError: 'panne', redirectUri: '', clientId: '0123456789abcdef',
+    health: { state: 'error', device: null, checkedAt: 0, retryAt: 0 } };
+  const page = await openPage({ world: serverWorld({ spotify }) });
+  assert.equal(page.$('musicTitle').textContent, 'Musique entre les chansons');
+  assert.equal(page.$('spotifyOffered').hidden, true);
+  assert.equal(page.$('karafunMusic').hidden, false);
+  assert.equal(page.$('spotifyPill').hidden, true);
+  assert.equal(page.$('spotifyChip').hidden, true, 'plus de pastille Spotify sur Scène');
+  assert.equal(page.$('tabDotPlus').hidden, true, 'une panne de Spotify n’alerte plus');
+  assert.equal(page.$('spotifyText').textContent, '');
+  assert.equal(page.$('spotifyLeft').hidden, false);
+  page.replies['/api/staff/spotify'] = { ok: true };
+  await page.click(page.$('spotifyLeftDisconnect'));
+  assert.deepEqual(page.lastPost('/api/staff/spotify').body, { action: 'disconnect' });
+  await page.update({ spotify: { ...spotify, connected: false, lastError: null } });
+  assert.equal(page.$('spotifyLeft').hidden, true);
+  // Réglage retiré du fichier : Spotify revient.
+  await page.update({ spotify: { ...spotify, removed: undefined, connected: false, lastError: null } });
+  assert.equal(page.$('musicTitle').textContent, 'Spotify pendant les silences');
+  assert.equal(page.$('spotifyOffered').hidden, false);
+  assert.equal(page.$('karafunMusic').hidden, true);
+  assert.equal(page.$('spotifyPill').hidden, false);
 });
 
 test('diagnostic KaraFun : recherche de test et ajout d’essai', async () => {
