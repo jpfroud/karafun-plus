@@ -965,6 +965,9 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - un seul fichier, déposé par l'hébergeur et relu en marche, plutôt que des variables : un message ou une heure de fin change sans redémarrage ;
 - le nom du bar proposé cède la place au premier enregistrement du bar ;
 - l'annonce de fin de service informe seulement : elle ne ferme ni ne vide la file ;
+- limite de chansons atteinte (`allowanceHoldsHead`) : la chanson en cours finit, et un titre déjà dans KaraFun y garde sa place sans partir, ni seul ni par « Lecture ». Il part dès que la soirée est rouverte. Une relance de la chanson déjà comptée reste permise ;
+- soirée fermée pendant que des téléphones sont ouverts : la page reconnaît trois réponses de l'hébergeur (docs/MODE-HEBERGE.md), jamais n'importe quel 403, et ne montre alors plus rien de la soirée ;
+- le mot « hébergeur » n'est écrit nulle part où le bar le lit : personne ne sait que c'est son abonnement. Une seule ligne sous le titre dit l'état de la soirée, avec un seul lien ;
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 

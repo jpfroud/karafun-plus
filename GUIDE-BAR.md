@@ -297,7 +297,7 @@ Tu les colles sur les tables, et tu n'y touches plus : ils marchent à chaque so
 - **« Table partie »** : le scan suivant ouvre une table neuve, du même nom. Les clients d'avant n'y reviennent pas avec leur ancien lien.
 - **Changer la liste** : « Ajouter, retirer ou renommer des tables ». Les autres QR ne bougent pas. Une table renommée ici demande un nouveau QR ; renommée pour un soir dans « Accueil », non.
 - **« Renouveler les QR »** : tous ceux déjà imprimés cessent de marcher, il faut les réimprimer. Les clients de ce soir gardent leur place.
-- **Chez un hébergeur**, avant l'ouverture de la soirée, le téléphone affiche « Le karaoké n’a pas encore commencé. » Sa table s'ouvre ensuite toute seule.
+- **Chez un hébergeur**, avant l'ouverture de la soirée, le téléphone affiche « Le karaoké n’a pas encore commencé. » Sa table s'ouvre ensuite toute seule. Quand tu fermes la soirée, les téléphones restés ouverts le disent en moins d'une minute, avec la date du prochain karaoké si tu l'as réglée.
 
 Quelqu'un qui a gardé la photo du QR peut s'inscrire sans être là : la règle « Je suis là » et « Renouveler les QR » servent à ça.
 
@@ -493,7 +493,7 @@ En haut de la page, la **version installée** (par exemple « v4.0.0 · 51a9360 
 
 **Lignes de la File.** Sur ordinateur et tablette, chaque passage tient sur deux lignes : le prénom et la table, avec dessous tous ses badges (« Premier passage », « 📱 avec … », « Pas prêt »…), qui passent à la ligne plutôt que d'être coupés ; le titre (deux lignes au plus, la souris posée dessus le donne en entier), avec l'interprète dessous. Au téléphone, la ligne garde le prénom, la table et le titre, sans les badges.
 
-**Solos et duos déjà chantés.** Sur chaque ligne de la File, « S2 D1 » donne les solos et les duos déjà chantés ce soir par son chanteur (invitée de duo comprise ; « S2 D1 / S0 D3 » pour un duo) ; la souris posée dessus, ou sur le prénom, détaille chaque chanteur, l'heure de son dernier solo et de son dernier duo et le temps écoulé depuis (« dernier à 21:40, il y a 35 min »), pour repérer d'un coup d'œil une attente trop longue.
+**Solos et duos déjà chantés.** Sur chaque ligne de la File, « 2 solos, 1 duo » donne les solos et les duos déjà chantés ce soir par son chanteur (invitée de duo comprise ; « Léa : 2 solos / Max : 3 duos » pour un duo) ; la souris posée dessus, ou sur le prénom, détaille chaque chanteur, l'heure de son dernier solo et de son dernier duo et le temps écoulé depuis (« dernier à 21:40, il y a 35 min »), pour repérer d'un coup d'œil une attente trop longue.
 
 Au téléphone ou à la tablette (moins de 900 px de large, sans souris), touche ⋯ au bout de la ligne : le même détail s'affiche sous elle, sur toute sa largeur, jusqu'à ce que le menu se referme. Rien ne s'affiche pour qui n'a encore rien chanté (la ligne porte alors « Premier passage »). Après une mise à jour en pleine soirée, ce compte se relit dans l'historique de scène (60 passages au plus, moins si le bar l'a vidé).
 
@@ -1459,7 +1459,7 @@ La page du bar dit où en est la connexion, en une phrase : recherche de la tél
 Pour te servir de KaraFun sans la file, ou le laisser à un autre appareil : « Plus » → « KaraFun » → « Déconnecter KaraFun ».
 
 - La file est gardée, et les clients peuvent encore choisir par la recherche ; plus aucun titre ne part. Ce qui est déjà dans KaraFun y reste.
-- La page du bar indique « KaraFun déconnecté par toi », sans alerte. Les téléphones lisent « Le karaoké est en pause ».
+- La page du bar indique « KaraFun déconnecté par toi », sans alerte. Ta page, les téléphones et l'écran de salle disent tous « Le karaoké est en pause », sans heure.
 - La file ne se reconnecte pas seule, même après un redémarrage ou le lendemain. « Reconnecter », au même endroit, reprend avec le même code.
 
 Chez un hébergeur, fermer la soirée déconnecte aussi KaraFun ; la soirée suivante le reprend seule, sauf si tu l'avais déconnecté toi-même.

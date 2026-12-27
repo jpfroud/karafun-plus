@@ -230,6 +230,20 @@ Le bar imprime les QR de ses tables une fois, et ils marchent à chaque soirée.
 { "code": "NOT_OPEN", "error": "Le karaoké n’a pas encore commencé.", "bar": { "name": "Le Petit Bar", "logo": null, "next": "2027-01-08T21:00:00+01:00" } }
 ```
 
+**La soirée se ferme, des téléphones sont encore ouverts.** Ton entrée leur répond à la place de l'application, à chaque lecture de `GET /api/state` et à chaque geste. La page reconnaît ces trois réponses, et elles seulement :
+
+| Réponse | Quand |
+|---|---|
+| `409` `{ "code": "NOT_OPEN" }` | aucune soirée ouverte ; l'application la donne aussi au scan d'un QR |
+| `403` `{ "erreur": "pas_commence" }` | le bar existe, sa soirée n'est pas ouverte |
+| `404` `{ "erreur": "karaoke_ferme" }` | plus de karaoké à cette adresse |
+
+- Le téléphone écrit alors « Le karaoké n’est pas ouvert pour le moment. » à la place de toute la page : plus de « Je suis là », d'heure ni de « Hors ligne ». Il ne demande plus rien au chanteur et ne vibre plus.
+- `"finished": true`, au premier niveau : une soirée vient de finir. Le téléphone écrit « Le karaoké est fini pour ce soir. » L'application le met pendant 12 heures après la dernière activité.
+- `"next"`, au premier niveau ou dans `bar` : le prochain karaoké, écrit dessous.
+- La page redemande toutes les 20 secondes, quand elle est à l'écran, et reprend seule à la réouverture, avec ses chanteurs.
+- Un `403` ou un `404` sans ces mots garde son sens d'avant : lien périmé, ou panne.
+
 **Le prochain karaoké.** `bar.next` est la date réglée par le bar ([guide du bar](../GUIDE-BAR.md#prochain-karaoké)), avec le décalage de son heure. Le téléphone et l'écran de salle l'écrivent en toutes lettres, dans leur langue. Absente ou `null` : rien ne s'affiche.
 
 - **Application endormie : donne la date toi-même.** Prends `nextEvening` dans le dernier [rapport d'état](#le-rapport-détat) avant de l'endormir. Elle vaut pour une seule soirée : l'application, réveillée, donne la suivante.
