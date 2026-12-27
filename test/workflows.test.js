@@ -835,6 +835,18 @@ test('W9b l’analyse statique tourne avant les essais, sur tout le dépôt', ()
   for (const [name, version] of Object.entries(devDependencies)) assert.match(version, /^\d+\.\d+\.\d+$/, `${name} : version exacte`);
 });
 
+test('W9c là où le vrai navigateur est posé, un essai ignoré fait échouer la suite', () => {
+  // Deux essais de lecture de KaraFun sont restés sautés plusieurs versions sans que rien ne rougisse.
+  for (const name of ['ci.yml', 'release.yml']) {
+    const list = jobs(name).map(steps).find(all => all.some(step => step.includes('--verifier-poste')));
+    const at = pattern => list.findIndex(step => pattern.test(step));
+    const install = at(/playwright\/cli\.js install --with-deps chromium webkit$/m), ready = at(/run: node test\/run-offline\.js --verifier-poste$/m);
+    const suite = at(/run: node test\/(?:coverage\.js --min-lines \d+|run-offline\.js)$/m);
+    assert.ok(install >= 0 && install < ready && ready < suite, `${name} : ${[install, ready, suite]}`);
+    assert.match(list[suite], /^ {10}RIEN_IGNORER: '1'$/m, name);
+  }
+});
+
 test('W10 aucune installation hors fichier de verrouillage, chaque outil de la CI à un seul endroit', () => {
   const adhoc = /\b(?:npm (?:install|i|add)\b|npx\b|pip3? install|pipx install|uv (?:pip|tool) install|uvx\b|yarn (?:add|global)|pnpm (?:add|dlx)|gem install|cargo install|go install|curl\b[^\n|]*\|\s*(?:ba)?sh|wget\b[^\n|]*\|\s*(?:ba)?sh)/;
   // Seul pip install admis : zizmor, par ses empreintes, sans dépendance ni construction.

@@ -83,7 +83,7 @@ Pour tout changement qui touche la file, les duos, les présences ou les tables 
 
 La suite :
 
-- **Avant.** `node test/run-offline.js --verifier-poste` nomme ce qui manque au poste (Playwright et Chromium, Node, `jq`) et comment l'installer. Sans ces outils, la suite reste verte en sautant des essais.
+- **Avant.** `node test/run-offline.js --verifier-poste` nomme ce qui manque au poste (Playwright, Chromium et WebKit, Node, `jq`) et comment l'installer. Sans ces outils, la suite reste verte en sautant des essais, sauf sur les machines Linux de GitHub (`RIEN_IGNORER`), où un essai sauté la fait échouer.
 - **Durée.** Plusieurs minutes, et une commande au premier plan s'arrête à 10 min : la lancer en arrière-plan, sa sortie dans un fichier.
 - **Fin.** À son code de sortie et à sa dernière ligne : verte, code 0 et « T1 et recette approfondie hors ligne OK ». Sinon, un échec n'arrête pas les autres fichiers : la ligne « En échec : … » les nomme tous. Ils se corrigent et se relancent seuls, avant toute la suite.
 - **Échec.** Aucun ne se relance tel quel, 8 h traversée ou non : les fichiers qui lancent une copie hors démo à l'heure réelle attendent d'eux-mêmes 08:01 quand le prochain 8 h local tomberait pendant eux (« Attente de 08:01 : … », `apresHuitHeures()` de `test/server-mode-startup.test.js`).

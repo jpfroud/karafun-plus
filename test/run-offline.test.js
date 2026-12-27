@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { hasEngine } = require('./playwright-browser');
 const { plan, runJobs, conclusion, missingTools, OUTSIDE, LAST_LINE } = require('./run-offline');
 
 const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, 'run-offline.js'), ...args], { encoding: 'utf8', timeout: 60000 });
@@ -65,18 +66,28 @@ test('fichiers lancés ensemble : sorties entières, échec et fichier bloqué s
   assert.equal(good.text.split('\n').at(-1), LAST_LINE);
   assert.match(good.text, /en 1 min 01 s/);
   assert.match(good.text, /Ignorés sur ce poste : deux-ignores\.js \(2\), sans-navigateur\.js\./);
+  // Là où tous les outils sont posés (RIEN_IGNORER) : un essai sauté est un échec, et il est nommé.
+  const strict = names => conclusion(names.map(of), { ms: 10, whole: true, strict: true });
+  assert.equal(strict(['a', 'sans-navigateur']).ok, false);
+  assert.match(strict(['a', 'sans-navigateur']).text, /Ignorés sur ce poste : sans-navigateur\.js\.\nIci, aucun essai ne doit être ignoré\.$/);
+  assert.deepEqual([strict(['a']).ok, strict(['a']).text.split('\n').at(-1)], [true, LAST_LINE]);
   assert.notEqual(conclusion([of('a')], { ms: 10, whole: false }).text.split('\n').at(-1), LAST_LINE, 'une partie n’est pas la suite');
 });
 
 test('poste : chaque manque avec sa commande, rien à dire quand tout y est', () => {
-  const ready = { node: '26.1.0', dependencies: true, browser: true, jq: true };
+  const ready = { node: '26.1.0', dependencies: true, browser: true, webkit: true, jq: true };
   assert.deepEqual(missingTools(ready), []);
   const missing = change => missingTools({ ...ready, ...change });
   assert.deepEqual(missing({ node: '22.4.0' }), [{ blocking: true, text: 'Node 22.4.0 : il faut Node 26 ou plus récent (https://nodejs.org).' }]);
   assert.deepEqual(missing({ dependencies: false }), [{ blocking: true, text: 'Dépendances absentes : npm ci --ignore-scripts' }]);
   assert.equal(missing({ browser: false })[0].text, 'Playwright ou Chromium absent : npm ci --prefix tools/navigateur --ignore-scripts, puis node tools/navigateur/node_modules/playwright/cli.js install chromium');
+  assert.equal(missing({ webkit: false })[0].text, 'WebKit absent (le moteur de Safari) : node tools/navigateur/node_modules/playwright/cli.js install webkit');
+  assert.equal(missing({ browser: false, webkit: false }).length, 1, 'Playwright d’abord');
+  // Playwright lève une erreur pour un moteur qu'il n'a pas pour cette machine : la suite le dit, sans planter.
+  const playwright = { chromium: { executablePath: () => process.execPath }, webkit: { executablePath() { throw new Error('Browser is not supported on current platform'); } } };
+  assert.deepEqual(['chromium', 'webkit'].map(engine => hasEngine(playwright, engine)), [true, false]);
   assert.match(missing({ jq: false })[0].text, /^jq absent/);
-  assert.ok([{ browser: false }, { jq: false }].every(change => !missing(change)[0].blocking), 'la suite tourne quand même, en le disant');
+  assert.ok([{ browser: false }, { webkit: false }, { jq: false }].every(change => !missing(change)[0].blocking), 'la suite tourne quand même, en le disant');
 });
 
 test('ligne de commande : option inconnue ou nom sans essai refusés, une partie de la suite le dit', () => {
