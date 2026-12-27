@@ -76,14 +76,17 @@ const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
+const { createLastingQr } = require('./lib/lasting-qr');
 const { createSongAllowance } = require('./lib/song-allowance');
 const { createReport } = require('./lib/report');
 const { createRemoteWatch, CALM_MS } = require('./lib/remote-watch');
 const { fromError, fromPage, fromKaraFun, isInternal, createPageQuota } = require('./lib/bugs');
 const { eveningIn, eveningRecord } = require('./evening-record');
 const assist = require('./lib/assist');
+const { createClientLink } = require('./lib/client-link');
 const { createFirstSteps } = require('./lib/first-steps');
 const { createStaffPhones } = require('./lib/staff-phones');
+const { createRoomScreens, roomView, COOKIE: SCREEN_COOKIE } = require('./lib/room-screen');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -616,6 +619,9 @@ const spotify = new SpotifyLink({ file: DEMO ? null : path.join(STORE, 'data', '
   log: message => appLog(message) });
 const spotifyAutomation = new SpotifyAutomation();
 const access = new TableAccess();
+// QR de table imprimés une seule fois : une liste à part de la soirée, vide tant
+// que le bar ne l'a pas remplie.
+const lastingQr = createLastingQr({ file: path.join(STORE, 'data', 'qr-tables.json'), disk: fs, persistent: !DEMO, log: line => appLog(line) });
 const soloInvitations = new SoloInvitations();
 // Événement privé (bar privatisé) : un seul QR qui inscrit chaque navigateur.
 const privateEvent = new PrivateEvent();
@@ -714,7 +720,8 @@ const SONG_SECONDS = parseInt(arg('song-seconds', 45), 10);
 // file, de la Battle et de Spotify, sans toucher au code de la télécommande,
 // à la connexion Spotify, à l'adresse des QR, à l'événement privé, aux tables
 // ni à la file. « Supprimer toutes les tables » garde les réglages du bar.
-const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: false,
+// En démo, la lecture automatique est cochée : la soirée montrée avance seule.
+const DEFAULT_SETTINGS = Object.freeze({ auto: true, autoPlay: DEMO,
   // La chanson suivante est choisie le plus tard possible (pour tenir compte des derniers arrivés),
   // mais assez tôt pour que KaraFun la charge : `pushDelaySec` après le début de la chanson en cours.
   pushDelaySec: DEMO ? Math.max(1, Math.round(SONG_SECONDS / 3)) : 45, playDelaySec: 8,
@@ -844,6 +851,7 @@ const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-al
   views: alertViews, site: phoneBase, icon: () => barIdentity.icon(192) });
 // Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
 const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
+const roomScreens = createRoomScreens({ file: path.join(STORE, 'data', 'ecrans.json'), disk: fs, persistent: !DEMO, log: appLog });
 // Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
 const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-pas.json'), disk: fs, persistent: !DEMO, log: appLog,
   // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
@@ -860,6 +868,9 @@ const remoteWatch = report && !hosted.enabled ? createRemoteWatch({ kept: report
 // Chansons permises par l'hébergeur hors d'une soirée ; sans son réglage, aucune limite.
 const songAllowance = createSongAllowance({ file: path.join(STORE, 'data', 'chansons-permises.json'), disk: fs, persistent: !DEMO, log: line => appLog(line),
   limit: () => hosted.songAllowance() });
+// Lien de l'hébergeur en bas de « Ma table » ; le bar peut le retirer.
+const clientLink = createClientLink({ file: path.join(STORE, 'data', 'lien-chanteurs.json'), disk: fs, persistent: !DEMO, log: line => appLog(line),
+  link: () => hosted.clientLink() });
 let trialOpened = null; // table d'essai dont un téléphone a ouvert la page
 // Options par défaut du bar, dans la forme de defaultOptions(), Spotify en plus.
 function barDefaults() {
@@ -3657,7 +3668,8 @@ function shownBanner(at, { kind = null, closed, changed }) {
 // n'a pas répondu « Oui, c'est vérifié » (settings.startReminderDone, sauvegardé avec
 // la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
 // Le début, et non l'identifiant : une soirée découpée garde le sien.
-const startReminder = () => settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
+// Jamais en démo : le faux KaraFun n'a rien à régler.
+const startReminder = () => DEMO || settings.startReminderDone === journal.startedAt ? null : journal.startedAt;
 
 // Remise à zéro automatique (A2) : le chemin du bouton, daté de C.
 function runAutoReset({ over }, now) {
@@ -4219,8 +4231,10 @@ function publicState(person, tableId, managed = null) {
     karafun: { connected: !!(bridge && bridge.connected), ready: !!(bridge && bridge.ready), demo: DEMO,
       ...(karafunReleased ? { released: true } : {}) },
     ...(paused ? { paused: true } : {}),
+    // Un écran de salle est allumé : la page des chanteurs le dit.
+    ...(roomScreens.live() ? { roomScreen: true } : {}),
     stage, next, nextEta, queue, waiting, internalCount: sched.Q.length, closing,
-    catalogAvailable: !!(CODE && bridge?.ready && !DEMO),
+    catalogAvailable: !!(CODE && bridge?.ready),
     guaranteed: sched.reservedNext ? 1 : 0,
     avgSlotMin: Math.round(sched.avgSlotSec() / 6) / 10,
     // Temps entre deux titres compté dans les heures estimées (diagnostic du bar).
@@ -4293,6 +4307,8 @@ function publicState(person, tableId, managed = null) {
     // La file commune reste publique, mais les personnes sans titre et le
     // journal des actions des autres tables ne concernent pas ce téléphone.
     out.page = PHONE_PAGE;
+    const hostLink = clientLink.shown();
+    if (hostLink) out.hostLink = hostLink;
     out.waiting = out.waiting.filter(item => sched.people.get(item.id)?.tableId === tid);
     delete out.log;
     if (paused && !closing?.passed) out.closing = null; // aucun titre promis avant l'heure
@@ -4401,7 +4417,7 @@ const guestsHere = () => [...sched.people.values()].some(p => !p.withdrawnAt && 
 // sa chanson à la fin de l'étape.
 function createTrialTable() {
   let id = 'Essai';
-  for (let n = 2; sched.table(id, false) || sched.tableNamed(Scheduler.tableName(id)); n++) id = `Essai ${n}`;
+  for (let n = 2; sched.table(id, false) || sched.tableNamed(Scheduler.tableName(id)) || lastingQr.has(id); n++) id = `Essai ${n}`;
   if (sched.tables.size >= Scheduler.TABLE_LIMIT) {
     throw Object.assign(new Error('Toutes les tables sont prises : touche « Plus tard », ou marque partie une table vide.'), { status: 409, code: 'TABLE_LIMIT' });
   }
@@ -4551,6 +4567,7 @@ function staffState(req) {
     ...(barIdentity.iconMissing() ? { barIconMissing: true } : {}),
     // Mode hébergé : réservé au bar, absent sinon.
     ...(hosted.enabled ? { hosted: hosted.view() } : {}),
+    ...(clientLink.view() ? { clientLink: clientLink.view() } : {}),
     ...(songAllowance.limited() ? { songAllowance: songAllowance.view(songsSent()) } : {}),
     // Suivi à distance : absent en mode PC et chez un hébergeur. Jamais son jeton.
     ...(remoteWatch ? { suivi: remoteWatch.view() } : {}),
@@ -4680,6 +4697,10 @@ function staffState(req) {
     restartRetryAt: bridge?.ready && bridge.unreadable ? null : restartSweepUntil(),
     soloInvitations: soloInvitations.view(),
     privateEvent: privateEventView(),
+    // Combien de tables ont un QR imprimé une seule fois ; leurs adresses se
+    // lisent à part (/api/staff/lasting-qr). Un soir sans suite n'en a pas.
+    ...(ONE_NIGHT || hosted.oneNight() ? {} : { lastingQr: lastingQr.view() }),
+    roomScreens: { linked: roomScreens.linked(), live: roomScreens.live(), url: `${phoneBase()}/ecran` },
     phoneBase: phoneBase(), ips, port: PORT, staffKey: STAFF_KEY,
     // « Nouvelle table » (C2) : numéro et limite donnés par le serveur.
     nextTableId: sched.nextTableId(), tableLimit: Scheduler.TABLE_LIMIT,
@@ -4721,6 +4742,49 @@ function staffState(req) {
     foreignSongs,
     code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
+}
+
+// Écran de salle (lib/room-screen.js) : la même réponse pour tous les écrans,
+// gardée deux secondes ou jusqu'au prochain changement de la file.
+const SCREEN_KEEP_MS = 2000, SCREEN_SILENT_MS = 10 * 60000;
+let screenKept = null, karafunGoneAt = null; // première lecture d'un écran sans KaraFun
+function screenBody() {
+  const now = Date.now();
+  karafunGoneAt = bridge?.ready ? null : Math.min(karafunGoneAt ?? now, now);
+  if (!screenKept || screenKept.version !== sched.version || now < screenKept.at || now - screenKept.at >= SCREEN_KEEP_MS) {
+    const event = privateEventView();
+    const view = roomView(publicState(null, null), { time: at => eveningHhmm(at), closed: hosted.access().open === false,
+      silent: karafunGoneAt !== null && now - karafunGoneAt >= SCREEN_SILENT_MS });
+    const body = JSON.stringify({ state: 'on', page: SCREEN_PAGE, ...view,
+      qr: event.url && !view.over ? `/api/ecran/qr.svg?v=${tokenDigest(event.url).slice(0, 8)}` : null });
+    // Lue après la vue : la calculer peut faire avancer la version.
+    screenKept = { at: now, version: sched.version, body };
+  }
+  return screenKept.body;
+}
+function setScreenCookie(req, res, token) {
+  // 400 jours : le plus que garde un navigateur. Renouvelé à chaque ouverture de la page.
+  res.setHeader('Set-Cookie', `${SCREEN_COOKIE}=${token}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
+}
+// GET /api/ecran, GET /api/ecran/qr.svg et POST /api/ecran/code, sur les deux
+// ports : seuls le témoin de l'écran et l'accord du bar y donnent accès.
+async function screenRequest(req, res, p) {
+  const token = cookieValue(req, SCREEN_COOKIE);
+  if (req.method === 'POST' && p === '/api/ecran/code') {
+    const { token: kept, ...answer } = roomScreens.ask(token, eventClient(req));
+    if (answer.state === 'busy') return send(res, 429, { ...answer, page: SCREEN_PAGE }, undefined, { 'Retry-After': '60' });
+    setScreenCookie(req, res, kept);
+    return send(res, 200, { ...answer, page: SCREEN_PAGE });
+  }
+  if (req.method !== 'GET' || !['/api/ecran', '/api/ecran/qr.svg'].includes(p)) return send(res, 404, { error: 'Introuvable' });
+  const found = roomScreens.read(token);
+  if (p === '/api/ecran/qr.svg') {
+    const { url } = privateEventView();
+    if (found.state !== 'on' || !url) return send(res, 403, { error: 'Réservé à l’écran de salle' });
+    return send(res, 200, await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), 'image/svg+xml');
+  }
+  if (found.state === 'on') return send(res, 200, screenBody());
+  return send(res, found.state === 'code' ? 200 : 403, { ...found, page: SCREEN_PAGE });
 }
 
 // Titre de la file actuellement chanté (null si rien de la file n'est sur scène).
@@ -4825,12 +4889,15 @@ function normalizeBaseUrl(value) {
 
 // ------------------------------------------------------------------ HTTP
 const PUB = path.join(__dirname, 'public');
-// Empreinte de la page des chanteurs : ouverte avant une mise à jour, elle se
-// recharge quand elle change (client.html, renewPage).
-const PHONE_PAGE = (hash => {
-  for (const file of ['client.html', 'client-i18n.js', 'alerts.js', 'app.css']) hash.update(fs.readFileSync(path.join(PUB, file)));
+// Empreinte d'une page : ouverte avant une mise à jour, elle se recharge quand
+// elle change (client.html, renewPage ; ecran.js).
+const pagePrint = files => {
+  const hash = crypto.createHash('sha256');
+  for (const file of files) hash.update(fs.readFileSync(path.join(PUB, file)));
   return hash.digest('hex').slice(0, 12);
-})(crypto.createHash('sha256'));
+};
+const PHONE_PAGE = pagePrint(['client.html', 'client-i18n.js', 'alerts.js', 'app.css']);
+const SCREEN_PAGE = pagePrint(['ecran.html', 'ecran.js']);
 // JSON compressé (gzip) quand le navigateur l'accepte, ce que font tous les
 // navigateurs : à 400 invités, une lecture de téléphone (toutes les 4 s, pages
 // cachées comprises) pèse environ 240 Ko en clair, dix fois moins compressée,
@@ -4871,7 +4938,7 @@ const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'teleco
   'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
 // Fiche des réglages de KaraFun, à imprimer (scripts/fiche-karafun.js).
 const SETTINGS_SHEETS = { '/fiche-karafun.pdf': 'application/pdf', '/fiche-karafun-stage.pdf': 'application/pdf' };
-const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
+const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT, '/ecran.js': JAVASCRIPT,
   '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',
   ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),
   '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',
@@ -5082,6 +5149,55 @@ function tableByAccess(id, secret) {
     const e = new Error('Cette table n’est plus ouverte.'); e.code = 'TABLE_CLOSED'; throw e;
   }
   return t;
+}
+
+// QR de table imprimé une seule fois, scanné : l'accès du soir à sa table. La
+// table s'ouvre au premier scan ; partie, elle se rouvre neuve et les liens des
+// clients d'avant restent morts. Rien d'autre ne crée de table : ni la lecture
+// de la page (aperçu de lien, robot), ni un nom hors de la liste.
+function openLastingTable(req, res, body) {
+  res.nightAlreadySaved = true; // rien n'a changé, sauf une table ouverte plus bas
+  const id = lastingQr.find(body.table, body.token);
+  if (id === null) {
+    const wait = lastingQr.refuse(eventClient(req));
+    if (wait) throw Object.assign(new Error('Trop d’essais : réessaie dans une minute.'), { code: 'TABLE_SCAN_BUSY', retryAfter: wait });
+    throw Object.assign(new Error('Ce QR ne sert plus. Demande le nouveau QR au bar.'), { code: 'TABLE_ACCESS', place: devicePlace(req, res) });
+  }
+  if (hosted.access().open === false) {
+    throw Object.assign(new Error('Le karaoké n’a pas encore commencé.'), { code: 'NOT_OPEN', status: 409, bar: barIdentity.view() });
+  }
+  let table = sched.table(id, false);
+  if (!table || !access.get(id) || (table.headcount == null && !table.individual)) {
+    if (!table && sched.tables.size >= Scheduler.TABLE_LIMIT) {
+      throw Object.assign(new Error('Toutes les tables sont prises ce soir : demande au bar.'), { code: 'TABLE_LIMIT', status: 409 });
+    }
+    if (!table) {
+      // Nom donné ce soir à une autre table : jamais deux fois le même.
+      const base = Scheduler.tableName(id);
+      let name = base;
+      for (let n = 2; sched.tableNamed(name); n++) name = `${base} (${n})`;
+      table = sched.table(id);
+      table.name = name;
+    }
+    // Sans nombre de places, personne ne pourrait s'y inscrire.
+    if (table.headcount == null && !table.individual) sched.setHeadcount(id, lastingQr.places(), 'staff');
+    if (!access.get(id)) access.issue(id);
+    sched.version++;
+    saveTables();
+    res.nightAlreadySaved = false;
+  }
+  return { url: `/t/${encodeURIComponent(id)}/${access.get(id)}` };
+}
+
+// Page « Imprimer » : les adresses des QR qui restent, pour le bar seulement.
+function lastingQrView() {
+  return { ...lastingQr.view(), tables: lastingQr.list().map(({ id, name, path: route }) =>
+    ({ id, name, url: phoneBase() + route, qrUrl: `/qr-fixe/${encodeURIComponent(id)}.svg` })) };
+}
+function requireLastingEvenings() {
+  if (ONE_NIGHT || hosted.oneNight()) {
+    throw Object.assign(new Error('Soirée unique : rien n’est gardé, ces QR ne serviraient qu’une fois.'), { status: 409, code: 'ONE_NIGHT' });
+  }
 }
 
 // Jetons des personnes que la page dit gérer (« x-person-tokens »). Une liste
@@ -7334,8 +7450,9 @@ let catalogApi = null;
 let catalogKey = '';
 const CATALOG_FAILURES = { timeout: 'délai dépassé', json: 'réponse illisible', invalid: 'réponse inattendue', network: 'réseau injoignable' };
 function catalog() {
-  if (DEMO || !CODE) throw new Error('Catalogue KaraFun indisponible en mode démo ou sans code.');
-  const known = bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'];
+  // Démo : le faux KaraFun seulement, jamais karafun.com.
+  if (!CODE || (DEMO && !fake)) throw new Error('Catalogue KaraFun indisponible sans code.');
+  const known = DEMO ? [fake.base] : bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'];
   const first = known.includes(bridge?.base) ? bridge.base : known[0];
   const bases = [first, ...known.filter(base => base !== first)];
   const key = `${CODE}|${[...bases].sort().join(' ')}`;
@@ -7586,7 +7703,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
     spotifyError = applied.spotifyError;
     if (spotifyError) appLog(`Fin de soirée : automatismes Spotify non remis par défaut pendant la remise à zéro automatique (${spotifyError}).`);
   }
-  settings.autoPlay = false;
+  settings.autoPlay = DEFAULT_SETTINGS.autoPlay;
   settings.autoPlayHeld = false;
   settings.closingAt = null;
   // « Duos uniquement » se décide pour une soirée chargée, comme l'heure de
@@ -7699,6 +7816,8 @@ const handlers = {
   // QR individuel ouvert : la personne existe dès maintenant (prénom à saisir),
   // ou le même QR rouvert ailleurs propose de récupérer ses chansons.
   'POST /api/table/solo/open': async (req, res, body) => openSoloInvitation(req, res, body),
+  // QR de table imprimé une seule fois (page /q/, ou lecteur de l'application).
+  'POST /api/table/scan': async (req, res, body) => openLastingTable(req, res, body),
   // QR de l'événement privé.
   'POST /api/table/enter': async (req, res, body) => enterPrivateEvent(req, res, body),
   // QR de sa table à faire scanner aux amis, depuis un téléphone de la table.
@@ -8249,6 +8368,8 @@ const handlers = {
     barIdentity.save({ ...('name' in body ? { name: body.name } : {}), ...('logo' in body ? { logo: body.logo } : {}) });
     return { ok: true, bar: barIdentity.view() };
   },
+  // Lien de l'hébergeur en bas de « Ma table » : retiré ou remis par le bar.
+  'POST /api/staff/client-link': async (req, res, body) => { clientLink.hide(body.hidden); return { ok: true }; },
   // Icônes du logo `logo`, dessinées par la page du bar.
   'POST /api/staff/bar/icons': async (req, res, body) => {
     barIdentity.saveIcons({ logo: body.logo, images: body.images });
@@ -8296,6 +8417,24 @@ const handlers = {
     if ('individual' in body) t.individual = !!body.individual;
     saveTables();
     return { ok: true };
+  },
+  // QR de table imprimés une seule fois : la liste (`names`, ou `count` tables
+  // numérotées), puis un nouveau secret pour toutes. La soirée n'y gagne rien,
+  // ni n'y perd : les tables ouvertes le restent.
+  'POST /api/staff/lasting-qr': async (req, res, body) => {
+    requireLastingEvenings();
+    res.nightAlreadySaved = true;
+    lastingQr.save({ names: body.names, count: body.count, places: body.places });
+    const { count } = lastingQr.view();
+    sched.note(count ? `QR à imprimer une seule fois : ${count} table${count > 1 ? 's' : ''} dans la liste.` : 'QR à imprimer une seule fois : liste vidée, ils ne marchent plus.', 'staff');
+    return lastingQrView();
+  },
+  'POST /api/staff/lasting-qr/renew': async (req, res, body) => {
+    if (body.confirmation !== 'RENOUVELER LES QR') throw new Error('Confirme le renouvellement des QR.');
+    res.nightAlreadySaved = true;
+    lastingQr.renew();
+    sched.note('QR de table renouvelés : ceux déjà imprimés ne marchent plus.', 'staff');
+    return lastingQrView();
   },
   'POST /api/staff/solo-invite': async (req, res, body) => {
     const t = sched.table(TableAccess.key(body.tableId || 'Comptoir'), false);
@@ -8350,6 +8489,20 @@ const handlers = {
     }
     journalSettings(before);
     return privateEventView();
+  },
+  // Écran de salle : accepter le code affiché, ouvrir ici, éteindre ou renouveler.
+  'POST /api/staff/room-screen': async (req, res, body) => {
+    if (body.action === 'link') {
+      roomScreens.accept(body.code);
+      sched.note('Écran de salle relié.', 'staff');
+    } else if (body.action === 'open') {
+      setScreenCookie(req, res, roomScreens.open(cookieValue(req, SCREEN_COOKIE)));
+      sched.note('Écran de salle ouvert sur l’appareil du bar.', 'staff');
+    } else if (body.action === 'off' || body.action === 'renew') {
+      roomScreens.cut({ renew: body.action === 'renew' });
+      sched.note(body.action === 'renew' ? 'Écrans de salle à relier de nouveau : leur ancien accès est coupé.' : 'Écrans de salle éteints.', 'staff');
+    } else throw new Error('Geste inconnu pour l’écran de salle.');
+    return { ok: true };
   },
   'POST /api/staff/solo-invite/revoke': async (req, res, body) => {
     if (!soloInvitations.revoke(String(body.id || ''))) throw new Error('Invitation inconnue ou déjà utilisée.');
@@ -9182,6 +9335,7 @@ const server = http.createServer(async (req, res) => {
     if (assistMode !== null) return await assistRequest(req, res, u, assistMode);
     // Sonde de vie (deux modes) : deux ports, toute adresse, aucun secret.
     if (p === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) return send(res, 200, 'ok', 'text/plain; charset=utf-8');
+    if (p === '/api/ecran' || p.startsWith('/api/ecran/')) return await screenRequest(req, res, p);
     if (req.method === 'GET') {
       if (p === '/' ) {
         if (authenticatedStaffEntry(req)) return redirectStaffEntry(res);
@@ -9208,13 +9362,17 @@ const server = http.createServer(async (req, res) => {
         catch (error) { if (error.code !== 'TABLE_ACCESS') throw error; code = 403; }
         return sendFile(res, 'client.html', 'text/html; charset=utf-8', code);
       }
-      if (/^\/t\/[^/]+\/?$/.test(p)) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
+      // QR imprimé une seule fois : la page demande elle-même l'accès du soir.
+      if (/^\/q\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(p)) return sendFile(res, 'table.html', 'text/html; charset=utf-8');
+      if (/^\/[tq]\/[^/]+\/?$/.test(p)) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
       if (p === '/staff') {
         if (!u.searchParams.has('key') && !isStaff(req, u) && authenticatedStaffEntry(req)) return redirectStaffEntry(res);
         if (!staffPageAllowed(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
         return sendFile(res, 'staff.html', 'text/html; charset=utf-8');
       }
       if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
+      // Écran de salle : une page sans secret, qui montre un code tant que le bar ne l'a pas acceptée.
+      if (p === '/ecran' || p === '/ecran/') return sendFile(res, 'ecran.html', 'text/html; charset=utf-8');
       if (p === '/page-errors.js' && report) return sendFile(res, 'page-errors.js', JAVASCRIPT);
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);
@@ -9387,6 +9545,15 @@ const server = http.createServer(async (req, res) => {
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
+      if (p === '/api/staff/lasting-qr') return isStaff(req, u) ? send(res, 200, lastingQrView()) : send(res, 403, { error: 'Réservé au bar' });
+      m = /^\/qr-fixe\/([^/]+)\.svg$/.exec(p);
+      if (m) {
+        if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
+        const route = lastingQr.path(decodeURIComponent(m[1]));
+        if (!route) return send(res, 404, 'QR inconnu', 'text/plain; charset=utf-8');
+        const svg = await QRCode.toString(phoneBase() + route, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+        return send(res, 200, svg, 'image/svg+xml');
+      }
       // QR de l'événement privé, hors de /qr/<table>.svg (une table peut
       // s'appeler « evenement »). Réservé au bar, seulement mode allumé.
       if (p === '/qr-evenement.svg') {
@@ -9460,7 +9627,7 @@ const server = http.createServer(async (req, res) => {
       // `follow` (C3) fait son propre contrôle : une source fermée a son QR
       // révoqué, et « En solo » ne retrouve plus un soliste parti à une table.
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
-        '/api/table/solo/open', '/api/table/enter', '/api/table/person/follow',
+        '/api/table/solo/open', '/api/table/enter', '/api/table/scan', '/api/table/person/follow',
         '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
         // dit où elle est. Source fermée ou reprise sous le même numéro : avec
@@ -9481,12 +9648,12 @@ const server = http.createServer(async (req, res) => {
     send(res, 405, 'Méthode non gérée', 'text/plain');
   } catch (e) {
     if (isInternal(e)) noteBug(fromError(e));
-    // Trop d'inscriptions dans la minute : 429 et le délai avant un essai utile.
-    if (e.code === 'PRIVATE_EVENT_BUSY') {
+    // Trop d'inscriptions ou de faux QR dans la minute : 429 et le délai avant un essai utile.
+    if (e.code === 'PRIVATE_EVENT_BUSY' || e.code === 'TABLE_SCAN_BUSY') {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
     }
     send(res, errorStatus(e), { error: e.message, code: e.code || null,
-      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}) });
+      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}) });
   }
 });
 // Point d'entrée réservé au tunnel HTTPS (mode serveur : au relais HTTPS des

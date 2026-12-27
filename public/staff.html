@@ -140,8 +140,8 @@
       <div class="search-field"><input id="battleLaunchSearch" type="search" placeholder="Chercher un titre dans KaraFun…" autocomplete="off" enterkeyhint="search" aria-label="Chercher un titre pour la Battle"><button type="button" class="clear-input" data-clear-for="battleLaunchSearch" aria-label="Effacer la recherche" hidden>×</button></div>
       <ul class="results" id="battleLaunchResults"></ul>
     </div>
-    <details class="disclosure battle-checks"><summary>Avant de montrer le QR KaraFun : vérifications, réglages et notifications</summary>
-    <p class="battle-safety">Avant de montrer le QR KaraFun, vérifie sur l’abonnement Pro que les invités ne peuvent ni ajouter de titre ni modifier la file ou la lecture, et que le compte <b id="helperLogin">FileKaraoke</b> garde ces droits. Teste avec un téléphone client. Si ce réglage est impossible, ne montre pas le QR Battle et ferme la demande.</p>
+    <details class="disclosure battle-checks"><summary id="battleChecksTitle">Avant de montrer le QR KaraFun : vérifications, réglages et notifications</summary>
+    <p class="battle-safety" id="battleSafety">Avant de montrer le QR KaraFun, vérifie sur l’abonnement Pro que les invités ne peuvent ni ajouter de titre ni modifier la file ou la lecture, et que le compte <b id="helperLogin">FileKaraoke</b> garde ces droits. Teste avec un téléphone client. Si ce réglage est impossible, ne montre pas le QR Battle et ferme la demande.</p>
     <div class="battle-settings">
       <label for="battleCooldownMin">Délai après une Battle (1 à 120 min) <span class="field-number"><input id="battleCooldownMin" type="number" inputmode="numeric" min="1" max="120"> min</span><span class="save-status" data-save-status="battleCooldownMin" aria-live="polite"></span></label>
       <label for="battleRejectedCooldownMin">Après un refus (1 à 120 min) <span class="field-number"><input id="battleRejectedCooldownMin" type="number" inputmode="numeric" min="1" max="120"> min</span><span class="save-status" data-save-status="battleRejectedCooldownMin" aria-live="polite"></span></label>
@@ -280,9 +280,10 @@
 
   <section class="card access-panel" data-tab="plus">
     <div class="section-heading"><div><div class="eyebrow">QR codes</div><h2>Accès et QR</h2></div></div>
-    <p class="small">Chaque table dispose de son propre QR code, affiché en grand depuis l’écran Accueil. Tu peux aussi les vérifier et les imprimer tous ensemble.</p>
+    <p class="small">Chaque table dispose de son propre QR code, affiché en grand depuis l’écran Accueil.</p>
     <div class="access-address"><div class="small muted" id="phoneLabel">Adresse utilisée pour les QR codes</div><div id="phoneBase" class="address"></div><p class="small" id="accessMode" role="status"></p></div>
     <p class="small muted">Aux tables ordinaires, un téléphone peut inscrire plusieurs personnes. Dans « En solo », chaque personne utilise son propre téléphone et gère seulement ses chansons.</p>
+    <p class="small" id="lastingQrState" hidden></p>
     <a class="btn small print-link" href="/print" target="_blank" id="printLink">Vérifier et imprimer les QR</a>
     <details class="disclosure"><summary id="baseSummary">Configurer l’adresse des QR</summary>
       <label class="field" for="ipSel" id="localBaseLabel">Wi-Fi local uniquement</label>
@@ -317,6 +318,20 @@
       </figure>
     </div>
     <div class="row wrap"><button type="button" class="btn small primary" id="saveBar" disabled>Enregistrer</button><span class="save-status" id="barStatus" role="status"></span></div>
+    <!-- Mode hébergé : ligne de l'hébergeur sur le téléphone des chanteurs. -->
+    <div id="clientLinkRow" hidden><label class="switch"><input type="checkbox" id="clientLinkOn"> Montrer le lien de l’hébergeur aux chanteurs</label>
+      <p class="small muted">Une ligne tout en bas de « Ma table » : <a id="clientLinkText" target="_blank" rel="noopener noreferrer"></a></p></div>
+  </section>
+
+  <section class="card screen-panel" data-tab="plus">
+    <details class="disclosure" id="roomScreen"><summary><h2>Écran de salle</h2><span id="roomScreenState"></span></summary>
+      <p class="small">Sur un téléviseur ou une tablette, toute la salle voit qui chante, qui suit et vers quelle heure. Il n’y a rien à toucher.</p>
+      <p class="small">Sur cet écran, ouvre <b class="address" id="roomScreenUrl"></b> puis tape ici les quatre lettres qu’il affiche.</p>
+      <form class="row wrap" id="roomScreenForm"><input id="roomScreenCode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex. KRTZ" aria-label="Code affiché par l’écran" required><button class="btn small primary">Allumer l’écran</button></form>
+      <div class="screen-here"><button type="button" class="btn small" id="roomScreenHere">Ouvrir ici</button><span class="small muted">Sur cet ordinateur : une fenêtre à glisser sur le second écran, puis F11 pour l’agrandir.</span></div>
+      <div id="roomScreenLinked" hidden><p class="small" id="roomScreenCount" role="status"></p>
+        <div class="row wrap"><button type="button" class="btn small danger" id="roomScreenOff">Éteindre</button><button type="button" class="btn small danger" id="roomScreenRenew">Renouveler</button></div></div>
+    </details>
   </section>
 
   <section class="card journal-panel" data-tab="plus">
@@ -372,7 +387,7 @@
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
     <div class="table-reset" id="closeEvening" hidden><a class="btn small" id="closeEveningLink" rel="noreferrer"></a><span class="small muted">Sur la page de l’hébergeur. KaraFun est déconnecté à la fermeture de la soirée ; la file est gardée.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
-    <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les anciens QR. Le titre déjà sur scène continue.</span></div>
+    <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les QR de ce soir. Le titre déjà sur scène continue.</span></div>
     <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.</p>
     <div class="table-reset defaults-box" id="defaultsBox">
       <div class="defaults-text">
@@ -1739,6 +1754,7 @@
     if (S.kfReleased) return { text: S.kfReleased === 'host' ? 'KaraFun déconnecté : soirée fermée' : 'KaraFun déconnecté par toi', cls: '', down: false };
     if (!kf && firstCode()) return { text: 'KaraFun à relier', cls: '', down: false };
     if (codeSilent()) return { text: 'Code KaraFun sans réponse', cls: firstCode() ? 'warn' : 'bad', down: true };
+    if (S.karafun?.demo && kf?.ready) return { text: 'KaraFun connecté (démo)', cls: 'ok', down: false };
     if (connection?.label) {
       const level = connection.level === 'ok' ? 'ok' : connection.level === 'wait' ? 'warn' : 'bad';
       return { text: connection.label, cls: level, down: connection.level === 'error' };
@@ -1857,7 +1873,7 @@
       previous.length ? `${plural(previous.length, 'personne')} de cette soirée-là ${previous.length > 1 ? 'sont encore inscrites' : 'est encore inscrite'}${titles ? `, avec ${plural(titles, 'titre')} en attente` : ', sans titre en attente'}.` : '',
       suspended ? (previous.length ? 'Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.' : SUSPENDED_CHECK) : '']
       : [`Nouvelle soirée automatique à ${hhmm(banner.at)}.`, suspended ? SUSPENDED_CHECK : '',
-        `${archivedText(banner, false)} Les QR de tables de cette soirée ne servent plus.`,
+        `${archivedText(banner, false)} ${S.lastingQr?.count ? 'Les QR imprimés une seule fois marchent toujours, les autres ne servent plus.' : 'Les QR de tables de cette soirée ne servent plus.'}`,
         banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : '',
         // Nouvelle soirée automatique : toutes les options du bar sont revenues à leur valeur d'origine.
         banner.defaults === true ? 'Options remises par défaut.' : ''];
@@ -1980,6 +1996,7 @@
     $('oneNight').hidden = !S.oneNight;
     renderEveningLine();
     renderAllowanceLine();
+    renderClientLink();
     if ($('appName').textContent !== appName()) $('appName').textContent = appName();
     const back = S.hosted?.backLink || null;
     $('hostLink').hidden = !back;
@@ -1989,6 +2006,14 @@
     $('closeEvening').hidden = !close;
     if (close && $('closeEveningLink').textContent !== close.text) $('closeEveningLink').textContent = close.text;
     if (close && $('closeEveningLink').href !== close.url) $('closeEveningLink').href = close.url;
+  }
+  function renderClientLink() {
+    const link = S.clientLink || null;
+    $('clientLinkRow').hidden = !link;
+    if (!link) return;
+    $('clientLinkOn').checked = !link.hidden;
+    if ($('clientLinkText').textContent !== link.text) $('clientLinkText').textContent = link.text;
+    if ($('clientLinkText').href !== link.url) $('clientLinkText').href = link.url;
   }
   function renderReleased() {
     const by = S.kfReleased;
@@ -3056,7 +3081,7 @@
       const doubtful = Object.keys(LABELS).filter(key => support[key] === 'refused' || support[key] === 'silent');
       for (const key of doubtful) if (notices[key]) parts.push(notices[key]);
       if (accepted.length) parts.push(`KaraFun a accepté : ${accepted.map(key => LABELS[key]).join(', ')}.`);
-      if (!accepted.length && !doubtful.length) parts.push('Pas encore essayé avec ce KaraFun : fais un essai hors service (guide du bar, « Réglages de titre »).');
+      if (!accepted.length && !doubtful.length && !S.karafun?.demo) parts.push('Pas encore essayé avec ce KaraFun : fais un essai hors service (guide du bar, « Réglages de titre »).');
       const notAdmin = `${who} n’est pas administrateur`;
       if (perms.manageVolumes === false) parts.push(`Titre en cours : KaraFun refuse de le régler, car ${notAdmin}.`);
       if (perms.manageQueue === false) parts.push(`Titres déjà chargés : KaraFun refuse de les modifier, car ${S.kf.queueRefusal?.why || notAdmin}. Leurs réglages sont appliqués au début du titre.`);
@@ -3086,6 +3111,8 @@
     renderRemote();
     $('recoveryBox').hidden = !S.recoveredPending;
     $('helperLogin').textContent = S.kf?.username || 'FileKaraoke';
+    // Démo : pas de KaraFun, donc ni droits à vérifier ni QR à montrer.
+    if (S.karafun?.demo) { $('battleSafety').hidden = true; $('battleChecksTitle').textContent = 'Réglages et notifications'; }
     for (const id of ['battleCooldownMin', 'battleRejectedCooldownMin', 'battleVoteMin', 'battleMinVoters', 'requirePresence',
       'presenceGraceSec', 'presenceMaxSkips', 'playDelaySec', 'repeatWarnMin', 'pushDelaySec', 'lineHeadStartMin', 'singerSongSettings',
       'duoOnly', 'onePersonPerPhone', 'maxSongOn', 'maxSongMin', 'maxSongSecPart']) syncField($(id));
@@ -3171,7 +3198,14 @@
     $('staffAccess').hidden = !!S.hosted?.staffPhoneLink;
     $('staffPhones').hidden = !S.staffPhones;
     $('staffPhonesCount').textContent = S.staffPhones > 1 ? `${S.staffPhones} téléphones gardent l’accès d’un soir à l’autre.` : 'Un téléphone garde l’accès d’un soir à l’autre.';
+    renderRoomScreen();
     $('printLink').href = '/print' + kq;
+    // QR imprimés une seule fois ; absents d'une soirée unique et de l'assistance.
+    const lasting = S.lastingQr;
+    $('lastingQrState').hidden = !lasting;
+    $('lastingQrState').textContent = !lasting ? '' : lasting.error || (lasting.count
+      ? `${lasting.count} table${lasting.count > 1 ? 's ont' : ' a'} un QR imprimé une seule fois : il marche à chaque soirée, et la table s’ouvre au premier scan.`
+      : 'Tu peux imprimer les QR des tables une seule fois, pour toutes les soirées.');
     $('statsLink').href = '/stats' + kq;
     const opts = S.ips.map(ip => `http://${ip.address}:${S.port}`);
     if (document.activeElement !== $('ipSel')) {
@@ -3410,7 +3444,8 @@
       // titre d'avant terminé (Battle en tête de KaraFun, scène libre), sur
       // scène ou à son départ, jamais pendant le titre d'avant (battleJoinUrl
       // du serveur) : les permissions se vérifient avant.
-      : battleStep === 'queued' ? `Battle prête dans KaraFun : ${selectedSong}. ${S.karafun?.demo ? 'Montre son QR après avoir vérifié les permissions' : 'Les téléphones voient « Rejoindre la Battle » (la télécommande KaraFun) une fois le titre d’avant terminé : vérifie d’abord les permissions des invités, montre son QR'}, laisse les téléphones rejoindre, puis clique sur « ▶ Lancer la Battle » (ou lance-la dans KaraFun). Le titre suivant attendra le bar.`
+      : battleStep === 'queued' && S.karafun?.demo ? `Battle prête : ${selectedSong}. Clique sur « ▶ Lancer la Battle ». Le titre suivant attendra le bar.`
+      : battleStep === 'queued' ? `Battle prête dans KaraFun : ${selectedSong}. Les téléphones voient « Rejoindre la Battle » (la télécommande KaraFun) une fois le titre d’avant terminé : vérifie d’abord les permissions des invités, montre son QR, laisse les téléphones rejoindre, puis clique sur « ▶ Lancer la Battle » (ou lance-la dans KaraFun). Le titre suivant attendra le bar.`
       : battleStep === 'playing' ? 'Battle en cours. Après les résultats, le titre suivant attendra ton clic.'
       : battleStep === 'manual' ? 'Battle organisée manuellement : laisse les téléphones rejoindre, lance-la dans KaraFun, annonce les résultats, puis indique ici qu’elle est terminée. Un titre déjà chargé dans KaraFun devant elle passe d’abord ; ensuite, la file reste en pause.'
       : battleStep === 'after' ? `Battle terminée. Félicite les gagnants, puis clique sur « ▶ Lancer le prochain titre » dans « Sur scène ».${battle.cooldownUntil ? ` Prochaine Battle possible dans ${countdown(battle.cooldownUntil)}.` : ''}`
@@ -3483,7 +3518,7 @@
     const stops = [S.settings?.auto && sentLeft ? 'L’envoi automatique sera coupé : titres encore dans KaraFun à vérifier. Réactive-le dans « Plus » ensuite.' : '',
       S.settings?.autoPlay && S.closing ? 'La lecture automatique sera coupée et l’heure de fermeture retirée.' :
         S.settings?.autoPlay ? 'La lecture automatique sera coupée.' : S.closing ? 'L’heure de fermeture sera retirée.' : ''].filter(Boolean);
-    if (!confirm([`Supprimer les ${S.tables.length} tables, tous les chanteurs et leurs chansons ? Les anciens QR ne fonctionneront plus.`,
+    if (!confirm([`Supprimer les ${S.tables.length} tables, tous les chanteurs et leurs chansons ? ${S.lastingQr?.count ? 'Les QR montrés ce soir ne fonctionneront plus ; ceux imprimés une seule fois restent.' : 'Les anciens QR ne fonctionneront plus.'}`,
       ...stops, 'Cette action ne peut pas être annulée.'].join(' '))) return;
     try {
       const result = await post('/api/staff/tables-clear', { confirmation: 'SUPPRIMER TOUTES LES TABLES' });
@@ -3769,6 +3804,7 @@
   };
   $('auto').onchange = () => act('/api/staff/settings', { auto: $('auto').checked });
   $('autoPlay').onchange = () => act('/api/staff/settings', { autoPlay: $('autoPlay').checked });
+  $('clientLinkOn').onchange = () => act('/api/staff/client-link', { hidden: !$('clientLinkOn').checked }, $('clientLinkOn').checked ? 'Lien montré aux chanteurs' : 'Lien retiré');
   $('autoNewEvening').onchange = () => act('/api/staff/settings', { autoNewEvening: $('autoNewEvening').checked });
   $('clearStageHistory').onclick = () => {
     if (confirm('Vider la liste des derniers passages sur scène ? Le passage en cours reste affiché ; les fiches des chanteurs ne changent pas.')) {
@@ -3870,6 +3906,39 @@
     if (confirm('Renouveler le QR de l’événement privé ? L’ancien QR, affiché ou imprimé, ne permettra plus de s’inscrire ; les personnes déjà inscrites gardent leur accès. Pense à réimprimer le nouveau.')) {
       act('/api/staff/private-event', { rotate: true }, 'Nouveau QR d’événement privé : l’ancien est refusé');
     }
+  };
+  // Écran de salle : le code qu'il affiche, ou une fenêtre de cet ordinateur.
+  function renderRoomScreen() {
+    const { linked = 0, live = 0, url = '' } = S.roomScreens || {};
+    $('roomScreenState').textContent = live ? ' · allumé' : '';
+    $('roomScreenUrl').textContent = url.replace(/^https?:\/\//, '');
+    $('roomScreenLinked').hidden = !linked;
+    $('roomScreenCount').textContent = `${linked > 1 ? `${linked} écrans reliés` : 'Un écran relié'}, ${live ? live > 1 ? `${live} allumés` : linked > 1 ? 'un allumé' : 'allumé' : 'aucun allumé'} en ce moment. Un écran relié se rallume seul, d’une soirée à l’autre.`;
+  }
+  $('roomScreenForm').onsubmit = async event => {
+    event.preventDefault();
+    try {
+      await post('/api/staff/room-screen', { action: 'link', code: $('roomScreenCode').value });
+      $('roomScreenCode').value = '';
+      toast('Écran relié : il s’allume dans quelques secondes');
+      load();
+    } catch (error) { toast(error.message, true); }
+  };
+  $('roomScreenHere').onclick = async () => {
+    // Ouverte pendant le clic, sinon le navigateur la bloque ; l'accès vient ensuite.
+    const view = window.open('', 'ecran-de-salle', 'popup,width=1280,height=720');
+    try {
+      await post('/api/staff/room-screen', { action: 'open' });
+      if (view) view.location = '/ecran';
+      else toast('Le navigateur a bloqué la fenêtre : autorise-la, puis recommence.', true);
+      load();
+    } catch (error) { view?.close(); toast(error.message, true); }
+  };
+  $('roomScreenOff').onclick = () => {
+    if (confirm('Éteindre tous les écrans de salle ? Pour en rallumer un, il faudra taper son nouveau code ici.')) act('/api/staff/room-screen', { action: 'off' }, 'Écrans de salle éteints');
+  };
+  $('roomScreenRenew').onclick = () => {
+    if (confirm('Renouveler l’accès des écrans ? Tous s’arrêtent et affichent un nouveau code, à taper ici.')) act('/api/staff/room-screen', { action: 'renew' }, 'Chaque écran affiche un nouveau code');
   };
   $('issueSoloInvitation').onclick = async () => {
     try {

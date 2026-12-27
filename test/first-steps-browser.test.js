@@ -50,6 +50,11 @@ async function start(t, { demo = true, env = {}, cwd = sandboxCopy(), port = nul
   }
   return { base, phones, key, call, state, port, stop: () => child.stop() };
 }
+// Le rappel de début de soirée n'existe pas en démonstration : la page le reçoit comme dans un vrai bar.
+const withReminder = page => page.route('**/api/staff/state*', async route => {
+  const response = await route.fetch();
+  return route.fulfill({ response, json: { ...await response.json(), startReminder: 1 } });
+});
 const ANDROID = 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1';
 async function open(t, viewport = { width: 1280, height: 860 }, more = {}) {
@@ -79,6 +84,8 @@ test('interface de l’hébergeur : réservée au bar, sans code, prénom ni tit
 for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`, async t => {
   if (!loadPlaywright()) return skipped('Premiers pas en navigateur');
   const { base, phones, key, state, call } = await start(t);
+  // La démonstration coche « Lecture automatique » : un vrai bar neuf, non.
+  await call('/api/staff/settings', { autoPlay: false });
   const { page, problems } = await open(t, { width, height: 740 });
   const asked = [];
   page.on('request', request => asked.push(new URL(request.url()).pathname));
@@ -221,9 +228,17 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.locator('#fs-welcome-tables').check();
   await page.locator('#fsCount').fill('3');
   await page.locator('#fsSeats').fill('5');
-  await page.locator('#fsTables button').click();
-  await page.getByText('✓ 3 tables prêtes.').first().waitFor();
+  await press(page, 'Créer pour ce soir seulement');
+  await page.getByText('✓ 3 tables prêtes pour ce soir.').first().waitFor();
   assert.deepEqual((await state()).tables.filter(x => x.id !== 'Comptoir').map(x => x.headcount), [5, 5, 5], 'des places, sinon aucun chanteur ne s’inscrit');
+  // Des QR imprimés une seule fois : aucune table de plus pour ce soir.
+  const opened = (await state()).tables.length;
+  await press(page, 'Préparer les QR');
+  await page.getByText('✓ 3 tables prêtes.').first().waitFor();
+  const prepared = await state();
+  assert.deepEqual([prepared.lastingQr, prepared.tables.length], [{ count: 3, places: 5, error: null }, opened]);
+  await page.locator('.fs-panel').getByRole('link', { name: 'Imprimer les QR' }).waitFor();
+  assert.equal(await page.locator('#fsTables').count(), 0, 'la liste se change sur la page d’impression, qui prévient avant de tuer un QR déjà collé');
   // Des tables et des personnes seules, le même soir.
   await page.locator('#fs-welcome-solo').check();
   await page.locator('.fs-panel', { hasText: 'QR individuel' }).waitFor();
@@ -486,6 +501,7 @@ test('KaraFun sur Mac : deviné, ses textes et ses images, puis Windows d’un g
   const { base, key, call, state } = await start(t);
   const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Safari/605.1.15';
   const { page, problems } = await open(t, { width: 1280, height: 860 }, { userAgent: MAC });
+  await withReminder(page);
   const steps = async () => (await page.locator('#firstSteps .fs-steps li').allTextContents()).map(plain);
   const images = () => page.locator('#firstSteps .fs-picture img').evaluateAll(all => Promise.all(all.map(async img => { await img.decode(); return [img.getAttribute('src').slice(7), img.naturalWidth === img.width || img.naturalWidth === Number(img.getAttribute('width'))]; })));
   const see = keys => page.evaluate(list => { const button = document.querySelector('[data-see]'); button.dataset.see = list; button.click(); }, keys);
@@ -536,6 +552,7 @@ test('« Voir où » : le rappel de début de soirée ouvre les bonnes images', 
   if (!loadPlaywright()) return skipped('Voir où en navigateur');
   const { base, key } = await start(t);
   const { page, problems } = await open(t, { width: 320, height: 640 });
+  await withReminder(page);
   await page.goto(`${base}/staff?key=${key}`);
   await page.locator('[data-alert="start"]').getByRole('button', { name: 'Voir où' }).click();
   await title(page, 'Où régler KaraFun');

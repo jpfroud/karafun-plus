@@ -102,6 +102,14 @@ Le détail de ce que [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) résume, modul
 ### Accès, titres et sauvegarde
 
 - `table-access.js` : QR et accès des tables.
+- `lib/lasting-qr.js` : QR de table imprimés une seule fois (27 décembre 2026, décision du gérant : un bar imprime une fois, et ses QR marchent à chaque soirée ; celui qui ne fait rien garde les QR du soir). Le secret d'une table change toujours à chaque soirée : c'est lui qui écarte les clients d'avant. Le QR imprimé (`/q/<table>/<jeton>`) mène donc à une page (`public/table.html`) qui demande l'accès du soir et y va.
+  - La liste des tables et un secret du bar (128 bits) vivent dans `data/qr-tables.json`, hors de la soirée : rien de ce qui la remet à zéro n'y touche. Le jeton est tiré du secret et du nom (HMAC) : changer le nom dans l'adresse ne donne pas une autre table. Le secret ne sort jamais ; les adresses se lisent seulement sur la page d'impression (`GET /api/staff/lasting-qr`), jamais dans l'état du bar.
+  - Lire la page ne crée rien (aperçu de lien, robot) : seule sa demande `POST /api/table/scan` ouvre la table, et seulement une table de la liste. Pas de table vide préparée d'avance : « Accueil » ne montre que les tables qui servent.
+  - Une table retirée ou renommée tue le QR déjà collé : seule la page d’impression change la liste, et elle prévient ; « Premiers pas » ne fait que la créer. Une casse changée garde le nom et le QR.
+  - Jeton faux : 30 par minute et par adresse, puis 429 ; un vrai QR passe toujours, car tous les téléphones du Wi-Fi d'un bar ont la même adresse.
+  - Le jeton est vérifié avant de dire que la soirée est fermée (`clientAccess.open` à `false`, 409 `NOT_OPEN`) : un faux QR n'apprend rien.
+  - 59 tables au plus : les soixante d'une soirée comptent « En solo ». Un nom déjà pris ce soir par une autre table renommée donne « Table 5 (2) ».
+  - Fichier illisible : dit sur la page d'impression et dans « Accès et QR », gardé à côté (`.illisible`) quand le bar refait sa liste. Une version d'avant ignore le fichier ; ses QR du soir marchent, les QR imprimés une seule fois attendent le retour de la nouvelle.
 - `solo-invitations.js` : invitations personnelles « En solo » à usage unique.
 - `private-event.js` : événement privé.
   - *événement privé* : un seul QR pour un bar privatisé, secret de 128 bits, plafonds de 30 créations par minute par appareil et 120 par minute pour le bar, refus `PRIVATE_EVENT_BUSY` en 429 avec `Retry-After` (secondes avant qu'une création se libère, `retryAfter()`), que la page réessaie seule pendant 5 minutes environ (ce délai, sinon 15 à 20 s), puis bouton « Réessayer ».
@@ -669,7 +677,7 @@ Demande du gérant du 25 décembre 2026 : « un install en un clic en mode PWA e
 - **D'une soirée à l'autre**, l'icône garde l'adresse du premier soir, morte depuis. Le refus (403) porte alors `place`, l'adresse de ce soir, si un témoin de ce téléphone (cookie) y désigne déjà une personne présente : même règle que `devicePeople`, un autre téléphone n'apprend rien (`devicePlace`). L'iPhone ne recopie les témoins qu'à l'installation : chaque inscription pose donc les deux, celui des tables et celui d'« En solo », qui gardent leur valeur d'une soirée à l'autre et repartent pour 90 jours (`setPhoneCookies`). L'application restée ouverte redemande quand elle revient à l'écran. Un lien mort ne laisse aucune étape dans l'historique (`enterNav`) : Retour y ramènerait, donc à la place, sans jamais quitter. Limite connue : une personne que le bar fait passer d'une table à « En solo » n'y retrouve son téléphone que lorsqu'une de ses pages l'y suit ; une icône ouverte pour la première fois avant cela ne la trouve pas.
 - **Scanner un QR dans l'application** (demande du gérant du 26 décembre 2026 : « est-ce que j'ai la possibilité de rescanner un nouveau lien de table ou solo ? »). Avant, il fallait passer par l'appareil photo, Safari, puis revenir à l'icône. « Scanner un QR » est le bouton de « Lien périmé » et un lien en bas de « Ma table », dans l'application seulement : ailleurs, l'appareil photo suffit.
   - **Le lecteur** : celui du téléphone quand il existe (`BarcodeDetector`, Chrome sur Android), sinon le paquet npm [`qr`](https://github.com/paulmillr/qr), que l'iPhone utilise toujours. Choisi le 26 décembre 2026 : sans dépendance, licence MIT ou Apache 2.0, entretenu (dernière version en septembre 2026), 51 Ko compressés, chargés au premier scan seulement. `jsQR`, plus connu, n'a pas eu de version depuis 2021 ; sur les mêmes images il lit un peu mieux un QR très incliné, mais met 0,2 s par image contre 3 ms. Le `qr-scanner` de Nimiq repose sur lui ; `zxing-wasm` demanderait d'ouvrir la politique de contenu au WebAssembly.
-  - **Ce qui s'ouvre** (`karaokePage`) : une page `/t/<table>/<secret>`, de cette adresse, directement ; d'une autre adresse, en `https` seulement, montrée avec un bouton, jamais d'office. Tout le reste, « Ce n'est pas le QR d'un karaoké. »
+  - **Ce qui s'ouvre** (`karaokePage`) : une page `/t/<table>/<secret>`, de cette adresse, directement ; un QR imprimé une seule fois (`/q/`) demande l'accès du soir sans quitter l'application, car sa page est hors de la portée `/t/` ; d'une autre adresse, en `https` seulement, montrée avec un bouton, jamais d'office. Tout le reste, « Ce n'est pas le QR d'un karaoké. »
   - **La caméra** s'éteint dès que la fiche se ferme ou change, ou que la page passe derrière ; elle se rouvre d'un geste. Refusée, absente ou prise, la page le dit et propose la photo du QR.
 - **Un autre bar** a une autre adresse : l'icône n'y trouvera jamais rien, et « Lien périmé » ne le promet plus. Sur iPhone, `x-safari-https://` ouvre la page dans Safari, où elle propose sa propre icône ; un lien ordinaire resterait dans l'application, sans pouvoir la poser.
 - **L'icône porte le nom du bar** (`withBarName` dans `server.js`) : titre de la page pour l'iPhone, `name` et `short_name` du manifeste pour Android. Plus de 12 lettres : sans son article, le téléphone coupe le reste. Ni `id` ni `start_url` dans le manifeste : ils changeraient l'identité des applications déjà posées sur Android. Les icônes déjà posées gardent leur nom. Bar sans nom : celui de l'application chez l'hébergeur (`appName`), sinon « Karaoké ».
@@ -959,6 +967,17 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 
+### Écran de salle (27 décembre 2026)
+
+Un second écran, que toute la salle lit (`lib/room-screen.js`, `public/ecran.html`). Décisions à garder :
+
+- éteint tant que le bar n'y touche pas : une seule ligne de plus dans « Plus » ;
+- lecture seule, avec son propre accès : ni la clé du bar, ni celle d'une table. Il ne reçoit que ce qu'il montre ; les titres des passages suivants n'en font pas partie ;
+- le code de quatre lettres ne donne rien par lui-même : c'est le bar qui l'accepte. Le témoin de l'écran est un cookie `HttpOnly`, dont le serveur ne garde que l'empreinte ;
+- les heures sont celles de « La file » des téléphones, écrites à l'heure du bar : l'horloge d'un téléviseur est souvent fausse. En pause, l'ordre reste et les heures partent, car elles glisseraient ;
+- « Éteindre » ne remontre pas de code tout seul : personne ne veut un code affiché devant la salle ;
+- la page des chanteurs dit qu'un écran est allumé.
+
 ### Rapport d'état et assistance (26 décembre 2026)
 
 Pour un hébergeur qui aide ses bars à distance (`lib/report.js`, `lib/assist.js`, [docs/MODE-HEBERGE.md](docs/MODE-HEBERGE.md)). Décisions à garder :
@@ -1008,7 +1027,7 @@ Huit écrans, de la première ouverture à la première chanson (`lib/first-step
 - la table « Essai » est une table ordinaire, retirée avec sa chanson à la fin de l'étape. Elle ne laisse rien dans la soirée : ni « Derniers passages », ni « déjà chanté ». Ses lignes du journal portent `trial: true`, que les statistiques, l'export et le rapport ignorent ;
 - un réglage que KaraFun ne transmet pas n'est jamais présenté comme une détection en attente : l'écran dit que c'est au bar de le confirmer, et le bouton affirme ce qui est vrai (« Oui, c'est coché »). Les réglages que KaraFun montre passent d'abord ;
 - mode PC : la clé du bar change à chaque démarrage. Un téléphone n'a une clé durable que s'il touche « Mettre l'icône » (`lib/staff-phones.js`) ; un simple scan expire comme avant. Le QR du bar vise toujours l'adresse du Wi-Fi : l'adresse publique mène au port des clients, fermé au bar ;
-- une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit ;
+- une table créée ici a toujours un nombre de places : sans lui, aucun téléphone ne s'inscrit. Les tables se préparent d'abord en QR imprimés une seule fois (`lib/lasting-qr.js`) ; « Créer pour ce soir seulement » reste à côté, et seul pendant une soirée unique ;
 - KaraFun sur Windows ou sur Mac : deviné d'après l'ordinateur qui montre la page, gardé à la première étape (`system`), changé d'un bouton sous chaque geste. Sur Mac, « Démarrer en pause » et « Demander les options » sont tous deux au bas du menu « Lecture », en haut de l'écran ;
 - lancer la soirée (`launch`) : le choix entre enchaîner seul et lancer à la main règle `autoPlay` pour cette soirée seulement ; la lecture automatique reste coupée par défaut et à chaque remise à zéro. Le soir, `launchReminder` (server.js) affiche « Tout est prêt : lance … » tant que la première chanson attend ; un titre sur scène ou la croix le ferme pour la soirée (`settings.launchReminderDone`). Ce qui retient la lecture automatique (vidage, fermeture, Battle, « Je suis là ») le masque ; la table d'essai ne compte pas ;
 - KaraFun Stage sur Mac ne montre rien sans compte : le guide y donne le texte, sans image des menus, et dit que les autres images viennent de Windows.

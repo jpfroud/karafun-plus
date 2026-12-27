@@ -68,10 +68,12 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom, logo et icônes du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
+| `lib/client-link.js` | mode hébergé : lien de l'hébergeur sur le téléphone des chanteurs, et le choix du bar de le retirer |
 | `lib/assist.js` | mode hébergé : ce que l'assistance peut lire et faire, en listes fermées, et l'état construit pour elle |
 | `lib/report.js` | mode serveur : rapport d'état pour l'hébergeur ou le suivi à distance, sans nom ni secret |
 | `lib/song-allowance.js` | mode hébergé : compte des chansons permises pendant un essai |
 | `lib/remote-watch.js` | mode serveur, si le bar l'accepte : envoi du rapport à un service de suivi, installation demandée par lui au vrai calme |
+| `lib/room-screen.js` | écran de salle : code de quatre lettres, écrans reliés, et ce qu'ils reçoivent, champ par champ |
 | `lib/staff-phones.js` | mode PC : clés des téléphones du bar, valables après un redémarrage |
 | `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
@@ -109,6 +111,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | Fichier | Rôle |
 |---|---|
 | `table-access.js`, `solo-invitations.js`, `private-event.js` | secrets des QR : table, personne seule, événement privé |
+| `lib/lasting-qr.js` | QR de table imprimés une seule fois : la liste du bar et son secret |
 | `night-state.js` | sauvegarde et reprise de la soirée |
 | `evening-journal.js`, `evening-stats.js` | journal en ajout seul ; statistiques |
 | `evening-record.js` | mode hébergé : une soirée sans nom ni titre, et son bilan en nombres |
@@ -157,12 +160,14 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 |---|---|
 | `data/soiree-a.json`, `data/soiree-b.json` | la soirée, en deux générations qui alternent : une écriture coupée laisse la précédente |
 | `data/tables.json` | tables, effectifs et secrets des QR |
+| `data/qr-tables.json` | QR imprimés une seule fois : tables du bar, places et secret ; aucune remise à zéro n'y touche |
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
 | `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
 | `data/suivi.json` | mode serveur : dernière activité, dix dernières soirées en nombres, dates des pannes, pépins ; lien du suivi à distance et son jeton |
 | `data/chansons-permises.json` | mode hébergé : chansons déjà comptées pendant un essai |
 | `data/staff-phones.json` | mode PC : empreintes des clés des téléphones du bar |
+| `data/ecrans.json` | empreintes des accès des écrans de salle, reliés et éteints |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |
 
@@ -179,6 +184,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 - Une page de client ouverte avant une mise à jour se recharge seule quand l'empreinte de la page (`page`, dans `/api/state`) change, jamais pendant une saisie, une recherche ou une fiche ouverte (`renewPage`).
 - Le guide « Premiers pas » et l'aide « Voir où » (`public/first-steps.js`, `.css`, images dans `public/guide/`) ne se chargent qu'à leur ouverture. La page du bar leur passe l'état qu'elle vient de lire ; ils n'interrogent pas KaraFun. Les images sont de vrais écrans de KaraFun, sans code, prénom ni chanson ; l'entourage est dessiné par la page.
 - La fiche des réglages à imprimer (`public/fiche-karafun.pdf` et `-stage.pdf`) est fabriquée par `node scripts/fiche-karafun.js` avec ces mêmes images. `test/fiche-karafun.test.js` compare ses mots au guide et à `GUIDE-BAR.md`, et dit quand la refaire.
+- L'écran de salle (`public/ecran.html`, `.js`) relit `GET /api/ecran` toutes les 4 secondes : une réponse courte, la même pour tous les écrans, tirée de l'état des téléphones et gardée 2 secondes. Il ne calcule rien. Son JavaScript s'en tient à l'ES5 (contrôle dans `tools/lint/eslint.config.js`), pour les vieux navigateurs de téléviseur.
 - La page du bar tient sur un téléphone, une tablette et un PC : cinq écrans en bas sur un téléphone, toutes les cartes à la fois sur un grand écran.
 
 ## Les essais

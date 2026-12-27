@@ -32,13 +32,16 @@
 !table-access.js
 !lib/bar-identity.js
 !lib/bugs.js
+!lib/client-link.js
 !lib/durable-write.js
 !lib/first-steps.js
 !lib/assist.js
 !lib/hosted.js
+!lib/lasting-qr.js
 !lib/song-allowance.js
 !lib/report.js
 !lib/remote-watch.js
+!lib/room-screen.js
 !lib/phone-alerts.js
 !lib/staff-phones.js
 !lib/static-files.js

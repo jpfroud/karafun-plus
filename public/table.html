@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Karaoké</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  main.scan { min-height: 100vh; min-height: 100dvh; max-width: 480px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+  .scan h1 { font-size: 24px; line-height: 1.25; margin: 0; text-wrap: balance; }
+  .scan p { margin: 0; max-width: 36ch; }
+  .scan img { max-height: 72px; max-width: 200px; border-radius: 8px; }
+</style>
+</head>
+<body class="client">
+<!-- QR de table imprimé une seule fois : cette page demande l'accès du soir à la
+     table, puis y va. L'ouvrir ne crée rien ; c'est sa demande qui ouvre la table. -->
+<main class="scan" id="scan" aria-live="polite">
+  <img id="logo" alt="" hidden>
+  <p class="muted" id="bar" hidden></p>
+  <h1 id="title"></h1>
+  <p id="text"></p>
+  <button type="button" class="btn" id="again" hidden></button>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const TEXTS = {
+    fr: { opening: ['Ta table s’ouvre…', ''],
+      closed: ['Le karaoké n’a pas encore commencé.', 'Garde cette page ouverte : ta table s’ouvrira toute seule.'],
+      dead: ['Ce QR ne sert plus.', 'Demande le nouveau QR au bar.'],
+      full: ['Toutes les tables sont prises ce soir.', 'Demande au bar. Cette page réessaie toute seule.'],
+      wait: ['Un instant…', 'La connexion est difficile. Cette page réessaie toute seule.'], again: 'Réessayer' },
+    en: { opening: ['Opening your table…', ''],
+      closed: ['The karaoke hasn’t started yet.', 'Keep this page open: your table will open by itself.'],
+      dead: ['This QR code no longer works.', 'Ask the bar for the new one.'],
+      full: ['All tables are taken tonight.', 'Ask the bar. This page keeps trying by itself.'],
+      wait: ['One moment…', 'The connection is poor. This page keeps trying by itself.'], again: 'Try again' },
+  };
+  // Même règle que la page de la table (client.html) : le choix fait sur ce
+  // téléphone, sinon sa langue.
+  let lang = /^(?!fr(?:-|_|$))./i.test(navigator.languages?.[0] || navigator.language || '') ? 'en' : 'fr';
+  try { const kept = localStorage.getItem('kfLang'); if (kept === 'fr' || kept === 'en') lang = kept; } catch (_) { /* Stockage désactivé. */ }
+  document.documentElement.lang = lang;
+
+  let table = '', token = '';
+  try { [table, token] = location.pathname.split('/').slice(2).map(decodeURIComponent); } catch (_) { /* Refusé comme un lien mort. */ }
+
+  let shown = '', timer = null, asking = false, askedAt = 0, failures = 0;
+  // `aria-live` ne redit que ce qui change.
+  function show(what, bar = null) {
+    if (what !== shown) {
+      shown = what;
+      const [title, text] = TEXTS[lang][what];
+      $('title').textContent = title;
+      $('text').textContent = text;
+      $('again').textContent = TEXTS[lang].again;
+      $('again').hidden = what === 'opening' || what === 'dead' || what === 'closed';
+    }
+    $('bar').textContent = bar?.name || '';
+    $('bar').hidden = !bar?.name;
+    if (bar?.logo && $('logo').getAttribute('src') !== bar.logo) $('logo').src = bar.logo;
+    $('logo').hidden = !bar?.logo;
+  }
+  // Nouvel essai étalé : cent téléphones ne reviennent pas à la même seconde.
+  // Une page cachée attend d'être regardée.
+  function later(seconds) {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (!document.hidden) ask(); }, seconds * (1 + Math.random() / 2) * 1000);
+  }
+  async function ask() {
+    if (asking || shown === 'dead') return;
+    asking = true;
+    askedAt = Date.now();
+    clearTimeout(timer);
+    const limit = new AbortController(), slow = setTimeout(() => limit.abort(), 15000);
+    let answer = {}, status = 0, retry = 0;
+    try {
+      const response = await fetch('/api/table/scan', { method: 'POST', cache: 'no-store', signal: limit.signal,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table, token }) });
+      status = response.status;
+      retry = Number(response.headers.get('Retry-After')) || 0;
+      answer = await response.json();
+    } catch (_) { /* Réseau coupé, réponse illisible : nouvel essai. */ }
+    clearTimeout(slow);
+    asking = false;
+    // `place` : ce téléphone a déjà sa place ce soir, à une autre adresse.
+    const to = status === 200 ? answer.url : answer.code === 'TABLE_ACCESS' ? answer.place : null;
+    if (typeof to === 'string' && to.startsWith('/t/')) { location.replace(to); return; }
+    if (answer.code === 'TABLE_ACCESS') { show('dead'); return; }
+    if (answer.code === 'NOT_OPEN') { failures = 0; show('closed', answer.bar); later(20); return; }
+    if (answer.code === 'TABLE_LIMIT') { show('full'); later(30); return; }
+    failures++;
+    show('wait');
+    later(Math.max(retry, Math.min(30, 2 ** failures)));
+  }
+  $('again').addEventListener('click', ask);
+  // Téléphone repris en main, ou page rendue par « Retour » : la réponse a pu changer.
+  const back = () => { if (!document.hidden && Date.now() - askedAt > 3000) ask(); };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('pageshow', event => { if (event.persisted) back(); });
+  show('opening');
+  ask();
+})();
+</script>
+</body>
+</html>

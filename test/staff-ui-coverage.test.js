@@ -2101,8 +2101,8 @@ test('Battle : vote en direct, clôture, demande, refus et étapes de l’ajout 
   page.world.queue = [{ source: 'karafun', ours: true, queueId: 'b1', pos: 1, kind: 'battle', title: 'Africa' }];
   await step('queued');
   assert.equal(pill().textContent, 'Prête dans KaraFun');
-  assert.match(status(), /^Battle prête dans KaraFun : Africa — Toto\. Montre son QR après avoir vérifié les permissions, laisse/,
-    'démo : les téléphones n’ont pas le lien');
+  assert.equal(status(), 'Battle prête : Africa — Toto. Clique sur « ▶ Lancer la Battle ». Le titre suivant attendra le bar.',
+    'démo : ni QR ni permissions');
   // Hors démo, les téléphones ont « Rejoindre la Battle » une fois le titre
   // d'avant terminé, jamais pendant (battleJoinUrl, depuis cc571e5) : le bar
   // vérifie les permissions des invités avant.
@@ -3136,6 +3136,8 @@ test('barre du haut : état KaraFun du pont, alerte impossible à manquer, recon
   world.kf = { ...world.kf, connection: { phase: 'ready', level: 'ok', label: 'KaraFun connecté au bar', since: Date.now(), attempt: 0 } };
   const page = await openPage({ world });
   const pill = page.$('kfPill');
+  assert.equal(pill.textContent, 'KaraFun connecté (démo)');
+  await page.update({ karafun: { demo: false } });
   assert.equal(pill.textContent, 'KaraFun connecté au bar');
   assert.equal(pill.className, 'pill ok');
   await page.update({ kf: { ...world.kf, ready: false, connection: { phase: 'retry', level: 'wait', label: 'Reconnexion à KaraFun…', since: Date.now(), attempt: 2 } } });
@@ -3679,6 +3681,8 @@ test('réglages de titre : interrupteur des chanteurs dans « Plus », enregistr
   const status = () => page.doc.body.querySelector('[data-save-status="singerSongSettings"]').textContent;
   assert.equal(page.$('singerSongSettings').checked, true, 'activé par défaut');
   assert.equal(page.$('singerSongSettings').closest('section').dataset.tab, 'plus', 'dans l’onglet « Plus »');
+  assert.equal(page.$('songSettingsInfo').textContent, '', 'démo : aucun essai à faire sur un vrai KaraFun');
+  await page.update({ karafun: { demo: false } });
   assert.match(page.$('songSettingsInfo').textContent, /Pas encore essayé avec ce KaraFun/);
   let release;
   page.replies['/api/staff/settings'] = body => new Promise(resolve => { release = () => { page.world.settings.singerSongSettings = body.singerSongSettings; resolve({ ok: true }); }; });
@@ -6236,11 +6240,11 @@ test('D1 : événement privé actif : en tête d’Accueil et déplié ; changem
 });
 
 test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés des Règles de la soirée, infobulle « trop long »', async () => {
-  const page = await openPage();
+  const page = await openPage({ world: { ...baseWorld(), karafun: { demo: false } } });
   const sections = page.doc.body.querySelector('main').querySelectorAll('section').filter(node => node.attrs['data-tab'] === 'plus');
   assert.deepEqual(sections.map(node => node.querySelector('h2').textContent.replace(/\s+\d+$/, '')),
     ['Battle KaraFun', 'Fermeture du bar', 'Premiers pas', 'KaraFun', 'Spotify pendant les silences', 'Règles de la soirée', 'Accès et QR',
-      'Nom et logo du bar', 'Statistiques et journal', 'Mise à jour', 'Suivi à distance', 'Fin de soirée']);
+      'Nom et logo du bar', 'Écran de salle', 'Statistiques et journal', 'Mise à jour', 'Suivi à distance', 'Fin de soirée']);
   const summaries = node => node.querySelectorAll('summary').map(summary => summary.textContent);
   assert.deepEqual(summaries(sections[0]), ['Avant de montrer le QR KaraFun : vérifications, réglages et notifications', 'Comment ça marche ?']);
   assert.deepEqual(summaries(sections[1]).at(-1), 'Comment ça marche ?');

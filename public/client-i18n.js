@@ -465,6 +465,7 @@
       'ta table': 'your table',
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
       '1re fois': '1st time',
+      'Un écran de la salle montre aussi qui chante et qui suit : prénoms, tables et heures.': 'A screen in the room also shows who is singing and who’s next: first names, tables and times.',
       'Pas encore chanté ce soir : passe en priorité.': 'Hasn’t sung yet tonight: goes first.',
       // File d'attente (réglage d'origine depuis la v4.0) : l'ordre en une phrase.
       'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.': 'Queue order: whoever has waited the longest sings first. The bar may adjust the order.',
@@ -574,6 +575,7 @@
       'Recherche…': 'Searching…',
       'Tape au moins 2 lettres.': 'Type at least 2 letters.',
       'Résultats pour « {term} »': 'Results for “{term}”',
+      'Ce bar inventé n’a qu’une cinquantaine de titres. Essaie l’un de ces deux-là :': 'This made-up bar only has about fifty songs. Try one of these two:',
       'Options de la chanson': 'Song options',
       'Avant d’ajouter « {title} »': 'Before adding “{title}”',
       'Ton titre restera sélectionné pendant l’inscription.': 'Your song stays selected while you sign up.',
@@ -862,6 +864,10 @@
 
     // Messages renvoyés par le serveur aux téléphones des chanteurs.
     errors: {
+      'Ce QR ne sert plus. Demande le nouveau QR au bar.': 'This QR code no longer works. Ask the bar for the new one.',
+      'Le karaoké n’a pas encore commencé.': 'The karaoke hasn’t started yet.',
+      'Toutes les tables sont prises ce soir : demande au bar.': 'All tables are taken tonight: ask the bar.',
+      'Trop d’essais : réessaie dans une minute.': 'Too many attempts: try again in a minute.',
       'Ce navigateur ne permet pas de recevoir les notifications.': 'This browser can’t receive notifications.',
       'Scanne le QR code de ta table pour consulter le catalogue.': 'Scan your table’s QR code to browse the catalogue.',
       'Beaucoup de recherches en ce moment. Réessaie dans quelques secondes.': 'Many people are searching right now. Try again in a few seconds.',
@@ -936,7 +942,7 @@
       'Cette personne ne peut pas voter.': 'This person can’t vote.',
       'Cette personne a déjà voté.': 'This person has already voted.',
       'Vote Battle invalide.': 'Invalid Battle vote.',
-      'Catalogue KaraFun indisponible en mode démo ou sans code.': 'KaraFun catalogue unavailable in demo mode or without a code.',
+      'Catalogue KaraFun indisponible sans code.': 'KaraFun catalogue unavailable without a code.',
       'Catalogue KaraFun indisponible pour le moment (délai dépassé). La recherche reste possible.': 'The KaraFun catalogue is unavailable right now (timed out). Search still works.',
       'Catalogue KaraFun indisponible pour le moment (réponse illisible). La recherche reste possible.': 'The KaraFun catalogue is unavailable right now (unreadable answer). Search still works.',
       'Catalogue KaraFun indisponible pour le moment (réseau injoignable). La recherche reste possible.': 'The KaraFun catalogue is unavailable right now (network unreachable). Search still works.',

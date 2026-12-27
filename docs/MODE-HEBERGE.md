@@ -31,6 +31,7 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
   },
   "closeEveningLink": { "text": "Fermer la soirée", "url": "https://exemple.fr/espace" },
+  "clientLink": { "text": "Vous tenez un bar ?", "textEn": "Do you run a bar?", "url": "https://exemple.fr/bars" },
   "oneNight": false,
   "assistance": {
     "mode": "view",
@@ -63,6 +64,7 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `clientAccess.until` | date ISO 8601 avec fuseau | aucune heure de fin |
 | `clientAccess.link` | `text` (40 caractères) et `url` | aucun lien |
 | `closeEveningLink` | `text` (40 caractères) et `url` | aucun lien |
+| `clientLink` | `text` et `textEn` (40 caractères, `textEn` facultatif) et `url` | aucun lien |
 | `oneNight` | `true` ou `false` | soirée ordinaire |
 | `assistance.mode` | `view` ou `act` | aucun bandeau |
 | `assistance.until` | date ISO 8601 avec fuseau | aucun bandeau |
@@ -90,7 +92,15 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Assistance en cours** : « Quelqu'un vous aide en ce moment », et si cette personne regarde ou peut agir. Ce bandeau ne se ferme pas ; il disparaît à l'heure `until`.
 - **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
 
-Les clients ne reçoivent que le nom du bar et, s'il n'en a pas, celui de l'application, sous l'icône de l'écran d'accueil.
+Les clients ne reçoivent que le nom du bar et, s'il n'en a pas, celui de l'application, sous l'icône de l'écran d'accueil ; et `clientLink`, s'il est réglé.
+
+## Un lien sur le téléphone des chanteurs
+
+`clientLink` ajoute une ligne discrète tout en bas de « Ma table », pour les personnes déjà inscrites. Elle ne paraît ni dans la file, ni dans le catalogue, ni dans une fenêtre. Un téléphone en anglais lit `textEn`, sinon `text`.
+
+Le lien s'ouvre dans un nouvel onglet, avec l'adresse exacte du fichier : l'application n'y ajoute rien et ne dit pas d'où vient la visite. N'y mets donc ni nom ni numéro de bar.
+
+Le bar peut le retirer : « Plus » → « Nom et logo du bar » → « Montrer le lien de l'hébergeur aux chanteurs ». Son choix reste d'une soirée à l'autre (`data/lien-chanteurs.json`), même si tu changes le texte ou l'adresse.
 
 ## KaraFun lâché à la fermeture de la soirée
 
@@ -189,6 +199,25 @@ Sur une installation neuve, la page du bar ouvre seule un guide en huit étapes,
 
 La réponse ne contient ni code KaraFun, ni prénom, ni titre. Un guide rouvert plus tard garde `done` à `true`, et `step` suit l'écran.
 
+## Les QR imprimés une seule fois
+
+Le bar imprime les QR de ses tables une fois, et ils marchent à chaque soirée. Son adresse ne doit donc jamais changer. Une soirée unique (`oneNight`) n'en propose pas.
+
+**Ce que ton entrée laisse passer.** Comme `/t/…`, sans connexion : les adresses `/q/<table>/<jeton>`, et `POST /api/table/scan`. La page charge aussi `/app.css` et le logo du bar.
+
+**Soirée pas encore ouverte.** Avec `clientAccess.open` à `false`, le téléphone lit « Le karaoké n’a pas encore commencé. », avec le nom et le logo du bar. La page redemande toutes les 20 à 30 secondes, seulement quand elle est à l'écran, et s'ouvre seule.
+
+**Répondre sans réveiller l'application.** Ton entrée peut dire elle-même la même phrase quand aucune soirée n'est ouverte :
+
+- à l'ouverture d'une adresse `/q/…`, une page à toi, qui se recharge toute seule à la même adresse ;
+- à `POST /api/table/scan`, une page étant déjà ouverte : `409` et ce JSON.
+
+```json
+{ "code": "NOT_OPEN", "error": "Le karaoké n’a pas encore commencé.", "bar": { "name": "Le Petit Bar", "logo": null } }
+```
+
+**Garder.** La liste et le secret du bar sont dans `data/qr-tables.json` : un exemplaire refait sans ce fichier rend inutiles tous les QR déjà collés. L'adresse d'un QR vaut un accès : ne l'écris pas dans tes journaux.
+
 ## Le rapport d'état
 
 `GET /api/staff/report`, avec la clé du bar dans l'en-tête `x-staff-key`, dit où en est le bar : `200` et un objet JSON, `403` sans la clé. Un bar sur son propre serveur a la même lecture ; en mode PC, la route n'existe pas (`404`). La lire ne change rien et ne compte pas comme une activité.
@@ -263,6 +292,25 @@ Les pages chargent `public/page-errors.js`, qui envoie à `POST /api/page-error`
 | `unbalanced` | équilibre sous 0,7 pour au moins cinq personnes ; l'équilibre |
 
 `corrections` dit chaque changement du bar : `up`, `down`, `priority`, `remove`, `table`, `clear`, `recalculate`, `settings`. `why` est déduit des nombres du moment, jamais demandé : `never-sang`, `waited-longest`, `fewer-songs`, `favour`, `duo`, `table`, `unknown`. `undone` : le bar est revenu dessus. Deux cents lignes au plus pour chaque liste.
+
+## Écran de salle
+
+Le bar peut allumer un écran que toute la salle lit : qui chante, qui suit, vers quelle heure ([guide du bar](../GUIDE-BAR.md#écran-de-salle)). Rien à régler dans `hebergeur.json`, mais ton relais doit laisser passer ces chemins, sur l'adresse des clients comme sur celle du bar :
+
+| Chemin | Rôle |
+|---|---|
+| `GET /ecran`, `GET /ecran.js`, `GET /icon-192.png` | la page, sans secret |
+| `POST /api/ecran/code` | l'écran demande son code de quatre lettres |
+| `GET /api/ecran` | ce qu'il montre, relu toutes les quatre secondes |
+| `GET /api/ecran/qr.svg` | le QR de l'événement privé, s'il est allumé |
+| `GET /logo/*` | le logo du bar |
+
+- **Laisse-les ouverts hors soirée aussi.** Avec `clientAccess.open` à `false`, l'écran dit « À bientôt » dès que la chanson en cours est finie, et n'annonce plus personne. Si ton relais coupe l'adresse, il garde sa dernière image dix minutes, avec « Connexion perdue ».
+- **Application endormie : réponds toi-même.** À `GET /api/ecran` (et, si tu peux, à `POST /api/ecran/code`), le même `409` que pour [les QR imprimés une seule fois](#les-qr-imprimés-une-seule-fois) : `{ "code": "NOT_OPEN", "bar": { "name": "Le Petit Bar" } }`. L'écran dit « À bientôt » avec le nom du bar, redemande toutes les 20 à 30 secondes, et reprend seul à l'ouverture. Laisse passer `GET /ecran` et `GET /ecran.js`, ou sers-les : une page déjà ouverte n'en a plus besoin.
+- **Transmets les cookies.** L'écran est reconnu par `karaoke_ecran` (`HttpOnly`, `Secure`, `SameSite=Strict`). Ce témoin n'ouvre rien d'autre, et ne vaut rien avant que le bar ait tapé le code.
+- **Transmets l'adresse de l'appareil** (`KARAOKE_CLIENT_IP_HEADER`) : dix codes par minute et par appareil, soixante en tout. Sans elle, tous les appareils n'en font qu'un.
+- Un code refusé, éteint ou inconnu répond `403` en JSON (`state` : `off` ou `none`) : ne le remplace pas par ta propre page.
+- L'assistance n'a pas accès à l'écran, ni à ses réglages.
 
 ## Assistance
 

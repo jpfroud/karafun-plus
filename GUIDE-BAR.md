@@ -11,7 +11,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 1. Double-clique sur `KaraFun Plus.exe` : la page du bar s'ouvre. Sur un serveur Linux, la file est déjà allumée : ouvre la page du bar par son lien.
 2. Dans KaraFun, active la **Télécommande**. La page du bar doit dire « KaraFun connecté » ; sinon, saisis le code affiché par KaraFun dans « Plus » → « KaraFun ».
 3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « Oui, c’est vérifié ».
-4. Crée les tables dans « Accueil », ou imprime leurs QR depuis « Plus » → « Accès et QR ».
+4. Imprime les QR des tables, une seule fois pour toutes les soirées : « Plus » → « Accès et QR » → « Vérifier et imprimer les QR ». Ou crée les tables chaque soir dans « Accueil ».
 
 **Quand les clients arrivent**
 
@@ -44,13 +44,13 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 | Un réglage de KaraFun à corriger (« Rotation des chanteurs », administrateur, invités, « Demander les options ») | Clique dans KaraFun là où l'alerte le dit : elle part seule. Tous les réglages : [Les réglages de KaraFun](#les-réglages-de-karafun). |
 | « Sauvegarde impossible » | Garde le programme ouvert et libère de la place sur le disque. |
 
-Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR de sa table, ou donne un nouveau QR à une personne seule. Le détail de chaque alerte est dans [Sauvegarde et reprise après incident](#sauvegarde-et-reprise-après-incident).
+Un téléphone affiche « Lien périmé » ou « Ce QR ne sert plus » : fais-lui scanner de nouveau le QR de sa table, ou donne un nouveau QR à une personne seule. Le détail de chaque alerte est dans [Sauvegarde et reprise après incident](#sauvegarde-et-reprise-après-incident).
 
 ## Sommaire
 
 **Tous les soirs**
 
-- [Démarrage en un clic et essai à la maison](#démarrage-en-un-clic-et-essai-à-la-maison), avec [les réglages de KaraFun](#les-réglages-de-karafun) et [le nom et le logo du bar](#nom-et-logo-du-bar)
+- [Démarrage en un clic et essai à la maison](#démarrage-en-un-clic-et-essai-à-la-maison), avec [les réglages de KaraFun](#les-réglages-de-karafun), [le nom et le logo du bar](#nom-et-logo-du-bar) et [l'écran de salle](#écran-de-salle)
 - [Accueillir les clients](#accueillir-les-clients) : tables, personnes seules, événement privé, déplacements
 - [L'ordre de passage](#lordre-de-passage) : la règle, les gestes du bar, les bonus
 - [Présence](#présence) : « Je suis là » et « Pas prêt »
@@ -88,7 +88,7 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
 
    Ça se change à tout moment sur l'écran « Scène », avec « Lecture automatique ».
 6. **La page du bar sur votre téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
-7. **Accueillir les clients** : tables (leur nombre et leurs places), personnes seules, soirée privée ; plusieurs choix possibles, avec leurs QR.
+7. **Accueillir les clients** : tables (leur nombre et leurs places, avec des QR à imprimer une seule fois ou pour ce soir seulement), personnes seules, soirée privée ; plusieurs choix possibles.
 8. **C'est prêt** : ce qu'il faut faire chaque soir.
 
 Chaque soir, la lecture automatique repart coupée. Quand la première chanson attend et que personne n'est sur scène, la page du bar affiche « Tout est prêt : lance … ». Touche « Lecture », ou coche « Enchaîner tout seul » : les chansons partent alors toutes seules, celle-ci comprise. Le message disparaît au premier titre lancé ; la croix le ferme pour toute la soirée.
@@ -123,7 +123,7 @@ Le téléphone propose alors, une seule fois par QR, « Mettre l'icône » : la 
 
    Sur un serveur Linux, ouvre la page du bar par son lien complet (DEPLOIEMENT-SERVEUR.md, section 13).
 
-4. Crée les tables une par une, choisis leur nom et leur effectif, puis montre leur QR en grand (écran « Accueil », toucher la table) ou imprime-les depuis « Plus » → « Accès et QR ». L'effectif proposé est de 4 personnes par table. Renommer une table ne change pas son QR.
+4. Crée les tables une par une, choisis leur nom et leur effectif, puis montre leur QR en grand (écran « Accueil », toucher la table) ou imprime-les depuis « Plus » → « Accès et QR ». L'effectif proposé est de 4 personnes par table. Renommer une table ne change pas son QR. Pour ne plus y revenir chaque soir : [Des QR imprimés une seule fois](#des-qr-imprimés-une-seule-fois).
 
    Le groupe **« En solo »** est prêt dès le démarrage ; chacune des personnes venues seules garde son propre tour. Pour accueillir une nouvelle personne seule, touche **« Personne seule : QR individuel »** en haut de l'écran « Accueil » (ou la tuile « En solo ») et montre-lui ce QR. Hors événement privé (voir plus bas), il n'y a pas de QR commun « En solo » à afficher ni à imprimer : chaque personne seule reçoit son propre QR.
 
@@ -199,6 +199,26 @@ Une image du PC ou du téléphone convient : la page la réduit et la pose sur u
 
 Le nom et le logo ne font pas partie de la soirée : ils restent d'un soir à l'autre, après « Supprimer toutes les tables », la nouvelle soirée du matin et « Remettre les options par défaut ». Ils sont gardés dans `data/bar.json`.
 
+**Chez un hébergeur**, une ligne de sa part peut paraître tout en bas de « Ma table », sur le téléphone de tes clients. Pour la retirer, décoche « Montrer le lien de l'hébergeur aux chanteurs », au même endroit. Ce choix reste d'un soir à l'autre. Sans la case, il n'y a pas de lien.
+
+### Écran de salle
+
+Un téléviseur, une vieille tablette ou l'écran du comptoir peut montrer à toute la salle **qui chante, qui suit et vers quelle heure**. C'est un second écran : celui des paroles reste à KaraFun. Rien ne s'allume sans toi.
+
+1. Dans « Plus », déplie « Écran de salle » : l'adresse à ouvrir y est, celle de tes clients suivie de `/ecran`.
+2. Ouvre-la dans le navigateur du téléviseur ou de la tablette. Il affiche quatre lettres, valables dix minutes.
+3. Tape ces lettres dans « Écran de salle », puis « Allumer l'écran ».
+
+Sur l'ordinateur du bar, « Ouvrir ici » ouvre une fenêtre à glisser sur le second écran, sans code ; F11 la met en plein écran.
+
+**Ce que la salle voit** : la personne ou le duo sur scène, sa table et son titre ; les cinq passages suivants, sans leur titre, avec la même heure que « La file » des téléphones ; « 1re fois » pour un premier passage ; ton heure de fermeture, si tu en as fixé une ; le nom et le logo du bar. Avec « Événement privé », son QR s'affiche en grand. Quand la file est vide, l'écran invite à chanter ; après l'heure de fermeture, il dit « À bientôt ».
+
+- **D'un soir à l'autre**, l'écran relié se rallume seul, même après un redémarrage ou une mise à jour.
+- **« Éteindre »** coupe tous les écrans. Pour en rallumer un, touche-le ou appuie sur OK : il affiche un nouveau code. **« Renouveler »** les coupe aussi, et chacun affiche aussitôt un nouveau code.
+- **Coupure du réseau** : la dernière image reste, avec « Connexion perdue » en petit, puis tout reprend. Après dix minutes, les noms disparaissent.
+- **Prénoms** : ce sont ceux que chacun voit déjà dans « La file ». Tant qu'un écran est allumé, la page des chanteurs le dit.
+- Règle le téléviseur ou la tablette pour qu'il ne se mette pas en veille. Son navigateur doit accepter les cookies, sinon il redemande un code à chaque fois.
+
 ### Arrêter la file
 
 Pour arrêter l'application, double-clique sur `ARRETER.bat` **sur le PC du bar** (ou ferme la fenêtre du programme). La page du bar n'a pas de bouton pour cela : un appui par erreur depuis un téléphone couperait la soirée sans pouvoir revenir.
@@ -243,7 +263,26 @@ Pour inscrire quelqu'un sans téléphone : déplie « Ajouter une personne sans 
 
 **Français ou anglais.** La page des chanteurs s'affiche **en français si le téléphone est réglé en français, en anglais dans tous les autres cas**. Le bouton **FR / EN** en haut de la page change la langue à tout moment, sans recharger ; ce choix est gardé sur le téléphone pour les visites suivantes. La page du bar reste en français. Les noms des playlists et des styles du catalogue restent tels que KaraFun les fournit.
 
-**QR qui a trop circulé.** Si le QR d'une seule table a circulé hors du groupe, marque-la « Table partie » puis recrée-la : cela retire aussi les accès personnels déjà remis.
+**QR qui a trop circulé.** Si le QR d'une seule table a circulé hors du groupe, marque-la « Table partie » puis recrée-la : cela retire aussi les accès personnels déjà remis. Un QR imprimé une seule fois, lui, continue de marcher : voir « Renouveler » juste en dessous.
+
+### Des QR imprimés une seule fois
+
+Tu les colles sur les tables, et tu n'y touches plus : ils marchent à chaque soirée. Le client scanne, sa table s'ouvre, comme d'habitude.
+
+1. « Plus » → « Accès et QR » → « Vérifier et imprimer les QR ».
+2. Donne ton nombre de tables et leurs places, puis « Préparer mes QR ». « Donner des noms aux tables » permet d'écrire « Terrasse » ou « Bar ».
+3. Vérifie l'accès, imprime, et colle un QR par table.
+
+- **La liste reste** après « Supprimer toutes les tables », la fin de soirée automatique et un redémarrage. 59 tables au plus.
+- **La table s'ouvre au premier scan**, avec les places de ta liste. Ton « Accueil » ne se remplit pas de tables vides.
+- **« Table partie »** : le scan suivant ouvre une table neuve, du même nom. Les clients d'avant n'y reviennent pas avec leur ancien lien.
+- **Changer la liste** : « Ajouter, retirer ou renommer des tables ». Les autres QR ne bougent pas. Une table renommée ici demande un nouveau QR ; renommée pour un soir dans « Accueil », non.
+- **« Renouveler les QR »** : tous ceux déjà imprimés cessent de marcher, il faut les réimprimer. Les clients de ce soir gardent leur place.
+- **Chez un hébergeur**, avant l'ouverture de la soirée, le téléphone affiche « Le karaoké n’a pas encore commencé. » Sa table s'ouvre ensuite toute seule.
+
+Quelqu'un qui a gardé la photo du QR peut s'inscrire sans être là : la règle « Je suis là » et « Renouveler les QR » servent à ça.
+
+Le QR porte l'adresse de ta file. Sur un PC, une adresse du Wi-Fi peut changer, et il faudrait réimprimer : un domaine à toi est plus sûr. Tu n'as rien préparé ? Rien ne change : les QR du soir marchent comme avant.
 
 ### Personnes seules : le groupe « En solo »
 
@@ -1082,7 +1121,7 @@ Pour un essai destructif, utilise la simulation locale plutôt que la session Ka
 
 ### Fin de soirée automatique, le matin
 
-Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis trois heures, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. Une soirée dont le dernier titre a commencé avant 5 h est donc close à 8 h. Un événement en journée, commencé à partir de 4 h du matin, garde sa file toute la journée : il est clos le lendemain matin (« Événement en journée », plus bas). La soirée close est archivée avec ses statistiques ; les QR des tables et celui de l'événement privé ne servent plus, même imprimés.
+Tu n'as plus besoin de « Supprimer toutes les tables » à la fermeture : à partir de 8 h, au premier instant où aucun titre n'a commencé depuis trois heures, la file clôt seule la soirée et en ouvre une nouvelle, par le même chemin que ce bouton. Une soirée dont le dernier titre a commencé avant 5 h est donc close à 8 h. Un événement en journée, commencé à partir de 4 h du matin, garde sa file toute la journée : il est clos le lendemain matin (« Événement en journée », plus bas). La soirée close est archivée avec ses statistiques ; les QR des tables montrés ce soir-là et celui de l'événement privé ne servent plus, même imprimés. Seuls restent les [QR imprimés une seule fois](#des-qr-imprimés-une-seule-fois).
 
 **Toutes les options reviennent aussi aux options par défaut**, comme avec « Remettre les options par défaut » : délais, ordre de passage, Battle, « Je suis là », durée et réglages des titres, « Un prénom par téléphone », automatismes Spotify ; « Duos uniquement » est coupé et l'heure de fermeture retirée. Un réglage changé un soir ne vaut donc que pour ce soir-là, sauf si tu l'enregistres comme option par défaut (« Options par défaut », plus haut).
 
@@ -1116,7 +1155,7 @@ Coupe l'interrupteur avant un karaoké commencé avant 4 h du matin, ou la veill
 
 « Remettre les options par défaut » le remet comme dans tes options par défaut (allumé d'usine).
 
-**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close, ou qui la rouvre (ancien QR, favori, icône de l'écran d'accueil), lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar. Un téléphone déjà inscrit ailleurs ce soir va droit à sa place ; l'application installée propose « Scanner un QR ».
+**Téléphones de la veille.** Un téléphone resté sur la page de la soirée close, ou qui la rouvre (ancien QR, favori, icône de l'écran d'accueil), lit « Ce lien ne sert plus : la soirée est terminée ou son QR a changé. Scanne le QR de ta table, ou demande un nouveau QR au bar. », avec la pastille « Lien périmé ». Un soliste ou un invité de l'événement privé demande un nouveau QR au bar. À une table qui a son QR imprimé une seule fois, il suffit de le scanner de nouveau. Un téléphone déjà inscrit ailleurs ce soir va droit à sa place ; l'application installée propose « Scanner un QR ».
 
 ### Fin de soirée en retard ou impossible
 

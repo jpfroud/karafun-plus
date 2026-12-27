@@ -286,12 +286,19 @@
 
   // Sans nombre de places, une table n'inscrit personne : la table 1 de l'installation n'en a pas.
   const tableCount = () => (S.tables || []).filter(table => table.id !== 'Comptoir' && table.headcount).length;
+  // QR imprimés une seule fois ; une soirée sans suite n'en a pas (S.lastingQr absent).
+  const lastingCount = () => S.lastingQr?.count || 0;
   const PANELS = {
     tables: () => {
-      const count = tableCount();
-      return `${count ? `${note(`✓ ${count} table${count > 1 ? 's prêtes' : ' prête'}.`, 'ok')}<p><a class="btn" href="${esc(host.link('/print'))}" target="_blank" rel="noopener">Voir et imprimer les QR</a></p>` : ''}
-      <form id="fsTables" class="fs-code"><label for="fsCount">Nombre de tables, de 1 à 59</label><input id="fsCount" type="number" inputmode="numeric" min="1" max="59" required value="${esc(tables)}">
-      <label for="fsSeats">Places par table, au plus</label><div class="row"><input id="fsSeats" type="number" inputmode="numeric" min="1" max="40" required value="${esc(seats)}"><button class="btn${count ? '' : ' primary'}"${busy ? ' disabled' : ''}>Créer</button></div></form>`;
+      const lasting = lastingCount(), count = lasting || tableCount();
+      return `${count ? `${note(`✓ ${count} table${count > 1 ? 's prêtes' : ' prête'}${lasting ? '' : ' pour ce soir'}.`, 'ok')}
+        ${lasting ? '<p>Imprimer les QR une seule fois, et en coller un par table. Chaque soir, le premier client qui scanne ouvre sa table. La liste des tables se change sur la même page.</p>' : ''}
+        <p><a class="btn${lasting ? ' primary' : ''}" href="${esc(host.link('/print'))}" target="_blank" rel="noopener">${lasting ? 'Imprimer les QR' : 'Voir et imprimer les QR'}</a></p>`
+        : S.lastingQr && !S.lastingQr.error ? '<p>Un QR par table, imprimé une seule fois : il marche à chaque soirée.</p>' : ''}
+      ${note(S.lastingQr?.error)}
+      ${lasting ? '' : `<form id="fsTables" class="fs-code"><label for="fsCount">Nombre de tables, de 1 à 59</label><input id="fsCount" type="number" inputmode="numeric" min="1" max="59" required value="${esc(tables)}">
+      <label for="fsSeats">Places par table, au plus</label><div class="row"><input id="fsSeats" type="number" inputmode="numeric" min="1" max="40" required value="${esc(seats)}"><button class="btn${count ? '' : ' primary'}"${busy ? ' disabled' : ''}>${S.lastingQr ? 'Préparer les QR' : 'Créer'}</button></div>
+      ${S.lastingQr ? `<p class="small">Sans imprimante : ${button('tonight', 'Créer pour ce soir seulement')}</p>` : ''}</form>`}`;
     },
     solo: () => invite ? `<img class="fs-qr" src="${esc(invite)}" alt="QR code pour une personne seule" width="240" height="240"><p>Un QR par personne, à scanner dans les 30 minutes. Le suivant : ${at('Accueil', 'Personne seule : QR individuel')}.</p>`
       : `<p>Rien à préparer. À l’arrivée d’une personne seule, lui montrer son propre QR : ${at('Accueil', 'Personne seule : QR individuel')}.</p>${button('solo', 'Montrer un QR maintenant')}`,
@@ -299,20 +306,20 @@
       : `<p>Un seul QR pour tout le monde : anniversaire, soirée d’entreprise…</p>${button('party', 'Préparer le QR', { primary: true })}`,
   };
   function welcomeScreen() {
-    const ready = { tables: tableCount() > 0, solo: true, party: !!S.privateEvent?.enabled };
+    const ready = { tables: lastingCount() > 0 || tableCount() > 0, solo: true, party: !!S.privateEvent?.enabled };
     // Au retour, ce qui est déjà prêt reste coché ; décoché à la main, il le reste.
     welcome = welcome || new Set(['tables', 'party'].filter(key => ready[key]));
     const cards = [['tables', 'Des tables'], ['solo', 'Des personnes seules'], ['party', 'Une soirée privée']].map(([key, label]) =>
       `<label class="fs-choice"><input type="checkbox" name="fs-welcome" id="fs-welcome-${key}" value="${key}"${welcome.has(key) ? ' checked' : ''}> <span>${label}</span></label>${welcome.has(key) ? `<div class="fs-panel">${PANELS[key]()}</div>` : ''}`).join('');
     const done = welcome.size > 0 && [...welcome].every(key => ready[key]);
     return { title: 'Accueillir les clients', body: `<fieldset><legend>Le bar accueille (plusieurs choix possibles) :</legend>${cards}</fieldset>
-      <p class="small muted">Un QR sert pour une soirée. Le lendemain, il en faut de nouveaux.</p>`, main: button('step', done ? 'Continuer' : 'Plus tard', { primary: done, value: 'ready' }) };
+      <p class="small muted">${lastingCount() ? 'Les QR imprimés des tables restent. Les autres servent pour une soirée.' : 'Un QR montré à l’écran sert pour une soirée. Le lendemain, il en faut un nouveau.'}</p>`, main: button('step', done ? 'Continuer' : 'Plus tard', { primary: done, value: 'ready' }) };
   }
   // L'hébergeur ouvre l'accès des clients soirée par soirée : son lien d'abord.
   const eveningLink = () => S.hosted && !S.hosted.openUntil && S.hosted.clientAccess?.link || null;
   const readyScreen = () => ({ title: 'C’est prêt', body: `${eveningLink() ? note(`« ${eveningLink().text} » : à faire quand vos clients arrivent. Pour préparer seulement, toucher « Terminer ».`) : ''}<p>Chaque soir :</p><ol class="fs-memo">
       <li>Ouvrir KaraFun. En haut de la page du bar, lire « KaraFun connecté ». Sinon, toucher « Reconnecter ».</li>
-      <li>Montrer les QR du soir, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
+      <li>${lastingCount() ? 'Les clients scannent le QR de leur table : elle s’ouvre toute seule. Personne seule : lui montrer son QR' : 'Montrer les QR du soir'}, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
       <li>Quand la première chanson attend, la page affiche « Tout est prêt ». Toucher « Lecture » pour lancer le chanteur, ou cocher « Enchaîner tout seul ».</li>
       <li>${automatic() ? 'Pour cette soirée, « Lecture automatique » est déjà cochée : les chansons partent toutes seules, la première aussi' : 'Ensuite, toucher « Lecture » à chaque chanson, ou cocher « Lecture automatique »'}.</li>
       <li>En cas de doute, ou pour ouvrir la page du bar sur un téléphone : ${at('Plus', 'Premiers pas')}.</li></ol>
@@ -392,7 +399,11 @@
     finally { busy = false; draw(); }
   }
   const act = body => host.post('/api/staff/first-steps', body);
+  // Les tables du bar, pour de bon (leurs QR s'impriment une fois) ou pour ce soir.
+  const createTables = tonight => run(() => tonight ? host.post('/api/staff/tables-create', { count: Number(tables), headcount: Number(seats) })
+    : host.post('/api/staff/lasting-qr', { count: Number(tables), places: Number(seats) }));
   const DO = {
+    tonight: () => { if (dialog.querySelector('#fsTables').reportValidity()) createTables(true); },
     close: () => dialog.close(),
     app: value => { if (mode === 'help') { helpApp = Object.keys(APPS).find(key => key === value); draw(); } else run(() => act({ action: 'app', app: value })); },
     system: value => {
@@ -436,7 +447,7 @@
     dialog.addEventListener('input', event => { if (event.target.id === 'fsCount') tables = event.target.value; if (event.target.id === 'fsSeats') seats = event.target.value; });
     dialog.addEventListener('submit', event => {
       event.preventDefault();
-      if (event.target.id === 'fsTables') { run(() => host.post('/api/staff/tables-create', { count: Number(tables), headcount: Number(seats) })); return; }
+      if (event.target.id === 'fsTables') { createTables(!S.lastingQr); return; }
       const code = dialog.querySelector('#fsCode').value.replace(/\D/g, '');
       if (!code) { message = 'Recopier d’abord les chiffres affichés par KaraFun.'; draw(); return; }
       if (!link().pending) run(() => host.post('/api/staff/connect', { code }));

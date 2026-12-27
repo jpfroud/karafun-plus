@@ -29,12 +29,53 @@
   .card.event-card p { font-size: 18px; }
   .card.event-card img { width: 340px; height: auto; max-width: 100%; }
   .card.event-card .url { font-size: 13px; }
+  /* QR qui restent : la liste des tables du bar, jamais imprimée. */
+  .lasting { border: 2px solid #111; border-radius: 14px; padding: 16px; margin-bottom: 16px; max-width: 720px; }
+  .lasting[hidden], .which[hidden], .lasting [hidden] { display: none; }
+  .lasting h1 { margin: 0 0 4px; font-size: 22px; }
+  .lasting p { margin: 6px 0; }
+  .lasting .fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 12px 0; }
+  .lasting .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lasting label { font-weight: 600; }
+  .lasting input, .lasting textarea { display: block; box-sizing: border-box; margin-top: 4px; font: inherit; font-size: 16px; padding: 9px; border: 1px solid #777; border-radius: 8px; }
+  .lasting input { width: 120px; }
+  .lasting textarea { width: 100%; }
+  .lasting summary { cursor: pointer; padding: 10px 0; }
+  .lasting .problem { color: #a11222; font-weight: 600; }
+  .lasting .risk { font-size: 14px; color: #444; }
+  button { font: inherit; min-height: 44px; padding: 8px 16px; border: 1px solid #555; border-radius: 10px; background: #f3f3f3; color: #111; cursor: pointer; }
+  button.main { background: #111; border-color: #111; color: #fff; font-weight: 600; }
+  button[disabled] { opacity: .5; cursor: default; }
+  .which { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .which button[aria-pressed="true"] { background: #111; border-color: #111; color: #fff; }
   @media screen and (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
-  @media print { .bar, .check { display: none; } body { margin: 0; } .notice { background: #fff; } .grid { gap: 8px; } }
+  @media print { .bar, .check, .lasting, .which { display: none; } body { margin: 0; } .notice { background: #fff; } .grid { gap: 8px; } }
 </style>
 </head>
 <body>
 <div class="bar"><a id="back" href="/staff">← Page du bar</a> <button id="printBtn" disabled>Imprimer</button> <span id="info"></span></div>
+<section class="lasting" id="lasting" hidden>
+  <h1 id="lastingTitle">Imprime tes QR une seule fois</h1>
+  <p id="lastingText"></p>
+  <details id="lastingEdit">
+    <summary id="lastingSummary"></summary>
+    <form id="lastingForm">
+      <div class="fields">
+        <label id="countField">Nombre de tables<input id="lastingCount" type="number" inputmode="numeric" min="1" max="59" value="10"></label>
+        <label>Places par table, au plus<input id="lastingPlaces" type="number" inputmode="numeric" min="1" max="40" value="6" required></label>
+      </div>
+      <label id="namesField">Une table par ligne, avec son numéro ou son nom<textarea id="lastingNames" rows="8" spellcheck="false"></textarea></label>
+      <p class="actions"><button class="main" id="lastingSave">Préparer mes QR</button> <button type="button" id="useNames">Donner des noms aux tables</button></p>
+    </form>
+  </details>
+  <p><button type="button" id="lastingRenew">Renouveler les QR</button></p>
+  <p class="problem" id="lastingProblem" role="alert"></p>
+  <p class="risk" id="lastingRisk">Quelqu’un qui a gardé la photo d’un QR peut s’inscrire sans être là : la règle « Je suis là » et « Renouveler les QR » servent à ça.</p>
+</section>
+<div class="which" id="which" role="group" aria-label="QR à imprimer" hidden>
+  <button type="button" id="showLasting">QR qui restent</button>
+  <button type="button" id="showTonight">QR de ce soir seulement</button>
+</div>
 <div class="notice" id="accessNotice" role="status">Vérification du type d'accès des QR codes…</div>
 <label class="check" id="confirmBox"><input type="checkbox" id="confirmAccess" disabled> <span id="confirmLabel">Je vérifie l'accès des clients avant d'imprimer.</span></label>
 <div class="grid" id="grid"></div>
@@ -58,6 +99,15 @@
     for (const char of table.url) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
     return table.qrUrl + (table.qrUrl.includes('?') ? '&' : '?') + 'v=' + (hash >>> 0).toString(16) + (key ? '&key=' + encodeURIComponent(key) : '');
   }
+  async function call(route, body) {
+    const r = await fetch(route + (key ? `?key=${encodeURIComponent(key)}` : ''), { cache: 'no-store', headers: { 'x-staff-key': key, 'Content-Type': 'application/json' },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Enregistrement impossible.');
+    return data;
+  }
+  // Les adresses ne se demandent que s'il y en a.
+  const readLasting = async S => !S.lastingQr ? null : S.lastingQr.count ? call('/api/staff/lasting-qr') : { ...S.lastingQr, tables: [] };
   const info = document.getElementById('info');
   const grid = document.getElementById('grid');
   const notice = document.getElementById('accessNotice');
@@ -70,50 +120,62 @@
     const r = await fetch('/api/staff/state' + (key ? `?key=${encodeURIComponent(key)}` : ''), { cache: 'no-store', headers: { 'x-staff-key': key } });
     const S = await r.json();
     if (!r.ok) throw new Error(S.error || 'Impossible de charger les tables.');
-    // Le QR commun « En solo » ne permet pas de s'inscrire : chaque personne
-    // seule reçoit son QR individuel au bar. Ne pas l'imprimer évite la confusion.
-    const tables = (S.tables || []).filter(t => !t.individual);
-    // Événement privé : un seul QR pour toute la salle, en grand.
-    const event = S.privateEvent?.enabled && S.privateEvent.url && S.privateEvent.qrUrl ? S.privateEvent : null;
-    if (!tables.length && !event) {
-      info.textContent = 'Crée les tables depuis la page du bar avant d’imprimer leurs QR codes.';
-      notice.textContent = 'Aucun QR code à imprimer.';
-      return;
-    }
-    const missing = tables.filter(t => !t.url || !t.qrUrl);
+    let lasting = await readLasting(S);
+    let shown = lasting?.count ? 'lasting' : 'tonight';
+    const bar = S.bar ? `<div class="bar-id">${S.bar.logo ? `<img src="${esc(S.bar.logo)}" alt="">` : ''}${S.bar.name ? `<span>${esc(S.bar.name)}</span>` : ''}</div>` : '';
     const publicHttps = isPublicHttps(S.phoneBase || '');
     // L'hébergeur répond de l'adresse : rien à vérifier ni à confirmer ici.
     const hosted = !!S.hosted, localOnly = !publicHttps && !hosted;
     const access = hosted ? 'Avec le Wi-Fi ou Internet du téléphone' : localOnly ? 'Connexion au Wi-Fi du lieu requise' : 'Accès HTTPS par Internet';
-    notice.classList.toggle('public', !localOnly);
-    notice.innerHTML = hosted
-      ? '<b>QR prêts à imprimer.</b> Ils s’ouvrent avec le Wi-Fi ou Internet du téléphone, pendant la soirée.'
-      : publicHttps
-      ? '<b>QR configurés pour une adresse publique HTTPS.</b> Un téléphone en données mobiles peut les ouvrir uniquement si cette adresse mène bien à la page du karaoké et reste active pendant la soirée. Teste un QR en coupant le Wi-Fi du téléphone.'
-      : '<b>QR réservés au Wi-Fi local.</b> Les téléphones en données mobiles ou sans accès au Wi-Fi du lieu ne pourront pas les ouvrir. Pour eux, configure d’abord une adresse publique HTTPS stable sur la page du bar, puis réimprime les QR.';
-    confirmLabel.textContent = publicHttps
-      ? 'J’ai ouvert un de ces QR depuis un téléphone en données mobiles et confirmé que la page du karaoké répond.'
-      : 'Je confirme que les clients utiliseront le même Wi-Fi que le PC KaraFun.';
-    info.textContent = missing.length
-      ? 'Lien ou QR manquant pour certaines tables : vérifie la page du bar.'
-      : event && !tables.length ? 'Vérifie l’accès ci-dessous avant d’imprimer le QR de l’événement privé.'
-      : 'Vérifie l’accès ci-dessous avant d’imprimer : chaque QR contient le lien unique de sa table.';
-    if (hosted) {
-      document.getElementById('confirmBox').hidden = true;
-      if (!missing.length) info.textContent = 'Chaque QR contient le lien unique de sa table.';
-      printBtn.disabled = missing.length > 0;
-    }
-    confirmAccess.disabled = missing.length > 0;
-    confirmAccess.onchange = () => { printBtn.disabled = missing.length > 0 || !confirmAccess.checked; };
-    const bar = S.bar ? `<div class="bar-id">${S.bar.logo ? `<img src="${esc(S.bar.logo)}" alt="">` : ''}${S.bar.name ? `<span>${esc(S.bar.name)}</span>` : ''}</div>` : '';
-    const eventCard = event ? `<div class="card event-card">${bar}
+
+    function cards() {
+      const kept = shown === 'lasting';
+      // Le QR commun « En solo » ne permet pas de s'inscrire : chaque personne
+      // seule reçoit son QR individuel au bar. Ne pas l'imprimer évite la confusion.
+      const tables = kept ? lasting.tables : (S.tables || []).filter(t => !t.individual);
+      // Événement privé : un seul QR pour toute la salle, en grand.
+      const event = !kept && S.privateEvent?.enabled && S.privateEvent.url && S.privateEvent.qrUrl ? S.privateEvent : null;
+      grid.innerHTML = '';
+      printBtn.disabled = true;
+      confirmAccess.checked = false;
+      if (!tables.length && !event) {
+        confirmAccess.disabled = true;
+        info.textContent = S.lastingQr ? '' : 'Crée les tables depuis la page du bar avant d’imprimer leurs QR codes.';
+        notice.classList.toggle('public', false);
+        notice.textContent = 'Aucun QR code à imprimer.';
+        return;
+      }
+      const missing = tables.filter(t => !t.url || !t.qrUrl);
+      notice.classList.toggle('public', !localOnly);
+      notice.innerHTML = hosted
+        ? `<b>QR prêts à imprimer.</b> Ils s’ouvrent avec le Wi-Fi ou Internet du téléphone, ${kept ? 'à chaque soirée' : 'pendant la soirée'}.`
+        : publicHttps
+        ? '<b>QR configurés pour une adresse publique HTTPS.</b> Un téléphone en données mobiles peut les ouvrir uniquement si cette adresse mène bien à la page du karaoké et reste active pendant la soirée. Teste un QR en coupant le Wi-Fi du téléphone.'
+        : '<b>QR réservés au Wi-Fi local.</b> Les téléphones en données mobiles ou sans accès au Wi-Fi du lieu ne pourront pas les ouvrir. Pour eux, configure d’abord une adresse publique HTTPS stable sur la page du bar, puis réimprime les QR.';
+      // Un QR qui reste vaut ce que vaut son adresse.
+      if (kept && !hosted) notice.innerHTML += ` <b>Ils portent l’adresse ${esc(S.phoneBase)}</b> : si elle change, il faudra les réimprimer.`;
+      confirmLabel.textContent = publicHttps
+        ? 'J’ai ouvert un de ces QR depuis un téléphone en données mobiles et confirmé que la page du karaoké répond.'
+        : 'Je confirme que les clients utiliseront le même Wi-Fi que le PC KaraFun.';
+      info.textContent = missing.length
+        ? 'Lien ou QR manquant pour certaines tables : vérifie la page du bar.'
+        : event && !tables.length ? 'Vérifie l’accès ci-dessous avant d’imprimer le QR de l’événement privé.'
+        : 'Vérifie l’accès ci-dessous avant d’imprimer : chaque QR contient le lien unique de sa table.';
+      if (hosted) {
+        document.getElementById('confirmBox').hidden = true;
+        if (!missing.length) info.textContent = 'Chaque QR contient le lien unique de sa table.';
+        printBtn.disabled = missing.length > 0;
+      }
+      confirmAccess.disabled = missing.length > 0;
+      confirmAccess.onchange = () => { printBtn.disabled = missing.length > 0 || !confirmAccess.checked; };
+      const eventCard = event ? `<div class="card event-card">${bar}
       <h2>Événement privé</h2>
       <p><b>Scanne avec ton propre téléphone pour choisir tes chansons 🎤</b></p>
       <img src="${esc(qrSrc(event))}" alt="QR de l’événement privé">
       <p>Chacun scanne une fois avec son téléphone et gère ses chansons. Page perdue : rescanne ce QR.</p>
       <p><b>${access}</b></p>
       <p class="url">${esc(event.url)}</p></div>` : '';
-    grid.innerHTML = eventCard + tables.map(t => `<div class="card">${bar}
+      grid.innerHTML = eventCard + tables.map(t => `<div class="card">${bar}
       <h2>${esc(t.name)}</h2>
       <p><b>Scanne pour chanter 🎤</b></p>
       ${t.url && t.qrUrl ? `<img src="${esc(qrSrc(t))}" alt="QR de ${esc(t.name)}">` : '<p>QR indisponible</p>'}
@@ -121,6 +183,74 @@
       <p><b>${access}</b></p>
       <p>Ton tour s'affiche sur ton téléphone</p>
       <p class="url">${t.url ? esc(t.url) : 'Lien indisponible'}</p></div>`).join('');
+    }
+
+    // Liste des tables du bar : absente d'une soirée unique et d'une version sans elle.
+    const el = id => document.getElementById(id);
+    let named = false;
+    function panel() {
+      if (!lasting) return;
+      const count = lasting.count;
+      el('lasting').hidden = false;
+      el('which').hidden = !count;
+      el('showLasting').setAttribute('aria-pressed', String(shown === 'lasting'));
+      el('showTonight').setAttribute('aria-pressed', String(shown === 'tonight'));
+      el('lastingTitle').textContent = count ? 'Tes QR sont prêts pour toutes les soirées' : 'Imprime tes QR une seule fois';
+      el('lastingText').textContent = count
+        ? `${count} table${count > 1 ? 's' : ''}. Imprime, colle un QR par table, et c’est fini : chaque soir, la table s’ouvre au premier scan.`
+        : 'Ils marchent à chaque soirée : tu les colles sur les tables, et tu n’y touches plus. Le client scanne, sa table s’ouvre.';
+      el('lastingSummary').textContent = count ? 'Ajouter, retirer ou renommer des tables' : 'Mes tables';
+      if (!count) el('lastingEdit').open = true;
+      named = named || count > 0;
+      el('countField').hidden = named;
+      el('namesField').hidden = !named;
+      el('useNames').hidden = named;
+      el('lastingNames').value = lasting.tables.map(t => t.name).join('\n');
+      if (lasting.places) el('lastingPlaces').value = lasting.places;
+      el('lastingSave').textContent = count ? 'Enregistrer la liste' : 'Préparer mes QR';
+      el('lastingRenew').hidden = !count;
+      el('lastingRisk').hidden = !count;
+      el('lastingProblem').textContent = lasting.error || '';
+    }
+    let sending = false;
+    async function change(route, body) {
+      if (sending) return;
+      sending = el('lastingSave').disabled = el('lastingRenew').disabled = true;
+      try {
+        lasting = await call(route, body);
+        shown = lasting.count ? 'lasting' : 'tonight';
+        el('lastingEdit').open = false;
+        panel();
+        cards();
+      } catch (error) { el('lastingProblem').textContent = error.message; }
+      sending = el('lastingSave').disabled = el('lastingRenew').disabled = false;
+    }
+    el('showLasting').onclick = () => { shown = 'lasting'; panel(); cards(); };
+    el('showTonight').onclick = () => { shown = 'tonight'; panel(); cards(); };
+    el('useNames').onclick = () => {
+      const count = Math.max(1, Math.min(59, Number(el('lastingCount').value) || 1));
+      named = true;
+      panel();
+      el('lastingNames').value = Array.from({ length: count }, (_, i) => `Table ${i + 1}`).join('\n');
+      el('lastingNames').focus();
+    };
+    el('lastingForm').onsubmit = event => {
+      event.preventDefault();
+      const places = Number(el('lastingPlaces').value);
+      if (!named) { change('/api/staff/lasting-qr', { count: Number(el('lastingCount').value), places }); return; }
+      const names = el('lastingNames').value.split('\n').map(name => name.trim()).filter(Boolean);
+      // Un nom changé est une autre table : son QR déjà collé ne marcherait plus.
+      const gone = lasting.tables.filter(t => !names.some(name => name.toLowerCase() === t.name.toLowerCase() || name === t.id)).map(t => t.name);
+      if (gone.length && !confirm(`${gone.length > 1 ? 'Les QR imprimés de ces tables ne marcheront' : 'Le QR imprimé de cette table ne marchera'} plus : ${gone.join(', ')}. Continuer ?`)) return;
+      change('/api/staff/lasting-qr', { names, places });
+    };
+    el('lastingRenew').onclick = () => {
+      if (confirm('Renouveler tous les QR ? Ceux déjà imprimés ne marcheront plus : il faudra tous les réimprimer. Les clients de ce soir gardent leur place.')) {
+        change('/api/staff/lasting-qr/renew', { confirmation: 'RENOUVELER LES QR' });
+      }
+    };
+    panel();
+    cards();
   } catch (e) {
     info.textContent = e.message;
     notice.textContent = 'QR codes indisponibles. Reviens à la page du bar pour vérifier la configuration.';

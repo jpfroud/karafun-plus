@@ -232,6 +232,9 @@
   .client .scan-address { font-weight: 800; overflow-wrap: anywhere; }
   .client #fatalScan { margin-top: 12px; }
   .client .scan-link { display: block; min-height: 44px; }
+  /* Une seule ligne, loin des boutons ; un texte trop long finit par « … ». */
+  .client .host-link { margin: 28px 0 0; text-align: center; font-size: 13px; }
+  .client .host-link a { display: inline-block; max-width: 100%; padding: 12px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   /* Carré avant même l'arrivée du QR : rien ne descend sous le doigt. */
   .client .transfer-qr { width: min(232px, 68vw); aspect-ratio: 1; margin: 12px auto 6px; padding: 8px; background: #fff; border-radius: 12px; }
   .client .transfer-qr img { display: block; width: 100%; height: auto; }
@@ -274,7 +277,7 @@
   .client .qlist li.first .num { color: #ffd166; }
   .client .qlist li.first .cover { box-shadow: 0 0 0 2px #ffc247; }
   /* File d'attente : la règle de l'ordre en une phrase, au-dessus de la file. */
-  .client #queueRule { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .client :is(#queueRule, #queueScreen) { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   /* Explication de « 1re fois », au-dessus de la file : la même pastille, puis la règle en une phrase. */
   .client #queueLegend { margin: 0 0 10px; padding: 8px 10px; border-radius: 12px; background: rgba(255,209,102,.07);
     border: 1px solid rgba(255,209,102,.2); color: var(--text); font-size: 13px; line-height: 1.7; }
@@ -561,12 +564,15 @@
       </details>
     </div>
     <button type="button" class="link-btn scan-link" id="scanLink" data-scan hidden data-i18n>Scanner un QR</button>
+    <!-- Mode hébergé : ligne de l'hébergeur, que le bar peut retirer (renderHostLink). -->
+    <p class="host-link" id="hostLinkBox" hidden><a id="hostLink" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a></p>
   </section>
 
   <section id="tab-queue" role="tabpanel" aria-labelledby="nav-queue" hidden>
     <div class="card">
       <p id="queueRule" hidden></p>
       <p id="queueLegend" hidden><span class="badge new"></span><span data-i18n>Pas encore chanté ce soir : passe en priorité.</span><span id="queueLegendLine" hidden></span></p>
+      <p id="queueScreen" hidden data-i18n>Un écran de la salle montre aussi qui chante et qui suit : prénoms, tables et heures.</p>
       <ul class="qlist" id="queueList"></ul>
       <p id="queueEmpty" class="empty-copy" hidden data-i18n>Aucune chanson en attente pour le moment.</p>
     </div>
@@ -1437,8 +1443,9 @@
     try { url = new URL(String(text).trim()); } catch (_) { return null; }
     const here = url.origin === new URL(location.href).origin;
     if ((!here && url.protocol !== 'https:') || url.username || url.password ||
-      !/^\/t\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname)) return null;
-    return { here, href: url.href.split('#')[0], host: url.host };
+      !/^\/[tq]\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname)) return null;
+    // `/q/` : QR de table imprimé une seule fois.
+    return { here, lasting: url.pathname.startsWith('/q/'), href: url.href.split('#')[0], host: url.host };
   }
 
   // Le lecteur du téléphone (Android), sinon le nôtre (iPhone). Rend les textes
@@ -1573,7 +1580,7 @@
       stopCamera();
       $('scanView').hidden = true;
       $('scanText').textContent = t('QR lu, un instant…');
-      openPlace(page.href);
+      if (page.lasting) openLasting(page.href); else openPlace(page.href);
     } else openOtherBar(page);
     return true;
   }
@@ -1588,6 +1595,23 @@
       await within(left, 1000);
     }
     location.replace(href);
+  }
+
+  // QR imprimé une seule fois : l'accès du soir se demande d'ici, sans passer par
+  // sa page, qui sortirait de l'application installée (portée /t/). Karaoké pas
+  // encore commencé : redemandé tant que le lecteur reste ouvert.
+  async function openLasting(href) {
+    const sheet = $('scanSheet'), waiting = () => sheet === $('scanSheet') && !$('sheet').hidden && !camera;
+    const [, , table, token] = new URL(href).pathname.split('/');
+    try {
+      const { url } = await post('/api/table/scan', { table: decodeURIComponent(table), token });
+      if (waiting()) openPlace(url);
+    } catch (error) {
+      if (!waiting()) return;
+      if (error.place) { openPlace(error.place); return; }
+      scanPaused(error.message);
+      if (error.code === 'NOT_OPEN') setTimeout(() => { if (waiting()) openLasting(href); }, 20000 + Math.random() * 10000);
+    }
   }
 
   // Autre adresse : montrée, jamais ouverte d'office. Dans l'icône d'un iPhone,
@@ -3081,6 +3105,7 @@
     $('tableAllButton').textContent = t('Voir toute la table ({n})', { n: people.length });
     renderSongAccess(people, others, full);
     renderTransfer();
+    renderHostLink(owned.length > 0);
     // Table complète : personne n'est invité à scanner ; revient si une place se libère.
     renderInvite(!individual && owned.length > 0 && !full);
     $('signalsBox').hidden = owned.length === 0;
@@ -3104,6 +3129,16 @@
     const freshInfo = renderInfos();
     signalAttention(renderAttention(), freshInfo);
     renderNameGate();
+  }
+
+  // Lien de l'hébergeur : seulement pour qui est inscrit, tout en bas de « Ma table ».
+  function renderHostLink(joined) {
+    const link = joined ? state.hostLink : null, node = $('hostLink');
+    $('hostLinkBox').hidden = !link;
+    if (!link) return;
+    const text = lang === 'en' && link.textEn || link.text;
+    if (node.textContent !== text) node.textContent = text;
+    if (node.getAttribute('href') !== link.url) node.setAttribute('href', link.url);
   }
 
   // Heure de fermeture annoncée par le bar et titres qui passeront encore.
@@ -4061,6 +4096,7 @@
     const ids = ownIds();
     $('qCount').textContent = queue.length ? `(${queue.length})` : '';
     $('queueEmpty').hidden = queue.length > 0;
+    $('queueScreen').hidden = !state?.roomScreen;
     // Titres déjà demandés en duo par ce téléphone.
     const requested = new Set(managedPeople().flatMap(person => list(person.sentJoinRequests).map(request => String(request.entryId))));
     const canAsk = managedPeople().length > 0;
@@ -5409,8 +5445,9 @@
   }
 
   // `heading` est une fonction pour que le titre suive la langue.
-  function renderSongs(heading, back = false) {
-    showCatalogView(() => `<div class="catalog-tools">${back ? `<button type="button" class="btn small" data-back>${esc(t('← Sélections'))}</button>` : ''}<b class="grow">${esc(heading())}</b></div>`
+  // `note` : phrase facultative entre le titre et la liste.
+  function renderSongs(heading, back = false, note = null) {
+    showCatalogView(() => `<div class="catalog-tools">${back ? `<button type="button" class="btn small" data-back>${esc(t('← Sélections'))}</button>` : ''}<b class="grow">${esc(heading())}</b></div>${note ? `<p class="empty-copy demo-empty">${esc(note())}</p>` : ''}`
       + (songs.length ? `<ul class="catalog-list">${songs.map((song, index) => {
         // Choix des titres d'une Battle : ceux déjà retenus sont marqués.
         const picked = battlePickMode && battleDraft.some(item => Number(item.songId) === Number(song.songId));
@@ -5432,8 +5469,20 @@
       if (number !== catalogRequest) return;
       songs = list(data);
       totalSongs = songs.length;
-      renderSongs(() => t('Résultats pour « {term} »', { term }));
+      const heading = () => t('Résultats pour « {term} »', { term });
+      if (!songs.length && state?.karafun?.demo) return suggestInDemo(number, heading);
+      renderSongs(heading);
     }).catch(error => { if (number === catalogRequest) catalogError(error); });
+  }
+
+  // Démonstration : le faux KaraFun a peu de titres. Une recherche sans résultat le dit
+  // et en propose deux, à toucher comme les autres.
+  async function suggestInDemo(number, heading) {
+    const some = await request('/api/catalog/highlights?type=featured').then(list, () => []);
+    if (number !== catalogRequest) return;
+    songs = some.slice(0, 2);
+    totalSongs = songs.length;
+    renderSongs(heading, false, songs.length ? () => t('Ce bar inventé n’a qu’une cinquantaine de titres. Essaie l’un de ces deux-là :') : null);
   }
 
   // Une seule lettre tapée : l'écran du catalogue est remplacé par ce rappel.
