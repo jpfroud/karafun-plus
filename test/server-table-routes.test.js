@@ -232,7 +232,7 @@ test('tables : premier démarrage, la table 1 et son QR sont créés et écrits 
   const saved = JSON.parse(f.memory.read('data/tables.json'));
   assert.equal(saved.version, 1);
   assert.equal(saved.baseUrl, null);
-  assert.deepEqual(saved.tables.map(t => [t.id, t.headcount, t.individual]), [['1', null, false]]);
+  assert.deepEqual(saved.tables.map(t => [t.id, t.headcount, t.individual]), [['1', 4, false]]);
   assert.match(saved.tables[0].secret, /^[A-Za-z0-9_-]{22}$/);
   assert.equal(saved.tables[0].secret, f.access.get('1'), 'le QR enregistré est celui que le serveur accepte');
   assert.equal(f.memory.read('data/tables.json.tmp'), undefined, 'écriture atomique : pas de fichier temporaire laissé');

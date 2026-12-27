@@ -1167,9 +1167,21 @@ function saveTables() {
   writeSmallFile(TABLE_FILE, JSON.stringify(data, null, 2), { disk: fs });
 }
 
+// Toute table dont le bar peut montrer le QR accepte des inscriptions tout de
+// suite : sans nombre de places, elle reçoit celui des QR imprimés, sinon 4,
+// comme sur la page du bar (« Personnes »). Un nombre donné par le bar ne bouge
+// pas ; « En solo » n'en a pas.
+const FACTORY_PLACES = 4;
+const usualPlaces = () => lastingQr.places() || FACTORY_PLACES;
+function seat(table) {
+  if (table.individual || table.headcount != null) return false;
+  table.headcount = usualPlaces();
+  return true;
+}
+
 function loadTables() {
   if (DEMO || !fs.existsSync(TABLE_FILE)) {
-    sched.table('1'); access.issue('1'); saveTables(); return;
+    seat(sched.table('1')); access.issue('1'); saveTables(); return;
   }
   const data = JSON.parse(fs.readFileSync(TABLE_FILE, 'utf8'));
   if (data.version !== 1 || !Array.isArray(data.tables)) throw new Error('Fichier des tables invalide');
@@ -5350,7 +5362,7 @@ function openLastingTable(req, res, body) {
       { code: 'NOT_OPEN', status: 409, bar, next: bar?.next, finished });
   }
   let table = sched.table(id, false);
-  if (!table || !access.get(id) || (table.headcount == null && !table.individual)) {
+  if (!table || !access.get(id)) {
     if (!table && sched.tables.size >= Scheduler.TABLE_LIMIT) {
       throw Object.assign(new Error('Toutes les tables sont prises ce soir : demande au bar.'), { code: 'TABLE_LIMIT', status: 409 });
     }
@@ -5362,8 +5374,7 @@ function openLastingTable(req, res, body) {
       table = sched.table(id);
       table.name = name;
     }
-    // Sans nombre de places, personne ne pourrait s'y inscrire.
-    if (table.headcount == null && !table.individual) sched.setHeadcount(id, lastingQr.places(), 'staff');
+    seat(table);
     if (!access.get(id)) access.issue(id);
     sched.version++;
     saveTables();
@@ -6533,6 +6544,11 @@ function movePeople(body) {
   // Une table sans secret ferait échouer toutes les sauvegardes : son QR
   // vient dans le même pas, quoi qu'il arrive ensuite.
   if (!access.get(done.target.id)) access.issue(done.target.id);
+  // Table neuve : aussi des places pour les amis, pas seulement pour les déplacés.
+  if (done.target.created && !done.target.individual) {
+    const table = sched.table(done.target.id, false);
+    table.headcount = Math.max(table.headcount, usualPlaces());
+  }
   let closed = false;
   if (body.closeSource === true) {
     soloInvitations.revokeTable(source.id);
@@ -8617,6 +8633,7 @@ const handlers = {
     if (!access.get(t.id)) access.issue(t.id);
     if (body.headcount) sched.setHeadcount(t.id, body.headcount, 'staff');
     if ('individual' in body) t.individual = !!body.individual;
+    seat(t);
     saveTables();
     return { ok: true };
   },
@@ -8626,7 +8643,13 @@ const handlers = {
   'POST /api/staff/lasting-qr': async (req, res, body) => {
     requireLastingEvenings();
     res.nightAlreadySaved = true;
+    const first = !lastingQr.places();
     lastingQr.save({ names: body.names, count: body.count, places: body.places });
+    // Première liste : une table encore vide au nombre d'usine (la 1 d'une
+    // installation neuve) prend celui que le bar vient de choisir.
+    const seated = first ? [...sched.tables.values()].filter(t => lastingQr.has(t.id) && t.headcount === FACTORY_PLACES && !sched.tableSingers(t.id).length) : [];
+    for (const table of seated) table.headcount = usualPlaces();
+    if (seated.length) { sched.version++; saveTables(); res.nightAlreadySaved = false; }
     const { count } = lastingQr.view();
     sched.note(count ? `QR à imprimer une seule fois : ${count} table${count > 1 ? 's' : ''} dans la liste.` : 'QR à imprimer une seule fois : liste vidée, ils ne marchent plus.', 'staff');
     return lastingQrView();
@@ -8725,6 +8748,7 @@ const handlers = {
       const t = sched.table(String(i));
       if (!access.get(t.id)) access.issue(t.id);
       if (body.headcount) sched.setHeadcount(t.id, body.headcount, 'staff');
+      seat(t);
     }
     const comptoir = sched.table('Comptoir');
     if (!access.get(comptoir.id)) access.issue(comptoir.id);
@@ -10206,6 +10230,8 @@ function startNight() {
     } else noteClosedRepair(startupRepair.id, startupRepair);
   }
   ensureSoloGroup();
+  // Tables d'une version d'avant, enregistrées sans nombre de places.
+  if ([...sched.tables.values()].filter(seat).length) saveTables();
   // Soirée reprise d'une version sans journal : ses inscriptions y sont
   // reportées à leur heure, pour que les présences restent justes.
   if (previousNight && !resumed) {
