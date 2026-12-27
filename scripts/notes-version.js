@@ -4,6 +4,8 @@
 // (.github/RELEASE.md, « Écrire les notes et le bilan »).
 //   node scripts/notes-version.js <vX.Y.Z> [notes.md]  vérifie docs/versions/<vX.Y.Z>.md ;
 //                                                      avec un second nom, y écrit les notes publiées
+//                                                      (sans ce fichier : version d'entretien
+//                                                      seulement, scripts/version-entretien.js)
 //   node scripts/notes-version.js --empreinte          empreinte du code de la rotation, à
 //                                                      recopier sous le bilan
 // Le bilan porte l'empreinte du code qu'il a jugé : la rotation change ensuite,
@@ -12,6 +14,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { notesEntretien } = require('./version-entretien');
 
 const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/;
 const BILAN = '## Bilan de rotation';
@@ -39,7 +42,12 @@ function notesDe(root, version) {
   const name = `docs/versions/${version}.md`;
   let text;
   try { text = fs.readFileSync(path.join(root, name), 'utf8').replace(/\r\n/g, '\n'); }
-  catch (error) { throw new Error(error.code === 'ENOENT' ? `${name} manque : écris les notes de cette version.` : `${name} illisible (${error.code}).`); }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw new Error(`${name} illisible (${error.code}).`);
+    // Sans fichier : seulement une version d'entretien, dont les notes s'écrivent seules.
+    try { return notesEntretien(root, version, avant => notesDe(root, avant)); }
+    catch (raison) { throw new Error(`${name} manque : écris les notes de cette version (pas une version d’entretien : ${raison.message}).`); }
+  }
   const parts = text.split(`\n${BILAN}\n`);
   if (parts.length !== 2) throw new Error(`${name} doit avoir une fois la partie « ${BILAN} ».`);
   const notes = parts[0].trim();

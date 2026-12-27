@@ -120,6 +120,8 @@ test('W2 jetons au moindre droit', () => {
     'securite.yml/trivy-depot/security-events',
     'securite.yml/trivy-image/security-events',
     'veille-versions.yml/veille/issues',
+    'version-entretien.yml/examiner/actions',
+    'version-entretien.yml/publier/actions',
   ], 'droits d’écriture des jobs');
 });
 

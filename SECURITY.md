@@ -28,6 +28,7 @@ plus et refuse de l'installer.
 | Dépendances npm (application et `tools/lint`), actions, images Docker | Dependabot chaque jour, une heure par écosystème (actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
 | Nouvelles LTS, fins de support, outils hors Dependabot, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
 | Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
+| Versions d'entretien | Chaque nuit : une version de correctif sort seule quand rien de livré n'a changé à part des mises à jour de dépendances ([ci-dessous](#versions-dentretien)) | `.github/workflows/version-entretien.yml` |
 | Entretien | Toutes les trois heures : une analyse ou une suite d'essais en échec est relancée une fois ; ce qui attend une personne tient dans une seule issue ([ci-dessous](#ce-qui-attend-une-personne)) | `.github/workflows/entretien.yml` |
 | Code | CodeQL (JavaScript, Python, workflows, anciennes sources Java de `solver/`), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
 | JavaScript | ESLint, règles de correction seulement (`npm run lint`), à chaque PR | `.github/workflows/ci.yml`, `tools/lint/eslint.config.js` |
@@ -104,11 +105,12 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
   l'image et compare ses décisions à celles du Node du runner (V33 à V35 de
   `test/verifier-image.sh`) : elle voit un Node de l'image qui décide autrement, pas un
   changement commun aux deux.
-- **Le dernier garde-fou est la publication**, décidée à la main : rien n'arrive au
-  bar avant. [Avant de publier](.github/RELEASE.md#avant-de-publier) y fait lancer
+- **Le dernier garde-fou est la publication**, décidée à la main ou, pour les
+  dépendances seules, par les [versions d'entretien](#versions-dentretien) : rien
+  n'arrive au bar avant. [Avant de publier](.github/RELEASE.md#avant-de-publier) y fait lancer
   `node test/comparer-images.js <dernier tag>`, qui compare les décisions de
   l'ancienne et de la nouvelle image, puis essayer la télécommande KaraFun si Node a
-  changé. Deux choses lui échappent, dites au même endroit : l'autre architecture, et
+  changé et que `test/essai-liaison.js` ne prouve pas la même liaison. Deux choses lui échappent, dites au même endroit : l'autre architecture, et
   le Node du kit Windows. La publication échoue si la version majeure de Node de
   l'image n'est pas celle de l'étiquette du `Dockerfile`.
 - **Comment monter.** D'un seul tenant, dans une PR : `Dockerfile`, CI, tests et
@@ -130,10 +132,40 @@ Le workflow « Entretien » (`scripts/entretien.js`) passe toutes les trois heur
 - **Une seule issue**, « Entretien », assignée au propriétaire du dépôt : une PR de
   Dependabot qui échoue deux fois, une PR à relire (version majeure, action GitHub,
   Socket.IO) ouverte depuis un jour, une PR restée en retard depuis trois
-  jours, ou `main` et l'image publiée en échec. Un message seulement pour une
+  jours, `main` et l'image publiée en échec, ou une version d'entretien due qui n'a
+  pas pu sortir (deux passages en échec en trois jours). Un message seulement pour une
   nouveauté ; elle se ferme seule. La « Veille des versions » garde la sienne.
 - **S'il ne peut pas lire GitHub**, après trois essais, son exécution échoue : le
   silence ne veut jamais dire « tout va bien ».
+
+## Versions d'entretien
+
+Le workflow « Version d'entretien » publie sans personne un correctif de dépendance.
+Conditions, alertes et arrêt : `.github/RELEASE.md`, « Les versions d'entretien ».
+
+**Une dépendance piégée.** Avant, une personne lançait la publication, sans relire le
+contenu des paquets. Ce qui retient un attaquant est le même :
+
+- **le délai de 7 jours** avant que Dependabot propose une version : les versions piégées
+  sont en général retirées avant. Une mise à jour de sécurité n'attend pas ce délai ;
+- **les contrôles** : commit créé et signé par GitHub pour Dependabot, revue des
+  dépendances, `npm audit`, Trivy, suite complète, puis les mêmes décisions et la même
+  liaison KaraFun dans l'ancienne et la nouvelle image ;
+- **ce qui n'est jamais pris seul** : version majeure, paquet ajouté ou retiré, autre source
+  que le registre npm, script d'installation, pile Socket.IO, tout autre fichier livré ;
+- **une version par semaine au plus**, et elle ne s'installe pas d'elle-même : un gérant, ou le
+  suivi à distance qu'il a accepté, la demande ;
+- **le retour en arrière** : marquée « Pre-release », la version n'est plus installable et
+  plus aucune ne sort seule avant celle d'une personne.
+
+**Les droits.** Les nouvelles images tournent dans un job en lecture seule. Les deux autres
+jobs n'exécutent que des scripts de `main`, sans dépendance installée ; leur droit
+`actions: write` lance des workflows, il ne pousse ni code ni image. « Release » garde ses
+propres droits et refait tous ses contrôles, sur le commit exact qui a été comparé.
+
+**Ce qui reste.** Un piège resté discret plus de 7 jours et invisible aux analyses passerait,
+comme avec une publication à la main. Le Node du kit Windows est celui du jour de la
+publication : ses étapes de liaison sont essayées, mais pas comparées à celles d'avant.
 
 ## Chaîne d'approvisionnement
 
@@ -362,7 +394,8 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 - **Fusions automatiques et workflows de `main`** : la fusion est activée avec
   le jeton du workflow ; GitHub ne relance alors ni « Tests », ni « CodeQL », ni
   « Sécurité » sur `main` pour ce commit. Ils ont tourné sur la PR, à jour avec
-  `main`, et « CodeQL » et « Sécurité » repassent chaque lundi.
+  `main`, « CodeQL » et « Sécurité » repassent chaque lundi, et une version d'entretien
+  exige les trois verts sur ce commit : son workflow les lance.
 - **Accepter une faille signalée** : « Sécurité OK » refuse toute faille élevée
   ou critique corrigeable. Pour en accepter une (par exemple dans Socket.IO
   2.x, corrigée seulement dans une version majeure), l'ajouter à `.trivyignore`
