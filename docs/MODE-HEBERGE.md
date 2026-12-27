@@ -199,6 +199,25 @@ Sur une installation neuve, la page du bar ouvre seule un guide en huit étapes,
 
 La réponse ne contient ni code KaraFun, ni prénom, ni titre. Un guide rouvert plus tard garde `done` à `true`, et `step` suit l'écran.
 
+## Les QR imprimés une seule fois
+
+Le bar imprime les QR de ses tables une fois, et ils marchent à chaque soirée. Son adresse ne doit donc jamais changer. Une soirée unique (`oneNight`) n'en propose pas.
+
+**Ce que ton entrée laisse passer.** Comme `/t/…`, sans connexion : les adresses `/q/<table>/<jeton>`, et `POST /api/table/scan`. La page charge aussi `/app.css` et le logo du bar.
+
+**Soirée pas encore ouverte.** Avec `clientAccess.open` à `false`, le téléphone lit « Le karaoké n’a pas encore commencé. », avec le nom et le logo du bar. La page redemande toutes les 20 à 30 secondes, seulement quand elle est à l'écran, et s'ouvre seule.
+
+**Répondre sans réveiller l'application.** Ton entrée peut dire elle-même la même phrase quand aucune soirée n'est ouverte :
+
+- à l'ouverture d'une adresse `/q/…`, une page à toi, qui se recharge toute seule à la même adresse ;
+- à `POST /api/table/scan`, une page étant déjà ouverte : `409` et ce JSON.
+
+```json
+{ "code": "NOT_OPEN", "error": "Le karaoké n’a pas encore commencé.", "bar": { "name": "Le Petit Bar", "logo": null } }
+```
+
+**Garder.** La liste et le secret du bar sont dans `data/qr-tables.json` : un exemplaire refait sans ce fichier rend inutiles tous les QR déjà collés. L'adresse d'un QR vaut un accès : ne l'écris pas dans tes journaux.
+
 ## Le rapport d'état
 
 `GET /api/staff/report`, avec la clé du bar dans l'en-tête `x-staff-key`, dit où en est le bar : `200` et un objet JSON, `403` sans la clé. Un bar sur son propre serveur a la même lecture ; en mode PC, la route n'existe pas (`404`). La lire ne change rien et ne compte pas comme une activité.

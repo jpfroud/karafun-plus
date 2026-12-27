@@ -283,6 +283,7 @@
     <p class="small">Chaque table dispose de son propre QR code, affiché en grand depuis l’écran Accueil. Tu peux aussi les vérifier et les imprimer tous ensemble.</p>
     <div class="access-address"><div class="small muted" id="phoneLabel">Adresse utilisée pour les QR codes</div><div id="phoneBase" class="address"></div><p class="small" id="accessMode" role="status"></p></div>
     <p class="small muted">Aux tables ordinaires, un téléphone peut inscrire plusieurs personnes. Dans « En solo », chaque personne utilise son propre téléphone et gère seulement ses chansons.</p>
+    <p class="small" id="lastingQrState" hidden></p>
     <a class="btn small print-link" href="/print" target="_blank" id="printLink">Vérifier et imprimer les QR</a>
     <details class="disclosure"><summary id="baseSummary">Configurer l’adresse des QR</summary>
       <label class="field" for="ipSel" id="localBaseLabel">Wi-Fi local uniquement</label>
@@ -1861,7 +1862,7 @@
       previous.length ? `${plural(previous.length, 'personne')} de cette soirée-là ${previous.length > 1 ? 'sont encore inscrites' : 'est encore inscrite'}${titles ? `, avec ${plural(titles, 'titre')} en attente` : ', sans titre en attente'}.` : '',
       suspended ? (previous.length ? 'Envoi automatique suspendu : retire qui n’est plus là, puis réactive l’envoi.' : SUSPENDED_CHECK) : '']
       : [`Nouvelle soirée automatique à ${hhmm(banner.at)}.`, suspended ? SUSPENDED_CHECK : '',
-        `${archivedText(banner, false)} Les QR de tables de cette soirée ne servent plus.`,
+        `${archivedText(banner, false)} ${S.lastingQr?.count ? 'Les QR imprimés une seule fois marchent toujours, les autres ne servent plus.' : 'Les QR de tables de cette soirée ne servent plus.'}`,
         banner.privateEvent ? 'Le QR de l’événement privé, même imprimé, ne sert plus : réactive l’événement pour en avoir un nouveau.' : '',
         // Nouvelle soirée automatique : toutes les options du bar sont revenues à leur valeur d'origine.
         banner.defaults === true ? 'Options remises par défaut.' : ''];
@@ -3187,6 +3188,12 @@
     $('staffPhones').hidden = !S.staffPhones;
     $('staffPhonesCount').textContent = S.staffPhones > 1 ? `${S.staffPhones} téléphones gardent l’accès d’un soir à l’autre.` : 'Un téléphone garde l’accès d’un soir à l’autre.';
     $('printLink').href = '/print' + kq;
+    // QR imprimés une seule fois ; absents d'une soirée unique et de l'assistance.
+    const lasting = S.lastingQr;
+    $('lastingQrState').hidden = !lasting;
+    $('lastingQrState').textContent = !lasting ? '' : lasting.error || (lasting.count
+      ? `${lasting.count} table${lasting.count > 1 ? 's ont' : ' a'} un QR imprimé une seule fois : il marche à chaque soirée, et la table s’ouvre au premier scan.`
+      : 'Tu peux imprimer les QR des tables une seule fois, pour toutes les soirées.');
     $('statsLink').href = '/stats' + kq;
     const opts = S.ips.map(ip => `http://${ip.address}:${S.port}`);
     if (document.activeElement !== $('ipSel')) {
@@ -3499,7 +3506,7 @@
     const stops = [S.settings?.auto && sentLeft ? 'L’envoi automatique sera coupé : titres encore dans KaraFun à vérifier. Réactive-le dans « Plus » ensuite.' : '',
       S.settings?.autoPlay && S.closing ? 'La lecture automatique sera coupée et l’heure de fermeture retirée.' :
         S.settings?.autoPlay ? 'La lecture automatique sera coupée.' : S.closing ? 'L’heure de fermeture sera retirée.' : ''].filter(Boolean);
-    if (!confirm([`Supprimer les ${S.tables.length} tables, tous les chanteurs et leurs chansons ? Les anciens QR ne fonctionneront plus.`,
+    if (!confirm([`Supprimer les ${S.tables.length} tables, tous les chanteurs et leurs chansons ? ${S.lastingQr?.count ? 'Les QR montrés ce soir ne fonctionneront plus ; ceux imprimés une seule fois restent.' : 'Les anciens QR ne fonctionneront plus.'}`,
       ...stops, 'Cette action ne peut pas être annulée.'].join(' '))) return;
     try {
       const result = await post('/api/staff/tables-clear', { confirmation: 'SUPPRIMER TOUTES LES TABLES' });

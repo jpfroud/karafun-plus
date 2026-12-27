@@ -1661,8 +1661,9 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
   const routes = [...source.matchAll(/^ {2}'POST (\/api\/table\/[^']+)'/gm)].map(m => m[1]);
   // Un prénom par téléphone (18 décembre 2026) : ses deux routes ont leurs
   // propres cas (« un prénom par téléphone : routes du téléphone… »). Le lien
-  // vers un autre navigateur aussi (phone-alerts-server.test.js).
-  const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/solo/open', '/api/table/enter',
+  // vers un autre navigateur aussi (phone-alerts-server.test.js), et le QR de
+  // table imprimé une seule fois (lasting-qr.test.js).
+  const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/solo/open', '/api/table/enter', '/api/table/scan',
     '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link'];
   const listed = source.match(/p\.startsWith\('\/api\/table\/'\) && !\[([^\]]+)\]\.includes\(p\)/);
   assert.ok(listed, 'liste des routes à contrôle propre introuvable');

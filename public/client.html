@@ -1442,8 +1442,9 @@
     try { url = new URL(String(text).trim()); } catch (_) { return null; }
     const here = url.origin === new URL(location.href).origin;
     if ((!here && url.protocol !== 'https:') || url.username || url.password ||
-      !/^\/t\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname)) return null;
-    return { here, href: url.href.split('#')[0], host: url.host };
+      !/^\/[tq]\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname)) return null;
+    // `/q/` : QR de table imprimé une seule fois.
+    return { here, lasting: url.pathname.startsWith('/q/'), href: url.href.split('#')[0], host: url.host };
   }
 
   // Le lecteur du téléphone (Android), sinon le nôtre (iPhone). Rend les textes
@@ -1578,7 +1579,7 @@
       stopCamera();
       $('scanView').hidden = true;
       $('scanText').textContent = t('QR lu, un instant…');
-      openPlace(page.href);
+      if (page.lasting) openLasting(page.href); else openPlace(page.href);
     } else openOtherBar(page);
     return true;
   }
@@ -1593,6 +1594,23 @@
       await within(left, 1000);
     }
     location.replace(href);
+  }
+
+  // QR imprimé une seule fois : l'accès du soir se demande d'ici, sans passer par
+  // sa page, qui sortirait de l'application installée (portée /t/). Karaoké pas
+  // encore commencé : redemandé tant que le lecteur reste ouvert.
+  async function openLasting(href) {
+    const sheet = $('scanSheet'), waiting = () => sheet === $('scanSheet') && !$('sheet').hidden && !camera;
+    const [, , table, token] = new URL(href).pathname.split('/');
+    try {
+      const { url } = await post('/api/table/scan', { table: decodeURIComponent(table), token });
+      if (waiting()) openPlace(url);
+    } catch (error) {
+      if (!waiting()) return;
+      if (error.place) { openPlace(error.place); return; }
+      scanPaused(error.message);
+      if (error.code === 'NOT_OPEN') setTimeout(() => { if (waiting()) openLasting(href); }, 20000 + Math.random() * 10000);
+    }
   }
 
   // Autre adresse : montrée, jamais ouverte d'office. Dans l'icône d'un iPhone,

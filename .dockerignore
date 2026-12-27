@@ -37,6 +37,7 @@
 !lib/first-steps.js
 !lib/assist.js
 !lib/hosted.js
+!lib/lasting-qr.js
 !lib/song-allowance.js
 !lib/report.js
 !lib/remote-watch.js

@@ -863,6 +863,10 @@
 
     // Messages renvoyés par le serveur aux téléphones des chanteurs.
     errors: {
+      'Ce QR ne sert plus. Demande le nouveau QR au bar.': 'This QR code no longer works. Ask the bar for the new one.',
+      'Le karaoké n’a pas encore commencé.': 'The karaoke hasn’t started yet.',
+      'Toutes les tables sont prises ce soir : demande au bar.': 'All tables are taken tonight: ask the bar.',
+      'Trop d’essais : réessaie dans une minute.': 'Too many attempts: try again in a minute.',
       'Ce navigateur ne permet pas de recevoir les notifications.': 'This browser can’t receive notifications.',
       'Scanne le QR code de ta table pour consulter le catalogue.': 'Scan your table’s QR code to browse the catalogue.',
       'Beaucoup de recherches en ce moment. Réessaie dans quelques secondes.': 'Many people are searching right now. Try again in a few seconds.',
