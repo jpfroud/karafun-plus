@@ -758,7 +758,7 @@ class Scheduler {
       const p = this.people.get(pid);
       return p ? [pid, p.group, p.withdrawnAt, p.sung, p.duetGuestCount || 0,
         p.lastAppearanceTurn || 0, this._isPresenceRetry(p), this._deferralKey(p),
-        p.over, p.held, p.song?.entryId || null, this._duetKey(p.song),
+        p.over, p.held || 0 /* compteur retiré, encore dans l'empreinte d'une sauvegarde d'avant */, p.song?.entryId || null, this._duetKey(p.song),
         (p.backlog || []).map(song => [song.entryId, this._duetKey(song)])] : [pid];
     });
   }
@@ -1209,7 +1209,7 @@ class Scheduler {
     }
     const p = {
       id: id(), token: token(), name, tableId: t.id, photo: photo || null,
-      joinedAt: Date.now(), song: null, backlog: [], sung: 0, over: 0, held: 0,
+      joinedAt: Date.now(), song: null, backlog: [], sung: 0, over: 0,
       confirmedAt: 0, duet: null, duetOf: null, invite: null, lastSeen: Date.now(),
       privateNote: '', withdrawnAt: null, lastAppearanceTurn: 0, placeTurn: 0,
     };

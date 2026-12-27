@@ -1939,7 +1939,7 @@ test('priorité avant un titre chargé : « Je suis là » déjà donné tient, 
   s.songEnded(stage.ids);
   s.confirm(people.Karim);
   s.commit(s.select()); // Karim
-  assert.equal(maud.held, 0, 'pas compté absent pendant la priorité');
+  assert.equal(maud.presenceSkips || 0, 0, 'pas compté absent pendant la priorité');
   assert.equal(s.reservedNext?.personId, maud.id);
   assert.equal(s.select()?.song.entryId, loaded.song.entryId, 'sa confirmation suffit pour partir');
 });

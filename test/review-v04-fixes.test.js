@@ -509,8 +509,8 @@ test('« Je suis là » obligatoire : un passage repoussé n’est pas compté a
   const sel = s.select();
   assert.equal(sel.ids[0], third.ids[0]);
   s.commit(sel);
-  assert.equal(deferred.held, 0, 'le report n’est pas une absence');
-  assert.equal(s.people.get(second.ids[0]).held, 1, 'celui qui n’a pas confirmé devant compte bien');
+  assert.equal(s.presenceSkipsOf(deferred), 0, 'le report n’est pas une absence');
+  assert.equal(s.presenceSkipsOf(s.people.get(second.ids[0])), 0, 'rien ne lui a été demandé : il ne compte pas non plus');
 });
 
 test('« Je suis prêt » n’est pas défait quand le passage suivant n’est finalement pas chanté', () => {

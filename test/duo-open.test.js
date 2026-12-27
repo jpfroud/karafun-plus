@@ -876,22 +876,24 @@ test('« Je suis là » obligatoire et « Duos uniquement » : l’auteur d’un
   duoOnly = true;
   others.forEach((p, i) => { for (let j = 1; j <= 3; j++) s.chooseSong(p, song(200 + 10 * i + j, `${p.name} ${j}`), 'append'); });
   assert.equal(s.Q[0], lea.id, 'Léa en tête de la file, son titre retenu');
-  const recul = () => s.log.filter(line => line.msg === 'Léa n\'a pas confirmé sa présence : recule de 3 places').length;
   for (let k = 0; k < 8; k++) {
     others.forEach(p => s.confirm(p));
     const sel = s.select();
     assert.ok(sel && !sel.ids.includes(lea.id), 'les autres chantent, pas Léa');
     s.commit(sel);
-    assert.equal(lea.held, 0, 'jamais comptée absente : elle ne pouvait pas partir');
+    assert.equal(s.presenceSkipsOf(lea), 0, 'jamais comptée absente : elle ne pouvait pas partir');
   }
-  assert.equal(recul(), 0, 'aucune fausse note de présence au journal du bar');
+  const noted = () => s.log.filter(line => /Léa n'a pas confirmé/.test(line.msg)).length;
+  assert.equal(noted(), 0, 'aucune fausse note de présence au journal du bar');
   assert.equal(s.Q[0], lea.id, 'elle garde sa place sans partir');
   assert.equal(open.duet.state, 'open');
-  // Témoin : hors « Duos uniquement », son titre pourrait partir ; sans sa
-  // confirmation, la règle « Je suis là » la compte comme tout le monde.
+  // Hors « Duos uniquement », son titre pourrait partir : d'autres passent
+  // devant elle, mais on ne lui a rien demandé, rien ne l'accuse (défaut 6 de
+  // la soirée d'essai du 27 décembre 2026).
   duoOnly = false;
   for (let k = 0; k < 2; k++) { others.forEach(p => s.confirm(p)); s.commit(s.select()); }
-  assert.equal(recul(), 1, 'pouvant partir sans confirmer, elle recule de 3 places au 2e passage devant elle');
+  assert.equal(noted(), 0, 'aucune demande ne lui a été faite : aucun « recule de 3 places »');
+  assert.equal(s.Q[0], lea.id);
 });
 
 test('priorité du bar sur un duo ouvert, puis « Duos uniquement » : en attente et notée au journal du bar', () => {

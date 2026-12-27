@@ -421,7 +421,7 @@ En service par défaut depuis la v4.0.0 (`opts.waitLine`, `lib/scheduler/line.js
 - `opts.lineFirstFirst` (case « Premiers passages d’abord », coupée par défaut, demandée le même jour pour pouvoir y revenir) range avant tous les autres les passages dont aucun chanteur n'est encore monté sur scène.
 - Bonus et malus : 10 minutes d'avance ou de retard par niveau (`LINE_BONUS_MIN`), ceux de la personne et de sa table ajoutés, bornés à ±3.
 - Le repère de la place (`placeTurn`, tour du dernier titre de la personne) est posé par `_commit`, rendu par `rollbackUnplayed`, échangé par `giveSpot` (dans ce mode, on ne cède que la place d'un titre en attente, jamais à quelqu'un qui passerait déjà devant avec sa propre place, `_lineOwnPlace` : son titre, une place déjà reçue, sinon une demande faite maintenant) et sauvegardé.
-- Mesures de l'alternance (rejeux sans gestes du bar) : sans ses deux bornes, 13 et 6 doublements de plus par quelqu'un qui avait déjà chanté (15 octobre, 18 décembre) ; avec elles, 23 → 17 passages de suite d'une même table le 18 décembre et 10 → 6 le 19, pour un doublement de plus chaque soir, et rien le 15 octobre (une table de huit sur seize chanteurs).
+- Mesures de l'alternance (rejeux sans gestes du bar) : sans ses deux bornes, 13 et 6 doublements de plus par quelqu'un qui avait déjà chanté (15 octobre, 18 décembre) ; avec elles, 23 → 17 passages de suite d'une même table le 18 décembre et 10 → 6 le 19, pour un doublement de plus chaque soir, et rien le 15 octobre (une table de huit sur seize chanteurs). Mesuré de nouveau le 27 décembre 2026 avec un écart illimité au lieu d'une chanson (`LINE_TABLE_TURN_SONGS`) : 12 → 10 passages de suite le 15 octobre, mais trois personnes y voient leur plus longue attente s'allonger de 6 à 10 minutes ; soirées inventées de 8 tables, 10 → 4 sur 54 titres, attente moyenne égale, équilibre 0,9255 → 0,9205. Le propriétaire a choisi de garder une chanson d'écart.
 - « Premiers passages d’abord » cochée, le 18 décembre : 11 personnes au lieu de 6 restent une heure sans monter sur scène.
 - Limites connues, notées dans `TODOS.md` : pas de plafond de passages par tour pour l'invité de plusieurs duos (seul l'espacement le retient), les personnes d'une table qui domine la soirée se suivent encore, et la prévision lointaine d'une file avec bonus ou malus est une estimation.
 
@@ -633,8 +633,16 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 
 ### « Je suis là »
 
-- L'option « Je suis là » ne demande confirmation qu'à la personne qui passe **juste après** celle sur scène ; pour un duo, la réponse de l'un des deux suffit (`confirmedForTurn`).
+- L'option « Je suis là » demande confirmation à la personne qui passe **juste après** celle sur scène ; pour un duo, la réponse de l'un des deux suffit (`confirmedForTurn`).
 - Depuis v0.3.0 elle **ne bloque plus** : sans réponse `presenceGraceSec` secondes (30 par défaut) après que la scène s'est libérée, `skipUnconfirmed` laisse passer le passage suivant et marque la personne `presenceRetry` ; la prévision (`_forecast`), `select()` et `_commit` la replacent juste après ce passage, comme prochaine annoncée.
+- Depuis la v4.10.0, la scène n'attend plus une personne muette quand une autre est là (`askPresence`, `letPresentPass`, server.js). Décision de l'utilisateur, 27 décembre 2026, bilan chiffré vu (3 personnes sur 501 perdent un passage, 49 en gagnent un) : seulement quand « Exiger « Je suis là » » est coché. Décoché, comme d'origine, rien ne change :
+  - Scène vide : dix secondes sans réponse, la demande part aussi à la suivante, puis à la suivante, quatre au plus. Pendant une chanson : à une seule de plus, 45 s avant la fin.
+  - Fin d'une chanson : la prochaine garde 25 s (`PRESENCE_END_MS`), même si une autre est déjà là. Son téléphone sonne une seconde fois (`presenceNow`).
+  - La mieux placée de celles qui ont répondu chante ; la personne muette revient juste après elle. Une personne demandée en second et qui ne chante pas garde sa place, sans absence comptée.
+  - Son absence n'est comptée qu'au bout de ses `presenceGraceSec`, jamais pour quelqu'un sans téléphone, et pas plus vite qu'avant (`absenceCounts`).
+  - `presenceFollowers` prend les passages que la file aurait choisis un par un. Aucun pendant un geste du bar (priorité, ordre fixé), pour un « Pas prêt », ni pour quelqu'un qui a chanté dans les `spacingSongs` dernières chansons : la règle d'origine s'applique.
+  - « Recule de 3 places » (`held`) est retiré : il ne changeait que `Q`, lue à égalité parfaite seulement, et accusait des gens à qui rien n'avait été demandé.
+  - Prix connu : qui répond après ces 25 s, quand une autre personne est déjà là, chante une chanson plus tard. Mesure : `node test/scene-vide.js --avant <révision>`.
 - Une « Priorité » du bar sur ce titre l'emporte : tant qu'elle tient, `_isPresenceRetry` ne le compte plus comme passé (la demande « Je suis là » lui revient, `skipUnconfirmed` met fin à la priorité sans réponse).
 - Au bout de `presenceMaxSkips` manques (3), le titre est retiré et `maybeGone` alerte le bar (« Toujours là » / « Marquer parti »).
 - Un titre retiré faute de « Je suis là » (`presence-max`) n'est jamais un échange : le titre suivant de la liste, ou un titre rechoisi, part avec `readySerial` égal au compteur (la patience ne protège plus l'attente d'avant).
@@ -643,7 +651,7 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 - Son message nomme la personne (`personRef`) et donne son prochain passage (`presenceFollowUp` : premier passage de `presenceView` où elle chante, titre ou duo, « redemandera « Je suis là » » ou « présence déjà confirmée » selon `confirmedForTurn`, rien si l'option est coupée ; sans titre à son nom, un titre à rechoisir sur son téléphone).
 - Alerte déjà fermée : « Alerte déjà fermée pour … », avec le passage déjà dans KaraFun (`pending`/`tracked`) ou la même suite.
 - Personne déjà partie : refus (`ok: false`) qui renvoie à « Réactiver » puis à un titre à rechoisir.
-- Limites connues : une personne partie sans être marquée, avec plusieurs titres, laisse la scène libre `presenceGraceSec` à chaque manque, jusqu'à « Marquer parti » ; un titre rechoisi pendant l'envoi d'un passage ensuite annulé, ou un départ (« Parti » du bar, ou `POST /api/leave`) suivi d'un retour, ou « Vider toutes les chansons », avant que KaraFun ait confirmé le retrait du titre en route, ne suivent pas exactement les règles d'échange : `rollbackUnplayed` peut rendre l'attente d'avant.
+- Limites connues : une personne partie sans être marquée, avec plusieurs titres, laisse la scène libre `presenceGraceSec` à chaque manque si personne d'autre ne répond, jusqu'à « Marquer parti » ; un titre rechoisi pendant l'envoi d'un passage ensuite annulé, ou un départ (« Parti » du bar, ou `POST /api/leave`) suivi d'un retour, ou « Vider toutes les chansons », avant que KaraFun ait confirmé le retrait du titre en route, ne suivent pas exactement les règles d'échange : `rollbackUnplayed` peut rendre l'attente d'avant.
 
 ### Notifications du téléphone
 

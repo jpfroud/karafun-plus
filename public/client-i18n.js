@@ -67,6 +67,10 @@
       'Envoyer': 'Send',
       'Refuser sans rien dire': 'Just decline',
       // Notifications du téléphone et du navigateur (alerts.js).
+      'C’est au tour de {name} !': 'It’s {name}’s turn!',
+      'La scène est libre. Réponds vite : sans réponse, quelqu’un d’autre peut chanter, et {name} juste après.': 'The stage is free. Answer quickly: with no answer, someone else may sing, and {name} right after.',
+      '{name} peut chanter plus tôt ?': 'Can {name} sing sooner?',
+      'La personne d’avant ne répond pas. Si elle ne vient pas, c’est à {name} tout de suite. Sinon, {name} garde sa place.': 'The person before isn’t answering. If they don’t show up, {name} sings right away. Otherwise, {name} keeps their place.',
       'Touche ici, puis « Je suis là ».': 'Tap here, then “I’m here”.',
       'Demande de duo pour {name}': 'Duet request for {name}',
       'Choisis le partenaire de {name}': 'Choose {name}’s partner',
