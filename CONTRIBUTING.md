@@ -12,7 +12,7 @@ cd karafun-plus
 node test/run-offline.js --verifier-poste
 ```
 
-La dernière commande nomme ce qui manque et comment l'installer : Node.js 26, les dépendances, Playwright et Chromium. Sans eux, la suite d'essais reste verte en sautant des essais : elle ne prouve plus grand-chose.
+La dernière commande nomme ce qui manque et comment l'installer : Node.js 26, les dépendances, Playwright, Chromium et WebKit. Sans eux, la suite d'essais reste verte en sautant des essais : elle ne prouve plus grand-chose. Sur GitHub, sous Linux, un essai sauté la fait échouer.
 
 `npm run demo` lance une soirée simulée, sans KaraFun : la page du bar sur `http://localhost:3000`, celle des chanteurs sur `http://localhost:3001`. **La session KaraFun d'un vrai bar ne sert jamais aux essais.**
 

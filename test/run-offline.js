@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { staffRoute } = require('./staff-auth');
-const { loadPlaywright } = require('./playwright-browser');
+const { findPlaywright, hasEngine } = require('./playwright-browser');
 
 const USAGE = `Suite hors ligne de KaraFun Plus, sans réseau ni vrai KaraFun :
   node test/run-offline.js                    toute la suite, plusieurs minutes
@@ -162,16 +162,20 @@ function display({ label, problem, output, ms }) {
   if (fold) console.log('::endgroup::');
 }
 
-function conclusion(results, { ms, whole }) {
+// `strict` (RIEN_IGNORER, sur les machines Linux de GitHub, où tous les outils sont posés) :
+// un essai ignoré y est un échec. Sans cela, il resterait sauté sans que personne ne le voie.
+function conclusion(results, { ms, whole, strict = false }) {
   // Par nom : les fichiers finissent dans un ordre qui change d'une fois à l'autre.
   const byName = [...results].sort((a, b) => a.label.localeCompare(b.label));
   const failed = byName.filter(result => result.problem), skipped = byName.filter(result => result.skipped);
   const slowest = [...results].sort((a, b) => b.ms - a.ms).slice(0, 5).map(({ label, ms: one }) => `${label} ${seconds(one)}`);
   const lines = [`${results.length} fichiers en ${duration(ms)} (l’un après l’autre : ${duration(results.reduce((sum, result) => sum + result.ms, 0))}). Les plus longs : ${slowest.join(', ')}.`];
   if (skipped.length) lines.push(`Ignorés sur ce poste : ${skipped.map(({ label, skipped: count }) => count > 1 ? `${label} (${count})` : label).join(', ')}.`);
+  const missed = strict && skipped.length > 0;
+  if (missed) lines.push('Ici, aucun essai ne doit être ignoré.');
   if (failed.length) lines.push(`En échec : ${failed.map(({ label, problem }) => `${label} (${problem})`).join(', ')}.`);
-  else lines.push(whole ? LAST_LINE : 'Essais choisis OK. La suite entière : node test/run-offline.js');
-  return { ok: !failed.length, text: lines.join('\n') };
+  else if (!missed) lines.push(whole ? LAST_LINE : 'Essais choisis OK. La suite entière : node test/run-offline.js');
+  return { ok: !failed.length && !missed, text: lines.join('\n') };
 }
 
 // ------------------------------------------------------------------ poste
@@ -180,8 +184,9 @@ function conclusion(results, { ms, whole }) {
 const pinned = (file, pattern) => pattern.exec(fs.readFileSync(path.join(root, ...file.split('/')), 'utf8'))[1];
 
 function workstation() {
+  const playwright = findPlaywright();
   return { node: process.versions.node, dependencies: fs.existsSync(path.join(root, 'node_modules', 'qrcode')),
-    browser: !!loadPlaywright(),
+    browser: !!playwright, webkit: !!playwright && hasEngine(playwright, 'webkit'),
     // Sous Windows, les essais qui l'emploient (scripts du VPS) ne tournent pas.
     jq: process.platform === 'win32' || spawnSync('jq', ['--version']).status === 0 };
 }
@@ -193,6 +198,7 @@ function missingTools(found) {
   if (parseInt(found.node, 10) < Number(node)) missing.push({ blocking: true, text: `Node ${found.node} : il faut Node ${node} ou plus récent (https://nodejs.org).` });
   if (!found.dependencies) missing.push({ blocking: true, text: 'Dépendances absentes : npm ci --ignore-scripts' });
   if (!found.browser) missing.push({ text: 'Playwright ou Chromium absent : npm ci --prefix tools/navigateur --ignore-scripts, puis node tools/navigateur/node_modules/playwright/cli.js install chromium' });
+  else if (!found.webkit) missing.push({ text: 'WebKit absent (le moteur de Safari) : node tools/navigateur/node_modules/playwright/cli.js install webkit' });
   if (!found.jq) missing.push({ text: 'jq absent : à installer avec les paquets du système (apt install jq, brew install jq)' });
   return missing;
 }
@@ -217,7 +223,7 @@ async function main(args) {
   // aucun bac à sable lancé par les tests.
   for (const name of Object.keys(process.env)) if (name.toUpperCase().startsWith('KARAOKE_')) delete process.env[name];
   const started = performance.now();
-  const { ok, text } = conclusion(await runJobs(jobs), { ms: performance.now() - started, whole: !words.length });
+  const { ok, text } = conclusion(await runJobs(jobs), { ms: performance.now() - started, whole: !words.length, strict: !!process.env.RIEN_IGNORER });
   console.log(text);
   return ok ? 0 : 1;
 }

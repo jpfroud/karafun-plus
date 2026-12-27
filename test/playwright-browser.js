@@ -7,15 +7,22 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-function loadPlaywright() {
+// Un moteur que Playwright n'a pas pour cette machine : executablePath() lève une erreur.
+function hasEngine(playwright, engine) {
+  try { return fs.existsSync(playwright[engine].executablePath()); } catch (_) { return false; }
+}
+
+// Le module entier : WebKit, le moteur de Safari, se prend au même endroit.
+function findPlaywright() {
   for (const where of [path.join(__dirname, '..', 'tools', 'navigateur', 'node_modules', 'playwright'), 'playwright', path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'playwright')]) {
     try {
-      const { chromium } = require(where);
-      if (fs.existsSync(chromium.executablePath())) return chromium;
+      const playwright = require(where);
+      if (hasEngine(playwright, 'chromium')) return playwright;
     } catch (_) { /* absent ici */ }
   }
   return null;
 }
+const loadPlaywright = () => findPlaywright()?.chromium ?? null;
 
 // Une seule raison, en CI comme sur le PC du bar : loadPlaywright ne distingue
 // pas Playwright absent de Chromium absent.
@@ -24,4 +31,4 @@ function skipped(label) {
   console.log(process.env.CI ? `::warning::${line}` : line);
 }
 
-module.exports = { loadPlaywright, skipped };
+module.exports = { findPlaywright, hasEngine, loadPlaywright, skipped };

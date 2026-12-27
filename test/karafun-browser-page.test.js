@@ -15,7 +15,7 @@ const { createStaticFiles, pagePolicy } = require('../lib/static-files');
 const { HOSTED_FILE } = require('../lib/hosted');
 const { choosePorts } = require('./ports');
 const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test');
-const { loadPlaywright, skipped } = require('./playwright-browser');
+const { findPlaywright, hasEngine, skipped } = require('./playwright-browser');
 
 const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, EIGHT = Date.parse('2026-12-27T20:00:00Z');
 const CODE = '314159', TOKEN = 'jeton-factice', LINK = `wss://fra1.do.kcs.recis.io/ws?t=${TOKEN}`;
@@ -300,13 +300,11 @@ test('accès : la page du bar seulement ; ni clients, ni écran, ni assistance ;
 });
 
 test('vrai navigateur : la page du bar lit KaraFun et relie la file', { timeout: 120000 }, async t => {
-  if (!loadPlaywright()) return skipped('Lecture de KaraFun par la page du bar');
-  const { startFakeKaraFun } = require('../fake-karafun');
-  let playwright;
-  try { playwright = require('playwright'); } catch { return skipped('Lecture de KaraFun par la page du bar'); }
+  const playwright = findPlaywright(), { startFakeKaraFun } = require('../fake-karafun');
+  if (!playwright) return skipped('Lecture de KaraFun par la page du bar');
   // `old` : navigateur d'avant Chrome 103 ou Safari 16, sans AbortSignal.timeout.
   for (const [engine, old] of [['chromium', false], ['chromium', true], ['webkit', false]]) await t.test(`${engine}${old ? ' ancien' : ''}`, async st => {
-    if (!fs.existsSync(playwright[engine].executablePath())) return skipped(`Lecture de KaraFun par ${engine}`);
+    if (!hasEngine(playwright, engine)) return skipped(`Lecture de KaraFun par ${engine}`);
     const fake = await startFakeKaraFun({ port: await choosePorts(4480), code: CODE }), app = await start(st, [], { FAUX: String(new URL(fake.base).port) });
     st.after(() => fake.close());
     const browser = await playwright[engine].launch();
@@ -332,11 +330,10 @@ test('vrai navigateur : la page du bar lit KaraFun et relie la file', { timeout:
 });
 
 test('cadre bloqué par un relais : la demande n’est pas prise, rien ne se fige', { timeout: 120000 }, async t => {
-  if (!loadPlaywright()) return skipped('Cadre de lecture bloqué');
-  let playwright;
-  try { playwright = require('playwright'); } catch { return skipped('Cadre de lecture bloqué'); }
+  const playwright = findPlaywright();
+  if (!playwright) return skipped('Cadre de lecture bloqué');
   for (const engine of ['chromium', 'webkit']) await t.test(engine, async st => {
-    if (!fs.existsSync(playwright[engine].executablePath())) return skipped(`Cadre de lecture bloqué, ${engine}`);
+    if (!hasEngine(playwright, engine)) return skipped(`Cadre de lecture bloqué, ${engine}`);
     const app = await start(st), browser = await playwright[engine].launch(), reads = [];
     st.after(() => browser.close());
     const page = await browser.newPage();

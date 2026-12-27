@@ -92,16 +92,17 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
-      - name: Installer Playwright et Chromium
+      - name: Installer Playwright, Chromium et WebKit
         run: |
           npm ci --prefix tools/navigateur --ignore-scripts --no-audit --no-fund
-          node tools/navigateur/node_modules/playwright/cli.js install --with-deps chromium
+          node tools/navigateur/node_modules/playwright/cli.js install --with-deps chromium webkit
       # Sans un outil, la suite resterait verte en ignorant des essais.
       - name: Verifier qu'aucun essai ne sera ignore faute d'outil
         run: node test/run-offline.js --verifier-poste
       - name: Tests automatiques hors ligne (TZ=UTC)
         env:
           TZ: UTC
+          RIEN_IGNORER: '1'
         run: node test/run-offline.js
       - name: Tester les hooks gstack de Claude Code
         run: |
