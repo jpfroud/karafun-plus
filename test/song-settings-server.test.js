@@ -1145,6 +1145,9 @@ const isoStatus = (state, current, { pitch = 0, tempo = 0, backing = 53, guide =
   return { type: 'remote.StatusEvent', payload: { status: { state, pitch, tempo, current,
     tracks: state === 1 ? [] : current.song.songTracks.map(({ type }) => ({ volume: volumes[type], track: { type } })) } } };
 };
+// Un titre qui en suit un autre se charge (2) avant de jouer (4) : KaraFun annonce
+// aussi un instant en lecture celui qui suit un titre passé (_startInDoubt, karafun.js).
+const loadedThenPlaying = (current, live) => [isoStatus(2, current, live), isoStatus(4, current, live)];
 const resetNotes = f => notes(f).filter(line => line.startsWith('Le réglage du titre précédent'));
 // Options d'ajout telles que KaraFun les renvoie dans sa file et son état :
 // recopiées en septembre 2026, complétées d'une liste de pistes vide par le
@@ -2701,7 +2704,7 @@ test('valeurs imprévues : relance ⏮ en cours, autre titre lancé dans KaraFun
   frames({ id: add.id, type: 'remote.AddToQueueResponse', payload: {} }, queueEvent(A, C, ODD_ITEM));
   clock.now += 3 * 60000;
   const B = isoItem('B-id', 202, { singer: 'Quelqu’un' });
-  assert.deepEqual(frames(isoStatus(4, B)), [], 'ni commande ni conclusion pendant l’alerte');
+  assert.deepEqual(frames(...loadedThenPlaying(B)), [], 'ni commande ni conclusion pendant l’alerte');
   clock.now += 60000;
   const after = frames(queueEvent(B, C));
   assert.deepEqual(after.filter(m => m.type === 'remote.NextRequest' || m.type === 'remote.PlayRequest'), [], 'le titre lancé dans KaraFun n’est pas coupé');
@@ -2902,7 +2905,7 @@ test('valeurs imprévues : relance ⏮ après « Suivant », autre titre lancé 
   frames(queueEvent(A, C, ODD_ITEM));
   const U = isoItem('U-id', 202, { singer: 'Quelqu’un' });
   clock.now += 60000;
-  assert.deepEqual(frames(isoStatus(4, U)), [], 'ni commande ni conclusion pendant l’alerte');
+  assert.deepEqual(frames(...loadedThenPlaying(U)), [], 'ni commande ni conclusion pendant l’alerte');
   clock.now += 60000;
   const after = frames(queueEvent(U, C), isoStatus(4, U));
   assert.deepEqual(removals(after), ['C-id'], 'copie retirée');
@@ -3507,12 +3510,12 @@ test('« ▶ Spotify » touché pendant un titre enchaîné que l’automate n�
   frames(queueEvent(B, C), isoStatus(4, A));
   await f.spotifyTick();
   assert.deepEqual(calls, ['lecture', 'pause'], 'A sur scène, Spotify coupé');
-  frames(queueEvent(C), isoStatus(4, B)); // « Suivant » dans KaraFun : B aussitôt
+  frames(queueEvent(C), ...loadedThenPlaying(B)); // « Suivant » dans KaraFun : B aussitôt
   assert.equal(f.karaokeOutlook(), 'singing');
   await f.call('POST /api/staff/spotify', { action: 'play' });
   for (let i = 0; i < 3; i++) await f.spotifyTick();
   assert.deepEqual(calls, ['lecture', 'pause', 'lecture'], '« ▶ Spotify » pendant B, pas défait');
-  frames(queueEvent(), isoStatus(4, C)); // C enchaîné, vu par l'automate : un nouveau titre
+  frames(queueEvent(), ...loadedThenPlaying(C)); // C enchaîné, vu par l'automate : un nouveau titre
   await f.spotifyTick();
   assert.deepEqual(calls, ['lecture', 'pause', 'lecture', 'pause'], 'titre suivant : Spotify coupé de nouveau');
 });
@@ -4337,6 +4340,7 @@ test('mise à jour du serveur : refusée pendant une relance ⏮ en cours, même
   const C = isoItem('C-id', 101, add.payload.options);
   frames({ id: add.id, type: 'remote.AddToQueueResponse', payload: {} }, queueEvent(A, C));
   FakeWS.last.emit('message', { data: JSON.stringify(queueEvent(C)) });
+  FakeWS.last.emit('message', { data: JSON.stringify(isoStatus(2, C)) });
   FakeWS.last.emit('message', { data: JSON.stringify(isoStatus(4, C)) });
   answer = await update.post();
   assert.deepEqual([answer.status, answer.body.error], [409, busy], 'copie sur scène, relance pas encore conclue');
@@ -4463,7 +4467,7 @@ test('nom de la file refusé : réglage d’un titre que le bar lance dans KaraF
   const { f, bridge, A, B, trB } = aThenB(t);
   const { frames, accepted } = refusedName(f, bridge, queueEvent(A, B), isoStatus(4, A));
   assert.equal((await p3g3SettingsDuringAlert(f, trB)).applied, 'unreadable');
-  assert.deepEqual(frames(queueEvent(B), isoStatus(4, B, p3g3BarLive())), [], 'lancé dans KaraFun pendant le refus');
+  assert.deepEqual(frames(queueEvent(B), ...loadedThenPlaying(B, p3g3BarLive())), [], 'lancé dans KaraFun pendant le refus');
   assert.ok(trB.startedAt, 'compté sur scène');
   assert.deepEqual(frames(accepted, isoStatus(4, B, p3g3BarLive())), [], 'nom accepté en pleine chanson : rien');
 });
@@ -4623,7 +4627,7 @@ test('retrait de fermeture envoyé, titre lancé avant : il continue et compte, 
       assert.equal(a.startedAt, null, `${label} : rien de conclu pendant l’alerte`);
       assert.deepEqual(f.events('turn.unsent'), [], label);
     }
-    sent.push(...frames(isoStatus(4, A)));
+    sent.push(...frames(...loadedThenPlaying(A)));
     assert.equal(a.pulled, null, `${label} : retrait oublié`);
     assert.ok(a.startedAt, `${label} : A sur scène`);
     assert.ok(notes(f).includes(`« ${a.sel.song.title} » a commencé avant son retrait de KaraFun ; il continue.`), label);
@@ -4703,7 +4707,7 @@ test('retrait de fermeture annulé, titre resté dans KaraFun puis lancé : dép
   assert.deepEqual(plain(a.unpulled), { reason: 'closing', at: clock.now });
   assert.equal(a.removeRequestedAt, 0);
   // C se termine, KaraFun lance A.
-  const sent = frames(isoStatus(4, A));
+  const sent = frames(...loadedThenPlaying(A));
   assert.ok(a.startedAt, 'A sur scène');
   assert.equal(owner.sung, 1, 'passage compté');
   assert.equal(a.sel.turnCredit.rolledBack, false);
@@ -4748,7 +4752,7 @@ test('retrait de duo annulé après son envoi, titre lancé ensuite : départ si
   assert.equal(b.unpulled?.reason, 'duo', 'retrait déjà envoyé : il pouvait encore aboutir');
   assert.equal(b.removeRequestedAt, 0);
   // A se termine, KaraFun lance B.
-  const sent = frames(queueEvent(B), isoStatus(4, B));
+  const sent = frames(queueEvent(B), ...loadedThenPlaying(B));
   assert.ok(b.startedAt, 'B sur scène');
   assert.equal(partner.sung, 1, 'passage compté');
   assert.equal(b.sel.turnCredit.rolledBack, false);
@@ -5170,7 +5174,7 @@ test('relance ⏮ en cours, titre encore sur scène : « Parti » ou « Table pa
     assert.equal(f.staffState().stageHistory[0].endedAt, null, `${gesture} : passage du titre pas clos`);
     assert.equal(f.staffState().restarting, true, `${gesture} : relance toujours en cours`);
     // KaraFun suit « Suivant » : la copie joue.
-    assert.deepEqual(removals(frames(queueEvent(C), isoStatus(4, C))), [], gesture);
+    assert.deepEqual(removals(frames(queueEvent(C), ...loadedThenPlaying(C))), [], gesture);
     assert.ok(notes(f).includes('« Titre 101 » repart du début.'), `${gesture} : relance conclue`);
     assert.equal(f.staffState().restarting, false, gesture);
     const history = f.staffState().stageHistory;
@@ -5199,7 +5203,7 @@ test('relance ⏮ en cours : « Supprimer toutes les tables » laisse la copie, 
     assert.equal(f.staffState().restarting, true, `${moment} : relance toujours en cours`);
     assert.deepEqual(removals(frames()), [], `${moment} : aucun retrait envoyé`);
     // KaraFun lance la copie.
-    assert.deepEqual(removals(frames(queueEvent(C), isoStatus(4, C))), [], moment);
+    assert.deepEqual(removals(frames(queueEvent(C), ...loadedThenPlaying(C))), [], moment);
     assert.equal(f.staffState().restarting, false, `${moment} : relance conclue`);
     assert.ok(notes(f).includes('« Titre 101 » repart du début.'), moment);
     assert.equal(f.sched.appearanceSerial, 0, `${moment} : aucun passage compté dans la nouvelle soirée`);
@@ -5791,7 +5795,9 @@ test('valeurs imprévues : alerte de l’état finie, titre vu plus tard pour la
   assert.equal(f.karaokeOutlook(), 'singing', 'alerte finie');
   assert.deepEqual(bare(frames(isoStatus(4, A))), [], 'A continue');
   // A se termine ; B est vu pour la première fois déjà en lecture, sans la tonalité de son réglage.
-  assert.deepEqual(bare(frames(queueEvent(B), isoStatus(4, B))), [pitchTo(2)], 'tonalité de B rattrapée au début de sa musique');
+  const late = bare(frames(queueEvent(B), isoStatus(4, B)));
+  await new Promise(resolve => setTimeout(resolve, 3100)); // START_DOUBT_MS (karafun.js) : B y est toujours
+  assert.deepEqual([...late, ...bare(frames())], [pitchTo(2)], 'tonalité de B rattrapée au début de sa musique');
   assert.ok(trB.startedAt, 'B sur scène');
   assert.deepEqual(f.events('song.settingsCaughtUp').map(e => [e.queueId, e.fields]), [['B-id', ['pitch']]]);
 });
@@ -5934,7 +5940,7 @@ test('valeurs imprévues : relance ⏮, alerte de la file seule, copie lancée p
     ['remote.NextRequest'], '« Suivant »');
   clock.now += 2000;
   // « Suivant » fait : la file de KaraFun arrive illisible, son état montre la copie en lecture.
-  frames(queueEvent(C, ODD_ITEM), isoStatus(4, C));
+  frames(queueEvent(C, ODD_ITEM), ...loadedThenPlaying(C));
   assert.equal(f.karaokeOutlook(), 'blind', 'alerte de la file');
   assert.equal(f.staffState().restarting, false, 'relance conclue pendant l’alerte');
   assert.ok(notes(f).includes('« Titre 101 » repart du début.'), 'relance annoncée');
@@ -6207,7 +6213,7 @@ test('cases d’état : relance ⏮ pendant l’ajout, alerte de la file, copie 
   const { clock, f, frames, C, tr } = await addPausedByAlert(t);
   // Réglage du titre, que la copie lancée pendant l'alerte n'a pas : rien n'est rattrapé en pleine chanson.
   f.sched.setSongSettings(tr.sel.song, { pitch: 2 });
-  assert.deepEqual(bare(frames(queueEvent(C), isoStatus(4, C))), [], 'aucune commande, aucun réglage en pleine chanson');
+  assert.deepEqual(bare(frames(queueEvent(C), ...loadedThenPlaying(C))), [], 'aucune commande, aucun réglage en pleine chanson');
   assert.equal(f.staffState().restarting, false, 'relance conclue');
   assert.deepEqual([tr.queueId, tr.startedAt, tr.liveChecked], ['C-id', clock.now, 'C-id'],
     'suivi passé à la copie, durée depuis cette vue, rien à rattraper');
@@ -6219,7 +6225,7 @@ test('cases d’état : relance ⏮ pendant l’ajout, alerte de la file, copie 
 test('cases d’état : relance ⏮ pendant l’ajout, alerte de la file, copie lancée mais hors de la file de KaraFun à la première vue lisible : relance conclue', async t => {
   const { clock, f, frames, C, tr } = await addPausedByAlert(t);
   // La dernière file reçue peut ne pas lister la copie qui joue : KaraFun envoie sa file et son état séparément.
-  assert.deepEqual(removals(frames(queueEvent(), isoStatus(4, C))), [], 'copie gardée');
+  assert.deepEqual(removals(frames(queueEvent(), ...loadedThenPlaying(C))), [], 'copie gardée');
   assert.equal(f.staffState().restarting, false, 'relance conclue dès que la copie se voit sur scène');
   assert.deepEqual([tr.queueId, tr.startedAt], ['C-id', clock.now], 'suivi passé à la copie, durée depuis cette vue');
   assert.ok(notes(f).includes('« Titre 101 » repart du début.'));

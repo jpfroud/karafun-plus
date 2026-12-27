@@ -365,7 +365,8 @@ function rememberedCode() {
   try {
     const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
     return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false,
-      released: ['bar', 'host'].includes(saved.released) ? saved.released : null, hostEvening: saved.hostEvening === true };
+      released: ['bar', 'host'].includes(saved.released) ? saved.released : null, hostEvening: saved.hostEvening === true,
+      hostClosedAt: Number.isFinite(saved.hostClosedAt) ? saved.hostClosedAt : null };
   } catch (error) { return { code: '', answered: false, ever: error.code !== 'ENOENT' }; } // abîmé : un code avait été saisi
 }
 const REMEMBERED = rememberedCode();
@@ -383,6 +384,9 @@ let karafunReleased = CODE === REMEMBERED.code && (REMEMBERED.released !== 'host
 // Une soirée est ouverte chez l'hébergeur ; gardé aussi, pour voir au démarrage
 // une fermeture faite pendant que l'application était arrêtée.
 let hostEvening = REMEMBERED.hostEvening === true;
+// Fin de la dernière soirée de l'hébergeur, pour dire « finie » plutôt que « pas
+// encore ouverte » pendant EVENING_JUST_ENDED_MS (eveningJustEnded).
+let hostClosedAt = REMEMBERED.hostClosedAt ?? null, hostFollowed = false;
 const LOG_DIR = path.join(STORE, 'journal');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 // Mode serveur : clé persistante (lien du bar stable). Mode PC : tirée à chaque démarrage.
@@ -1033,7 +1037,8 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
 function rememberCode() {
   if (DEMO || !CODE) return;
   writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered,
-    ...(karafunReleased ? { released: karafunReleased } : {}), ...(hostEvening ? { hostEvening } : {}) }), { disk: fs });
+    ...(karafunReleased ? { released: karafunReleased } : {}), ...(hostEvening ? { hostEvening } : {}),
+    ...(hostClosedAt ? { hostClosedAt } : {}) }), { disk: fs });
 }
 function noteCodeAnswered() {
   if (codeAnswered || !CODE || !bridge?.ready || bridge.code !== CODE) return;
@@ -4129,6 +4134,15 @@ function firstPassage(sel, sent) {
   });
 }
 
+// « Léa accepte de chanter… » : montré tant que ce duo est à venir, plus une fois
+// commencé, retiré ou défait.
+const DUO_AGREED = new Set(['duoAccepted', 'duoAdded', 'joinAccepted', 'openAccepted', 'openAutoChosen']);
+function duoAhead(p, { name, title }) {
+  const isIt = (ids, song) => ids.includes(p.id) && song?.title === title && ids.some(id => id !== p.id && sched.people.get(id)?.name === name);
+  return [...sched.people.values()].some(owner => sched.songsOf(owner).some(song => song.duet?.state === 'accepted' && isIt([owner.id, song.duet.partnerId], song))) ||
+    [...tracked.filter(tr => !tr.cancelled && notYetPlayed(tr)), pending].some(sent => !!sent && isIt(sent.sel.ids, sent.sel.song));
+}
+
 // `managed` : personnes gérées par le téléphone qui demande, seules à
 // recevoir leurs messages (voir Scheduler#notify).
 function publicState(person, tableId, managed = null) {
@@ -4383,7 +4397,7 @@ function publicState(person, tableId, managed = null) {
       duet: p.duet?.state === 'open' ? { state: 'open' } : p.duet ? { partnerName: sched.people.get(p.duet.partnerId)?.name || 'Un chanteur',
         state: p.duet.state } : p.duetOf ? { partnerName: sched.people.get(p.duetOf)?.name || 'Un chanteur',
         state: 'accepted', asPartner: true } : null,
-      ...(managed?.has(p.id) ? { inbox: sched.inboxOf(p).map(n => ({ id: n.id, kind: n.kind, params: n.params, at: n.at })) } : {}),
+      ...(managed?.has(p.id) ? { inbox: sched.inboxOf(p).filter(n => !DUO_AGREED.has(n.kind) || duoAhead(p, n.params)).map(n => ({ id: n.id, kind: n.kind, params: n.params, at: n.at })) } : {}),
       // Réglages de titre : seul l'auteur du titre les change, avant son début.
       // `lock` dit pourquoi le téléphone ne peut plus : 'duo' (partenaire),
       // 'started' (commencé ou sur scène), 'leaving' (sort de KaraFun). La
@@ -4590,7 +4604,7 @@ function staffState(req) {
     // Logo d'avant ses icônes, ou qui vient de changer : la page du bar les dessine.
     ...(barIdentity.iconMissing() ? { barIconMissing: true } : {}),
     // Mode hébergé : réservé au bar, absent sinon.
-    ...(hosted.enabled ? { hosted: hosted.view() } : {}),
+    ...(hosted.enabled ? { hosted: { ...hosted.view(), finished: eveningJustEnded() } } : {}),
     ...(clientLink.view() ? { clientLink: clientLink.view() } : {}),
     ...(nextEvening.view() ? { nextEvening: nextEvening.view() } : {}),
     ...(songAllowance.limited() ? { songAllowance: songAllowance.view(songsSent()) } : {}),
@@ -5185,6 +5199,10 @@ function closedBar() {
 }
 
 const EVENING_JUST_ENDED_MS = 12 * 60 * 60 * 1000; // « fini pour ce soir », puis « pas encore commencé »
+// Une vraie soirée de l'hébergeur, pas un essai fait avant elle (followHostEvening,
+// que la minuterie n'a peut-être pas encore passé : `hostEvening`).
+const eveningJustEnded = () => hosted.access().open === false &&
+  (hostEvening || (hostClosedAt !== null && Date.now() - hostClosedAt < EVENING_JUST_ENDED_MS));
 
 // QR de table imprimé une seule fois, scanné : l'accès du soir à sa table. La
 // table s'ouvre au premier scan ; partie, elle se rouvre neuve et les liens des
@@ -5199,7 +5217,7 @@ function openLastingTable(req, res, body) {
     throw Object.assign(new Error('Ce QR ne sert plus. Demande le nouveau QR au bar.'), { code: 'TABLE_ACCESS', place: devicePlace(req, res) });
   }
   if (hosted.access().open === false) {
-    const bar = closedBar(), finished = !!report?.endedWithin(journalNow(), EVENING_JUST_ENDED_MS);
+    const bar = closedBar(), finished = eveningJustEnded();
     throw Object.assign(new Error(finished ? 'Le karaoké est fini pour ce soir.' : 'Le karaoké n’a pas encore commencé.'),
       { code: 'NOT_OPEN', status: 409, bar, next: bar?.next, finished });
   }
@@ -9784,9 +9802,12 @@ function releaseKaraFun(by) {
 function followHostEvening() {
   if (!hosted.enabled) return;
   const { open, evening } = hosted.access();
+  const missed = !hostFollowed; // fermée pendant que l'application était arrêtée : au dernier geste
+  hostFollowed = true;
   if (evening && !hostEvening) { hostEvening = true; rememberCode(); }
   if (open === false && hostEvening) {
     hostEvening = false;
+    hostClosedAt = (missed && report?.lastAt()) || Date.now();
     if (CODE && !karafunReleased) releaseKaraFun('host');
     else rememberCode();
   } else if (open === true && karafunReleased === 'host') connectKaraFun();

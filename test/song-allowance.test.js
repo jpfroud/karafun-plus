@@ -305,9 +305,9 @@ test('heures : seulement pour les chansons qui peuvent encore passer', () => {
 });
 
 // ------------------------------------------------------------- vrai serveur
-async function start(t, dir) {
+async function start(t, dir, songSeconds = 4) {
   const port = await choosePorts(3420), settings = serverEnv({ KARAOKE_HOST_DIR: dir });
-  const child = launch(['--demo', '--song-seconds', '4', '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
+  const child = launch(['--demo', '--song-seconds', String(songSeconds), '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
   t.after(() => child.stop());
   const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
   for (let i = 0; !await fetch(`${base}/healthz`).then(r => r.ok, () => false); i++) {
@@ -326,6 +326,33 @@ async function until(read, wanted, what) {
   for (let i = 0; i < 300; i++) { const seen = await read(); if (wanted(seen)) return seen; await new Promise(resolve => setTimeout(resolve, 100)); }
   assert.fail(`jamais arrivé : ${what}`);
 }
+
+test('vrai serveur, limite atteinte puis « Passer » : la suivante, annoncée un instant en lecture, ne compte pas et ne part pas', async t => {
+  const dir = folder(t);
+  put(dir, {});
+  const { phones, staff, state } = await start(t, dir, 120);
+  await staff('/api/staff/settings', { auto: true, autoPlay: true, pushDelaySec: 0, playDelaySec: 0, requirePresence: false });
+  for (const [id, name, songId] of [['1', 'Nora', 1], ['2', 'Karim', 2]]) {
+    await staff('/api/staff/table', { id, headcount: 4 });
+    const [, , table, access] = new URL((await state()).tables.find(x => String(x.id) === id).url).pathname.split('/');
+    const phone = async (route, body) => (await fetch(phones + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table, access, ...body }) })).json();
+    const me = await phone('/api/table/person', { name });
+    await phone('/api/table/song', { personId: me.id, token: me.token, song: { songId, title: `Titre ${songId}`, artist: 'Artiste' } });
+  }
+  await until(state, s => s.stage?.singers[0]?.name === 'Nora' && s.queue.some(q => q.name === 'Karim' && q.source === 'karafun'), 'Nora chante, Karim est dans KaraFun');
+  const karim = s => s.people.find(p => p.name === 'Karim').stages;
+  put(dir, { songAllowance: { ref: 'd-9', max: 1, used: 1, link: LINK } });
+  await until(state, s => s.songAllowance?.left === 0, 'la limite');
+  await staff('/api/staff/kf', { action: 'next' });
+  const seen = [];
+  for (let i = 0; i < 50; i++) { seen.push((await state()).stage?.singers[0]?.name || null); await new Promise(resolve => setTimeout(resolve, 100)); }
+  assert.deepEqual([...new Set(seen.slice(2))], [null], 'personne ne monte sur scène');
+  const held = await state();
+  assert.deepEqual([held.queue.map(q => [q.name, q.source]), !!(karim(held)?.solo), (await staff('/api/staff/report')).songAllowance.used], [[['Karim', 'karafun']], false, 1]);
+  put(dir, {});
+  const sung = await until(state, s => s.stage?.singers[0]?.name === 'Karim', 'Karim à la réouverture');
+  assert.equal(karim(sung).solo, 1, 'un seul passage');
+});
 
 test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause des clients, le rapport, puis la reprise', async t => {
   const dir = folder(t);
@@ -446,8 +473,9 @@ test('en navigateur, accès fini : le texte de l’hébergeur dans le bloc, un s
   await page.waitForFunction(() => /^Soirée ouverte/.test(document.getElementById('eveningLine').textContent));
   await page.waitForFunction(() => document.getElementById('eveningLine').hidden);
   await page.locator('[data-alert="service"]').waitFor();
-  put(dir, { clientAccess: access });
-  await page.waitForTimeout(3500);
+  await shows({ clientAccess: access, songAllowance: { ref: 'd-5', max: 5, link: LINK } },
+    [undefined, [access.link.url], 0, 'Soirée finie. Encore 5 chansons pour tes essais. Ouvrir la soirée'], 'soirée fermée');
+  await page.waitForTimeout(2500);
   put(dir, { clientAccess: access, songAllowance: none });
   await page.locator('[data-alert="allowance"]').waitFor();
   assert.ok(!(await page.evaluate(() => window.said)).some(text => /pas encore/.test(text)), 'la ligne n’a pas clignoté');

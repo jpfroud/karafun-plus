@@ -2022,19 +2022,17 @@
   const appName = () => S?.hosted?.appName || 'File karaoké';
   // Hébergeur qui ouvre l'accès des clients soirée par soirée (clientAccess).
   // Une seule ligne, un seul lien : les chansons d'essai qui restent y sont dites aussi.
-  let eveningShown = '', eveningSeenOpen = 0;
-  const EVENING_JUST_OVER_MS = 15000;
+  let eveningShown = '';
   function renderEveningLine() {
-    const { clientAccess: access, openUntil, serviceEndsAt: end } = S.hosted || {}, { left } = S.songAllowance || {};
+    const { clientAccess: access, openUntil, serviceEndsAt: end, finished } = S.hosted || {}, { left } = S.songAllowance || {};
     const ended = left === 0 && allowanceEnd();
-    if (openUntil) eveningSeenOpen = S.now;
     // Soirée qui vient de finir, avant que l'hébergeur ne réécrive ses réglages :
-    // elle n'est pas « pas encore ouverte ».
-    const over = !openUntil && ((access?.open && end && end <= S.now) || S.now - eveningSeenOpen < EVENING_JUST_OVER_MS);
+    // elle n'est pas « pas encore ouverte », et l'alerte dit l'heure passée.
+    const over = !openUntil && access?.open && end && end <= S.now;
     const link = access?.link || S.songAllowance?.link;
     // Le bloc des chansons permises a déjà son bouton : pas un second ici.
     const html = ended?.link || over ? '' : access && openUntil ? `Soirée ouverte jusqu’à ${dayAndTime(openUntil)}.` :
-      [access?.link ? 'Soirée pas encore ouverte.' : '', left ? `Encore ${left} chanson${left > 1 ? 's' : ''} pour tes essais.` : '',
+      [!access?.link ? '' : finished ? 'Soirée finie.' : 'Soirée pas encore ouverte.', left ? `Encore ${left} chanson${left > 1 ? 's' : ''} pour tes essais.` : '',
         (access?.link || left) && link ? `<a href="${esc(link.url)}" rel="noreferrer">${esc(link.text)}</a>` : ''].filter(Boolean).join(' ');
     $('eveningLine').hidden = !html;
     if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;

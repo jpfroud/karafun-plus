@@ -223,6 +223,9 @@ const GUEST_RIGHTS = [...ADMIN_RIGHTS.slice(1), ['sendPhotos', 'envoyer des phot
 // les droits moins de 10 ms après (KaraFun Stage, 25 décembre 2026). L'autre ordre
 // reste permis : `manageQueue` refusé seul ne dit rien avant ce délai.
 const SETTINGS_SETTLE_MS = 2000;
+// Titre annoncé en lecture sans avoir été vu se charger : délai avant de le croire
+// sur scène (_startInDoubt). L'annonce après « Passer » dure une fraction de seconde.
+const START_DOUBT_MS = 3000;
 // Retrait demandé à KaraFun : sa réponse et sa file arrivent en moins de 0,1 s
 // (relevé du 25 décembre 2026) ; sans elles, le bar n'attend pas davantage.
 const REMOVAL_ANSWER_MS = 4000;
@@ -585,6 +588,7 @@ class KaraFunBridge extends EventEmitter {
     this._observedBacking = null; // chœurs du premier état vu du titre `_observedFor`
     this._lastBacking = null; // chœurs du dernier état du titre `_observedFor`
     this._loadingSeen = new Set(); // titres vus annoncés ou se charger (états 1 à 3)
+    this._doubt = null; // titre annoncé en lecture sans avoir été chargé (_startInDoubt)
     this._ignored = { count: 0, loggedAt: null }; // messages de KaraFun ignorés (_ignoredMessage)
     // Nom du dernier message de KaraFun illisible, par sorte : la page du bar
     // l'affiche jusqu'à la prochaine file ou au prochain état lisibles.
@@ -1804,17 +1808,7 @@ class KaraFunBridge extends EventEmitter {
         if (status.current != null && !current) { this._ignoredMessage(m.type, 'titre en cours illisible'); return; }
         this.raw.status = p.status;
         if (current) this._learnBattleMods([current]);
-        this._noteLoading(status);
-        this._observeDefaults(status);
-        this._confirmFromStatus(status);
-        // `kcsState` garde le numéro de KaraFun : 'idle' confond l'état 1
-        // (titre annoncé, pas chargé) et l'état 3 (titre chargé, prêt).
-        this._accept('status', {
-          ...status,
-          state: ({ 1: 'idle', 2: 'loading', 3: 'idle', 4: 'playing', 5: 'paused' })[status.state] || 'idle',
-          kcsState: status.state,
-          current,
-        });
+        if (!this._startInDoubt(status, current)) this._takeStatus(status, current);
       } else if (m.type === 'remote.PermissionsUpdateEvent') {
         this.raw.permissions = p.permissions;
         const v = isRecord(p.permissions) ? p.permissions : {};
@@ -2331,6 +2325,52 @@ class KaraFunBridge extends EventEmitter {
     return value;
   }
 
+  _takeStatus(status, current) {
+    this._noteLoading(status);
+    this._observeDefaults(status);
+    this._confirmFromStatus(status);
+    // `kcsState` garde le numéro de KaraFun : 'idle' confond l'état 1
+    // (titre annoncé, pas chargé) et l'état 3 (titre chargé, prêt).
+    this._accept('status', {
+      ...status,
+      state: ({ 1: 'idle', 2: 'loading', 3: 'idle', 4: 'playing', 5: 'paused' })[status.state] || 'idle',
+      kcsState: status.state,
+      current,
+    });
+  }
+
+  // Après « Passer », KaraFun annonce un instant le titre suivant en lecture
+  // (état 4) avant de le charger (2), puis attend « Lecture » (3). Un titre qui
+  // prend la place d'un autre sur scène sans avoir été vu se charger reste donc
+  // « en chargement » START_DOUBT_MS, puis est sur scène s'il y est toujours.
+  // Tout autre départ compte tout de suite, comme le premier état d'une connexion
+  // (file relancée en pleine chanson) ou après un état illisible.
+  _startInDoubt(status, current) {
+    const id = current && String(current.queueId), doubt = this._doubt;
+    const replaces = this.statusSession === this.kcsSession && !this._unreadable.status && /^(playing|paused)$/.test(this.status?.state) &&
+      this.status.current != null && String(this.status.current.queueId) !== id;
+    if (status.state !== 4 || id == null || !(doubt?.id === id || (replaces && !this._loadingSeen.has(id)))) {
+      this._endDoubt();
+      return false;
+    }
+    if (doubt?.id !== id) {
+      this._endDoubt();
+      this._doubt = { id, timer: setTimeout(() => {
+        const { status: last, current: item } = this._doubt;
+        this._doubt = null;
+        if (!this._unreadable.status) this._takeStatus(last, item);
+      }, START_DOUBT_MS) };
+      this._doubt.timer.unref?.();
+    }
+    Object.assign(this._doubt, { status, current });
+    this._accept('status', { ...status, state: 'loading', kcsState: 2, current });
+    return true;
+  }
+  _endDoubt() {
+    clearTimeout(this._doubt?.timer);
+    this._doubt = null;
+  }
+
   // Titres vus annoncés ou se charger (états 1 à 3) par cette application,
   // trame par trame : un titre vu pour la première fois déjà en lecture (après
   // un redémarrage ou une coupure) n'en est pas un. Les derniers seulement.
@@ -2382,6 +2422,7 @@ class KaraFunBridge extends EventEmitter {
   _forgetSession() {
     this.guestRights = this._guestRightsAt(Date.now());
     this.kcsSession++;
+    this._endDoubt();
     this._loadingSeen.clear();
     if (this._observedFor != null || this._lastBacking != null) this._carriedUnseen = true;
     this._observedFor = null; this._observedBacking = null; this._lastBacking = null;

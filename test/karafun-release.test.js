@@ -163,6 +163,34 @@ test('hébergeur : la soirée fermée lâche KaraFun, même application arrêté
   assert.deepEqual(pc.calls, ['connect 123456'], 'rouverte pendant l’arrêt');
 });
 
+test('hébergeur : une soirée vient de finir, pas un essai ; douze heures, redémarrage compris', () => {
+  const pc = computer({ hosted: true });
+  pc.remember({ code: '123456' });
+  let f = pc.boot();
+  const finished = () => f.staffState().hosted.finished === true;
+  assert.equal(finished(), false, 'avant la première soirée');
+  pc.host.settings = phoneTrial; f.startKaraFun();
+  pc.host.settings = closed; f.startKaraFun();
+  assert.equal(finished(), false, 'essai du téléphone');
+  pc.host.settings = evening(); f.startKaraFun();
+  assert.equal(finished(), false, 'soirée ouverte');
+  pc.host.settings = closed;
+  assert.equal(finished(), true, 'dès la fermeture, sans attendre la minuterie');
+  f.startKaraFun();
+  assert.equal(finished(), true);
+  f = pc.boot();
+  assert.equal(finished(), true, 'redémarrage');
+  const saved = pc.saved();
+  pc.remember({ ...saved, hostClosedAt: saved.hostClosedAt - 12 * HOUR });
+  f = pc.boot();
+  assert.equal(finished(), false, 'douze heures après : la suivante n’est pas encore ouverte');
+  pc.remember(saved);
+  pc.host.settings = evening();
+  f = pc.boot();
+  pc.host.settings = phoneTrial; f.startKaraFun();
+  assert.equal(finished(), false, 'accès ouvert');
+});
+
 test('hébergeur : le choix du bar l’emporte dans les deux sens', async () => {
   const pc = computer({ hosted: true });
   pc.remember({ code: '123456' });

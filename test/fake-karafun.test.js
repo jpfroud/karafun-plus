@@ -527,13 +527,13 @@ test('le vrai pont avec le faux KaraFun, par le WebSocket de Node', async t => {
 
 // Relecture, cycle 3 — case « Suivant × titre en lecture ».
 // protects=« Suivant » (remote.NextRequest) d'une télécommande pendant un titre : le titre en lecture sort de la
-// file, son minuteur de fin est effacé, un état 1 (titre suivant annoncé, pas chargé) est diffusé à toutes les
-// télécommandes nommées, et le titre suivant ne se lance pas seul, même avec la lecture automatique ; la relance ⏮
+// file, son minuteur de fin est effacé, le titre suivant est annoncé un instant en lecture (état 4), puis se charge (2)
+// et attend (3), comme sur le vrai KaraFun (27 décembre 2026), pour toutes les télécommandes nommées, et le titre suivant ne se lance pas seul, même avec la lecture automatique ; la relance ⏮
 // de la démo (copie après le titre, « Suivant », puis « Lecture » de la file) compte dessus ; fails_when=le minuteur
 // du titre sauté reste armé (à sa fin prévue, il retirerait le titre suivant comme s'il avait été chanté), le faux
-// lance le titre suivant de lui-même, ou une télécommande ne voit ni la file ni l'état changer ; no_claim=ce que le
-// vrai KaraFun fait après « Suivant » (lancer ou non le titre suivant), que seul l'essai réel montre.
-test('« Suivant » pendant un titre : il sort, son minuteur est effacé, état 1 diffusé, le suivant ne se lance pas seul', async t => {
+// lance le titre suivant de lui-même, ou une télécommande ne voit ni la file ni l'état changer ; no_claim=le
+// temps que dure chaque état sur le vrai KaraFun.
+test('« Suivant » pendant un titre : il sort, son minuteur est effacé, états 4, 2 et 3 du suivant, qui ne se lance pas seul', async t => {
   // Deux secondes : assez pour qu'une machine lente traite les trois demandes avant la fin du titre.
   const songSeconds = 2;
   const kf = await fake(t, { autoplay: true, songSeconds });
@@ -566,10 +566,8 @@ test('« Suivant » pendant un titre : il sort, son minuteur est effacé, état 
     assert.equal(x.received[at - 1].type, 'remote.QueueEvent', `${who} : la file, puis l’état`);
     assert.deepEqual(x.received[at - 1].payload.queue.items.map(item => [item.id, item.song.title, item.song.options.singer]),
       [[String(queue[0].queueId), 'Wannabe', 'Zoé']], `${who} : file diffusée sans le titre sauté`);
-    const { status } = x.received[at].payload;
-    assert.deepEqual([status.state, status.pitch, status.tempo, status.tracks], [1, 0, 0, []],
-      `${who} : état 1, titre suivant annoncé sans être chargé`);
-    assert.deepEqual(x.received.slice(at + 1).filter(m => m.type !== 'core.PingRequest'), [], `${who} : plus rien ensuite`);
+    assert.deepEqual(x.received.slice(at).filter(m => m.type !== 'core.PingRequest').map(m => [m.type, m.payload.status?.state]),
+      [4, 2, 3].map(state => ['remote.StatusEvent', state]), `${who} : annoncé en lecture, chargé, prêt, puis plus rien`);
   }
   assert.equal(c.received.at(announced(c) - 2)?.type, 'remote.NextResponse', 'réponse à « Suivant » avant la diffusion');
   assert.equal(c.received.at(announced(c) - 2)?.id, 4);

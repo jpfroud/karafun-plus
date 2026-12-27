@@ -126,6 +126,43 @@ test('nom tenu, et les droits en dépendent : une ligne, un compte à rebours, e
   } finally { mock.timers.reset(); }
 });
 
+// Relevé sur le vrai KaraFun, le 27 décembre 2026 : après « Passer », le titre
+// suivant est annoncé en lecture (état 4) un instant, puis se charge (2) et attend (3).
+test('titre annoncé en lecture sans avoir été chargé : sur scène seulement s’il y reste', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const { bridge, says, name } = conflict(ALL), item = id => ({ id, song: { id: { id: Number(id), type: 1 }, title: `T${id}`, artist: 'A', options: { singer: 'x' }, songTracks: [] } });
+    const status = (state, id) => { says('remote.StatusEvent', { status: { state, current: item(id), tracks: [] } }); return [bridge.status.state, bridge.status.current.queueId]; };
+    says('remote.UsernameUpdateEvent', { username: name });
+    says('remote.QueueEvent', { queue: { items: [item('1'), item('2'), item('3')] } });
+    assert.equal(status(4, '1')[0], 'playing', 'application relancée en pleine chanson : tout de suite');
+    // « Passer ».
+    assert.equal(status(4, '2')[0], 'loading');
+    mock.timers.tick(200);
+    assert.deepEqual([status(2, '2')[0], status(3, '2')[0]], ['loading', 'idle']);
+    mock.timers.tick(10000);
+    assert.equal(bridge.status.state, 'idle', 'l’annonce est oubliée');
+    assert.equal(status(4, '2')[0], 'playing', 'chargé puis lancé : tout de suite, même pour une chanson courte');
+    assert.equal(status(5, '2')[0], 'paused');
+    assert.equal(status(4, '2')[0], 'playing');
+    // Enchaîné sans être vu se charger : il compte quand il y reste.
+    let changes = 0;
+    bridge.on('change', () => changes++);
+    assert.equal(status(4, '3')[0], 'loading');
+    mock.timers.tick(1000);
+    assert.equal(status(4, '3')[0], 'loading', 'un réglage entre-temps ne prolonge pas l’attente');
+    const before = changes;
+    mock.timers.tick(2000);
+    assert.deepEqual([bridge.status.state, bridge.status.kcsState, changes > before], ['playing', 4, true]);
+    assert.equal(status(4, '3')[0], 'playing');
+    // Connexion coupée pendant l'attente : rien d'ancien ne revient.
+    assert.equal(status(4, '1')[0], 'loading');
+    bridge.disconnect();
+    mock.timers.tick(5000);
+    assert.notEqual(bridge.status?.state, 'playing');
+  } finally { mock.timers.reset(); }
+});
+
 test('perte des droits après une reconnexion : alerte explicite au bar', () => {
   const bridge = new KaraFunBridge({});
   bridge._accept('permissions', { addToQueue: true, managePlayback: true, shownTypes: { battle: true } });

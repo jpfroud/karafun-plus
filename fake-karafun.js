@@ -386,6 +386,18 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
     }, songSeconds * 1000);
   }
 
+  // Après « Suivant », KaraFun annonce un instant le titre suivant en lecture (état 4),
+  // puis le charge (2) et attend « Lecture » (3) : vu sur le vrai, le 27 décembre 2026.
+  function passed() {
+    if (!queue.length) { broadcast(); return; }
+    sendQueue();
+    sendStatus(4);
+    timer = setTimeout(() => {
+      if (queue.length) { live = liveFrom(queue[0].options); sendStatus(2); }
+      timer = setTimeout(() => { if (queue.length) sendStatus(3); }, 150);
+    }, 200);
+  }
+
   // Valeurs des demandes, lues seulement si elles ont le bon type : jamais de
   // conversion forcée d'un objet, qui pourrait lever une exception.
   const textOf = value => (typeof value === 'string' ? value : Number.isFinite(value) ? String(value) : null);
@@ -503,7 +515,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
         return;
       case 'remote.NextRequest':
         reply();
-        if (state === 'playing') { queue.shift(); state = 'infoscreen'; clearTimeout(timer); broadcast(); }
+        if (state === 'playing') { queue.shift(); state = 'infoscreen'; clearTimeout(timer); passed(); }
         return;
       default:
         if (id !== undefined) refuse('Unknown request');

@@ -135,7 +135,7 @@ Avec `songAllowance`, l'application ne lance que `max` chansons en tout. Ensuite
 | `used` plus grand que le compte de l'application | c'est lui qui vaut |
 | `serviceEndsAt` à venir, `max` plus grand ou réglage retiré | la file repart seule en quelques secondes, dans le même ordre |
 
-Le bar lit « Encore 3 chansons pour tes essais. », avec le lien. S'il y a aussi un `clientAccess.link`, tout tient sur une ligne, avec ce seul lien : « Soirée pas encore ouverte. Encore 3 chansons pour tes essais. Ouvrir la soirée ». À zéro, un bandeau dit que les chansons d'essai sont passées et que la file est gardée, avec le lien en bouton ; les boutons qui envoient un titre donnent la même raison. Les clients voient seulement « Petite pause. La file est gardée, elle reprend bientôt. », sans heure de passage.
+Le bar lit « Encore 3 chansons pour tes essais. », avec le lien. S'il y a aussi un `clientAccess.link`, tout tient sur une ligne, avec ce seul lien : « Soirée pas encore ouverte. Encore 3 chansons pour tes essais. Ouvrir la soirée » (« Soirée finie. » pendant 12 heures après une soirée). À zéro, un bandeau dit que les chansons d'essai sont passées et que la file est gardée, avec le lien en bouton ; les boutons qui envoient un titre donnent la même raison. Les clients voient seulement « Petite pause. La file est gardée, elle reprend bientôt. », sans heure de passage.
 
 `max` à 0 arrête l'accès, avant une soirée comme après. Le bandeau montre alors ton `message`, s'il y en a un, à la place de sa phrase, et un seul bouton : `songAllowance.link`, sinon le lien du message. Sans message : « La file est gardée. Elle repart dès que la soirée est ouverte. »
 
@@ -239,7 +239,7 @@ Le bar imprime les QR de ses tables une fois, et ils marchent à chaque soirée.
 | `404` `{ "erreur": "karaoke_ferme" }` | plus de karaoké à cette adresse |
 
 - Le téléphone écrit alors « Le karaoké n’est pas ouvert pour le moment. » à la place de toute la page : plus de « Je suis là », d'heure ni de « Hors ligne ». Il ne demande plus rien au chanteur et ne vibre plus.
-- `"finished": true`, au premier niveau : une soirée vient de finir. Le téléphone écrit « Le karaoké est fini pour ce soir. » L'application le met pendant 12 heures après la dernière activité.
+- `"finished": true`, au premier niveau : une soirée vient de finir. Le téléphone écrit « Le karaoké est fini pour ce soir. » L'application le met pendant 12 heures après la fermeture d'une soirée (`clientAccess.open` à `true` avec un `serviceEndsAt`, puis `false`) ; un essai sans fin de service n'en est pas une.
 - `"next"`, au premier niveau ou dans `bar` : le prochain karaoké, écrit dessous.
 - La page redemande toutes les 20 secondes, quand elle est à l'écran, et reprend seule à la réouverture, avec ses chanteurs.
 - Un `403` ou un `404` sans ces mots garde son sens d'avant : lien périmé, ou panne.
