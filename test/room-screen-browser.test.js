@@ -128,7 +128,7 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
   const bar = await open({ viewport: { width: 1280, height: 860 } });
   await bar.goto(`${demo.base}/?key=${demo.key}`);
   await bar.locator('#roomScreen summary').click();
-  assert.match(await bar.textContent('#roomScreenUrl'), /^[^/]+\/ecran$/);
+  await bar.locator('#roomScreenUrl', { hasText: /^[^/]+\/ecran$/ }).waitFor(); // écrite avec le premier état reçu
   await bar.fill('#roomScreenCode', (await code.textContent()).toLowerCase());
   await bar.getByRole('button', { name: 'Allumer l’écran' }).click();
   await tv.locator('#head', { hasText: 'La scène est à vous' }).waitFor();
@@ -154,11 +154,11 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
   assert.match(last, onStage);
   assert.equal(await tv.textContent('#who'), last);
   // Une page du relais à la place de l'application : une coupure aussi.
-  await tv.unroute('**/api/ecran');
+  await tv.unrouteAll({ behavior: 'wait' });
   await tv.route('**/api/ecran', route => route.fulfill({ status: 403, contentType: 'text/html', body: '<h1>Fermé</h1>' }));
   await tv.waitForTimeout(6000);
   assert.equal(await tv.isVisible('#lost'), true);
-  await tv.unroute('**/api/ecran');
+  await tv.unrouteAll({ behavior: 'wait' });
   await tv.locator('#lost').waitFor({ state: 'hidden' });
 
   // Nouvelle version : la page se recharge, et retrouve son accès sans code.
@@ -168,7 +168,7 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
     await route.fulfill({ response, json: { ...await response.json(), page: 'nouvelle' } });
   });
   await tv.waitForFunction(() => !window.avant);
-  await tv.unroute('**/api/ecran');
+  await tv.unrouteAll({ behavior: 'wait' });
   await tv.locator('#who', { hasText: onStage }).waitFor();
 
   // « Ouvrir ici » : une fenêtre de cet ordinateur, sans code.
@@ -225,10 +225,11 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const pub = path.join(__dirname, '..', 'public');
-  const asleep = { status: 409, json: { code: 'NOT_OPEN', error: 'Le karaoké n’a pas encore commencé.', bar: { name: 'Bar d’essai', logo: null } } };
+  const asleep = { status: 409, json: { code: 'NOT_OPEN', error: 'Le karaoké n’a pas encore commencé.', bar: { name: 'Bar d’essai', logo: null, next: '2099-01-09T21:00:00+01:00' } } };
   const singing = { status: 200, json: { state: 'on', page: 'p', mode: 'stage', bar: null, next: [], qr: null, over: false, stage: { who: 'S01', table: 'Table 1', title: 'Wannabe' } } };
   // `codeToo` : l'hébergeur répond aussi à la demande de code, ou seulement à la lecture.
   for (const codeToo of [true, false]) {
+    const dated = codeToo; // un relais plus ancien ne sert pas le fichier des dates : l'écran s'en passe
     const page = await browser.newPage();
     let open = false, reads = 0;
     await page.clock.install();
@@ -236,6 +237,7 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
       const { pathname } = new URL(route.request().url());
       if (pathname === '/ecran') return route.fulfill({ path: path.join(pub, 'ecran.html') });
       if (pathname === '/ecran.js') return route.fulfill({ path: path.join(pub, 'ecran.js') });
+      if (pathname === '/next-evening.js' && dated) return route.fulfill({ path: path.join(pub, 'next-evening.js') });
       if (pathname === '/api/ecran/code' && !open && !codeToo) return route.fulfill({ status: 404, json: { error: 'Introuvable' } });
       if (pathname.startsWith('/api/ecran')) { reads++; return route.fulfill(open ? singing : asleep); }
       return route.abort();
@@ -244,6 +246,7 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
     const quiet = async when => {
       assert.deepEqual([await page.textContent('#head'), await page.textContent('#text'), await page.isVisible('#message'), await page.isVisible('#lost'), await page.isVisible('#room')],
         ['À bientôt !', 'Bar d’essai', true, false, false], when);
+      assert.equal((await page.textContent('#soon')).replace(/\u00a0/g, ' '), dated ? 'Prochain karaoké : vendredi 9 janvier, 21 h' : '', when);
     };
     await page.goto('http://ecran.test/ecran');
     await run(8000);
@@ -258,6 +261,39 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
     await run(15 * 60000, 5000);
     await quiet('un quart d’heure plus tard');
     assert.ok(reads - before >= 25 && reads - before <= 50, `lectures en un quart d’heure : ${reads - before}`);
+    await page.close();
+  }
+});
+
+test('« Hugo », « Gaby », « Ça » : chaque ligne garde la place des jambages, même en Noto Sans, sans pousser les autres', async t => {
+  const chromium = loadPlaywright();
+  if (!chromium) return skipped('Jambages de l’écran de salle, en navigateur');
+  const browser = await chromium.launch(), pub = path.join(__dirname, '..', 'public');
+  t.after(() => browser.close());
+  const next = ['Gaby', 'Jérôme', 'Peggy & Jean-Philippe-Grégory de la Fougeraye-Ploumagoar'].map(who => ({ who, table: 'Au fond, près du bar', time: '22:10', first: true }));
+  const state = { state: 'on', page: 'p', mode: 'stage', bar: { name: 'Le Pingouin', logo: null }, next, qr: null, over: false, closing: null, stage: { who: 'Hugo', table: 'Grange', title: 'Ça plane pour moi, garçon' } };
+  for (const [width, height] of [[1920, 1080], [1280, 720], [800, 1280]]) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    await page.route('**/*', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/ecran') return route.fulfill({ path: path.join(pub, 'ecran.html') });
+      if (pathname === '/ecran.js') return route.fulfill({ path: path.join(pub, 'ecran.js') });
+      return pathname.startsWith('/api/ecran') ? route.fulfill({ json: state }) : route.abort();
+    });
+    await page.goto('http://ecran.test/ecran');
+    await page.waitForSelector('#list li:nth-child(3)');
+    const { short, sizes, gaps } = await page.evaluate(() => {
+      const nodes = [...document.querySelectorAll('#room .one')].filter(node => node.textContent && node.getClientRects().length);
+      const em = node => parseFloat(getComputedStyle(node).fontSize);
+      return { sizes: nodes.length,
+        // Du haut des accents au bas des jambages, Noto Sans prend 1,362 fois sa taille.
+        short: nodes.filter(node => node.clientHeight + 1 < em(node) * (/ two/.test(node.className) ? 1.05 + 1.28 : 1.362)).map(node => node.textContent),
+        // La marge ajoutée est rendue : la ligne du prénom reste à la hauteur de son texte.
+        gaps: [...document.querySelectorAll('#list .top')].filter(top => !top.querySelector('.two') && !document.body.className).map(top => top.offsetHeight - em(top.querySelector('.who')) * 1.15) };
+    });
+    assert.ok(sizes >= 9, `${width} : ${sizes} lignes`);
+    assert.deepEqual(short, [], `${width} × ${height} : lignes trop basses`);
+    assert.ok(gaps.every(gap => Math.abs(gap) <= 2), `${width} : ${gaps}`);
     await page.close();
   }
 });

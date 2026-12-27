@@ -374,7 +374,7 @@ function lastSignsOf(events = []) {
 }
 
 module.exports = {
-  MORNING_HOUR, DAY_START_HOUR, QUIET_MS, ACTIVITY_TYPES, DELAY_REASONS, isTime, isActivity, safeTimeZone, localParts,
+  MORNING_HOUR, DAY_START_HOUR, QUIET_MS, ACTIVITY_TYPES, DELAY_REASONS, isTime, isActivity, safeTimeZone, localParts, zonedTime,
   morningAfter, closingMorning, closurePoint, somethingToClose, firstActivityOf, eveningOver, piecesOf, eveningBreaks, cutAllowed, eveningEndAction,
   lastSignsOf,
 };

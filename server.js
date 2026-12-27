@@ -87,6 +87,7 @@ const { createClientLink } = require('./lib/client-link');
 const { createFirstSteps } = require('./lib/first-steps');
 const { createStaffPhones } = require('./lib/staff-phones');
 const { createRoomScreens, roomView, COOKIE: SCREEN_COOKIE } = require('./lib/room-screen');
+const { createNextEvening } = require('./lib/next-evening');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -847,6 +848,9 @@ const barOptions = loadBarOptions();
 // Nom et logo du bar, montrés aux participants ; « Nouvelle soirée » les garde.
 const barIdentity = createBarIdentity({ file: path.join(STORE, 'data', 'bar.json'), disk: fs, persistent: !DEMO, log: appLog,
   initialName: hosted.barName, appName: hosted.appName });
+// « Prochain karaoké », annoncé entre deux soirées ; ni démonstration, ni soirée unique.
+const nextEvening = createNextEvening({ file: path.join(STORE, 'data', 'prochain-karaoke.json'), disk: fs, log: appLog,
+  enabled: () => !DEMO && !ONE_NIGHT && !hosted.oneNight(), zone: () => eveningZone() });
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase, icon: () => barIdentity.icon(192) });
@@ -3666,7 +3670,7 @@ function shownBanner(at, { kind = null, closed, changed }) {
 
 // Rappel du début de soirée : les réglages de KaraFun que la file ne voit pas
 // (« Démarrer en pause », QR code). Rend le début de la soirée tant que le bar
-// n'a pas répondu « Oui, c'est vérifié » (settings.startReminderDone, sauvegardé avec
+// n'a pas répondu « C'est bon » (settings.startReminderDone, sauvegardé avec
 // la soirée) : un redémarrage le garde fermé, la soirée suivante le ramène.
 // Le début, et non l'identifiant : une soirée découpée garde le sien.
 // Jamais en démo : le faux KaraFun n'a rien à régler.
@@ -4310,6 +4314,8 @@ function publicState(person, tableId, managed = null) {
     out.page = PHONE_PAGE;
     const hostLink = clientLink.shown();
     if (hostLink) out.hostLink = hostLink;
+    const next = nextEvening.at({ singing: true });
+    if (next) out.nextEvening = next;
     out.waiting = out.waiting.filter(item => sched.people.get(item.id)?.tableId === tid);
     delete out.log;
     if (paused && !closing?.passed) out.closing = null; // aucun titre promis avant l'heure
@@ -4524,7 +4530,7 @@ function staffReport() {
     options: DEFAULT_OPTION_KEYS.map(key => ({ key, value: tonight[key], factory: factory[key],
       barDefault: Object.hasOwn(barOptions.options, key) ? barOptions.options[key] : factory[key] })),
     tonight: settings, firstSteps: firstSteps.report(), alerts: reportAlerts(),
-    songAllowance: songAllowance.report(),
+    songAllowance: songAllowance.report(), nextEvening: nextEvening.at(),
     ...(hosted.enabled ? { karafunPages: bridge?.pagesReport?.({ evening: hosted.access().evening }) } : {}),
     tells: ready ? { askOptions: bridge.preferences?.askOptions, singerRotation: bridge.preferences?.singerRotation,
       rights: Object.fromEntries(['viewQueue', 'addToQueue', 'manageQueue', 'managePlayback', 'manageVolumes'].map(key => [key, right(key)])) } : null });
@@ -4571,6 +4577,7 @@ function staffState(req) {
     // Mode hébergé : réservé au bar, absent sinon.
     ...(hosted.enabled ? { hosted: hosted.view() } : {}),
     ...(clientLink.view() ? { clientLink: clientLink.view() } : {}),
+    ...(nextEvening.view() ? { nextEvening: nextEvening.view() } : {}),
     ...(songAllowance.limited() ? { songAllowance: songAllowance.view(songsSent()) } : {}),
     // Suivi à distance : absent en mode PC et chez un hébergeur. Jamais son jeton.
     ...(remoteWatch ? { suivi: remoteWatch.view() } : {}),
@@ -4756,7 +4763,7 @@ function screenBody() {
   karafunGoneAt = bridge?.ready ? null : Math.min(karafunGoneAt ?? now, now);
   if (!screenKept || screenKept.version !== sched.version || now < screenKept.at || now - screenKept.at >= SCREEN_KEEP_MS) {
     const event = privateEventView();
-    const view = roomView(publicState(null, null), { time: at => eveningHhmm(at), closed: hosted.access().open === false,
+    const view = roomView(publicState(null, null), { time: at => eveningHhmm(at), closed: hosted.access().open === false, nextEvening: nextEvening.at({ late: true }),
       silent: karafunGoneAt !== null && now - karafunGoneAt >= SCREEN_SILENT_MS });
     const body = JSON.stringify({ state: 'on', page: SCREEN_PAGE, ...view,
       qr: event.url && !view.over ? `/api/ecran/qr.svg?v=${tokenDigest(event.url).slice(0, 8)}` : null });
@@ -4899,8 +4906,8 @@ const pagePrint = files => {
   for (const file of files) hash.update(fs.readFileSync(path.join(PUB, file)));
   return hash.digest('hex').slice(0, 12);
 };
-const PHONE_PAGE = pagePrint(['client.html', 'client-i18n.js', 'alerts.js', 'app.css']);
-const SCREEN_PAGE = pagePrint(['ecran.html', 'ecran.js']);
+const PHONE_PAGE = pagePrint(['client.html', 'client-i18n.js', 'alerts.js', 'next-evening.js', 'app.css']);
+const SCREEN_PAGE = pagePrint(['ecran.html', 'ecran.js', 'next-evening.js']);
 // JSON compressé (gzip) quand le navigateur l'accepte, ce que font tous les
 // navigateurs : à 400 invités, une lecture de téléphone (toutes les 4 s, pages
 // cachées comprises) pèse environ 240 Ko en clair, dix fois moins compressée,
@@ -4941,7 +4948,7 @@ const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'teleco
   'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
 // Fiche des réglages de KaraFun, à imprimer (scripts/fiche-karafun.js).
 const SETTINGS_SHEETS = { '/fiche-karafun.pdf': 'application/pdf', '/fiche-karafun-stage.pdf': 'application/pdf' };
-const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT, '/ecran.js': JAVASCRIPT,
+const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT, '/ecran.js': JAVASCRIPT, '/next-evening.js': JAVASCRIPT,
   '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',
   ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),
   '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',
@@ -5156,6 +5163,12 @@ function tableByAccess(id, secret) {
   return t;
 }
 
+// Le bar, vu quand le karaoké est fermé : son nom, son logo et la prochaine date.
+function closedBar() {
+  const bar = barIdentity.view(), next = nextEvening.at({ late: true });
+  return next ? { name: null, logo: null, ...bar, next } : bar;
+}
+
 // QR de table imprimé une seule fois, scanné : l'accès du soir à sa table. La
 // table s'ouvre au premier scan ; partie, elle se rouvre neuve et les liens des
 // clients d'avant restent morts. Rien d'autre ne crée de table : ni la lecture
@@ -5169,7 +5182,7 @@ function openLastingTable(req, res, body) {
     throw Object.assign(new Error('Ce QR ne sert plus. Demande le nouveau QR au bar.'), { code: 'TABLE_ACCESS', place: devicePlace(req, res) });
   }
   if (hosted.access().open === false) {
-    throw Object.assign(new Error('Le karaoké n’a pas encore commencé.'), { code: 'NOT_OPEN', status: 409, bar: barIdentity.view() });
+    throw Object.assign(new Error('Le karaoké n’a pas encore commencé.'), { code: 'NOT_OPEN', status: 409, bar: closedBar() });
   }
   let table = sched.table(id, false);
   if (!table || !access.get(id) || (table.headcount == null && !table.individual)) {
@@ -8382,6 +8395,8 @@ const handlers = {
     barIdentity.save({ ...('name' in body ? { name: body.name } : {}), ...('logo' in body ? { logo: body.logo } : {}) });
     return { ok: true, bar: barIdentity.view() };
   },
+  // « Prochain karaoké » : jours et heure, date et heure, en entier à chaque fois.
+  'POST /api/staff/next-evening': async (req, res, body) => { nextEvening.save(body); return { ok: true, nextEvening: nextEvening.view() }; },
   // Lien de l'hébergeur en bas de « Ma table » : retiré ou remis par le bar.
   'POST /api/staff/client-link': async (req, res, body) => { clientLink.hide(body.hidden); return { ok: true }; },
   // Icônes du logo `logo`, dessinées par la page du bar.
@@ -8864,7 +8879,7 @@ const handlers = {
     sched.note('Les téléphones du bar sont oubliés : ils devront scanner le QR de nouveau.', 'staff');
     return { ok: true };
   },
-  // « Oui, c'est vérifié » du rappel de début de soirée : fermé sur tous les appareils,
+  // « C'est bon » du rappel de début de soirée : fermé sur tous les appareils,
   // seulement pour la soirée que la page affichait.
   'POST /api/staff/start-reminder/done': async (req, res, body) => {
     if (body.at !== journal.startedAt) {
@@ -9385,6 +9400,7 @@ const server = http.createServer(async (req, res) => {
         return sendFile(res, 'staff.html', 'text/html; charset=utf-8');
       }
       if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
+      if (p === '/affiche') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'affiche.html', 'text/html; charset=utf-8'); }
       // Écran de salle : une page sans secret, qui montre un code tant que le bar ne l'a pas acceptée.
       if (p === '/ecran' || p === '/ecran/') return sendFile(res, 'ecran.html', 'text/html; charset=utf-8');
       // Lecture de KaraFun par la page du bar : là seulement où le serveur la demande (browserPages).
@@ -9423,7 +9439,7 @@ const server = http.createServer(async (req, res) => {
         if (closedMoves.length) return send(res, 200, { relocated: relocatedView(closedMoves), tableClosed: true });
         let t;
         try { t = tableByAccess(tableParam, u.searchParams.get('access')); }
-        catch (error) { error.place = devicePlace(req, res); throw error; }
+        catch (error) { error.place = devicePlace(req, res); error.next = nextEvening.at({ late: true }); throw error; }
         if (t.id === firstSteps.trialTable()) trialOpened = t.id;
         // Lien venu d'un autre navigateur de ce téléphone : avant de lire qui
         // est géré d'ici, en plus de ceux que cette page présente déjà.
@@ -9669,7 +9685,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
     }
     send(res, errorStatus(e), { error: e.message, code: e.code || null,
-      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}) });
+      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}), ...(e.next ? { next: e.next } : {}) });
   }
 });
 // Point d'entrée réservé au tunnel HTTPS (mode serveur : au relais HTTPS des

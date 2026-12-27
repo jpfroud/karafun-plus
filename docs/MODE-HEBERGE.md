@@ -224,8 +224,14 @@ Le bar imprime les QR de ses tables une fois, et ils marchent à chaque soirée.
 - à `POST /api/table/scan`, une page étant déjà ouverte : `409` et ce JSON.
 
 ```json
-{ "code": "NOT_OPEN", "error": "Le karaoké n’a pas encore commencé.", "bar": { "name": "Le Petit Bar", "logo": null } }
+{ "code": "NOT_OPEN", "error": "Le karaoké n’a pas encore commencé.", "bar": { "name": "Le Petit Bar", "logo": null, "next": "2027-01-08T21:00:00+01:00" } }
 ```
+
+**Le prochain karaoké.** `bar.next` est la date réglée par le bar ([guide du bar](../GUIDE-BAR.md#prochain-karaoké)), avec le décalage de son heure. Le téléphone et l'écran de salle l'écrivent en toutes lettres, dans leur langue. Absente ou `null` : rien ne s'affiche.
+
+- **Application endormie : donne la date toi-même.** Prends `nextEvening` dans le dernier [rapport d'état](#le-rapport-détat) avant de l'endormir. Elle vaut pour une seule soirée : l'application, réveillée, donne la suivante.
+- **N'affiche jamais une date passée**, dans une page à toi : compare-la à l'heure qu'il est. Les pages de l'application le font déjà.
+- Laisse passer `GET /next-evening.js`, sans connexion : il écrit la date. Sans lui, les pages marchent, sans la date.
 
 **Garder.** La liste et le secret du bar sont dans `data/qr-tables.json` : un exemplaire refait sans ce fichier rend inutiles tous les QR déjà collés. L'adresse d'un QR vaut un accès : ne l'écris pas dans tes journaux.
 
@@ -242,6 +248,7 @@ Il ne contient que des nombres, des dates, des états et des réglages. Jamais u
 | `karafun`, `persistence` | mêmes mots que `/readyz` |
 | `activity` | `playing` (un titre est en scène, `null` sans KaraFun), `lastSongAt`, `lastAt` (dernier vrai geste ; une page qui se relit seule n'en est pas un) |
 | `evening` | la soirée en cours, ou `null` : `id`, `startedAt`, `closingAt`, `tables`, `present`, `waiting`, `sung` |
+| `nextEvening` | le prochain karaoké réglé par le bar, `2027-01-08T21:00:00+01:00` par exemple ; clé absente si rien n'est réglé |
 | `past` | les dix dernières soirées finies : `id`, `startedAt`, `endedAt`, `people`, `sung` |
 | `update`, `order` | rien à proposer : l'hébergeur tient la version. Sur le serveur du bar, `possible`, `phase` et `offers` de la carte « Mise à jour », et l'installation demandée par le [suivi à distance](ARCHITECTURE.md) |
 | `options` | chaque option du bar : `value` ce soir, `factory` d'usine, `barDefault` enregistrée par le bar |
@@ -311,14 +318,14 @@ Le bar peut allumer un écran que toute la salle lit : qui chante, qui suit, ver
 
 | Chemin | Rôle |
 |---|---|
-| `GET /ecran`, `GET /ecran.js`, `GET /icon-192.png` | la page, sans secret |
+| `GET /ecran`, `GET /ecran.js`, `GET /next-evening.js`, `GET /icon-192.png` | la page, sans secret |
 | `POST /api/ecran/code` | l'écran demande son code de quatre lettres |
 | `GET /api/ecran` | ce qu'il montre, relu toutes les quatre secondes |
 | `GET /api/ecran/qr.svg` | le QR de l'événement privé, s'il est allumé |
 | `GET /logo/*` | le logo du bar |
 
 - **Laisse-les ouverts hors soirée aussi.** Avec `clientAccess.open` à `false`, l'écran dit « À bientôt » dès que la chanson en cours est finie, et n'annonce plus personne. Si ton relais coupe l'adresse, il garde sa dernière image dix minutes, avec « Connexion perdue ».
-- **Application endormie : réponds toi-même.** À `GET /api/ecran` (et, si tu peux, à `POST /api/ecran/code`), le même `409` que pour [les QR imprimés une seule fois](#les-qr-imprimés-une-seule-fois) : `{ "code": "NOT_OPEN", "bar": { "name": "Le Petit Bar" } }`. L'écran dit « À bientôt » avec le nom du bar, redemande toutes les 20 à 30 secondes, et reprend seul à l'ouverture. Laisse passer `GET /ecran` et `GET /ecran.js`, ou sers-les : une page déjà ouverte n'en a plus besoin.
+- **Application endormie : réponds toi-même.** À `GET /api/ecran` (et, si tu peux, à `POST /api/ecran/code`), le même `409` que pour [les QR imprimés une seule fois](#les-qr-imprimés-une-seule-fois) : `{ "code": "NOT_OPEN", "bar": { "name": "Le Petit Bar", "next": "2027-01-08T21:00:00+01:00" } }`. L'écran dit « À bientôt » avec le nom du bar et le [prochain karaoké](#les-qr-imprimés-une-seule-fois), redemande toutes les 20 à 30 secondes, et reprend seul à l'ouverture. Laisse passer `GET /ecran` et `GET /ecran.js`, ou sers-les : une page déjà ouverte n'en a plus besoin.
 - **Transmets les cookies.** L'écran est reconnu par `karaoke_ecran` (`HttpOnly`, `Secure`, `SameSite=Strict`). Ce témoin n'ouvre rien d'autre, et ne vaut rien avant que le bar ait tapé le code.
 - **Transmets l'adresse de l'appareil** (`KARAOKE_CLIENT_IP_HEADER`) : dix codes par minute et par appareil, soixante en tout. Sans elle, tous les appareils n'en font qu'un.
 - Un code refusé, éteint ou inconnu répond `403` en JSON (`state` : `off` ou `none`) : ne le remplace pas par ta propre page.

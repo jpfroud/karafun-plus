@@ -42,6 +42,7 @@
 !lib/report.js
 !lib/remote-watch.js
 !lib/room-screen.js
+!lib/next-evening.js
 !lib/phone-alerts.js
 !lib/staff-phones.js
 !lib/static-files.js

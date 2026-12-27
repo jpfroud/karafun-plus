@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var READ_MS = 4000, OFF_MS = 15000, CLOSED_MS = 20000, STALE_MS = 10 * 60000;
-  var timer = null, page = null, shown = '', view = null, lastOk = 0, misses = 0, asked = 0, off = false;
+  var timer = null, page = null, shown = '', view = null, lastOk = 0, misses = 0, asked = 0, off = false, clock = 0;
 
   function $(id) { return document.getElementById(id); }
   function show(id, on) { $(id).hidden = !on; }
@@ -21,6 +21,8 @@
       // Une page du relais ou de l'hébergeur, à la place de l'application : une coupure.
       try { answer = JSON.parse(request.responseText); } catch (_) { /* pas l'application */ }
       // Espace endormi : l'hébergeur répond lui-même qu'aucune soirée n'est ouverte.
+      // L'horloge d'un téléviseur est souvent fausse : celle du serveur.
+      clock = Date.parse(request.getResponseHeader('Date')) || Date.now();
       if (answer && request.status === 409 && answer.code === 'NOT_OPEN') return end({ state: 'closed', bar: answer.bar });
       end(answer && answer.state ? answer : null);
     };
@@ -44,7 +46,7 @@
     show('lost', false);
     if (answer.state === 'closed') { // sans hâte, et jamais tous les écrans à la même seconde
       view = { mode: 'closed' };
-      message({ head: 'À bientôt !', text: answer.bar && answer.bar.name });
+      message(closed(answer.bar && answer.bar.name, answer.bar && answer.bar.next));
       return later(read, CLOSED_MS * (1 + Math.random() / 2));
     }
     if (!page) page = answer.page;
@@ -94,7 +96,12 @@
     later(page || misses % 2 ? read : ask, misses > 3 ? OFF_MS : READ_MS);
   }
 
-  // now : { head, text, detail, code, qr, off }
+  // Soirée fermée : quand revenir, si le bar l'a dit.
+  function closed(name, next) {
+    return { head: 'À bientôt !', text: name, soon: window.NextEvening ? window.NextEvening.line(next, 'fr', clock) : '' };
+  }
+
+  // now : { head, text, soon, detail, code, qr, off }
   function message(now) {
     var key = JSON.stringify(now);
     if (key === shown) return;
@@ -106,6 +113,8 @@
     text('code', now.code);
     show('code', !!now.code);
     text('text', now.text);
+    text('soon', now.soon);
+    show('soon', !!now.soon);
     text('detail', now.detail);
     picture('bigQr', now.qr);
   }
@@ -127,7 +136,7 @@
   function render(state) {
     var bar = state.bar || {}, name = bar.name || '';
     view = state;
-    if (state.mode === 'closed') return message({ head: 'À bientôt !', text: name });
+    if (state.mode === 'closed') return message(closed(name, state.nextEvening));
     if (state.mode === 'empty') {
       return message({ head: 'La scène est à vous', qr: state.qr, detail: [name, closingText(state.closing)].filter(Boolean).join(' · '),
         text: state.qr ? 'Scannez ce code et choisissez votre chanson.' : 'Scannez le QR de votre table et choisissez votre chanson.' });

@@ -233,6 +233,9 @@
   .client #fatalScan { margin-top: 12px; }
   .client .scan-link { display: block; min-height: 44px; }
   /* Une seule ligne, loin des boutons ; un texte trop long finit par « … ». */
+  .client .next-evening { margin: 28px 0 0; color: var(--muted); font-size: 14px; text-align: center; text-wrap: balance; }
+  .client .next-evening + .host-link { margin-top: 4px; }
+  .client .fatal-next { margin: 10px 0 0; font-weight: 800; text-wrap: balance; }
   .client .host-link { margin: 28px 0 0; text-align: center; font-size: 13px; }
   .client .host-link a { display: inline-block; max-width: 100%; padding: 12px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   /* Carré avant même l'arrivée du QR : rien ne descend sous le doigt. */
@@ -465,6 +468,7 @@
 <main id="mainContent">
   <div id="fatalBox" class="card notice warn" hidden>
     <b data-i18n>Ce lien ne sert plus : la soirée est terminée ou son QR a changé.</b> <span id="fatalHint" data-i18n>Scanne le QR de ta table, ou demande un nouveau QR au bar.</span>
+    <p class="fatal-next" id="fatalNext" hidden></p>
   </div>
   <button type="button" class="btn primary wide" id="fatalScan" data-scan hidden data-i18n>Scanner un QR</button>
 
@@ -564,6 +568,7 @@
       </details>
     </div>
     <button type="button" class="link-btn scan-link" id="scanLink" data-scan hidden data-i18n>Scanner un QR</button>
+    <p class="next-evening" id="nextEvening" hidden></p>
     <!-- Mode hébergé : ligne de l'hébergeur, que le bar peut retirer (renderHostLink). -->
     <p class="host-link" id="hostLinkBox" hidden><a id="hostLink" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"></a></p>
   </section>
@@ -644,6 +649,7 @@
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
+<script src="/next-evening.js"></script>
 <script src="/client-i18n.js"></script>
 <script src="/alerts.js"></script>
 <script>
@@ -2706,6 +2712,7 @@
       error.recoverable = data.recoverable === true;
       // Lien mort : l'adresse de la place de ce téléphone, inscrit ailleurs ce soir.
       error.place = data.place;
+      error.next = data.next;
       // Délai annoncé par le serveur avant un nouvel essai (429), en secondes.
       error.retryAfter = Number(response.headers?.get?.('Retry-After')) || null;
       if (catalogRead && response.status === 429) {
@@ -2841,6 +2848,7 @@
         keepQuestion = null;
         for (const id of refusedTokens()) forgetToken(id);
         saveFollows();
+        deadNext = error.next;
         showInvalidLink();
         renderInfos();
         if (Object.keys(follows).length) openFollowed();
@@ -2875,6 +2883,7 @@
     $('conn').hidden = tone === 'ok';
   }
 
+  let deadNext = null; // prochain karaoké, reçu avec le refus d'un lien mort
   function showInvalidLink() {
     if (!$('attention').hidden) closeAttention();
     // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le
@@ -2886,6 +2895,7 @@
       syncBackground();
     }
     $('fatalBox').hidden = false;
+    showNextEvening($('fatalNext'), deadNext);
     if (inApp) $('fatalHint').textContent = t('Nouvelle soirée ? Scanne le QR de ta table : elle s’ouvre ici. Dans un autre bar, son QR ouvre sa propre page.');
     $('fatalScan').hidden = !inApp;
     $('tab-table').hidden = true;
@@ -2912,7 +2922,10 @@
   // qu'elle était : revenue à l'écran sur un lien mort, elle redemande sa place.
   async function seekPlace() {
     try { await request(`/api/state?${new URLSearchParams({ table: tableId, access })}`); }
-    catch (error) { if (error.place) location.replace(error.place); }
+    catch (error) {
+      if (error.place) location.replace(error.place);
+      else if (error.code === 'TABLE_ACCESS') showNextEvening($('fatalNext'), deadNext = error.next);
+    }
   }
 
   // QR individuel (invitation du bar) ou QR de l'événement privé : la page
@@ -3106,6 +3119,7 @@
     renderSongAccess(people, others, full);
     renderTransfer();
     renderHostLink(owned.length > 0);
+    showNextEvening($('nextEvening'), state.nextEvening);
     // Table complète : personne n'est invité à scanner ; revient si une place se libère.
     renderInvite(!individual && owned.length > 0 && !full);
     $('signalsBox').hidden = owned.length === 0;
@@ -3131,6 +3145,12 @@
     renderNameGate();
   }
 
+  // Prochain karaoké : date du bar, écrite dans la langue du téléphone ; vide sans elle.
+  function showNextEvening(node, next) {
+    const text = window.NextEvening?.line(next, lang, Date.now() + clockSkew) || '';
+    if (node.textContent !== text) node.textContent = text;
+    node.hidden = !text;
+  }
   // Lien de l'hébergeur : seulement pour qui est inscrit, tout en bas de « Ma table ».
   function renderHostLink(joined) {
     const link = joined ? state.hostLink : null, node = $('hostLink');
@@ -5878,7 +5898,8 @@
     if (document.hidden && camera) scanPaused();
     if (document.hidden) { flushTunes(); if (alertsId && !invalidAccess) refresh({ leaving: true }); return; }
     if ($('appSheet')?.dataset.took) closeSheet(); // revenue de Safari : son lien a servi
-    if (!invalidAccess) refresh(); else if (inApp && access) seekPlace();
+    if (!invalidAccess) refresh();
+    else { showNextEvening($('fatalNext'), deadNext); if (inApp && access) seekPlace(); }
     closeNotices().catch(() => { /* Notifications laissées dans le volet. */ });
   });
 })();
