@@ -305,9 +305,14 @@ test('heures : seulement pour les chansons qui peuvent encore passer', () => {
 });
 
 // ------------------------------------------------------------- vrai serveur
-async function start(t, dir, songSeconds = 4) {
-  const port = await choosePorts(3420), settings = serverEnv({ KARAOKE_HOST_DIR: dir });
-  const child = launch(['--demo', '--song-seconds', String(songSeconds), '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
+async function start(t, dir, { songSeconds = 4, paused = false } = {}) {
+  const port = await choosePorts(3420), settings = serverEnv({ KARAOKE_HOST_DIR: dir }), cwd = sandboxCopy();
+  if (paused) { // le KaraFun d'un bar : il attend « Lecture » entre deux chansons
+    const file = path.join(cwd, 'fake-karafun.js'), code = fs.readFileSync(file, 'utf8');
+    assert.match(code, /autoplay = true/);
+    fs.writeFileSync(file, code.replace('autoplay = true', 'autoplay = false'));
+  }
+  const child = launch(['--demo', '--song-seconds', String(songSeconds), '--no-open', '--port', String(port)], { env: settings, cwd });
   t.after(() => child.stop());
   const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
   for (let i = 0; !await fetch(`${base}/healthz`).then(r => r.ok, () => false); i++) {
@@ -327,10 +332,10 @@ async function until(read, wanted, what) {
   assert.fail(`jamais arrivé : ${what}`);
 }
 
-test('vrai serveur, limite atteinte puis « Passer » : la suivante, annoncée un instant en lecture, ne compte pas et ne part pas', async t => {
-  const dir = folder(t);
+// Nora chante, Karim attend dans KaraFun : lecture automatique, sans délai.
+async function noraThenKarim(t, dir, songSeconds) {
   put(dir, {});
-  const { phones, staff, state } = await start(t, dir, 120);
+  const server = await start(t, dir, { songSeconds, paused: true }), { phones, staff, state } = server;
   await staff('/api/staff/settings', { auto: true, autoPlay: true, pushDelaySec: 0, playDelaySec: 0, requirePresence: false });
   for (const [id, name, songId] of [['1', 'Nora', 1], ['2', 'Karim', 2]]) {
     await staff('/api/staff/table', { id, headcount: 4 });
@@ -339,20 +344,29 @@ test('vrai serveur, limite atteinte puis « Passer » : la suivante, annoncée u
     const me = await phone('/api/table/person', { name });
     await phone('/api/table/song', { personId: me.id, token: me.token, song: { songId, title: `Titre ${songId}`, artist: 'Artiste' } });
   }
-  await until(state, s => s.stage?.singers[0]?.name === 'Nora' && s.queue.some(q => q.name === 'Karim' && q.source === 'karafun'), 'Nora chante, Karim est dans KaraFun');
-  const karim = s => s.people.find(p => p.name === 'Karim').stages;
-  put(dir, { songAllowance: { ref: 'd-9', max: 1, used: 1, link: LINK } });
-  await until(state, s => s.songAllowance?.left === 0, 'la limite');
-  await staff('/api/staff/kf', { action: 'next' });
-  const seen = [];
-  for (let i = 0; i < 50; i++) { seen.push((await state()).stage?.singers[0]?.name || null); await new Promise(resolve => setTimeout(resolve, 100)); }
-  assert.deepEqual([...new Set(seen.slice(2))], [null], 'personne ne monte sur scène');
-  const held = await state();
-  assert.deepEqual([held.queue.map(q => [q.name, q.source]), !!(karim(held)?.solo), (await staff('/api/staff/report')).songAllowance.used], [[['Karim', 'karafun']], false, 1]);
-  put(dir, {});
-  const sung = await until(state, s => s.stage?.singers[0]?.name === 'Karim', 'Karim à la réouverture');
-  assert.equal(karim(sung).solo, 1, 'un seul passage');
-});
+  await until(state, s => onStage(s) === 'Nora' && s.queue.some(q => q.name === 'Karim' && q.source === 'karafun'), 'Nora chante, Karim est dans KaraFun');
+  return server;
+}
+const onStage = s => s.stage?.singers[0]?.name || null;
+
+for (const [how, songSeconds] of [['« Passer »', 120], ['fin de la chanson', 8]]) {
+  test(`vrai serveur, limite atteinte puis ${how} : la suivante, annoncée un instant en lecture, ne compte pas et ne part pas`, async t => {
+    const dir = folder(t), { staff, state } = await noraThenKarim(t, dir, songSeconds);
+    const solos = s => s.people.find(p => p.name === 'Karim').stages?.solo || 0;
+    put(dir, { songAllowance: { ref: 'd-9', max: 1, used: 1, link: LINK } });
+    await until(state, s => s.songAllowance?.left === 0, 'la limite');
+    if (songSeconds === 120) await staff('/api/staff/kf', { action: 'next' });
+    await until(state, s => onStage(s) !== 'Nora', 'Nora a fini');
+    // Assez longtemps pour que l'application ait le temps de relancer.
+    const seen = new Set();
+    for (let i = 0; i < 80; i++) { seen.add(onStage(await state())); await new Promise(resolve => setTimeout(resolve, 100)); }
+    assert.deepEqual([...seen], [null], 'personne ne monte sur scène');
+    const held = await state();
+    assert.deepEqual([held.queue.map(q => [q.name, q.source]), solos(held), (await staff('/api/staff/report')).songAllowance.used], [[['Karim', 'karafun']], 0, 1]);
+    put(dir, {});
+    assert.equal(solos(await until(state, s => onStage(s) === 'Karim', 'Karim à la réouverture')), 1, 'un seul passage');
+  });
+}
 
 test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause des clients, le rapport, puis la reprise', async t => {
   const dir = folder(t);

@@ -3446,7 +3446,7 @@ test('valeurs imprévues : un autre titre sur scène à la fin de l’alerte, Sp
     // Le bar lance B dans KaraFun, puis l'alerte finit pendant B.
     if (alert === 'état') frames(queueEvent(), isoStatus(4, B));
     else {
-      frames(isoStatus(4, B));
+      frames(...loadedThenPlaying(B));
       assert.equal(f.karaokeOutlook(), 'blind');
       await f.spotifyTick();
       frames(queueEvent());
@@ -5293,7 +5293,7 @@ test('valeurs imprévues : alerte de la file seule, copie prête lancée et chan
     // Le bar lance la copie dans KaraFun : elle est vue sur scène pendant l'alerte.
     clock.now += 5000;
     const launchedAt = clock.now;
-    assert.deepEqual(frames(isoStatus(4, C)), [], gesture);
+    assert.deepEqual(frames(...loadedThenPlaying(C)), [], gesture);
     assert.equal(inAlert(f), true, `${gesture} : toujours pendant l’alerte`);
     assert.deepEqual(notes(f).filter(line => line === '« Titre 101 » repart du début.'), ['« Titre 101 » repart du début.'],
       `${gesture} : copie comptée dès qu’elle joue, pendant l’alerte`);
@@ -5740,7 +5740,7 @@ test('relance ⏮ inachevée d’un titre ajouté dans KaraFun, copie prête pui
   assert.equal(f.tracked().length, 0, 'copie non suivie');
   // Le bar lance la copie dans KaraFun, qui la garde en tête de sa file pendant sa lecture.
   clock.now += 5000;
-  frames(isoStatus(4, C));
+  frames(...loadedThenPlaying(C));
   frames(queueEvent(C), isoStatus(4, C));
   assert.deepEqual(notes(f).filter(line => line === '« Titre 555 » repart du début.'), ['« Titre 555 » repart du début.'],
     'lancement annoncé une seule fois');
@@ -5773,7 +5773,7 @@ test('relance ⏮ en cours d’un titre ajouté dans KaraFun : « Vider toutes l
     // KaraFun suit « Suivant » s'il ne l'avait pas encore fait, puis lance la copie une seconde plus tard.
     if (moment === 'titre encore sur scène') sent.push(...frames(queueEvent(C), isoStatus(1, C)));
     clock.now += 1000;
-    sent.push(...frames(isoStatus(4, C)));
+    sent.push(...frames(...loadedThenPlaying(C)));
     assert.deepEqual(removals(sent), [], `${moment} : la copie n’est pas retirée de KaraFun`);
     assert.equal(f.staffState().restarting, false, `${moment} : relance conclue`);
     assert.ok(notes(f).includes('« Titre 555 » repart du début.'), `${moment} : relance annoncée`);
@@ -6140,7 +6140,7 @@ test('relance ⏮ d’un duo ratée, copie prête : l’invité marqué parti la
     assert.equal(a.awaitingPlay, true, `${gesture} : copie toujours prête`);
     // Le bar lance la copie : Léa la chante seule.
     clock.now += 5000;
-    frames(isoStatus(4, isoItem('C-id', 101, { singer: 'Léa & Tom' })));
+    frames(...loadedThenPlaying(isoItem('C-id', 101, { singer: 'Léa & Tom' })));
     assert.ok(notes(f).includes('« Titre 101 » repart du début.'), `${gesture} : relance comptée`);
     assert.deepEqual(a.sel.ids, [lea.person.id], `${gesture} : chantée par Léa seule`);
   }
@@ -6174,7 +6174,7 @@ test('relance ⏮ ratée après un geste du bar, copie annulée lancée quand m�
     // KaraFun lance la copie avant son retrait.
     clock.now += 2000;
     const launchedAt = clock.now;
-    frames(queueEvent(C), isoStatus(4, C));
+    frames(queueEvent(C), ...loadedThenPlaying(C));
     assert.equal(tr.cancelled, false, `${gesture} : sur scène, elle continue`);
     assert.equal(tr.startedAt, launchedAt, `${gesture} : durée mesurée depuis son lancement`);
     // Journal du bar recréé par la remise à zéro dans le bac à sable : comparé en données simples.
@@ -6840,7 +6840,7 @@ test('cases d’état : relance ⏮ d’un duo, invité parti pendant elle, la c
   const appearances = () => (tom.person.sung || 0) + (tom.person.duetGuestCount || 0);
   assert.equal(appearances(), 1, 'Tom compté dans le duo');
   clock.now += 1000;
-  assert.deepEqual(removals(frames(isoStatus(4, isoItem('C-id', 101, { singer: a.sel.label })))), [], 'rien retiré');
+  assert.deepEqual(removals(frames(...loadedThenPlaying(isoItem('C-id', 101, { singer: a.sel.label })))), [], 'rien retiré');
   assert.equal(f.staffState().restarting, false, 'relance conclue');
   assert.deepEqual([a.startedAt, a.awaitingPlay], [clock.now, undefined], 'durée depuis la relance, copie jouée');
   assert.ok(a.sel.ids.includes(tom.person.id), 'Tom reste sur le passage qu’il a chanté');

@@ -381,9 +381,19 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
       try {
         const wasBattle = !!queue.shift()?.options?.mod?.data?.battle;
         if (autoplay && !wasBattle) playFirst();
-        else { state = 'infoscreen'; broadcast(); }
+        else { state = 'infoscreen'; ended(); }
       } catch (error) { log(`[faux KaraFun] fin de titre : ${error.message}`); }
     }, songSeconds * 1000);
+  }
+
+  // Titre fini tout seul : KaraFun envoie pour le suivant les états 1 et 4 ensemble,
+  // dans un ordre qui varie, puis attend « Lecture » (3) : vu sur le vrai, même jour.
+  let ends = 0;
+  function ended() {
+    if (!queue.length) { broadcast(); return; }
+    sendQueue();
+    for (const announced of ends++ % 2 ? [4, 1] : [1, 4]) sendStatus(announced);
+    timer = setTimeout(() => { if (queue.length) { live = liveFrom(queue[0].options); sendStatus(3); } }, 1000);
   }
 
   // Après « Suivant », KaraFun annonce un instant le titre suivant en lecture (état 4),

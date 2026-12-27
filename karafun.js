@@ -588,6 +588,8 @@ class KaraFunBridge extends EventEmitter {
     this._observedBacking = null; // chœurs du premier état vu du titre `_observedFor`
     this._lastBacking = null; // chœurs du dernier état du titre `_observedFor`
     this._loadingSeen = new Set(); // titres vus annoncés ou se charger (états 1 à 3)
+    this._loadedId = null; // dernier titre vu chargé (états 2 et 3)
+    this._stageId = null; // dernier titre sur scène dans cette connexion
     this._doubt = null; // titre annoncé en lecture sans avoir été chargé (_startInDoubt)
     this._ignored = { count: 0, loggedAt: null }; // messages de KaraFun ignorés (_ignoredMessage)
     // Nom du dernier message de KaraFun illisible, par sorte : la page du bar
@@ -2339,18 +2341,21 @@ class KaraFunBridge extends EventEmitter {
     });
   }
 
-  // Après « Passer », KaraFun annonce un instant le titre suivant en lecture
-  // (état 4) avant de le charger (2), puis attend « Lecture » (3). Un titre qui
-  // prend la place d'un autre sur scène sans avoir été vu se charger reste donc
+  // Après « Passer », KaraFun annonce un instant le titre suivant en lecture (4),
+  // le charge (2), puis attend « Lecture » (3). Une chanson finie toute seule donne
+  // 1 et 4 ensemble, dans un ordre qui varie, puis 3 : l'état 1 ne prouve donc rien.
+  // Un titre qui en suit un autre sans avoir été vu chargé (2 ou 3) reste
   // « en chargement » START_DOUBT_MS, puis est sur scène s'il y est toujours.
   // Tout autre départ compte tout de suite, comme le premier état d'une connexion
   // (file relancée en pleine chanson) ou après un état illisible.
   _startInDoubt(status, current) {
     const id = current && String(current.queueId), doubt = this._doubt;
-    const replaces = this.statusSession === this.kcsSession && !this._unreadable.status && /^(playing|paused)$/.test(this.status?.state) &&
-      this.status.current != null && String(this.status.current.queueId) !== id;
-    if (status.state !== 4 || id == null || !(doubt?.id === id || (replaces && !this._loadingSeen.has(id)))) {
+    if (id != null && (status.state === 2 || status.state === 3)) this._loadedId = id;
+    if (this._unreadable.status && !doubt) this._stageId = null; // états manqués : on ne sait plus
+    const follows = this._stageId != null && this._stageId !== id && this._loadedId !== id;
+    if (status.state !== 4 || id == null || !follows) {
       this._endDoubt();
+      if (id != null && status.state >= 4) this._stageId = id;
       return false;
     }
     if (doubt?.id !== id) {
@@ -2358,7 +2363,9 @@ class KaraFunBridge extends EventEmitter {
       this._doubt = { id, timer: setTimeout(() => {
         const { status: last, current: item } = this._doubt;
         this._doubt = null;
-        if (!this._unreadable.status) this._takeStatus(last, item);
+        if (this._unreadable.status) return;
+        this._stageId = id;
+        this._takeStatus(last, item);
       }, START_DOUBT_MS) };
       this._doubt.timer.unref?.();
     }
@@ -2423,6 +2430,7 @@ class KaraFunBridge extends EventEmitter {
     this.guestRights = this._guestRightsAt(Date.now());
     this.kcsSession++;
     this._endDoubt();
+    this._loadedId = this._stageId = null;
     this._loadingSeen.clear();
     if (this._observedFor != null || this._lastBacking != null) this._carriedUnseen = true;
     this._observedFor = null; this._observedBacking = null; this._lastBacking = null;

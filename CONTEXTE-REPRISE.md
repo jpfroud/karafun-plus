@@ -746,7 +746,7 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 - Le bar laisse rejoindre les participants et démarre la Battle lui-même.
 - La lecture automatique ne doit ni démarrer la Battle, ni lancer aussitôt le titre suivant après les résultats.
 - Une Battle ajoutée directement dans KaraFun doit également entraîner cette pause.
-- « Passer » : KaraFun annonce un instant le titre suivant en lecture (état 4), le charge (2), puis attend (3), relevé le 27 décembre 2026. Un titre qui en remplace un autre sur scène sans avoir été vu se charger n’y est donc qu’après 3 s dans l’état 4 (`_startInDoubt`, karafun.js), sinon il comptait comme chanté.
+- « Passer » : KaraFun annonce un instant le titre suivant en lecture (état 4), le charge (2), puis attend (3), relevé le 27 décembre 2026. À la fin naturelle : 1 et 4 ensemble, dans un ordre qui varie, puis 3 une seconde après. Un titre qui en suit un autre sans avoir été vu en 2 ou 3 n’est donc sur scène qu’après 3 s dans l’état 4 (`_startInDoubt`, karafun.js), sinon il comptait comme chanté.
 - Reprise : KaraFun ignore « Lecture » reçue pendant le chargement du titre et le garde en pause (état 3, relevé le 25 décembre 2026). `syncBattle` la redemande une fois, après `BATTLE_SETTLE_MS`.
 
 #### Droits des invités de KaraFun

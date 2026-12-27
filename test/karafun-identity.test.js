@@ -155,6 +155,16 @@ test('titre annoncé en lecture sans avoir été chargé : sur scène seulement 
     mock.timers.tick(2000);
     assert.deepEqual([bridge.status.state, bridge.status.kcsState, changes > before], ['playing', 4, true]);
     assert.equal(status(4, '3')[0], 'playing');
+    // Titre fini tout seul : états 1 et 4 ensemble, dans les deux ordres, puis 3.
+    for (const [id, announced] of [['4', [1, 4]], ['5', [4, 1]]]) {
+      const read = announced.map(state => status(state, id)[0]);
+      assert.ok(!read.includes('playing'), `${announced} : ${read}`);
+      mock.timers.tick(1000);
+      assert.equal(status(3, id)[0], 'idle');
+      mock.timers.tick(10000);
+      assert.equal(bridge.status.state, 'idle', `${announced} : rien n’est parti`);
+      assert.equal(status(4, id)[0], 'playing', 'son vrai départ : tout de suite');
+    }
     // Connexion coupée pendant l'attente : rien d'ancien ne revient.
     assert.equal(status(4, '1')[0], 'loading');
     bridge.disconnect();
