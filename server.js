@@ -4730,14 +4730,14 @@ function staffState(req) {
 // Écran de salle (lib/room-screen.js) : la même réponse pour tous les écrans,
 // gardée deux secondes ou jusqu'au prochain changement de la file.
 const SCREEN_KEEP_MS = 2000, SCREEN_SILENT_MS = 10 * 60000;
-let screenKept = null, karafunSeenAt = Date.now();
+let screenKept = null, karafunGoneAt = null; // première lecture d'un écran sans KaraFun
 function screenBody() {
   const now = Date.now();
-  if (bridge?.ready || now < karafunSeenAt) karafunSeenAt = now;
+  karafunGoneAt = bridge?.ready ? null : Math.min(karafunGoneAt ?? now, now);
   if (!screenKept || screenKept.version !== sched.version || now < screenKept.at || now - screenKept.at >= SCREEN_KEEP_MS) {
     const event = privateEventView();
     const view = roomView(publicState(null, null), { time: at => eveningHhmm(at), closed: hosted.access().open === false,
-      silent: now - karafunSeenAt >= SCREEN_SILENT_MS });
+      silent: karafunGoneAt !== null && now - karafunGoneAt >= SCREEN_SILENT_MS });
     const body = JSON.stringify({ state: 'on', page: SCREEN_PAGE, ...view,
       qr: event.url && !view.over ? `/api/ecran/qr.svg?v=${tokenDigest(event.url).slice(0, 8)}` : null });
     // Lue après la vue : la calculer peut faire avancer la version.

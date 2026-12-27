@@ -190,7 +190,7 @@ test('écran laissé seul : des codes qui expirent ne font pas croire à un refu
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage(), pub = path.join(__dirname, '..', 'public');
-  let answer = { state: 'none' }, asks = 0, images = 0, keep = true;
+  let answer = { state: 'none' }, asks = 0, reread = 0, images = 0, keep = true;
   await page.clock.install();
   await page.route('**/*', route => {
     const { pathname } = new URL(route.request().url());
@@ -198,7 +198,7 @@ test('écran laissé seul : des codes qui expirent ne font pas croire à un refu
     if (pathname === '/ecran') return route.fulfill({ path: path.join(pub, 'ecran.html') });
     if (pathname === '/ecran.js') return route.fulfill({ path: path.join(pub, 'ecran.js') });
     if (pathname === '/api/ecran/code') { asks++; if (keep) answer = { state: 'code', code: 'KRTZ' }; return json({ state: 'code', code: 'KRTZ' }); }
-    if (pathname === '/api/ecran') return json(answer);
+    if (pathname === '/api/ecran') { if (answer.code) reread = asks; return json(answer); }
     if (pathname.endsWith('qr.svg')) images++;
     return route.abort();
   });
@@ -206,9 +206,9 @@ test('écran laissé seul : des codes qui expirent ne font pas croire à un refu
   await page.goto('http://ecran.test/ecran');
   const quiet = async () => assert.equal(await page.getByText('Autorisez les cookies').isVisible(), false);
   for (let i = 1; i <= 6; i++) {
-    await tick(async () => { await quiet(); return asks === i && page.isVisible('#code'); });
-    await page.clock.runFor(4000);
-    await tick(async () => { await quiet(); answer = { state: 'none' }; return asks > i; });
+    await tick(async () => { await quiet(); return reread === i && page.isVisible('#code'); });
+    answer = { state: 'none' }; // expiré : la page en demande un autre
+    await tick(async () => { await quiet(); return asks > i; });
   }
   assert.equal(await page.textContent('#code'), 'KRTZ');
   // Témoin jamais renvoyé : là, l'écran le dit.
