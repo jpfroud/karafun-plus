@@ -225,10 +225,11 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const pub = path.join(__dirname, '..', 'public');
-  const asleep = { status: 409, json: { code: 'NOT_OPEN', error: 'Le karaoké n’a pas encore commencé.', bar: { name: 'Bar d’essai', logo: null } } };
+  const asleep = { status: 409, json: { code: 'NOT_OPEN', error: 'Le karaoké n’a pas encore commencé.', bar: { name: 'Bar d’essai', logo: null, next: '2099-01-09T21:00:00+01:00' } } };
   const singing = { status: 200, json: { state: 'on', page: 'p', mode: 'stage', bar: null, next: [], qr: null, over: false, stage: { who: 'S01', table: 'Table 1', title: 'Wannabe' } } };
   // `codeToo` : l'hébergeur répond aussi à la demande de code, ou seulement à la lecture.
   for (const codeToo of [true, false]) {
+    const dated = codeToo; // un relais plus ancien ne sert pas le fichier des dates : l'écran s'en passe
     const page = await browser.newPage();
     let open = false, reads = 0;
     await page.clock.install();
@@ -236,6 +237,7 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
       const { pathname } = new URL(route.request().url());
       if (pathname === '/ecran') return route.fulfill({ path: path.join(pub, 'ecran.html') });
       if (pathname === '/ecran.js') return route.fulfill({ path: path.join(pub, 'ecran.js') });
+      if (pathname === '/next-evening.js' && dated) return route.fulfill({ path: path.join(pub, 'next-evening.js') });
       if (pathname === '/api/ecran/code' && !open && !codeToo) return route.fulfill({ status: 404, json: { error: 'Introuvable' } });
       if (pathname.startsWith('/api/ecran')) { reads++; return route.fulfill(open ? singing : asleep); }
       return route.abort();
@@ -244,6 +246,7 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
     const quiet = async when => {
       assert.deepEqual([await page.textContent('#head'), await page.textContent('#text'), await page.isVisible('#message'), await page.isVisible('#lost'), await page.isVisible('#room')],
         ['À bientôt !', 'Bar d’essai', true, false, false], when);
+      assert.equal((await page.textContent('#soon')).replace(/\u00a0/g, ' '), dated ? 'Prochain karaoké : vendredi 9 janvier, 21 h' : '', when);
     };
     await page.goto('http://ecran.test/ecran');
     await run(8000);

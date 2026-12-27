@@ -41,8 +41,9 @@ module.exports = [
   // Pages : leur script en ligne ; fichiers servis avec elles.
   { files: ['public/*.html'], plugins: { html }, languageOptions: { sourceType: 'script', globals: globals.browser } },
   { files: ['public/*.js'], languageOptions: { sourceType: 'script', globals: { ...globals.browser, ...globals.serviceworker, module: 'readonly' } } },
-  { files: ['public/ecran.js'], languageOptions: { ecmaVersion: 5 } }, // vieux navigateurs de téléviseur
+  { files: ['public/ecran.js', 'public/next-evening.js'], languageOptions: { ecmaVersion: 5 } }, // vieux navigateurs de téléviseur
   { files: ['public/staff.html'], languageOptions: { globals: { prepareLogo: 'readonly' } } }, // public/bar-logo.js
+  { files: ['public/affiche.html'], languageOptions: { globals: { NextEvening: 'readonly' } } }, // public/next-evening.js
   // Essais et captures : une partie de leur code s'exécute dans la page, par Playwright.
   { files: ['test/**/*.js', 'tools/*.js'], languageOptions: { globals: globals.browser },
     rules: { 'no-irregular-whitespace': 'off', 'no-regex-spaces': 'off', 'no-template-curly-in-string': 'off' } }, // textes et scripts cités

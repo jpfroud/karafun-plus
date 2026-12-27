@@ -10,6 +10,7 @@
   main.scan { min-height: 100vh; min-height: 100dvh; max-width: 480px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
   .scan h1 { font-size: 24px; line-height: 1.25; margin: 0; text-wrap: balance; }
   .scan p { margin: 0; max-width: 36ch; }
+  .scan #next { text-wrap: balance; }
   .scan img { max-height: 72px; max-width: 200px; border-radius: 8px; }
 </style>
 </head>
@@ -21,8 +22,10 @@
   <p class="muted" id="bar" hidden></p>
   <h1 id="title"></h1>
   <p id="text"></p>
+  <p class="muted" id="next" hidden></p>
   <button type="button" class="btn" id="again" hidden></button>
 </main>
+<script src="/next-evening.js"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -62,6 +65,9 @@
     $('bar').hidden = !bar?.name;
     if (bar?.logo && $('logo').getAttribute('src') !== bar.logo) $('logo').src = bar.logo;
     $('logo').hidden = !bar?.logo;
+    const next = window.NextEvening?.line(bar?.next, lang, Date.now()) || '';
+    if ($('next').textContent !== next) $('next').textContent = next;
+    $('next').hidden = !next;
   }
   // Nouvel essai étalé : cent téléphones ne reviennent pas à la même seconde.
   // Une page cachée attend d'être regardée.

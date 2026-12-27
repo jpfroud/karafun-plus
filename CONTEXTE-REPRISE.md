@@ -715,7 +715,7 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 
 **Rappel de début de soirée** (demande du gérant du même jour) : « Démarrer en pause » et « Afficher le QR Code sur l'écran » sont obligatoires et ne se voient pas dans les messages. Un bandeau gris, sous les alertes, les rappelle à chaque nouvelle soirée.
 
-- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « Oui, c'est vérifié » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
+- `startReminder()` rend `journal.startedAt` tant que `settings.startReminderDone` n'a pas cette valeur ; « C'est bon » (`/api/staff/start-reminder/done`) l'écrit, et la sauvegarde la garde avec la soirée.
 - La clé est le début de la soirée, pas son identifiant : une soirée découpée le matin garde le sien, et le rappel doit revenir.
 - Ni `bootId`, ni la mémoire du navigateur : fermé sur un appareil, il l'est sur tous, rechargement et redémarrage compris.
 - La page envoie le début qu'elle affichait : si une nouvelle soirée a commencé entre-temps, le serveur refuse (409) et le rappel reste.
@@ -977,6 +977,17 @@ Un second écran, que toute la salle lit (`lib/room-screen.js`, `public/ecran.ht
 - les heures sont celles de « La file » des téléphones, écrites à l'heure du bar : l'horloge d'un téléviseur est souvent fausse. En pause, l'ordre reste et les heures partent, car elles glisseraient ;
 - « Éteindre » ne remontre pas de code tout seul : personne ne veut un code affiché devant la salle ;
 - la page des chanteurs dit qu'un écran est allumé.
+
+### Prochain karaoké (27 décembre 2026)
+
+Le bar règle ses jours une fois, et chacun lit la prochaine date (`lib/next-evening.js`, `public/next-evening.js`). Décisions à garder :
+
+- réglage du bar, pas de la soirée : dans son propre fichier, jamais remis à zéro. Absent de la démonstration et d'une soirée unique ;
+- rien de réglé, rien d'affiché nulle part ; une date passée ne s'affiche jamais, même sur une page restée ouverte ;
+- pendant une soirée, le chanteur lit la suivante, tout en bas de sa page. Rien ne s'ajoute au-dessus de la file ;
+- l'heure annoncée est passée et le bar n'a pas ouvert : une heure sans date, plutôt que la semaine suivante ;
+- un lien mort et un lien faux reçoivent la même réponse ;
+- l'affiche n'a ni QR ni nom de logiciel : un QR sur une vitrine ouvrirait la file à la rue.
 
 ### Rapport d'état et assistance (26 décembre 2026)
 

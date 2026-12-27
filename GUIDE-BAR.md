@@ -10,7 +10,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 
 1. Double-clique sur `KaraFun Plus.exe` : la page du bar s'ouvre. Sur un serveur Linux, la file est déjà allumée : ouvre la page du bar par son lien.
 2. Dans KaraFun, active la **Télécommande**. La page du bar doit dire « KaraFun connecté » ; sinon, saisis le code affiché par KaraFun dans « Plus » → « KaraFun ».
-3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « Oui, c’est vérifié ».
+3. En haut de la page, le **rappel de début de soirée** donne deux réglages de KaraFun à vérifier à l'œil. Puis touche « C’est bon ».
 4. Imprime les QR des tables, une seule fois pour toutes les soirées : « Plus » → « Accès et QR » → « Vérifier et imprimer les QR ». Ou crée les tables chaque soir dans « Accueil ».
 
 **Quand les clients arrivent**
@@ -167,7 +167,7 @@ Une alerte de réglage n'arrête ni l'envoi des titres, ni la soirée. S'il y a 
 
 **« Voir où ».** Chaque alerte qui demande un geste dans KaraFun, et le rappel de début de soirée, ont ce bouton. Il montre l'endroit exact sur une image de KaraFun, ou de KaraFun Stage. Les images viennent de Windows.
 
-**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « Oui, c’est vérifié » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
+**Le rappel de début de soirée.** « Démarrer en pause » coché, « Afficher le QR Code sur l'écran » décoché : KaraFun ne transmet pas ces deux réglages. À chaque nouvelle soirée, un bandeau gris en haut de la page te demande donc de les vérifier. Ce n'est pas une alerte : la file ne sait pas s'ils sont bons. Touche « C’est bon » : il se ferme sur tous les appareils du bar jusqu'à la soirée suivante, même si tu recharges la page ou relances le programme.
 
 **La « Rotation des chanteurs ».** La file décide déjà de l'ordre : les deux se contredisent. Tant que la rotation est activée, KaraFun refuse aussi de retirer un titre de sa file, même demandé par un administrateur.
 
@@ -200,6 +200,25 @@ Une image du PC ou du téléphone convient : la page la réduit et la pose sur u
 Le nom et le logo ne font pas partie de la soirée : ils restent d'un soir à l'autre, après « Supprimer toutes les tables », la nouvelle soirée du matin et « Remettre les options par défaut ». Ils sont gardés dans `data/bar.json`.
 
 **Chez un hébergeur**, une ligne de sa part peut paraître tout en bas de « Ma table », sur le téléphone de tes clients. Pour la retirer, décoche « Montrer le lien de l'hébergeur aux chanteurs », au même endroit. Ce choix reste d'un soir à l'autre. Sans la case, il n'y a pas de lien.
+
+### Prochain karaoké
+
+Dis une fois quels soirs tu fais karaoké : tes clients lisent la prochaine date, sans que tu y reviennes.
+
+Dans « Plus » → « Prochain karaoké », touche tes jours et règle l'heure. C'est enregistré tout de suite. Une ligne te montre ce que tes clients liront : « Prochain karaoké : vendredi 8 janvier, 21 h ».
+
+**Une soirée à part ?** « Une date précise » passe devant tes jours, puis s'efface seule. Tu peux ne régler que cela, sans aucun jour.
+
+**Où tes clients la lisent** :
+
+- sur un lien d'une soirée finie, sous « Ce lien ne sert plus » ;
+- pendant la soirée, tout en bas de « Ma table » ou « En solo » : c'est alors la soirée d'après ;
+- sur un QR de table imprimé une seule fois, quand le karaoké n'est pas ouvert ;
+- sur l'écran de salle, sous « À bientôt ! ».
+
+Tu commences en retard ? Pendant une heure, ces pages n'annoncent rien : personne n'est renvoyé à la semaine suivante. Rien de réglé, rien ne s'affiche. Le réglage reste d'un soir à l'autre, dans `data/prochain-karaoke.json`.
+
+**L'affiche.** « Affiche du karaoké », au même endroit, la prépare avec ton nom, ton logo, tes jours et l'heure. Imprime-la sur une feuille A4, ou télécharge l'image pour tes réseaux. Tu changes de jour ou d'heure : réimprime-la.
 
 ### Écran de salle
 
@@ -945,7 +964,7 @@ Sur un téléphone, la page du bar a **cinq écrans** en bas, à portée de pouc
 - **File** : son badge donne le nombre de titres ; « ⋯ » sur une ligne pour Priorité, Réglages ou Retirer, « Sélectionner » pour en retirer plusieurs ;
 - **Accueil** : « Personne seule : QR individuel », « Nouvelle table » et les tuiles des tables, liste « Solistes », puis, repliés, « Événement privé », en tête et déplié une fois activé, et « Donner un chanteur à un autre téléphone » ; son badge compte les invitations individuelles en attente ;
 - **Repères** : les personnes par table, avec leur repère et « Parti » ;
-- **Plus** : Battle, Fermeture du bar, KaraFun avec l'envoi automatique, Spotify, Règles de la soirée, Accès et QR, Nom et logo du bar, Statistiques et journal, Mise à jour sur un serveur, puis Fin de soirée ; un point orange signale une Battle demandée ou un problème KaraFun ou Spotify.
+- **Plus** : Battle, Fermeture du bar, KaraFun avec l'envoi automatique, Spotify, Règles de la soirée, Accès et QR, Nom et logo du bar, Prochain karaoké, Écran de salle, Statistiques et journal, Mise à jour sur un serveur, puis Fin de soirée ; un point orange signale une Battle demandée ou un problème KaraFun ou Spotify.
 
 L'écran ouvert est gardé dans l'adresse ; le bouton Retour d'Android ferme d'abord une fenêtre ou un menu « ⋯ » ouvert (Échap aussi), puis revient à l'écran précédent, et le rafraîchissement ne change jamais d'écran.
 
@@ -1401,6 +1420,7 @@ Tout est dans le dossier `data`, enregistré au fil de la soirée :
 | `data/battle-vote.json` | le vote Battle |
 | `data/default-options.json` | tes options par défaut, s'il y en a |
 | `data/bar.json` | le nom et le logo du bar, s'il y en a |
+| `data/prochain-karaoke.json` | tes jours de karaoké, l'heure et la date précise, s'il y en a |
 | `data/staff-phones.json` | les téléphones qui ont posé l'icône de la page du bar, sous forme d'empreintes |
 | `data/last-karafun-code.json` | le dernier code de télécommande saisi, et si KaraFun a été déconnecté exprès |
 | `data/karafun-login.json` | le nom de la file dans KaraFun, et ce qui l'y fait reconnaître après un redémarrage |

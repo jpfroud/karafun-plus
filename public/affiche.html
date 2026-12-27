@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Affiche du karaoké</title>
+<style>
+  body { font-family: system-ui, "Segoe UI", sans-serif; margin: 20px; color: #111; background: #e9e7ef; }
+  [hidden] { display: none !important; }
+  h1 { font-size: 24px; margin: 16px 0 4px; }
+  h2 { font-size: 18px; margin: 0; }
+  p { margin: 4px 0 12px; max-width: 60ch; }
+  .posters { display: flex; flex-wrap: wrap; gap: 24px 40px; margin-top: 20px; }
+  .posters section { width: min(100%, 420px); }
+  .posters img { display: block; width: 100%; height: auto; margin-top: 12px; background: #fff; box-shadow: 0 2px 14px rgba(15, 13, 26, .22); }
+  .button { display: inline-block; box-sizing: border-box; font: inherit; font-weight: 600; min-height: 44px; padding: 10px 18px; border: 1px solid #111; border-radius: 10px; background: #111; color: #fff; text-decoration: none; cursor: pointer; }
+  @page { size: A4 portrait; margin: 0; }
+  @media print {
+    body { margin: 0; background: #fff; }
+    header, .image, .paper :not(img) { display: none; }
+    .posters { display: block; margin: 0; }
+    .posters section { width: auto; }
+    /* Un rien moins que la feuille : arrondie au-dessus, elle en sortirait une seconde, vide. */
+    .posters img { width: 210mm; height: 296.5mm; margin: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <a id="back" href="/staff">← Page du bar</a>
+  <h1>Affiche du karaoké</h1>
+  <p id="info" role="status">Préparation…</p>
+</header>
+<main class="posters" id="posters" hidden>
+  <section class="paper"><h2>À imprimer</h2><p>Une feuille A4, à coller en vitrine ou au comptoir.</p><button type="button" class="button" id="print">Imprimer</button><img id="paper" alt=""></section>
+  <section class="image"><h2>Pour tes réseaux</h2><p>La même en image, à publier sur les pages du bar.</p><a class="button" id="download" download="affiche-karaoke.png">Télécharger l’image</a><img id="image" alt=""></section>
+</main>
+<script src="/next-evening.js"></script>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id);
+  const key = new URLSearchParams(location.search).get('key') || '', kq = key ? `?key=${encodeURIComponent(key)}` : '';
+  const INK = '#0f0d1a', PINK = '#ff4fa3', SENTENCE = 'Choisis ta chanson sur ton téléphone.';
+  const face = (weight, size) => `${weight} ${size}px system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif`;
+  $('back').href = '/staff' + kq;
+
+  // Texte le plus grand qui tient dans un cadre, sur trois lignes au plus, coupé
+  // entre deux mots. Rend ses lignes et sa taille ; hauteurs mesurées sur l'encre.
+  function fit(pen, text, weight, width, height, most = Infinity) {
+    const words = text.split(' ');
+    const cuts = [[text]];
+    for (let i = 1; i < words.length; i++) {
+      cuts.push([words.slice(0, i).join(' '), words.slice(i).join(' ')]);
+      for (let j = i + 1; j < words.length; j++) cuts.push([words.slice(0, i).join(' '), words.slice(i, j).join(' '), words.slice(j).join(' ')]);
+    }
+    let best = null;
+    for (const lines of cuts) {
+      pen.font = face(weight, 100);
+      const boxes = lines.map(line => pen.measureText(line));
+      const wide = Math.max(...boxes.map(box => box.actualBoundingBoxLeft + box.actualBoundingBoxRight));
+      const top = boxes[0].actualBoundingBoxAscent, low = boxes.at(-1).actualBoundingBoxDescent, step = 98;
+      const tall = top + low + step * (lines.length - 1), size = Math.min(most, 100 * Math.min(width / wide, height / tall));
+      if (!best || size > best.size * 1.04) best = { lines, size, weight, top: top * size / 100, step: step * size / 100, height: tall * size / 100 };
+    }
+    return best;
+  }
+  function write(pen, block, x, y, color) {
+    pen.font = face(block.weight, block.size);
+    pen.fillStyle = color;
+    // Posé sur son encre : une grande lettre commence pile à la marge.
+    block.lines.forEach((line, i) => pen.fillText(line, x + pen.measureText(line).actualBoundingBoxLeft, y + block.top + i * block.step));
+  }
+
+  // Un seul dessin pour la feuille et pour l'image : tout est en centièmes de la
+  // largeur, et la hauteur qui reste se partage entre les blocs.
+  function draw(width, height, { logo, name, day, hour }) {
+    const canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
+    canvas.width = width;
+    canvas.height = height;
+    pen.imageSmoothingQuality = 'high';
+    pen.fillStyle = '#fff';
+    pen.fillRect(0, 0, width, height);
+    const u = width / 100, margin = 8 * u, full = width - 2 * margin, tall = height - 2 * margin;
+    const blocks = [];
+    if (logo || name) {
+      const scale = logo ? Math.min((name ? 34 : 60) * u / logo.naturalWidth, 13 * u / logo.naturalHeight) : 0;
+      const wide = logo ? logo.naturalWidth * scale : 0, high = logo ? logo.naturalHeight * scale : 0, gap = logo ? 4 * u : 0;
+      const text = name ? fit(pen, name, 800, full - wide - gap, 13 * u, 7.5 * u) : null;
+      const head = Math.max(high, text ? text.height : 0);
+      blocks.push({ height: head, paint: y => {
+        if (logo) pen.drawImage(logo, margin, y + (head - high) / 2, wide, high);
+        if (text) write(pen, text, margin + wide + gap, y + (head - text.height) / 2, INK);
+      } });
+    }
+    const text = (...args) => { const block = fit(pen, ...args.slice(1)); blocks.push({ height: block.height, paint: y => write(pen, block, margin, y, args[0]) }); };
+    text(INK, 'Karaoké', 900, full, 30 * u);
+    text(INK, day, 900, full, 27 * u);
+    const sentence = fit(pen, SENTENCE, 700, full, 6 * u);
+    const used = blocks.reduce((sum, block) => sum + block.height, sentence.height);
+    // L'heure prend la place qui reste, sans dépasser le tiers de la feuille.
+    text(PINK, hour, 900, full, Math.min(tall / 3, tall - used - (blocks.length + 1) * 6 * u));
+    blocks.push({ height: sentence.height, paint: y => write(pen, sentence, margin, y, INK) });
+    const space = (tall - blocks.reduce((sum, block) => sum + block.height, 0)) / (blocks.length - 1);
+    let y = margin;
+    for (const block of blocks) { block.paint(y); y += block.height + space; }
+    return canvas;
+  }
+  const picture = src => new Promise(resolve => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null); // sans logo plutôt que sans affiche
+    image.src = src;
+  });
+
+  try {
+    const response = await fetch('/api/staff/state' + kq, { cache: 'no-store', headers: { 'x-staff-key': key } });
+    const state = await response.json();
+    if (!response.ok) throw new Error(state.error || 'Affiche indisponible.');
+    const next = state.nextEvening;
+    if (!next?.next) throw new Error('Choisis d’abord tes jours ou ta date : page du bar, « Plus », « Prochain karaoké ».');
+    // La date en entier, même le jour même : une affiche reste au mur.
+    const words = next.date ? NextEvening.when(next.next, 'fr', Date.parse(next.next) - 7 * 86400000).split(', ') : [NextEvening.weekly(next.days), NextEvening.hourText(...next.time.split(':').map(Number), 'fr')];
+    const facts = { name: state.bar?.name || '', logo: state.bar?.logo ? await picture(state.bar.logo) : null, day: words[0][0].toUpperCase() + words[0].slice(1), hour: words[1] };
+    const said = [facts.name, 'Karaoké', `${facts.day}, ${facts.hour}`, SENTENCE].filter(Boolean).join('. ');
+    for (const [id, width, height] of [['paper', 2480, 3508], ['image', 1080, 1350]]) {
+      const drawn = draw(width, height, facts);
+      $(id).src = drawn.toDataURL('image/png');
+      $(id).alt = `Affiche : ${said}`;
+      if (id === 'image') $('download').href = URL.createObjectURL(await new Promise(resolve => drawn.toBlob(resolve, 'image/png')));
+    }
+    $('print').onclick = async () => { await $('paper').decode(); print(); };
+    $('info').textContent = 'Elle reprend le nom et le logo du bar, et ce que tu as réglé dans « Prochain karaoké ».';
+    $('posters').hidden = false;
+  } catch (error) { $('info').textContent = error.message; }
+})();
+</script>
+</body>
+</html>

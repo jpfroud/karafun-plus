@@ -323,6 +323,19 @@
       <p class="small muted">Une ligne tout en bas de « Ma table » : <a id="clientLinkText" target="_blank" rel="noopener noreferrer"></a></p></div>
   </section>
 
+  <section class="card next-panel" data-tab="plus" id="nextPanel" hidden>
+    <div class="section-heading"><div><div class="eyebrow">Entre deux soirées</div><h2>Prochain karaoké</h2></div></div>
+    <p class="small">Touche tes jours de karaoké, une fois pour toutes. Tes clients lisent la prochaine date quand le karaoké est fermé, et tout en bas de leur page pendant la soirée.</p>
+    <div class="next-days" id="nextDays" role="group" aria-label="Jours de karaoké"></div>
+    <label for="nextTime">Heure <input id="nextTime" type="time"></label>
+    <details class="disclosure" id="nextDateFold"><summary>Une date précise</summary>
+      <p class="small muted">Elle passe devant les jours, puis s’efface seule une fois passée.</p>
+      <div class="row wrap"><input id="nextDate" type="date" aria-label="Date"><label for="nextDateTime">à <input id="nextDateTime" type="time" aria-label="Heure ce jour-là"></label><button type="button" class="btn small ghost" id="nextDateClear">Retirer la date</button></div>
+    </details>
+    <p class="next-line" id="nextLine" role="status"></p>
+    <a class="btn small" id="posterLink" href="/affiche" target="_blank">Affiche du karaoké</a>
+  </section>
+
   <section class="card screen-panel" data-tab="plus">
     <details class="disclosure" id="roomScreen"><summary><h2>Écran de salle</h2><span id="roomScreenState"></span></summary>
       <p class="small">Sur un téléviseur ou une tablette, toute la salle voit qui chante, qui suit et vers quelle heure. Il n’y a rien à toucher.</p>
@@ -339,6 +352,7 @@
     <p class="small muted">Les statistiques des soirées sont réservées au bar ; l’export masque les prénoms sauf demande.</p>
     <a class="btn small" id="statsLink" href="/stats" target="_blank" rel="noopener">Statistiques des soirées</a>
     <details class="disclosure"><summary>Journal de la soirée</summary><ul class="log" id="log"></ul></details>
+    <p class="small muted" id="appBuild"></p>
   </section>
 
   <section class="card update-panel" data-tab="plus" id="serverUpdatePanel" hidden>
@@ -459,6 +473,7 @@
 <dialog id="firstSteps" class="staff-dialog first-steps" aria-labelledby="fsTitle"></dialog>
 
 <script src="/bar-logo.js"></script>
+<script src="/next-evening.js"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -1918,10 +1933,10 @@
   // « Voir où » : les images du geste à faire dans KaraFun (public/first-steps.js).
   const seeButton = keys => `<button type="button" class="btn small" data-see="${keys}">Voir où</button>`;
   // Rappel du début de soirée : ce que KaraFun ne transmet pas se vérifie à
-  // l'œil. « Oui, c'est vérifié » le ferme pour toute la soirée, côté serveur.
+  // l'œil. « C'est bon » le ferme pour toute la soirée, côté serveur.
   const startReminderLine = () => !S.startReminder ? '' :
-    '<div class="staff-alert with-actions info"><span>Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (au bas du menu « Lecture »). « Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.</span><span class="alert-actions">' +
-    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>Oui, c’est vérifié</button></span></div>`;
+    '<div class="staff-alert with-actions info start-alert"><span>Dans KaraFun : « Démarrer en pause » coché, « Afficher le QR Code sur l’écran » décoché ?</span><span class="alert-actions">' +
+    `${seeButton('pause,qr')}<button type="button" class="btn small" data-start-reminder-done>C’est bon</button></span></div>`;
   // Bar qui avait choisi un mode par tours, retiré en v4.4.0 : dit une seule fois.
   const turnsNoticeLine = () => !S.turnsNotice ? '' :
     '<div class="staff-alert with-actions info"><span>L’ordre de passage que tu avais choisi n’existe plus. La file d’attente le remplace : qui attend depuis le plus longtemps chante d’abord. Titres, duos et lignes que tu as placées sont gardés.</span><span class="alert-actions">' +
@@ -3100,7 +3115,9 @@
     renderCodeProblem();
     renderAlerts();
     const app = S.app || {};
-    $('appVersion').textContent = app.version ? `${app.version}${app.commit ? ` · ${app.commit}` : ''}` : '';
+    $('appVersion').textContent = app.version || '';
+    // Numéro technique, à donner en cas de question : en bas de « Statistiques et journal ».
+    $('appBuild').textContent = app.commit ? `Version ${app.version || 'inconnue'} · ${app.commit}` : '';
     $('appVersion').title = app.builtAt ? `Version installée, construite le ${new Date(app.builtAt).toLocaleString('fr-FR')}` :
       app.mode === 'server' ? SERVER_VERSION_TITLE : 'Version installée sur ce PC';
     renderModeTexts();
@@ -3219,6 +3236,7 @@
     $('customBase').readOnly = S.app?.mode === 'server';
     $('saveBase').hidden = S.app?.mode === 'server';
     renderBarPanel();
+    renderNextEvening();
     drawBarIcons();
 
     $('qn').textContent = S.queue.length;
@@ -3995,6 +4013,60 @@
     $('barStatus').textContent = barSaving ? 'Enregistrement…' : dirty ? 'Pas encore enregistré' : '';
     $('barStatus').className = `save-status${dirty && !barSaving ? ' warn' : ''}`;
   }
+  // ------------------------------------------------------------ prochain karaoké
+  // Chaque geste s'enregistre seul. `nextDraft` : ce que le bar vient de toucher,
+  // gardé jusqu'à la réponse du serveur ; un seul envoi à la fois, le dernier geste gagne.
+  const NEXT_DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  let nextDraft = null, nextSending = false;
+  $('nextDays').innerHTML = NEXT_DAYS.map((day, i) => `<button type="button" class="btn" data-next-day="${i}" aria-label="${day}" aria-pressed="false">${day[0].toUpperCase()}</button>`).join('');
+  function renderNextEvening() {
+    const saved = S?.nextEvening;
+    $('nextPanel').hidden = !saved;
+    if (!saved) return;
+    const shown = nextDraft || saved;
+    for (const button of $('nextDays').querySelectorAll('[data-next-day]')) button.setAttribute('aria-pressed', String(shown.days.includes(Number(button.dataset.nextDay))));
+    for (const [id, value] of [['nextTime', shown.time], ['nextDate', shown.date || ''], ['nextDateTime', shown.dateTime]]) {
+      if (document.activeElement !== $(id) && $(id).value !== value) $(id).value = value;
+    }
+    $('nextDateClear').hidden = !shown.date;
+    if (shown.date) $('nextDateFold').open = true;
+    const line = window.NextEvening.line(saved.next, 'fr', S.now);
+    $('nextLine').textContent = line || 'Rien de réglé : rien n’est annoncé.';
+    $('nextLine').classList.toggle('none', !line);
+    $('posterLink').hidden = !line;
+    $('posterLink').href = '/affiche' + kq;
+  }
+  async function saveNextEvening(change) {
+    const { days, time, date, dateTime } = nextDraft || S.nextEvening;
+    nextDraft = { days, time, date, dateTime, ...change };
+    renderNextEvening();
+    if (nextSending) return;
+    nextSending = true;
+    try {
+      for (let sent = null; nextDraft !== sent;) {
+        sent = nextDraft;
+        const result = await post('/api/staff/next-evening', sent);
+        if (S) S.nextEvening = result.nextEvening;
+      }
+    } catch (error) {
+      toast(error.message, true);
+      document.activeElement?.blur?.(); // le champ refusé reprend la valeur gardée
+    }
+    nextDraft = null;
+    nextSending = false;
+    renderNextEvening();
+  }
+  $('nextDays').addEventListener('click', event => {
+    const button = event.target.closest('[data-next-day]');
+    if (!button || !S?.nextEvening) return;
+    const day = Number(button.dataset.nextDay), { days } = nextDraft || S.nextEvening;
+    saveNextEvening({ days: days.includes(day) ? days.filter(one => one !== day) : [...days, day] });
+  });
+  // Champ en cours de frappe : une heure vide ou l'année « 0002 » n'est pas un choix.
+  $('nextTime').addEventListener('change', () => { if ($('nextTime').value) saveNextEvening({ time: $('nextTime').value }); });
+  $('nextDateTime').addEventListener('change', () => { if ($('nextDateTime').value) saveNextEvening({ dateTime: $('nextDateTime').value }); });
+  $('nextDate').addEventListener('change', () => { if ($('nextDate').value >= '2000') saveNextEvening({ date: $('nextDate').value }); });
+  $('nextDateClear').onclick = () => saveNextEvening({ date: null });
   // Icônes de l'écran d'accueil : le serveur les demande pour un logo qui n'en a
   // pas (tout juste enregistré, ou d'avant elles). Dessinées ici, sans rien dire :
   // en cas d'échec, l'icône reste le micro, et on réessaie une minute plus tard.

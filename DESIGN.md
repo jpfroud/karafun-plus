@@ -80,6 +80,7 @@ Un message ne couvre jamais le bouton qu'on vient d'utiliser, et une erreur dit 
 - Un prénom fait jusqu'à 24 caractères, un nom de table 40, un titre bien plus, parfois sans espace : il se coupe ou passe à la ligne, il n'écrase jamais un bouton.
 
 - **Écran de salle** (`public/ecran.html`) : lu à six mètres. `1rem` vaut 100 px en 1920 × 1080 et suit l'écran ; un prénom fait 60 px au moins, sauf très long : il rapetisse d'un tiers au plus, puis prend deux lignes. Il s'adresse à toute la salle : on y dit « vous ». Il se vérifie en 1920 × 1080, 1280 × 720 et debout, avec un duo de longs prénoms.
+- **Affiche du karaoké** (`public/affiche.html`) : lue à trois mètres, imprimée avec peu d'encre. Fond blanc, « Karaoké » sur toute la largeur, l'heure en rose, une seule phrase. Ni QR, ni marque, ni décor. Elle se vérifie sans nom, sans logo, avec un nom de 40 caractères et avec plusieurs jours.
 
 ## Mouvement et son
 

@@ -67,6 +67,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom, logo et icônes du bar |
+| `lib/next-evening.js` | « Prochain karaoké » : jours ou date réglés par le bar, et la prochaine date à l'heure du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
 | `lib/client-link.js` | mode hébergé : lien de l'hébergeur sur le téléphone des chanteurs, et le choix du bar de le retirer |
 | `lib/assist.js` | mode hébergé : ce que l'assistance peut lire et faire, en listes fermées, et l'état construit pour elle |
@@ -162,6 +163,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/tables.json` | tables, effectifs et secrets des QR |
 | `data/qr-tables.json` | QR imprimés une seule fois : tables du bar, places et secret ; aucune remise à zéro n'y touche |
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
+| `data/prochain-karaoke.json` | jours et heure de karaoké, date précise ; gardé d'une soirée à l'autre |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
 | `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
 | `data/suivi.json` | mode serveur : dernière activité, dix dernières soirées en nombres, dates des pannes, pépins ; lien du suivi à distance et son jeton |
@@ -185,6 +187,7 @@ Des pages HTML sans étape de construction : un fichier modifié se voit au rech
 - Le guide « Premiers pas » et l'aide « Voir où » (`public/first-steps.js`, `.css`, images dans `public/guide/`) ne se chargent qu'à leur ouverture. La page du bar leur passe l'état qu'elle vient de lire ; ils n'interrogent pas KaraFun. Les images sont de vrais écrans de KaraFun, sans code, prénom ni chanson ; l'entourage est dessiné par la page.
 - La fiche des réglages à imprimer (`public/fiche-karafun.pdf` et `-stage.pdf`) est fabriquée par `node scripts/fiche-karafun.js` avec ces mêmes images. `test/fiche-karafun.test.js` compare ses mots au guide et à `GUIDE-BAR.md`, et dit quand la refaire.
 - L'écran de salle (`public/ecran.html`, `.js`) relit `GET /api/ecran` toutes les 4 secondes : une réponse courte, la même pour tous les écrans, tirée de l'état des téléphones et gardée 2 secondes. Il ne calcule rien. Son JavaScript s'en tient à l'ES5 (contrôle dans `tools/lint/eslint.config.js`), pour les vieux navigateurs de téléviseur.
+- La date du prochain karaoké voyage en ISO avec le décalage du bar ; `public/next-evening.js` l'écrit partout de la même façon, en français et en anglais, et rend un texte vide si elle est passée. Il est en ES5 pour l'écran de salle. L'affiche (`/affiche`, `public/affiche.html`) est un seul dessin sur canvas, à la taille d'une feuille A4 ou d'une image pour les réseaux.
 - La page du bar tient sur un téléphone, une tablette et un PC : cinq écrans en bas sur un téléphone, toutes les cartes à la fois sur un grand écran.
 
 ## Les essais

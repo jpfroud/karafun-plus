@@ -2901,7 +2901,8 @@ test('règles de la soirée, envoi et lecture automatiques, rotation et version'
   world.app = { version: '0.4.0', commit: 'abc1234', builtAt: '2026-10-01T12:00:00.000Z' };
   world.settings = { ...world.settings, repeatWarnMin: 30, presenceGraceSec: 45, presenceMaxSkips: 2 };
   const page = await openPage({ world });
-  assert.equal(page.$('appVersion').textContent, '0.4.0 · abc1234');
+  assert.equal(page.$('appVersion').textContent, '0.4.0', 'en-tête : la version seule');
+  assert.equal(page.$('appBuild').textContent, 'Version 0.4.0 · abc1234', 'le numéro technique, dans « Plus »');
   assert.match(page.$('appVersion').title, /^Version installée, construite le /);
   assert.equal(page.$('repeatWarnMin').value, 30);
   for (const id of ['rotationLine', 'rotationPeople', 'rotationTables', 'rotationCompromise', 'interleaveArrivals', 'guestKeepsFirst', 'firstRunMax', 'gap', 'cap']) {
@@ -5734,15 +5735,14 @@ test('A2 : bandeau de remise à zéro : phrases dans l’ordre, nombres sans 0, 
   assert.match(bannerLine(page).querySelector('.staff-alert').className, / info$/);
 });
 
-test('rappel du début de soirée : une information, sous les alertes, que « Oui, c’est vérifié » ferme pour la soirée affichée', async () => {
+test('rappel du début de soirée : une information, sous les alertes, que « C’est bon » ferme pour la soirée affichée', async () => {
   const page = await openPage({ world: { ...baseWorld(), autoClose: resetBanner(), startReminder: AT, syncFailing: true } });
   const line = () => page.in('staffAlerts', '[data-alert="start"]');
   const button = () => line().querySelector('[data-start-reminder-done]');
   assert.deepEqual(page.all('staffAlerts', '[data-alert]').map(item => item.dataset.alert), ['x1', 'sync', 'start'], 'le moins grave en dernier');
-  assert.equal(line().querySelector('span').textContent, 'Rappel de début de soirée : dans KaraFun, « Démarrer en pause » doit être coché (au bas du menu « Lecture »). ' +
-    '« Afficher le QR Code sur l’écran » doit être décoché (« Télécommande », « Lien »). KaraFun ne nous dit pas si c’est fait : regarde, puis confirme ici.');
+  assert.equal(line().querySelector('span').textContent, 'Dans KaraFun : « Démarrer en pause » coché, « Afficher le QR Code sur l’écran » décoché ?');
   assert.match(line().querySelector('.staff-alert').className, /\binfo\b/, 'une information, pas une alerte');
-  assert.deepEqual(texts(line().querySelectorAll('button')), ['Voir où', 'Oui, c’est vérifié'], 'sans ×');
+  assert.deepEqual(texts(line().querySelectorAll('button')), ['Voir où', 'C’est bon'], 'sans ×');
   assert.equal(line().querySelector('[data-see]').dataset.see, 'pause,qr');
   // Refus (nouvelle soirée entre-temps) : dit dans le toast, le rappel reste.
   page.replies['/api/staff/start-reminder/done'] = { status: 409, error: 'Nouvelle soirée commencée : le rappel reste affiché.', code: 'NEW_EVENING' };
@@ -6244,7 +6244,7 @@ test('D2 : Plus dans l’ordre du lot D, titres des replis, réglages repliés d
   const sections = page.doc.body.querySelector('main').querySelectorAll('section').filter(node => node.attrs['data-tab'] === 'plus');
   assert.deepEqual(sections.map(node => node.querySelector('h2').textContent.replace(/\s+\d+$/, '')),
     ['Battle KaraFun', 'Fermeture du bar', 'Premiers pas', 'KaraFun', 'Spotify pendant les silences', 'Règles de la soirée', 'Accès et QR',
-      'Nom et logo du bar', 'Écran de salle', 'Statistiques et journal', 'Mise à jour', 'Suivi à distance', 'Fin de soirée']);
+      'Nom et logo du bar', 'Prochain karaoké', 'Écran de salle', 'Statistiques et journal', 'Mise à jour', 'Suivi à distance', 'Fin de soirée']);
   const summaries = node => node.querySelectorAll('summary').map(summary => summary.textContent);
   assert.deepEqual(summaries(sections[0]), ['Avant de montrer le QR KaraFun : vérifications, réglages et notifications', 'Comment ça marche ?']);
   assert.deepEqual(summaries(sections[1]).at(-1), 'Comment ça marche ?');
