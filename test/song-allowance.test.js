@@ -364,7 +364,9 @@ for (const [how, songSeconds] of [['« Passer »', 120], ['fin de la chanson', 8
     const held = await state();
     assert.deepEqual([held.queue.map(q => [q.name, q.source]), solos(held), (await staff('/api/staff/report')).songAllowance.used], [[['Karim', 'karafun']], 0, 1]);
     put(dir, {});
-    assert.equal(solos(await until(state, s => onStage(s) === 'Karim', 'Karim à la réouverture')), 1, 'un seul passage');
+    // La scène se montre dès le message de KaraFun ; le passage se compte au tour de boucle suivant.
+    await until(state, s => onStage(s) === 'Karim', 'Karim à la réouverture');
+    assert.equal(solos(await until(state, s => solos(s) > 0, 'son passage compté')), 1, 'un seul passage');
   });
 }
 
