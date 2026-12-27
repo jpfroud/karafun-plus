@@ -84,6 +84,7 @@ const { eveningIn, eveningRecord } = require('./evening-record');
 const assist = require('./lib/assist');
 const { createFirstSteps } = require('./lib/first-steps');
 const { createStaffPhones } = require('./lib/staff-phones');
+const { createRoomScreens, roomView, COOKIE: SCREEN_COOKIE } = require('./lib/room-screen');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -844,6 +845,7 @@ const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-al
   views: alertViews, site: phoneBase, icon: () => barIdentity.icon(192) });
 // Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
 const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
+const roomScreens = createRoomScreens({ file: path.join(STORE, 'data', 'ecrans.json'), disk: fs, persistent: !DEMO, log: appLog });
 // Guide « Premiers pas » : il s'ouvre seul tant que rien n'a jamais servi ici.
 const firstSteps = createFirstSteps({ file: path.join(STORE, 'data', 'premiers-pas.json'), disk: fs, persistent: !DEMO, log: appLog,
   // Tables d'une première ouverture : la 1 et « En solo » (loadTables).
@@ -4219,6 +4221,8 @@ function publicState(person, tableId, managed = null) {
     karafun: { connected: !!(bridge && bridge.connected), ready: !!(bridge && bridge.ready), demo: DEMO,
       ...(karafunReleased ? { released: true } : {}) },
     ...(paused ? { paused: true } : {}),
+    // Un écran de salle est allumé : la page des chanteurs le dit.
+    ...(roomScreens.live() ? { roomScreen: true } : {}),
     stage, next, nextEta, queue, waiting, internalCount: sched.Q.length, closing,
     catalogAvailable: !!(CODE && bridge?.ready && !DEMO),
     guaranteed: sched.reservedNext ? 1 : 0,
@@ -4679,6 +4683,7 @@ function staffState(req) {
     restartRetryAt: bridge?.ready && bridge.unreadable ? null : restartSweepUntil(),
     soloInvitations: soloInvitations.view(),
     privateEvent: privateEventView(),
+    roomScreens: { linked: roomScreens.linked(), live: roomScreens.live(), url: `${phoneBase()}/ecran` },
     phoneBase: phoneBase(), ips, port: PORT, staffKey: STAFF_KEY,
     // « Nouvelle table » (C2) : numéro et limite donnés par le serveur.
     nextTableId: sched.nextTableId(), tableLimit: Scheduler.TABLE_LIMIT,
@@ -4720,6 +4725,47 @@ function staffState(req) {
     foreignSongs,
     code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
+}
+
+// Écran de salle (lib/room-screen.js) : la même réponse pour tous les écrans,
+// gardée deux secondes ou jusqu'au prochain changement de la file.
+const SCREEN_KEEP_MS = 2000;
+let screenKept = null;
+function screenBody() {
+  const now = Date.now();
+  if (!screenKept || screenKept.version !== sched.version || now < screenKept.at || now - screenKept.at >= SCREEN_KEEP_MS) {
+    const event = privateEventView();
+    const view = roomView(publicState(null, null), { time: at => eveningHhmm(at), closed: hosted.access().open === false });
+    const body = JSON.stringify({ state: 'on', page: SCREEN_PAGE, ...view,
+      qr: event.url && view.mode !== 'closed' ? `/api/ecran/qr.svg?v=${tokenDigest(event.url).slice(0, 8)}` : null });
+    // Lue après la vue : la calculer peut faire avancer la version.
+    screenKept = { at: now, version: sched.version, body };
+  }
+  return screenKept.body;
+}
+function setScreenCookie(req, res, token) {
+  // 400 jours : le plus que garde un navigateur. Renouvelé à chaque ouverture de la page.
+  res.setHeader('Set-Cookie', `${SCREEN_COOKIE}=${token}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
+}
+// GET /api/ecran, GET /api/ecran/qr.svg et POST /api/ecran/code, sur les deux
+// ports : seuls le témoin de l'écran et l'accord du bar y donnent accès.
+async function screenRequest(req, res, p) {
+  const token = cookieValue(req, SCREEN_COOKIE);
+  if (req.method === 'POST' && p === '/api/ecran/code') {
+    const { token: kept, ...answer } = roomScreens.ask(token, eventClient(req));
+    if (answer.state === 'busy') return send(res, 429, { ...answer, page: SCREEN_PAGE }, undefined, { 'Retry-After': '60' });
+    setScreenCookie(req, res, kept);
+    return send(res, 200, { ...answer, page: SCREEN_PAGE });
+  }
+  if (req.method !== 'GET' || !['/api/ecran', '/api/ecran/qr.svg'].includes(p)) return send(res, 404, { error: 'Introuvable' });
+  const found = roomScreens.read(token);
+  if (p === '/api/ecran/qr.svg') {
+    const { url } = privateEventView();
+    if (found.state !== 'on' || !url) return send(res, 403, { error: 'Réservé à l’écran de salle' });
+    return send(res, 200, await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), 'image/svg+xml');
+  }
+  if (found.state === 'on') return send(res, 200, screenBody());
+  return send(res, found.state === 'code' ? 200 : 403, { ...found, page: SCREEN_PAGE });
 }
 
 // Titre de la file actuellement chanté (null si rien de la file n'est sur scène).
@@ -4824,12 +4870,15 @@ function normalizeBaseUrl(value) {
 
 // ------------------------------------------------------------------ HTTP
 const PUB = path.join(__dirname, 'public');
-// Empreinte de la page des chanteurs : ouverte avant une mise à jour, elle se
-// recharge quand elle change (client.html, renewPage).
-const PHONE_PAGE = (hash => {
-  for (const file of ['client.html', 'client-i18n.js', 'alerts.js', 'app.css']) hash.update(fs.readFileSync(path.join(PUB, file)));
+// Empreinte d'une page : ouverte avant une mise à jour, elle se recharge quand
+// elle change (client.html, renewPage ; ecran.js).
+const pagePrint = files => {
+  const hash = crypto.createHash('sha256');
+  for (const file of files) hash.update(fs.readFileSync(path.join(PUB, file)));
   return hash.digest('hex').slice(0, 12);
-})(crypto.createHash('sha256'));
+};
+const PHONE_PAGE = pagePrint(['client.html', 'client-i18n.js', 'alerts.js', 'app.css']);
+const SCREEN_PAGE = pagePrint(['ecran.html', 'ecran.js']);
 // JSON compressé (gzip) quand le navigateur l'accepte, ce que font tous les
 // navigateurs : à 400 invités, une lecture de téléphone (toutes les 4 s, pages
 // cachées comprises) pèse environ 240 Ko en clair, dix fois moins compressée,
@@ -4870,7 +4919,7 @@ const GUIDE_IMAGES = ['code', 'fenetre', 'options', 'pause', 'qr-ecran', 'teleco
   'stage-participants', 'stage-pause', 'stage-permissions', 'stage-qr-ecran', 'stage-rotation', 'stage-telecommande'];
 // Fiche des réglages de KaraFun, à imprimer (scripts/fiche-karafun.js).
 const SETTINGS_SHEETS = { '/fiche-karafun.pdf': 'application/pdf', '/fiche-karafun-stage.pdf': 'application/pdf' };
-const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT,
+const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', '/client-i18n.js': JAVASCRIPT, '/alerts.js': JAVASCRIPT, '/bar-logo.js': JAVASCRIPT, '/ecran.js': JAVASCRIPT,
   '/first-steps.js': JAVASCRIPT, '/first-steps.css': 'text/css; charset=utf-8',
   ...Object.fromEntries(GUIDE_IMAGES.map(name => [`/guide/${name}.webp`, 'image/webp'])),
   '/sw.js': JAVASCRIPT, '/manifest.webmanifest': 'application/manifest+json; charset=utf-8',
@@ -8346,6 +8395,20 @@ const handlers = {
     journalSettings(before);
     return privateEventView();
   },
+  // Écran de salle : accepter le code affiché, ouvrir ici, éteindre ou renouveler.
+  'POST /api/staff/room-screen': async (req, res, body) => {
+    if (body.action === 'link') {
+      roomScreens.accept(body.code);
+      sched.note('Écran de salle relié.', 'staff');
+    } else if (body.action === 'open') {
+      setScreenCookie(req, res, roomScreens.open(cookieValue(req, SCREEN_COOKIE)));
+      sched.note('Écran de salle ouvert sur l’appareil du bar.', 'staff');
+    } else if (body.action === 'off' || body.action === 'renew') {
+      roomScreens.cut({ renew: body.action === 'renew' });
+      sched.note(body.action === 'renew' ? 'Écrans de salle à relier de nouveau : leur ancien accès est coupé.' : 'Écrans de salle éteints.', 'staff');
+    } else throw new Error('Geste inconnu pour l’écran de salle.');
+    return { ok: true };
+  },
   'POST /api/staff/solo-invite/revoke': async (req, res, body) => {
     if (!soloInvitations.revoke(String(body.id || ''))) throw new Error('Invitation inconnue ou déjà utilisée.');
     sched.note('Le bar a annulé une invitation individuelle.', 'staff');
@@ -9177,6 +9240,7 @@ const server = http.createServer(async (req, res) => {
     if (assistMode !== null) return await assistRequest(req, res, u, assistMode);
     // Sonde de vie (deux modes) : deux ports, toute adresse, aucun secret.
     if (p === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) return send(res, 200, 'ok', 'text/plain; charset=utf-8');
+    if (p === '/api/ecran' || p.startsWith('/api/ecran/')) return await screenRequest(req, res, p);
     if (req.method === 'GET') {
       if (p === '/' ) {
         if (authenticatedStaffEntry(req)) return redirectStaffEntry(res);
@@ -9210,6 +9274,8 @@ const server = http.createServer(async (req, res) => {
         return sendFile(res, 'staff.html', 'text/html; charset=utf-8');
       }
       if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
+      // Écran de salle : une page sans secret, qui montre un code tant que le bar ne l'a pas acceptée.
+      if (p === '/ecran' || p === '/ecran/') return sendFile(res, 'ecran.html', 'text/html; charset=utf-8');
       if (p === '/page-errors.js' && report) return sendFile(res, 'page-errors.js', JAVASCRIPT);
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);

@@ -50,7 +50,7 @@ Un téléphone affiche « Lien périmé » : fais-lui scanner de nouveau le QR d
 
 **Tous les soirs**
 
-- [Démarrage en un clic et essai à la maison](#démarrage-en-un-clic-et-essai-à-la-maison), avec [les réglages de KaraFun](#les-réglages-de-karafun) et [le nom et le logo du bar](#nom-et-logo-du-bar)
+- [Démarrage en un clic et essai à la maison](#démarrage-en-un-clic-et-essai-à-la-maison), avec [les réglages de KaraFun](#les-réglages-de-karafun), [le nom et le logo du bar](#nom-et-logo-du-bar) et [l'écran de salle](#écran-de-salle)
 - [Accueillir les clients](#accueillir-les-clients) : tables, personnes seules, événement privé, déplacements
 - [L'ordre de passage](#lordre-de-passage) : la règle, les gestes du bar, les bonus
 - [Présence](#présence) : « Je suis là » et « Pas prêt »
@@ -198,6 +198,24 @@ L'icône de la page du bar prend aussi le logo, et s'appelle toujours « Page du
 Une image du PC ou du téléphone convient : la page la réduit et la pose sur un fond uni. Pour un logo sans fond, choisis « Clair » ou « Sombre » selon ce qui se lit le mieux. Pour les enlever, « Retirer le logo » ou un nom vide, puis « Enregistrer » : la page des clients redevient celle d'origine.
 
 Le nom et le logo ne font pas partie de la soirée : ils restent d'un soir à l'autre, après « Supprimer toutes les tables », la nouvelle soirée du matin et « Remettre les options par défaut ». Ils sont gardés dans `data/bar.json`.
+
+### Écran de salle
+
+Un téléviseur, une vieille tablette ou l'écran du comptoir peut montrer à toute la salle **qui chante, qui suit et vers quelle heure**. C'est un second écran : celui des paroles reste à KaraFun. Rien ne s'allume sans toi.
+
+1. Dans « Plus », déplie « Écran de salle » : l'adresse à ouvrir y est, celle de tes clients suivie de `/ecran`.
+2. Ouvre-la dans le navigateur du téléviseur ou de la tablette. Il affiche quatre lettres, valables dix minutes.
+3. Tape ces lettres dans « Écran de salle », puis « Allumer l'écran ».
+
+Sur l'ordinateur du bar, « Ouvrir ici » ouvre une fenêtre à glisser sur le second écran, sans code ; F11 la met en plein écran.
+
+**Ce que la salle voit** : la personne ou le duo sur scène, sa table et son titre ; les cinq passages suivants, sans leur titre, avec la même heure que « La file » des téléphones ; « 1re fois » pour un premier passage ; ton heure de fermeture, si tu en as fixé une ; le nom et le logo du bar. Avec « Événement privé », son QR s'affiche en grand. Quand la file est vide, l'écran invite à chanter ; après l'heure de fermeture, il dit « À bientôt ».
+
+- **D'un soir à l'autre**, l'écran relié se rallume seul, même après un redémarrage ou une mise à jour.
+- **« Éteindre »** coupe tous les écrans. Pour en rallumer un, touche-le ou appuie sur OK : il affiche un nouveau code. **« Renouveler »** les coupe aussi, et chacun affiche aussitôt un nouveau code.
+- **Coupure du réseau** : la dernière image reste, avec « Connexion perdue » en petit, puis tout reprend. Après dix minutes, les noms disparaissent.
+- **Prénoms** : ce sont ceux que chacun voit déjà dans « La file ». Tant qu'un écran est allumé, la page des chanteurs le dit.
+- Règle le téléviseur ou la tablette pour qu'il ne se mette pas en veille. Son navigateur doit accepter les cookies, sinon il redemande un code à chaque fois.
 
 ### Arrêter la file
 

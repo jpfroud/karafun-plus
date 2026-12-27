@@ -169,7 +169,7 @@ body[data-assist="act"] .assist-line { border-color: var(--warn); }
 dialog:has(> .assist-band) { overflow-anchor: none; }
 body:has(> .assist-band) .staff-topbar { position: static; }
 body[data-assist] .table-tile { pointer-events: none; opacity: 1; }
-body[data-assist] :is(#phoneBtn, #spotifyChip, #spotifyPanel, #serverUpdatePanel, .access-panel, .bar-panel, .journal-panel, .connect-controls,
+body[data-assist] :is(#phoneBtn, #spotifyChip, #spotifyPanel, #serverUpdatePanel, .access-panel, .bar-panel, .screen-panel, .journal-panel, .connect-controls,
   .diagnostics-panel > .disclosure,
   .new-table, .private-event-fold, .transfer-fold, #soloInviteBlock, .guide-panel, .marker, .identity-note, #identityIntro, #tablesHelp, .table-tile-cta, .soloists > .welcome-title + p, .identity-actions, #markDuoBox, #battleActions, #battleFinished,
   #battleCloseVote, #battleResetCooldown, .battle-launch, #tableMoveBar, #tableSheetQr, #tableSheetPage, #tableSheetLeft, #tableSheetBonus, #tableSheetBonusHelp,
@@ -229,7 +229,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 .spotify-panel { grid-column: span 5; }
 .rules-panel { grid-column: span 7; }
 .access-panel { grid-column: span 5; }
-.bar-panel, .guide-panel { grid-column: span 12; }
+.bar-panel, .screen-panel, .guide-panel { grid-column: span 12; }
 .journal-panel, .update-panel, .remote-panel, .end-panel { grid-column: span 6; }
 /* « Voir ce qui part » : le dernier rapport, qui défile dans sa boîte. */
 .remote-sent { max-height: 320px; margin: 8px 0 12px; padding: 10px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -520,6 +520,12 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 /* Nom et logo du bar : les réglages, et l'en-tête tel que le voit un client. */
 .bar-form { display: grid; gap: 4px 32px; }
 .bar-form input[type=text] { width: 100%; }
+/* Écran de salle : une seule ligne tant que le bar n'y touche pas. */
+.screen-panel .disclosure { border-top: 0; margin-top: 0; padding-top: 0; }
+.screen-panel summary h2 { display: inline; margin: 0; font: inherit; letter-spacing: inherit; }
+.screen-panel input { width: 9em; text-transform: uppercase; letter-spacing: .1em; }
+.screen-panel input::placeholder { letter-spacing: normal; text-transform: none; }
+.screen-here { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
 .bar-panel .row.wrap { margin-top: 12px; }
 .bar-panel > .row.wrap { margin-top: 18px; }
 .bar-tones .btn[aria-pressed="true"] { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
@@ -693,7 +699,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 }
 
 @media (max-width: 1100px) {
-  .live-panel, .queue-panel, .tables-panel, .access-panel, .bar-panel, .guide-panel, .rules-panel, .identity-panel, .battle-panel, .spotify-panel, .diagnostics-panel, .journal-panel,
+  .live-panel, .queue-panel, .tables-panel, .access-panel, .bar-panel, .screen-panel, .guide-panel, .rules-panel, .identity-panel, .battle-panel, .spotify-panel, .diagnostics-panel, .journal-panel,
   .evening-panel, .update-panel, .remote-panel, .end-panel { grid-column: span 12; }
   .table-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .identity-row { grid-template-columns: 28px minmax(90px,.8fr) minmax(140px,1.5fr); }
