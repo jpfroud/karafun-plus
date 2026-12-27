@@ -66,6 +66,66 @@ test('nom encore occupé par l’ancienne connexion : on redemande le même nom,
   } finally { mock.timers.reset(); }
 });
 
+// Nom tenu par une autre connexion, qui ne le rendra pas de sitôt.
+function conflict(rights) {
+  const bridge = new KaraFunBridge({});
+  bridge.code = '123456';
+  transports.length = 0;
+  bridge._openKcs('wss://exemple.invalid/kcs', () => true);
+  const [socket] = transports, says = (type, payload = {}) => socket.emit('message', { type, payload });
+  const refuse = () => says('Error', { type: 4, message: 'Username is already used' });
+  says('core.AuthenticatedEvent');
+  if (rights) says('remote.PermissionsUpdateEvent', { permissions: rights });
+  return { bridge, socket, says, refuse, name: bridge.username, asked: () => socket.sent.at(-1).payload.username };
+}
+const ALL = { viewQueue: true, addToQueue: true, manageQueue: true, managePlayback: true, manageVolumes: true };
+
+test('nom tenu, mais tout le monde a déjà ces droits : autre nom tout de suite, sans alerte', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const first = conflict(ALL);
+    first.refuse();
+    mock.timers.tick(0);
+    assert.notEqual(first.asked(), first.name);
+    first.says('remote.UsernameUpdateEvent', { username: first.asked() });
+    assert.deepEqual([first.bridge.awaitingName, first.bridge.identityNotice], [false, null]);
+    // Droits arrivés juste après le refus : même chose.
+    const late = conflict();
+    late.refuse();
+    mock.timers.tick(4000);
+    assert.equal(late.asked(), late.name);
+    late.says('remote.PermissionsUpdateEvent', { permissions: ALL });
+    mock.timers.tick(0);
+    assert.notEqual(late.asked(), late.name);
+    // Tous les noms refusés : une seule fois, jamais en boucle.
+    const next = late.asked(), sent = late.socket.sent.length;
+    late.refuse();
+    mock.timers.tick(0);
+    assert.deepEqual([late.asked(), late.socket.sent.length], [next, sent]);
+  } finally { mock.timers.reset(); }
+});
+
+test('nom tenu, et les droits en dépendent : une ligne, un compte à rebours, et plus rien dès que les commandes repassent', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  try {
+    const { bridge, says, refuse, name, asked } = conflict({ ...ALL, addToQueue: false, manageQueue: false, managePlayback: false, manageVolumes: false });
+    refuse();
+    mock.timers.tick(12000);
+    assert.equal(asked(), name);
+    assert.equal(bridge.connectionState().alert, 'KaraFun garde encore l’ancien nom de la file. Elle reprend seule dans 1 min 48 au plus tard.');
+    assert.doesNotMatch(bridge.connectionState().label, /\d min/, 'un seul compte à rebours');
+    mock.timers.tick(108000);
+    refuse();
+    mock.timers.tick(0);
+    assert.match(bridge.identityNotice, /redonne-lui les droits/);
+    says('remote.UsernameUpdateEvent', { username: asked() });
+    mock.timers.tick(5000);
+    assert.match(bridge.identityNotice, /redonne-lui les droits/, 'commandes encore refusées');
+    says('remote.PermissionsUpdateEvent', { permissions: ALL });
+    assert.equal(bridge.identityNotice, null);
+  } finally { mock.timers.reset(); }
+});
+
 test('perte des droits après une reconnexion : alerte explicite au bar', () => {
   const bridge = new KaraFunBridge({});
   bridge._accept('permissions', { addToQueue: true, managePlayback: true, shownTypes: { battle: true } });
