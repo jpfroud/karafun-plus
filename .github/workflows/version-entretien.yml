@@ -49,6 +49,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/version-entretien.js
+      # Nom lu par scripts/entretien.js : un passage qui attend ne lève pas une alerte.
+      - name: Rien à publier
+        if: steps.examiner.outputs.etat == 'rien'
+        run: echo 'Rien à publier.'
 
   # Les nouvelles images de base tournent ici, dans un job sans aucun droit d'écriture.
   comparer:

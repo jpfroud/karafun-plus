@@ -41,14 +41,14 @@ Un correctif de Node.js, de Debian, de Caddy ou d'une librairie n'arrive chez un
 | --- | --- |
 | un autre fichier livré a changé, ou un fichier inconnu | rien ne sort, sans alerte : une personne publie la prochaine version, correctifs compris |
 | version majeure, paquet ajouté ou retiré, pile Socket.IO, autre ligne changée | alerte |
-| Tests, Sécurité ou CodeQL rouge deux fois sur ce commit de `main` | alerte |
+| Tests, Sécurité ou CodeQL rouge deux fois sur ce commit de `main` (sauf l'analyse de l'image déjà publiée, que cette version vient corriger) | alerte |
 | `test/comparer-images.js` ne rend pas 0, ou l'essai de la télécommande reste à faire | alerte |
-| « Release » n'a pas abouti sur ce commit, ou le numéro a déjà servi (version retirée) | alerte ; jamais de second essai seul |
+| « Release » n'a pas abouti sur ce commit, ou a échoué après la sortie de la version, ou le numéro a déjà servi (version retirée) | alerte ; jamais de second essai seul ([Si un job échoue](#si-un-job-échoue)) |
 | version sortie depuis moins d'un jour, version d'entretien depuis moins de sept, publication en cours, notes de la suivante déjà dans `docs/versions/` | attente |
 
 - **Quand.** Deux passages chaque nuit : le premier lance sur `main` les contrôles qui y manquent, le second publie.
 - **Ses notes** s'écrivent seules : ce qui est monté, de … à …. `scripts/notes-version.js` les refuse pour toute autre version. Le bilan est celui de la version d'avant : l'empreinte de la rotation doit être la même.
-- **L'alerte** tient en une ligne de l'issue « Entretien », après deux passages en échec de suite (`SECURITY.md`, « Ce qui attend une personne »). Publier alors à la main, avec des notes et un bilan.
+- **L'alerte** tient en une ligne de l'issue « Entretien », après deux passages en échec, sans autre passage concluant entre eux (`SECURITY.md`, « Ce qui attend une personne »). Sa raison est dans le détail de l'exécution ; publier alors à la main, avec des notes et un bilan.
 - **Savoir ce qui se passerait**, sans rien faire : `node scripts/version-entretien.js --simulation`. Avec deux commits en plus, il juge seulement ce qui a changé entre eux.
 - **L'arrêter.** Actions → « Version d'entretien » → « ··· » → « Disable workflow ». Rien d'autre à changer ; l'alerte se tait aussi. « Enable workflow » le remet.
 - **Une version d'entretien défectueuse.** La marquer « Pre-release » ([ci-dessous](#retirer-une-version-défectueuse-ou-vulnérable)) : son numéro ayant servi, plus aucune ne sort seule avant la version d'une personne.
@@ -85,7 +85,7 @@ La troisième ligne donne le dernier tag. Compter deux minutes avec le cache de 
 Deux choses ne sont pas comparées :
 
 - **L'autre architecture.** Seule celle de ce PC l'est. Pour l'autre, la publication vérifie seulement l'image contre le Node du runner (V33 à V35).
-- **Le kit Windows.** Il embarque le Node du runner de la publication (dernière version de sa ligne majeure) : l'outil ne le voit pas, et les notes de la release ne le donnent pas. Sa suite hors ligne ouvre bien le WebSocket de ce Node, mais vers le faux KaraFun local, sans TLS.
+- **Le kit Windows.** Il embarque le Node du runner de la publication (dernière version de sa ligne majeure) : l'outil ne le voit pas, et les notes de la release ne le donnent pas. Sa suite hors ligne fait bien passer à ce Node toutes les étapes de `test/essai-liaison.js`, en `wss:`, mais sans comparer ce qu'il envoie au Node du kit d'avant.
 
 ### Son verdict
 

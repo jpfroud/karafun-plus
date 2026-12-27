@@ -164,7 +164,8 @@ jobs n'exécutent que des scripts de `main`, sans dépendance installée ; leur 
 propres droits et refait tous ses contrôles, sur le commit exact qui a été comparé.
 
 **Ce qui reste.** Un piège resté discret plus de 7 jours et invisible aux analyses passerait,
-comme avec une publication à la main.
+comme avec une publication à la main. Le Node du kit Windows est celui du jour de la
+publication : ses étapes de liaison sont essayées, mais pas comparées à celles d'avant.
 
 ## Chaîne d'approvisionnement
 

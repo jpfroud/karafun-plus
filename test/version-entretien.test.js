@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { examiner, versionEntretien, HORS } = require('../scripts/version-entretien');
+const { examiner, versionEntretien, HORS, IMAGE_PUBLIEE } = require('../scripts/version-entretien');
 const { readManifest } = require('../scripts/preparer-livrable');
 const { empreinte, notesDe } = require('../scripts/notes-version');
 
@@ -162,7 +162,7 @@ test('V4 notes écrites seules, avec le bilan de la version d’avant ; refusée
 const MAINTENANT = Date.parse('2026-12-27T01:23:00Z');
 const ilYA = jours => new Date(MAINTENANT - jours * 86400000).toISOString();
 // GitHub simulé pour un commit `tete` dont tout est vert ; `vert: false`, aucun contrôle dessus.
-function github(tete, { reference = 'v9.1.0', jours = 10, publications = [], etiquettes = [], main = tete, vert = true, runs = {} } = {}) {
+function github(tete, { reference = 'v9.1.0', jours = 10, publications = [], etiquettes = [], main = tete, vert = true, runs = {}, jobs = [] } = {}) {
   const ecrits = [];
   const execution = (fichier, extra) => ({ id: fichier, path: `.github/workflows/${fichier}`, event: 'push', status: 'completed', conclusion: 'success', run_number: 5, run_attempt: 1, html_url: `https://exemple.test/${fichier}`, ...extra });
   const api = async (chemin, { methode, corps } = {}) => {
@@ -170,6 +170,7 @@ function github(tete, { reference = 'v9.1.0', jours = 10, publications = [], eti
     if (chemin === '/releases/latest') return { tag_name: reference, published_at: ilYA(jours) };
     if (chemin.startsWith('/actions/workflows/release.yml/runs')) return { workflow_runs: publications };
     if (chemin.startsWith('/git/matching-refs/tags/')) return etiquettes.map(nom => ({ ref: `refs/tags/${nom}` }));
+    if (chemin === '/actions/runs/securite.yml/jobs?per_page=100') return { jobs };
     if (chemin === '/git/ref/heads/main') return { object: { sha: main } };
     assert.ok(chemin.startsWith(`/actions/runs?head_sha=${tete}&branch=main`), chemin);
     return { workflow_runs: ['ci.yml', 'securite.yml', 'codeql.yml'].filter(f => vert || runs[f]).flatMap(f => (runs[f] || [{}]).map(extra => execution(f, extra))) };
@@ -187,9 +188,10 @@ test('V5 une version due sort une fois, sur ce commit exact, et seulement avec -
   };
   assert.deepEqual((await lancer({}, { publier: true })).ecrits, [['/actions/workflows/release.yml/dispatches', { ref: 'main', inputs: { version: 'v9.1.1', commit: tete } }]]);
   const examen = await lancer({}, { sortie });
-  assert.deepEqual([examen.etat, examen.ecrits, fs.readFileSync(sortie, 'utf8')], ['prete', [], 'version=v9.1.1\nreference=v9.1.0\n']);
+  assert.deepEqual([examen.etat, examen.ecrits, fs.readFileSync(sortie, 'utf8')], ['prete', [], 'etat=prete\nversion=v9.1.1\nreference=v9.1.0\n']);
   assert.deepEqual((await lancer({}, { publier: true, simulation: true })).ecrits, []);
   const echec = extra => ({ status: 'completed', conclusion: 'failure', head_sha: tete, html_url: 'x', ...extra });
+  const rouge = [{ conclusion: 'failure', run_attempt: 2 }], job = (name, conclusion) => ({ name, conclusion });
   for (const [cas, situation, etat, motif] of [
     ['version de moins d’un jour', { jours: 0.9 }, 'attendre', /pas avant/],
     ['publication en cours', { publications: [{ status: 'in_progress', head_sha: 'autre' }] }, 'attendre', /en cours/],
@@ -202,6 +204,10 @@ test('V5 une version due sort une fois, sur ce commit exact, et seulement avec -
     ['numéro qui commence pareil', { etiquettes: ['v9.1.10'] }, 'prete', /vert/],
     ['contrôle rouge deux fois', { runs: { 'codeql.yml': [{ conclusion: 'failure', run_attempt: 2 }] } }, 'personne', /CodeQL/],
     ['le dernier passage compte', { runs: { 'securite.yml': [{ run_number: 4 }, { run_number: 9, conclusion: 'failure', run_attempt: 2 }] } }, 'personne', /Sécurité/],
+    // La faille de l'image déjà publiée ne retient pas la version qui la corrige ; toute autre, si.
+    ['image publiée vulnérable', { runs: { 'securite.yml': rouge }, jobs: [job(IMAGE_PUBLIEE, 'failure'), job('Trivy (image construite)', 'success'), job('Revue', 'skipped')] }, 'prete', /vert/],
+    ['image publiée et commit vulnérables', { runs: { 'securite.yml': rouge }, jobs: [job(IMAGE_PUBLIEE, 'failure'), job('Trivy (image construite)', 'failure')] }, 'personne', /Sécurité/],
+    ['jobs illisibles', { runs: { 'securite.yml': rouge } }, 'personne', /Sécurité/],
     ['une PR ne compte pas', { runs: { 'ci.yml': [{ event: 'pull_request' }] } }, 'controles', /contrôles/],
     ['version illisible', { reference: 'v9.1.0-rc.1' }, 'personne', /illisible/],
   ]) {
@@ -234,7 +240,12 @@ test('V7 une version d’entretien par semaine ; du code changé reste silencieu
   assert.equal(await etat(caddyMonte, { jours: 7.1 }), 'prete');
   assert.equal(await etat(enregistrer({ 'docs/versions/v9.1.2.md': 'en préparation\n' })), 'rien', 'une personne la prépare');
   g('reset', '-q', '--hard', 'v9.1.1');
-  assert.equal(await etat(g('rev-parse', 'HEAD')), 'rien');
+  const sortie = g('rev-parse', 'HEAD');
+  assert.equal(await etat(sortie), 'rien');
+  // Sortie, mais « Release » a échoué après : personne d'autre ne le verrait.
+  const publication = conclusion => ({ publications: [{ status: 'completed', conclusion, head_sha: sortie, html_url: 'x' }] });
+  assert.equal(await etat(sortie, publication('failure')), 'personne');
+  assert.equal(await etat(sortie, publication('success')), 'rien');
   assert.equal(await etat(enregistrer(paquet('ws', plusUn('ws')))), 'personne');
   assert.equal(await etat(enregistrer({ 'server.js': 'autre\n' })), 'rien');
 });
@@ -254,6 +265,10 @@ test('V9 le workflow : les images tournent sans droit d’écriture, Release vé
   assert.match(comparer, /comparer-images\.js "\$REFERENCE" --seul/);
   assert.match(texte.slice(texte.indexOf('\n  publier:')), /needs: comparer\n/);
   assert.equal(texte.match(/if: github\.ref == 'refs\/heads\/main'/g).length, 1);
+  // Noms lus par les deux scripts.
+  assert.ok(lire('.github/workflows/securite.yml').includes(`    name: ${IMAGE_PUBLIEE}\n`));
+  assert.match(texte, /    name: Lancer Release\n/);
+  assert.match(texte, /- name: Rien à publier\n\s+if: steps\.examiner\.outputs\.etat == 'rien'/);
   const release = lire('.github/workflows/release.yml');
   assert.match(release, /COMMIT_EXIGE: \$\{\{ inputs\.commit \}\}/);
   assert.match(release, /\[ "\$COMMIT_EXIGE" != "\$GITHUB_SHA" \]; then\n[^\n]+\n\s+exit 1/);

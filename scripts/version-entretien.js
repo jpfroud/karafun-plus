@@ -21,9 +21,14 @@ const JOUR = 24 * 60 * 60 * 1000;
 const STABLE = /^v(\d+)\.(\d+)\.(\d+)$/;
 // Workflows qui doivent être verts sur le commit publié.
 const CONTROLES = [['ci.yml', 'Tests'], ['securite.yml', 'Sécurité'], ['codeql.yml', 'CodeQL']];
+// Job de securite.yml qui analyse la version déjà publiée : rouge quand elle a une faille, ce que
+// la version d'entretien vient justement corriger. Il ne juge pas le commit.
+const IMAGE_PUBLIEE = 'Trivy (image publiée latest)';
 const DEPENDANCES = ['package.json', 'package-lock.json', 'Dockerfile', 'deploy/compose.yaml'];
 // Ce qui n'entre ni dans le kit, ni dans l'image, ni sur le serveur. Tout autre fichier hors de
-// livrable.json compte comme livré : fabrication du kit, deploy/, fichier inconnu.
+// livrable.json compte comme livré : fabrication du kit, deploy/, fichier inconnu. Les workflows,
+// release.yml compris, ne donnent aucun fichier au kit ni à l'image : une personne les relit
+// toujours, et « Release » vérifie ce qu'il a construit.
 const HORS = [/^(?:\.claude|\.codex|\.github|\.gstack|docs|solver|test|tools\/lint)\//, /^scripts\/(?!preparer-livrable\.js$)/,
   /^(?:AGENTS|CLAUDE|CONTEXTE-REPRISE|CONTRIBUTING|DESIGN|README|SECURITY|TODOS)\.md$/, /^\.(?:editorconfig|gitignore|trivyignore)$/];
 // Pile du protocole KaraFun : jamais sans essai de la télécommande (dependabot-auto-merge.yml).
@@ -153,6 +158,15 @@ ${mises.map(mise => `- ${ligne(mise)}`).join('\n')}
 `;
 }
 
+// Le commit a-t-il passé ce contrôle ? L'image déjà publiée mise à part.
+async function reussi(api, fichier, execution) {
+  if (execution.conclusion === 'success') return true;
+  if (fichier !== 'securite.yml' || execution.conclusion !== 'failure') return false;
+  const { jobs } = await api(`/actions/runs/${execution.id}/jobs?per_page=100`);
+  const autres = jobs.filter(job => job.name !== IMAGE_PUBLIEE);
+  return autres.some(job => job.conclusion === 'success') && autres.every(job => ['success', 'skipped'].includes(job.conclusion));
+}
+
 // Ce qu'il faut faire maintenant : { etat, raison, version, reference, controles }.
 // etat : rien, attendre, personne (due, mais pas seule), controles (à lancer), prete.
 async function decider({ api, root, tete, maintenant = Date.now(), simulation = false }) {
@@ -160,16 +174,19 @@ async function decider({ api, root, tete, maintenant = Date.now(), simulation = 
   const [, x, y, z] = STABLE.exec(reference) || [];
   if (!x) return { etat: 'personne', raison: `dernière version illisible (${reference})` };
   const version = `v${x}.${y}.${Number(z) + 1}`;
+  const { workflow_runs: publications } = await api('/actions/workflows/release.yml/runs?per_page=30');
   const { autres, mises, doutes } = examiner(root, reference, tete);
   const rendre = (etat, raison, plus = {}) => ({ etat, raison, version, reference, mises, ...plus });
+  // Notes écrites seules : la dernière version était déjà une version d'entretien. Sortie à moitié
+  // (sans l'empreinte de son image, sans attestation), personne d'autre ne le verrait.
+  const seule = !git(root, 'ls-tree', '--name-only', reference, `docs/versions/${reference}.md`);
+  const sienne = seule && publications.find(p => p.head_sha === git(root, 'rev-parse', `${reference}^{commit}`).trim());
+  if (sienne && sienne.status === 'completed' && sienne.conclusion !== 'success') return rendre('personne', `${reference} est sortie, mais « Release » a échoué ensuite, relancer ses jobs en échec : ${sienne.html_url}`);
   if (autres.length) return rendre('rien', `du code livré a changé depuis ${reference} (${autres.slice(0, 3).join(', ')}${autres.length > 3 ? '…' : ''}) : une personne publie la prochaine version`);
   if (!mises.length && !doutes.length) return rendre('rien', `rien de livré n’a changé depuis ${reference}`);
   if (git(root, 'ls-tree', '--name-only', tete, `docs/versions/${version}.md`)) return rendre('rien', `une personne prépare ${version} (docs/versions/${version}.md)`);
-  // Notes écrites seules : la dernière version était déjà une version d'entretien.
-  const delai = git(root, 'ls-tree', '--name-only', reference, `docs/versions/${reference}.md`) ? 1 : 7;
-  const des = Date.parse(publiee.published_at) + delai * JOUR;
+  const des = Date.parse(publiee.published_at) + (seule ? 7 : 1) * JOUR;
   if (!(maintenant >= des)) return rendre('attendre', `pas avant le ${new Date(des).toISOString().slice(0, 16)} UTC (${reference} vient de sortir)`);
-  const { workflow_runs: publications } = await api('/actions/workflows/release.yml/runs?per_page=30');
   if (publications.some(p => p.status !== 'completed')) return rendre('attendre', 'une publication est en cours');
   if (doutes.length) return rendre('personne', doutes.join(' ; '));
   const ratee = publications.find(p => p.head_sha === tete && p.conclusion !== 'success');
@@ -184,7 +201,7 @@ async function decider({ api, root, tete, maintenant = Date.now(), simulation = 
       .sort((a, b) => b.run_number - a.run_number)[0];
     if (!derniere || (derniere.status === 'completed' && derniere.conclusion === 'cancelled')) manquants.push(fichier);
     else if (derniere.status !== 'completed') return rendre('attendre', `« ${nom} » tourne encore sur ce commit`);
-    else if (derniere.conclusion !== 'success') {
+    else if (!await reussi(api, fichier, derniere)) {
       if (derniere.run_attempt > 1) return rendre('personne', `« ${nom} » échoue sur ce commit : ${derniere.html_url}`);
       relances.push(derniere.id);
     }
@@ -199,6 +216,7 @@ async function versionEntretien({ publier = false, simulation = false, sortie, j
   if (vu.mises?.length) journal(`${vu.version}, depuis ${vu.reference} :\n${vu.mises.map(mise => `- ${ligne(mise)}`).join('\n')}`);
   journal(`${{ rien: 'Rien à publier', attendre: 'Plus tard', personne: 'Une personne est nécessaire', controles: 'Pas encore', prete: 'Prête' }[vu.etat]} : ${vu.raison}.`);
   if (simulation) return vu;
+  if (sortie) fs.appendFileSync(sortie, `etat=${vu.etat}\n`);
   if (vu.etat === 'controles') {
     // Une fusion automatique ne lance rien sur main (SECURITY.md) : ces contrôles se demandent ici.
     for (const fichier of vu.manquants) await api(`/actions/workflows/${fichier}/dispatches`, { methode: 'POST', corps: { ref: 'main' } });
@@ -246,4 +264,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { examiner, notesEntretien, decider, versionEntretien, HORS };
+module.exports = { examiner, notesEntretien, versionEntretien, HORS, IMAGE_PUBLIEE };

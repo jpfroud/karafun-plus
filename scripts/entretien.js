@@ -53,14 +53,24 @@ function examinerMain({ nom, fichier }, evenement, execution) {
 }
 
 // La version d'entretien (version-entretien.yml) échoue quand elle est due et ne peut pas sortir. Jugée
-// sur ses deux derniers passages finis, sans relance : une coupure passe seule au suivant, et
-// l'alerte tient, sans clignoter, jusqu'à un passage réussi. Workflow arrêté : plus d'alerte.
+// sur ses deux derniers passages concluants, sans relance : une coupure passe seule au suivant.
+// Un passage qui attend, ou qui lance des contrôles, ne conclut rien : l'alerte tient jusqu'à
+// « Rien à publier » ou une publication lancée. Workflow arrêté : plus d'alerte.
 async function examinerVersion(api) {
   const fichier = '/actions/workflows/version-entretien.yml';
   if ((await api(fichier)).state !== 'active') return { relances: [], alerte: null };
-  const { workflow_runs: passages } = await api(`${fichier}/runs?branch=main&event=schedule&status=completed&per_page=2`);
-  if (liste(passages, 'versions d’entretien').length < 2 || !passages.every(echoue)) return { relances: [], alerte: null };
-  return { relances: [], alerte: { cle: 'version-entretien', texte: `des dépendances sont à jour sur \`main\` mais leur version n'a pas pu sortir seule : [raison](${passages[0].html_url}). La publier à la main (RELEASE.md).` } };
+  const { workflow_runs: passages } = await api(`${fichier}/runs?branch=main&event=schedule&status=completed&per_page=14`);
+  const rates = [];
+  for (const passage of liste(passages, 'versions d’entretien')) {
+    if (echoue(passage)) rates.push(passage);
+    else if (passage.conclusion === 'success') {
+      const { jobs } = await api(`/actions/runs/${passage.id}/jobs`);
+      if (jobs.some(job => job.conclusion === 'success' && (job.name === 'Lancer Release' || job.steps.some(etape => etape.name === 'Rien à publier' && etape.conclusion === 'success')))) break;
+    }
+    if (rates.length === 2) break;
+  }
+  if (rates.length < 2) return { relances: [], alerte: null };
+  return { relances: [], alerte: { cle: 'version-entretien', texte: `une version d'entretien n'a pas pu sortir seule, ou pas en entier : [raison](${rates[0].html_url}). Suite dans RELEASE.md, « Les versions d'entretien ».` } };
 }
 
 const lignes = alertes => alertes.map(a => `- ${a.texte}`).join('\n');

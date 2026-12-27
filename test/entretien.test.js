@@ -24,6 +24,8 @@ function github({ version = 'active', prs = [], runs = {}, issues = [], pannes =
     if (chemin === '/issues') return rendre(issues);
     if (chemin === '/actions/runs') return rendre({ workflow_runs: (runs[searchParams.get('head_sha')] || []).map(r => ({ head_sha: searchParams.get('head_sha'), ...r })) });
     if (chemin === '/actions/workflows/version-entretien.yml') return rendre({ state: version });
+    const passage = /^\/actions\/runs\/(\d+)\/jobs$/.exec(chemin);
+    if (passage) return rendre({ jobs: runs[`jobs ${passage[1]}`] || [] });
     const fichier = /^\/actions\/workflows\/(.+)\/runs$/.exec(chemin)[1];
     assert.equal(searchParams.get('branch'), 'main');
     return rendre({ workflow_runs: runs[`${fichier} ${searchParams.get('event')}`] || [] });
@@ -99,8 +101,15 @@ test('E9 une version d’entretien due qui ne sort pas : une alerte après deux 
   const passages = (...conclusions) => ({ 'version-entretien.yml schedule': conclusions.map((conclusion, i) => execution(9 - i, { conclusion })) });
   const cles = async (runs, version) => { const { alertes, relances } = await github({ runs, version }).lancer(); assert.deepEqual(relances, []); return alertes.map(a => a.cle); };
   assert.deepEqual(await cles(passages('failure', 'failure')), ['version-entretien']);
-  assert.deepEqual(await cles(passages('failure', 'success')), []);
-  assert.deepEqual(await cles(passages('success', 'failure')), []);
+  // Un passage qui n'a fait qu'attendre ne lève pas l'alerte ; « Rien à publier » ou une publication, si.
+  const attente = [{ name: 'Une version est-elle due ?', conclusion: 'success', steps: [{ name: 'Rien à publier', conclusion: 'skipped' }] }, { name: 'Lancer Release', conclusion: 'skipped', steps: [] }];
+  const rien = [{ ...attente[0], steps: [{ name: 'Rien à publier', conclusion: 'success' }] }], sortie = [attente[0], { ...attente[1], conclusion: 'success' }];
+  const situation = passages('success', 'failure', 'success', 'failure');
+  assert.deepEqual(await cles({ ...situation, 'jobs 9': attente, 'jobs 7': attente }), ['version-entretien']);
+  for (const conclu of [rien, sortie]) {
+    assert.deepEqual(await cles({ ...situation, 'jobs 9': conclu, 'jobs 7': attente }), []);
+    assert.deepEqual(await cles({ ...situation, 'jobs 9': attente, 'jobs 7': conclu }), []);
+  }
   assert.deepEqual(await cles(passages('failure')), []);
   assert.deepEqual(await cles(passages('failure', 'failure'), 'disabled_manually'), []);
 });
