@@ -296,13 +296,15 @@ test('vrai navigateur : la page du bar lit KaraFun et relie la file', { timeout:
   const { startFakeKaraFun } = require('../fake-karafun');
   let playwright;
   try { playwright = require('playwright'); } catch { return skipped('Lecture de KaraFun par la page du bar'); }
-  for (const engine of ['chromium', 'webkit']) await t.test(engine, async st => {
+  // `old` : navigateur d'avant Chrome 103 ou Safari 16, sans AbortSignal.timeout.
+  for (const [engine, old] of [['chromium', false], ['chromium', true], ['webkit', false]]) await t.test(`${engine}${old ? ' ancien' : ''}`, async st => {
     if (!fs.existsSync(playwright[engine].executablePath())) return skipped(`Lecture de KaraFun par ${engine}`);
     const fake = await startFakeKaraFun({ port: await choosePorts(4480), code: CODE }), app = await start(st, [], { FAUX: String(new URL(fake.base).port) });
     st.after(() => fake.close());
     const browser = await playwright[engine].launch();
     st.after(() => browser.close());
     const context = await browser.newContext({ extraHTTPHeaders: {} }), reads = [], errors = [];
+    if (old) await context.addInitScript(() => { delete AbortSignal.timeout; });
     await context.route(/^https:\/\/www\.karafun\.(com|fr)\//, async route => {
       const request = route.request(), headers = await request.allHeaders();
       reads.push([request.url(), headers.cookie ?? null, headers.referer ?? null]);

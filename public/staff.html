@@ -1673,20 +1673,23 @@
   async function readKaraFun({ id, code }) {
     if (readingKaraFun) return;
     readingKaraFun = true;
+    // Avant de prendre la demande : une page qui la prend doit pouvoir répondre.
+    const abort = typeof AbortController === 'function' ? new AbortController() : null, answer = { id };
+    let timer = null, late = false;
     try {
       await post('/api/staff/karafun-page', { id, take: true });
-      const answer = { id }, signal = AbortSignal.timeout(8000);
+      timer = setTimeout(() => { late = true; abort?.abort(); }, 8000);
       for (const host of ['www.karafun.com', 'www.karafun.fr']) {
         try {
-          const r = await fetch(`https://${host}/${encodeURIComponent(code)}/`, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal });
+          const r = await fetch(`https://${host}/${encodeURIComponent(code)}/`, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', ...(abort ? { signal: abort.signal } : {}) });
           Object.assign(answer, { host, status: r.status, html: (await r.text()).slice(0, 600000) });
           break;
-        } catch (_) { if (signal.aborted) break; }
+        } catch (_) { if (late) break; }
       }
       await post('/api/staff/karafun-page', answer);
       load();
     } catch (_) { /* prise par une autre page, ou plus demandée */ }
-    finally { readingKaraFun = false; }
+    finally { clearTimeout(timer); readingKaraFun = false; }
   }
 
   async function load() {
