@@ -271,7 +271,7 @@
       const name = item.person?.name || '';
       switch (item.kind) {
         // Demandée en second : le prochain ne répond pas.
-        case 'presence': return item.person.presenceEarly ? t('{name} peut chanter plus tôt ?', { name }) : t('C’est bientôt au tour de {name} !', { name });
+        case 'presence': return item.person.presenceNow ? t('C’est au tour de {name} !', { name }) : item.person.presenceEarly ? t('{name} peut chanter plus tôt ?', { name }) : t('C’est bientôt au tour de {name} !', { name });
         case 'invite': return t('{from} propose un duo à {name}', { from: item.invite.fromName || t('Un chanteur'), name });
         case 'join': return t('{from} aimerait chanter « {title} » avec {name}.', { from: someone(item.request.fromName), title: songOf(item.request.song), name });
         case 'pick': return tp(item.requests.length, '{n} personne veut chanter « {title} » avec {name}', '{n} personnes veulent chanter « {title} » avec {name}',

@@ -1875,7 +1875,8 @@
     const later = item.snooze ? `<button type="button" class="btn ghost later" data-attn="later">${esc(laterLabel)}</button>` : '';
     if (item.kind === 'presence') return {
       title: question(item),
-      text: item.person.presenceEarly ? t('La personne d’avant ne répond pas. Si elle ne vient pas, c’est à {name} tout de suite. Sinon, {name} garde sa place.', { name })
+      text: item.person.presenceNow ? t('La scène est libre. Réponds vite : sans réponse, quelqu’un d’autre peut chanter, et {name} juste après.', { name })
+        : item.person.presenceEarly ? t('La personne d’avant ne répond pas. Si elle ne vient pas, c’est à {name} tout de suite. Sinon, {name} garde sa place.', { name })
         : t('Confirme sa présence. Sans réponse à son tour, la chanson laisse passer la suivante et revient juste après. Pour un duo, une réponse suffit.'),
       choices: button('confirm', t('Je suis là'), true) +
         (item.person.canDefer && !item.person.deferral ? button('defer', t('Pas prêt : repousser d’une chanson')) : '') +
@@ -1943,7 +1944,7 @@
   // focus déplacé) que si la demande en tête change, jamais à chaque mise à jour.
   function attentionSignature(item) {
     return JSON.stringify([item.key, item.kind, lang, item.person?.name, item.kind === 'presence' && !!item.person.canDefer && !item.person.deferral,
-      item.kind === 'presence' && !!item.person.deferAlone, item.kind === 'presence' && !!item.person.presenceEarly,
+      item.kind === 'presence' && !!item.person.deferAlone, item.kind === 'presence' && !!item.person.presenceEarly, item.kind === 'presence' && !!item.person.presenceNow,
       item.kind === 'battle' ? [item.battle.mode, list(item.battle.songOptions).map(song => song.songId)] : null,
       item.kind === 'pick' ? item.requests.map(row => [row.fromId, row.fromLabel, row.level]) : null]);
   }

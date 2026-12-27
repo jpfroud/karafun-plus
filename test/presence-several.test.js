@@ -6,6 +6,8 @@ const { test } = require('node:test');
 const { server } = require('./scene-vide');
 const { root, plain } = { root: require('node:path').join(__dirname, '..'), plain: value => JSON.parse(JSON.stringify(value)) };
 
+const END = Number(/PRESENCE_END_MS = (\d+)/.exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server.js'), 'utf8'))[1]) / 1000;
+
 function night(t, names, { table = i => String(i + 1) } = {}) {
   const f = server(root);
   t.after(() => f.close());
@@ -102,7 +104,7 @@ test('deux réponses à la fois : la mieux placée chante, l’autre garde sa pl
   assert.deepEqual(f.skips(), [0, 0, 0, 0]);
 });
 
-test('silencieuse pendant une chanson : la suivante est demandée à l’approche de la fin et enchaîne sans attendre', t => {
+test('silencieuse pendant une chanson : la suivante est demandée à l’approche de la fin et enchaîne après le délai de la première', t => {
   const f = night(t, ['Ana', 'Bob', 'Cid', 'Dan']);
   const [ana, bob, cid] = f.people;
   f.confirmPresence(ana); f.run(1); f.play();
@@ -112,12 +114,61 @@ test('silencieuse pendant une chanson : la suivante est demandée à l’approch
   assert.deepEqual(f.asked(), ['Bob', 'Cid'], 'proche de la fin : Cid aussi, pas Dan');
   f.confirmPresence(cid); f.run(1);
   assert.deepEqual(f.sent(), [101], 'rien ne part tant que Bob peut répondre');
+  const asked = f.phone(bob).presenceAsk;
   f.end(); f.run(1);
-  assert.deepEqual(f.sent(), [103], 'scène libre : Cid part tout de suite');
+  assert.deepEqual(f.sent(), [], 'chanson finie : Bob garde quelques secondes, même si Cid est là');
+  assert.equal(f.phone(bob).presenceNow, true);
+  assert.notEqual(f.phone(bob).presenceAsk, asked, 'son téléphone sonne une seconde fois');
+  f.run(END - 3);
+  assert.deepEqual(f.sent(), []);
+  f.run(2);
+  assert.deepEqual(f.sent(), [103], 'toujours muet : Cid part');
   assert.deepEqual(f.skips(), [0, 0, 0, 0]);
   f.play();
   assert.deepEqual(f.order(), ['Bob', 'Dan']);
   assert.equal(bob.sung, 0);
+});
+
+test('la première répond pendant son délai de fin de chanson : elle chante, la seconde garde sa place', t => {
+  const f = night(t, ['Ana', 'Bob', 'Cid', 'Dan']);
+  const [ana, bob, cid] = f.people;
+  f.confirmPresence(ana); f.run(1); f.play();
+  f.run(240, 5);
+  f.confirmPresence(cid); f.run(1);
+  f.end(); f.run(END - 3);
+  f.confirmPresence(bob); f.run(1);
+  assert.deepEqual(f.sent(), [102]);
+  assert.deepEqual(f.skips(), [0, 0, 0, 0]);
+  assert.deepEqual(f.order(), ['Cid', 'Dan']);
+});
+
+test('doublée faute de réponse : elle revient juste après, avant les premiers passages arrivés depuis, sans absence comptée', t => {
+  const f = night(t, ['Ana', 'Bob', 'Cid']);
+  const [ana, bob, cid] = f.people;
+  // Chacun chante une fois, puis choisit un second titre.
+  for (const p of [ana, bob, cid]) {
+    f.confirmPresence(p); f.run(1); f.play(); f.run(200, 5);
+    f.sched.chooseSong(p, { songId: 201 + f.people.indexOf(p), title: `Encore ${p.name}` });
+    if (p !== cid) { f.end(); f.run(1); }
+  }
+  assert.equal(f.order()[0], 'Ana', 'la prochaine, à son second passage');
+  const fresh = ['Eve', 'Flo', 'Gus', 'Hal', 'Ida'].map((name, i) => {
+    const p = f.sched.join({ tableId: String(5 + i), name, headcount: 5 });
+    f.sched.chooseSong(p, { songId: 501 + i, title: name });
+    return p;
+  });
+  f.run(1);
+  const [head, next] = f.sched.presenceView().map(v => f.sched.people.get(v.ids[0]));
+  assert.equal(head.id, ana.id);
+  assert.ok(fresh.includes(next));
+  f.sched.confirm(next);
+  f.end(); f.run(END + 1);
+  assert.match(f.bridge.queue[0].singer, new RegExp(`^${next.name} `), 'Ana s’est tue : quelqu’un d’autre chante');
+  f.play();
+  assert.equal(f.order()[0], 'Ana', 'juste après, avant les autres nouveaux');
+  f.confirmPresence(ana); f.end(); f.run(1);
+  assert.match(f.bridge.queue[0].singer, /^Ana /);
+  assert.equal(f.sched.presenceSkipsOf(ana), 0);
 });
 
 test('la première répond avant la fin : elle chante, la seconde garde sa place', t => {

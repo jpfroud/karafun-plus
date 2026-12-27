@@ -636,11 +636,12 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 - Depuis v0.3.0 elle **ne bloque plus** : sans réponse `presenceGraceSec` secondes (30 par défaut) après que la scène s'est libérée, `skipUnconfirmed` laisse passer le passage suivant et marque la personne `presenceRetry` ; la prévision (`_forecast`), `select()` et `_commit` la replacent juste après ce passage, comme prochaine annoncée.
 - Depuis la v4.10.0, la scène n'attend plus une personne muette quand une autre est là (`askPresence`, `letPresentPass`, server.js) :
   - Scène vide : dix secondes sans réponse, la demande part aussi à la suivante, puis à la suivante, quatre au plus. Pendant une chanson : à une seule de plus, 45 s avant la fin.
+  - Fin d'une chanson : la prochaine garde 25 s (`PRESENCE_END_MS`), même si une autre est déjà là. Son téléphone sonne une seconde fois (`presenceNow`).
   - La mieux placée de celles qui ont répondu chante ; la personne muette revient juste après elle. Une personne demandée en second et qui ne chante pas garde sa place, sans absence comptée.
   - Son absence n'est comptée qu'au bout de ses `presenceGraceSec`, jamais pour quelqu'un sans téléphone, et pas plus vite qu'avant (`absenceCounts`).
   - `presenceFollowers` prend les passages que la file aurait choisis un par un. Aucun pendant un geste du bar (priorité, ordre fixé), pour un « Pas prêt », ni pour quelqu'un qui a chanté dans les `spacingSongs` dernières chansons : la règle d'origine s'applique.
   - « Recule de 3 places » (`held`) est retiré : il ne changeait que `Q`, lue à égalité parfaite seulement, et accusait des gens à qui rien n'avait été demandé.
-  - Prix connu : qui répond après la fin de la chanson, quand une autre personne est déjà là, chante une chanson plus tard. Mesure : `node test/scene-vide.js --avant <révision>`.
+  - Prix connu : qui répond après ces 25 s, quand une autre personne est déjà là, chante une chanson plus tard. Mesure : `node test/scene-vide.js --avant <révision>`.
 - Une « Priorité » du bar sur ce titre l'emporte : tant qu'elle tient, `_isPresenceRetry` ne le compte plus comme passé (la demande « Je suis là » lui revient, `skipUnconfirmed` met fin à la priorité sans réponse).
 - Au bout de `presenceMaxSkips` manques (3), le titre est retiré et `maybeGone` alerte le bar (« Toujours là » / « Marquer parti »).
 - Un titre retiré faute de « Je suis là » (`presence-max`) n'est jamais un échange : le titre suivant de la liste, ou un titre rechoisi, part avec `readySerial` égal au compteur (la patience ne protège plus l'attente d'avant).

@@ -1,6 +1,6 @@
 'use strict';
 // Scène vide faute de « Je suis là » : combien de secondes, et qui y perd.
-//   node test/scene-vide.js [--avant <révision>] [--soirees 20]
+//   node test/scene-vide.js [--avant <révision>] [--soirees 20] [--salle lents] [--delais 10,15,20,25]
 // Joue les mêmes soirées inventées avec le vrai server.js (contexte isolé,
 // faux pont KaraFun, horloge simulée), celui de la révision `--avant` puis
 // celui de la copie de travail. « témoin » : le code d'avant des deux côtés, la
@@ -38,8 +38,10 @@ function codeOf(rev) {
   return dir;
 }
 
-function server(dir) {
-  const source = fs.readFileSync(path.join(dir, 'server.js'), 'utf8');
+// `end` : secondes gardées à la première personne à la fin d'une chanson.
+function server(dir, end = null) {
+  let source = fs.readFileSync(path.join(dir, 'server.js'), 'utf8');
+  if (end !== null) source = source.replace(/PRESENCE_END_MS = \d+/, `PRESENCE_END_MS = ${end * 1000}`);
   const entry = source.lastIndexOf('main().catch(');
   const quietFs = { ...fs, mkdirSync() {}, appendFileSync() {}, readdirSync() { return []; }, unlinkSync() {} };
   const quietOs = { ...os, networkInterfaces: () => ({}) }; // lecture lente, inutile ici
@@ -68,8 +70,8 @@ function draw(...key) {
 }
 
 const HOURS = 3, LOAD_SEC = 3, PLAY_SEC = 5;
-function evening(dir, room, seed, { chance = '' } = {}) {
-  const f = server(dir), { sched, clock } = f;
+function evening(dir, room, seed, { chance = '', end = null } = {}) {
+  const f = server(dir, end), { sched, clock } = f;
   try {
     Object.assign(f.settings, { auto: true, autoPlay: false, presenceGraceSec: 30, presenceMaxSkips: 3 });
     sched.opts.requirePresence = true;
@@ -95,6 +97,14 @@ function evening(dir, room, seed, { chance = '' } = {}) {
       if (name === 'presence.skipped' && data.removed && !guests.find(g => g.p?.id === data.personId)?.gone) removed++;
       return note?.call(this, name, data);
     };
+    // Doublées parce que muettes : combien de chansons avant la leur, une fois
+    // qu'elles ont répondu avant la fin de celle qui les a doublées.
+    const passed = [], back = [];
+    const pass = sched.letPresentPass;
+    if (pass) sched.letPresentPass = function (absentId, presentId) {
+      if (presentId) passed.push({ absentId, played, answered: false });
+      return pass.call(this, absentId, presentId);
+    };
     const byName = new Map(guests.map(g => [g.name, g]));
     const add = g => { const songId = 1000 * (g.n + 1) + g.songs++; sched.chooseSong(g.p, { songId, title: `T${songId}` }, 'append'); };
     const open = new Map();
@@ -117,6 +127,11 @@ function evening(dir, room, seed, { chance = '' } = {}) {
         const item = bridge.queue[0], g = guests[Math.floor(item.songId / 1000) - 1];
         playing = { queueId: item.queueId, g, end: clock.now + (170 + draw(seed, item.songId) * 100) * 1000 };
         bridge.status = { state: 'playing', current: { ...item } };
+        for (const row of [...passed]) {
+          if (row.absentId !== g.p.id) continue;
+          if (row.answered) back.push(played - row.played);
+          passed.splice(passed.indexOf(row), 1);
+        }
         g.waits.push((clock.now - g.ready) / 60000); g.turns++; played++; g.starts.push(at() / 60);
         if (last === g) g.twice = (g.twice || 0) + 1;
         last = g;
@@ -135,7 +150,7 @@ function evening(dir, room, seed, { chance = '' } = {}) {
         }
         // Lente : elle réagit à la fin de la chanson, et répond même si une autre a commencé.
         if (g.late && !g.gone && open.get(name) === Infinity && !playing) open.set(name, Math.max(clock.now, since) + g.late * 1000);
-        if (clock.now >= open.get(name)) { try { f.confirmPresence(g.p); } catch { /* demande close entre-temps */ } open.delete(name); }
+        if (clock.now >= open.get(name)) { try { f.confirmPresence(g.p); for (const row of passed) if (row.absentId === g.p.id && (played === row.played || (played === row.played + 1 && playing))) row.answered = true; } catch { /* demande close entre-temps */ } open.delete(name); }
       }
       if (playing) { longest = Math.max(longest, run); run = 0; }
       else if (guests.some(g => g.p && sched.songsOf(g.p).length) || bridge.queue.length || bridge.loading) { empty += step; run += step; }
@@ -143,7 +158,7 @@ function evening(dir, room, seed, { chance = '' } = {}) {
     longest = Math.max(longest, run);
     const people = guests.filter(g => g.p).map(g => ({ name: g.name, gone: g.gone, turns: g.turns, hours: HOURS - g.join / 3600,
       wait: Math.max(...g.waits, (clock.now - g.ready) / 60000), twice: g.twice || 0, waits: g.waits, starts: g.starts, left: sched.songsOf(g.p).length }));
-    return { empty, longest, played, removed, people };
+    return { empty, longest, played, removed, back, people };
   } finally { f.close(); }
 }
 
@@ -153,20 +168,21 @@ function summary(nights) {
   const here = nights.map(n => n.people.filter(p => !p.gone));
   return { empty: mean(nights.map(n => n.empty)), perSong: mean(nights.map(n => n.empty / n.played)), longest: Math.max(...nights.map(n => n.longest)),
     played: mean(nights.map(n => n.played)), wait: mean(here.flat().flatMap(p => p.waits)), worst: mean(here.map(list => Math.max(...list.map(p => p.wait)))),
-    jain: mean(here.map(list => jain(list.map(p => p.turns / p.hours)))), removed: nights.reduce((a, n) => a + n.removed, 0), twice: nights.reduce((a, n) => a + n.people.reduce((x, p) => x + p.twice, 0), 0) };
+    jain: mean(here.map(list => jain(list.map(p => p.turns / p.hours)))), passed: nights.reduce((a, n) => a + n.back.length, 0), back: Math.max(0, ...nights.flatMap(n => n.back)), removed: nights.reduce((a, n) => a + n.removed, 0), twice: nights.reduce((a, n) => a + n.people.reduce((x, p) => x + p.twice, 0), 0) };
 }
 
-module.exports = { server, evening, summary };
+module.exports = { codeOf, server, evening, summary };
 if (require.main === module) {
   const count = Number(option('--soirees', 20)), rev = option('--avant', null), only = option('--salle', null);
-  const sides = [...(rev ? [['avant', codeOf(rev)]] : []), ['après', root]];
+  const ends = option('--delais', '').split(',').filter(Boolean).map(Number);
+  const sides = [...(rev ? [['avant', codeOf(rev)]] : []), ...(ends.length ? ends.map(end => [`${end} s`, root, end]) : [['après', root]])];
   for (const room of only ? [only] : ['partis', 'sortis', 'lents']) {
-    const nights = sides.map(([, dir]) => Array.from({ length: count }, (_, seed) => evening(dir, room, seed)));
+    const nights = sides.map(([, dir, end]) => Array.from({ length: count }, (_, seed) => evening(dir, room, seed, { end })));
     const rows = nights.map(summary);
-    console.log(`\n${room} (${count} soirées de ${HOURS} h)`);
+    console.log(`\n${room} (${count} soirées de ${HOURS} h) : ${sides.map(([label]) => label).join(', ')}`);
     for (const [key, label, digits] of [['empty', 'scène vide par soirée (s)', 0], ['perSong', 'scène vide par titre (s)', 1], ['longest', 'plus long vide (s)', 0],
-      ['played', 'titres chantés par soirée', 1], ['wait', 'attente moyenne (min)', 1], ['worst', 'plus longue attente (min, moyenne des soirées)', 1],
-      ['jain', 'équilibre des passages (Jain)', 3], ['removed', 'titres retirés à des personnes présentes', 0], ['twice', 'deux titres de suite', 0]]) {
+      ['played', 'titres chantés par soirée', 1], ['wait', 'attente moyenne (min)', 1], ['worst', 'plus longue attente (min, moyenne des soirées)', 2],
+      ['jain', 'équilibre des passages (Jain)', 4], ['passed', 'réponses trop tardives, doublées', 0], ['back', 'chansons passées devant elles, au plus', 0], ['removed', 'titres retirés à des personnes présentes', 0], ['twice', 'deux titres de suite', 0]]) {
       console.log(`  ${label.padEnd(48)}${rows.map(row => row[key].toFixed(digits).padStart(9)).join('')}`);
     }
     const against = (label, other) => {
@@ -176,7 +192,7 @@ if (require.main === module) {
         `attente moyenne plus courte de 5 min ${tally((a, b) => mean(b.waits) < mean(a.waits) - 5)}, plus longue ${tally((a, b) => mean(b.waits) > mean(a.waits) + 5)}`);
     };
     if (rev) {
-      against('après', nights[1]);
+      nights.slice(1).forEach((list, k) => against(sides[k + 1][0], list));
       against('témoin', Array.from({ length: count }, (_, seed) => evening(sides[0][1], room, seed, { chance: ' bis' })));
     }
   }

@@ -972,6 +972,9 @@ let stageClock = null;
 // secondes, on demande aussi à la suivante, quatre au plus à la fois ; pendant
 // une chanson, à une seule de plus, 45 s avant sa fin.
 const PRESENCE_STEP_MS = 10000, PRESENCE_MAX = 4, PRESENCE_AHEAD_MS = 45000;
+// Fin d'une chanson : temps gardé au prochain, demandé pendant elle, même si le
+// suivant est déjà là. C'est là que les gens regardent leur téléphone.
+const PRESENCE_END_MS = 25000;
 let presenceAsked = new Map();   // demande ouverte (presenceKey) → son heure
 let presenceEarly = [];          // passages demandés, ou déjà là, derrière le prochain
 let presenceLate = [];           // { ids, entryId, dueAt, counted } : laissés derrière avant la fin de leur délai
@@ -1335,12 +1338,16 @@ function countLateAbsences(now, current, first) {
 const presenceMoves = () => presenceFreeSince !== null && settings.auto && !settings.queueClearPending && !battleHoldsQueue() &&
   !recoveredPending && !!bridge?.ready;
 
-// Le prochain ne répond pas depuis dix secondes et quelqu'un d'autre est là :
+// Demandé pendant une chanson, qui vient de finir : c'est son tour maintenant.
+const presenceTurnNow = turn => presenceFreeSince !== null && (presenceAsked.get(presenceKey(turn)) ?? Infinity) < presenceFreeSince;
+
+// Le prochain ne répond pas depuis dix secondes, ou depuis PRESENCE_END_MS
+// après une chanson, et quelqu'un d'autre est là :
 // la mieux placée des personnes présentes chante, lui juste après elle.
 function letPresentPass(presence, missing, now) {
   if (presence?.source !== 'helper' || !missing.length || !presenceMoves()) return false;
   const askedAt = presenceAsked.get(presenceKey(presence));
-  if (askedAt === undefined || now - askedAt < PRESENCE_STEP_MS) return false;
+  if (askedAt === undefined || now - askedAt < PRESENCE_STEP_MS || (presenceTurnNow(presence) && now - presenceFreeSince < PRESENCE_END_MS)) return false;
   const here = sched.presenceFollowers(presence.ids, [], PRESENCE_MAX - 1).find(turn => sched.confirmedForTurn(turn.ids));
   if (!here) return false;
   sched.letPresentPass(presence.ids[0], here.ids[0]);
@@ -4328,8 +4335,14 @@ function publicState(person, tableId, managed = null) {
   // Le téléphone annonce chaque demande, même sans avoir vu la précédente
   // s'effacer (`presenceAsk`) ; `presenceEarly` : elle peut passer plus tôt, si
   // le prochain ne répond pas.
-  const presenceFields = p => needsPresence(p) ? { presenceAsk: presenceKey(presenceOf.get(p.id).turn),
-    ...(presenceOf.get(p.id).early ? { presenceEarly: true } : {}) } : {};
+  // `presenceNow` : la chanson est finie, son tour est là ; le téléphone sonne
+  // une seconde fois.
+  const presenceFields = p => {
+    if (!needsPresence(p)) return {};
+    const { turn, early } = presenceOf.get(p.id), key = presenceKey(turn);
+    if (early) return { presenceAsk: key, presenceEarly: true };
+    return presence?.source === 'helper' && turn === presence && presenceTurnNow(turn) ? { presenceAsk: `${key}:now`, presenceNow: true } : { presenceAsk: key };
+  };
   const waiting = sched.Q.map(pid => sched.people.get(pid)).filter(p => p && !p.song && !tracked.some(tr => tr.sel.ids.includes(p.id)))
     .map(p => ({ id: p.id, name: p.name, table: sched.table(p.tableId, false)?.name || '' }));
 
