@@ -221,9 +221,16 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   await page.locator('#fs-welcome-tables').check();
   await page.locator('#fsCount').fill('3');
   await page.locator('#fsSeats').fill('5');
-  await page.locator('#fsTables button').click();
-  await page.getByText('✓ 3 tables prêtes.').first().waitFor();
+  await press(page, 'Créer pour ce soir seulement');
+  await page.getByText('✓ 3 tables prêtes pour ce soir.').first().waitFor();
   assert.deepEqual((await state()).tables.filter(x => x.id !== 'Comptoir').map(x => x.headcount), [5, 5, 5], 'des places, sinon aucun chanteur ne s’inscrit');
+  // Des QR imprimés une seule fois : aucune table de plus pour ce soir.
+  const opened = (await state()).tables.length;
+  await press(page, 'Préparer les QR');
+  await page.getByText('✓ 3 tables prêtes.').first().waitFor();
+  const prepared = await state();
+  assert.deepEqual([prepared.lastingQr, prepared.tables.length], [{ count: 3, places: 5, error: null }, opened]);
+  await page.locator('.fs-panel').getByRole('link', { name: 'Imprimer les QR' }).waitFor();
   // Des tables et des personnes seules, le même soir.
   await page.locator('#fs-welcome-solo').check();
   await page.locator('.fs-panel', { hasText: 'QR individuel' }).waitFor();

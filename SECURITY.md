@@ -281,6 +281,18 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   dans Safari, et ne propose de le copier que si Safari ne vient pas. Un QR de
   reprise du bar retire la personne à tous les deux.
 
+## QR de table imprimés une seule fois
+
+- **Ce qu'il donne** : l'accès de ce soir à sa table, comme le QR du soir. Pas
+  la page du bar, ni une autre table (jeton HMAC de 128 bits, par table).
+- **Le secret du bar** reste dans `data/qr-tables.json`, lisible par son
+  propriétaire. Il ne paraît sur aucune page, dans aucun journal, export ou
+  rapport.
+- **Abus** : 30 jetons faux par minute et par adresse, puis un délai. Un scan ne
+  crée qu'une table de la liste du bar, soixante au plus.
+- **Risque accepté** : la photo d'un QR permet de s'inscrire sans être là, tous
+  les soirs. « Je suis là » et « Renouveler les QR » servent à ça.
+
 ## QR scanné dans l'application
 
 - **Ce qu'un QR peut ouvrir** (`karaokePage`, `public/client.html`). Seule une

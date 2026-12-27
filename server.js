@@ -76,6 +76,7 @@ const { writeSmallFile } = require('./lib/durable-write');
 const { createStaticFiles } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
+const { createLastingQr } = require('./lib/lasting-qr');
 const { createSongAllowance } = require('./lib/song-allowance');
 const { createReport } = require('./lib/report');
 const { createRemoteWatch, CALM_MS } = require('./lib/remote-watch');
@@ -616,6 +617,9 @@ const spotify = new SpotifyLink({ file: DEMO ? null : path.join(STORE, 'data', '
   log: message => appLog(message) });
 const spotifyAutomation = new SpotifyAutomation();
 const access = new TableAccess();
+// QR de table imprimés une seule fois : une liste à part de la soirée, vide tant
+// que le bar ne l'a pas remplie.
+const lastingQr = createLastingQr({ file: path.join(STORE, 'data', 'qr-tables.json'), disk: fs, persistent: !DEMO, log: line => appLog(line) });
 const soloInvitations = new SoloInvitations();
 // Événement privé (bar privatisé) : un seul QR qui inscrit chaque navigateur.
 const privateEvent = new PrivateEvent();
@@ -4401,7 +4405,7 @@ const guestsHere = () => [...sched.people.values()].some(p => !p.withdrawnAt && 
 // sa chanson à la fin de l'étape.
 function createTrialTable() {
   let id = 'Essai';
-  for (let n = 2; sched.table(id, false) || sched.tableNamed(Scheduler.tableName(id)); n++) id = `Essai ${n}`;
+  for (let n = 2; sched.table(id, false) || sched.tableNamed(Scheduler.tableName(id)) || lastingQr.has(id); n++) id = `Essai ${n}`;
   if (sched.tables.size >= Scheduler.TABLE_LIMIT) {
     throw Object.assign(new Error('Toutes les tables sont prises : touche « Plus tard », ou marque partie une table vide.'), { status: 409, code: 'TABLE_LIMIT' });
   }
@@ -4679,6 +4683,9 @@ function staffState(req) {
     restartRetryAt: bridge?.ready && bridge.unreadable ? null : restartSweepUntil(),
     soloInvitations: soloInvitations.view(),
     privateEvent: privateEventView(),
+    // Combien de tables ont un QR imprimé une seule fois ; leurs adresses se
+    // lisent à part (/api/staff/lasting-qr). Un soir sans suite n'en a pas.
+    ...(ONE_NIGHT || hosted.oneNight() ? {} : { lastingQr: lastingQr.view() }),
     phoneBase: phoneBase(), ips, port: PORT, staffKey: STAFF_KEY,
     // « Nouvelle table » (C2) : numéro et limite donnés par le serveur.
     nextTableId: sched.nextTableId(), tableLimit: Scheduler.TABLE_LIMIT,
@@ -5081,6 +5088,55 @@ function tableByAccess(id, secret) {
     const e = new Error('Cette table n’est plus ouverte.'); e.code = 'TABLE_CLOSED'; throw e;
   }
   return t;
+}
+
+// QR de table imprimé une seule fois, scanné : l'accès du soir à sa table. La
+// table s'ouvre au premier scan ; partie, elle se rouvre neuve et les liens des
+// clients d'avant restent morts. Rien d'autre ne crée de table : ni la lecture
+// de la page (aperçu de lien, robot), ni un nom hors de la liste.
+function openLastingTable(req, res, body) {
+  res.nightAlreadySaved = true; // rien n'a changé, sauf une table ouverte plus bas
+  const id = lastingQr.find(body.table, body.token);
+  if (id === null) {
+    const wait = lastingQr.refuse(eventClient(req));
+    if (wait) throw Object.assign(new Error('Trop d’essais : réessaie dans une minute.'), { code: 'TABLE_SCAN_BUSY', retryAfter: wait });
+    throw Object.assign(new Error('Ce QR ne sert plus. Demande le nouveau QR au bar.'), { code: 'TABLE_ACCESS', place: devicePlace(req, res) });
+  }
+  if (hosted.access().open === false) {
+    throw Object.assign(new Error('Le karaoké n’a pas encore commencé.'), { code: 'NOT_OPEN', status: 409, bar: barIdentity.view() });
+  }
+  let table = sched.table(id, false);
+  if (!table || !access.get(id) || (table.headcount == null && !table.individual)) {
+    if (!table && sched.tables.size >= Scheduler.TABLE_LIMIT) {
+      throw Object.assign(new Error('Toutes les tables sont prises ce soir : demande au bar.'), { code: 'TABLE_LIMIT', status: 409 });
+    }
+    if (!table) {
+      // Nom donné ce soir à une autre table : jamais deux fois le même.
+      const base = Scheduler.tableName(id);
+      let name = base;
+      for (let n = 2; sched.tableNamed(name); n++) name = `${base} (${n})`;
+      table = sched.table(id);
+      table.name = name;
+    }
+    // Sans nombre de places, personne ne pourrait s'y inscrire.
+    if (table.headcount == null && !table.individual) sched.setHeadcount(id, lastingQr.places(), 'staff');
+    if (!access.get(id)) access.issue(id);
+    sched.version++;
+    saveTables();
+    res.nightAlreadySaved = false;
+  }
+  return { url: `/t/${encodeURIComponent(id)}/${access.get(id)}` };
+}
+
+// Page « Imprimer » : les adresses des QR qui restent, pour le bar seulement.
+function lastingQrView() {
+  return { ...lastingQr.view(), tables: lastingQr.list().map(({ id, name, path: route }) =>
+    ({ id, name, url: phoneBase() + route, qrUrl: `/qr-fixe/${encodeURIComponent(id)}.svg` })) };
+}
+function requireLastingEvenings() {
+  if (ONE_NIGHT || hosted.oneNight()) {
+    throw Object.assign(new Error('Soirée unique : rien n’est gardé, ces QR ne serviraient qu’une fois.'), { status: 409, code: 'ONE_NIGHT' });
+  }
 }
 
 // Jetons des personnes que la page dit gérer (« x-person-tokens »). Une liste
@@ -7694,6 +7750,8 @@ const handlers = {
   // QR individuel ouvert : la personne existe dès maintenant (prénom à saisir),
   // ou le même QR rouvert ailleurs propose de récupérer ses chansons.
   'POST /api/table/solo/open': async (req, res, body) => openSoloInvitation(req, res, body),
+  // QR de table imprimé une seule fois (page /q/, ou lecteur de l'application).
+  'POST /api/table/scan': async (req, res, body) => openLastingTable(req, res, body),
   // QR de l'événement privé.
   'POST /api/table/enter': async (req, res, body) => enterPrivateEvent(req, res, body),
   // QR de sa table à faire scanner aux amis, depuis un téléphone de la table.
@@ -8291,6 +8349,24 @@ const handlers = {
     if ('individual' in body) t.individual = !!body.individual;
     saveTables();
     return { ok: true };
+  },
+  // QR de table imprimés une seule fois : la liste (`names`, ou `count` tables
+  // numérotées), puis un nouveau secret pour toutes. La soirée n'y gagne rien,
+  // ni n'y perd : les tables ouvertes le restent.
+  'POST /api/staff/lasting-qr': async (req, res, body) => {
+    requireLastingEvenings();
+    res.nightAlreadySaved = true;
+    lastingQr.save({ names: body.names, count: body.count, places: body.places });
+    const { count } = lastingQr.view();
+    sched.note(count ? `QR à imprimer une seule fois : ${count} table${count > 1 ? 's' : ''} dans la liste.` : 'QR à imprimer une seule fois : liste vidée, ils ne marchent plus.', 'staff');
+    return lastingQrView();
+  },
+  'POST /api/staff/lasting-qr/renew': async (req, res, body) => {
+    if (body.confirmation !== 'RENOUVELER LES QR') throw new Error('Confirme le renouvellement des QR.');
+    res.nightAlreadySaved = true;
+    lastingQr.renew();
+    sched.note('QR de table renouvelés : ceux déjà imprimés ne marchent plus.', 'staff');
+    return lastingQrView();
   },
   'POST /api/staff/solo-invite': async (req, res, body) => {
     const t = sched.table(TableAccess.key(body.tableId || 'Comptoir'), false);
@@ -9203,7 +9279,9 @@ const server = http.createServer(async (req, res) => {
         catch (error) { if (error.code !== 'TABLE_ACCESS') throw error; code = 403; }
         return sendFile(res, 'client.html', 'text/html; charset=utf-8', code);
       }
-      if (/^\/t\/[^/]+\/?$/.test(p)) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
+      // QR imprimé une seule fois : la page demande elle-même l'accès du soir.
+      if (/^\/q\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(p)) return sendFile(res, 'table.html', 'text/html; charset=utf-8');
+      if (/^\/[tq]\/[^/]+\/?$/.test(p)) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
       if (p === '/staff') {
         if (!u.searchParams.has('key') && !isStaff(req, u) && authenticatedStaffEntry(req)) return redirectStaffEntry(res);
         if (!staffPageAllowed(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
@@ -9382,6 +9460,15 @@ const server = http.createServer(async (req, res) => {
         const svg = await QRCode.toString(target, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
         return send(res, 200, svg, 'image/svg+xml');
       }
+      if (p === '/api/staff/lasting-qr') return isStaff(req, u) ? send(res, 200, lastingQrView()) : send(res, 403, { error: 'Réservé au bar' });
+      m = /^\/qr-fixe\/([^/]+)\.svg$/.exec(p);
+      if (m) {
+        if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
+        const route = lastingQr.path(decodeURIComponent(m[1]));
+        if (!route) return send(res, 404, 'QR inconnu', 'text/plain; charset=utf-8');
+        const svg = await QRCode.toString(phoneBase() + route, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+        return send(res, 200, svg, 'image/svg+xml');
+      }
       // QR de l'événement privé, hors de /qr/<table>.svg (une table peut
       // s'appeler « evenement »). Réservé au bar, seulement mode allumé.
       if (p === '/qr-evenement.svg') {
@@ -9455,7 +9542,7 @@ const server = http.createServer(async (req, res) => {
       // `follow` (C3) fait son propre contrôle : une source fermée a son QR
       // révoqué, et « En solo » ne retrouve plus un soliste parti à une table.
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
-        '/api/table/solo/open', '/api/table/enter', '/api/table/person/follow',
+        '/api/table/solo/open', '/api/table/enter', '/api/table/scan', '/api/table/person/follow',
         '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
         // dit où elle est. Source fermée ou reprise sous le même numéro : avec
@@ -9476,12 +9563,12 @@ const server = http.createServer(async (req, res) => {
     send(res, 405, 'Méthode non gérée', 'text/plain');
   } catch (e) {
     if (isInternal(e)) noteBug(fromError(e));
-    // Trop d'inscriptions dans la minute : 429 et le délai avant un essai utile.
-    if (e.code === 'PRIVATE_EVENT_BUSY') {
+    // Trop d'inscriptions ou de faux QR dans la minute : 429 et le délai avant un essai utile.
+    if (e.code === 'PRIVATE_EVENT_BUSY' || e.code === 'TABLE_SCAN_BUSY') {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
     }
     send(res, errorStatus(e), { error: e.message, code: e.code || null,
-      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}) });
+      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}) });
   }
 });
 // Point d'entrée réservé au tunnel HTTPS (mode serveur : au relais HTTPS des

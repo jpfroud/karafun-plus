@@ -107,6 +107,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | Fichier | Rôle |
 |---|---|
 | `table-access.js`, `solo-invitations.js`, `private-event.js` | secrets des QR : table, personne seule, événement privé |
+| `lib/lasting-qr.js` | QR de table imprimés une seule fois : la liste du bar et son secret |
 | `night-state.js` | sauvegarde et reprise de la soirée |
 | `evening-journal.js`, `evening-stats.js` | journal en ajout seul ; statistiques |
 | `evening-record.js` | mode hébergé : une soirée sans nom ni titre, et son bilan en nombres |
@@ -155,6 +156,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 |---|---|
 | `data/soiree-a.json`, `data/soiree-b.json` | la soirée, en deux générations qui alternent : une écriture coupée laisse la précédente |
 | `data/tables.json` | tables, effectifs et secrets des QR |
+| `data/qr-tables.json` | QR imprimés une seule fois : tables du bar, places et secret ; aucune remise à zéro n'y touche |
 | `data/bar.json`, `data/default-options.json`, `data/spotify.json` | nom et logo ; options par défaut du bar ; lien Spotify |
 | `data/photos/`, `data/battle-vote.json` | photos des chanteurs ; vote de la Battle |
 | `data/premiers-pas.json` | guide « Premiers pas » : étape, réponses, réglages confirmés |
