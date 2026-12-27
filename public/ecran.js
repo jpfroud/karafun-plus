@@ -4,7 +4,7 @@
  * fonction fléchée, ni bibliothèque. Tout texte passe par textContent. */
 (function () {
   'use strict';
-  var READ_MS = 4000, OFF_MS = 15000, STALE_MS = 10 * 60000;
+  var READ_MS = 4000, OFF_MS = 15000, CLOSED_MS = 20000, STALE_MS = 10 * 60000;
   var timer = null, page = null, shown = '', view = null, lastOk = 0, misses = 0, asked = 0, off = false;
 
   function $(id) { return document.getElementById(id); }
@@ -20,6 +20,8 @@
       var answer = null;
       // Une page du relais ou de l'hébergeur, à la place de l'application : une coupure.
       try { answer = JSON.parse(request.responseText); } catch (_) { /* pas l'application */ }
+      // Espace endormi : l'hébergeur répond lui-même qu'aucune soirée n'est ouverte.
+      if (answer && request.status === 409 && answer.code === 'NOT_OPEN') return end({ state: 'closed', bar: answer.bar });
       end(answer && answer.state ? answer : null);
     };
     request.onerror = request.ontimeout = request.onabort = function () { end(null); };
@@ -40,6 +42,11 @@
     misses = 0;
     lastOk = Date.now();
     show('lost', false);
+    if (answer.state === 'closed') { // sans hâte, et jamais tous les écrans à la même seconde
+      view = { mode: 'closed' };
+      message({ head: 'À bientôt !', text: answer.bar && answer.bar.name });
+      return later(read, CLOSED_MS * (1 + Math.random() / 2));
+    }
     if (!page) page = answer.page;
     // Application mise à jour : la page se recharge pour montrer la nouvelle.
     // Pas éteinte : elle redemanderait un code devant toute la salle.
@@ -83,7 +90,8 @@
       message({ head: view.bar && view.bar.name || 'Karaoké', text: 'L’écran reprendra dès que la connexion revient.' });
       view = null;
     }
-    later(page ? read : ask, misses > 3 ? OFF_MS : READ_MS);
+    // Page qui s'ouvre pendant une coupure : un hébergeur peut ne répondre qu'à la lecture.
+    later(page || misses % 2 ? read : ask, misses > 3 ? OFF_MS : READ_MS);
   }
 
   // now : { head, text, detail, code, qr, off }

@@ -306,6 +306,7 @@ Le bar peut allumer un écran que toute la salle lit : qui chante, qui suit, ver
 | `GET /logo/*` | le logo du bar |
 
 - **Laisse-les ouverts hors soirée aussi.** Avec `clientAccess.open` à `false`, l'écran dit « À bientôt » dès que la chanson en cours est finie, et n'annonce plus personne. Si ton relais coupe l'adresse, il garde sa dernière image dix minutes, avec « Connexion perdue ».
+- **Application endormie : réponds toi-même.** À `GET /api/ecran` (et, si tu peux, à `POST /api/ecran/code`), le même `409` que pour [les QR imprimés une seule fois](#les-qr-imprimés-une-seule-fois) : `{ "code": "NOT_OPEN", "bar": { "name": "Le Petit Bar" } }`. L'écran dit « À bientôt » avec le nom du bar, redemande toutes les 20 à 30 secondes, et reprend seul à l'ouverture. Laisse passer `GET /ecran` et `GET /ecran.js`, ou sers-les : une page déjà ouverte n'en a plus besoin.
 - **Transmets les cookies.** L'écran est reconnu par `karaoke_ecran` (`HttpOnly`, `Secure`, `SameSite=Strict`). Ce témoin n'ouvre rien d'autre, et ne vaut rien avant que le bar ait tapé le code.
 - **Transmets l'adresse de l'appareil** (`KARAOKE_CLIENT_IP_HEADER`) : dix codes par minute et par appareil, soixante en tout. Sans elle, tous les appareils n'en font qu'un.
 - Un code refusé, éteint ou inconnu répond `403` en JSON (`state` : `off` ou `none`) : ne le remplace pas par ta propre page.

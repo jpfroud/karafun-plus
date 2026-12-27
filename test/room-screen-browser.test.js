@@ -218,3 +218,46 @@ test('écran laissé seul : des codes qui expirent ne font pas croire à un refu
   answer = { state: 'on', mode: 'empty', bar: null, next: [], qr: '/api/ecran/qr.svg?v=1' };
   await tick(() => images >= 2);
 });
+
+test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais « Connexion perdue », puis reprise seule', async t => {
+  const chromium = loadPlaywright();
+  if (!chromium) return skipped('Écran de salle d’un bar endormi, en navigateur');
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const pub = path.join(__dirname, '..', 'public');
+  const asleep = { status: 409, json: { code: 'NOT_OPEN', error: 'Le karaoké n’a pas encore commencé.', bar: { name: 'Bar d’essai', logo: null } } };
+  const singing = { status: 200, json: { state: 'on', page: 'p', mode: 'stage', bar: null, next: [], qr: null, over: false, stage: { who: 'S01', table: 'Table 1', title: 'Wannabe' } } };
+  // `codeToo` : l'hébergeur répond aussi à la demande de code, ou seulement à la lecture.
+  for (const codeToo of [true, false]) {
+    const page = await browser.newPage();
+    let open = false, reads = 0;
+    await page.clock.install();
+    await page.route('**/*', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/ecran') return route.fulfill({ path: path.join(pub, 'ecran.html') });
+      if (pathname === '/ecran.js') return route.fulfill({ path: path.join(pub, 'ecran.js') });
+      if (pathname === '/api/ecran/code' && !open && !codeToo) return route.fulfill({ status: 404, json: { error: 'Introuvable' } });
+      if (pathname.startsWith('/api/ecran')) { reads++; return route.fulfill(open ? singing : asleep); }
+      return route.abort();
+    });
+    const run = async (ms, step = 1000) => { for (let done = 0; done < ms; done += step) { await page.clock.runFor(step); await new Promise(resolve => setTimeout(resolve, 10)); } };
+    const quiet = async when => {
+      assert.deepEqual([await page.textContent('#head'), await page.textContent('#text'), await page.isVisible('#message'), await page.isVisible('#lost'), await page.isVisible('#room')],
+        ['À bientôt !', 'Bar d’essai', true, false, false], when);
+    };
+    await page.goto('http://ecran.test/ecran');
+    await run(8000);
+    await quiet('écran allumé avant l’ouverture');
+    open = true;
+    await run(31000);
+    assert.deepEqual([await page.textContent('#who'), await page.isVisible('#room')], ['S01', true], 'reprise seule');
+    open = false;
+    await run(8000);
+    await quiet('fermé en pleine chanson : plus aucun nom');
+    const before = reads;
+    await run(15 * 60000, 5000);
+    await quiet('un quart d’heure plus tard');
+    assert.ok(reads - before >= 25 && reads - before <= 50, `lectures en un quart d’heure : ${reads - before}`);
+    await page.close();
+  }
+});
