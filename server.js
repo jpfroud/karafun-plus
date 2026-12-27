@@ -73,7 +73,7 @@ const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateF
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
 const stageProgress = require('./stage-progress');
 const { writeSmallFile } = require('./lib/durable-write');
-const { createStaticFiles } = require('./lib/static-files');
+const { createStaticFiles, KARAFUN_READER } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
 const { createLastingQr } = require('./lib/lasting-qr');
@@ -352,7 +352,8 @@ const hosted = createHosted({ directory: SERVER ? process.env.KARAOKE_HOST_DIR :
 const serverUpdate = createServerUpdate({ directory: SERVER && !hosted.enabled ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
 const STAFF_KEY_INFO = SETUP.keyInfo;
 // En-têtes de sécurité de toutes les réponses (send), dans les deux modes,
-// jamais écrasés par un appel. Aucune page n'en encadre une autre, ni n'a de
+// jamais écrasés par un appel. Aucune page n'en encadre une autre, sauf le cadre
+// de lecture de KaraFun (KARAFUN_READER, sendFile), ni n'a de
 // <base> ou d'objet. Le mode PC parle HTTP : pas de Strict-Transport-Security.
 // Une page porte en plus sa politique complète (pagePolicy, sendFile).
 const SECURITY_HEADERS = Object.freeze({ ...(SERVER ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
@@ -4456,7 +4457,7 @@ async function removeTrialTable(id) {
 // ------------------------- rapport pour l'hébergeur et le suivi à distance
 const journalNow = () => journal.current ? { id: journal.id, meta: journal.current.meta, events: journal.current.events } : { id: null, events: [] };
 // Gestes que la page d'un client ou du bar envoie toute seule : pas une activité.
-const AUTOMATIC_POSTS = new Set(['/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
+const AUTOMATIC_POSTS = new Set(['/api/staff/karafun-page', '/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
 const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
 let karafunSeen = false; // KaraFun a été connecté depuis le dernier code ou la dernière déconnexion voulue
 // Pépins (lib/bugs.js) : sans rapport, rien. Ne lève jamais.
@@ -4536,6 +4537,8 @@ function staffReport() {
 }
 
 function staffState(req) {
+  // Avant la vue de la connexion, qui dit si une page du bar est en train de lire.
+  const karafunPage = bridge?.pageRequest?.() ?? null;
   const pub = publicState(null, null);
   const presence = presenceCandidate();
   const presenceIds = new Set(presenceMissing(presence));
@@ -4747,7 +4750,7 @@ function staffState(req) {
       ...(tr.awaitingPlay && notYetPlayed(tr) ? { awaitingPlay: true } : {}) })),
     kf: bridge ? bridge.snapshot() : null,
     foreignSongs,
-    code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
+    karafunPage, code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
 }
 
@@ -4988,7 +4991,9 @@ const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => 
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
   res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
-    ...(policy ? { 'Content-Security-Policy': policy } : {}) });
+    ...(policy ? { 'Content-Security-Policy': policy } : {}),
+    // Le seul fichier qu'une page encadre : la page du bar.
+    ...(file === KARAFUN_READER ? { 'X-Frame-Options': 'SAMEORIGIN' } : {}) });
   res.end(zipped ? gzip : raw);
 });
 
@@ -8169,6 +8174,15 @@ const handlers = {
     if (!code) throw new Error('Code KaraFun manquant : recopie les chiffres affichés dans la télécommande de KaraFun.');
     return connectionAnswer(connectKaraFun(code, { byBar: true }));
   },
+  // La page de KaraFun, lue par une page du bar quand le serveur n'en a plus le
+  // droit : `take` prend la demande de l'état, puis la réponse la rend.
+  'POST /api/staff/karafun-page': async (req, res, body) => {
+    res.nightAlreadySaved = true; // la soirée n'a pas changé
+    if (!bridge?.pageAnswer || !(body.take === true ? bridge.takePage(body.id) : bridge.pageAnswer(body))) {
+      throw Object.assign(new Error('Cette lecture n’est plus demandée.'), { status: 409 });
+    }
+    return { ok: true };
+  },
   // « Déconnecter KaraFun » : la file reste, plus rien ne part, KaraFun garde ce
   // qu'il a. Disque plein : c'est fait, mais un redémarrage reconnecterait.
   'POST /api/staff/disconnect': async () => {
@@ -9389,6 +9403,8 @@ const server = http.createServer(async (req, res) => {
       if (p === '/affiche') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'affiche.html', 'text/html; charset=utf-8'); }
       // Écran de salle : une page sans secret, qui montre un code tant que le bar ne l'a pas acceptée.
       if (p === '/ecran' || p === '/ecran/') return sendFile(res, 'ecran.html', 'text/html; charset=utf-8');
+      // Lecture de KaraFun par la page du bar : là seulement où le serveur la demande (browserPages).
+      if (p === `/${KARAFUN_READER}` && SERVER && !DEMO && req.socket.localPort !== PUBLIC_PORT) return sendFile(res, KARAFUN_READER, 'text/html; charset=utf-8');
       if (p === '/page-errors.js' && report) return sendFile(res, 'page-errors.js', JAVASCRIPT);
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);
@@ -9697,6 +9713,8 @@ function karafunBridgeOptions() {
     budgetFile: DEMO ? null : path.join(STORE, 'data', 'karafun-pages.json'),
     // Hébergeur : lectures permises à ce bar, et lien de la session gardé pour un redémarrage.
     ...(hosted.enabled && !DEMO ? { hostPages: () => hosted.karafunPages(), linkFile: path.join(STORE, 'data', 'karafun-link.json') } : {}),
+    // Serveur : une page du bar peut lire KaraFun à sa place. Sur le PC du bar, même adresse : inutile.
+    ...(SERVER && !DEMO ? { browserPages: true } : {}),
     lockOwner: DEMO ? null : { port: PORT }, appMode: SERVER ? 'server' : 'pc' };
 }
 

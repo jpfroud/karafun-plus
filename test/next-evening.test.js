@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { createNextEvening } = require('../lib/next-evening');
+const { pagePolicy } = require('../lib/static-files');
 const { NextEvening } = require('../public/next-evening');
 const { serverEnv } = require('./server-mode-startup.test');
 const { pcEnv } = require('./demo-server');
@@ -159,7 +160,8 @@ for (const [mode, env] of [['mode serveur', serverEnv], ['mode PC', pcEnv]]) {
     if (mode === 'mode serveur') assert.equal((await bar.staff('/api/staff/report')).body.nextEvening, '2032-01-09T21:00:00+01:00');
     // L'affiche se prépare avec la clé du bar.
     assert.equal((await bar.phone('/affiche')).status, 403);
-    assert.equal((await fetch(`${bar.base}/affiche?key=${bar.key}`)).status, 200);
+    const poster = await fetch(`${bar.base}/affiche?key=${bar.key}`);
+    assert.deepEqual([poster.status, poster.headers.get('content-security-policy')], [200, pagePolicy(await poster.text())], 'politique ordinaire des pages');
     assert.equal((await bar.phone('/next-evening.js')).status, 200, 'le texte est servi aux téléphones');
     // Endormie jusqu'à la semaine suivante : la date passée ne revient pas.
     await bar.stop();

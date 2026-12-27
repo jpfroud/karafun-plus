@@ -128,7 +128,7 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
   const bar = await open({ viewport: { width: 1280, height: 860 } });
   await bar.goto(`${demo.base}/?key=${demo.key}`);
   await bar.locator('#roomScreen summary').click();
-  assert.match(await bar.textContent('#roomScreenUrl'), /^[^/]+\/ecran$/);
+  await bar.locator('#roomScreenUrl', { hasText: /^[^/]+\/ecran$/ }).waitFor(); // écrite avec le premier état reçu
   await bar.fill('#roomScreenCode', (await code.textContent()).toLowerCase());
   await bar.getByRole('button', { name: 'Allumer l’écran' }).click();
   await tv.locator('#head', { hasText: 'La scène est à vous' }).waitFor();
@@ -154,11 +154,11 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
   assert.match(last, onStage);
   assert.equal(await tv.textContent('#who'), last);
   // Une page du relais à la place de l'application : une coupure aussi.
-  await tv.unroute('**/api/ecran');
+  await tv.unrouteAll({ behavior: 'wait' });
   await tv.route('**/api/ecran', route => route.fulfill({ status: 403, contentType: 'text/html', body: '<h1>Fermé</h1>' }));
   await tv.waitForTimeout(6000);
   assert.equal(await tv.isVisible('#lost'), true);
-  await tv.unroute('**/api/ecran');
+  await tv.unrouteAll({ behavior: 'wait' });
   await tv.locator('#lost').waitFor({ state: 'hidden' });
 
   // Nouvelle version : la page se recharge, et retrouve son accès sans code.
@@ -168,7 +168,7 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
     await route.fulfill({ response, json: { ...await response.json(), page: 'nouvelle' } });
   });
   await tv.waitForFunction(() => !window.avant);
-  await tv.unroute('**/api/ecran');
+  await tv.unrouteAll({ behavior: 'wait' });
   await tv.locator('#who', { hasText: onStage }).waitFor();
 
   // « Ouvrir ici » : une fenêtre de cet ordinateur, sans code.

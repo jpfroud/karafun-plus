@@ -55,6 +55,8 @@ flowchart TB
 5. **Scène.** KaraFun annonce la lecture. Le passage est compté, l'attente de la personne repart, le suivant est réservé.
 6. **Trace.** Chaque étape est une ligne du journal de la soirée, d'où viennent les statistiques et le rejeu d'une soirée réelle.
 
+Pour se relier, le serveur lit une page du site de KaraFun, qui limite ces lectures par adresse Internet. Quand il n'en a plus le droit, il le demande à une page du bar ouverte (`pageRequest` dans `karafun.js`, `readKaraFun` dans `public/staff.html`), qui lit par un cadre isolé (`public/karafun-reader.html`), puis juge lui-même ce qu'elle a lu (`classifyDiscovery`, `browserLink`).
+
 La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé directement dans KaraFun est vu et suivi.
 
 ## Les modules

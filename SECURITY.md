@@ -211,7 +211,8 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 ## Ce que le serveur envoie aux navigateurs
 
 - **En-têtes de chaque réponse.** `Content-Security-Policy: frame-ancestors
-  'none'; base-uri 'none'; object-src 'none'`, `X-Frame-Options: DENY` et
+  'none'; base-uri 'none'; object-src 'none'`, `X-Frame-Options: DENY` (sauf le
+  [cadre de lecture](#lien-karafun-reçu-dun-navigateur)) et
   `X-Content-Type-Options: nosniff`, dans les deux modes. Le mode serveur y
   ajoute `Strict-Transport-Security` ; le PC parle HTTP.
 - **Politique complète de chaque page** (`pagePolicy`, `lib/static-files.js`).
@@ -305,6 +306,30 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
   derrière.
 - **Le lecteur** (paquet npm `qr`, version figée) est servi par la file, pas par
   un site tiers : la politique de contenu ne change pas.
+
+## Lien KaraFun reçu d'un navigateur
+
+- **Quand.** Sur un serveur seulement, s'il n'a plus le droit de lire la page de
+  KaraFun : une page du bar ouverte la lit et la lui rend
+  (`POST /api/staff/karafun-page`). Jamais sur le PC du bar ni en démonstration.
+- **Le serveur ne croit pas ce lien** (`browserLink`, `karafun.js`) : `wss:`, port
+  par défaut, ni identifiant, ni mot de passe, ni fragment, 2 048 caractères au
+  plus, et un nom d'hôte qui finit par `.recis.io`, `.karafun.com` ou
+  `.karafun.fr`. Tout autre lien est refusé : une page du bar trompée ne peut
+  envoyer le serveur nulle part ailleurs.
+- **Qui.** La clé du bar est exigée, sur le port du bar. Les clients, l'écran de
+  salle et l'assistance n'ont ni la demande, ni la route. Une réponse ne sert que
+  pour la demande en cours, prise depuis moins de dix secondes.
+- **Ce qui circule.** Le code ne part que vers les deux sites de KaraFun, sans
+  témoin ni référent. Le lien contient un jeton : il n'est ni dans un journal, ni
+  dans un rapport, ni dans l'état.
+- **Cadre isolé** (`public/karafun-reader.html`). La page du bar, qui tient la clé,
+  ne peut toujours parler à aucun autre site : ce cadre lit à sa place, sans
+  origine (`sandbox allow-scripts`, jamais `allow-same-origin`). KaraFun reçoit
+  `Origin: null`, donc pas l'adresse du bar. Le cadre ne reçoit qu'une adresse à
+  lire, et sa politique ne permet que ces deux sites. Lui seul s'encadre
+  (`X-Frame-Options: SAMEORIGIN`), dans la page du bar ; il n'existe ni sur le port
+  des clients, ni sur le PC du bar, ni en démonstration.
 
 ## Risques connus et acceptés
 

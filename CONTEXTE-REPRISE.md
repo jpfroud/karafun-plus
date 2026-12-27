@@ -1029,6 +1029,27 @@ La chanson qui attendait dans KaraFun disparaissait de la page du bar et des té
 - affichage seulement : `analyze()`, qui sert à choisir le passage, à envoyer et à appeler les absents, dit toujours la file de KaraFun vide tant que le lien est coupé ;
 - rien n'est gardé après « Déconnecter KaraFun », une soirée fermée chez l'hébergeur, un autre code ou une nouvelle soirée, ni après un redémarrage de l'application pendant la coupure.
 
+### Lecture de KaraFun par une page du bar (27 décembre 2026)
+
+KaraFun limite les lectures de sa page par adresse Internet : plusieurs bars derrière un même serveur pouvaient attendre l'heure pleine. Mesuré sur le vrai KaraFun le 27 décembre 2026 :
+
+1. la page de la télécommande porte `Access-Control-Allow-Origin: *` : une page d'un autre site la lit en entier, sans témoin ni référent ;
+2. un code faux ou une télécommande fermée redirige vers `/remote-error`, avec le même en-tête ;
+3. le lien `wss:` lu depuis une connexion s'ouvre depuis une autre : son jeton n'est pas lié à l'adresse ;
+4. chaque lecture par un navigateur est un nouvel appareil pour KaraFun, et un nom tenu par un autre appareil est refusé plus de quinze minutes ;
+5. le même lien rouvert garde son nom tout de suite : l'appareil est dans le lien ;
+6. un programme qui se fait passer pour un navigateur reçoit une page « Client Challenge ».
+
+Décisions à garder :
+
+- le serveur lit d'abord : lui seul rend à KaraFun son témoin d'appareil, donc son nom et ses droits d'un soir à l'autre ;
+- la page du bar lit seulement quand le serveur voudrait lire et n'en a pas le droit ; une fois par demande, jamais en boucle, douze par heure au plus ;
+- ne jamais déguiser l'application en navigateur, ni chercher à passer la page « Client Challenge » : c'est un refus ;
+- la page du bar rend la page lue, pas son avis : `classifyDiscovery` est seul juge. Le lien ne part que chez KaraFun (`browserLink`) ;
+- un cadre isolé lit, pas la page du bar : un `fetch` vers un autre site envoie toujours l'en-tête `Origin`, même sans référent. KaraFun apprendrait l'adresse de la page, et quel bar se sert de la file. La page qui tient la clé n'a pas non plus à pouvoir parler à un autre site ;
+- rien sur le PC du bar : son navigateur a la même adresse que l'application ;
+- un autre code saisi pendant une connexion qui marche garde la règle d'avant : la connexion reste, l'autre code attend une lecture du serveur.
+
 ### Guide « Premiers pas » (26 décembre 2026)
 
 Huit écrans, de la première ouverture à la première chanson (`lib/first-steps.js`, `public/first-steps.js`). Décisions à garder :
