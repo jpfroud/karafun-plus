@@ -11,6 +11,8 @@ Pour un hébergeur qui fait tourner l'application pour un ou plusieurs bars, un 
 
 La variable suffit à allumer le mode : la carte « Mise à jour » disparaît de la page du bar et `POST /api/staff/update` répond 409, puisque l'hébergeur s'en charge. `KARAOKE_UPDATE_DIR` est alors ignorée.
 
+**Langue des sélections.** Les listes de KaraFun (« Top », playlists, styles) sont celles de son site français. Pour un bar en anglais, ajoute `KARAOKE_LANG=en` au conteneur : ce sont celles du site anglais. Cette variable marche aussi hors du mode hébergé.
+
 ## Le fichier `hebergeur.json`
 
 ```json
@@ -86,7 +88,7 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Lien de retour** : à côté du nom de l'application.
 - **Page du bar sur un téléphone** : `staffPhoneLink` mène à la page de l'hébergeur qui connecte le téléphone du bar. Il remplace le QR de l'application, qui ne suffit pas quand l'hébergeur a sa propre connexion.
 - **Message** : en haut de la page. Le bar peut fermer une information, qui revient si le texte change ou si l'application redémarre. Une alerte reste tant qu'elle est dans le fichier. Avec `songAllowance.max` à 0, le message passe dans le bloc qui dit que la file attend.
-- **Fin de service** : si le fichier n'a pas de `message`, annoncée une heure avant, avec son heure. L'annonce change de ton 15 minutes avant, puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
+- **Fin de service** : avec `clientAccess`, son heure est écrite sous le titre toute la soirée (« Soirée ouverte jusqu'à 03:58. ») ; sans lui, elle est annoncée une heure avant. Si le fichier n'a pas de `message`, une alerte paraît 15 minutes avant (« Fin dans moins de 15 minutes, à 03:58. La file est gardée. »), puis quand l'heure est passée, et se tait 12 heures après. Elle n'arrête rien et ne touche pas à la file : c'est l'hébergeur qui arrête l'application.
 - **Fermer la soirée** : `closeEveningLink` paraît dans « Plus » → « Fin de soirée ». L'application ne ferme rien elle-même : le lien mène à la page de l'hébergeur. Retire-le du fichier quand aucune soirée n'est ouverte.
 - **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
 - **Assistance en cours** : « Quelqu'un vous aide en ce moment », et si cette personne regarde ou peut agir. Ce bandeau ne se ferme pas ; il disparaît à l'heure `until`.
@@ -100,7 +102,7 @@ Les clients ne reçoivent que le nom du bar et, s'il n'en a pas, celui de l'appl
 
 Le lien s'ouvre dans un nouvel onglet, avec l'adresse exacte du fichier : l'application n'y ajoute rien et ne dit pas d'où vient la visite. N'y mets donc ni nom ni numéro de bar.
 
-Le bar peut le retirer : « Plus » → « Nom et logo du bar » → « Montrer le lien de l'hébergeur aux chanteurs ». Son choix reste d'une soirée à l'autre (`data/lien-chanteurs.json`), même si tu changes le texte ou l'adresse.
+Le bar peut le retirer : « Plus » → « Nom et logo du bar » → « Montrer ce lien aux chanteurs ». Son choix reste d'une soirée à l'autre (`data/lien-chanteurs.json`), même si tu changes le texte ou l'adresse.
 
 ## KaraFun lâché à la fermeture de la soirée
 
@@ -126,13 +128,14 @@ Avec `songAllowance`, l'application ne lance que `max` chansons en tout. Ensuite
 |---|---|
 | une chanson envoyée par l'application commence | elle compte, celles de la table d'essai du guide et la Battle aussi |
 | une chanson est envoyée et n'a pas commencé | elle retient une place, rendue si elle est retirée |
+| limite atteinte, une chanson déjà dans KaraFun | celle en cours finit ; la suivante garde sa place et ne part ni seule, ni par « Lecture » |
 | « Relancer depuis le début », ou un titre ajouté dans KaraFun lui-même | rien ne compte |
 | redémarrage, « Nouvelle soirée », fin de soirée, tables supprimées | le compte reste (`data/chansons-permises.json`) |
 | nouveau `ref` | le compte repart de 0 |
 | `used` plus grand que le compte de l'application | c'est lui qui vaut |
 | `serviceEndsAt` à venir, `max` plus grand ou réglage retiré | la file repart seule en quelques secondes, dans le même ordre |
 
-Le bar lit « Essai : encore 3 chansons », avec le lien. À zéro, un bandeau dit que les chansons d'essai sont passées et que la file est gardée, avec le lien en bouton ; les boutons qui envoient un titre donnent la même raison. Les clients voient seulement « Petite pause. La file est gardée, elle reprend bientôt. », sans heure de passage.
+Le bar lit « Encore 3 chansons pour tes essais. », avec le lien. S'il y a aussi un `clientAccess.link`, tout tient sur une ligne, avec ce seul lien : « Soirée pas encore ouverte. Encore 3 chansons pour tes essais. Ouvrir la soirée » (« Soirée finie. » pendant 12 heures après une soirée). À zéro, un bandeau dit que les chansons d'essai sont passées et que la file est gardée, avec le lien en bouton ; les boutons qui envoient un titre donnent la même raison. Les clients voient seulement « Petite pause. La file est gardée, elle reprend bientôt. », sans heure de passage.
 
 `max` à 0 arrête l'accès, avant une soirée comme après. Le bandeau montre alors ton `message`, s'il y en a un, à la place de sa phrase, et un seul bouton : `songAllowance.link`, sinon le lien du message. Sans message : « La file est gardée. Elle repart dès que la soirée est ouverte. »
 
@@ -226,6 +229,20 @@ Le bar imprime les QR de ses tables une fois, et ils marchent à chaque soirée.
 ```json
 { "code": "NOT_OPEN", "error": "Le karaoké n’a pas encore commencé.", "bar": { "name": "Le Petit Bar", "logo": null, "next": "2027-01-08T21:00:00+01:00" } }
 ```
+
+**La soirée se ferme, des téléphones sont encore ouverts.** Ton entrée leur répond à la place de l'application, à chaque lecture de `GET /api/state` et à chaque geste. La page reconnaît ces trois réponses, et elles seulement :
+
+| Réponse | Quand |
+|---|---|
+| `409` `{ "code": "NOT_OPEN" }` | aucune soirée ouverte ; l'application la donne aussi au scan d'un QR |
+| `403` `{ "erreur": "pas_commence" }` | le bar existe, sa soirée n'est pas ouverte |
+| `404` `{ "erreur": "karaoke_ferme" }` | plus de karaoké à cette adresse |
+
+- Le téléphone écrit alors « Le karaoké n’est pas ouvert pour le moment. » à la place de toute la page : plus de « Je suis là », d'heure ni de « Hors ligne ». Il ne demande plus rien au chanteur et ne vibre plus.
+- `"finished": true`, au premier niveau : une soirée vient de finir. Le téléphone écrit « Le karaoké est fini pour ce soir. » L'application le met pendant 12 heures après la fermeture d'une soirée (`clientAccess.open` à `true` avec un `serviceEndsAt`, puis `false`) ; un essai sans fin de service n'en est pas une.
+- `"next"`, au premier niveau ou dans `bar` : le prochain karaoké, écrit dessous.
+- La page redemande toutes les 20 secondes, quand elle est à l'écran, et reprend seule à la réouverture, avec ses chanteurs.
+- Un `403` ou un `404` sans ces mots garde son sens d'avant : lien périmé, ou panne.
 
 **Le prochain karaoké.** `bar.next` est la date réglée par le bar ([guide du bar](../GUIDE-BAR.md#prochain-karaoké)), avec le décalage de son heure. Le téléphone et l'écran de salle l'écrivent en toutes lettres, dans leur langue. Absente ou `null` : rien ne s'affiche.
 

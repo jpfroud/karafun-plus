@@ -223,13 +223,18 @@ const GUEST_RIGHTS = [...ADMIN_RIGHTS.slice(1), ['sendPhotos', 'envoyer des phot
 // les droits moins de 10 ms après (KaraFun Stage, 25 décembre 2026). L'autre ordre
 // reste permis : `manageQueue` refusé seul ne dit rien avant ce délai.
 const SETTINGS_SETTLE_MS = 2000;
+// Titre annoncé en lecture sans avoir été vu se charger : délai avant de le croire
+// sur scène (_startInDoubt). L'annonce après « Passer » dure une fraction de seconde.
+const START_DOUBT_MS = 3000;
 // Retrait demandé à KaraFun : sa réponse et sa file arrivent en moins de 0,1 s
 // (relevé du 25 décembre 2026) ; sans elles, le bar n'attend pas davantage.
 const REMOVAL_ANSWER_MS = 4000;
 
 // Nom encore tenu par un autre appareil (cookie d'appareil perdu ou d'avant
-// cette version, autre File karaoké du même nom) : le même nom est redemandé
-// toutes les 4 s, puis la file en prend un autre après environ 2 min. Le
+// cette version, page lue par un navigateur, autre File karaoké du même nom) :
+// KaraFun donne les droits d'administrateur à un nom. Il est donc redemandé
+// toutes les 4 s, puis la file en prend un autre après environ 2 min ; tout de
+// suite si rien ne dépend de lui (_nameIsFree). Le
 // délai court sur toute la durée du conflit, pas par WebSocket. D'ici là,
 // KaraFun refuse toute commande : la file n'en envoie pas (awaitingName).
 const NAME_RETRY_MS = 4000;
@@ -583,6 +588,9 @@ class KaraFunBridge extends EventEmitter {
     this._observedBacking = null; // chœurs du premier état vu du titre `_observedFor`
     this._lastBacking = null; // chœurs du dernier état du titre `_observedFor`
     this._loadingSeen = new Set(); // titres vus annoncés ou se charger (états 1 à 3)
+    this._loadedId = null; // dernier titre vu chargé (états 2 et 3)
+    this._stageId = null; // dernier titre sur scène dans cette connexion
+    this._doubt = null; // titre annoncé en lecture sans avoir été chargé (_startInDoubt)
     this._ignored = { count: 0, loggedAt: null }; // messages de KaraFun ignorés (_ignoredMessage)
     // Nom du dernier message de KaraFun illisible, par sorte : la page du bar
     // l'affiche jusqu'à la prochaine file ou au prochain état lisibles.
@@ -728,7 +736,7 @@ class KaraFunBridge extends EventEmitter {
     if (!until || until <= now || until - now > RETRY_AFTER_MAX_MS || this._limit?.until >= until) return;
     this._limit = { until, retryAt: until + HOUR_JITTER_MIN_MS + Math.round(HOUR_JITTER_SPAN_MS * this.random()) };
     this._savePages(now);
-    this._log(`KaraFun : essais limités jusqu’à ${clock(until, true)}, dit l’hébergeur.`);
+    this._log(`KaraFun : essais limités jusqu’à ${clock(until, true)}.`);
   }
 
   // Appelé toutes les 2 s (server.js) : le nombre permis a pu changer. Une
@@ -981,24 +989,42 @@ class KaraFunBridge extends EventEmitter {
     if (this.identityFile) writeJson(this.identityFile, { suffix: this.loginSuffix, device: this._device });
   }
 
+  // KaraFun donne déjà tous ses droits à un participant sans nom : l'ancien nom
+  // n'apporte rien. Une fois par connexion : KaraFun peut refuser aussi le suivant.
+  _nameIsFree() {
+    const { rights, namedAt, renamed } = this._link;
+    return !renamed && namedAt == null && !!rights && ADMIN_RIGHTS.every(([key]) => rights.values[key] === true);
+  }
+
+  // Autre nom pris, et KaraFun accepte de nouveau les commandes : l'avis n'a plus d'objet.
+  _dropIdentityNotice() {
+    const rights = this._link.rights?.values;
+    if (!this._noticeEnds || !rights || this.rightsPending || rights.addToQueue !== true || rights.managePlayback !== true) return;
+    this.identityNotice = null;
+    this._noticeEnds = false;
+  }
+
   // Dernier recours : KaraFun refuse durablement le nom habituel, tenu par un
   // autre appareil. On attend environ deux minutes avant de changer de nom,
   // sauf si le bar le demande (`why` : 'bar') ou si une autre File karaoké est
   // le même appareil ('copy', SAME_DEVICE) : celle-ci en devient un autre.
+  // 'free' : le nom n'apportait rien, rien à dire au bar.
   // Le bar peut fermer l'avis ; il revient à un nouveau changement de nom.
   _changeIdentity(why = 'taken') {
     const previous = this.username;
     this.loginSuffix = randomInt(1000, 10000);
     if (why === 'copy') { this._device = null; this._ownDevice = true; }
     this._saveIdentity();
-    this.identityNotice = why === 'bar' ?
+    this._link.renamed = true;
+    this._noticeEnds = why !== 'copy';
+    this.identityNotice = why === 'free' ? null : why === 'bar' ?
       `À ta demande, la file s’appelle maintenant ${this.username} (au lieu de ${previous}). Donne-lui les droits d’administrateur dans les participants de la télécommande KaraFun.` :
       why === 'copy' ?
       `Une autre File karaoké est connectée à KaraFun avec le même nom ${previous} (dossier copié ?) : celle-ci s’appelle maintenant ${this.username}. Ferme celle qui ne sert pas, ou donne aussi à ce nom les droits d’administrateur dans KaraFun.` :
       `KaraFun gardait encore l’ancienne connexion ${previous} : la file s’appelle maintenant ${this.username}. Si l’envoi de titres échoue, redonne-lui les droits d’administrateur dans KaraFun.`;
     this._record('info', 'identity-changed', { previous, next: this.username, byBar: why === 'bar', ...(why === 'copy' ? { copy: true } : {}) });
     this._log(`KaraFun : nom changé ${previous} → ${this.username} (${why === 'bar' ? 'demande du bar' : why === 'copy' ? 'autre File karaoké sur le même appareil' :
-      `nom encore pris après ${duration(Date.now() - (this.nameConflictSince ?? Date.now()))}`}).`);
+      why === 'free' ? 'nom encore pris, dont aucun droit ne dépend' : `nom encore pris après ${duration(Date.now() - (this.nameConflictSince ?? Date.now()))}`}).`);
     this.nameConflictSince = null;
     this.nameConflictTries = 0;
   }
@@ -1032,7 +1058,14 @@ class KaraFunBridge extends EventEmitter {
     }
     this.nameConflictTries++;
     this._setPhase('waiting-name');
+    if (this._nameIsFree()) { this._freeName(ask); return; }
     this._askNameAgain(ask, NAME_RETRY_MS);
+  }
+
+  _freeName(ask) {
+    this._changeIdentity('free');
+    ask(0);
+    this.emit('change');
   }
 
   // Suite d'un refus, ou de 8 s de silence pendant un conflit.
@@ -1063,6 +1096,8 @@ class KaraFunBridge extends EventEmitter {
     }
     this._setPhase(this.ready ? 'ready' : 'waiting-data');
     this.emit('change');
+    // Droits envoyés avant ce nom, et pas renvoyés depuis : ce sont les siens.
+    if (this._noticeEnds) setTimeout(() => { this._dropIdentityNotice(); this.emit('change'); }, SETTINGS_SETTLE_MS).unref?.();
   }
 
   _checkPermissions(permissions) {
@@ -1666,7 +1701,7 @@ class KaraFunBridge extends EventEmitter {
     this[name] = data;
     if (hiding || this.hiddenQueueIds.size) this.queue = this._queueWithHidden();
     if (name === 'status') this.statusSession = this.kcsSession;
-    if (name === 'permissions') { this._checkPermissions(data); this._noteRights(data); }
+    if (name === 'permissions') { this._checkPermissions(data); this._noteRights(data); this._dropIdentityNotice(); }
     if (name === 'preferences') this._notePreferences(data);
     if (name === 'queue' || name === 'status') this._checkRemovals();
     if (name === 'queue' || name === 'status') {
@@ -1775,21 +1810,12 @@ class KaraFunBridge extends EventEmitter {
         if (status.current != null && !current) { this._ignoredMessage(m.type, 'titre en cours illisible'); return; }
         this.raw.status = p.status;
         if (current) this._learnBattleMods([current]);
-        this._noteLoading(status);
-        this._observeDefaults(status);
-        this._confirmFromStatus(status);
-        // `kcsState` garde le numéro de KaraFun : 'idle' confond l'état 1
-        // (titre annoncé, pas chargé) et l'état 3 (titre chargé, prêt).
-        this._accept('status', {
-          ...status,
-          state: ({ 1: 'idle', 2: 'loading', 3: 'idle', 4: 'playing', 5: 'paused' })[status.state] || 'idle',
-          kcsState: status.state,
-          current,
-        });
+        if (!this._startInDoubt(status, current)) this._takeStatus(status, current);
       } else if (m.type === 'remote.PermissionsUpdateEvent') {
         this.raw.permissions = p.permissions;
         const v = isRecord(p.permissions) ? p.permissions : {};
         this._accept('permissions', { ...v, managePlayer: !!v.managePlayback, manageKaraoke: !!v.manageVolumes, uploadPicture: !!v.sendPhotos });
+        if (this.nameConflictSince != null && this._link.awaitingName && this._nameIsFree()) this._freeName(askName);
       } else if (m.type === 'remote.PreferencesUpdateEvent') {
         this.raw.preferences = p.preferences;
         const v = isRecord(p.preferences) ? p.preferences : {};
@@ -2059,7 +2085,7 @@ class KaraFunBridge extends EventEmitter {
       holder: this.username, since: this.nameConflictSince, tries: this.nameConflictTries,
       switchAt: this.nameConflictSince + NAME_SWITCH_MS,
     };
-    const later = conflict && conflict.switchAt - now > 0 ? `dans ${duration(conflict.switchAt - now)}` : 'imminent';
+    const later = conflict && conflict.switchAt - now > 0 ? `${duration(conflict.switchAt - now)} au plus tard` : 'quelques secondes';
     // Attente entre deux essais : limite de KaraFun, KaraFun fermé, ou panne.
     const limit = this._limitActive(now), pages = this._pageBudget(now);
     const wait = (this.retryAt ?? now) - now;
@@ -2079,7 +2105,7 @@ class KaraFunBridge extends EventEmitter {
       opening: ['wait', 'Ouverture de la connexion à KaraFun…'],
       'waiting-auth': ['wait', 'Connexion ouverte : KaraFun vérifie le code…'],
       'waiting-name': ['wait', conflict ?
-        `KaraFun garde encore l’ancienne connexion de ${conflict.holder} : nouvel essai, changement de nom ${later}` :
+        'KaraFun connecté, commandes en attente' :
         `KaraFun reçoit le nom ${this.username}…`],
       'waiting-data': ['wait', 'Connecté : réception de la file KaraFun…'],
       ready: ['ok', `KaraFun connecté (${this.username})`],
@@ -2119,7 +2145,7 @@ class KaraFunBridge extends EventEmitter {
       // Alerte que le bar ne peut pas fermer : conflit de nom, limite de
       // KaraFun ou message de KaraFun illisible. Essais arrêtés : KaraFun
       // absent, rien d'autre à signaler.
-      alert: phase !== 'stopped' && conflict ? `KaraFun garde encore l’ancienne connexion de ${conflict.holder} (première connexion depuis une mise à jour, ou autre File karaoké avec le même nom). La file redemande ce nom toutes les 4 s pour garder ses droits d’administrateur et en prendra un autre ${later}. D’ici là, KaraFun refuse les commandes de la file : elle garde les titres et les enverra ensuite. Lance ou passe un titre dans KaraFun. Tu peux aussi prendre un autre nom maintenant, puis lui redonner les droits dans KaraFun.` :
+      alert: phase !== 'stopped' && conflict ? `KaraFun garde encore l’ancien nom de la file. Elle reprend seule dans ${later}.` :
         limited ? limitMessage(limit.until, this.appMode) : unreadable,
       // Pages de découverte de l'heure pleine en cours (sans secret).
       discovery: { used: pages.used, limit: this._pageRules(now).max, hourEndsAt: (pages.hour + 1) * HOUR_MS, limitedUntil: limit ? limit.until : null },
@@ -2301,6 +2327,57 @@ class KaraFunBridge extends EventEmitter {
     return value;
   }
 
+  _takeStatus(status, current) {
+    this._noteLoading(status);
+    this._observeDefaults(status);
+    this._confirmFromStatus(status);
+    // `kcsState` garde le numéro de KaraFun : 'idle' confond l'état 1
+    // (titre annoncé, pas chargé) et l'état 3 (titre chargé, prêt).
+    this._accept('status', {
+      ...status,
+      state: ({ 1: 'idle', 2: 'loading', 3: 'idle', 4: 'playing', 5: 'paused' })[status.state] || 'idle',
+      kcsState: status.state,
+      current,
+    });
+  }
+
+  // Après « Passer », KaraFun annonce un instant le titre suivant en lecture (4),
+  // le charge (2), puis attend « Lecture » (3). Une chanson finie toute seule donne
+  // 1 et 4 ensemble, dans un ordre qui varie, puis 3 : l'état 1 ne prouve donc rien.
+  // Un titre qui en suit un autre sans avoir été vu chargé (2 ou 3) reste
+  // « en chargement » START_DOUBT_MS, puis est sur scène s'il y est toujours.
+  // Tout autre départ compte tout de suite, comme le premier état d'une connexion
+  // (file relancée en pleine chanson) ou après un état illisible.
+  _startInDoubt(status, current) {
+    const id = current && String(current.queueId), doubt = this._doubt;
+    if (id != null && (status.state === 2 || status.state === 3)) this._loadedId = id;
+    if (this._unreadable.status && !doubt) this._stageId = null; // états manqués : on ne sait plus
+    const follows = this._stageId != null && this._stageId !== id && this._loadedId !== id;
+    if (status.state !== 4 || id == null || !follows) {
+      this._endDoubt();
+      if (id != null && status.state >= 4) this._stageId = id;
+      return false;
+    }
+    if (doubt?.id !== id) {
+      this._endDoubt();
+      this._doubt = { id, timer: setTimeout(() => {
+        const { status: last, current: item } = this._doubt;
+        this._doubt = null;
+        if (this._unreadable.status) return;
+        this._stageId = id;
+        this._takeStatus(last, item);
+      }, START_DOUBT_MS) };
+      this._doubt.timer.unref?.();
+    }
+    Object.assign(this._doubt, { status, current });
+    this._accept('status', { ...status, state: 'loading', kcsState: 2, current });
+    return true;
+  }
+  _endDoubt() {
+    clearTimeout(this._doubt?.timer);
+    this._doubt = null;
+  }
+
   // Titres vus annoncés ou se charger (états 1 à 3) par cette application,
   // trame par trame : un titre vu pour la première fois déjà en lecture (après
   // un redémarrage ou une coupure) n'en est pas un. Les derniers seulement.
@@ -2352,6 +2429,8 @@ class KaraFunBridge extends EventEmitter {
   _forgetSession() {
     this.guestRights = this._guestRightsAt(Date.now());
     this.kcsSession++;
+    this._endDoubt();
+    this._loadedId = this._stageId = null;
     this._loadingSeen.clear();
     if (this._observedFor != null || this._lastBacking != null) this._carriedUnseen = true;
     this._observedFor = null; this._observedBacking = null; this._lastBacking = null;

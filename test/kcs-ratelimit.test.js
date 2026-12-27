@@ -1191,7 +1191,7 @@ test('essais arrêtés pendant un conflit de nom : pas d’alerte de conflit, Ka
   env.sockets[0].open();
   env.sockets[0].receive({ type: 'core.AuthenticatedEvent', payload: {} });
   env.sockets[0].receive({ type: 'Error', payload: { type: 4, message: 'Username is already used' } });
-  assert.match(bridge.connectionState().alert, /garde encore l’ancienne connexion/);
+  assert.match(bridge.connectionState().alert, /garde encore l’ancien nom de la file/);
   open = false;
   env.sockets[0].serverClose(1006);
   t.mock.timers.tick(3000);

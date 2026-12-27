@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Catalog } = require('../catalog');
+const { Catalog, catalogBases } = require('../catalog');
 
 function fixture(body, calls, status = 200) {
   return async (url, options) => {
@@ -115,6 +115,27 @@ test('un domaine qui refuse (HTTP 403) passe la main au second, retenu ensuite',
   assert.equal(failures[0].host, 'www.karafun.com');
   assert.equal(failures[0].status, 403);
   assert.ok(!JSON.stringify(failures).includes('123456'));
+});
+
+// KaraFun choisit la langue de ses listes par le domaine, jamais par
+// `Accept-Language` (relevé le 27 décembre 2026) : une panne du domaine du bar ne
+// laisse pas la soirée en anglais.
+test('langue du bar : son domaine KaraFun d’abord, et de nouveau après une panne', async () => {
+  assert.deepEqual(catalogBases(BASES), ['https://www.karafun.fr', 'https://www.karafun.com']);
+  assert.deepEqual(catalogBases([...BASES].reverse(), 'en'), BASES);
+  assert.deepEqual(catalogBases(['http://127.0.0.1:4001']), ['http://127.0.0.1:4001']);
+  const calls = [];
+  let now = 0, down = true;
+  const api = new Catalog({ bases: catalogBases(BASES), code: '123456', now: () => now, fetchImpl: byHost({
+    'www.karafun.fr': () => { if (down) throw new TypeError('coupure'); return { ok: true, status: 200, json: async () => STYLE }; },
+    'www.karafun.com': { body: STYLE } }, calls) });
+  await api.categories('top');
+  down = false;
+  await api.categories('top');
+  assert.equal(calls.at(-1).url.host, 'www.karafun.com', 'le domaine qui répond, pendant la panne');
+  now = 5 * 60000;
+  await api.categories('top');
+  assert.equal(calls.at(-1).url.host, 'www.karafun.fr');
 });
 
 test('le catalogue envoie les mêmes en-têtes que la recherche', async () => {

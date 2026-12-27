@@ -32,7 +32,7 @@ const DOCS = ['README.md', 'docs/README.md', 'docs/ARCHITECTURE.md', 'docs/MODE-
 // (plan du 8 novembre, A6).
 const CONTRAT = ['KARAOKE_MODE', 'KARAOKE_BIND', 'KARAOKE_PUBLIC_BIND', 'KARAOKE_PUBLIC_URL', 'KARAOKE_STAFF_URL',
   'KARAOKE_STAFF_KEY_FILE', 'KARAOKE_CLIENT_IP_HEADER', 'KARAOKE_TRUSTED_PROXIES', 'KARAOKE_UPDATE_DIR',
-  'KARAOKE_REPAIR', 'KARAOKE_HOST_DIR'];
+  'KARAOKE_REPAIR', 'KARAOKE_HOST_DIR', 'KARAOKE_LANG'];
 const TITRE = '# Déployer la file karaoké sur un serveur Linux';
 const PLAN = [
   'Vue d\'ensemble', 'Avant de commencer', 'Créer le VPS chez OVHcloud', 'Première connexion, clé SSH et mises à jour',

@@ -523,6 +523,18 @@ test('titre retiré faute de présence : le titre suivant commence une nouvelle 
   assert.equal(solo.readySerial, s.appearanceSerial);
 });
 
+// Soirée d'essai du 27 décembre 2026 : le journal disait « Théo a retiré une
+// chanson » alors que c'était l'application.
+test('titre retiré faute de présence : le journal ne dit pas que la personne l’a retiré', () => {
+  const s = new Scheduler();
+  const theo = s.join({ tableId: '1', name: 'Théo', headcount: 1 });
+  s.chooseSong(theo, { songId: 1, title: 'Un', artist: 'A' });
+  assert.equal(s.skipUnconfirmed(theo.id, 1).removed, true);
+  const said = s.log.map(line => line.msg).join('\n');
+  assert.doesNotMatch(said, /Théo a retiré/);
+  assert.match(said, /Théo n'a pas confirmé sa présence 1 fois : « Un » est retiré/);
+});
+
 // Relecture : retrait faute de « Je suis là » alors qu'un autre titre attend
 // dans la liste : ce titre commence lui aussi une nouvelle attente.
 test('titre retiré faute de présence avec une liste : le titre suivant commence une nouvelle attente', () => {

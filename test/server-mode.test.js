@@ -306,7 +306,7 @@ test('catalogue en mode serveur : les trois listes restent lisibles avec un QR v
     async highlights(type) { calls.push(`highlights:${type}`); return [{ songId: 1, title: 'Titre', artist: 'Artiste' }]; }
     async songs(filter, offset) { calls.push(`songs:${filter}:${offset}`); return { songs: [{ songId: 1, title: 'Titre', artist: 'Artiste' }], total: 1 }; }
   }
-  const f = harness({ persistent: true, args: ['--code', '123456'], modules: { './catalog': { Catalog: FakeCatalog } } });
+  const f = harness({ persistent: true, args: ['--code', '123456'], modules: { './catalog': { Catalog: FakeCatalog, catalogBases: bases => bases } } });
   f.sched.table('1').headcount = 2;
   const headers = { 'x-table-id': '1', 'x-table-access': f.access.issue('1') };
   const options = { port: f.PUBLIC_PORT, headers };

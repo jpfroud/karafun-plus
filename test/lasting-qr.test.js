@@ -257,9 +257,25 @@ test('chez un hébergeur : soirée pas encore ouverte, dite sans rien créer ; s
   const before = await bar.tables(), { lastAt } = (await bar.staff('/api/staff/report')).body.activity;
   const closed = await bar.scan(other);
   assert.deepEqual([closed.status, closed.body.code, closed.body.error, closed.body.bar.name], [409, 'NOT_OPEN', 'Le karaoké n’a pas encore commencé.', 'Bar d’essai']);
+  assert.deepEqual(['finished' in closed.body, 'next' in closed.body], [false, false], 'aucune soirée finie, aucune date : clés absentes');
   assert.equal((await bar.phone('/api/table/scan', { table: '2', token: 'x'.repeat(22) })).body.code, 'TABLE_ACCESS', 'un faux QR n’apprend pas si le bar est ouvert');
   assert.deepEqual([await bar.tables(), (await bar.staff('/api/staff/report')).body.activity.lastAt], [before, lastAt]);
   const until = async done => { for (let i = 0; !await done(); i++) { assert.ok(i < 100); await new Promise(resolve => setTimeout(resolve, 100)); } };
+  write({ clientAccess: { open: true } });
+  await until(async () => (await bar.scan(other)).status === 200);
+  // Quelqu'un a essayé avant la soirée : rien n'est « fini ».
+  await bar.sing(other, 'Léa');
+  write({ clientAccess: { open: false } });
+  await until(async () => (await bar.scan(other)).status === 409);
+  assert.equal('finished' in (await bar.scan(other)).body, false, 'un essai n’est pas une soirée');
+  // La soirée ouvre, puis ferme : elle est finie, pas « pas encore commencée ».
+  write({ clientAccess: { open: true }, serviceEndsAt: new Date(Date.now() + 3600000).toISOString() });
+  await until(async () => (await bar.state()).hosted.openUntil);
+  await new Promise(resolve => setTimeout(resolve, 2500)); // minuterie de l'application, 2 s
+  write({ clientAccess: { open: false } });
+  await until(async () => (await bar.scan(other)).status === 409);
+  const over = (await bar.scan(other)).body;
+  assert.deepEqual([over.code, over.finished, over.error], ['NOT_OPEN', true, 'Le karaoké est fini pour ce soir.']);
   write({ clientAccess: { open: true } });
   await until(async () => (await bar.scan(other)).status === 200);
   // L'assistance ne voit ni ces adresses, ni leur compte.

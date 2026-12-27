@@ -83,13 +83,12 @@ test('se retirer d’un duo accepté avant l’envoi, puis messages lus par le t
   assert.equal(duo.duet, undefined);
   // Le message n'est montré qu'au téléphone qui gère Alice.
   const mine = f.publicState(null, '1', new Set([alice.p.id])).tablePeople[0].inbox;
-  // L'acceptation d'abord (duoAccepted, B1), puis le retrait.
-  assert.deepEqual(plain(mine.map(n => [n.kind, n.params])), [['duoAccepted', { name: 'Bruno', title: 'Un' }],
-    ['duoLeft', { name: 'Bruno', title: 'Un', sent: false }]]);
+  // L'acceptation (duoAccepted, B1) ne vaut plus : seul le retrait se lit.
+  assert.deepEqual(plain(mine.map(n => [n.kind, n.params])), [['duoLeft', { name: 'Bruno', title: 'Un', sent: false }]]);
   assert.equal(f.publicState(null, '1', new Set()).tablePeople[0].inbox, undefined, 'autre téléphone de la table : rien');
   await assert.rejects(f.call('POST /api/table/notice/ack', { ...alice.body, token: 'faux', ids: [mine[0].id] }),
     { code: 'PERSON_ACCESS' });
-  assert.deepEqual(plain(await f.call('POST /api/table/notice/ack', { ...alice.body, ids: mine.map(n => n.id) })), { ok: true, removed: 2 });
+  assert.deepEqual(plain(await f.call('POST /api/table/notice/ack', { ...alice.body, ids: mine.map(n => n.id) })), { ok: true, removed: 1 });
   assert.deepEqual(plain(f.publicState(null, '1', new Set([alice.p.id])).tablePeople[0].inbox), []);
   await assert.rejects(f.call('POST /api/table/duet/leave', { ...bruno.body, ownerId: alice.p.id, entryId: duo.entryId }),
     { message: 'Duo introuvable.' });
@@ -319,6 +318,25 @@ for (const [how, leave] of [
     assert.equal(tr.sel.placedUndo, undefined, 'le reçu ne la rendra pas une seconde fois');
   });
 }
+
+// Soirée d'essai du 27 décembre 2026 : « Léa accepte de chanter… » restait
+// sur le téléphone douze minutes après le duo.
+test('« accepte de chanter » : montré tant que le duo est à venir, plus une fois commencé, défait ou retiré', async () => {
+  const kinds = (f, p, table) => plain(f.publicState(null, table, new Set([p.id])).tablePeople.find(x => x.id === p.id).inbox.map(n => n.kind));
+  const f = harness(), { alice, tr } = await sentDuo(f);
+  assert.deepEqual(kinds(f, alice.p, '1'), ['duoAccepted'], 'déjà dans KaraFun');
+  tr.startedAt = Date.now();
+  assert.deepEqual(kinds(f, alice.p, '1'), [], 'sur scène, puis chanté');
+
+  const g = harness(), lea = person(g, '1', 'Léa'), max = person(g, '2', 'Max');
+  g.sched.chooseSong(lea.p, song(3, 'Trois'));
+  const { entryId } = g.sched.songsOf(lea.p)[0];
+  await g.call('POST /api/table/duet/join', { ...max.body, ownerId: lea.p.id, entryId });
+  g.sched.answerDuetJoin(lea.p, entryId, max.p.id, true);
+  assert.ok(kinds(g, max.p, '2').includes('joinAccepted'), 'le partenaire le lit');
+  g.sched.leaveDuet(max.p, lea.p.id, entryId);
+  assert.deepEqual([kinds(g, max.p, '2'), kinds(g, lea.p, '1')], [[], ['duoLeft']], 'défait : seul le départ reste');
+});
 
 // Regression: relecture PR #11 — le bar marque partie l'invitée d'un duo en
 // cours d'envoi : l'auteur recevait deux avis « duoLeft » contradictoires.

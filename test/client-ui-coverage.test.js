@@ -2254,7 +2254,7 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
   const status = id => card(id).querySelector('.person-state').textContent;
 
   assert.equal(status('alice'), 'Sur scène');
-  assert.match(card('alice').textContent, /DÉJÀ PRÊTE DANS LA FILE.*Chanson KF.*Artiste · sur scène/s);
+  assert.match(card('alice').textContent, /SUR SCÈNE.*Chanson KF.*Artiste/s);
   assert.match(card('alice').textContent, /SA LISTE · 2 CHANSONS/);
   assert.match(card('alice').textContent, /A · prochain titre · duo avec Zoé \(en attente de sa réponse\)/);
   assert.match(card('alice').textContent, /B · à suivre · duo avec un autre chanteur/);
@@ -2301,7 +2301,7 @@ test('fiches : sur scène, duos, présence, report, parti, personne gérée aill
 
   assert.equal(status('dan'), 'Parti · historique conservé');
   assert.equal(status('eve'), 'Chanson prête dans la file', 'titre envoyé connu par « me »');
-  assert.match(card('eve').textContent, /Prête · bientôt sur scène/);
+  assert.match(card('eve').textContent, /Prête.*bientôt sur scène/);
 
   const english = await open({ state, languages: ['en'] });
   assert.match(english.find('peopleList', '[data-person-card="carla"]').querySelector('.person-state').textContent,
@@ -2362,11 +2362,15 @@ test('fiches : « Ma liste » pour une seule personne gérée, effectif masqué 
   assert.equal(card(blank, 'alice').querySelector('.person-state').textContent, 'Pas encore de chanson');
   assert.equal(card(blank, 'alice').querySelector('.empty-copy'), null, 'pas de seconde phrase pour dire la même chose');
   assert.doesNotMatch(card(blank, 'alice').textContent, /Aucune chanson préparée/);
-  // Un titre déjà parti dans la file et plus rien derrière : la phrase reste, l'état dit autre chose.
+  // Un titre déjà parti dans la file, ou chanté en ce moment : une seule phrase, vraie.
   bare.tablePeople = [person('alice', 'Alice', { inKaraFun: [{ title: 'Envoyé', entryId: 'k1' }] })];
   await blank.poll();
   assert.equal(card(blank, 'alice').querySelector('.person-state').textContent, 'Chanson prête dans la file');
-  assert.equal(card(blank, 'alice').querySelector('.empty-copy').textContent, 'Aucune chanson préparée.');
+  assert.equal(card(blank, 'alice').querySelector('.empty-copy'), null);
+  bare.tablePeople = [person('alice', 'Alice', { onStage: true, inKaraFun: [{ title: 'Envoyé', artist: 'Elle', entryId: 'k1', stage: true }] })];
+  await blank.poll();
+  assert.equal(card(blank, 'alice').querySelector('.song-mark').textContent, 'SUR SCÈNE');
+  assert.doesNotMatch(card(blank, 'alice').textContent, /DÉJÀ PRÊTE|Aucune chanson|Elle · sur scène/);
 });
 
 // ================================================================ actions depuis les fiches

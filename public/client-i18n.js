@@ -188,6 +188,8 @@
       'À jour': 'Live',
       'Hors ligne': 'Offline',
       'Lien périmé': 'Expired link',
+      'Le karaoké est fini pour ce soir.': 'That’s it for tonight’s karaoke.',
+      'Le karaoké n’est pas ouvert pour le moment.': 'The karaoke isn’t open right now.',
       'Sur scène': 'On stage',
       'Chargement…': 'Loading…',
       'Ensuite': 'Next',
@@ -327,6 +329,7 @@
       'Chanson prête dans la file': 'Song ready in the queue',
       'Chansons choisies': 'Songs chosen',
       'Pas encore de chanson': 'No song yet',
+      'SUR SCÈNE': 'ON STAGE',
       'DÉJÀ PRÊTE DANS LA FILE': 'ALREADY IN THE QUEUE',
       'sur scène': 'on stage',
       'bientôt sur scène': 'on stage soon',
@@ -460,7 +463,7 @@
       'Présence à confirmer': 'Waiting for presence check',
       'Prête dans KaraFun': 'Ready in KaraFun',
       'Ajout en cours': 'Being added',
-      'Titre suivant, après son premier passage': 'Next song, after their first turn',
+      'Titre suivant, après son passage précédent': 'Next song, after their previous turn',
       'ta chanson': 'your song',
       'ta table': 'your table',
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
@@ -866,6 +869,7 @@
     errors: {
       'Ce QR ne sert plus. Demande le nouveau QR au bar.': 'This QR code no longer works. Ask the bar for the new one.',
       'Le karaoké n’a pas encore commencé.': 'The karaoke hasn’t started yet.',
+      'Le karaoké est fini pour ce soir.': 'That’s it for tonight’s karaoke.',
       'Toutes les tables sont prises ce soir : demande au bar.': 'All tables are taken tonight: ask the bar.',
       'Trop d’essais : réessaie dans une minute.': 'Too many attempts: try again in a minute.',
       'Ce navigateur ne permet pas de recevoir les notifications.': 'This browser can’t receive notifications.',

@@ -32,11 +32,13 @@
   const TEXTS = {
     fr: { opening: ['Ta table s’ouvre…', ''],
       closed: ['Le karaoké n’a pas encore commencé.', 'Garde cette page ouverte : ta table s’ouvrira toute seule.'],
+      over: ['Le karaoké est fini pour ce soir.', ''],
       dead: ['Ce QR ne sert plus.', 'Demande le nouveau QR au bar.'],
       full: ['Toutes les tables sont prises ce soir.', 'Demande au bar. Cette page réessaie toute seule.'],
       wait: ['Un instant…', 'La connexion est difficile. Cette page réessaie toute seule.'], again: 'Réessayer' },
     en: { opening: ['Opening your table…', ''],
       closed: ['The karaoke hasn’t started yet.', 'Keep this page open: your table will open by itself.'],
+      over: ['That’s it for tonight’s karaoke.', ''],
       dead: ['This QR code no longer works.', 'Ask the bar for the new one.'],
       full: ['All tables are taken tonight.', 'Ask the bar. This page keeps trying by itself.'],
       wait: ['One moment…', 'The connection is poor. This page keeps trying by itself.'], again: 'Try again' },
@@ -59,7 +61,7 @@
       $('title').textContent = title;
       $('text').textContent = text;
       $('again').textContent = TEXTS[lang].again;
-      $('again').hidden = what === 'opening' || what === 'dead' || what === 'closed';
+      $('again').hidden = what === 'opening' || what === 'dead' || what === 'closed' || what === 'over';
     }
     $('bar').textContent = bar?.name || '';
     $('bar').hidden = !bar?.name;
@@ -95,7 +97,7 @@
     const to = status === 200 ? answer.url : answer.code === 'TABLE_ACCESS' ? answer.place : null;
     if (typeof to === 'string' && to.startsWith('/t/')) { location.replace(to); return; }
     if (answer.code === 'TABLE_ACCESS') { show('dead'); return; }
-    if (answer.code === 'NOT_OPEN') { failures = 0; show('closed', answer.bar); later(20); return; }
+    if (answer.code === 'NOT_OPEN') { failures = 0; show(answer.finished ? 'over' : 'closed', answer.bar); later(20); return; }
     if (answer.code === 'TABLE_LIMIT') { show('full'); later(30); return; }
     failures++;
     show('wait');
