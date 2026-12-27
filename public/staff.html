@@ -2169,7 +2169,7 @@
         'File vidée ici, mais KaraFun n’est pas connecté : ses titres en attente seront retirés dès sa connexion, avant tout nouvel envoi.',
         '<button type="button" class="btn small" data-alert-stop-clear>Arrêter le vidage</button>'],
       // Téléphones pas encore admis (soirée fermée) : personne ne peut répondre.
-      ['presence', !S.presencePending?.length || S.hosted?.clientAccess?.open === false ? '' : S.presenceHere?.length ? `En attente de « Je suis là » pour ${listFr(S.presencePending)}. ${listFr(S.presenceHere)} a répondu et chante d’abord si personne ne vient.` :
+      ['presence', !S.presencePending?.length || S.hosted?.clientAccess?.open === false ? '' : S.presenceHere?.length ? `En attente de « Je suis là » pour ${listFr(S.presencePending)}. ${listFr(S.presenceHere)} ${S.presenceHere.length > 1 ? 'ont répondu et chantent' : 'a répondu et chante'} d’abord si personne ne vient.` :
         `En attente de « Je suis là » pour ${listFr(S.presencePending)}. Sans réponse, le passage suivant chante d’abord : dès que quelqu’un d’autre répond, sinon ${grace} s après la fin du titre en cours.`],
       ['removal', !S.removalPending ? '' : refusal ? `KaraFun refuse de retirer ${S.removalPending} titre${many ? 's' : ''} de sa file : ${refusal.why}. Corrige ce réglage, ${many ? 'ils partiront seuls' : 'il partira seul'}.` :
         kfReady ? `${S.removalPending} retrait${many ? 's' : ''} en attente de confirmation dans KaraFun. Vérifie sa file.` :

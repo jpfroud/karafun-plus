@@ -2303,6 +2303,13 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
     '2 retraits en attente de confirmation dans KaraFun. Vérifie sa file.',
     'KaraFun affiche maintenant « FileKaraoke ».',
     'Droits KaraFun incomplets.', 'Voir où']);
+  // Quelqu'un d'autre est déjà là : le bar lit qui chantera, au pluriel pour un duo.
+  for (const [presenceHere, says] of [[['Léa'], 'Léa a répondu et chante'], [['Léa', 'Tom'], 'Léa et Tom ont répondu et chantent']]) {
+    await page.update({ ...world, presenceHere });
+    assert.equal(texts(page.all('staffAlerts', '.staff-alert span')).find(text => text.startsWith('En attente')),
+      `En attente de « Je suis là » pour Zoé et Yann. ${says} d’abord si personne ne vient.`);
+  }
+  await page.update({ ...world, presenceHere: [] });
   // Le vidage a toujours une sortie, même quand KaraFun ne retire rien, et
   // elle ne se cache pas : pas de croix sur la bannière qui la porte.
   const clearAlert = () => page.in('staffAlerts', '[data-alert-stop-clear]')?.closest('.staff-alert');
