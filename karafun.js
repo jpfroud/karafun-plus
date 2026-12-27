@@ -730,7 +730,7 @@ class KaraFunBridge extends EventEmitter {
     if (!until || until <= now || until - now > RETRY_AFTER_MAX_MS || this._limit?.until >= until) return;
     this._limit = { until, retryAt: until + HOUR_JITTER_MIN_MS + Math.round(HOUR_JITTER_SPAN_MS * this.random()) };
     this._savePages(now);
-    this._log(`KaraFun : essais limités jusqu’à ${clock(until, true)}, dit l’hébergeur.`);
+    this._log(`KaraFun : essais limités jusqu’à ${clock(until, true)}.`);
   }
 
   // Appelé toutes les 2 s (server.js) : le nombre permis a pu changer. Une

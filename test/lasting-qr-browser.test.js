@@ -44,6 +44,12 @@ test('page « Imprimer » : préparer, nommer, choisir quoi imprimer, renouveler
   // Le bar qui n'y touche pas : ses QR du soir, comme avant.
   assert.deepEqual(await cards(print), ['Table 1', 'Table 2']);
   assert.equal(await print.isVisible('#which'), false);
+  // Sur le papier, les QR seuls : l'avis vert reste à l'écran.
+  await print.evaluate(() => document.getElementById('accessNotice').classList.add('public'));
+  assert.equal(await print.isVisible('#accessNotice'), true);
+  await print.emulateMedia({ media: 'print' });
+  assert.equal(await print.isVisible('#accessNotice'), false);
+  await print.emulateMedia({ media: 'screen' });
   assert.ok(await fits(print));
   await print.fill('#lastingCount', '4');
   await print.fill('#lastingPlaces', '5');

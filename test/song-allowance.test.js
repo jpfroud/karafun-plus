@@ -256,7 +256,7 @@ test('boutons du bar : titre d’essai compté puis refusé, « Lecture » sans 
   assert.equal(f.staffState(null).songAllowance.left, 0);
   await press({ action: 'play' });
   f.end();
-  await assert.rejects(press({ action: 'play' }), /Votre chanson d’essai est passée\. La file est gardée/);
+  await assert.rejects(press({ action: 'play' }), /Ta chanson d’essai est passée\. La file est gardée/);
   await assert.rejects(press({ action: 'test-add', songId: 704 }), /La file est gardée/);
   assert.deepEqual(f.kf.sent, [702]);
 });
@@ -348,8 +348,8 @@ test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause d
   const widths = [320, 390, 1366], shots = process.env.KARAOKE_CAPTURES;
   const bars = browser ? await Promise.all(widths.map(width => open(`${base}/staff?key=${key}`, width))) : [];
   for (const page of bars) {
-    await page.waitForFunction(() => document.getElementById('allowanceLine')?.textContent.startsWith('Essai : encore 1 chanson.'));
-    assert.equal(await page.getAttribute('#allowanceLine a', 'href'), LINK.url);
+    await page.waitForFunction(() => document.getElementById('eveningLine')?.textContent.startsWith('Encore 1 chanson pour tes essais.'));
+    assert.equal(await page.getAttribute('#eveningLine a', 'href'), LINK.url);
     assert.equal(await page.locator('[data-alert="allowance"]').count(), 0);
     if (shots) await page.screenshot({ path: path.join(shots, `reste-${page.viewportSize().width}.png`) });
   }
@@ -366,15 +366,16 @@ test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause d
   for (const [i, page] of bars.entries()) {
     const block = page.locator('[data-alert="allowance"]');
     await block.waitFor();
-    assert.match(await block.locator('span').first().textContent(), /^Vos 2 chansons d’essai sont passées\. La file est gardée, elle reprend dès que la soirée est ouverte\.$/);
+    assert.match(await block.locator('span').first().textContent(), /^Tes 2 chansons d’essai sont passées\. La file est gardée, elle reprend dès que la soirée est ouverte\.$/);
     assert.deepEqual([await block.locator('a.primary').getAttribute('href'), await block.locator('.alert-close').count()], [LINK.url, 0]);
-    assert.deepEqual([await page.locator('#allowanceLine').isVisible(), await fits(page)], [false, true], `${widths[i]} px`);
+    assert.deepEqual([await page.locator('#eveningLine').isVisible(), await fits(page)], [false, true], `${widths[i]} px`);
     if (shots) await page.screenshot({ path: path.join(shots, `bar-${widths[i]}.png`) });
   }
   const clients = browser ? await Promise.all(widths.map(width => open(`${phones}/t/${table}/${access}`, width))) : [];
   for (const [i, page] of clients.entries()) {
     await page.locator('#breakBox').waitFor();
     assert.match(await page.textContent('#breakBox'), /Petite pause\.?\s*La file est gardée, elle reprend bientôt\./);
+    assert.equal(await page.textContent('#stageWhat'), '', '« Petite pause. » une seule fois');
     assert.equal(await fits(page), true, `${widths[i]} px`);
     if (shots) await page.screenshot({ path: path.join(shots, `client-${widths[i]}.png`) });
   }
@@ -431,7 +432,25 @@ test('en navigateur, accès fini : le texte de l’hébergeur dans le bloc, un s
   await shows({ clientAccess: access, songAllowance: { ...none, link: undefined } }, [kept, [access.link.url], 0, 'Soirée pas encore ouverte. Ouvrir la soirée'], 'bloc sans bouton : la ligne garde le sien');
   await shows({ clientAccess: access, message }, [undefined, [access.link.url, message.link.url], 1, 'Soirée pas encore ouverte. Ouvrir la soirée'], 'sans limite : comme avant');
   await shows({ songAllowance: { ref: 'd-3', max: 1, used: 1, link: LINK }, message },
-    ['Votre chanson d’essai est passée. La file est gardée, elle reprend dès que la soirée est ouverte.', [LINK.url, message.link.url], 1, ''], 'chansons d’essai passées : comme avant');
+    ['Ta chanson d’essai est passée. La file est gardée, elle reprend dès que la soirée est ouverte.', [LINK.url, message.link.url], 1, ''], 'chansons d’essai passées : comme avant');
+
+  // Avant la soirée, des essais restent : une ligne, un lien.
+  await shows({ clientAccess: access, songAllowance: { ref: 'd-4', max: 5, link: LINK } },
+    [undefined, [access.link.url], 0, 'Soirée pas encore ouverte. Encore 5 chansons pour tes essais. Ouvrir la soirée'], 'des essais restent');
+  assert.equal(await page.locator('.one-night a:visible').count(), 1);
+  // Fin de la soirée : elle n'est pas « pas encore ouverte », même un instant, tant
+  // que le fichier n'est pas réécrit, puis juste après.
+  await page.evaluate(() => { window.said = []; const line = document.getElementById('eveningLine');
+    new MutationObserver(() => window.said.push(line.textContent)).observe(line, { childList: true, characterData: true, subtree: true }); });
+  put(dir, { clientAccess: { ...access, open: true }, serviceEndsAt: new Date(Date.now() + 8000).toISOString() });
+  await page.waitForFunction(() => /^Soirée ouverte/.test(document.getElementById('eveningLine').textContent));
+  await page.waitForFunction(() => document.getElementById('eveningLine').hidden);
+  await page.locator('[data-alert="service"]').waitFor();
+  put(dir, { clientAccess: access });
+  await page.waitForTimeout(3500);
+  put(dir, { clientAccess: access, songAllowance: none });
+  await page.locator('[data-alert="allowance"]').waitFor();
+  assert.ok(!(await page.evaluate(() => window.said)).some(text => /pas encore/.test(text)), 'la ligne n’a pas clignoté');
 
   // Le guide, ouvert par-dessus, dit la même chose.
   put(dir, { songAllowance: none, message });

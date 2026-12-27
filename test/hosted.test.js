@@ -218,7 +218,7 @@ test('vrai serveur hébergé : le bar reçoit tout, le client seulement le nom d
   assert.ok(seen.hosted.serviceEndsAt > seen.now);
   assert.equal(seen.update.enabled, false, 'carte « Mise à jour » cachée');
   const refused = await staff('/api/staff/update', {});
-  assert.deepEqual([refused.status, refused.body.error], [409, 'Les mises à jour sont faites par l’hébergeur.']);
+  assert.deepEqual([refused.status, refused.body.error], [409, 'Les mises à jour se font toutes seules ici.']);
   assert.deepEqual(fs.readdirSync(maintenance), []);
 
   const [, , table, access] = new URL(seen.tables[0].url).pathname.split('/');
@@ -291,7 +291,7 @@ test('en navigateur : nom, lien, message et fin de service, sans HTML exécuté,
 
   const at = left => new Date(Date.now() + left).toISOString();
   put(dir, { serviceEndsAt: at(40 * MIN) });
-  await page.waitForFunction(() => /^Fin de service à \d\d:\d\d, annoncée/.test(document.querySelector('[data-alert="service"] span')?.textContent));
+  await page.waitForFunction(() => /^Fin à \d\d:\d\d\. La file est gardée\.$/.test(document.querySelector('[data-alert="service"] span')?.textContent));
   assert.deepEqual([await page.textContent('#appName'), await page.locator('#hostLink').isVisible()], ['File karaoké', false]);
   await service.locator('.alert-close').click();
   await service.waitFor({ state: 'detached' });
@@ -301,9 +301,13 @@ test('en navigateur : nom, lien, message et fin de service, sans HTML exécuté,
   await page.reload();
   await page.waitForFunction(() => document.getElementById('kfPill').textContent !== '…');
   assert.deepEqual([await host.count(), await service.count()], [0, 0], 'fermés, ils le restent');
-  put(dir, { serviceEndsAt: at(10 * MIN) });
+  // Heure déjà écrite sous le titre : pas une seconde fois avant le dernier quart d'heure.
+  put(dir, { clientAccess: { open: true }, serviceEndsAt: at(40 * MIN) });
+  await page.locator('#eveningLine', { hasText: 'Soirée ouverte jusqu’à' }).waitFor();
+  assert.equal(await service.count(), 0);
+  put(dir, { clientAccess: { open: true }, serviceEndsAt: at(10 * MIN) });
   await service.waitFor();
-  assert.match(await service.locator('span').first().textContent(), /^Fin de service dans moins de 15 minutes, à \d\d:\d\d\./);
+  assert.match(await service.locator('span').first().textContent(), /^Fin dans moins de 15 minutes, à \d\d:\d\d\. La file est gardée\.$/);
   // L'hébergeur prévient lui-même : son message seul, avant l'heure comme après.
   for (const left of [40 * MIN, 10 * MIN, -MIN]) {
     const text = `Ton accès finit bientôt (${left}).`;
@@ -315,4 +319,11 @@ test('en navigateur : nom, lien, message et fin de service, sans HTML exécuté,
   await host.waitFor({ state: 'detached' });
   await page.waitForFunction(() => /est passée \(\d\d:\d\d\)/.test(document.querySelector('[data-alert="service"] span')?.textContent));
   assert.deepEqual(problems, []);
+});
+
+test('aucun texte de la page du bar ne parle d’« hébergeur »', () => {
+  const bare = text => text.replace(/<!--[\s\S]*?-->|^\s*\/\/.*$/gm, '');
+  for (const file of ['staff.html', 'first-steps.js', 'print.html', 'stats.html']) {
+    assert.ok(!/hébergeur/i.test(bare(fs.readFileSync(path.join(__dirname, '../public', file), 'utf8'))), file);
+  }
 });

@@ -18,7 +18,6 @@
 </header>
 <p id="oneNight" class="one-night" hidden>Soirée unique : rien ne sera gardé.</p>
 <p id="eveningLine" class="one-night" hidden></p>
-<p id="allowanceLine" class="one-night" hidden></p>
 <p id="assistLine" class="assist-line" role="status" hidden></p>
 <div id="staffAlerts" class="staff-alerts" role="alert" aria-atomic="false"></div>
 
@@ -319,7 +318,7 @@
     </div>
     <div class="row wrap"><button type="button" class="btn small primary" id="saveBar" disabled>Enregistrer</button><span class="save-status" id="barStatus" role="status"></span></div>
     <!-- Mode hébergé : ligne de l'hébergeur sur le téléphone des chanteurs. -->
-    <div id="clientLinkRow" hidden><label class="switch"><input type="checkbox" id="clientLinkOn"> Montrer le lien de l’hébergeur aux chanteurs</label>
+    <div id="clientLinkRow" hidden><label class="switch"><input type="checkbox" id="clientLinkOn"> Montrer ce lien aux chanteurs</label>
       <p class="small muted">Une ligne tout en bas de « Ma table » : <a id="clientLinkText" target="_blank" rel="noopener noreferrer"></a></p></div>
   </section>
 
@@ -399,7 +398,7 @@
   <section class="card end-panel" data-tab="plus" id="endPanel">
     <div class="section-heading"><div><div class="eyebrow">Attention</div><h2 tabindex="-1">Fin de soirée</h2></div></div>
     <p class="small muted" id="stopHint">Pour arrêter l’application, utilise « Arrêter » (ARRETER.bat) sur le PC du bar : la soirée est enregistrée en continu.</p>
-    <div class="table-reset" id="closeEvening" hidden><a class="btn small" id="closeEveningLink" rel="noreferrer"></a><span class="small muted">Sur la page de l’hébergeur. KaraFun est déconnecté à la fermeture de la soirée ; la file est gardée.</span></div>
+    <div class="table-reset" id="closeEvening" hidden><a class="btn small" id="closeEveningLink" rel="noreferrer"></a><span class="small muted">KaraFun est déconnecté à la fermeture de la soirée ; la file est gardée.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearQueue">Vider toutes les chansons</button><span class="small muted">Conserve les tables, les chanteurs, leurs accès et l’historique. La chanson sur scène continue ; les autres retraits doivent être confirmés par KaraFun.</span></div>
     <div class="table-reset"><button class="btn small danger" id="clearTables">Supprimer toutes les tables</button><span class="small muted">Nouvelle soirée : efface les chanteurs, leurs titres et les QR de ce soir. Le titre déjà sur scène continue.</span></div>
     <p class="small muted" id="autoCloseHint">Sinon, la soirée se clôt seule après 8 h : au démarrage suivant du PC, ou, s’il reste allumé, dès 8 h, après trois heures sans titre. Un événement commencé dès 4 h du matin ne se clôt que le lendemain. Les options sont alors remises par défaut.</p>
@@ -591,7 +590,7 @@
   };
   // Mode hébergé : le bar n'a ni serveur ni variable à régler.
   const HOSTED_TEXTS = {
-    customBaseHint: 'Adresse fixée par l’hébergeur : elle ne se change pas ici. Teste un QR en 4G/5G avant impression.',
+    customBaseHint: 'Adresse déjà réglée pour toi : elle ne se change pas ici. Teste un QR en 4G/5G avant impression.',
     staffQrHint: 'Ce QR reste le même d’un démarrage à l’autre.',
     stopHint: 'Rien à arrêter en fin de soirée : la soirée est enregistrée en continu.',
   };
@@ -2022,16 +2021,25 @@
   // le serveur. Absents ailleurs (S.hosted).
   const appName = () => S?.hosted?.appName || 'File karaoké';
   // Hébergeur qui ouvre l'accès des clients soirée par soirée (clientAccess).
-  let eveningShown = '';
+  // Une seule ligne, un seul lien : les chansons d'essai qui restent y sont dites aussi.
+  let eveningShown = '', eveningSeenOpen = 0;
+  const EVENING_JUST_OVER_MS = 15000;
   function renderEveningLine() {
-    const { clientAccess: access, openUntil } = S.hosted || {}, ended = S.songAllowance?.left === 0 && allowanceEnd();
+    const { clientAccess: access, openUntil, serviceEndsAt: end } = S.hosted || {}, { left } = S.songAllowance || {};
+    const ended = left === 0 && allowanceEnd();
+    if (openUntil) eveningSeenOpen = S.now;
+    // Soirée qui vient de finir, avant que l'hébergeur ne réécrive ses réglages :
+    // elle n'est pas « pas encore ouverte ».
+    const over = !openUntil && ((access?.open && end && end <= S.now) || S.now - eveningSeenOpen < EVENING_JUST_OVER_MS);
+    const link = access?.link || S.songAllowance?.link;
     // Le bloc des chansons permises a déjà son bouton : pas un second ici.
-    const html = !access || ended?.link ? '' : openUntil ? `Soirée ouverte jusqu’à ${dayAndTime(openUntil)}.` :
-      access.link ? `Soirée pas encore ouverte. <a href="${esc(access.link.url)}" rel="noreferrer">${esc(access.link.text)}</a>` : '';
+    const html = ended?.link || over ? '' : access && openUntil ? `Soirée ouverte jusqu’à ${dayAndTime(openUntil)}.` :
+      [access?.link ? 'Soirée pas encore ouverte.' : '', left ? `Encore ${left} chanson${left > 1 ? 's' : ''} pour tes essais.` : '',
+        (access?.link || left) && link ? `<a href="${esc(link.url)}" rel="noreferrer">${esc(link.text)}</a>` : ''].filter(Boolean).join(' ');
     $('eveningLine').hidden = !html;
     if (html !== eveningShown) $('eveningLine').innerHTML = eveningShown = html;
   }
-  // Chansons permises par l'hébergeur : le compte tant qu'il en reste, puis un bloc.
+  // Chansons permises par l'hébergeur : le compte tant qu'il en reste (renderEveningLine), puis un bloc.
   // Aucune permise (`max` à 0) : l'accès n'est pas ouvert, ou vient de finir. Le
   // texte de l'hébergeur, s'il en envoie un, prend la place de la phrase, avec un
   // seul bouton. Même phrase dans le guide (first-steps.js) et server.js.
@@ -2039,14 +2047,7 @@
     const { max, link } = S.songAllowance, message = max === 0 ? S.hosted?.message : null;
     return { alert: message?.level === 'alert', link: link || message?.link,
       text: message?.text || (max === 0 ? 'La file est gardée. Elle repart dès que la soirée est ouverte.' :
-        `${max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`) };
-  }
-  let allowanceShown = '';
-  function renderAllowanceLine() {
-    const { left, link } = S.songAllowance || {};
-    const html = !left ? '' : `Essai : encore ${left} chanson${left > 1 ? 's' : ''}.${link ? ` <a href="${esc(link.url)}" rel="noreferrer">${esc(link.text)}</a>` : ''}`;
-    $('allowanceLine').hidden = !html;
-    if (html !== allowanceShown) $('allowanceLine').innerHTML = allowanceShown = html;
+        `${max === 1 ? 'Ta chanson d’essai est passée.' : `Tes ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`) };
   }
   function allowanceAlert() {
     if (S.songAllowance?.left !== 0) return '';
@@ -2056,7 +2057,6 @@
   function renderHosted() {
     $('oneNight').hidden = !S.oneNight;
     renderEveningLine();
-    renderAllowanceLine();
     renderClientLink();
     if ($('appName').textContent !== appName()) $('appName').textContent = appName();
     const back = S.hosted?.backLink || null;
@@ -2124,16 +2124,17 @@
   }
   // Message de l'hébergeur (une alerte ne se ferme pas), sinon la fin de service :
   // celui qui prévient lui-même connaît la suite. Aucune chanson permise : son
-  // message est déjà dans le bloc (allowanceEnd).
+  // message est déjà dans le bloc (allowanceEnd). L'heure déjà écrite sous le titre
+  // (renderEveningLine) ne revient que dans le dernier quart d'heure.
   function hostAlerts() {
-    const { message, serviceEndsAt: end } = S.hosted || {};
+    const { message, serviceEndsAt: end, clientAccess } = S.hosted || {};
     const left = end ? end - S.now : 0;
     return [
       ...(message && S.songAllowance?.max !== 0 ? [{ key: 'host', text: message.text, link: message.link, keep: message.level === 'alert',
         cls: message.level === 'alert' ? ' rights-alert' : ' info' }] : []),
-      ...(!end || message || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin de service annoncée par l’hébergeur est passée (${hhmm(end)}) : l’application peut s’arrêter. La file n’est pas modifiée.` }]
-        : left <= 15 * 60000 ? [{ key: 'service', cls: '', text: `Fin de service dans moins de 15 minutes, à ${hhmm(end)}. La file n’est pas modifiée.` }]
-          : [{ key: 'service', cls: ' info', text: `Fin de service à ${hhmm(end)}, annoncée par l’hébergeur. La file n’est pas modifiée.` }]),
+      ...(!end || message || missedLoads > 1 ? [] : left <= 0 ? [{ key: 'service', cls: '', text: `L’heure de fin est passée (${hhmm(end)}) : l’application peut s’arrêter. La file est gardée.` }]
+        : left <= 15 * 60000 ? [{ key: 'service', cls: '', text: `Fin dans moins de 15 minutes, à ${hhmm(end)}. La file est gardée.` }]
+          : clientAccess ? [] : [{ key: 'service', cls: ' info', text: `Fin à ${hhmm(end)}. La file est gardée.` }]),
     ];
   }
 
@@ -2169,7 +2170,8 @@
         kfReady ? 'Vidage de la file en cours : vérifie KaraFun. Les nouveaux titres attendent la confirmation des retraits.' :
         'File vidée ici, mais KaraFun n’est pas connecté : ses titres en attente seront retirés dès sa connexion, avant tout nouvel envoi.',
         '<button type="button" class="btn small" data-alert-stop-clear>Arrêter le vidage</button>'],
-      ['presence', S.presencePending?.length ? `En attente de « Je suis là » pour ${S.presencePending.join(' et ')}. Sans réponse ${grace} s après la fin du titre en cours, le passage suivant chante d’abord.` : ''],
+      // Téléphones pas encore admis (soirée fermée) : personne ne peut répondre.
+      ['presence', S.presencePending?.length && S.hosted?.clientAccess?.open !== false ? `En attente de « Je suis là » pour ${S.presencePending.join(' et ')}. Sans réponse ${grace} s après la fin du titre en cours, le passage suivant chante d’abord.` : ''],
       ['removal', !S.removalPending ? '' : refusal ? `KaraFun refuse de retirer ${S.removalPending} titre${many ? 's' : ''} de sa file : ${refusal.why}. Corrige ce réglage, ${many ? 'ils partiront seuls' : 'il partira seul'}.` :
         kfReady ? `${S.removalPending} retrait${many ? 's' : ''} en attente de confirmation dans KaraFun. Vérifie sa file.` :
         S.queueClearPending ? '' : `${S.removalPending} titre${many ? 's envoyés' : ' envoyé'} à KaraFun ${many ? 'seront retirés' : 'sera retiré'} dès sa connexion.`],
@@ -3200,7 +3202,8 @@
     renderSolver();
     renderStageHistory();
 
-    patch($('stage'), liveCard(S.stage));
+    // Mêmes mots que les téléphones et l'écran de salle après « Déconnecter ».
+    patch($('stage'), !S.stage && S.kfReleased ? '<span class="muted">Le karaoké est en pause</span>' : liveCard(S.stage));
     renderStageProgress();
     renderLiveTune();
     patch($('next'), liveCard(S.next));
@@ -3358,8 +3361,10 @@
       // bulle d'un repère garde sa taille : plus haute, elle couvrait la
       // ligne du dessous et ses boutons.
       const personTitle = [q.name || q.singer || '—', stageShown ? stageDetail : ''].filter(Boolean).join('\n');
+      const words = p => [[p.stages?.solo, 'solo'], [p.stages?.duo, 'duo']].filter(([n]) => n).map(([n, word]) => `${n} ${word}${n > 1 ? 's' : ''}`).join(', ');
+      const stageWords = singers.filter(words).map(p => `${singers.length > 1 ? `${p.name} : ` : ''}${words(p)}`).join(' / ');
       const stageBadge = stageShown ?
-        `<span class="badge stage-count" role="img" title="${esc(stageDetail)}">${esc(singers.map(p => `S${p.stages?.solo || 0} D${p.stages?.duo || 0}`).join(' / '))}</span>` : '';
+        `<span class="badge stage-count" role="img" title="${esc(stageDetail)}">${esc(stageWords)}</span>` : '';
       const stageInfo = stageShown ? `<p class="row-info">${stageDetail.split('\n').map(esc).join('<br>')}</p>` : '';
       // Même téléphone que d'autres personnes (demande du 18 décembre 2026) :
       // quand ce titre passe, le bar vérifie qui monte sur scène.

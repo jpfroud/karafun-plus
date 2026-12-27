@@ -269,7 +269,8 @@ test('vrai serveur : le bouton garde la file et plus rien ne part, puis « Recon
   await new Promise(resolve => setTimeout(resolve, 5000));
   const off = await app.state();
   assert.deepEqual([off.kfReleased, off.kf.ready, off.kf.connection.phase, off.kf.queue.length], ['bar', false, 'idle', 0]);
-  assert.deepEqual(off.queue.map(q => q.source), ['helper'], 'la chanson attend dans la file');
+  assert.deepEqual(off.queue.map(q => [q.source, q.eta]), [['helper', null]], 'la chanson attend dans la file, sans heure promise');
+  assert.deepEqual([off.stage, off.nextEta], [null, null], 'bar, téléphones et écran de salle : personne sur scène');
   assert.equal((await app.staff('/api/staff/kf', { action: 'reconnect' })).status, 200);
   await app.until(s => s.kf.ready && s.kf.queue.some(item => Number(item.songId) === 11), 'envoi après « Reconnecter »');
 
@@ -323,6 +324,7 @@ test('en navigateur : demande, état calme, téléphone prévenu, lien « Fermer
   page.once('dialog', dialog => dialog.accept());
   await off.click();
   await page.locator('#kfReleased').waitFor();
+  await page.waitForFunction(() => document.getElementById('stage').textContent === 'Le karaoké est en pause');
   assert.equal(await page.textContent('#kfPill'), 'KaraFun déconnecté par toi');
   assert.deepEqual([await page.getAttribute('#kfPill', 'class'), await off.isVisible(), await page.locator('.kf-alert').count()], ['pill ', false, 0]);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'rien ne dépasse à 375 px');
@@ -334,6 +336,7 @@ test('en navigateur : demande, état calme, téléphone prévenu, lien « Fermer
   await phone.locator('#pausedBox').waitFor();
   assert.match(await phone.textContent('#pausedBox'), /en pause.*gardées/s);
   assert.equal(await phone.textContent('#stageWhat'), 'Le karaoké est en pause', 'pas de « bientôt »');
+  assert.deepEqual([await phone.textContent('#nextTxt'), await phone.textContent('#nextEta')].map(text => text.includes(':') || !text), [false, true], 'le suivant, sans heure promise');
   if (process.env.CAPTURES) await phone.screenshot({ path: path.join(process.env.CAPTURES, 'telephone.png') });
   await page.locator('#reconnectBtn').click();
   await page.locator('#kfPill.ok').waitFor();

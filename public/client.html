@@ -3527,7 +3527,7 @@
     const stageCover = stage ? cover({ title: stage.title, img: stage.img }, 'sm') : '<span class="avatar">🎤</span>';
     if (stageCover !== stageCoverShown) { $('stageCover').innerHTML = stageCover; stageCoverShown = stageCover; }
     $('stageWho').textContent = stage ? singerLabel(stage) : t('Personne sur scène');
-    $('stageWhat').textContent = stage ? fullSong(stage) : state?.karafun?.released ? t('Le karaoké est en pause') : state?.paused ? t('Petite pause.') : t('La prochaine chanson arrive bientôt.');
+    $('stageWhat').textContent = stage ? fullSong(stage) : state?.karafun?.released ? t('Le karaoké est en pause') : state?.paused ? '' /* dit par #breakBox */ : t('La prochaine chanson arrive bientôt.');
     const next = state.next || queue[0];
     $('nextBox').hidden = !next;
     if (next) {
@@ -3667,9 +3667,10 @@
         : `<button type="button" class="btn small ghost" data-duet-solo="${esc(song.entryId)}" data-guest-name="${esc(song.duo.guestName)}" data-title="${esc(song.title || '')}" ${by}>${esc(t('Chanter seul'))}</button>` }];
       // Réglages de titre : l'auteur, titre pas commencé (le serveur le dit), fonction ouverte par le bar.
       const sentTune = song => canEdit && song.canAdjust && song.entryId != null && tuneEnabled() ? [tune(song)] : [];
-      const sentMarkup = sent.length ? `<div class="song-mark">${esc(t('DÉJÀ PRÊTE DANS LA FILE'))}</div><ul class="song-stack">${sent.map(song => {
+      const allOnStage = sent.every(song => song.stage);
+      const sentMarkup = sent.length ? `<div class="song-mark">${esc(allOnStage ? t('SUR SCÈNE') : t('DÉJÀ PRÊTE DANS LA FILE'))}</div><ul class="song-stack">${sent.map(song => {
         const key = `s:${person.id}:${song.entryId}`;
-        return `<li data-song-row="${esc(key)}">${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(song.stage ? t('sur scène') : t('bientôt sur scène'))}${sentDuo(song)}${tuneBadge(song)}</div></div>${songActions(key, songName(song), [...lyrics(song), ...sentTune(song), ...sentLeave(song)])}</li>`;
+        return `<li data-song-row="${esc(key)}">${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc([withLength(song.artist || '', song), allOnStage ? '' : song.stage ? t('sur scène') : t('bientôt sur scène')].filter(Boolean).join(' · '))}${sentDuo(song)}${tuneBadge(song)}</div></div>${songActions(key, songName(song), [...lyrics(song), ...sentTune(song), ...sentLeave(song)])}</li>`;
       }).join('')}</ul>` : '';
       const readyMarkup = ready.length ? `<div class="song-mark">${esc(individual ? tp(ready.length, 'MES CHANSONS · {n} CHANSON', 'MES CHANSONS · {n} CHANSONS') : managesOne() ? tp(ready.length, 'MA LISTE · {n} CHANSON', 'MA LISTE · {n} CHANSONS') : tp(ready.length, 'SA LISTE · {n} CHANSON', 'SA LISTE · {n} CHANSONS'))}</div><ul class="song-stack">${ready.map((song, index) => {
         const duet = song.duet;
@@ -3716,8 +3717,9 @@
         const handle = editable && ready.length > 1 ? `<button type="button" class="drag-handle" data-drag-song="${esc(song.entryId)}" ${by} aria-label="${esc(t('Déplacer « {title} » (flèches haut et bas)', { title: songName(song) }))}" title="${esc(t('Fais glisser pour changer l’ordre'))}">${GRIP_ICON}</button>` : '';
         return `<li data-song-row="${esc(key)}">${handle}${cover(song, 'sm')}<div class="grow"><div class="song-title">${esc(song.title || t('Chanson'))}</div><div class="song-detail">${esc(withLength(song.artist || '', song))} · ${esc(index === 0 ? t('prochain titre') : t('à suivre'))}${duetDetail}${tuneBadge(song)}</div>${ownNote}${soloHint}</div>${songActions(key, songName(song), actions)}</li>`;
       }).join('')}</ul>`
-        // Sans rien du tout, l'état « Pas encore de chanson » le dit déjà sous le prénom.
-        : canEdit && (onStage || turn || sent.length) ? `<p class="empty-copy">${esc(t('Aucune chanson préparée.'))}</p>` : '';
+        // Sans rien du tout, l'état « Pas encore de chanson » le dit déjà sous le prénom ;
+        // un titre envoyé ou sur scène, juste au-dessus, dirait le contraire.
+        : canEdit && (onStage || turn) && !sent.length ? `<p class="empty-copy">${esc(t('Aucune chanson préparée.'))}</p>` : '';
       const invites = list(person.invites).length ? list(person.invites) : person.invite ? [person.invite] : [];
       // Avis courts (E2) : la fenêtre des demandes dit l'échéance.
       const inviteMarkup = invites.map(invite => `<div class="notice warn"><b>${esc(t('{name} propose un duo sur « {title} ».', { name: invite.fromName || t('Un chanteur'), title: invite.song?.title || t('une chanson') }))}</b>
@@ -4182,7 +4184,7 @@
       const name = singerLabel(item);
       const when = eta(item.eta);
       const source = item.waitingPresence ? t('Présence à confirmer') : item.deferred ? t('Pas encore prêt : passage repoussé')
-        : item.source === 'karafun' ? t('Prête dans KaraFun') : item.source === 'envoi' ? t('Ajout en cours') : item.future ? t('Titre suivant, après son premier passage') : '';
+        : item.source === 'karafun' ? t('Prête dans KaraFun') : item.source === 'envoi' ? t('Ajout en cours') : item.future ? t('Titre suivant, après son passage précédent') : '';
       const closing = item.afterClosing ? ` · <span class="closing-tag">${esc(t('Après la fermeture'))}</span>` : '';
       // Invitation de duo sans réponse : le titre garde sa place et partira
       // en solo si personne ne répond avant son tour.

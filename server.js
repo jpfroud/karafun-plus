@@ -1542,7 +1542,7 @@ function allowanceRefusal() {
   const { max, left } = songAllowance.view();
   if (left > 0) return 'La dernière chanson d’essai est déjà dans KaraFun. La file est gardée, elle reprend dès que la soirée est ouverte.';
   if (max === 0) return 'La file est gardée. Elle repart dès que la soirée est ouverte.';
-  return `${max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
+  return `${max === 1 ? 'Ta chanson d’essai est passée.' : `Tes ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
 }
 
 // Attente de la fin de soirée (A2, « Rien vers KaraFun tant qu'elle attend ») :
@@ -4145,12 +4145,14 @@ function publicState(person, tableId, managed = null) {
   // Chansons permises par l'hébergeur : pas d'heure pour celles qui n'ont plus de place.
   const room = songRoom();
   const paused = room <= 0 && ((!upcoming.length && !pending) || allowanceHoldsHead({ upcoming }));
+  // KaraFun lâché par le bar, ou soirée fermée : aucune heure ne tient non plus.
+  const timeless = paused || !!karafunReleased;
   const firstFreeAt = !current ? Date.now() : closingAt() != null ? stageFreeAt(current)
     : (curTr && curTr.startedAt) ? curTr.startedAt + step : Date.now() + slot / 2 + gap;
   const stage = current ? describe(current, byQid) : null;
   if (stage) stage.progress = stageProgressView(current, stage.kind, Date.now());
   const queue = upcoming.map((it, i) => ({ ...describe(it, byQid),
-    source: 'karafun', pos: i + 1, eta: paused ? null : firstFreeAt + i * step,
+    source: 'karafun', pos: i + 1, eta: timeless ? null : firstFreeAt + i * step,
     waitingPresence: i === 0 && presence?.source === 'karafun' && presenceMissingIds.size > 0,
     name: byQid.has(it.queueId) ? passageNames(byQid.get(it.queueId).sel) :
       withoutSoloGroup(it.singer || (isBattleItem(it) ? 'Battle collective' : 'KaraFun')),
@@ -4160,7 +4162,7 @@ function publicState(person, tableId, managed = null) {
     isNew: byQid.has(it.queueId) && firstPassage(byQid.get(it.queueId).sel, true),
   }));
   if (pending) queue.push({ source: 'envoi', ours: true, queueId: null,
-    pos: queue.length + 1, eta: firstFreeAt + queue.length * step,
+    pos: queue.length + 1, eta: timeless ? null : firstFreeAt + queue.length * step,
     singer: shownLabel(pending.sel), name: passageNames(pending.sel),
     title: pending.sel.song.title, artist: pending.sel.song.artist,
     ids: pending.sel.ids, kind: pending.sel.kind, song: fmtSong(pending.sel.song), singers: singersOf(pending.sel.ids),
@@ -4169,7 +4171,7 @@ function publicState(person, tableId, managed = null) {
   // plus tard. Seul le prochain reçoit l'alerte et bloque l'envoi réel.
   const ready = sched.presenceView(pending ? (pending.sel.consumedIds || pending.sel.ids) : [], pending ? pending.sel : null);
   for (const [i, v] of ready.entries()) queue.push({ source: 'helper', ours: true, queueId: null,
-    pos: queue.length + 1, eta: i < room ? firstFreeAt + queue.length * step : null,
+    pos: queue.length + 1, eta: i < room && !timeless ? firstFreeAt + queue.length * step : null,
     singer: v.label, name: v.name, title: v.song.title, artist: v.song.artist,
     id: v.ids[0], ids: v.ids, kind: v.kind, song: fmtSong(v.song), table: v.table, tableId: v.tableId,
     singers: singersOf(v.ids),
@@ -8147,7 +8149,7 @@ const handlers = {
   // Un code vide est refusé : il effaçait le code retenu sans rien connecter.
   'POST /api/staff/update': async (req, res, body) => {
     if (hosted.enabled) {
-      const error = new Error('Les mises à jour sont faites par l’hébergeur.');
+      const error = new Error('Les mises à jour se font toutes seules ici.');
       error.status = 409;
       throw error;
     }
@@ -9772,7 +9774,7 @@ function releaseKaraFun(by) {
   bridge?.disconnect();
   if (by === 'bar') bridge?.forgetLink?.();
   journalEvent('karafun.released', { by });
-  sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
+  sched.note(by === 'host' ? 'Soirée fermée : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
   appLog(`KaraFun déconnecté (${by === 'host' ? 'soirée fermée chez l’hébergeur' : 'par le bar'}).`);
   rememberCode();
 }

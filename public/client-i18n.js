@@ -329,6 +329,7 @@
       'Chanson prête dans la file': 'Song ready in the queue',
       'Chansons choisies': 'Songs chosen',
       'Pas encore de chanson': 'No song yet',
+      'SUR SCÈNE': 'ON STAGE',
       'DÉJÀ PRÊTE DANS LA FILE': 'ALREADY IN THE QUEUE',
       'sur scène': 'on stage',
       'bientôt sur scène': 'on stage soon',
@@ -462,7 +463,7 @@
       'Présence à confirmer': 'Waiting for presence check',
       'Prête dans KaraFun': 'Ready in KaraFun',
       'Ajout en cours': 'Being added',
-      'Titre suivant, après son premier passage': 'Next song, after their first turn',
+      'Titre suivant, après son passage précédent': 'Next song, after their previous turn',
       'ta chanson': 'your song',
       'ta table': 'your table',
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
