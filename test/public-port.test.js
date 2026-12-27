@@ -41,7 +41,12 @@ async function req(base, path, method = 'GET', body) {
     assert.equal((await req(PUBLIC, `${route}?key=${key}`)).status, 403, `${route} publié avec clé`);
   }
   assert.equal((await req(PUBLIC, '/api/staff/settings', 'POST', { auto: false })).status, 403);
-  assert.equal((await req(BASE, '/staff')).status, 403, 'page bar sans clé refusée');
+  // Mode PC, le lendemain : la clé d'hier ne vaut plus, la page dit quoi faire.
+  for (const route of ['/staff', '/staff?key=hier', '/print', '/affiche', '/stats']) {
+    const refused = await fetch(BASE + route);
+    assert.equal(refused.status, 403, `${route} sans clé refusée`);
+    assert.equal(await refused.text(), 'Réservé au bar. Rescanne le QR de la page du bar, ou ouvre-la sur le PC du karaoké.', route);
+  }
   assert.equal((await req(BASE, secure('/staff'))).status, 200, 'page bar avec clé');
   console.log('ok - port tunnel public : clients autorisés, bar refusé même avec clé');
 

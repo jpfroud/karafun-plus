@@ -379,7 +379,7 @@
       <h3 id="remoteAgreeTitle" tabindex="-1">Suivi à distance par <span id="remoteAgreeHost"></span></h3>
       <p class="small">Environ une fois par minute, ton application lui envoie&nbsp;: sa version, l’état de KaraFun et de la sauvegarde, si une soirée est en cours et depuis quand, le nombre de tables, de personnes présentes, de chansons en attente et passées, le bilan chiffré de tes dernières soirées, tes réglages de l’application, ceux que KaraFun transmet, où en est le guide «&nbsp;Premiers pas&nbsp;», les alertes et les pannes, et les erreurs de l’application (l’endroit et la sorte, jamais un texte).</p>
       <p class="small"><strong>Jamais</strong> un prénom, un nom de table, un titre de chanson, ton code KaraFun ni tes clés.</p>
-      <p class="small">Cette personne pourra demander l’installation d’une version publiée de l’application. Elle se fait seulement après trois heures sans aucune activité, comme avec ton bouton «&nbsp;Vérifier et mettre à jour&nbsp;». Elle ne peut rien faire d’autre, et n’entre pas dans ta page.</p>
+      <p class="small">Cette personne, ou son service tout seul, pourra demander l’installation d’une version publiée de l’application. Elle se fait seulement après trois heures sans aucune activité, comme avec ton bouton «&nbsp;Vérifier et mettre à jour&nbsp;». Elle ne peut rien faire d’autre, et n’entre pas dans ta page.</p>
       <p class="small">Tu peux arrêter quand tu veux.</p>
       <div class="row wrap"><button type="button" class="btn small primary" id="remoteAccept">Accepter</button><button type="button" class="btn small" id="remoteCancel">Annuler</button></div>
     </div>
@@ -1727,13 +1727,16 @@
 
   async function load() {
     const number = ++loadsStarted;
+    let refused = null;
     try {
       const r = await fetch('/api/staff/state' + kq, { cache: 'no-store', headers: { 'x-staff-key': key } });
+      if (!r.ok && S?.hosted) refused = await hostAnswer(r);
       if (!r.ok) throw new Error(r.status === 403 ? 'Accès réservé aux gérants.' : 'Serveur indisponible');
       const previousBattle = S?.battle?.id === undefined ? null : `${S.battle.id}:${S.battle.phase}`;
       S = await r.json();
       if (ASSIST) S = { ...ASSIST_MISSING, ...S, kf: S.kf && { ...S.kf, events: [], username: 'le compte de la file' } };
       missedLoads = 0;
+      hostSays = null;
       if (S.karafunPage) readKaraFun(S.karafunPage);
       // Mode serveur seulement : la clé de l'adresse est gardée pour cet onglet.
       if (urlKey && S.app?.mode === 'server') { try { sessionStore()?.setItem('bar-key', urlKey); } catch (_) { /* onglet sans mémoire */ } }
@@ -1758,10 +1761,11 @@
         }
       }
     } catch (e) {
+      hostSays = refused;
       const updating = updateSending || !!S?.update?.busy;
-      $('kfPill').textContent = updating ? 'Mise à jour…' : (key || ASSIST) && S?.hosted ? serviceEnded() ? 'Service terminé' : 'Service injoignable' :
+      $('kfPill').textContent = updating ? 'Mise à jour…' : (key || ASSIST) && S?.hosted ? hostSays?.asleep ? 'En veille' : doorClosed() ? 'Service terminé' : 'Service injoignable' :
         ASSIST || key ? 'Programme arrêté ?' : 'Clé du bar manquante';
-      $('kfPill').className = updating ? 'pill warn' : 'pill bad';
+      $('kfPill').className = updating || hostSays?.asleep ? 'pill warn' : 'pill bad';
       if (updating) $('serverUpdateStatus').textContent = 'Mise à jour en cours : reconnexion automatique…';
       if (S?.hosted && ++missedLoads > 1) renderAlerts();
     }
@@ -2086,12 +2090,27 @@
   // Application injoignable : l'hébergeur l'a sans doute arrêtée, la page le dit
   // et propose son lien de retour, seul endroit où continuer.
   let missedLoads = 0;
+  // Ce que l'hébergeur répond à la place de l'application, { erreur, message } :
+  // son message, le statut, et si l'espace dort ou se réveille. null : rien de lisible.
+  let hostSays = null;
+  async function hostAnswer(r) {
+    const { erreur, message } = await r.json().catch(() => null) || {};
+    const text = typeof message === 'string' ? message.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+    return text ? { text, status: r.status, asleep: ['endormi', 'reveil'].includes(erreur) } : null;
+  }
   const serviceEnded = () => !!S?.hosted?.serviceEndsAt && Date.now() + clockSkew >= S.hosted.serviceEndsAt;
+  const doorClosed = () => hostSays ? [401, 403, 404].includes(hostSays.status) : serviceEnded();
   function offlineLine() {
     if (missedLoads < 2 || !S.hosted) return '';
-    const back = S.hosted.backLink;
-    return `<div class="staff-alert offline-alert with-actions"><span>${serviceEnded() ? 'Le service est terminé : cette page ne se met plus à jour.' :
-      'L’application ne répond plus. Vérifie la connexion Internet de cet appareil. Cette page se remet à jour toute seule.'}</span>${back ? `<span class="alert-actions"><a class="btn small primary" href="${esc(back.url)}" rel="noreferrer">${esc(back.text)}</a></span>` : ''}</div>`;
+    // Connexion à refaire ou espace à réveiller : recharger mène au bon endroit, et
+    // l'icône de l'écran d'accueil n'a pas de bouton pour cela. Jamais tout seul : un
+    // texte en cours serait perdu, et un écran allumé garderait l'espace éveillé.
+    // Soirée unique finie : « Terminer ou prolonger » n'a plus de sens.
+    const { status } = hostSays || {}, back = S.oneNight && (status === 403 || !status && serviceEnded()) ? null : S.hosted.backLink;
+    const button = status === 401 || status >= 500 ? '<button type="button" class="btn small primary" data-alert-reload>Recharger</button>' :
+      back ? `<a class="btn small primary" href="${esc(back.url)}" rel="noreferrer">${esc(back.text)}</a>` : '';
+    return `<div class="staff-alert offline-alert with-actions"><span>${hostSays ? esc(hostSays.text) : serviceEnded() ? 'Le service est terminé : cette page ne se met plus à jour.' :
+      'L’application ne répond plus. Vérifie la connexion Internet de cet appareil. Cette page se remet à jour toute seule.'}</span>${button && `<span class="alert-actions">${button}</span>`}</div>`;
   }
   // Quelqu'un regarde cette page ou agit : le bar le voit toujours, avec de quoi
   // l'arrêter. Une fenêtre ouverte couvre la page et la rend inerte : le bandeau
@@ -2200,16 +2219,16 @@
     // tout de suite).
     const connection = S.kf?.connection;
     const enterCode = primary => `<button type="button" class="btn small${primary ? ' primary' : ''}" data-alert-goto="kfPanel">Saisir le code</button>`;
-    const kfAlert = S.kfReleased ? '' : !S.kf && firstCode() ? `<div class="staff-alert kf-alert info"><span>Pour commencer, relie KaraFun\u00a0: recopie ici le code affiché dans sa «\u00a0Télécommande\u00a0».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
-      !S.kf ? `<div class="staff-alert kf-alert"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions">${enterCode()}${seeButton('remote')}</span></div>` :
+    const kfAlert = S.kfReleased ? '' : !S.kf && firstCode() ? `<div class="staff-alert kf-alert with-actions info"><span>Pour commencer, relie KaraFun\u00a0: recopie ici le code affiché dans sa «\u00a0Télécommande\u00a0».</span><span class="alert-actions">${enterCode(true)}${seeButton('remote')}</span></div>` :
+      !S.kf ? `<div class="staff-alert kf-alert with-actions"><span>KaraFun n’a pas de code : aucun titre ne part.</span><span class="alert-actions">${enterCode()}${seeButton('remote')}</span></div>` :
       connection?.alert && !connection.nameConflict && !connection.canRename ? `<div class="staff-alert kf-alert${connection.canReconnect ? ' with-actions' : ''}"><span>${esc(connection.alert)}</span>${connection.canReconnect ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button></span>' : ''}</div>` :
       codeSilent() ? `<div class="staff-alert kf-alert kf-stopped${firstCode() ? ' info' : ''}"><span>Ce code KaraFun ne répond pas : aucun titre ne part. Vérifie les chiffres affichés par KaraFun, et que sa « Télécommande » est activée.</span><span class="alert-actions">${enterCode(true)}<button type="button" class="btn small" data-alert-reconnect>Reconnecter</button>${seeButton('remote')}</span></div>` :
       connection?.phase === 'stopped' ? `<div class="staff-alert kf-alert kf-stopped"><span>KaraFun fermé ou code changé : la file n’essaie plus seule, les titres ne partent plus. Ouvre KaraFun et clique sur « Télécommande », en haut : l’interrupteur doit être activé. Puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button><button type="button" class="btn small" data-alert-goto="kfPanel">Saisir le code</button>${seeButton('remote')}</span></div>` :
-      kf.down ? `<div class="staff-alert kf-alert"><span>${esc(kf.text)} : les titres ne partent plus.${connection?.remoteOff ? ' Si KaraFun est ouvert, clique sur « Télécommande », en haut : l’interrupteur doit être activé.' : ''}</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button>${connection?.remoteOff ? seeButton('remote') : ''}</span></div>` :
-      connection?.alert ? `<div class="staff-alert kf-alert"><span>${esc(connection.alert)}</span>${connection.canRename ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-rename>Prendre un autre nom maintenant</button></span>' : ''}</div>` : '';
+      kf.down ? `<div class="staff-alert kf-alert with-actions"><span>${esc(kf.text)} : les titres ne partent plus.${connection?.remoteOff ? ' Si KaraFun est ouvert, clique sur « Télécommande », en haut : l’interrupteur doit être activé.' : ''}</span><span class="alert-actions"><button type="button" class="btn small primary" data-alert-reconnect>Reconnecter</button>${connection?.remoteOff ? seeButton('remote') : ''}</span></div>` :
+      connection?.alert ? `<div class="staff-alert kf-alert${connection.canRename ? ' with-actions' : ''}"><span>${esc(connection.alert)}</span>${connection.canRename ? '<span class="alert-actions"><button type="button" class="btn small primary" data-alert-rename>Prendre un autre nom maintenant</button></span>' : ''}</div>` : '';
     // Solo : sa dernière activité aide à décider s'il est encore là.
     const goneActivity = p => { const activity = activityHtml(activityOf(personOf(p.id))); return activity ? ` ${activity}` : ''; };
-    const gone = (S.maybeGone || []).map(p => [`gone:${p.id}`, `<div class="staff-alert gone-alert" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`]);
+    const gone = (S.maybeGone || []).map(p => [`gone:${p.id}`, `<div class="staff-alert gone-alert with-actions" data-gone="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.table ? ` (${esc(p.table)})` : ''} n’a pas répondu à « Je suis là » ${esc(p.skips)} fois : « ${esc(p.title)} » a été retiré de sa liste. Cette personne est-elle encore là ?${goneActivity(p)}</span><span class="alert-actions"><button type="button" class="btn small" data-gone-present${presentPending.has(p.id) ? ' disabled' : ''}>Toujours là</button><button type="button" class="btn small danger" data-gone-leave>Marquer parti</button></span></div>`]);
     // Un prénom par téléphone : un téléphone demande à gérer une personne de
     // plus. Le bar choisit combien au plus ; son choix tient entre deux
     // rafraîchissements de la page.
@@ -2261,6 +2280,7 @@
     }
     const see = event.target.closest?.('[data-see]');
     if (see) { openGuide(see.dataset.see.split(',')); return; }
+    if (event.target.closest?.('[data-alert-reload]')) { location.reload(); return; }
     if (event.target.closest?.('[data-alert-reconnect]')) { act('/api/staff/kf', { action: 'reconnect' }, 'Reconnexion…'); return; }
     if (event.target.closest?.('[data-alert-stop-clear]')) {
       if (!confirm('Arrêter le vidage ? La file ne retirera plus les titres ajoutés directement dans KaraFun : lance-les ou retire-les toi-même dans KaraFun. Les titres envoyés par la file en seront quand même retirés.')) return;

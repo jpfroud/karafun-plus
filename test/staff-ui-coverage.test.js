@@ -304,7 +304,7 @@ async function openPage({ search = `?key=${KEY}`, hostname = '127.0.0.1', hash =
   doc.dialogFocus = dialogFocus;
   const page = { doc, world, posts: [], fetches: [], replies: {}, confirmAnswer: true, confirms: [], prompts: [],
     promptAnswer: null, opened: [], assigned: [], notifications: [], permissionRequests: 0, rings: 0, clipboard: [], clipboardWorks: true,
-    stateStatus: 200, searches: [], stored: new Map(Object.entries(storage)) };
+    stateStatus: 200, reloads: 0, searches: [], stored: new Map(Object.entries(storage)) };
   page.$ = id => {
     const el = doc.getElementById(id);
     assert.ok(el, `élément #${id} présent dans la page`);
@@ -316,7 +316,8 @@ async function openPage({ search = `?key=${KEY}`, hostname = '127.0.0.1', hash =
     page.fetches.push({ url, options });
     const [route] = url.split('?');
     if (route === '/api/staff/state') {
-      if (page.stateStatus !== 200) return json({}, page.stateStatus);
+      if (page.stateStatus === 'coupure') throw new TypeError('Failed to fetch');
+      if (page.stateStatus !== 200) return json(page.stateBody || {}, page.stateStatus);
       return json(JSON.parse(JSON.stringify(page.world)));
     }
     if (route === '/api/search') {
@@ -358,7 +359,7 @@ async function openPage({ search = `?key=${KEY}`, hostname = '127.0.0.1', hash =
     setItem: (key, value) => { if (storageThrows) throw new Error('stockage plein'); page.stored.set(key, String(value)); },
   };
   // Historique du navigateur : chaque onglet ajoute une étape ; page.back() la retire.
-  const location = { search, hostname, hash, pathname: '/staff', origin, assign: url => page.assigned.push(url) };
+  const location = { search, hostname, hash, pathname: '/staff', origin, assign: url => page.assigned.push(url), reload: () => { page.reloads++; } };
   page.history = [];
   page.windowListeners = {};
   const history = {
@@ -3295,7 +3296,7 @@ test('code KaraFun : première ouverture calme, code qui n’a jamais répondu d
   world.kfCode = { answered: false, ever: false };
   const page = await openPage({ world });
   const band = () => page.in('staffAlerts', '.kf-alert');
-  assert.equal(band().className, 'staff-alert kf-alert info', 'invitation calme');
+  assert.equal(band().className, 'staff-alert kf-alert with-actions info', 'invitation calme');
   assert.match(band().textContent, /^Pour commencer, relie KaraFun/);
   assert.deepEqual([page.$('kfPill').textContent, page.$('kfPill').className.trim()], ['KaraFun à relier', 'pill']);
   assert.equal(page.$('codeProblem').hidden, true);
@@ -3327,7 +3328,7 @@ test('code KaraFun : première ouverture calme, code qui n’a jamais répondu d
   assert.equal(page.$('codeProblem').hidden, true);
   await page.update({ kf: null });
   assert.match(band().textContent, /^KaraFun n’a pas de code/);
-  assert.equal(band().className, 'staff-alert kf-alert');
+  assert.equal(band().className, 'staff-alert kf-alert with-actions');
 });
 
 test('mode hébergé, soirée fermée : pas de « Je suis là » en attente, aucun téléphone ne peut répondre', async () => {
@@ -3368,6 +3369,94 @@ test('mode hébergé : application injoignable, la page le dit et ramène vers l
   await plain.poll(); await plain.poll();
   assert.equal(plain.$('kfPill').textContent, 'Programme arrêté ?');
   assert.equal(plain.in('staffAlerts', '.offline-alert'), null);
+});
+
+// Application fermée ou endormie : l'hébergeur répond à sa place { erreur, message }.
+test('mode hébergé : la page répète ce que dit l’hébergeur au lieu de parler d’Internet', async () => {
+  const backLink = { text: 'Terminer ou prolonger', url: 'https://exemple.fr/espace' };
+  const hosted = { appName: null, message: null, backLink, serviceEndsAt: null };
+  const open = extra => openPage({ world: { ...baseWorld(), app: { version: 'v4.1.0', mode: 'server' }, phoneBase: 'https://clients.exemple.fr', hosted, ...extra } });
+  const answer = async (page, status, body) => { Object.assign(page, { stateStatus: status, stateBody: body }); await page.poll(); await page.poll(); };
+  // Pastille, couleur, phrase, puis bouton : « Recharger », le lien de l'hébergeur ou aucun.
+  const seen = page => {
+    const pill = page.$('kfPill'), button = page.in('staffAlerts', '.offline-alert .btn');
+    return [pill.textContent, pill.className, page.in('staffAlerts', '.offline-alert span').textContent, button && (button.href || button.textContent)];
+  };
+  const ENDED = ['Service terminé', 'pill bad'], DOWN = ['Service injoignable', 'pill bad'], ASLEEP = ['En veille', 'pill warn'];
+  const NET = 'L’application ne répond plus. Vérifie la connexion Internet de cet appareil. Cette page se remet à jour toute seule.';
+  const over = 'La soirée est terminée. Pour en refaire une : exemple.fr';
+  const asleep = 'Votre espace s’est mis en veille. Rechargez cette page pour reprendre.';
+
+  const once = await open({ oneNight: true });
+  await answer(once, 403, { erreur: 'soiree_finie', message: over });
+  assert.deepEqual(seen(once), [...ENDED, over, null], 'soirée unique finie : plus rien à prolonger');
+  assert.equal(once.$('hostLink').hidden, false, 'le lien de l’en-tête reste');
+  await answer(once, 503, { erreur: 'endormi', message: asleep });
+  assert.deepEqual(seen(once), [...ASLEEP, asleep, 'Recharger']);
+
+  // Page laissée ouverte l'après-midi : l'espace dort, seule la personne recharge.
+  const page = await open();
+  await answer(page, 503, { erreur: 'endormi', message: asleep });
+  assert.deepEqual(seen(page), [...ASLEEP, asleep, 'Recharger']);
+  assert.equal(page.reloads, 0, 'jamais seule : un texte en cours serait perdu');
+  await page.click(page.in('staffAlerts', '[data-alert-reload]'));
+  assert.equal(page.reloads, 1);
+  for (const [status, erreur, message, ...expected] of [
+    [503, 'reveil', 'Votre espace se réveille.', ...ASLEEP, 'Recharger'],
+    [503, 'demarrage', 'Votre espace a du mal à démarrer.', ...DOWN, 'Recharger'],
+    [401, 'connexion', 'Connexion nécessaire.', ...ENDED, 'Recharger'],
+    [403, 'soiree_finie', over, ...ENDED, backLink.url],
+    [404, 'inconnu', 'Ce karaoké n’est pas ouvert.', ...ENDED, backLink.url]]) {
+    await answer(page, status, { erreur, message });
+    const [text, className, button] = expected;
+    assert.deepEqual(seen(page), [text, className, message, button], `${status} ${erreur}`);
+  }
+  // Plus personne ne répond, ou sans phrase à lire : la phrase d'avant, jamais l'ancien message.
+  for (const [status, body] of [['coupure'], [502], [503, { erreur: 'endormi', message: '  ' }], [403, { erreur: 'x', message: { a: 1 } }], [403, { error: 'Réservé au bar' }]]) {
+    await answer(page, status, body);
+    assert.deepEqual(seen(page), [...DOWN, NET, backLink.url], JSON.stringify([status, body]));
+  }
+  // Du texte seulement, sur une ligne, borné comme les autres textes de l'hébergeur.
+  await answer(page, 503, { erreur: 'x', message: `<img src=x>\n${'a'.repeat(400)}` });
+  assert.equal(seen(page)[2], `<img src=x> ${'a'.repeat(288)}`);
+  assert.equal(page.in('staffAlerts', '.offline-alert img'), null);
+  // Espace endormi après l'heure de fin : c'est l'hébergeur qui a raison.
+  page.stateStatus = 200;
+  await page.update({ now: Date.now(), hosted: { ...hosted, serviceEndsAt: Date.now() - 1000 } });
+  assert.equal(page.in('staffAlerts', '.offline-alert'), null, 'disparaît au premier relevé réussi');
+  await answer(page, 503, { erreur: 'endormi', message: asleep });
+  assert.deepEqual(seen(page), [...ASLEEP, asleep, 'Recharger']);
+  page.stateStatus = 'coupure';
+  await page.poll();
+  assert.match(seen(page)[2], /^Le service est terminé/);
+  // Hors mode hébergé : rien ne change, même si un relais répond ainsi.
+  const plain = await openPage();
+  await answer(plain, 503, { erreur: 'endormi', message: asleep });
+  assert.deepEqual([plain.$('kfPill').textContent, plain.$('kfPill').className], ['Programme arrêté ?', 'pill bad']);
+  assert.equal(plain.in('staffAlerts', '.offline-alert'), null);
+});
+
+// Sans cette classe, le texte se tasse à côté des boutons sur un téléphone étroit.
+test('bandeaux avec boutons : tous passent leurs boutons à la ligne', async () => {
+  const world = baseWorld();
+  const connection = { phase: 'ready', level: 'error', label: 'KaraFun', since: Date.now(), attempt: 1, canRename: false, nameConflict: null, alert: null };
+  const waiting = { phase: 'waiting-name', level: 'wait', alert: 'Nom déjà pris.', nameConflict: 'FileKaraoke' };
+  const page = await openPage({ world });
+  const kfAlert = async (changes, buttons) => {
+    await page.update(changes);
+    const el = page.in('staffAlerts', '.kf-alert'), where = el?.textContent;
+    assert.ok(el, JSON.stringify(changes));
+    assert.equal(!!el.querySelector('.alert-actions'), buttons, where);
+    assert.equal(/\b(?:with-actions|kf-stopped)\b/.test(el.className), buttons, where);
+  };
+  await kfAlert({ kf: null, kfCode: { answered: false, ever: false } }, true);
+  await kfAlert({ kf: null, kfCode: { answered: true, ever: true } }, true);
+  await kfAlert({ kf: { ...world.kf, ready: false, connection: { ...connection, phase: 'retrying' } } }, true);
+  await kfAlert({ kf: { ...world.kf, connection: { ...connection, ...waiting, canRename: true } } }, true);
+  assert.ok(page.in('staffAlerts', '[data-alert-rename]'));
+  await kfAlert({ kf: { ...world.kf, connection: { ...connection, ...waiting } } }, false);
+  await page.update({ kf: world.kf, maybeGone: [{ id: 'dora', name: 'Dora', skips: 2, title: 'Titre' }] });
+  assert.match(page.in('staffAlerts', '.gone-alert').className, /\bwith-actions\b/);
 });
 
 test('soliste sur scène : prénom seul (carte, Repères, partenaires), autres solistes hors « Même table » (lot K)', async () => {
