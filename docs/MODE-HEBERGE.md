@@ -92,7 +92,7 @@ Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton 
 - **Fermer la soirée** : `closeEveningLink` paraît dans « Plus » → « Fin de soirée ». L'application ne ferme rien elle-même : le lien mène à la page de l'hébergeur. Retire-le du fichier quand aucune soirée n'est ouverte.
 - **Soirée unique** (`oneNight: true`) : « Soirée unique : rien ne sera gardé. » sous l'en-tête. L'application ne supprime rien : c'est l'hébergeur qui efface l'exemplaire et ses données.
 - **Assistance en cours** : « Quelqu'un vous aide en ce moment », et si cette personne regarde ou peut agir. Ce bandeau ne se ferme pas ; il disparaît à l'heure `until`.
-- **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient.
+- **Application arrêtée** : une page du bar restée ouverte affiche « Service terminé » si l'heure de fin est passée, sinon « Service injoignable », avec le lien de retour. Elle se remet à jour seule si l'application revient. Quand tu réponds à sa place à `GET /api/staff/state` par `{ "erreur": "…", "message": "…" }`, elle montre `message` (texte seul, 300 caractères) : « En veille » si `erreur` vaut `endormi` ou `reveil`, sinon « Service terminé » pour un `401`, `403` ou `404`, « Service injoignable » pour un `5xx`. Pour un `401` ou un `5xx`, un bouton « Recharger » prend la place du lien de retour ; la page ne se recharge jamais seule. Une soirée unique finie (`403`) n'a aucun bouton dans ce bandeau.
 
 Les clients ne reçoivent que le nom du bar et, s'il n'en a pas, celui de l'application, sous l'icône de l'écran d'accueil ; et `clientLink`, s'il est réglé.
 

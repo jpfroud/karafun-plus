@@ -3987,8 +3987,14 @@ function songStats() {
   return songStatsRun;
 }
 
+// Page du bar refusée, le plus souvent par un lien d'avant : quoi faire, sans adresse
+// ni clé. Mode PC : le QR change à chaque démarrage. Mode serveur : mot de passe du
+// bar ou connexion de l'hébergeur, qui n'a pas toujours de QR.
+const STAFF_PAGE_REFUSED = SERVER ? 'Réservé au bar. Rouvre la page du bar en te connectant comme la première fois.' :
+  'Réservé au bar. Rescanne le QR de la page du bar, ou ouvre-la sur le PC du karaoké.';
+
 function statsRoute(p, u, req, res) {
-  if (!isStaff(req, u)) return send(res, 403, p === '/stats' ? 'Réservé au bar' : { error: 'Réservé au bar' },
+  if (!isStaff(req, u)) return send(res, 403, p === '/stats' ? STAFF_PAGE_REFUSED : { error: 'Réservé au bar' },
     p === '/stats' ? 'text/plain; charset=utf-8' : undefined);
   if (p === '/stats') return sendFile(res, 'stats.html', 'text/html; charset=utf-8');
   if (p === '/api/staff/stats/evenings') return send(res, 200, { current: journal.id, evenings: journal.list() });
@@ -9593,11 +9599,11 @@ const server = http.createServer(async (req, res) => {
       if (/^\/[tq]\/[^/]+\/?$/.test(p)) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
       if (p === '/staff') {
         if (!u.searchParams.has('key') && !isStaff(req, u) && authenticatedStaffEntry(req)) return redirectStaffEntry(res);
-        if (!staffPageAllowed(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8');
+        if (!staffPageAllowed(req, u)) return send(res, 403, STAFF_PAGE_REFUSED, 'text/plain; charset=utf-8');
         return sendFile(res, 'staff.html', 'text/html; charset=utf-8');
       }
-      if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
-      if (p === '/affiche') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'affiche.html', 'text/html; charset=utf-8'); }
+      if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, STAFF_PAGE_REFUSED, 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
+      if (p === '/affiche') { if (!isStaff(req, u)) return send(res, 403, STAFF_PAGE_REFUSED, 'text/plain; charset=utf-8'); return sendFile(res, 'affiche.html', 'text/html; charset=utf-8'); }
       // Écran de salle : une page sans secret, qui montre un code tant que le bar ne l'a pas acceptée.
       if (p === '/ecran' || p === '/ecran/') return sendFile(res, 'ecran.html', 'text/html; charset=utf-8');
       // Lecture de KaraFun par la page du bar : là seulement où le serveur la demande (browserPages).

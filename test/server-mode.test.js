@@ -537,18 +537,22 @@ test('SP5 page du bar sans clé en mode serveur : la coquille seulement, API, im
     assert.equal(res.status, 403, where);
     assert.equal(res.text.includes(f.STAFF_KEY), false, where);
   };
+  // Vrai sur le serveur du bar comme chez un hébergeur : ni PC, ni QR, ni adresse.
+  const STAFF_ONLY = 'Réservé au bar. Rouvre la page du bar en te connectant comme la première fois.';
   for (const route of ['/staff?key=faux', '/staff?key=']) {
     const denied = await get(f, route, { remote: DOCKER_REMOTE, port: f.PORT });
     refused(denied, route);
-    assert.equal(denied.text, 'Réservé au bar', `${route} : une clé fausse ou vide reste refusée`);
+    assert.equal(denied.text, STAFF_ONLY, `${route} : une clé fausse ou vide reste refusée`);
   }
   for (const remote of [...LOOPBACKS, DOCKER_REMOTE]) {
     const denied = await get(f, '/staff', { remote, port: f.PUBLIC_PORT });
     refused(denied, `port clients depuis ${remote}`);
-    assert.equal(denied.text, 'Réservé au bar');
+    assert.equal(denied.text, STAFF_ONLY);
   }
-  for (const route of ['/print', '/stats', '/qr/staff.svg', '/api/staff/state']) {
-    refused(await get(f, route, { remote: DOCKER_REMOTE, port: f.PORT }), `${route} sans clé`);
+  for (const route of ['/print', '/stats', '/affiche', '/qr/staff.svg', '/api/staff/state']) {
+    const denied = await get(f, route, { remote: DOCKER_REMOTE, port: f.PORT });
+    refused(denied, `${route} sans clé`);
+    if (!/\.svg$|^\/api/.test(route)) assert.equal(denied.text, STAFF_ONLY, route);
   }
   // Témoin : avec la clé, l'API répond.
   assert.equal((await get(f, withKey('/api/staff/state', f.STAFF_KEY), { remote: DOCKER_REMOTE, port: f.PORT })).status, 200);

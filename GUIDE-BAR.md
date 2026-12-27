@@ -1404,7 +1404,7 @@ Sur ton propre serveur seulement. Une personne de confiance peut voir de loin si
 
 **Ce qui ne part jamais** : un prénom, un nom de table, un titre de chanson, le code KaraFun, tes clés, l'adresse de tes pages, le déroulé d'une soirée. « Voir ce qui part » montre le dernier envoi, mot pour mot.
 
-**Une installation demandée** attend trois heures sans aucune activité, puis se fait comme avec ton bouton « Vérifier et mettre à jour ». Cette personne ne peut rien faire d'autre, et n'entre pas dans ta page.
+**Une installation demandée**, par cette personne ou par son service tout seul, attend trois heures sans aucune activité, puis se fait comme avec ton bouton « Vérifier et mettre à jour ». Cette personne ne peut rien faire d'autre, et n'entre pas dans ta page.
 
 **Arrêter** : « Arrêter le suivi », quand tu veux. Plus rien ne part aussitôt. Pour reprendre, il faut un nouveau code.
 
