@@ -635,7 +635,7 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 
 - L'option « Je suis là » demande confirmation à la personne qui passe **juste après** celle sur scène ; pour un duo, la réponse de l'un des deux suffit (`confirmedForTurn`).
 - Depuis v0.3.0 elle **ne bloque plus** : sans réponse `presenceGraceSec` secondes (30 par défaut) après que la scène s'est libérée, `skipUnconfirmed` laisse passer le passage suivant et marque la personne `presenceRetry` ; la prévision (`_forecast`), `select()` et `_commit` la replacent juste après ce passage, comme prochaine annoncée.
-- Depuis la v4.10.0, la scène n'attend plus une personne muette quand une autre est là (`askPresence`, `letPresentPass`, server.js) :
+- Depuis la v4.10.0, la scène n'attend plus une personne muette quand une autre est là (`askPresence`, `letPresentPass`, server.js). Décision de l'utilisateur, 27 décembre 2026, bilan chiffré vu (3 personnes sur 501 perdent un passage, 49 en gagnent un) : seulement quand « Exiger « Je suis là » » est coché. Décoché, comme d'origine, rien ne change :
   - Scène vide : dix secondes sans réponse, la demande part aussi à la suivante, puis à la suivante, quatre au plus. Pendant une chanson : à une seule de plus, 45 s avant la fin.
   - Fin d'une chanson : la prochaine garde 25 s (`PRESENCE_END_MS`), même si une autre est déjà là. Son téléphone sonne une seconde fois (`presenceNow`).
   - La mieux placée de celles qui ont répondu chante ; la personne muette revient juste après elle. Une personne demandée en second et qui ne chante pas garde sa place, sans absence comptée.

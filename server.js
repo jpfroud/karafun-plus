@@ -1287,6 +1287,10 @@ function presenceMissing(candidate) {
 const isLate = entryId => presenceLate.some(late => late.entryId === entryId && !late.counted);
 const presenceKey = turn => `${turn.song?.entryId || ''}:${sched.presenceSkipsOf(sched.people.get(turn.ids[0])) + (isLate(turn.song?.entryId) ? 1 : 0)}`;
 
+// Plus rien ne partira (option décochée, vidage, fermeture du bar, chansons
+// permises toutes prises) : personne n'est demandé, ni compté absent.
+const presenceClosed = current => !sched.opts.requirePresence || settings.queueClearPending || closingBlocksStart(current) || songRoom() <= 0;
+
 // Toutes les demandes ouvertes, la première d'abord : { turn, early, missing }.
 function presenceQuestions(first = presenceCandidate()) {
   const out = [], seen = new Set();
@@ -1296,7 +1300,7 @@ function presenceQuestions(first = presenceCandidate()) {
     if (missing.length) out.push({ turn, early, missing });
   };
   if (first) put(first, false);
-  if (!sched.opts.requirePresence) return out;
+  if (presenceClosed(analyze().current)) return out;
   for (const late of presenceLate) if (lateStands(late)) put(late.turn, false);
   if (out.length && first?.source === 'helper') {
     for (const turn of presenceEarly) if (sched.people.get(turn.ids[0])?.song?.entryId === turn.song.entryId) put(turn, true);
@@ -1327,9 +1331,11 @@ function countAbsence(turn, now, options) {
 // Laissé derrière une personne présente : ses trente secondes continuent. Sans
 // réponse à leur terme, son absence est comptée ; il reste le prochain.
 function countLateAbsences(now, current, first) {
+  if (presenceClosed(current)) presenceLate = [];
   for (const late of presenceLate) {
     if (late.counted || !lateStands(late)) continue;
-    if (bridge?.unreadable) late.dueAt = now + settings.presenceGraceSec * 1000;
+    // Comme pour la demande ordinaire (presenceMoves) : la file ne peut pas conclure.
+    if (bridge?.unreadable || !bridge?.ready || !settings.auto) late.dueAt = now + settings.presenceGraceSec * 1000;
     if (now < late.dueAt) continue;
     if (absenceCounts(late.turn, now)) countAbsence(late.turn, now, { passed: true });
     late.counted = true;

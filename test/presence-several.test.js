@@ -8,7 +8,7 @@ const { root, plain } = { root: require('node:path').join(__dirname, '..'), plai
 
 const END = Number(/PRESENCE_END_MS = (\d+)/.exec(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'server.js'), 'utf8'))[1]) / 1000;
 
-function night(t, names, { table = i => String(i + 1) } = {}) {
+function night(t, names, { table = i => String(i + 1), asking = true } = {}) {
   const f = server(root);
   t.after(() => f.close());
   let id = 0;
@@ -17,7 +17,7 @@ function night(t, names, { table = i => String(i + 1) } = {}) {
     play() {}, next() {}, remove(queueId) { this.queue = this.queue.filter(item => item.queueId !== queueId); }, snapshot() { return null; } };
   f.setBridge(bridge);
   Object.assign(f.settings, { auto: true, autoPlay: false, pushDelaySec: 0, presenceGraceSec: 30, presenceMaxSkips: 3 });
-  f.sched.opts.requirePresence = true;
+  f.sched.opts.requirePresence = asking;
   const people = names.map((name, i) => f.sched.join({ tableId: table(i), name, headcount: 5 }));
   people.forEach((p, i) => { f.clock.now += 1000; f.sched.chooseSong(p, { songId: 101 + i, title: `Titre ${name(p)}` }); });
   function name(p) { return p.name; }
@@ -32,6 +32,56 @@ function night(t, names, { table = i => String(i + 1) } = {}) {
     play() { bridge.status = { state: 'playing', current: { ...bridge.queue[0] } }; run(1); },
     end() { bridge.queue.shift(); bridge.status = { state: 'idle' }; run(1); } });
 }
+
+// L'option est décochée d'origine : tout ce fichier ne vaut que cochée.
+test('option décochée : aucune question, aucun délai, l’ordre de la file', t => {
+  const f = night(t, ['Ana', 'Bob', 'Cid', 'Dan'], { asking: false });
+  const order = ['Ana', 'Bob', 'Cid', 'Dan'];
+  assert.deepEqual(f.sent(), [101], 'le premier titre part dès la première synchronisation');
+  for (const [i, p] of f.people.entries()) {
+    assert.match(f.bridge.queue[0].singer, new RegExp(`^${order[i]} `));
+    const quiet = () => {
+      const s = plain(f.staffState());
+      assert.deepEqual([s.presencePending, s.presenceHere], [[], undefined]);
+      assert.ok(s.queue.every(line => !line.waitingPresence));
+      for (const q of f.people) assert.deepEqual(['needConfirm', 'presenceAsk', 'presenceEarly', 'presenceNow'].map(k => f.phone(q)[k] || null), [null, null, null, null]);
+    };
+    quiet(); f.play(); f.run(1); quiet();
+    if (i < 3) assert.equal(f.sent()[1], 102 + i, 'la suivante part pendant la chanson');
+    f.run(230, 5); quiet();
+    f.bridge.queue.shift(); f.bridge.status = { state: 'idle' }; f.run(1);
+    assert.equal(p.sung, 1);
+  }
+  assert.deepEqual(f.skips(), [0, 0, 0, 0]);
+});
+
+test('option décochée pendant une demande : la file enchaîne aussitôt, et personne n’est compté absent ensuite', t => {
+  const f = night(t, ['Ana', 'Bob', 'Cid']);
+  const [ana, bob] = f.people;
+  f.run(12); f.confirmPresence(bob); f.run(1); f.play();
+  f.settings.pushDelaySec = 40; // Ana n'est envoyée qu'après la fin de son ancien délai
+  f.sched.opts.requirePresence = false; f.sched.clearPresenceRetries(); // POST /api/staff/settings
+  f.run(35);
+  assert.deepEqual([f.asked(), f.sched.presenceSkipsOf(ana)], [[], 0]);
+  assert.equal(f.sched.reservedNext.personId, ana.id, 'annoncée juste après, elle le reste');
+  f.run(10);
+  assert.deepEqual(f.sent(), [102, 101], 'Ana part sans question');
+});
+
+test('plus rien ne peut partir : la personne laissée derrière n’est ni demandée ni comptée absente', t => {
+  const f = night(t, ['Ana', 'Bob', 'Cid']);
+  const [ana, bob] = f.people;
+  f.run(12); f.confirmPresence(bob); f.run(1); f.play();
+  assert.deepEqual(f.asked(), ['Ana']);
+  f.settings.auto = false;
+  f.run(40);
+  assert.deepEqual([f.asked(), f.sched.presenceSkipsOf(ana)], [['Ana'], 0], 'envoi arrêté par le bar : son délai attend');
+  f.settings.auto = true;
+  f.settings.closingAt = f.clock.now + 60000;
+  f.run(60, 5);
+  assert.deepEqual(f.asked(), []);
+  assert.equal(f.sched.presenceSkipsOf(ana), 0);
+});
 
 test('scène vide, quatre silencieux : une personne de plus toutes les dix secondes, quatre au plus ; la première qui répond chante', t => {
   const f = night(t, ['Ana', 'Bob', 'Cid', 'Dan', 'Eve', 'Flo']);
