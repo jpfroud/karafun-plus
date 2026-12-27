@@ -108,7 +108,7 @@ npm test                               # toute la suite hors ligne
 node test/run-offline.js duo           # seulement les essais dont le nom contient « duo »
 ```
 
-Node.js 26, et Java 25 avec Maven pour l'optimiseur. La suite rejoue des soirées entières, pilote de vrais navigateurs et n'approche jamais du KaraFun du bar. Tout le reste est dans [CONTRIBUTING.md](CONTRIBUTING.md).
+Node.js 26, rien d'autre. La suite rejoue des soirées entières, pilote de vrais navigateurs et n'approche jamais du KaraFun du bar. Tout le reste est dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Sécurité et données personnelles
 

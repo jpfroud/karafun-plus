@@ -48,34 +48,13 @@ Le détail de ce que [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) résume, modul
 ### Ordonnanceur
 
 - `scheduler.js` : personnes, tables, listes de titres, duos, rotation, priorité, réservation du prochain passage et prévisions.
-- La classe `Scheduler` y garde son état, les tables, personnes, titres et la vue ; ses autres méthodes sont réparties par thème dans `lib/scheduler/` (`duets.js` duos et demandes de duo, `presence.js` « Je suis là » et « Pas prêt », `staff.js` gestes du bar et placement, `solver.js` plan Timefold, `rotation.js` choix du passage `_pick` et prévision, `line.js` mode « File d'attente », `passages.js` crédits de tour, `commit` et scène ; constantes dans `common.js`) et recopiées sur `Scheduler.prototype` au chargement : même interface, mêmes noms internes.
-- Un passage repris sur un tour commencé (règle anti-série, prochain annoncé rattrapé par une arrivée) est une dette sur le tour suivant (`borrowedIds`, retours du 10 octobre).
-  - `reservedNext.borrowable` note à l'annonce si la réservation peut devenir une dette (jamais un ordre du bar, un report levé ni un passage ordinaire), et, sans bonus ni malus, un passage non emprunté d'une personne déjà comptée dans le tour (invitée de duo) ne coûte rien de plus.
-  - `turnCredit.roundCharged` garde la hausse de `roundUse` due à chaque personne du passage (l'appartenance à `roundPeople` est rendue à part), pour qu'un retrait d'invitée ne rende que celle-là.
-  - « Vider toutes les chansons » fait passer au nouveau tour l'état vivant et les reçus des titres encore en route.
-- `QueueScore.java` simule les passages intercalés, pas la réservation rattrapée.
+- La classe `Scheduler` y garde son état, les tables, personnes, titres et la vue ; ses autres méthodes sont réparties par thème dans `lib/scheduler/` (`duets.js` duos et demandes de duo, `presence.js` « Je suis là » et « Pas prêt », `staff.js` gestes du bar et placement, `plan.js` ordre gardé après un geste du bar, `rotation.js` choix du passage `_pick` et prévision, `line.js` mode « File d'attente », `passages.js` crédits de tour, `commit` et scène ; constantes dans `common.js`) et recopiées sur `Scheduler.prototype` au chargement : même interface, mêmes noms internes.
+- `turnCredit.roundCharged` garde la hausse de `roundUse` due à chaque personne du passage, pour qu'un retrait d'invitée ne rende que celle-là ; « Vider toutes les chansons » fait passer au nouveau tour l'état vivant et les reçus des titres encore en route.
 - La prévision (`readyView`, donc `presenceView`) est calculée une fois par état puis resservie à toutes les lectures (téléphones toutes les 4 s, page du bar, POST, `sync()`), et oubliée à chaque écriture de `version` (même remise à une valeur d'avant), quand le plan adopté ou un réglage lu change, ou à la fin du report « Pas prêt » ou de la confirmation « Je suis là » la plus proche : tout changement de la file doit écrire `version`, et un refus qui ne change rien ne l'écrit pas.
   - *un refus qui ne change rien ne l'écrit pas* : `createPlaceholderDurably` lève le refus du QR de l'événement, 403 complet ou 429, avant tout retour arrière, et les retours arrière de `createPlaceholderDurably` et `joinPersonDurably` ne remettent `version` que si elle a bougé.
   - Des refus répétés faisaient recalculer la prévision à chaque lecture.
-- L'empreinte de la file (`solverContextFingerprint`, lue par `_maybeRequestSolver` quand l'optimiseur est disponible ou un plan adopté) est relevée avec la prévision et resservie avec elle.
-
-### Optimiseur Timefold
-
-**Plus jamais lancé depuis la v4.4.0** (`solverEnabled: false` dans `server.js`, gardé par `test/java-jamais.test.js`) : il ne servait qu'aux modes par tours, retirés de l'application. Son code reste jusqu'à la version suivante. `/readyz` répond toujours `solver: 'available'` : l'agent de mise à jour déjà installé sur les serveurs (`deploy/update-agent.py`) refuse une version qui répond autre chose.
-
-La recherche approfondie dure 3, 8 ou 15 secondes selon la charge (30 s sur demande du bar). La soirée n'attend jamais le solveur pour fixer le prochain chanteur. La file future n'est mise à jour que si Timefold trouve un ordre meilleur (règle plus bas) ; les passes continues sans gain ne la font pas bouger. Le prochain déjà réservé reste à sa place, sauf indisponibilité ou intervention explicite du bar. Les changements rapides sont regroupés et les calculs périmés sont ignorés.
-
-- `solver/` : worker Java Timefold (`QueueScore.java` reprend la même politique que `lib/scheduler/rotation.js#_pick`) et pont Node dans `solver/bridge.js`.
-- L'ordre local est calculé **immédiatement** ; Timefold part de cet ordre et cherche mieux en arrière-plan (budget **3, 8 ou 15 secondes** selon la taille, **30 secondes** pour le bouton « Refaire l'ordre »), après une seconde de regroupement.
-- Son ordre n'est adopté que s'il est **strictement meilleur** selon la mesure locale `_planMetric` (reprises de table, retours trop rapprochés), ou si le score Timefold progresse au niveau dur ou moyen (part des tables, premiers passages) sans dégrader cette mesure et que la règle locale reproduit exactement cet ordre ; sinon il « confirme » l'ordre affiché, qui ne bouge pas.
-- **Optimisation continue** (`continuousSolver`, active avec le vrai solveur) : tant que l'empreinte de la file ne change pas, des passes de 10, 20 puis 30 s repartent du plan adopté avec une autre graine (`randomSeed`), avec les mêmes règles d'adoption ; après trois passes sans gain, la pause entre passes double jusqu'à 2 min.
-- Une vraie modification interrompt la passe ; l'ordre manuel du bar n'est jamais remplacé.
-- Sur le scénario de l'essai au bar, les passes suivantes réduisent encore nettement les reprises de table (voir `RAPPORT-TEST.md`).
-- L'interface du bar ne nomme pas Timefold (« Ordre optimisé », « Optimisation continue »).
-- Un plan survit au passage normal des chansons (réservation, envoi, fin) et n'est remplacé qu'après un changement réel.
-- Le processus Java reste actif toute la soirée : une nouvelle requête interrompt la précédente (`terminateEarly`) au lieu de redémarrer la JVM.
-- Un résultat périmé est ignoré.
-- Le benchmark reproductible `test/timefold-budget-benchmark.js` compare 1,5, 10, 15 et 30 secondes sur 90 titres : les contraintes principales progressent nettement de 1,5 à 10–15 secondes, tandis que 30 secondes n'apportent qu'un léger gain secondaire ; d'où le plafond de production à 15 secondes.
+- L'ordre gardé derrière un geste du bar (`keptPlan`, `lib/scheduler/plan.js`) vaut tant que l'empreinte de la file (`queueFingerprint`) ne change pas.
+- `/readyz` répond toujours `solver: 'available'` : l'agent de mise à jour déjà installé sur les serveurs (`deploy/update-agent.py`) refuse une version qui répond autre chose. L'optimiseur, lui, n'existe plus.
 
 ### Dialogue avec KaraFun
 
@@ -330,7 +309,6 @@ Dans `server.js` (A2 du plan du 8 novembre).
 ### Duos
 
 - La rotation place les chansons déjà chargées dans KaraFun avant les passages encore calculés.
-- Timefold impose l'ordre des titres de chaque chanteur et pénalise fortement le deuxième passage physique d'une personne lorsqu'un chanteur prêt n'est jamais passé.
 - Le **participant invité à un duo garde son propre titre et son tour**, mais sa présence sur scène compte dans l'équité et espace son retour.
 - Le chanteur qui lance le duo consomme le passage de sa chanson.
 - Un duo au sein de la même table est direct ; un duo entre tables ou avec une personne « En solo » demande l'accord de l'invité.
@@ -348,7 +326,7 @@ Dans `server.js` (A2 du plan du 8 novembre).
   - Plusieurs par personne, un par titre, depuis le 6 décembre 2026.
   - Refusé tant que `nameRequired`, sur un titre déjà en duo ou en cours d'envoi.
   - Les demandes de duo déjà faites sur le titre deviennent ses candidatures.
-  - *en « Duos uniquement », où il ne part pas* : `_openHeld` : sauté par `_pick`, donc par la prévision et la graine de Timefold, annonce libérée par `select()`, qui note au journal du bar une « Priorité » en attente pour cette raison : le geste reste noté et annulable, sa ligne en tête de l'ordre fixé, et `staffMove` garde à sa place parmi les lignes fixées une ligne placée que la file affichée ne montre pas.
+  - *en « Duos uniquement », où il ne part pas* : `_openHeld` : sauté par `_pick`, donc par la prévision, annonce libérée par `select()`, qui note au journal du bar une « Priorité » en attente pour cette raison : le geste reste noté et annulable, sa ligne en tête de l'ordre fixé, et `staffMove` garde à sa place parmi les lignes fixées une ligne placée que la file affichée ne montre pas.
   - Jamais compté absent par « Je suis là » obligatoire dans `_commit`, comme un « Pas prêt ».
 - Depuis le 6 décembre 2026, les volontaires postulent : une candidature est une demande de duo, de n'importe quelle table, celle de l'auteur comprise (jamais de duo direct sur un appel), retirée par `cancelDuetJoin` ; `duo.joinRequested`, `duo.joinCancelled`, `duo.joinExpired` et `duo.joinAnswered` portent alors `open: true`.
   - *une candidature est une demande de duo* : `requestDuetJoin`, rangée de `song.duoRequests` avec `level` : à quel point le candidat connaît la chanson, 1 « Un peu », 2 « Moyen », 3 « Beaucoup », `duetLevel` de `lib/scheduler/common.js`, montré en étoiles ★☆☆ à ★★★.
@@ -375,7 +353,7 @@ Dans `server.js` (A2 du plan du 8 novembre).
 - Les anciens journaux (premier volontaire pris d'office, `acceptOpenDuet`, `duo.openAccepted`) se rejouent tels quels.
 - `POST /api/table/duet/open/accept` d'une page en cache devient une candidature sans niveau (`applied: true` ; second appui : `ok` sans rien refaire, `_joinedOpenDuet` compris ; duo déjà formé : « Quelqu’un a déjà rejoint ce duo. » ; titre parti ou retiré : « Cette demande de duo n’est plus ouverte. ») ; pendant l'envoi, `assertNotSending` refuse candidature, choix et réouverture.
 - Fermé par son auteur (`closeOpenDuet`, `POST /api/table/duet/open/close` ou « Annuler duo », refusé en « Duos uniquement » comme un duo accepté, `assertDuoKept`), par le retrait du titre ou le départ de l'auteur (`duo.openClosed`, raison `self`, `removed` ou `left`) ; au départ de l'auteur, ses candidatures se closent d'abord comme des candidatures (`joinExpired` avec `open: true`, raison `removed`), et un invité qui part avec l'auteur (table partie) ne rouvre pas l'appel (`_removeDuetsForPerson`).
-- Les empreintes de la file (`_duetKey`) le comptent comme un solo hors « Duos uniquement » : ouvrir un titre déjà dans la liste ou fermer la demande ne relance pas Timefold et ne défait pas l'ordre du bar (un titre ouvert depuis le catalogue est un ajout à la fin de la liste : comme tout ajout, `chooseSong` laisse les lignes placées par le bar à leur place).
+- Les empreintes de la file (`_duetKey`) le comptent comme un solo hors « Duos uniquement » : ouvrir un titre déjà dans la liste ou fermer la demande ne défait pas l'ordre du bar (un titre ouvert depuis le catalogue est un ajout à la fin de la liste : comme tout ajout, `chooseSong` laisse les lignes placées par le bar à leur place).
 
 #### Ce que montrent les pages
 
@@ -429,163 +407,36 @@ En service par défaut depuis la v4.0.0 (`opts.waitLine`, `lib/scheduler/line.js
 - Décision du gérant du 19 décembre : juger la rotation sur l'attente entre la demande d'un titre et son passage, pas sur le nombre de passages, et rendre le nouveau mode actif d'office, désactivable.
 - Règle : chacun a une place, qui est une heure, `max(fin de son dernier titre à lui, heure de sa demande − avance)`, et la plus ancienne chante ; l'avance (`opts.lineHeadStartMin`, 45 min, 0 à 120) fait passer une première chanson, ou un retour après une longue pause, comme après 45 minutes d'attente, pas plus.
 - On attend depuis qu'on a quitté la scène, avec ou sans titre en liste.
-- `_pick` sert toujours d'abord le prochain annoncé et l'ordre fixé par le bar ; tant qu'un geste du bar est en vigueur, les autres lignes gardent l'ordre affiché au moment du geste, à l'espacement près (plan « manuel », comme dans les modes par tours : sans lui, la règle des tables rejouée derrière la ligne déplacée échangeait deux lignes que le bar n'avait pas touchées).
+- `_pick` sert toujours d'abord le prochain annoncé et l'ordre fixé par le bar ; tant qu'un geste du bar est en vigueur, les autres lignes gardent l'ordre affiché au moment du geste, à l'espacement près (plan « manuel » : sans lui, la règle des tables rejouée derrière la ligne déplacée échangeait deux lignes que le bar n'avait pas touchées).
 - `_lineChoose` : espacement (les passages les plus reposés d'abord, jusqu'à trois chansons), places, puis « table arrivée d'un coup » (un passage d'une autre table passe avant celui de la table qui vient de chanter s'il tient dans l'avance de chaque demande qu'il double : seule l'avance est rendue), puis l'alternance des tables (`opts.lineTableTurn`, case « Alterner les tables », en service par défaut à la demande du gérant du 20 décembre 2026) : dans le même cas, ce passage double aussi quelqu'un qui attend depuis qu'il a quitté la scène, si son attente a commencé au plus une chanson après (`LINE_TABLE_TURN_SONGS`, compté en passages et non en minutes pour que la prévision ne bouge pas entre deux lectures) et si l'échange sépare vraiment deux passages d'une même table.
 - `opts.lineFirstFirst` (case « Premiers passages d’abord », coupée par défaut, demandée le même jour pour pouvoir y revenir) range avant tous les autres les passages dont aucun chanteur n'est encore monté sur scène.
 - Bonus et malus : 10 minutes d'avance ou de retard par niveau (`LINE_BONUS_MIN`), ceux de la personne et de sa table ajoutés, bornés à ±3.
 - Le repère de la place (`placeTurn`, tour du dernier titre de la personne) est posé par `_commit`, rendu par `rollbackUnplayed`, échangé par `giveSpot` (dans ce mode, on ne cède que la place d'un titre en attente, jamais à quelqu'un qui passerait déjà devant avec sa propre place, `_lineOwnPlace` : son titre, une place déjà reçue, sinon une demande faite maintenant) et sauvegardé.
-- Les tours, dettes et cycles y restent tenus, sans fixer l'ordre.
 - Mesures de l'alternance (rejeux sans gestes du bar) : sans ses deux bornes, 13 et 6 doublements de plus par quelqu'un qui avait déjà chanté (15 octobre, 18 décembre) ; avec elles, 23 → 17 passages de suite d'une même table le 18 décembre et 10 → 6 le 19, pour un doublement de plus chaque soir, et rien le 15 octobre (une table de huit sur seize chanteurs).
 - « Premiers passages d’abord » cochée, le 18 décembre : 11 personnes au lieu de 6 restent une heure sans monter sur scène.
 - Limites connues, notées dans `TODOS.md` : pas de plafond de passages par tour pour l'invité de plusieurs duos (seul l'espacement le retient), les personnes d'une table qui domine la soirée se suivent encore, et la prévision lointaine d'une file avec bonus ou malus est une estimation.
-- Les essais écrits pour les modes par tours s'y épinglent (`test/rotation-classique.js`) ; `test/run-offline.js` rejoue en entier dans ces modes les fichiers qui mêlent les deux.
 
-### Modes par tours
-
-**Retirés de l'application en v4.4.0** (décision de l'utilisateur du 26 décembre 2026 : une option qui consomme plus se retire, et la file d'attente est aussi la plus juste). Un ancien réglage (soirée, options par défaut, page restée ouverte) passe en file d'attente : `RETIRED_OPTIONS`, `leaveTurnModes` et `POST /api/staff/settings` (`server.js`) ; le bar qui avait choisi un mode par tours le lit une fois (`settings.turnsNotice`). Ce qui suit décrit leurs règles, encore dans l'ordonnanceur jusqu'à la version suivante.
-
-Trois modes, repris dès que le bar coupe la file d'attente, mêmes champs d'API (`tableRotation`, `weightedTables`) : « Chacun son tour » (défaut, part au prorata des chanteurs prêts), « Tables à tour de rôle » (parts égales), « Compromis » (racine du nombre de chanteurs inscrits à la table). Le partage utilise l'écart entre la part méritée et les passages obtenus sur une fenêtre glissante d'environ un tour (`recentGroups`).
-
-- Changer de mode ne remet plus à zéro le tour des personnes.
-- Les chanteurs du groupe « En solo » comptent comme des groupes de rotation distincts.
+- Au plus deux passages sur scène par personne et par tour (`roundAppearanceCap`, compteur `roundApps`) quand un partenaire d'un duo ouvert est choisi ou noté.
+- Les chanteurs du groupe « En solo » comptent comme des tables distinctes ; ce groupe n'a pas de nombre de places.
 - Nom d'un passage (lot K, `Scheduler#passageLabel`) : prénoms joints par « & », puis les tables non individuelles (« Léa », « Léa & Max · Table 4 ») ; l'affichage est recalculé à partir des personnes, `sel.label` ne sert qu'à reconnaître le titre dans KaraFun.
-- Le groupe « En solo » n'a plus de nombre de places.
+- Bonus et malus (-3 à +3, par table ou par personne) : réservés au bar, jamais exposés aux clients ni au journal public.
 
-#### L'ordre des règles
-
-1. Les premiers passages de la soirée avant tout retour, les tables à tour de rôle.
-2. Une fois par tour, au plus deux passages sur scène par personne et par tour.
-3. Au moins trois autres chansons entre deux passages d'une même personne.
-4. Pas deux fois de suite la même table quand une autre peut chanter.
-5. La patience : un passage qui ferait voir deux fois le même chanteur à quelqu'un qui attend cède à un autre, quand il y en a un.
-6. La plus ancienne attente.
-7. Le plan Timefold, puis le partage du tour entre les tables selon le mode.
-
-Un passage placé par le bar passe avant toutes. Les titres suivants donnent le détail de chaque règle et ses exceptions selon le mode.
-
-#### Premiers passages et cycle des tables
-
-- Politique de rotation des modes par tours (v0.2.0, complétée le 30 septembre), dans l'ordre : premiers passages de la soirée avant tout retour.
-- Parmi eux, les tables tournent, premier de chaque table : en « Chacun son tour », un cycle où chaque table (chaque soliste « En solo » est la sienne) fait passer une personne, les tables dans l'ordre d'ajout de leur prochain titre, dans une table ses personnes dans l'ordre d'ajout.
-  - *le premier de chaque table* : décision du gérant du 26 octobre, « c'est premiers passages mais on fait tourner les tables », qui remplace premier ajouté, premier servi pur.
-  - Constat du 25 octobre : au démarrage, la première personne à ajouter un titre reculait à chaque ajout des autres, jusqu'à la 5e place sur 12, puis, en premier ajouté premier servi, les chanteurs d'une table qui ajoutaient à la suite chantaient à la suite.
-- Le cycle recommence quand toutes les tables qui ont encore un premier passage en attente y sont passées, une table qui arrive rejoint le cycle en cours (son premier passe dans ce cycle, à sa place d'ajout), une table partie le quitte.
-  - *une table partie le quitte* : `_drop`, comme le tour des tables : rouverte avec le même numéro, elle compte comme une arrivée.
-  - Un passage noté avant son départ puis annulé ne l'y remet pas, même rouverte entre-temps : chaque départ de table est numéroté, `departureSerial`/`groupDepartures` sauvegardés avec la soirée, le reçu note le dernier numéro, `_presentGroups`.
-  - Un titre revenu après le départ d'une table déjà passée dans le cycle rend quand même le cycle d'avant lui, comparé sans les tables parties depuis.
-- Un passage compte pour la table de son auteur, un duo y fait aussi passer celle de l'invitée.
-  - *un duo y fait aussi passer celle de l'invitée* : `Scheduler#firstCycle`, tables déjà passées dans le cycle en cours : calculé par `_pick` avec chaque sélection comme les tours (`firstCycle` de la sélection, appliqué par `_commit` et simulé par `_forecast`), sur tous les passages en attente, présence confirmée ou non, rendu par un passage annulé (reçu `turnCredit`), et pour la seule table de l'invitée quand elle se retire d'un duo déjà chargé (`_dropPartnerCredit` ; si ce duo fermait le cycle, celui-ci reste ouvert sans sa table, `cycleClosing`) ou encore en route vers KaraFun, envoi sans accusé ou interrompu par une mise à jour (`_dropPendingCycle`, qui corrige le cycle noté avec la sélection), sauvegardé avec la soirée (une sauvegarde plus ancienne repart d'un cycle vide), vidé par « Vider toutes les chansons » (reçus et cycle noté des titres encore en route compris : un titre retiré ensuite sans être chanté ne rend pas le cycle d'avant) et une nouvelle soirée (les reçus des titres de la soirée close encore suivis n'ont plus rien à rendre, `turnCredit.rolledBack`, et ses départs de tables sont oubliés).
-    - *présence confirmée ou non* : `waiting` de `_pick`, comme la fin du tour et les personnes dues : avec « Je suis là » obligatoire, `select()` ne voyait que le prochain annoncé, le cycle repartait vide après chaque passage et un habitué intercalé, annoncé comme une dette, ouvrait un tour neuf.
-  - Exemple de référence, `test/first-come-order.test.js` : S1, A1, B1, A2, C1, A3, B2, A4, C2, B3, C3, S2 ajoutent dans cet ordre et passent S1 A1 B1 C1 S2 A2 B2 C2 A3 B3 C3 A4.
-- L'ordre d'ajout est l'heure où l'attente de l'auteur a commencé, celle de l'auteur pour un duo.
-  - *l'heure où l'attente de l'auteur a commencé* : `readySince`, posée avec `readySerial` par `Scheduler#_startWait`, mêmes exceptions : titre échangé sans passage, retrait faute de « Je suis là ».
-  - Deux ajouts dans la même milliseconde gardent leur ordre.
-  - Sauvegardée avec la personne, une sauvegarde plus ancienne prend son heure d'entrée dans la file `waitingSince`, au plus l'heure de la reprise (un titre envoyé à KaraFun y a une heure provisoire à venir, qui datait ensuite chaque demande des minutes trop tard).
-  - Une sauvegarde faite sur une horloge en avance sur celle de la reprise voit ses débuts d'attente, ses fins de passage (`stageEnds`) et l'heure du choix d'un envoi en cours reculer ensemble du même écart, la plus tardive à l'heure de la reprise, avec toutes leurs copies : place cédée à quelqu'un encore sans titre (`givenWait`), reçus des titres suivis (`turnCredit`) et reçus d'avant un duo noté par le bar (`staffDuo.creditBefore`, `inFlight[].creditBefore`, sur les titres suivis et dans l'historique de scène), et `_readyClock` repart de la plus tardive de ces heures, fins de passage et choix d'envoi compris (sans elles, une demande faite après la fin d'un titre, l'horloge du PC reculée depuis la reprise, était datée avant cette fin et passait devant le titre suivant de son chanteur) : les demandes faites ensuite sont datées à leur heure, sur la même horloge que les fins de passage (limite connue : un recul de l'horloge en pleine soirée, sans redémarrage, date encore les demandes après l'heure de l'horloge, jusqu'à ce qu'elle ait rattrapé ce recul).
-    - *et l'heure du choix d'un envoi en cours* : `pickedAt`, prise sur la même horloge, `_readyMark`, et comparée par `_commit` aux débuts d'attente pour savoir si une table est arrivée pendant l'envoi du passage qui fermait le cycle : sur l'horloge du PC, une heure reculée après le choix faisait manquer l'arrivée, une heure reculée avant le choix, pas encore rattrapée, faisait prendre pour des arrivées des demandes d'avant le choix.
-    - La prévision applique la même règle au passage en cours d'envoi, `_cycleAfterSend`, que `_commit` appelle aussi, pour que la file affichée pendant l'envoi soit celle d'après l'accusé.
-    - *reçus d'avant un duo noté par le bar* : `restoreNight`, dès une seconde d'avance : des ajouts de la même milliseconde prennent chacun la suivante.
-    - Avertissement au journal.
-    - Le plan Timefold repris garde sa validité, mêmes rangs d'ajout, avec l'empreinte de la file corrigée, comme les plans gardés avec les gestes du bar, `manualChanges[].planBefore`, dont l'empreinte est recalculée sous l'état d'avant chaque geste quand elle y était valable, `gesturePrints` : l'annulation exacte d'un geste rend encore le plan affiché avant lui.
-  - Rendue par un passage annulé comme `readySerial`.
-- En « Chacun son tour », après la patience et avant la règle des tables (qui ne fait plus que départager) et le plan Timefold, et la patience reproduit cet ordre aux tours suivants.
-- En « Tables à tour de rôle » et « Compromis », la part des tables d'abord, l'ordre d'ajout départage à part égale, avant la taille de la table et l'ordre de `Q` (la part y fait déjà tourner les tables : le cycle n'y joue pas ; il ne changerait que des parts égales, dans l'exemple de référence C2 avant A3 et C3 avant A4).
-- Un passage placé par le bar (priorité, glisser-déposer, plan « manuel ») passe toujours avant.
-- Un bonus n'avance pas un premier passage en « Chacun son tour » (il joue dès le tour suivant).
-- Timefold reçoit le rang d'ajout de chaque auteur (`addedOrder`) et les tables déjà passées dans le cycle (`firstCycle`, qu'il simule le long du plan).
-- `QueueScore.java` pénalise un premier passage servi hors du cycle des tables ou avant un autre ajouté plus tôt dans le cycle (medium 3 000 en « Chacun son tour », entre la patience et la règle des tables, qui ne compare alors que ce premier passage ; 200 à part égale dans les modes de tables, sans le cycle ; sans `addedOrder`, ancien client, pas de règle ; sans `firstCycle`, le cycle part vide).
-
-#### Tour, espacement et tables
-
-- Une fois par tour (crédit de tour ajusté par bonus/malus).
-- Au plus **deux passages sur scène par personne et par tour** (`roundAppearanceCap`, compteur `roundApps` sauvegardé et annulé avec un passage non chanté), les duos au-delà attendant le tour suivant et les personnes privées de passage par ce plafond passant en tête du tour suivant (liste `roundOwed`, sauvegardée, gardée jusqu'au passage de chacune, même avec un invité déjà monté dans le tour).
-- Un duo noté par le bar après l'envoi rejoint le reçu du titre (annulé avec lui) et libère le prochain annoncé qu'il ferait dépasser le plafond.
-- Au moins **trois autres chansons** entre deux passages d'une même personne (`spacingSongs`) quand un autre passage du tour le permet sans reprise de table, un premier passage pouvant ainsi attendre trois chansons au plus.
-- Pas deux fois de suite la même table quand une autre peut chanter (en « Chacun son tour », sauf pour la patience).
-- Option `interleaveArrivals` (active par défaut) : quand tous les passages prioritaires viennent de la table qui vient de chanter, une personne d'une autre table peut s'intercaler si elle n'a chanté avant aucune personne encore en attente depuis son dernier passage (`readySerial`).
-  - Ainsi une grande table arrivée tard ne monopolise pas le micro et personne ne chante deux fois pendant l'attente d'un nouveau.
-  - En « Chacun son tour », « prioritaires » veut dire tous les premiers passages en attente : tant qu'un nouveau d'une autre table attend aussi, la règle ne joue pas, et le cycle des tables le fait passer juste après le premier de la grande table.
-  - Ensuite il ne reste que les premiers passages de la grande table, et les habitués s'intercalent de nouveau.
-  - *les habitués s'intercalent de nouveau* : scénario de référence, une table de six puis un nouveau d'une autre table : T1 X1 T2 R1 T3 R2 T4 R3 T5 R4 T6.
-  - En premier ajouté, premier servi pur, la grande table enchaînait ses six titres avant le nouveau, et le premier habitué passait de la 2e à la 8e place.
-- Un passage ainsi intercalé, déjà dans le tour, est pris sur le tour suivant (dette : `_useRound` avec `borrowed`, `roundUse` à 2, puis la personne est pré-comptée dans `roundPeople` après `_resetRound`).
-  - Une dette (passage emprunté, ou malus) vaut pour le ticket du débiteur.
-  - Invité du duo d'un auteur encore neuf dans le tour, il ne compte dans le tour (`inRound` de `_pick` : passages neufs de `fairest`, repli de l'espacement ; `repeats` dans `QueueScore.java`) qu'une fois réellement monté sur scène dans ce tour (`roundApps`), sinon l'auteur, qui ne doit rien, passerait en fin de tour (soirée du 15 octobre : un duo attendu 72 min).
-  - Auteur déjà compté dans le tour (passage ou dette) : la dette de l'invité compte encore, le duo ne devient pas un passage neuf (sinon passage gratuit pour l'auteur ou dette effacée).
-  - La fin du tour (`blocked`, `allIn` côté Java), `roundOwed` et `borrowedIds` gardent l'appartenance comptable (`roundPeople`).
-
-#### Patience
-
-- Patience (`_patient`, retours du 12 octobre) : après l'anti-série et avant le plan Timefold, parmi les passages permis, ceux qui font voir un double au moins de personnes prêtes (un chanteur déjà passé depuis le début d'attente `max(dernier passage, readySerial)` d'une autre), sa priorité dépend du mode (choix du bar après le 12 octobre) : « Chacun son tour » avant la règle des tables, qui ne fait plus que départager.
-- « Tables à tour de rôle » et « Compromis » après la règle des tables, parmi les passages des autres tables.
-- Un bonus peut doubler, sauf juste après sa chanson (son dernier passage compte tant qu'il n'est pas reposé, `serial - 2`), et ses passages en plus sont étalés (voir « Bonus étalé » plus bas), l'invitée reposée d'un bonus reposé est exclue avec lui (`carried` de `_patient`, `lastSung` côté Java ; fusion du 26 octobre : l'auteur à bonus, dernier du premier tour en premier ajouté premier servi, voyait chaque duo retenu jusqu'à la fin du tour par la patience de son invitée, et son titre suivant passait deux chansons après, puis vingt), un malus n'est pas protégé.
-- Le plan « manuel » du bar (staffMove) passe avant la patience.
-- En « Chacun son tour », dès le 2e tour l'ordre reprend donc celui du tour précédent, et l'écart de part ne fait plus que départager.
-- Un titre échangé sans passage entre le retrait et l'ajout, ticket resté dans la file, garde `readySerial` (`emptiedAt`, effacé à chaque passage et gardé dans le reçu `turnCredit.emptied`).
-- Un passage annulé rend à la personne dont le titre est parti son `readySerial` (pas à l'invitée d'un duo) et rend l'échange en cours.
-
-#### La plus ancienne attente
-
-- À patience égale, la plus ancienne attente d'abord : début d'attente de l'auteur `max(dernier passage, readySerial)`, comme la patience, et à compteur égal à l'heure, comme l'« attente sans monter sur scène » des statistiques : la fin de ce passage sur scène et les demandes à leur `readySince` (`waitKey` de `_pick`, `_waitSince` : au plus tôt la fin du dernier passage, même pour un titre redemandé pendant ce passage, au compteur de celui-ci) : une demande faite pendant la chanson passe avant le titre suivant de son chanteur, même redemandé pendant elle, une demande faite après sa fin (pause du bar) après lui (soirée du 24 octobre : une demande de 01:32:54, faite pendant un passage de 01:30:56 fini à 01:33:35, cédait le dernier titre de la soirée au deuxième titre de ce chanteur, arrivé à 01:25).
-  - *la plus ancienne attente d'abord* : soirées des 23 et 24 octobre, analyse contre-vérifiée : une demande de 23:23 passait devant une demande de 23:13, attendue 107 min en tout.
-  - Un retour qui redemandait un titre à 00:37 chantait à 00:47 devant onze personnes qui attendaient depuis 16 à 88 min.
-  - « il faut toujours mesurer le délai à partir duquel quelqu'un demande une chanson », le gérant.
-  - *la fin de ce passage sur scène* : `Scheduler#stageEnds`, tour → heure de fin, notée par `endStage` même quand le bar a vidé l'historique de scène, sur l'horloge des débuts d'attente, `_readyStamp`, qui ne recule jamais : une horloge du PC qui recule pendant la chanson ne date plus sa fin avant une demande faite pendant elle.
-  - Sauvegardée avec la soirée, reprise de l'historique de scène d'une sauvegarde plus ancienne.
-  - Passage pas encore fini, sur scène, envoyé ou prévu : après toute demande, `_stageEnd`.
-- En « Chacun son tour », après la patience et le cycle des premiers passages, avant le plan, la part et la règle des tables, qui ne départagent qu'ensuite (un passage placé par le bar reste en lice).
-- Dans les modes de tables, la part et la règle des tables d'abord, puis la même règle, avant la taille de la table.
-- Comme pour la patience, un malus n'est pas protégé (il passe après les autres) et un bonus reposé (deux passages depuis le sien) reste en lice (il chante plus souvent).
-- Un bonus (poids w > 1) déjà monté sur scène attend w fois plus vite (`serial + 1 - (serial + 1 - début) × w`, comme son rythme étalé n/w), pressé (`pressed`, rendu faute de place avant son rythme, voir « Bonus étalé ») au moins un tour entier (`serial + 1 - n`), et à attente égale le plus fort bonus du passage passe d'abord (celui d'une invitée compte pour son duo), puis l'heure.
-  - *l'heure* : fusion du 26 octobre : sinon, à part égale, un +3 cédait sa place à toute personne de sa table qui attendait depuis plus longtemps, écarts 2 puis 9 sur dix chanteurs en « Tables à tour de rôle », et le propre titre d'une invitée à bonus passait devant son duo, que l'espacement repoussait de trois chansons.
-- `QueueScore.java` : même règle.
-  - *même règle* : `waitKey`, attente pondérée et bonus comparés au millième dans les deux copies : un poids composé, 1,5 × 0,8 = 1,2000000000000002, départageait en Node une égalité exacte au profit du plus faible bonus.
-  - Clés comparées par `Arrays.compare`.
-  - Avec `readyAt`, les derniers passages et `addedOrder`, rang de l'heure où l'attente de chaque auteur a commencé (`_waitSince`) : sa demande, ou la fin de son dernier passage si elle est plus tardive, titre redemandé pendant ce passage compris.
-  - Un passage du plan n'est pas encore fini.
-  - Medium 3 000 en « Chacun son tour », 200 à part égale dans les modes de tables.
-- Une demande faite pendant qu'un passage est envoyé à KaraFun mais pas encore commencé sur scène prend le début d'attente d'avant ce passage, qui compte comme venu après elle.
-  - *qui compte comme venu après elle* : `Scheduler#_waitSerial` : `unstartedTurn`, tour du passage envoyé, posé par `_commit`, effacé par `recordStage` à son début, par `songEnded` d'un passage de ce tour ou d'après (le tour du passage noté sur scène, pas le dernier passage de ses chanteurs, déjà relevé par l'envoi de leur titre suivant quand le bar donne « Priorité » à la personne sur scène : une demande faite entre les deux titres comptait sinon d'après celui qui n'avait pas commencé), par son annulation.
-  - Sauvegardé avec la soirée.
-  - Soirée du 23 octobre : demande de 23:13:38, passage envoyé à 23:12:12 et chanté à 23:15:05.
-- Son heure `readySince` est déjà d'avant le début de ce passage.
-
-#### Compromis
-
-- En « Compromis », la part d'une table suit la racine de ses chanteurs inscrits, titre prêt ou non (titre en attente, prêt ou non, ou déjà chanté un de ses titres ce soir ; ne comptent pas : une personne partie (`leave` : « Parti » du bar, ou `POST /api/leave`, qu'aucune page n'appelle), ni un prénom ou un ticket sans titre en attente qui n'a encore chanté aucun de ses titres, l'invitée d'un duo ne comptant que pour ses propres titres) (`_registeredWeights`, envoyé à Timefold en `groupSizes`).
-- En mode « Compromis », la part d'une table se calcule sur ses chanteurs inscrits, titre prêt ou non (demande du bar du 12 octobre) : une personne marquée partie ne compte plus, quel que soit l'effectif déclaré ; une personne partie sans être marquée compte encore.
-- En « Compromis », l'empreinte du plan Timefold inclut les chanteurs inscrits.
-- Même règle dans `QueueScore.java`.
-
-#### Bonus et malus
-
-- Bonus/malus (-3 à +3) par table ou par personne : réservé au bar, jamais exposé aux clients ni au journal public ; il change la fréquence (crédit de tour 1/poids) et la part de la table, jamais la priorité des premiers passages.
-- Bonus étalé (retour du 23 octobre, « le bonus ne fait rien » : +3 chantait deux fois à quatre chansons d'écart puis attendait tout le tour suivant) : une personne de poids w > 1 (bonus de la personne × bonus de sa table) dont le tour n'est pas fini ne repasse qu'environ n/w passages après son dernier, n étant le nombre de personnes du tour en cours (titre prêt, ou déjà montées sur scène dans ce tour), y compris pour son premier passage d'un tour neuf (`early` et `unhurried` dans `_pick`, appliqués après `fairest` et dans le repli de l'espacement ; même règle dans `QueueScore.java`, -5 000 comme hors des choix équitables).
-  - Elle n'est plus retenue quand le tour n'a plus la place des passages qu'elle lui doit encore, ceux de son crédit plus les duos neufs où elle est invitée, et l'espacement passe avant.
-  - Rendue ainsi avant son rythme, elle est pressée (`pressed`) : son attente compte comme un tour entier dans la plus ancienne attente d'abord (sinon elle laissait passer toutes les attentes plus anciennes et finissait collée à son duo de fin de tour).
-  - *les duos neufs où elle est invitée* : un seul : plus aucun autre passage neuf.
-  - k ≥ 2 : au plus k × max(`BONUS_SPREAD_MIN_SPACING`, `spacingSongs`) autres, plancher fixe de trois chansons (`lib/scheduler/common.js`, pendant Java `QueueScore.BONUS_SPREAD_MIN_SPACING`, et non la valeur par défaut de l'option), en ne comptant que les passages neufs sans personne du passage retenu.
-  - Sinon son titre passait juste avant le duo de fin de tour où elle est invitée, à deux chansons d'écart.
-- Seuls ses propres titres sont retenus : invitée d'un duo, elle ne retarde pas la personne qui l'invite, comme pour un malus ; le duo compte seulement comme son dernier passage (avant : le duo de Gus attendait le rythme étalé de Bea, jusqu'à un passage de moins).
-- Le total ne change pas (+3 ≈ ×2), le malus non plus (il saute des tours).
-- Une dette (passage intercalé) se rembourse avant que le bonus se voie.
-- Limite connue : plusieurs bonus en même temps restent moins réguliers (n compte les personnes, pas leurs passages en plus ; trois +3 sur dix personnes : écarts de 4 et 9 pour l'un d'eux, comme avant ; en « Compromis », un auteur à +3 qui invite la même personne un titre sur deux voit ses écarts dériver de 11/11 à 4/19 au fil des tours, déjà avant la fusion du 26 octobre).
-- La page du bar affiche sous le réglage ce que fait le niveau choisi (`bonusHelp`), pour une personne avec le bonus de sa table (les poids se multiplient : +3 à une table à −3 passe comme les autres).
+Les modes par tours (« Chacun son tour », « Tables à tour de rôle », « Compromis ») et leur optimiseur ont été retirés, de l'application en v4.4.0 puis du code (décision de l'utilisateur du 26 décembre 2026 : une option qui consomme plus se retire, et la file d'attente est aussi la plus juste). Un ancien réglage (soirée, options par défaut, page restée ouverte) passe en file d'attente : `RETIRED_OPTIONS` (`lib/scheduler/common.js`), `leaveTurnModes` et `POST /api/staff/settings` (`server.js`) ; le bar qui avait choisi un de ces modes le lit une fois (`settings.turnsNotice`). La sauvegarde écrit encore vides `roundGroups`, `tableServeCounts` et `duetCooldowns`, qu'une version précédente exige.
 
 #### Prochain annoncé
 
 - Une place **annoncée comme la prochaine après la scène** est réservée ; un nouvel arrivant ou un recalcul ne doit pas la lui retirer.
 - Un départ, un titre retiré ou une action explicite du bar peuvent encore changer cette place.
-- Les autres rangs et heures restent des prévisions, qui peuvent bouger après changement d'état et à la publication du nouveau résultat Timefold.
+- Les autres rangs et heures restent des prévisions, qui peuvent bouger après changement d'état.
 - L'interface distingue « Dans KaraFun », « Titre suivant » et les autres titres « À venir » ; la place et l'heure des titres futurs sont indicatives.
 
 ### Gestes du bar sur la file
 
 - Le bar peut avancer un titre avec « Priorité », déplacer des passages par glisser-déposer et annuler ses interventions manuelles une par une ou toutes.
-- Depuis v0.2.0, **seule la ligne déplacée bouge** : l'ordre affiché des autres est figé (plan « manuel ») jusqu'au prochain changement réel, et Timefold n'est pas relancé.
+- Depuis v0.2.0, **seule la ligne déplacée bouge** : l'ordre affiché des autres est figé (plan « manuel ») jusqu'au prochain changement réel.
 - **Un geste du bar a la précédence sur le calcul** (demande du gérant après la soirée du 23 octobre, où chaque titre ajouté par quelqu'un d'autre effaçait ses déplacements) : la ligne placée et celles devant elle (`manualOrder`, jusqu'à la dernière ligne d'un geste encore valable de `manualChanges`) gardent leur ordre jusqu'à ce que leur titre parte vers KaraFun, que la liste de la personne soit vide (un titre remplacé, réordonné ou retiré avec un titre suivant garde la place ; un retrait faute de « Je suis là » la perd), qu'elle parte, ou que le bar annule ou redéplace.
   - La place avance quand les passages au-dessus partent (4 → 3 → 2 → 1).
-- Ni un titre ajouté, ni une arrivée, ni un duo, ni un changement de mode de rotation, ni un plan Timefold (rangées fixées par `pinnedUntil`, optimisation continue comprise) ne passent devant ; les titres après la dernière ligne placée sont recalculés au prochain changement réel.
+- Ni un titre ajouté, ni une arrivée, ni un duo ne passent devant ; les titres après la dernière ligne placée sont recalculés au prochain changement réel.
 - Plusieurs gestes se cumulent.
 - Les gestes, l'ordre fixé et la priorité sont gardés dans la sauvegarde de la soirée.
 - Une priorité ne déplace pas les titres déjà dans KaraFun, sauf le retrait confirmé par le bar décrit plus bas.
@@ -600,7 +451,7 @@ Un passage placé par le bar passe avant toutes. Les titres suivants donnent le 
   - Un duo revenu dans la liste de son auteur présent, `putBackFirst`, garde son reçu, rendu à son auteur parti, absent à l'appel, il ne l'a plus.
 - **Une ligne placée par le bar dont la personne monte sur scène avant elle retrouve le calcul** (décision du gérant du 26 octobre : « si je place quelqu'un, mais que pour une raison ou une autre il passe devant son propre passage que j'ai positionné, alors il faut le recalculer ») : invitée d'un duo parti vers KaraFun (au `commit`, quand le duo est envoyé ; tant qu'il ne l'est pas, il peut être annulé et la place tient), duo improvisé noté au bar (`staffCountPartner`), priorité donnée au duo où elle est invitée, quel que soit son rôle.
 - `Scheduler#_endPlaced` (appelé par `_unpinSingers`) : sa ligne quitte l'ordre fixé (`_unpinManual`), sa priorité est levée (`reservedNext.byStaff`), le geste sort des gestes annulables avec une note au journal du bar (« Léa chante avant la place donnée par le bar : sa ligne retrouve le calcul », ou « … avant sa priorité … »), et les autres gestes restent.
-- Le plan affiché (ordre « manuel » ou Timefold, dont les rangées fixées `pinnedUntil` plaçaient encore la ligne) est abandonné, même au passage d'un titre (`_carryPlanAcross` ne le reporte pas) : le calcul local et un nouveau Timefold repartent de l'ordre fixé qui reste.
+- L'ordre gardé est abandonné, même au passage d'un titre (`_carryPlanAcross` ne le reporte pas) : le calcul repart de l'ordre fixé qui reste.
 - Seule la personne de la ligne compte (l'auteur du titre) : l'invitée d'un duo placé qui chante ailleurs avant lui ne met pas fin au geste.
 - Un geste fait après le départ du duo (titre déjà chargé dans KaraFun) tient.
 - **Si la personne ne monte finalement pas sur scène, le geste revient** : `_endPlaced` rend de quoi le rétablir (gestes, ordre fixé, priorité, `serial`), gardé dans le reçu du passage (`sel.placedUndo`, sauvegardé avec `tracked`) ou du duo noté (`staffDuo.placed`).
@@ -626,7 +477,7 @@ Un passage placé par le bar passe avant toutes. Les titres suivants donnent le 
 #### Priorité avant un titre déjà chargé
 
 - **Priorité avant un titre déjà chargé** (décision du gérant du 26 octobre) : quand un titre de la file attend dans KaraFun, seul, pas commencé ni sur scène (`priorityPullCheck`, `staffState().priorityPull`), le bouton « Priorité » de la page du bar (aussi sur le premier passage libre) ouvre la question « Faire passer Léa avant « titre » ? » dans une fenêtre de la page (`priorityDialog`, trois choix : avant, juste après, Annuler : le confirm() d'avant faisait d'« Annuler » une priorité juste après, sans moyen de renoncer), seulement pour les lignes que le serveur accepterait (`priorityPull.lineIds`, calculé par `priorityPullRefusal`, la règle de ligne de `priorityPullFor` : la page n'en garde plus de copie).
-- « Avant », `POST /api/staff/move` reçoit `{ priority: true, pullLoaded: true, queueId }` : le titre sort de KaraFun par le chemin de « Pas prêt » (`pullFromKaraFun(tr, 'priority', { forId })`, retrait confirmé par la file réelle de KaraFun avant de reprendre les envois, renvoyé toutes les 20 s, alerte au bar après 45 s ; ligne KaraFun « Sort de KaraFun », `leaving`), la priorité est notée comme un geste, puis `restorePulled` → `requeueUnplayed` → `Scheduler#yieldToPriority` : un report d'une chanson marqué `afterPriority` (même mécanique que le titre d'un « Pas prêt » qui devient prochain annoncé dans `_commit`, `_forecast`, `select`, rangées fixées de Timefold, jamais compté absent), qui n'est pas un « Pas prêt » de sa personne : ni décompte de `DEFER_MAX`, ni `defer.*` au journal de soirée (`_endDeferral`), ni « Je suis prêt » / « Encore une chanson » (`deferralFor` l'ignore), repère « Après la priorité » au bar.
+- « Avant », `POST /api/staff/move` reçoit `{ priority: true, pullLoaded: true, queueId }` : le titre sort de KaraFun par le chemin de « Pas prêt » (`pullFromKaraFun(tr, 'priority', { forId })`, retrait confirmé par la file réelle de KaraFun avant de reprendre les envois, renvoyé toutes les 20 s, alerte au bar après 45 s ; ligne KaraFun « Sort de KaraFun », `leaving`), la priorité est notée comme un geste, puis `restorePulled` → `requeueUnplayed` → `Scheduler#yieldToPriority` : un report d'une chanson marqué `afterPriority` (même mécanique que le titre d'un « Pas prêt » qui devient prochain annoncé dans `_commit`, `_forecast`, `select`, jamais compté absent), qui n'est pas un « Pas prêt » de sa personne : ni décompte de `DEFER_MAX`, ni `defer.*` au journal de soirée (`_endDeferral`), ni « Je suis prêt » / « Encore une chanson » (`deferralFor` l'ignore), repère « Après la priorité » au bar.
   - Un « Je suis là » déjà donné pour ce titre tient.
   - `restorePulled` → `requeueUnplayed` : rollback avec `requeue` : crédits, début d'attente et place dans la file rendus.
   - Un « Pas prêt » que l'envoi de ce titre avait levé ne revient pas pour une personne qui chante sur une ligne où le bar a agi depuis (la sienne, ou le duo dont elle est l'invitée : `_singsOnLine`), priorité en cours ou geste noté après ce passage, et une priorité du bar n'y est jamais libérée.
@@ -709,7 +560,6 @@ Une priorité qui passe devant des annonces déjà faites les garde derrière el
 ##### Prévision et plan
 
 - La prévision simule aussi la coupe de l'ordre fixé quand une ligne placée part avant les lignes fixées devant elle (`_forecast`, `sim.manual`).
-- L'épinglage de Timefold passe par-dessus une personne sautée arrivée au bout de son attente entre la priorité et sa chaîne.
 - La prévision crée le simple report d'un titre retiré après la règle des personnes sautées, comme `_commit`.
 - À l'accusé d'un passage, une annonce faite pendant son envoi (hors priorité du bar) dont la ligne y chante n'est pas la prochaine, ni celles d'après qui ne peuvent pas le suivre (`_commit`, et la prévision pendant l'envoi).
 - La prévision libère une annonce de la file retenue par le « Pas prêt » de l'invitée de son duo comme select (`guestHeld`), et, quand plus rien ne peut chanter, montre d'abord ce que l'annonce ferait partir.
@@ -944,7 +794,7 @@ Demande du 18 décembre 2026 : sur PC, même à 1920 px, « Premier passage » �
 - Bouton Retour d'Android géré par l'historique du navigateur (onglets, sélections du catalogue, fenêtres ; second appui rapide pour quitter depuis l'écran de départ).
 - « Pas prêt » (`Scheduler#deferPassage`, champ `deferral` de la personne, porté par le titre comme `presenceRetry`) : le passage laisse passer `remaining` chansons sans perdre son tour, puis devient `reservedNext` dans `_commit`, jamais juste après un passage où chante l'une de ses personnes (il attend alors le suivant).
   - Le report attend aussi l'invitée acceptée du duo (`_deferralWaitsFor` : invitation, duo ouvert, demande de duo, report remis depuis un état gardé par `_restoreDeferral`), et le passage annoncé n'attend pas le report d'un autre où l'une de ses personnes n'est que l'invitée (`_heldFor`).
-  - `_forecast`, `select()` et Timefold (rangées épinglées) le respectent.
+  - `_forecast` et `select()` le respectent.
   - Un titre déjà dans KaraFun en est retiré (`pullFromKaraFun`, restauré par `restorePulled` avec `rollbackUnplayed(requeue)` ; même chemin pour une priorité du bar avant un titre chargé, voir plus haut).
 - Un duo improvisé noté par le bar retire de KaraFun le titre suivant déjà chargé du partenaire et libère toute annonce le concernant.
 - « Relancer depuis le début » : copie du titre en position 1 puis `NextRequest`, suivi transféré à la copie, refus si KaraFun la place ailleurs (**position 1 non vérifiée sur la vraie installation**).
@@ -967,7 +817,7 @@ L'essai sur KaraFun a fait apparaître un refus de permission pour l'ajout autom
 ### Essai au bar du 29 septembre (v0.2.0)
 
 - Mesures reproductibles (`test/bar-rotation-feedback.test.js`, 25 soirées « table de 10, de 4, de 5, un solo, une chanson chacun et quelques duos ») : l'ancien ordonnanceur local donnait exactement le même ordre en mode personnes et en rotation des tables (165 reprises de table sur 594 passages, séries de 9 ; 100 reprises dans le seul tour des 20 solos).
-- La différence ressentie au bar venait de Timefold, qui en mode personnes n'avait **aucune** contrainte de table, et du fait que l'ordre local décidait presque toujours du prochain (fenêtre de 2,5 s, plan invalidé à chaque fin de chanson).
+- La différence ressentie au bar venait de l'ancien optimiseur, qui en mode personnes n'avait **aucune** contrainte de table, et du fait que l'ordre local décidait presque toujours du prochain (fenêtre de 2,5 s, plan invalidé à chaque fin de chanson).
 - Le mode « grandes tables » était neutralisé par un tour strict des tables appliqué avant la pondération, et changer de mode effaçait le tour en cours.
 - Après correction, en « Chacun son tour » : 74 reprises sur 594 (essentiellement des duos entre tables en fin de liste), 9 dans le tour des solos, série max 2 dans ce tour (depuis le 25 octobre, le tour des solos suit l'ordre d'ajout, tiré au hasard dans ces soirées : autant de reprises que cet ordre, 143 ; 63 ensuite, séries de 6 au plus) ; aucun « deuxième passage avant un premier » dans les trois modes.
 - Le nom `FileKaraoke-XXXX` changeait à chaque reconnexion KCS : les droits d'administrateur donnés dans KaraFun étaient donc perdus.
@@ -995,17 +845,17 @@ Les alertes acceptées de cette famille sont listées dans [SECURITY.md](SECURIT
 
 ### Essais
 
-- Depuis les sources, installer avec `npm ci`, construire le solveur avec Java 25 et Maven (`mvn -B -ntp -f solver/pom.xml verify`), puis lancer `node test/run-offline.js`.
-- Le test de l'intégration Timefold se trouve dans `test/timefold-integration.test.js` ; des simulations de six tables représentatives et de 60 clients sont dans la suite.
+- Depuis les sources, installer avec `npm ci`, puis lancer `node test/run-offline.js`.
+- Des simulations de six tables représentatives et de 60 clients sont dans la suite.
 - `npm run demo` et `fake-karafun.js` servent aux essais qui modifient la file.
 - **Ne pas utiliser la session KaraFun réelle pour les tests destructifs.**
 - Consulter la section la plus récente de `RAPPORT-TEST.md`, en tête du fichier, avant une nouvelle publication.
 
 ### Rejeu d'une soirée exportée
 
-`test/rejeu-soiree.js` (retours du 15 octobre) rejoue un export des statistiques avec le vrai ordonnanceur, en mode forcé (choix de l'ordonnanceur à chaque envoi réel, puis passage réel engagé) ou libre (`--libre` : l'ordonnanceur choisit, demandes, départs et durées réels), avec ou sans Timefold (`--solveur`) ; les attentes et l'équilibre sont mesurés par `evening-stats.js`.
+`test/rejeu-soiree.js` (retours du 15 octobre) rejoue un export des statistiques avec le vrai ordonnanceur, en mode forcé (choix de l'ordonnanceur à chaque envoi réel, puis passage réel engagé) ou libre (`--libre` : l'ordonnanceur choisit, demandes, départs et durées réels) ; les attentes et l'équilibre sont mesurés par `evening-stats.js`.
 
-- `--avant <révision|dossier>` donne le **bilan avant/après** exigé par `AGENTS.md` pour tout changement de la rotation : la même soirée rejouée par l'ancienne version (extraite à part par un index git temporaire, son jar construit par Maven, gardés dans `.git/karafun-rejeu`, les 5 plus récentes) et par la version de travail.
+- `--avant <révision|dossier>` donne le **bilan avant/après** exigé par `AGENTS.md` pour tout changement de la rotation : la même soirée rejouée par l'ancienne version (extraite à part par un index git temporaire, gardée dans `.git/karafun-rejeu`, les 5 plus récentes) et par la version de travail.
 - Copie anonymisée de la soirée du 15 octobre (clés S01… et T1…, mêmes statistiques que l'export complet) : `test/fixtures/soiree-2026-10-15-anonyme.json`.
 - Un export qui mêle plusieurs soirées est refusé avant tout rejeu : `--soiree liste` les montre, et `--soiree <k>` rejoue la k-ième, coupée comme au bar (`planSplit`).
 - Sans option, le rapport prend les clés S01… et T1… dès que l'export a des prénoms ; `--prenoms` les montre, sortie gardée hors du dépôt et de la PR.
@@ -1014,19 +864,19 @@ Les alertes acceptées de cette famille sont listées dans [SECURITY.md](SECURIT
 
 ### Workflows et release
 
-- Le workflow « Tests » se lance sur `main` et les PR : sous Windows, il reconstruit Timefold, lance les tests hors ligne, teste le hook et le kit portable ; sous Linux, il vérifie les workflows, analyse le JavaScript (`npm run lint`), lance la même suite, dont la couverture doit atteindre 95 % des lignes, puis construit l'image Docker et la vérifie par `test/verifier-image.sh` et `test/verifier-deploiement.sh`.
+- Le workflow « Tests » se lance sur `main` et les PR : sous Windows, il lance les tests hors ligne, teste le hook et le kit portable ; sous Linux, il vérifie les workflows, analyse le JavaScript (`npm run lint`), lance la même suite, dont la couverture doit atteindre 95 % des lignes, puis construit l'image Docker et la vérifie par `test/verifier-image.sh` et `test/verifier-deploiement.sh`.
 - Le workflow « Release » se lance sur un tag `v*` ou manuellement depuis `main`, refait les tests, construit le ZIP et l'image (linux/amd64 et linux/arm64), puis publie le SHA-256 du ZIP et l'empreinte de l'image avec la release.
 
 Pour reprendre ou publier, partir de la dernière branche et du dernier tag effectivement disponibles sur GitHub, relancer les tests, vérifier le kit Windows et la CI, puis télécharger **le ZIP de la release visée** pour le tester sur le PC cible. Ne pas remplacer silencieusement un ancien tag par un code différent. Sur un serveur Linux, la mise à jour suit la section 17 de `DEPLOIEMENT-SERVEUR.md` : sauvegarde, `KARAFUN_PLUS_VERSION` de `deploy/.env`, empreinte de l'image comparée aux notes de la release.
 
 ### Durcissement de novembre 2026
 
-- Sur le modèle de RetroGemini, détail dans `SECURITY.md` : Dependabot (`.github/dependabot.yml` : npm, Maven, actions, images du `Dockerfile` et Caddy de `deploy/compose.yaml`, avec un délai avant adoption) et la fusion automatique des seuls correctifs mineurs, si GitHub a créé et signé chaque commit de la PR pour Dependabot, jamais l'optimiseur (Timefold et ses autres dépendances Maven), Socket.IO et sa pile ni les actions GitHub.
-  - Une PR qui ne change que des empreintes d'image du `Dockerfile` fusionne seule aussi (preuve par le diff, #57), et Node, Java, Debian, Ubuntu et Maven ne montent que par la veille, d'un seul tenant (test W11).
-  - Workflows « CodeQL », « Sécurité » (revue des dépendances, `npm audit`, Trivy sur le dépôt, l'image construite et l'image `latest` publiée, zizmor sur les workflows), « OpenSSF Scorecard » et « Bilan Timefold » (rejeu avant/après de la soirée de référence sur toute PR qui touche la rotation).
+- Sur le modèle de RetroGemini, détail dans `SECURITY.md` : Dependabot (`.github/dependabot.yml` : npm, actions, images du `Dockerfile` et Caddy de `deploy/compose.yaml`, avec un délai avant adoption) et la fusion automatique des seuls correctifs mineurs, si GitHub a créé et signé chaque commit de la PR pour Dependabot, jamais Socket.IO et sa pile ni les actions GitHub.
+  - Une PR qui ne change que des empreintes d'image du `Dockerfile` fusionne seule aussi (preuve par le diff, #57), et Node, Debian et Ubuntu ne montent que par la veille, d'un seul tenant (test W11).
+  - Workflows « CodeQL », « Sécurité » (revue des dépendances, `npm audit`, Trivy sur le dépôt, l'image construite et l'image `latest` publiée, zizmor sur les workflows) et « OpenSSF Scorecard ».
 - Règle de la dernière LTS (décision du 6 novembre 2026) : le workflow « Veille des versions » ouvre une issue quand un outil doit remonter. Depuis le 26 décembre 2026, il passe chaque jour et compare aussi KaraFun aux captures du guide (`scripts/guide-captures.json`).
 - Toutes les actions sont épinglées par SHA, chaque job a ses droits au plus juste et un délai maximal, et « Tests OK » résume les trois jobs de « Tests ».
-- La release se construit sans cache et joint deux SBOM CycloneDX et des attestations de provenance (kit, SBOM, image).
+- La release se construit sans cache et joint un SBOM CycloneDX et des attestations de provenance (kit, SBOM, image).
 - `test/workflows.test.js` garde ces règles dans la suite hors ligne.
 - Jackson est passé de 2.19.2 à 2.22.4 (failles signalées par Trivy, bilan avant/après identique).
 - Sur le VPS, `caddy` garde `NET_BIND_SERVICE` et `DAC_OVERRIDE` (lecture de son `Caddyfile`, que l'agent écrit en 0660), jamais `DAC_READ_SEARCH`.

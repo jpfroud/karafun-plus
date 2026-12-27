@@ -193,21 +193,13 @@ test('W5 publication sans cache et avec provenance', () => {
       }
     }
   }
-  for (const step of ['npm sbom --omit dev --sbom-format cyclonedx', 'org.cyclonedx:cyclonedx-maven-plugin:makeBom',
+  for (const step of ['npm sbom --omit dev --sbom-format cyclonedx',
     'actions/attest-build-provenance@', 'push-to-registry: true', 'KIT-BAR-KARAFUN.zip.sigstore.json']) {
     assert.ok(release.includes(step), `release.yml : ${step}`);
   }
   // RELEASE.md donne le délai pour relancer « publier » : celui des fichiers construits.
   assert.deepEqual([...new Set([...release.matchAll(/retention-days: (\d+)/g)].map(match => match[1]))], ['1']);
   assert.match(read('.github/RELEASE.md'), /relancer le job `publier` dans les 24 heures la refait/);
-  // Les extensions Maven lancées en ligne de commande prennent leur version dans le POM.
-  const pom = read('solver/pom.xml');
-  for (const file of ['Dockerfile', ...WORKFLOWS.map(name => `.github/workflows/${name}`)]) {
-    for (const [, plugin] of read(file).matchAll(/((?:org\.codehaus\.mojo|org\.cyclonedx):[\w-]+-maven-plugin)(:\d[\w.-]*)?:[\w-]+/g)) {
-      assert.ok(pom.includes(`<artifactId>${plugin.split(':')[1]}</artifactId>`), `${file} : ${plugin} sans version dans solver/pom.xml`);
-    }
-    assert.doesNotMatch(read(file), /-maven-plugin:\d/, `${file} : version d'extension Maven en ligne de commande`);
-  }
   // npm sans scripts d'installation dans la CI et l'image.
   for (const file of ['Dockerfile', ...WORKFLOWS.map(name => `.github/workflows/${name}`)]) {
     for (const [command] of read(file).matchAll(/npm ci[^\n]*/g)) {
@@ -235,26 +227,17 @@ test('W6 Dependabot suit chaque écosystème avec un délai', () => {
   for (const manifest of ['package-lock.json', 'tools/lint/package-lock.json', 'solver/pom.xml', 'Dockerfile', 'deploy/compose.yaml']) {
     assert.ok(fs.existsSync(path.join(root, manifest)), manifest);
   }
-  assert.match(text, /timefold:\n\s+patterns:\n\s+- "ai\.timefold\.solver:\*"/, 'Timefold dans un groupe à part');
   for (const name of ['socket.io-client', 'socket.io']) {
     assert.match(text, new RegExp(`dependency-name: "${name.replace('.', '\\.')}"\\n\\s+update-types: \\["version-update:semver-major"\\]`),
       `${name} : version majeure ignorée (protocole KaraFun)`);
   }
-  // Règle de la dernière LTS : montées écartées, empreintes gardées, un seul Java.
+  // Règle de la dernière LTS : montées écartées, empreintes gardées.
   const docker = updates.find(block => /package-ecosystem: "docker"\n/.test(block));
-  for (const name of ['node', 'eclipse-temurin']) {
-    assert.match(docker, new RegExp(`dependency-name: "${name}"\\n\\s+update-types: \\["version-update:semver-major"\\]`), `${name} : version majeure écartée`);
-  }
-  assert.match(docker, /dependency-name: "maven"\n\s+update-types: \["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"\]/, 'maven : Java dans l’étiquette, lu comme un correctif');
-  const java = /^ {6}java:\n((?: {8}.*\n)+)/m.exec(docker);
-  assert.ok(java, 'groupe java absent');
-  assert.match(java[1], /patterns:\n\s+- "maven"\n\s+- "eclipse-temurin"/, 'Maven et Temurin ensemble');
-  assert.doesNotMatch(java[1], /update-types/, 'une empreinte seule sortirait du groupe');
+  assert.match(docker, /dependency-name: "node"\n\s+update-types: \["version-update:semver-major"\]/, 'node : version majeure écartée');
   // Labels par défaut de Dependabot, qu'il crée lui-même : des labels absents le font se plaindre.
   assert.doesNotMatch(text, /^\s+labels:/m, 'aucun label réglé');
   const merge = workflow('dependabot-auto-merge.yml');
   assert.match(merge, /version-update:semver-patch \| version-update:semver-minor\)/, 'seuls les correctifs mineurs fusionnent seuls');
-  assert.match(merge, /\*ai\.timefold\*/, 'Timefold jamais fusionné automatiquement');
   assert.match(merge, /EMPREINTE_SEULE: \$\{\{ steps\.images\.outputs\.seule \}\}/, 'preuve du diff transmise à la décision');
   assert.ok(merge.indexOf('- name: Comparer les images') < merge.indexOf('- name: Décider'), 'la preuve avant la décision');
   assert.match(merge, /if \[ "\$ECOSYSTEM" = github_actions \]; then\n\s+decision=relire/, 'actions GitHub jamais fusionnées automatiquement');
@@ -318,29 +301,25 @@ test('W6b la décision de fusion de Dependabot, exécutée', { skip: bash ? fals
     { DEPENDENCIES: 'xmlhttprequest-ssl' }, { ECOSYSTEM: 'github_actions' }]) {
     assert.equal(decide({ ...ok, ...change }).decision, 'relire', JSON.stringify(change));
   }
-  assert.equal(decide({ ...ok, DEPENDENCIES: 'ai.timefold.solver:timefold-solver-core' }).decision, 'timefold');
-  assert.equal(decide({ ...ok, DEPENDENCIES: 'ai.timefold.solver:timefold-solver-core', COMMITS: 'non' }).decision, 'relire');
-  for (const dependency of ['com.fasterxml.jackson.core:jackson-databind', 'org.slf4j:slf4j-simple', 'org.apache.maven.plugins:maven-shade-plugin']) {
-    assert.equal(decide({ ...ok, ECOSYSTEM: 'maven', DEPENDENCIES: dependency }).decision, 'timefold', `${dependency} : l’optimiseur, bilan exigé`);
-  }
-  assert.equal(decide({ ...ok, ECOSYSTEM: 'maven', DEPENDENCIES: 'org.slf4j:slf4j-simple', COMMITS: 'non' }).decision, 'relire');
+  // Sources Java gardées pour CodeQL : plus rien ne les construit, jamais de fusion seule.
+  assert.equal(decide({ ...ok, ECOSYSTEM: 'maven', DEPENDENCIES: 'org.slf4j:slf4j-simple' }).decision, 'relire');
   // Dockerfile : seule la preuve du diff (étape « Comparer les images ») laisse fusionner seul.
   const docker = { ECOSYSTEM: 'docker', DEPENDENCIES: 'node', COMMITS: 'oui' };
   // Formes réelles d'une empreinte seule, relevées sur des PR publiques le 6 novembre 2026 :
   // « from `abc` to `def` », sans ancienne étiquette ; un type calculé majeur dans un groupe.
-  for (const cas of [{ PREVIOUS: '', NEW: '26-trixie-slim' }, { DEPENDENCIES: 'maven, eclipse-temurin', UPDATE_TYPE: 'version-update:semver-major', PREVIOUS: '`047a82f`', NEW: '3.10-eclipse-temurin-25' }]) {
+  for (const cas of [{ PREVIOUS: '', NEW: '26-trixie-slim' }, { DEPENDENCIES: 'node, autre', UPDATE_TYPE: 'version-update:semver-major', PREVIOUS: '`047a82f`', NEW: '26-trixie-slim' }]) {
     const { decision, raison } = decide({ ...docker, ...cas, EMPREINTE_SEULE: 'oui' });
     assert.equal(decision, 'fusion', JSON.stringify(cas));
     assert.match(raison, /nouvelle empreinte/);
   }
-  // Sans cette preuve, jamais de fusion seule, même classée en correctif (#48, 3.9-eclipse-temurin-26
-  // lu comme 3.9.26) ou avec la même étiquette annoncée dans le message.
+  // Sans cette preuve, jamais de fusion seule, même classée en correctif (#48, une étiquette
+  // 3.9-outil-26 lue comme 3.9.26) ou avec la même étiquette annoncée dans le message.
   const correctif = { ...ok, ECOSYSTEM: 'docker' };
-  for (const cas of [{ ...correctif, UPDATE_TYPE: 'version-update:semver-minor', DEPENDENCIES: 'maven', PREVIOUS: '3.9-eclipse-temurin-21', NEW: '3.9-eclipse-temurin-26' },
-    { ...correctif, DEPENDENCIES: 'eclipse-temurin, maven', PREVIOUS: '25-jdk', NEW: '27-jdk' },
+  for (const cas of [{ ...correctif, UPDATE_TYPE: 'version-update:semver-minor', DEPENDENCIES: 'outil', PREVIOUS: '3.9-outil-21', NEW: '3.9-outil-26' },
+    { ...correctif, DEPENDENCIES: 'autre, outil', PREVIOUS: '25-jdk', NEW: '27-jdk' },
     { ...correctif, DEPENDENCIES: 'node', PREVIOUS: '26-trixie-slim', NEW: '27-trixie-slim' },
     { ...correctif, DEPENDENCIES: 'node', PREVIOUS: '', NEW: '' },
-    { ...correctif, DEPENDENCIES: 'mirror.gcr.io/library/maven', PREVIOUS: '3.10-eclipse-temurin-25', NEW: '3.10-eclipse-temurin-26' },
+    { ...correctif, DEPENDENCIES: 'mirror.gcr.io/library/node', PREVIOUS: '26-trixie-slim', NEW: '26-forky-slim' },
     { ...correctif, DEPENDENCIES: 'une-autre-image', PREVIOUS: '1.0.0', NEW: '1.0.1' },
     { ...docker, PREVIOUS: '26-trixie-slim', NEW: '26-trixie-slim' }]) {
     for (const EMPREINTE_SEULE of ['', 'non']) {
@@ -449,9 +428,9 @@ test('W6f seule une nouvelle empreinte dans le Dockerfile compte comme preuve, e
     return [`@@ -${debut},${taille} +${debut},${taille} @@`, ...avant, `-${ligne}`, `+${neuve(ligne)}`, ...apres];
   };
   const blocs = froms => froms.flatMap(from => bloc(from));
-  assert.ok(image('node').length && image('maven').length && image('eclipse-temurin').length, 'Node, Maven et Temurin dans le Dockerfile');
-  const node = blocs(image('node')), java = blocs([...image('maven'), ...image('eclipse-temurin')]);
-  for (const [cas, lignes] of [['Node, toutes ses lignes', node], ['groupe java, Maven et Temurin', java], ['toutes les images', blocs(FROM)],
+  assert.ok(image('node').length, 'Node dans le Dockerfile');
+  const node = blocs(image('node'));
+  for (const [cas, lignes] of [['Node, toutes ses lignes', node], ['toutes les images', blocs(FROM)],
     ...FROM.map(from => [`une seule ligne : ${from.ligne}`, bloc(from)])]) {
     assert.equal(seule([fichier(lignes)]), 'oui', cas);
   }
@@ -459,14 +438,14 @@ test('W6f seule une nouvelle empreinte dans le Dockerfile compte comme preuve, e
   assert.equal(comparer([fichier(node)], { NUMBER: '8' }).seule, 'inconnu', 'chemin de l’API d’une autre PR');
   for (const [cas, fichiers] of Object.entries({
     'autre étiquette de Node': [fichier([`-FROM node:26-trixie-slim${a}`, `+FROM node:27-trixie-slim${b}`])],
-    'autre Java dans l’étiquette de Maven, seconde image du groupe': [fichier([`-FROM eclipse-temurin:25-jdk${a} AS jre`, `+FROM eclipse-temurin:25-jdk${b} AS jre`,
-      `-FROM maven:3.10-eclipse-temurin-25${a} AS s`, `+FROM maven:3.10-eclipse-temurin-27${b} AS s`])],
+    'autre étiquette sur la seconde image du groupe': [fichier([`-FROM autre:25-jdk${a} AS jre`, `+FROM autre:25-jdk${b} AS jre`,
+      `-FROM outil:3.10-25${a} AS s`, `+FROM outil:3.10-27${b} AS s`])],
     'autre image': [fichier([`-FROM node:26-trixie-slim${a}`, `+FROM exemple/node:26-trixie-slim${b}`])],
     'empreinte retirée': [fichier([`-FROM node:26-trixie-slim${a}`, '+FROM node:26-trixie-slim'])],
     'empreinte courte': [fichier([`-FROM node:26-trixie-slim${a}`, '+FROM node:26-trixie-slim@sha256:abc'])],
     'étape renommée': [fichier([`-FROM node:26-trixie-slim${a} AS deps`, `+FROM node:26-trixie-slim${b} AS autre`])],
     'plateforme changée': [fichier([`-FROM node:26-trixie-slim${a}`, `+FROM --platform=linux/386 node:26-trixie-slim${b}`])],
-    'lignes échangées': [fichier([`-FROM node:26-trixie-slim${a}`, `-FROM eclipse-temurin:25-jdk${a} AS jre`, `+FROM eclipse-temurin:25-jdk${b} AS jre`, `+FROM node:26-trixie-slim${b}`])],
+    'lignes échangées': [fichier([`-FROM node:26-trixie-slim${a}`, `-FROM autre:25-jdk${a} AS jre`, `+FROM autre:25-jdk${b} AS jre`, `+FROM node:26-trixie-slim${b}`])],
     'ligne ajoutée': [fichier([...node, '+RUN echo ajout'])],
     'ligne retirée': [fichier([...node, '-USER node'])],
     'une autre instruction avec une empreinte': [fichier([`-RUN installe${a}`, `+RUN installe${b}`])],
@@ -510,7 +489,6 @@ test('W6d le commentaire d’une PR de Dependabot non fusionnée, exécuté', { 
     } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
   assert.match(comment('fusion'), /^\*\*Fusion automatique non activée\*\* : `main` n'exige pas les contrôles « Tests OK » et « Sécurité OK »/);
-  assert.match(comment('timefold'), /optimiseur \(`solver\/`\).*« Bilan Timefold »/);
   assert.match(comment('relire', 'version majeure'), /^\*\*Fusion automatique désactivée\*\* \(version majeure\)\. .*télécommande KaraFun\.$/);
 });
 
@@ -554,15 +532,15 @@ const perl = bash && spawnSync('perl', ['-v']).status === 0;
 const python = process.platform === 'win32' ? 'python' : 'python3';
 const pythonPresent = spawnSync(python, ['--version']).status === 0;
 
-test('W5b les notes d’une release donnent l’image, son empreinte et ses versions de Node et de Java, exécuté', { skip: perl ? false : 'bash ou perl absent' }, async t => {
+test('W5b les notes d’une release donnent l’image, son empreinte et sa version de Node, exécuté', { skip: perl ? false : 'bash ou perl absent' }, async t => {
   // Versions lues avant le tag (rien n'est publié sans elles), écrites dans le bloc que lit l'agent du VPS.
   const etapes = steps(jobs('release.yml').find(job => job.key === 'publier'));
   const publier = etapes.map(step => step.split('\n')[0].trim());
-  const lecture = publier.indexOf('- name: Lire les versions de Node et de Java');
+  const lecture = publier.indexOf('- name: Lire la version de Node');
   assert.ok(lecture >= 0 && lecture < publier.indexOf('- name: Creer le tag apres validation, si publication manuelle'), 'versions lues avant le tag');
   // Elles passent aux notes par la sortie de cette étape : un nom changé publierait une ligne vide.
   const id = (/^ {8}id: (\S+)$/m.exec(etapes[lecture]) || [])[1];
-  assert.ok(id, '« Lire les versions » sans id');
+  assert.ok(id, '« Lire la version » sans id');
   assert.ok(workflow('release.yml').includes(`VERSIONS: \${{ steps.${id}.outputs.versions }}`), 'versions transmises aux notes');
   // Étape exécutée dans un RUNNER_TEMP neuf, qui sert aussi de copie du dépôt : son Dockerfile
   // (celui du dépôt, sauf autre texte), fichiers de versions et faux programmes (gh, docker) éventuels.
@@ -583,56 +561,44 @@ test('W5b les notes d’une release donnent l’image, son empreinte et ses vers
         versions: Object.fromEntries(fs.readdirSync(dossier).map(nom => [nom, fs.readFileSync(path.join(dossier, nom), 'utf8')])) };
     } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
-  // Versions majeures des étiquettes du Dockerfile (node:<n>-…, eclipse-temurin:<n>-…) : les
+  // Versions majeures des étiquettes du Dockerfile (node:<n>-…) : les
   // versions des images simulées suivent la LTS en service.
   const majeure = image => {
     const trouvees = new Set([...read('Dockerfile').matchAll(new RegExp(`^FROM (?:--platform=\\S+ )?${image}:(\\d+)-`, 'gm'))].map(match => Number(match[1])));
     assert.equal(trouvees.size, 1, `version majeure de ${image} dans le Dockerfile : ${[...trouvees].join(', ') || 'aucune'}`);
     return [...trouvees][0];
   };
-  const n = majeure('node'), j = majeure('eclipse-temurin');
-  // Job image : versions lues dans l'image vérifiée. Faux docker : les vraies sorties de node et de Temurin.
+  const n = majeure('node');
+  // Job image : versions lues dans l'image vérifiée. Faux docker : la vraie sortie de node.
   const docker = ['#!/usr/bin/env bash', 'case "$*" in',
     '  "run --rm karafun-plus:verif node --version") printf "%s\\n" "$FAUX_NODE" ;;',
-    '  "run --rm karafun-plus:verif /app/solver-runtime/bin/java --version") printf "%s\\n" "$FAUX_JAVA" ;;',
     '  *) exit 2 ;;', 'esac'].join('\n') + '\n';
-  const temurin = version => [`openjdk ${version} 2026-10-20 LTS`, `OpenJDK Runtime Environment Temurin-${version}+8 (build ${version}+8-LTS)`,
-    `OpenJDK 64-Bit Server VM Temurin-${version}+8 (build ${version}+8-LTS, mixed mode)`].join('\n');
-  const noter = (node, java, dockerfile) => executer('Noter les versions de Node et de Java', { faux: { docker }, dockerfile,
-    env: { SUFFIXE: 'arm64', FAUX_NODE: node, FAUX_JAVA: java } });
-  const note = noter(`v${n}.13.0`, temurin(`${j}.0.5`));
+  const noter = (node, dockerfile) => executer('Noter la version de Node', { faux: { docker }, dockerfile, env: { SUFFIXE: 'arm64', FAUX_NODE: node } });
+  const note = noter(`v${n}.13.0`);
   assert.equal(note.status, 0, note.stderr);
-  assert.deepEqual(note.versions, { arm64: `v${n}.13.0 ${j}.0.5+8-LTS\n` });
-  // Première version d'une LTS : Java l'écrit sans « .0.0 ».
-  const premiere = noter(`v${n}.0.0`, temurin(`${j}`));
-  assert.equal(premiere.status, 0, premiere.stderr);
-  assert.deepEqual(premiere.versions, { arm64: `v${n}.0.0 ${j}+8-LTS\n` });
+  assert.deepEqual(note.versions, { arm64: `v${n}.13.0\n` });
   // Versions illisibles, ou dont la version majeure n'est pas celle du Dockerfile : rien n'est noté.
   const dockerfile = read('Dockerfile');
   const deuxNode = dockerfile.replace(/^(FROM node:)(\d+)-/m, (_, debut, version) => `${debut}${Number(version) + 2}-`);
   assert.notEqual(deuxNode, dockerfile, 'image finale node:<n>- dans le Dockerfile');
-  for (const [cas, node, java, autre] of [['Java sans sa ligne « (build …) »', `v${n}.13.0`, temurin(`${j}.0.5`).split('\n')[0]],
-    ['Node sans « v »', `${n}.13.0`, temurin(`${j}.0.5`)], ['Java muet', `v${n}.13.0`, ''],
-    ['autre Node majeur', `v${n + 2}.0.0`, temurin(`${j}.0.5`)],
-    ['Node voisin', `v${n}0.1.0`, temurin(`${j}.0.5`)], ['autre Java majeur', `v${n}.13.0`, temurin(`${j + 1}.0.1`)],
-    ['Java voisin', `v${n}.13.0`, temurin(`${j}0.0.1`)],
-    ['deux versions de Node dans le Dockerfile', `v${n}.13.0`, temurin(`${j}.0.5`), deuxNode],
-    ['Dockerfile sans Temurin', `v${n}.13.0`, temurin(`${j}.0.5`), dockerfile.replace(/^FROM eclipse-temurin:.*\n/m, '')]]) {
-    const refus = noter(node, java, autre);
+  for (const [cas, node, autre] of [['Node sans « v »', `${n}.13.0`], ['Node muet', ''], ['autre Node majeur', `v${n + 2}.0.0`],
+    ['Node voisin', `v${n}0.1.0`], ['deux versions de Node dans le Dockerfile', `v${n}.13.0`, deuxNode],
+    ['Dockerfile sans Node', `v${n}.13.0`, dockerfile.replace(/^FROM .*node:.*\n/gm, '')]]) {
+    const refus = noter(node, autre);
     assert.equal(refus.status, 1, `${cas} : ${refus.stderr}`);
     assert.deepEqual(refus.versions, {}, `${cas} : aucun fichier de versions`);
   }
-  const versions = fichiers => executer('Lire les versions de Node et de Java', { fichiers });
+  const versions = fichiers => executer('Lire la version de Node', { fichiers });
   const memes = versions({ amd64: note.versions.arm64, arm64: note.versions.arm64 });
   assert.equal(memes.status, 0, memes.stderr);
-  const dansImage = `Node.js \`v${n}.13.0\`, Java \`${j}.0.5+8-LTS\``;
+  const dansImage = `Node.js \`v${n}.13.0\``;
   assert.equal(memes.sorties.versions, dansImage);
   assert.doesNotMatch(memes.stdout, /::warning::/);
-  const differentes = versions({ amd64: note.versions.arm64, arm64: `v${n}.12.0 ${j}.0.5+8-LTS\n` });
-  assert.equal(differentes.sorties.versions, `${dansImage} (linux/amd64) ; Node.js \`v${n}.12.0\`, Java \`${j}.0.5+8-LTS\` (linux/arm64)`);
+  const differentes = versions({ amd64: note.versions.arm64, arm64: `v${n}.12.0\n` });
+  assert.equal(differentes.sorties.versions, `${dansImage} (linux/amd64) ; Node.js \`v${n}.12.0\` (linux/arm64)`);
   assert.match(differentes.stdout, /^::warning::/m);
-  for (const fausses of [{ amd64: note.versions.arm64 }, { amd64: note.versions.arm64, arm64: `v${n}.13.0\n` },
-    { amd64: `v${n}.13.0 \`${j}\`\n`, arm64: note.versions.arm64 }, { amd64: `v${n}.13.0 ${j}.0.5+8-LTS en trop\n`, arm64: note.versions.arm64 }]) {
+  for (const fausses of [{ amd64: note.versions.arm64 }, { amd64: note.versions.arm64, arm64: '\n' },
+    { amd64: `v${n}.13.0 en trop\n`, arm64: note.versions.arm64 }]) {
     assert.equal(versions(fausses).status, 1, `versions refusées : ${JSON.stringify(fausses)}`);
   }
   // gh release view <tag> --json body --jq .body : notes actuelles ; gh release edit <tag> --notes-file <f> : notes publiées.
@@ -675,6 +641,8 @@ test('W5b les notes d’une release donnent l’image, son empreinte et ses vers
 test('W7 analyses de sécurité en place', () => {
   const codeql = workflow('codeql.yml');
   assert.match(codeql, /language: \[actions, java-kotlin, javascript-typescript, python\]/);
+  // solver/ ne reste que pour cette analyse : ni dans l'image, ni dans le kit.
+  for (const file of ['.dockerignore', 'livrable.json', 'Dockerfile']) assert.doesNotMatch(read(file), /solver/, file);
   assert.match(codeql, /queries: security-extended/);
   assert.match(codeql, /config-file: \.github\/codeql\/codeql-config\.yml/);
   assert.ok(fs.existsSync(path.join(root, '.github', 'codeql', 'codeql-config.yml')));
@@ -709,7 +677,6 @@ test('W7 analyses de sécurité en place', () => {
   assert.match(veille, /concurrency:\n\s+group: veille-versions\n/, 'une seule exécution à la fois : une seule issue');
   assert.match(veille, /if: github\.ref == 'refs\/heads\/main'\n/, 'une autre branche fermerait l’issue à tort');
   assert.match(read('SECURITY.md'), /« Veille des versions »/, 'veille documentée');
-  assert.match(workflow('bilan-timefold.yml'), /--avant "\$AVANT" --solveur --cles/, 'bilan avant/après avec Timefold et clés anonymes');
   // Fichier d'exceptions de Trivy, lu par défaut dans le dossier du dépôt.
   assert.ok(read('.trivyignore').split('\n').every(line => !line.trim() || line.startsWith('#') || /^(CVE|GHSA)-[\w-]+$/.test(line.trim())),
     '.trivyignore : un identifiant par ligne, raisons en commentaire');
@@ -834,21 +801,16 @@ test('W11 une montée de version change tout le dépôt d’un seul tenant', () 
   const dockerfile = read('Dockerfile');
   const node = one(dockerfile, /\bnode:(\d+)-/g, 'Node du Dockerfile');
   const debian = one(dockerfile, /\bnode:\d+-(\w+)-slim@/g, 'Debian du Dockerfile');
-  const java = one(dockerfile, /\beclipse-temurin[:-](\d+)/g, 'Java du Dockerfile, image Maven comprise');
   const all = WORKFLOWS.map(workflow).join('\n');
   assert.equal(one(all, /node-version: '(\d+)'/g, 'node-version des workflows'), node);
-  assert.equal(one(all, /java-version: '(\d+)'/g, 'java-version des workflows'), java);
   one(all, /\bubuntu-(\d+\.\d+)/g, 'Ubuntu des workflows');
   one(all, /rhysd\/actionlint:(\d+\.\d+\.\d+)@/g, 'actionlint des workflows');
-  assert.equal(/<maven\.compiler\.release>(\d+)</.exec(read('solver/pom.xml'))[1], java, 'solver/pom.xml');
   assert.equal(JSON.parse(read('package.json')).engines.node, `>=${node}`, 'package.json');
   assert.equal(JSON.parse(read('package-lock.json')).packages[''].engines.node, `>=${node}`, 'package-lock.json');
   assert.equal(read('.node-version').trim(), node, '.node-version (fnm, nodenv, asdf…)');
   // Contrôles de la version réellement embarquée, dans l'image et le kit.
   const image = read('test/verifier-image.sh');
   assert.ok(image.includes(`$VERSION_NODE == v${node}.*`), 'test/verifier-image.sh : Node de cette machine');
-  assert.ok(image.includes(`MOTIF_JAVA='^(openjdk|java) ${java}(`), 'test/verifier-image.sh : Java de l’image');
-  assert.ok(read('test/verify-portable-kit.ps1').includes(`'^(openjdk|java) ${java}'`), 'test/verify-portable-kit.ps1 : Java du kit');
   // Textes : documents, messages et commentaires. Debian y est citée par son numéro (« Debian 13 »).
   const DEBIAN = { bookworm: '12', trixie: '13', forky: '14' };
   assert.ok(DEBIAN[debian], `numéro de Debian ${debian} à ajouter à W11`);
@@ -862,17 +824,17 @@ test('W11 une montée de version change tout le dépôt d’un seul tenant', () 
     'test/verifier-image.sh', 'test/verify-portable-kit.ps1', 'test/fixtures/compose.essai-caddy.yaml']) {
     const text = read(file);
     for (const [, version] of text.matchAll(/\bNode(?:\.js)? (\d+)\b/g)) assert.equal(version, node, `${file} : Node ${version}`);
-    for (const [, version] of text.matchAll(/\bJava (\d+)\b/g)) assert.equal(version, java, `${file} : Java ${version}`);
+    for (const [, version] of text.matchAll(/\bJava (\d+)\b/g)) assert.fail(`${file} : Java ${version}, retiré de l’application`);
     for (const [, version] of text.matchAll(/\bDebian (\d+)\b/g)) assert.equal(version, DEBIAN[debian], `${file} : Debian ${version}`);
     tag(file, text);
   }
-  // SECURITY.md garde des versions écartées (« Node 25 et Java 26 », #48 à #50) : seule l'étiquette
+  // SECURITY.md garde des versions écartées (« Node 25 », #50) : seule l'étiquette
   // de l'image y est suivie (correctifs de zlib et de zstd).
   tag('SECURITY.md', read('SECURITY.md'));
 });
 
 test('W12 la vérification de l’image attend les en-têtes de sécurité que le serveur envoie', () => {
-  // V21 de test/verifier-image.sh lit les en-têtes de l'image construite (job « Tests » et
+  // V18 de test/verifier-image.sh lit les en-têtes de l'image construite (job « Tests » et
   // publication) : chaque valeur attendue doit être celle de SECURITY_HEADERS (server.js).
   const server = read('server.js');
   const start = server.indexOf('const SECURITY_HEADERS = Object.freeze(');
@@ -881,11 +843,11 @@ test('W12 la vérification de l’image attend les en-têtes de sécurité que l
   const sent = Object.fromEntries([...block.matchAll(/'([A-Za-z-]+)': '((?:[^'\\]|\\.)*)'/g)]
     .map(([, name, value]) => [name.toLowerCase(), value.replace(/\\'/g, '\'')]));
   const image = read('test/verifier-image.sh');
-  const v21 = image.slice(image.indexOf('controle V21'), image.indexOf('# ---', image.indexOf('controle V21')));
-  const expected = Object.fromEntries([...v21.matchAll(/"([a-z-]+)": "([^"]*)"/g)]
+  const v18 = image.slice(image.indexOf('controle V18'), image.indexOf('# ---', image.indexOf('controle V18')));
+  const expected = Object.fromEntries([...v18.matchAll(/"([a-z-]+)": "([^"]*)"/g)]
     .map(([, name, value]) => [name, value.replace(/\\u0027/g, '\'')]));
-  assert.deepEqual(Object.keys(expected).sort(), Object.keys(sent).sort(), 'V21 : mêmes en-têtes que le serveur');
-  for (const [name, value] of Object.entries(sent)) assert.equal(expected[name], value, `V21 : ${name}`);
+  assert.deepEqual(Object.keys(expected).sort(), Object.keys(sent).sort(), 'V18 : mêmes en-têtes que le serveur');
+  for (const [name, value] of Object.entries(sent)) assert.equal(expected[name], value, `V18 : ${name}`);
   // La page du bar porte la politique complète de lib/static-files.js, pas celle des autres réponses.
-  assert.match(v21, /\bpagePolicy\(/, 'V21 : politique de la page du bar');
+  assert.match(v18, /\bpagePolicy\(/, 'V18 : politique de la page du bar');
 });

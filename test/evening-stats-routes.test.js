@@ -52,7 +52,7 @@ function harness({ persistent = false, memory = memoryDisk(), loaded = null, env
     } },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');
@@ -154,14 +154,13 @@ test('« Nouvelle soirée » : la soirée est close et résumée, puis rien d’
   f.sched.recordPlayed({ queueId: 1, songId: sel.song.songId, title: sel.song.title });
   f.sched.roundUse.set(alice.personId, 0.5);
   assert.equal(f.sched.stageHistory.length, 1);
-  assert.ok(f.sched.recentGroups.length && f.sched.appearanceSerial);
+  assert.ok(f.sched.appearanceSerial);
 
   const reset = await call(f, 'POST', staff(f, '/api/staff/tables-clear'), { body: { confirmation: 'SUPPRIMER TOUTES LES TABLES' } });
   assert.equal(reset.status, 200, reset.text);
   // Fuite corrigée : l'historique de scène (avec les prénoms), le partage
   // entre tables, les crédits de tour et le compteur de passages repartent de zéro.
   assert.deepEqual(plain(f.sched.stageHistory), []);
-  assert.deepEqual(plain(f.sched.recentGroups), []);
   assert.equal(f.sched.roundUse.size, 0);
   assert.equal(f.sched.appearanceSerial, 0);
   assert.equal(f.sched.people.size, 0);
@@ -2406,10 +2405,7 @@ test('soirée sauvegardée en mode par tours : reprise dans la file d’attente,
   for (const opts of [{ waitLine: false }, { waitLine: false, tableRotation: true, weightedTables: true, firstRunMax: 2, guestIsTurn: true,
     interleaveArrivals: false, gap: 2, cap: 9, solverEnabled: true }]) {
     const g = resume(opts);
-    const { waitLine, tableRotation, weightedTables, firstRunMax, guestIsTurn, interleaveArrivals, gap, cap, solverEnabled } = g.sched.opts;
-    assert.deepEqual([waitLine, tableRotation, weightedTables, firstRunMax, guestIsTurn, interleaveArrivals, gap, cap, solverEnabled],
-      [true, false, false, 0, false, true, 4, 2, false]);
-    assert.equal(g.sched.solverBridge, null, 'aucun optimiseur');
+    assert.deepEqual(plain(g.sched.opts), plain(f.sched.opts), 'réglages retirés oubliés, les autres gardés');
     assert.equal(g.sched.reservedNext?.id, f.sched.reservedNext.id, 'priorité du bar gardée');
     assert.equal(g.sched.manualChanges.length, 1, 'geste du bar encore annulable');
     assert.equal(notesOf(g).filter(note => /les modes par tours n’existent plus/.test(note)).length, 1);
@@ -2437,7 +2433,6 @@ test('soirée sauvegardée en mode par tours : reprise dans la file d’attente,
     saved.scheduler.opts.tableRotation = tableRotation;
     const g = harness({ persistent: true, memory: f.memory, loaded: saved });
     g.startNight();
-    assert.equal(g.sched.opts.waitLine, true);
     return g.staffState().turnsNotice;
   };
   assert.deepEqual([v3(false), v3(true)], [false, true]);
@@ -2446,7 +2441,7 @@ test('soirée sauvegardée en mode par tours : reprise dans la file d’attente,
   memory.ecrire(DEFAULTS_FILE, JSON.stringify({ version: 1, savedAt: null, options: { waitLine: false, tableRotation: true, lineHeadStartMin: 30 } }));
   const d = harness({ persistent: true, memory });
   d.startNight();
-  assert.deepEqual([d.sched.opts.waitLine, d.sched.opts.tableRotation, d.sched.opts.lineHeadStartMin], [true, false, 30]);
+  assert.deepEqual([d.sched.opts.tableRotation, d.sched.opts.lineHeadStartMin], [undefined, 30]);
   assert.deepEqual(defaultsState(d).changed, ['lineHeadStartMin']);
   assert.equal(d.staffState().turnsNotice, true);
 });

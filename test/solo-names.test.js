@@ -21,7 +21,7 @@ const song = (songId, title = `Titre ${songId}`) => ({ songId, title, artist: 'A
 
 // ------------------------------------------------------------------ planificateur
 function world() {
-  const s = new Scheduler({ solverEnabled: false });
+  const s = new Scheduler();
   s.table('Comptoir').name = 'En solo';
   s.setHeadcount('4', 6, 'staff');
   s.setHeadcount('2', 6, 'staff');
@@ -174,7 +174,7 @@ function harness() {
     readdirSync() { return []; }, unlinkSync() {} };
   const overrides = { './scheduler': (() => {
     const real = fromServer('./scheduler');
-    return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+    return { ...real, Scheduler: real.Scheduler };
   })() };
   const fixtureProcess = Object.create(process);
   fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), '--demo'];

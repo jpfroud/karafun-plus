@@ -96,7 +96,7 @@ function fakeNightStore() {
 }
 
 // `persistent` : serveur réel (sans --demo), disque en mémoire, faux magasin de
-// soirée, ni Java ni jeton Spotify. `serverEnv` : variables du mode serveur du
+// soirée, ni jeton Spotify. `serverEnv` : variables du mode serveur du
 // harnais, puis `env` (undefined retire). `modules` : modules remplacés
 // (qrcode, pour lire la cible d'un QR). `args` : options ajoutées à argv.
 function harness({ persistent = false, files = {}, modules = {}, serverEnv = true, env = {}, args = [] } = {}) {
@@ -108,7 +108,7 @@ function harness({ persistent = false, files = {}, modules = {}, serverEnv = tru
     './night-state': { ...fromServer('./night-state'), NightStateStore: night.Store },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');

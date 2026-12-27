@@ -2,8 +2,6 @@
 *
 !livrable.json
 !scripts/preparer-livrable.js
-!solver/pom.xml
-!solver/src/
 # livrable.json « commun »
 !LICENSE
 !DEPLOIEMENT-SERVEUR.md
@@ -49,11 +47,10 @@
 !lib/scheduler/duets.js
 !lib/scheduler/line.js
 !lib/scheduler/passages.js
+!lib/scheduler/plan.js
 !lib/scheduler/tables.js
 !lib/scheduler/presence.js
 !lib/scheduler/rotation.js
-!lib/scheduler/solver.js
 !lib/scheduler/staff.js
-!solver/bridge.js
 !tools/diag-karafun.js
 !public/

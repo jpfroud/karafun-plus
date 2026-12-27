@@ -1,8 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
-const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 const song = n => ({ songId: n, title: `Titre ${n}`, artist: 'Artiste' });
 
@@ -45,7 +43,7 @@ test('le Comptoir garde des groupes individuels, sans nombre de places', () => {
 });
 
 test('les solistes du Comptoir et une table ordinaire obtiennent chacun un premier passage', () => {
-  const s = new Scheduler({ tableRotation: true });
+  const s = new Scheduler();
   const solos = [
     s.join({ tableId: 'Comptoir', name: 'Alice', headcount: 2 }),
     s.join({ tableId: 'Comptoir', name: 'Bob' }),
@@ -79,44 +77,6 @@ function send(s) {
   return selection.names[0];
 }
 
-// Constat du gérant du 25 octobre : en « Chacun son tour », les premiers
-// passages suivent l'ordre d'ajout. Marine, qui a choisi avant les tables 2
-// et 3, chante juste après JP, de sa table (avant ce constat, les deux tables
-// passaient d'abord) ; aux retours, à patience égale, la plus ancienne
-// attente passe d'abord, avant la règle des tables : JP, qui redemande avant
-// les tables 2 et 3, repasse avant elles, même juste après Marine.
-classicTest('JP, Marine, table 2, table 3 : premiers passages dans l’ordre d’ajout, puis à patience égale la plus ancienne attente avant la règle des tables', () => {
-  const s = new Scheduler();
-  const jp = s.join({ tableId: '1', name: 'JP', headcount: 2 });
-  s.chooseSong(jp, song(101));
-  const played = [send(s)]; // JP est déjà parti dans KaraFun avant les autres choix.
-  const marine = s.join({ tableId: '1', name: 'Marine' });
-  const t2 = s.join({ tableId: '2', name: 'Table 2', headcount: 1 });
-  const t3 = s.join({ tableId: '3', name: 'Table 3', headcount: 1 });
-  s.chooseSong(marine, song(102));
-  s.chooseSong(t2, song(103));
-  s.chooseSong(t3, song(104));
-
-  assert.deepEqual(s.readyView().map(x => x.name), ['Marine', 'Table 2', 'Table 3']);
-  for (let i = 0; i < 3; i++) played.push(send(s));
-  assert.deepEqual(played, ['JP', 'Marine', 'Table 2', 'Table 3']);
-
-  // Marine est envoyée dès son nouveau choix, avant que les trois autres
-  // personnes ne choisissent à nouveau. JP redemande avant les tables 2 et 3 :
-  // à patience égale, la plus ancienne attente d'abord, même juste après
-  // Marine, de sa table (la règle des tables ne départage qu'ensuite, retours
-  // des 23 et 24 octobre) ; la table 3, qui vient de chanter, attend trois
-  // chansons.
-  s.chooseSong(marine, song(105));
-  const second = [send(s)];
-  s.chooseSong(jp, song(106));
-  s.chooseSong(t2, song(107));
-  s.chooseSong(t3, song(108));
-  assert.deepEqual(s.readyView().map(x => x.name), ['JP', 'Table 2', 'Table 3']);
-  for (let i = 0; i < 3; i++) second.push(send(s));
-  assert.deepEqual(second, ['Marine', 'JP', 'Table 2', 'Table 3']);
-});
-
 test('JP, table 2, table 3, Marine : ajoutés avant elle, les titres des autres tables passent d’abord', () => {
   const s = new Scheduler();
   const jp = s.join({ tableId: '1', name: 'JP', headcount: 2 });
@@ -131,24 +91,6 @@ test('JP, table 2, table 3, Marine : ajoutés avant elle, les titres des autres 
   assert.deepEqual(s.readyView().map(x => x.name), ['Table 2', 'Table 3', 'Marine']);
   for (let i = 0; i < 3; i++) played.push(send(s));
   assert.deepEqual(played, ['JP', 'Table 2', 'Table 3', 'Marine']);
-});
-
-classicTest('la prévision et la file provisoire suivent la sélection réelle', () => {
-  const s = new Scheduler();
-  const jp = s.join({ tableId: '1', name: 'JP', headcount: 2 });
-  const marine = s.join({ tableId: '1', name: 'Marine' });
-  const t2 = s.join({ tableId: '2', name: 'Table 2', headcount: 1 });
-  const t3 = s.join({ tableId: '3', name: 'Table 3', headcount: 1 });
-  [jp, t2, marine, t3].forEach((p, i) => s.chooseSong(p, song(200 + i)));
-  s.Q = [jp.id, t2.id, marine.id, t3.id];
-  const names = slots => slots.map(x => s.people.get(x.ids[0]).name);
-  // Premiers passages (« Chacun son tour ») : les tables tournent, Marine,
-  // deuxième de la table 1, au cycle suivant.
-  assert.deepEqual(names(s.predict()), ['JP', 'Table 2', 'Table 3', 'Marine']);
-  assert.deepEqual(s.readyView().map(x => x.name), ['JP', 'Table 2', 'Table 3', 'Marine']);
-  const pending = s.select();
-  assert.equal(pending.names[0], 'JP');
-  assert.deepEqual(s.readyView(pending.ids, pending).map(x => x.name), ['Table 2', 'Table 3', 'Marine']);
 });
 
 test('quarante chansons continues gardent dix passages par personne', () => {

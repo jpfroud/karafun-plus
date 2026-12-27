@@ -6,8 +6,6 @@
 // téléphone ne peut pas déduire de la file.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
-const classicTest = require('./rotation-classique').classicTests(test);
 const { Scheduler } = require('../scheduler');
 
 const song = (songId, title) => ({ songId, title, artist: 'Artiste' });
@@ -44,7 +42,7 @@ test('invitée d’un duo accepté : se retirer avant l’envoi ne change aucun 
   const duo = s.inviteDuet(alice, bruno.id, song(1, 'Un'));
   s.answerDuet(bruno, true, duo.entryId);
   s.deferPassage(alice.id, { entryId: duo.entryId, ids: [alice.id, bruno.id] }, 1);
-  const counters = () => JSON.stringify([[...s.roundApps], [...s.roundPeople], [...s.duetCooldowns], alice.sung, bruno.sung,
+  const counters = () => JSON.stringify([[...s.roundApps], [...s.roundPeople], alice.sung, bruno.sung,
     bruno.duetGuestCount || 0, s.Q]);
   const before = counters();
   const result = s.leaveDuet(bruno, alice.id, duo.entryId);
@@ -347,9 +345,8 @@ test('report remis par une annulation du bar ou un passage non chanté : il atte
 // État de l'invitée tel que le duo l'a touché.
 function guestState(s, p) {
   return JSON.stringify({ apps: s.roundApps.get(p.id) || 0, round: s.roundPeople.has(p.id),
-    cooldown: s.duetCooldowns.get(p.id) ?? null, owed: s.roundOwed.has(p.id), guestCount: p.duetGuestCount || 0,
-    last: p.lastAppearanceTurn || 0, served: s.tableServeCounts.get(p.group) || 0, groupRound: s.roundGroups.has(p.group),
-    sung: p.sung || 0, song: p.song?.entryId || null });
+    guestCount: p.duetGuestCount || 0,
+    last: p.lastAppearanceTurn || 0, sung: p.sung || 0, song: p.song?.entryId || null });
 }
 
 test('duo déjà dans KaraFun : l’invitée récupère exactement sa part du tour, le titre reste celui de l’auteur', () => {
@@ -381,7 +378,7 @@ test('duo déjà dans KaraFun : l’invitée récupère exactement sa part du to
   assert.equal(duoSel.kind, undefined);
   assert.equal(duoSel.label, 'Alice · Table 1');
   assert.deepEqual(duoSel.groups, [alice.group]);
-  assert.deepEqual(s.recentGroups.at(-1), [alice.group]);
+  assert.deepEqual(s.lastGroup, [alice.group]);
   assert.deepEqual(alice.inbox.at(-1).params, { name: 'Bruno', title: 'Un', sent: true });
   assert.ok(s.log.some(l => /Bruno se retire du duo avec Alice sur « Un », déjà dans KaraFun/.test(l.msg)));
   assert.ok(events.some(([type, f]) => type === 'duo.left' && f.sent === true && f.by === 'guest'));
@@ -534,39 +531,6 @@ test('duo déjà dans KaraFun : un passage de l’invitée envoyé depuis n’es
   assert.ok(s.roundPeople.has(bruno.id), 'et Bruno reste servi dans ce tour');
 });
 
-// Relecture : l'invitée d'un duo déjà chargé, qui s'en retire, sort aussi du
-// cycle des premiers passages où ce duo avait fait passer sa table. Le cas
-// où ce duo fermait le cycle n'était pas défait : le cycle repartait vide, et
-// une deuxième personne de la table de l'auteur passait avant la table de
-// l'invitée, qui n'avait pas eu son tour.
-classicTest('premiers passages : l’invitée se retire d’un duo chargé, sa table garde son tour dans le cycle', () => {
-  for (const closes of [true, false]) {
-    let n = 1;
-    const tune = () => song(n, `Titre ${n++}`);
-    const s = new Scheduler();
-    s.setHeadcount('A', 2); s.setHeadcount('B', 1);
-    const lea = s.join({ tableId: 'A', name: 'Léa' }), max = s.join({ tableId: 'A', name: 'Max' });
-    const zoe = s.join({ tableId: 'B', name: 'Zoé' });
-    // Sans fermeture : une troisième table attend encore son premier passage.
-    const gus = closes ? null : s.join({ tableId: 'C', name: 'Gus', headcount: 1 });
-    const duo = s.inviteDuet(lea, zoe.id, tune());
-    s.chooseSong(max, tune()); s.chooseSong(zoe, tune());
-    if (gus) s.chooseSong(gus, tune());
-    s.answerDuet(zoe, true, duo.entryId);
-    const sel = s.select();
-    assert.deepEqual(sel.names, ['Léa', 'Zoé']);
-    s.commit(sel);
-    assert.deepEqual([...s.firstCycle].sort(), closes ? [] : ['A', 'B'], closes ? 'le duo ferme le cycle' : 'le cycle reste ouvert');
-    s.leaveSentDuet(sel, zoe.id);
-    assert.deepEqual([...s.firstCycle], ['A'], `fermeture ${closes} : seule la table A est passée dans ce cycle`);
-    assert.deepEqual(s.readyView().map(v => v.name), closes ? ['Zoé', 'Max'] : ['Zoé', 'Gus', 'Max'],
-      `fermeture ${closes} : comme si Léa avait chanté seule`);
-    // KaraFun retire ensuite le titre sans qu'il soit chanté : le cycle d'avant revient.
-    s.rollbackUnplayed(sel, { requeue: true });
-    assert.deepEqual([...s.firstCycle], [], `fermeture ${closes} : cycle d’avant le passage rendu`);
-  }
-});
-
 // Relecture : la correction ci-dessus ne valait que pour un duo déjà chargé.
 // Marquée partie par le bar pendant l'envoi du duo (pas encore d'accusé de
 // KaraFun, ou envoi interrompu par une mise à jour), l'invitée laissait sa
@@ -602,7 +566,6 @@ test('premiers passages : invitée marquée partie pendant l’envoi du duo, sa 
         s.leave(bea, 'staff');
         if (when !== 'chargé') s.commit(sel);
         const label = `fermeture ${closes}, ${when}`;
-        assert.deepEqual([...s.firstCycle], ['A'], `${label} : seule la table A est passée dans ce cycle`);
         assert.deepEqual(s.readyView().map(v => v.name), closes ? ['Bob', 'Ann'] : ['Bob', 'Cid', 'Ann'],
           `${label} : comme si Alice avait chanté seule`);
       }

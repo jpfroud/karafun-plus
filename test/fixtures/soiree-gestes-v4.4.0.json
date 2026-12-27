@@ -1,0 +1,523 @@
+{
+ "save": {
+  "version": 1,
+  "coversCertified": true,
+  "guideVoicesSaved": true,
+  "scheduler": {
+   "opts": {
+    "gap": 4,
+    "cap": 2,
+    "protectTop": 5,
+    "requirePresence": false,
+    "waitLine": true,
+    "lineHeadStartMin": 45,
+    "lineTableTurn": true,
+    "lineFirstFirst": false,
+    "tableRotation": true,
+    "weightedTables": true,
+    "interleaveArrivals": true,
+    "firstRunMax": 0,
+    "guestIsTurn": false,
+    "roundAppearanceCap": 2,
+    "spacingSongs": 3,
+    "presenceWindow": 3,
+    "defaultSlotSec": 240,
+    "defaultSongGapSec": 10,
+    "solverEnabled": false,
+    "solverSettleMs": 1000,
+    "continuousSolver": true,
+    "solverRefinePauseMs": 2000
+   },
+   "tables": [
+    {
+     "id": "1",
+     "name": "Table 1",
+     "headcount": 6,
+     "individual": false,
+     "createdAt": 1798318800000,
+     "instance": "00177137ac72",
+     "secret": "aaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "id": "2",
+     "name": "Table 2",
+     "headcount": 6,
+     "individual": false,
+     "createdAt": 1798318800000,
+     "instance": "ca36a4ca5dcb",
+     "secret": "bbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+     "id": "3",
+     "name": "Table 3",
+     "headcount": 6,
+     "individual": false,
+     "createdAt": 1798318800000,
+     "instance": "74e78bb0bf52",
+     "secret": "cccccccccccccccccccccc"
+    }
+   ],
+   "people": [
+    {
+     "id": "708f119c0ebd",
+     "token": "11111111111111111111111111111111",
+     "name": "S01",
+     "tableId": "1",
+     "joinedAt": 1798318860000,
+     "song": {
+      "entryId": "20d1997632fc",
+      "songId": 300,
+      "title": "U0",
+      "artist": "Artiste",
+      "img": null,
+      "duration": null
+     },
+     "backlog": [],
+     "sung": 1,
+     "over": 0,
+     "held": 0,
+     "confirmedAt": 0,
+     "lastSeen": 1798318860000,
+     "privateNote": "",
+     "withdrawnAt": null,
+     "lastAppearanceTurn": 1,
+     "placeTurn": 1,
+     "group": "1",
+     "readySerial": 1,
+     "readySince": 1798319360000,
+     "waitingSince": 1798319360000,
+     "firstAskedAt": 1798318860000,
+     "lastSungAt": 1798319160000,
+     "presenceSkips": 0,
+     "presenceRetry": false,
+     "maybeGone": null,
+     "photo": null
+    },
+    {
+     "id": "dd3daad5ea11",
+     "token": "22222222222222222222222222222222",
+     "name": "S02",
+     "tableId": "1",
+     "joinedAt": 1798318920000,
+     "song": {
+      "entryId": "3e6a722731c3",
+      "songId": 201,
+      "title": "T2",
+      "artist": "Artiste",
+      "img": null,
+      "duration": null
+     },
+     "backlog": [],
+     "sung": 0,
+     "over": 0,
+     "held": 0,
+     "confirmedAt": 0,
+     "lastSeen": 1798318920000,
+     "privateNote": "",
+     "withdrawnAt": null,
+     "lastAppearanceTurn": 0,
+     "placeTurn": 0,
+     "group": "1",
+     "readySerial": 0,
+     "readySince": 1798318920000,
+     "waitingSince": 1798318920000,
+     "photo": null
+    },
+    {
+     "id": "73ee837d733a",
+     "token": "33333333333333333333333333333333",
+     "name": "S03",
+     "tableId": "1",
+     "joinedAt": 1798318980000,
+     "song": {
+      "entryId": "f2f7c3961529",
+      "songId": 202,
+      "title": "T3",
+      "artist": "Artiste",
+      "img": null,
+      "duration": null
+     },
+     "backlog": [],
+     "sung": 0,
+     "over": 0,
+     "held": 0,
+     "confirmedAt": 0,
+     "lastSeen": 1798318980000,
+     "privateNote": "",
+     "withdrawnAt": null,
+     "lastAppearanceTurn": 0,
+     "placeTurn": 0,
+     "group": "1",
+     "readySerial": 0,
+     "readySince": 1798318980000,
+     "waitingSince": 1798318980000,
+     "photo": null
+    },
+    {
+     "id": "6ef25aad1f91",
+     "token": "44444444444444444444444444444444",
+     "name": "S04",
+     "tableId": "2",
+     "joinedAt": 1798319040000,
+     "song": {
+      "entryId": "1af8b735973a",
+      "songId": 301,
+      "title": "U1",
+      "artist": "Artiste",
+      "img": null,
+      "duration": null
+     },
+     "backlog": [],
+     "sung": 1,
+     "over": 0,
+     "held": 0,
+     "confirmedAt": 0,
+     "lastSeen": 1798319040000,
+     "privateNote": "",
+     "withdrawnAt": null,
+     "lastAppearanceTurn": 2,
+     "placeTurn": 2,
+     "group": "2",
+     "readySerial": 2,
+     "readySince": 1798319590000,
+     "waitingSince": 1798319590000,
+     "firstAskedAt": 1798319040000,
+     "lastSungAt": 1798319390000,
+     "presenceSkips": 0,
+     "presenceRetry": false,
+     "maybeGone": null,
+     "photo": null
+    },
+    {
+     "id": "9a2c7bdd2c61",
+     "token": "55555555555555555555555555555555",
+     "name": "S05",
+     "tableId": "2",
+     "joinedAt": 1798319100000,
+     "song": {
+      "entryId": "7075da26f99e",
+      "songId": 204,
+      "title": "T5",
+      "artist": "Artiste",
+      "img": null,
+      "duration": null
+     },
+     "backlog": [],
+     "sung": 0,
+     "over": 0,
+     "held": 0,
+     "confirmedAt": 0,
+     "lastSeen": 1798319100000,
+     "privateNote": "",
+     "withdrawnAt": null,
+     "lastAppearanceTurn": 0,
+     "placeTurn": 0,
+     "group": "2",
+     "readySerial": 0,
+     "readySince": 1798319100000,
+     "waitingSince": 1798319100000,
+     "photo": null
+    },
+    {
+     "id": "1ab5e1217291",
+     "token": "66666666666666666666666666666666",
+     "name": "S06",
+     "tableId": "3",
+     "joinedAt": 1798319160000,
+     "song": {
+      "entryId": "8cc2428e4f87",
+      "songId": 205,
+      "title": "T6",
+      "artist": "Artiste",
+      "img": null,
+      "duration": null
+     },
+     "backlog": [],
+     "sung": 0,
+     "over": 0,
+     "held": 0,
+     "confirmedAt": 0,
+     "lastSeen": 1798319160000,
+     "privateNote": "",
+     "withdrawnAt": null,
+     "lastAppearanceTurn": 0,
+     "placeTurn": 0,
+     "group": "3",
+     "readySerial": 0,
+     "readySince": 1798319160000,
+     "waitingSince": 1798319160000,
+     "photo": null
+    }
+   ],
+   "Q": [
+    "dd3daad5ea11",
+    "73ee837d733a",
+    "9a2c7bdd2c61",
+    "1ab5e1217291",
+    "708f119c0ebd",
+    "6ef25aad1f91"
+   ],
+   "lastGroup": [
+    "2"
+   ],
+   "reservedNext": null,
+   "roundGroups": [
+    "1",
+    "2"
+   ],
+   "roundPeople": [
+    "708f119c0ebd",
+    "6ef25aad1f91"
+   ],
+   "roundPeoplePhysical": true,
+   "appearanceSerial": 2,
+   "manualOrder": [
+    "dd3daad5ea11",
+    "6ef25aad1f91",
+    "9a2c7bdd2c61",
+    "73ee837d733a",
+    "1ab5e1217291"
+   ],
+   "manualOrderActive": true,
+   "manualChanges": [
+    {
+     "id": "6bd85c391f78",
+     "kind": "move",
+     "personId": "6ef25aad1f91",
+     "name": "S04",
+     "from": 6,
+     "to": 2,
+     "at": 1798319620000,
+     "before": {
+      "manualOrder": [],
+      "manualOrderActive": false,
+      "reservedNext": null
+     },
+     "after": "e19c18d9f21250a80ad5040ff7959bcf218c5f484826ee38b2440810c7e18445",
+     "native": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+     "planBefore": null,
+     "serial": 2
+    },
+    {
+     "id": "9544f7e2c401",
+     "kind": "move",
+     "personId": "1ab5e1217291",
+     "name": "S06",
+     "from": 5,
+     "to": 5,
+     "at": 1798319680000,
+     "before": {
+      "manualOrder": [
+       "dd3daad5ea11",
+       "6ef25aad1f91"
+      ],
+      "manualOrderActive": true,
+      "reservedNext": null
+     },
+     "after": "a99257412b6388fd973d53e75526746b591de134e2d5790ee8aeb6361f2e0e0a",
+     "native": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+     "planBefore": {
+      "source": "manual",
+      "fingerprint": "aa5fac0cde9dbea8beaf12482c19b6f93fc16700fa731b9be69e232fc377a13b",
+      "order": [
+       "3e6a722731c3",
+       "1af8b735973a",
+       "7075da26f99e",
+       "f2f7c3961529",
+       "8cc2428e4f87",
+       "20d1997632fc"
+      ]
+     },
+     "serial": 2
+    }
+   ],
+   "manualEpoch": 0,
+   "solverPlan": {
+    "source": "manual",
+    "fingerprint": "6ef8b77be33b00dd4eb62d85696c6c8a72466a7b9310cf45a0be23947441e789",
+    "order": [
+     "3e6a722731c3",
+     "1af8b735973a",
+     "7075da26f99e",
+     "f2f7c3961529",
+     "8cc2428e4f87",
+     "20d1997632fc"
+    ]
+   },
+   "tableServeCounts": [
+    [
+     "1",
+     1
+    ],
+    [
+     "2",
+     1
+    ]
+   ],
+   "duetCooldowns": [],
+   "recentGroups": [
+    [
+     "1"
+    ],
+    [
+     "2"
+    ]
+   ],
+   "roundUse": [],
+   "roundApps": [
+    [
+     "708f119c0ebd",
+     1
+    ],
+    [
+     "6ef25aad1f91",
+     1
+    ]
+   ],
+   "roundOwed": [],
+   "firstCycle": [
+    "1",
+    "2"
+   ],
+   "departureSerial": 0,
+   "groupDepartures": [],
+   "unstartedTurn": 0,
+   "stageEnds": [],
+   "stageHistory": [],
+   "playedSongs": [],
+   "log": [
+    {
+     "t": 1798318800000,
+     "msg": "Table 1 : 6 personnes (réglé par le bar)",
+     "kind": "info"
+    },
+    {
+     "t": 1798318800000,
+     "msg": "Table 2 : 6 personnes (réglé par le bar)",
+     "kind": "info"
+    },
+    {
+     "t": 1798318800000,
+     "msg": "Table 3 : 6 personnes (réglé par le bar)",
+     "kind": "info"
+    },
+    {
+     "t": 1798318860000,
+     "msg": "S01 (Table 1) s'est inscrit",
+     "kind": "info"
+    },
+    {
+     "t": 1798318860000,
+     "msg": "S01 (Table 1) entre dans la file en 1re position",
+     "kind": "info"
+    },
+    {
+     "t": 1798318920000,
+     "msg": "S02 (Table 1) s'est inscrit",
+     "kind": "info"
+    },
+    {
+     "t": 1798318920000,
+     "msg": "S02 (Table 1) entre dans la file en 1re position",
+     "kind": "info"
+    },
+    {
+     "t": 1798318980000,
+     "msg": "S03 (Table 1) s'est inscrit",
+     "kind": "info"
+    },
+    {
+     "t": 1798318980000,
+     "msg": "S03 (Table 1) entre dans la file en 2e position",
+     "kind": "info"
+    },
+    {
+     "t": 1798319040000,
+     "msg": "S04 (Table 2) s'est inscrit",
+     "kind": "info"
+    },
+    {
+     "t": 1798319040000,
+     "msg": "S04 (Table 2) entre dans la file en 4e position",
+     "kind": "info"
+    },
+    {
+     "t": 1798319100000,
+     "msg": "S05 (Table 2) s'est inscrit",
+     "kind": "info"
+    },
+    {
+     "t": 1798319100000,
+     "msg": "S05 (Table 2) entre dans la file en 4e position",
+     "kind": "info"
+    },
+    {
+     "t": 1798319160000,
+     "msg": "S06 (Table 3) s'est inscrit",
+     "kind": "info"
+    },
+    {
+     "t": 1798319160000,
+     "msg": "S06 (Table 3) entre dans la file en 6e position",
+     "kind": "info"
+    },
+    {
+     "t": 1798319160000,
+     "msg": "À suivre : S01 · Table 1 — « T1 »",
+     "kind": "next"
+    },
+    {
+     "t": 1798319360000,
+     "msg": "S01 a ajouté à sa liste « U0 »",
+     "kind": "info"
+    },
+    {
+     "t": 1798319390000,
+     "msg": "À suivre : S04 · Table 2 — « T4 »",
+     "kind": "next"
+    },
+    {
+     "t": 1798319590000,
+     "msg": "S04 a ajouté à sa liste « U1 »",
+     "kind": "info"
+    },
+    {
+     "t": 1798319620000,
+     "msg": "Le bar a déplacé S04 de la place 6 à la place 2",
+     "kind": "staff"
+    },
+    {
+     "t": 1798319680000,
+     "msg": "Le bar a déplacé S06 de la place 5 à la place 5",
+     "kind": "staff"
+    }
+   ],
+   "slotSamples": [],
+   "songGapSamples": [],
+   "version": 37
+  },
+  "settings": {
+   "auto": true,
+   "autoPlay": false,
+   "baseUrl": "https://chant.example.test",
+   "pushDelaySec": 45,
+   "playDelaySec": 8
+  },
+  "soloInvitations": [],
+  "privateEvent": null,
+  "transfers": [],
+  "phones": null,
+  "pending": null,
+  "tracked": [],
+  "evening": null,
+  "stageClock": null
+ },
+ "beforeSecond": [
+  "dd3daad5ea11",
+  "6ef25aad1f91",
+  "9a2c7bdd2c61",
+  "73ee837d733a",
+  "1ab5e1217291",
+  "708f119c0ebd"
+ ]
+}

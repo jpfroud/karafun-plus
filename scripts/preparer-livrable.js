@@ -27,8 +27,8 @@ const USAGE = 'Usage : node scripts/preparer-livrable.js <dossier de destination
 // Règles du manifeste (vérifiées aussi par K1 de test/kit-sources.test.js) :
 // rien sous les dossiers privés, de test ou de construction, et aucun produit
 // de la construction, écrit par PREPARER-KIT-BAR.ps1 ou par ce script.
-const FORBIDDEN = ['data', 'journal', 'test', 'node', 'node_modules', 'solver-runtime', 'LICENCES-JAVA', 'deploy', 'scripts', '.github'];
-const PRODUCTS = ['KaraFun Plus.exe', 'build-info.json', 'solver/karafun-solver.jar'];
+const FORBIDDEN = ['data', 'journal', 'test', 'node', 'node_modules', 'deploy', 'scripts', '.github'];
+const PRODUCTS = ['KaraFun Plus.exe', 'build-info.json'];
 
 const invalidEntry = entry => new Error(`livrable.json : entrée invalide « ${entry} »`);
 // Texte UTF-8, BOM éventuel retiré (fichier enregistré par un éditeur Windows).

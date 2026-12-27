@@ -1,7 +1,7 @@
 'use strict';
 // Un dossier de sortie est-il dans le dépôt ? Les outils qui écrivent des
 // exports (prénoms, noms de table) ou des captures refusent le dépôt
-// (test/bilan-deplacements.js, tools/captures-avant-apres.js). Les liens
+// (tools/captures-avant-apres.js). Les liens
 // symboliques et les jonctions sont résolus sur le plus proche dossier
 // existant, et « ..exports » est un nom, pas une remontée.
 const fs = require('node:fs');

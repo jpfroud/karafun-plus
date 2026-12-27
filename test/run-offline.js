@@ -42,29 +42,21 @@ const DEMOS = [
   [3118, 10, 'stage-progress-api.test.js'],
   [3127, 10, 'battle-late-joiner-api.test.js'],
 ];
-// La file d'attente est le seul mode de l'application (v4.4.0) : la suite s'y joue. Les
-// modes par tours restent dans l'ordonnanceur : les fichiers écrits pour eux s'y épinglent eux-mêmes
-// (test/rotation-classique.js), et ceux qui mêlent les deux (gestes du bar, duos,
-// listes, tables) y sont rejoués en entier.
-const CLASSIC_TOO = ['bar-gestures.test.js', 'list-regressions.test.js', 'forecast-cache.test.js',
-  'duo-withdraw.test.js', 'duo-open.test.js', 'table-move.test.js'];
 const SCRIPTS = ['check-inline.js', 'sim-night.js']; // essais sans « .test.js » dans leur nom
-const ALONE = ['timefold-integration.test.js']; // vrai Timefold à budget de temps : seul, après les autres
 const OUTSIDE = ['gstack-gate.test.js']; // lancé à part par la CI (ci.yml, jobs linux et Windows)
 
 // Une chaîne se joue dans l'ordre, les chaînes ensemble : les plus gros fichiers
 // d'abord, ils durent souvent le plus longtemps.
 function plan(words = []) {
   const chosen = file => !words.length || words.some(word => file.includes(word));
-  const elsewhere = new Set([...DEMOS.flatMap(([, , ...files]) => files), ...ALONE, ...OUTSIDE]);
+  const elsewhere = new Set([...DEMOS.flatMap(([, , ...files]) => files), ...OUTSIDE]);
   const size = file => fs.statSync(path.join(__dirname, file)).size;
   const files = [...SCRIPTS, ...fs.readdirSync(__dirname).filter(name => name.endsWith('.test.js') && !elsewhere.has(name))]
     .filter(chosen).sort((a, b) => size(b) - size(a));
   const demos = DEMOS.map(([port, songSeconds, ...names]) => ({ port, songSeconds, files: names.filter(chosen) })).filter(job => job.files.length);
   return {
     chains: [...(demos.length ? [demos] : []),
-      ...files.map(file => [{ files: [file] }, ...(CLASSIC_TOO.includes(file) ? [{ files: [file], classic: true }] : [])])],
-    alone: ALONE.filter(chosen).map(file => ({ files: [file] })),
+      ...files.map(file => [{ files: [file] }])],
   };
 }
 
@@ -143,21 +135,20 @@ async function withDemo({ port, songSeconds }, work) {
 }
 
 async function runJob(job, report, options) {
-  const note = job.classic ? ', modes par tours' : job.port ? `, démo du port ${job.port}` : '';
+  const note = job.port ? `, démo du port ${job.port}` : '';
   const files = async env => { for (const file of job.files) report(await runFile(file, { ...options, env, label: file + note })); };
-  if (!job.port) return files(job.classic ? { ROTATION_CLASSIQUE: '1' } : {});
+  if (!job.port) return files({});
   const started = performance.now();
   const problem = await withDemo(job, base => files({ BASE: base }));
   if (problem) report({ label: `démo du port ${job.port}`, problem: problem.split('\n')[0], output: problem, skipped: 0, ms: performance.now() - started });
 }
 
-async function runJobs({ chains, alone }, { workers = Math.max(1, Math.min(5, os.availableParallelism() - 1)), show = display, ...options } = {}) {
+async function runJobs({ chains }, { workers = Math.max(1, Math.min(5, os.availableParallelism() - 1)), show = display, ...options } = {}) {
   const results = [], waiting = [...chains];
   const report = result => { results.push(result); show(result); };
   await Promise.all(Array.from({ length: workers }, async () => {
     for (let chain; (chain = waiting.shift());) for (const job of chain) await runJob(job, report, options);
   }));
-  for (const job of alone) await runJob(job, report, options);
   return results;
 }
 
@@ -189,23 +180,18 @@ function conclusion(results, { ms, whole }) {
 const pinned = (file, pattern) => pattern.exec(fs.readFileSync(path.join(root, ...file.split('/')), 'utf8'))[1];
 
 function workstation() {
-  const { BUNDLED_JAVA } = require('../solver/bridge');
-  const java = spawnSync(fs.existsSync(BUNDLED_JAVA) ? BUNDLED_JAVA : 'java', ['-version'], { encoding: 'utf8', windowsHide: true });
   return { node: process.versions.node, dependencies: fs.existsSync(path.join(root, 'node_modules', 'qrcode')),
-    java: Number(/version "(\d+)/.exec(java.stderr || '')?.[1]) || null,
-    jar: fs.existsSync(path.join(root, 'solver', 'target', 'karafun-solver.jar')), browser: !!loadPlaywright(),
+    browser: !!loadPlaywright(),
     // Sous Windows, les essais qui l'emploient (scripts du VPS) ne tournent pas.
     jq: process.platform === 'win32' || spawnSync('jq', ['--version']).status === 0 };
 }
 
 // Ce qui manque pour que rien ne soit ignoré ; `blocking` : la suite ne peut pas tourner.
 function missingTools(found) {
-  const node = pinned('package.json', /"node": ">=(\d+)"/), java = pinned('solver/pom.xml', /<maven\.compiler\.release>(\d+)</);
+  const node = pinned('package.json', /"node": ">=(\d+)"/);
   const missing = [];
   if (parseInt(found.node, 10) < Number(node)) missing.push({ blocking: true, text: `Node ${found.node} : il faut Node ${node} ou plus récent (https://nodejs.org).` });
   if (!found.dependencies) missing.push({ blocking: true, text: 'Dépendances absentes : npm ci --ignore-scripts' });
-  if (!(found.java >= Number(java))) missing.push({ text: `Java ${found.java || 'absent'} : il faut Java ${java} pour l’optimiseur (https://adoptium.net).` });
-  if (!found.jar) missing.push({ text: 'Optimiseur pas encore construit : mvn -B -f solver/pom.xml verify' });
   if (!found.browser) missing.push({ text: `Playwright ou Chromium absent : npm install --global playwright@${pinned('.github/workflows/ci.yml', /playwright@(\d+\.\d+\.\d+)/)}, puis playwright install chromium` });
   if (!found.jq) missing.push({ text: 'jq absent : à installer avec les paquets du système (apt install jq, brew install jq)' });
   return missing;
@@ -218,7 +204,7 @@ async function main(args) {
   const unknown = words.find(word => word.startsWith('-'));
   if (unknown) { console.error(`Option inconnue : ${unknown}.\n${USAGE}`); return 2; }
   const jobs = plan(words);
-  const useless = words.find(word => { const only = plan([word]); return !only.chains.length && !only.alone.length; });
+  const useless = words.find(word => { return !plan([word]).chains.length; });
   if (useless) { console.error(`Aucun essai ne contient « ${useless} » dans son nom.\n${USAGE}`); return 2; }
 
   const missing = missingTools(workstation());

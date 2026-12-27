@@ -67,7 +67,7 @@ function fakeNightStore() {
   return { control, Store };
 }
 
-// `persistent` : serveur réel (sans --demo), faux magasin de soirée, sans Java.
+// `persistent` : serveur réel (sans --demo), faux magasin de soirée.
 // `server` : --server et les adresses HTTPS d'essai (clé dans KEY_FILE).
 // `disque` : disque en mémoire de la réparation (test/disque-memoire.js), à la
 // place du disque simple, et la soirée ouverte par l'essai (startNight).
@@ -81,7 +81,7 @@ function harness({ persistent = false, server = false, disque = null } = {}) {
     './night-state': { ...fromServer('./night-state'), NightStateStore: night.Store },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');
@@ -223,7 +223,6 @@ test('H4 /readyz : `solver` garde la réponse qu’attend l’agent de mise à j
   const r = await readyz(f);
   assert.equal(r.body.solver, 'available');
   assert.equal(r.body.ok, true);
-  assert.equal(f.sched.solverBridge, null, 'aucun optimiseur derrière');
   assert.ok(fs.readFileSync(path.join(root, 'deploy', 'update-agent.py'), 'utf8').includes("r.solver!=='available'"), 'ce que l’agent vérifie');
   assert.equal((await readyz(harness())).body.solver, 'off', 'démo');
 });

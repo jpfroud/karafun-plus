@@ -22,13 +22,13 @@ const manifest = JSON.parse(read('livrable.json').replace(/^\uFEFF/, ''));
 const LAUNCHERS = ['start-evening.js', 'stop.js'];
 const ENTRIES = ['server.js', ...LAUNCHERS, 'fake-karafun.js', 'tools/diag-karafun.js'];
 const IMAGE_ENTRIES = ENTRIES.filter(file => !LAUNCHERS.includes(file));
-const PRODUCTS = ['KaraFun Plus.exe', 'build-info.json', 'solver/karafun-solver.jar'];
-const FORBIDDEN = ['data', 'journal', 'test', 'node', 'node_modules', 'solver-runtime', 'LICENCES-JAVA', 'deploy', 'scripts', '.github'];
+const PRODUCTS = ['KaraFun Plus.exe', 'build-info.json'];
+const FORBIDDEN = ['data', 'journal', 'test', 'node', 'node_modules', 'deploy', 'scripts', '.github'];
 // Lectures par path.join(__dirname, '<littéral>', …), rapportées à la racine :
 // chaque chemin est classé avec ce qu'il contient (data/soirees : exécution).
 const READS = {
   livré: ['package.json', 'public'],
-  produit: ['build-info.json', 'solver/karafun-solver.jar', 'solver/target'],
+  produit: ['build-info.json'],
   exécution: ['data', 'journal'],
   racine: ['.'],
 };
@@ -270,14 +270,13 @@ test('K4 lectures par __dirname classées', () => {
   assert.throws(() => classify(readsOf('exemple.js', "fs.readFileSync(path.join(__dirname, 'secret.txt'));\n")[0]),
     { message: 'Lecture par path.join(__dirname, …) non classée : exemple.js:1 → secret.txt' });
   // Premier littéral qui ramène à la racine (« .. » depuis tools/) : la suite
-  // du chemin est classée ; seul l'appel qui s'y arrête (ROOT de
-  // solver/bridge.js:11) est « racine ».
+  // du chemin est classée ; seul l'appel qui s'y arrête est « racine ».
   assert.throws(() => classify(readsOf('tools/x.js', "fs.readFileSync(path.join(__dirname, '..', 'GUIDE-BAR.md'));\n")[0]),
     { message: 'Lecture par path.join(__dirname, …) non classée : tools/x.js:1 → GUIDE-BAR.md' });
   assert.throws(() => classify(readsOf('tools/x.js', "fs.readFileSync(path.join(__dirname, '..', nom));\n")[0]),
     { message: 'Lecture par path.join(__dirname, …) non classée : tools/x.js:1 → <non littéral>' });
   assert.equal(classify(readsOf('tools/x.js', "const dir = path.join(__dirname, '..', 'data');\n")[0]), 'exécution');
-  assert.equal(classify(readsOf('solver/bridge.js', "const ROOT = path.join(__dirname, '..');\n")[0]), 'racine');
+  assert.equal(classify(readsOf('tools/x.js', "const ROOT = path.join(__dirname, '..');\n")[0]), 'racine');
   // Même règle depuis la racine et depuis un sous-dossier : le chemin normalisé
   // est classé avec le dossier qui le contient, un « .. » plus loin compris.
   for (const [file, text, kind] of [
@@ -311,9 +310,6 @@ test('K4 lectures par __dirname classées', () => {
     PRODUCTS.map(product => product.replace('/', '\\')), 'produits mis dans le kit par PREPARER-KIT-BAR.ps1');
   assert.ok(kit.includes('foreach ($nom in $produits) { $fichiers.Add($nom) }'), 'produits non ajoutés au kit par PREPARER-KIT-BAR.ps1');
   assert.ok(kit.includes("WriteAllText((Join-Path $racine 'build-info.json')"), 'build-info.json non écrit par PREPARER-KIT-BAR.ps1');
-  assert.ok(kit.includes("$jarPortable = Join-Path $racine 'solver\\karafun-solver.jar'")
-    && kit.includes('Copy-Item -LiteralPath $jarConstruit -Destination $jarPortable'),
-  'solver/karafun-solver.jar non produit par PREPARER-KIT-BAR.ps1');
   assert.ok(image.includes("fs.writeFileSync(path.join(dest, 'build-info.json')"), 'build-info.json non écrit par scripts/preparer-livrable.js');
 });
 
@@ -339,8 +335,7 @@ test('K5 planificateur livré, mesuré, chargé', () => {
 // le lance à part (ci.yml, jobs linux et Windows).
 test('K6 chaque essai lancé par la suite, chaque cas particulier encore là', () => {
   const { plan, OUTSIDE } = require('./run-offline');
-  const { chains, alone } = plan();
-  const run = new Set([...chains.flat(), ...alone].flatMap(job => job.files));
+  const run = new Set(plan().chains.flat().flatMap(job => job.files));
   const tests = fs.readdirSync(path.join(root, 'test')).filter(name => name.endsWith('.test.js')).sort();
   assert.ok(tests.length >= 100, `essais trouvés dans test/ : ${tests.length}`);
   assert.deepEqual(OUTSIDE, ['gstack-gate.test.js']);

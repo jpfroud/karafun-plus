@@ -15,9 +15,6 @@
 // sauf le faux KaraFun (fake-karafun.js) sur un port libre.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-// Essais écrits pour les modes par tours (test/rotation-classique.js) : `classicTest`.
-const { classicRotation, classicTests } = require('./rotation-classique');
-const classicTest = classicTests(test);
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
@@ -101,13 +98,13 @@ test('ouvrir : titre du catalogue ou de la liste, plusieurs à la fois, sans niv
   assert.equal(open.duet.state, 'open');
 });
 
-test('sans volontaire, il passe comme un solo : place, présence de l’auteur seul, ni Timefold ni ordre du bar relancés', () => {
+test('sans volontaire, il passe comme un solo : place, présence de l’auteur seul, ordre du bar gardé', () => {
   const { s, lea, max } = night();
   s.chooseSong(lea, song(1, 'Titre'));
-  const fingerprints = () => [s.solverContextFingerprint(), s.manualContextFingerprint()];
+  const fingerprints = () => [s.queueFingerprint(), s.manualContextFingerprint()];
   const before = fingerprints();
   const open = s.openDuet(lea, { entryId: lea.song.entryId });
-  assert.deepEqual(fingerprints(), before, 'il passe comme avant : le plan et l’ordre du bar restent');
+  assert.deepEqual(fingerprints(), before, 'il passe comme avant : l’ordre du bar reste');
   const lines = s.readyView();
   assert.deepEqual(lines.map(line => [names(s, line.ids), line.song.title]).sort(), [['Léa', 'Titre'], ['Max', 'Cinq']]);
   const mine = lines.find(line => line.ids[0] === lea.id);
@@ -425,12 +422,9 @@ test('choix automatique à l’envoi seulement : le meilleur niveau, puis le pre
 // passage annoncé part tel quel, en duo ; sans tel candidat, le titre part en
 // solo, à sa place.
 test('choix d’office : seulement un candidat avec qui la file prendrait le duo ; l’annonce de l’auteur tient, sinon il chante seul', () => {
-  // Le meilleur candidat vient de chanter (espacement), est au plafond du
-  // tour ou a un « Pas prêt » en cours : une autre candidate est prise et
-  // Léa, annoncée, part juste après Max, en duo. Le plafond du tour n'existe
-  // que dans les modes par tours : la file d'attente ne compte pas de tours.
-  const turns = !new Scheduler().opts.waitLine;
-  for (const blocker of ['vient de chanter', ...(turns ? ['plafond du tour'] : []), '« Pas prêt »']) {
+  // Le meilleur candidat vient de chanter (espacement) ou a un « Pas prêt » en cours : une autre candidate est prise et
+  // Léa, annoncée, part juste après Max, en duo.
+  for (const blocker of ['vient de chanter', '« Pas prêt »']) {
     const { s, lea, max, zoe } = night();
     const ana = s.join({ tableId: '4', name: 'Ana', headcount: 2 });
     s.commit(s.select()); // Max vient de chanter
@@ -440,11 +434,8 @@ test('choix d’office : seulement un candidat avec qui la file prendrait le duo
     let best = max;
     if (blocker !== 'vient de chanter') {
       best = zoe;
-      if (blocker === 'plafond du tour') s.roundApps.set(zoe.id, s._roundCap());
-      else {
-        s.chooseSong(zoe, song(2, 'Deux'));
-        s.deferPassage(zoe.id, s.presenceView().find(line => line.ids[0] === zoe.id), 1);
-      }
+      s.chooseSong(zoe, song(2, 'Deux'));
+      s.deferPassage(zoe.id, s.presenceView().find(line => line.ids[0] === zoe.id), 1);
     }
     s.requestDuetJoin(best, lea.id, call.entryId, 3);
     s.requestDuetJoin(ana, lea.id, call.entryId, 1);
@@ -542,46 +533,6 @@ function regulars(cast, { rounds = 1, then = [] } = {}) {
   return { s, P, who: sel => sel?.ids.map(pid => s.people.get(pid).name).join(' & ') };
 }
 
-// Un candidat déjà passé dans le tour était pris d'office et passait devant
-// ceux qui attendaient, alors que le même candidat, choisi par l'auteur
-// pendant la retenue, repassait par les règles de la file (_duetOnAnnounced).
-classicTest('choix d’office : le duo part seulement si la file le prendrait, comme un choix de l’auteur pendant la retenue', () => {
-  const cast = ['Gus', 'Xavier', 'Yan', 'Zoé', 'Olivia', 'Hugo', 'Inès', 'Jules'];
-  const build = () => {
-    const night = regulars(cast, { then: ['Gus', 'Xavier', 'Yan', 'Zoé'] });
-    const { s, P } = night;
-    assert.deepEqual(s.reserveNext().ids, [P.Olivia.id], 'Olivia annoncée');
-    return { ...night, call: s.openDuet(P.Olivia, { entryId: P.Olivia.song.entryId }) };
-  };
-  // Gus a déjà chanté dans ce tour, Hugo, Inès et Jules pas encore : il n'est
-  // pas pris d'office, Olivia part seule, à sa place.
-  {
-    const { s, P, call, who } = build();
-    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
-    assert.equal(who(s.select({ sending: true })), 'Olivia', 'Gus attendrait son tour : Olivia chante seule');
-    assert.equal(call.duet.state, 'open');
-    assert.deepEqual(inbox(P.Gus), []);
-  }
-  // Hugo, qui attend encore son tour, est pris même s'il connaît moins bien
-  // la chanson ; l'annonce d'Olivia tient.
-  {
-    const { s, P, call, who } = build();
-    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
-    s.requestDuetJoin(P.Hugo, P.Olivia.id, call.entryId, 1);
-    assert.equal(who(s.select({ sending: true })), 'Olivia & Hugo');
-    assert.equal(s.reservedNext?.personId, P.Olivia.id);
-    assert.deepEqual(inbox(P.Gus), [], 'Gus, pas choisi : aucun avis');
-  }
-  // Même règle que le choix d'Olivia : choisi par elle, Gus fait passer Hugo
-  // en premier (_duetOnAnnounced).
-  {
-    const { s, P, call, who } = build();
-    s.requestDuetJoin(P.Gus, P.Olivia.id, call.entryId, 3);
-    s.answerDuetJoin(P.Olivia, call.entryId, P.Gus.id, true);
-    assert.equal(who(s.reserveNext()), 'Hugo');
-  }
-});
-
 // Relecture (passe 9) : une candidate « peut-être partie » était prise
 // d'office, et l'envoi effaçait l'alerte du bar.
 test('choix d’office : jamais une personne « peut-être partie » ou passée faute de « Je suis là » ; l’alerte du bar reste', () => {
@@ -620,33 +571,6 @@ test('choix d’office, petite salle : l’espacement n’écarte pas tout le mo
     const sel = s.select({ stageFree: true, sending: true });
     assert.equal(sel.ids.length, 2, `${n} habitués : ${who(sel)}`);
     assert.equal(sel.ids[0], owner.id);
-  }
-});
-
-// Relecture (passe 9) : le duo complété d'office perdait la dette du passage
-// choisi, et son auteur rechantait avant ceux qui attendaient.
-classicTest('choix d’office : le duo garde la dette du passage choisi, annoncé ou non', () => {
-  // Olivia, Gaston et Ana ont chanté ; la table d'Ana arrive au complet. Pour
-  // ne pas faire chanter cette table deux fois de suite, Olivia repasse avant
-  // les nouveaux venus (anti-série), en dette sur le tour suivant.
-  for (const announced of [false, true]) {
-    const s = new Scheduler();
-    const olivia = s.join({ tableId: 'B', name: 'Olivia', headcount: 1 });
-    const gaston = s.join({ tableId: 'C', name: 'Gaston', headcount: 1 });
-    const ana = s.join({ tableId: 'A', name: 'Ana', headcount: 6 });
-    [olivia, gaston, ana].forEach((p, i) => s.chooseSong(p, song(i + 1, `Titre ${i + 1}`), 'append'));
-    for (let k = 0; k < 3; k++) s.commit(s.select({ stageFree: true, sending: true }));
-    for (let i = 2; i <= 5; i++) s.chooseSong(s.join({ tableId: 'A', name: `Ana ${i}`, headcount: 6 }), song(10 + i, `Titre ${10 + i}`), 'append');
-    s.chooseSong(olivia, song(4, 'Quatre'), 'append');
-    const solo = s.select({ stageFree: !announced });
-    assert.deepEqual(solo.ids, [olivia.id], 'Olivia passe par l’anti-série');
-    assert.deepEqual(solo.borrowedIds, [olivia.id], 'en dette');
-    if (announced) s.reserveNext();
-    s.openDuet(olivia, { entryId: olivia.song.entryId });
-    s.requestDuetJoin(gaston, olivia.id, olivia.song.entryId, 3);
-    const sel = s.select({ stageFree: !announced, sending: true });
-    assert.deepEqual(sel.ids, [olivia.id, gaston.id], announced ? 'annoncée' : 'scène libre');
-    assert.deepEqual(sel.borrowedIds, [olivia.id], `${announced ? 'annoncée' : 'scène libre'} : la dette reste`);
   }
 });
 
@@ -918,13 +842,13 @@ test('critère 4 : en « Duos uniquement », sans partenaire, le titre ne part p
   lea.readySince = max.readySince - 1;
   const open = s.openDuet(lea, { entryId: lea.song.entryId });
   assert.deepEqual(s.reserveNext().ids, [lea.id], 'annoncée avant que le bar passe en « Duos uniquement »');
-  const before = s.solverContextFingerprint();
+  const before = s.queueFingerprint();
   duoOnly = true;
-  assert.notEqual(s.solverContextFingerprint(), before, 'l’optimiseur reprend la file sans ce titre');
+  assert.notEqual(s.queueFingerprint(), before, 'la file change : ce titre n’y est plus');
   assert.deepEqual(s.readyView().map(line => names(s, line.ids)), ['Max'], 'le titre de Léa attend hors de la file affichée');
   assert.deepEqual(s.select().ids, [max.id], 'il ne part pas : Max chante');
   assert.equal(s.reservedNext, null, 'l’annonce de Léa est libérée');
-  assert.deepEqual(s._forecast(false, [], null, true).map(line => line.entryId), [max.song.entryId], 'ni dans la graine de Timefold');
+  assert.deepEqual(s._forecast(false, [], null, true).map(line => line.entryId), [max.song.entryId], 'ni dans la prévision');
   s.commit(s.select());
   assert.equal(open.duet.state, 'open', 'rien n’expire : il n’est pas parti');
   assert.equal(s.Q.indexOf(lea.id), 0, 'Léa garde sa place');
@@ -2478,10 +2402,10 @@ test('choix d’office, ligne placée par le bar envoyée scène libre sans anno
 });
 
 // Quand la file ne prendrait pas d'elle-même le solo de l'auteur annoncé
-// (une arrivée depuis l'annonce, un plan Timefold que le duo d'essai faisait
+// (une arrivée depuis l'annonce, un ordre gardé que le duo d'essai faisait
 // perdre), l'essai refusait tous les candidats : l'auteur chantait seul à la
 // même place et apprenait qu'aucun candidat ne pouvait chanter.
-test('choix d’office : une arrivée depuis l’annonce ou un plan adopté ne font pas refuser un candidat qui peut chanter', t => {
+test('choix d’office : une arrivée depuis l’annonce ne fait pas refuser un candidat qui peut chanter', () => {
   // Arrivée : Ana, Cléo, Dan et Eva ont chanté leur premier titre ; Ana est
   // annoncée pour son deuxième ; Bea, jamais montée sur scène, postule ; Nils
   // ajoute son premier titre avant l'envoi.
@@ -2496,20 +2420,6 @@ test('choix d’office : une arrivée depuis l’annonce ou un plan adopté ne f
     add(nils);
     assert.equal(who(s.select({ sending: true })), 'Ana & Bea', 'Bea est prise malgré l’arrivée de Nils');
     assert.equal(s.reservedNext?.personId, P.Ana.id, 'l’annonce d’Ana tient');
-  }
-  // Plan adopté (« Tables à tour de rôle ») qui place Ana devant Cléo,
-  // arrivée avant elle : Ana est annoncée avec le plan ; Bea, jamais montée
-  // sur scène, postule. Modes par tours : la file d'attente n'a pas de plan.
-  classicRotation(t);
-  {
-    const { s, P, add, who } = room(['Cléo', 'Dan', 'Ana', 'Bea'], { tableRotation: true });
-    for (const name of ['Cléo', 'Dan', 'Ana']) add(P[name]);
-    s.solverPlan = { version: s.version, fingerprint: s.solverContextFingerprint(), source: 'timefold',
-      ranks: new Map(['Ana', 'Cléo', 'Dan'].map((name, i) => [P[name].song.entryId, i])) };
-    assert.equal(who(s.reserveNext()), 'Ana', 'Ana annoncée avec le plan');
-    const call = s.openDuet(P.Ana, { entryId: P.Ana.song.entryId });
-    s.requestDuetJoin(P.Bea, P.Ana.id, call.entryId, 3);
-    assert.equal(who(s.select({ sending: true })), 'Ana & Bea', 'Bea est prise avec le plan');
   }
 });
 
@@ -2622,7 +2532,7 @@ test('choix d’office, « Je suis là » obligatoire : une arrivée depuis l’
 
 // Relecture (passe 11, états) : chaque cas du choix d'office sans candidat
 // qui convienne part en solo à sa place, l'appel ouvert jusqu'à l'accusé.
-test('choix d’office sans candidat qui convienne : le passage part seul à sa place, quel que soit son cas', t => {
+test('choix d’office sans candidat qui convienne : le passage part seul à sa place, quel que soit son cas', () => {
   // Scène libre sans annonce : aucune réservation n'est créée.
   {
     const { s, lea, max } = night();
@@ -2672,23 +2582,6 @@ test('choix d’office sans candidat qui convienne : le passage part seul à sa 
     s.requestDuetJoin(P.Hugo, P.Olivia.id, call.entryId, 3);
     assert.equal(who(s.select({ sending: true })), 'Olivia');
     assert.equal(call.duet.state, 'open');
-  }
-  // Annonce faite avec un plan adopté, toujours en place : Eva vient de
-  // chanter. Modes par tours : la file d'attente n'a pas de plan.
-  classicRotation(t);
-  {
-    const { s, P, add, play, who } = room(['Cléo', 'Dan', 'Ana', 'Eva'], { tableRotation: true });
-    add(P.Eva);
-    play(); // Eva
-    for (const name of ['Cléo', 'Dan', 'Ana']) add(P[name]);
-    s.solverPlan = { version: s.version, fingerprint: s.solverContextFingerprint(), source: 'timefold',
-      ranks: new Map(['Ana', 'Cléo', 'Dan'].map((name, i) => [P[name].song.entryId, i])) };
-    assert.equal(who(s.reserveNext()), 'Ana');
-    const call = s.openDuet(P.Ana, { entryId: P.Ana.song.entryId });
-    s.requestDuetJoin(P.Eva, P.Ana.id, call.entryId, 3);
-    assert.equal(who(s.select({ sending: true })), 'Ana');
-    assert.equal(call.duet.state, 'open');
-    assert.ok(s.solverPlan, 'plan gardé');
   }
 });
 

@@ -325,7 +325,7 @@ test('voix guides : une piste supplémentaire annoncée est réglée comme les a
 
 // ---------------------------------------------------------------- sauvegarde et reprise
 function night() {
-  const sched = new Scheduler({ solverEnabled: false });
+  const sched = new Scheduler();
   const access = new TableAccess();
   sched.table('1').headcount = 4;
   access.issue('1');
@@ -351,7 +351,7 @@ test('sauvegarde et reprise : les réglages suivent le titre, une valeur invalid
   const people = snapshot.scheduler.people;
   people.find(p => p.name === 'Tom').song.settings = { pitch: 99, tempo: 'vite', guide: 25 };
   snapshot.tracked[0].sentSettings = { pitch: 0, tempo: 'x', backing: 0 };
-  const restored = new Scheduler({ solverEnabled: false });
+  const restored = new Scheduler();
   const restoredAccess = new TableAccess();
   const restoredSettings = { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8, singerSongSettings: true };
   const out = restoreNight(JSON.parse(JSON.stringify(snapshot)), { scheduler: restored, access: restoredAccess, settings: restoredSettings });
@@ -367,14 +367,14 @@ test('sauvegarde et reprise : les réglages suivent le titre, une valeur invalid
   snapshot.settings.singerSongSettings = 'oui';
   people.find(p => p.name === 'Tom').song.settings = 'n’importe quoi';
   const again = { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8, singerSongSettings: true };
-  const restoredAgain = new Scheduler({ solverEnabled: false });
+  const restoredAgain = new Scheduler();
   restoreNight(JSON.parse(JSON.stringify(snapshot)), { scheduler: restoredAgain, access: new TableAccess(), settings: again });
   assert.equal(again.singerSongSettings, true);
   assert.equal(Object.hasOwn(restoredAgain.people.get(tom.id).song, 'settings'), false, 'réglages illisibles : réglages de KaraFun');
   // Envoi en cours repris avec ses réglages.
   const pendingSnap = snapshotNight({ scheduler: sched, access, settings, pending: { sel: { ...sel, song: { ...sel.song, settings: { pitch: 7, guide: 0 } } },
     before: new Set(), at: 1, attempts: 1, sentSettings: { pitch: 7 } } });
-  const withPending = restoreNight(JSON.parse(JSON.stringify(pendingSnap)), { scheduler: new Scheduler({ solverEnabled: false }),
+  const withPending = restoreNight(JSON.parse(JSON.stringify(pendingSnap)), { scheduler: new Scheduler(),
     access: new TableAccess(), settings: { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8 } });
   assert.deepEqual(withPending.pending.sel.song.settings, { pitch: 7, guide: 0 }, 'voix guide coupée choisie : gardée');
   assert.deepEqual(withPending.pending.sentSettings, { pitch: 7 });
@@ -402,7 +402,7 @@ test('sauvegarde d’avant les voix guides une à une : un duo avec voix guide r
   assert.equal(snapshot.guideVoicesSaved, true, 'nouvelle sauvegarde : marquée');
   const old = JSON.parse(JSON.stringify(snapshot));
   delete old.guideVoicesSaved;
-  const restored = new Scheduler({ solverEnabled: false });
+  const restored = new Scheduler();
   const out = restoreNight(old, { scheduler: restored, access: new TableAccess(), settings: { ...settings } });
   const entry = (scheduler, p, entryId) => scheduler.songsOf(scheduler.people.get(p.id)).find(song => song.entryId === entryId);
   assert.deepEqual(entry(restored, tom, duet.entryId).settings, { guide: 25, guideVoices: { 6: 25 } }, 'duo prévu : la voix 2 garde le réglage qu’elle suivait');
@@ -415,7 +415,7 @@ test('sauvegarde d’avant les voix guides une à une : un duo avec voix guide r
   assert.deepEqual([out.pending.sel.song.settings, out.pending.sentSettings],
     [{ guide: 100, guideVoices: { 6: 100 } }, { guide: 100, guideVoices: { 6: 100 } }]);
   // Nouvelle sauvegarde : un duo sans réglage de voix 2 n'en reçoit pas (voix 2 coupée choisie).
-  const again = new Scheduler({ solverEnabled: false });
+  const again = new Scheduler();
   const fresh = restoreNight(JSON.parse(JSON.stringify(snapshot)), { scheduler: again, access: new TableAccess(), settings: { ...settings } });
   assert.deepEqual(entry(again, tom, duet.entryId).settings, { guide: 25 });
   assert.deepEqual(fresh.tracked[0].sel.song.settings, { guide: 75 });
@@ -424,13 +424,13 @@ test('sauvegarde d’avant les voix guides une à une : un duo avec voix guide r
   sched.setSongSettings(duet, { guide: 25, guideVoices: { 6: 0 } });
   const kept = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings })));
   delete kept.guideVoicesSaved;
-  const third = new Scheduler({ solverEnabled: false });
+  const third = new Scheduler();
   restoreNight(kept, { scheduler: third, access: new TableAccess(), settings: { ...settings } });
   assert.deepEqual(entry(third, tom, duet.entryId).settings, { guide: 25, guideVoices: { 6: 0 } });
   sched.setSongSettings(duet, { pitch: 2 });
   const noGuide = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings })));
   delete noGuide.guideVoicesSaved;
-  const fourth = new Scheduler({ solverEnabled: false });
+  const fourth = new Scheduler();
   restoreNight(noGuide, { scheduler: fourth, access: new TableAccess(), settings: { ...settings } });
   assert.deepEqual(entry(fourth, tom, duet.entryId).settings, { pitch: 2 });
 });

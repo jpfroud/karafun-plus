@@ -66,12 +66,10 @@ test('D1 Dockerfile et contrat', () => {
   const froms = dockerfile.filter(i => i.op === 'FROM').map(i => i.args);
   for (const from of froms) assert.match(from, /^(?:--platform=\$BUILDPLATFORM )?\S+:\S+@sha256:[0-9a-f]{64}(?: AS \w+)?$/, `base non épinglée : ${from}`);
   assert.deepEqual(froms.map(from => from.replace(/@sha256:[0-9a-f]{64}/, '')), [
-    '--platform=$BUILDPLATFORM maven:3.10-eclipse-temurin-25 AS solveur',
-    'eclipse-temurin:25-jdk AS jre',
     '--platform=$BUILDPLATFORM node:26-trixie-slim AS deps',
     'node:26-trixie-slim',
   ], 'bases et étapes');
-  assert.equal(froms[2].split(' ')[1].split('@')[1], froms[3].split('@')[1], 'même Node pour les dépendances et l’exécution');
+  assert.equal(froms[0].split(' ')[1].split('@')[1], froms[1].split('@')[1], 'même Node pour les dépendances et l’exécution');
   // Dépendances installées sans leurs scripts ; ni npm ni yarn dans l'image d'exécution.
   const install = inStage(stageNamed('deps'), 'RUN').find(i => /\bnpm ci\b/.test(i.args));
   assert.ok(install && /--omit=dev\b/.test(install.args) && /--ignore-scripts\b/.test(install.args), 'npm ci --omit=dev --ignore-scripts');
@@ -148,11 +146,6 @@ test('D1 Dockerfile et contrat', () => {
     'org.opencontainers.image.created': '${BUILT_AT}',
   });
 
-  const jre = stageNamed('jre');
-  const jlink = inStage(jre, 'RUN').map(i => /jlink --add-modules (\S+)/.exec(i.args)).find(Boolean);
-  assert.ok(jlink, 'jlink dans l’étape jre');
-  assert.deepEqual(jlink[1].split(','), ['java.base', 'java.xml', 'java.logging', 'java.management', 'jdk.management', 'jdk.unsupported']);
-
   // Utilisateur node après la dernière copie : le code reste à root.
   const final = dockerfile.filter(i => i.stage === finalStage);
   const user = final.findIndex(i => i.op === 'USER');
@@ -202,55 +195,10 @@ test('D1 Dockerfile et contrat', () => {
   }
 });
 
-test('D2 chemins du solveur', t => {
-  const solveur = stageNamed('solveur');
-  const jre = stageNamed('jre');
+test('D2 le livrable est à la racine de /app', () => {
   assert.equal(workdir(finalStage), '/app');
   const copies = inStage(finalStage, 'COPY').map(i => copyParts(i.args));
-  const dest = parts => path.posix.join(workdir(finalStage), parts.dest);
-  // Jar construit dans l'étape solveur, copié là où le pont le cherche.
-  const jarCopy = copies.find(c => c.flags.from === 'solveur' && c.sources[0].endsWith('.jar'));
-  assert.ok(jarCopy, 'COPY du jar depuis solveur');
-  assert.equal(jarCopy.sources[0], path.posix.join(workdir(solveur), 'solver/target/karafun-solver.jar'));
-  assert.ok(inStage(solveur, 'RUN').some(i => i.args.includes('test -s solver/target/karafun-solver.jar')), 'jar vérifié non vide');
-  assert.equal(dest(jarCopy), '/app/solver/karafun-solver.jar');
-  // Runtime jlink copié dans solver-runtime/.
-  const runtimeCopy = copies.find(c => c.flags.from === 'jre');
-  assert.ok(runtimeCopy, 'COPY du runtime depuis jre');
-  assert.ok(inStage(jre, 'RUN').some(i => i.args.includes(`--output ${runtimeCopy.sources[0].replace(/\/$/, '')}`)), 'sortie de jlink copiée');
-  assert.equal(dest(runtimeCopy), '/app/solver-runtime/');
-  // Livrable à la racine de /app : solver/bridge.js y trouve ROOT = /app.
-  const livrable = copies.find(c => c.flags.from === 'deps');
-  assert.deepEqual([livrable.sources, dest(livrable)], [['/livrable/'], '/app/']);
-  assert.ok(manifest.commun.includes('solver/bridge.js'), 'solver/bridge.js dans commun');
-
-  // Le vrai solver/bridge.js, copié dans une arborescence de /app sous Linux :
-  // jar et Java choisis aux chemins des COPY (Java du PATH sans runtime).
-  const choose = withRuntime => {
-    const app = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'image-solveur-')), 'app');
-    t.after(() => fs.rmSync(path.dirname(app), { recursive: true, force: true, maxRetries: 3 }));
-    const at = posix => path.join(app, ...posix.replace(/^\/app\/?/, '').split('/').filter(Boolean));
-    fs.mkdirSync(path.join(app, 'solver'), { recursive: true });
-    fs.copyFileSync(path.join(root, 'solver', 'bridge.js'), path.join(app, 'solver', 'bridge.js'));
-    fs.writeFileSync(at(dest(jarCopy)), 'jar');
-    if (withRuntime) {
-      fs.mkdirSync(path.join(at(dest(runtimeCopy)), 'bin'), { recursive: true });
-      fs.writeFileSync(path.join(at(dest(runtimeCopy)), 'bin', 'java'), '');
-    }
-    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
-    try {
-      const { TimefoldBridge } = require(path.join(app, 'solver', 'bridge.js'));
-      const bridge = new TimefoldBridge({ env: {} });
-      return { jar: bridge.jar, java: bridge.java, expected: { jar: at(dest(jarCopy)), java: path.join(at(dest(runtimeCopy)), 'bin', 'java') } };
-    } finally {
-      Object.defineProperty(process, 'platform', platform);
-    }
-  };
-  const image = choose(true);
-  assert.equal(image.jar, image.expected.jar, 'jar de l’image');
-  assert.equal(image.java, image.expected.java, 'Java du runtime de l’image');
-  assert.equal(choose(false).java, 'java', 'sans runtime, le pont prendrait le Java du PATH');
+  assert.deepEqual(copies.map(c => [c.flags.from, c.sources, path.posix.join(workdir(finalStage), c.dest)]), [['deps', ['/livrable/'], '/app/']]);
 });
 
 // Règles d'un .dockerignore selon Docker : motif nettoyé (sans « / » final),
@@ -277,8 +225,6 @@ test('D3 .dockerignore = livrable.json', () => {
     '*',
     '!livrable.json',
     '!scripts/preparer-livrable.js',
-    '!solver/pom.xml',
-    '!solver/src/',
     '# livrable.json « commun »',
     ...manifest.commun.map(entry => `!${entry}${isDir(entry) ? '/' : ''}`),
   ];
@@ -286,10 +232,10 @@ test('D3 .dockerignore = livrable.json', () => {
 
   const rules = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
   assert.equal(rules[0], '*', 'première règle « * »');
-  // Fichiers envoyés à Docker : tout commun, les sources du solveur et la préparation.
+  // Fichiers envoyés à Docker : tout commun et la préparation.
   const expand = entry => (isDir(entry)
     ? fs.readdirSync(path.join(root, ...entry.split('/'))).flatMap(name => expand(`${entry}/${name}`)) : [entry]);
-  for (const file of [...manifest.commun.flatMap(expand), 'livrable.json', 'scripts/preparer-livrable.js', 'solver/pom.xml', ...expand('solver/src')]) {
+  for (const file of [...manifest.commun.flatMap(expand), 'livrable.json', 'scripts/preparer-livrable.js']) {
     assert.ok(!dockerignored(rules, file), `fichier livré absent du contexte : ${file}`);
   }
   for (const copy of dockerfile.filter(i => i.op === 'COPY' && !/--from=/.test(i.args))) {
@@ -300,7 +246,7 @@ test('D3 .dockerignore = livrable.json', () => {
   // Rien de privé ni du kit Windows.
   for (const file of ['data/staff-key', 'data/soirees/x/journal.jsonl', 'journal/x.log', '.env', 'deploy/.env',
     'deploy/sauvegardes/x.tar.gz', 'test/run-offline.js', '.git/config', 'node_modules/qrcode/package.json',
-    'solver/target/karafun-solver.jar', 'solver-runtime/bin/java', 'build-info.json',
+    'build-info.json',
     ...manifest.windows.flatMap(expand)]) {
     assert.ok(dockerignored(rules, file), `fichier envoyé à Docker : ${file}`);
   }

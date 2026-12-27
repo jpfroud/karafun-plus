@@ -36,7 +36,7 @@ Rien ne publie tout seul : le workflow se lance à la main, avec l'accord du mai
 
 ## Avant de publier
 
-Une PR de Dependabot qui ne change qu'une empreinte d'image du `Dockerfile` fusionne seule une fois la CI verte, sans essai de KaraFun ni comparaison avec l'ancienne image (`SECURITY.md`). Le Node et le Java de l'image se vérifient donc ici, avant chaque publication :
+Une PR de Dependabot qui ne change qu'une empreinte d'image du `Dockerfile` fusionne seule une fois la CI verte, sans essai de KaraFun ni comparaison avec l'ancienne image (`SECURITY.md`). Le Node de l'image se vérifie donc ici, avant chaque publication :
 
 ```bash
 git switch main
@@ -49,14 +49,14 @@ La troisième ligne donne le dernier tag. Compter deux minutes avec le cache de 
 
 ### Ce que fait l'outil
 
-- Pour chaque empreinte d'image de base changée depuis ce tag, Maven compris, il construit l'image de `main` et la même avec les anciennes empreintes. Le code est le même : seules les images de base diffèrent.
-- Il contrôle les versions de Node et de Java de chaque image, rejoue la soirée de référence dans chacune, sans réseau, et compare leurs décisions. C'est la comparaison `--json` de `AGENTS.md`, contrôlée comme V37 et V38 de `test/verifier-image.sh`.
+- Pour chaque empreinte d'image de base changée depuis ce tag, il construit l'image de `main` et la même avec les anciennes empreintes. Le code est le même : seules les images de base diffèrent.
+- Il contrôle la version de Node de chaque image, rejoue la soirée de référence dans chacune, sans réseau, et compare leurs décisions. C'est la comparaison `--json` de `AGENTS.md`, contrôlée comme V34 et V35 de `test/verifier-image.sh`.
 - Une ligne `FROM` montée depuis (autre image ou étiquette) se compare depuis le commit de `main` où elle a pris son étiquette actuelle. La montée elle-même s'essaie dans sa PR, ce que l'outil rappelle.
 
 Deux choses ne sont pas comparées :
 
-- **L'autre architecture.** Seule celle de ce PC l'est. Pour l'autre, la publication vérifie seulement l'image contre le Java et le Node du runner (V36 à V38).
-- **Le kit Windows.** Il embarque le Node et le Java du runner de la publication (dernière version de leur ligne majeure) : l'outil ne les voit pas, et les notes de la release ne les donnent pas. Sa suite hors ligne ouvre bien le WebSocket de ce Node, mais vers le faux KaraFun local, sans TLS.
+- **L'autre architecture.** Seule celle de ce PC l'est. Pour l'autre, la publication vérifie seulement l'image contre le Node du runner (V33 à V35).
+- **Le kit Windows.** Il embarque le Node du runner de la publication (dernière version de sa ligne majeure) : l'outil ne le voit pas, et les notes de la release ne le donnent pas. Sa suite hors ligne ouvre bien le WebSocket de ce Node, mais vers le faux KaraFun local, sans TLS.
 
 ### Son verdict
 
@@ -71,7 +71,7 @@ Causes d'un code 2 :
 - révision introuvable ou hors de l'historique de `main` ;
 - copie de travail qui n'est pas le `main` du serveur, qui a des fichiers non suivis ou qui a changé pendant la comparaison (`--essai` lève cette condition, pour un simple essai) ;
 - ligne `FROM` hors de la forme épinglée, ou `Dockerfile` illisible depuis le tag ;
-- construction ou rejeu en échec, version de Node ou de Java inattendue, Timefold qui n'a pas rendu tous ses plans ;
+- construction ou rejeu en échec, version de Node inattendue ;
 - étapes du `Dockerfile` changées depuis le tag (ajoutée, retirée, renommée ou déplacée) : les lignes `FROM` ne se suivent plus. Relancer avec pour référence le commit que l'outil nomme. Les empreintes changées avant lui ne sont pas comparées : les relire dans `git log -p <dernier tag>..<commit> -- Dockerfile`.
 
 ### Essayer la télécommande KaraFun
@@ -105,7 +105,7 @@ Sinon, l'usage du dépôt : le deuxième nombre monte pour une nouveauté, le tr
 Un fichier par version dans `docs/versions/`, nommé d'après elle, sur le modèle de [v4.1.0](../docs/versions/v4.1.0.md) :
 
 - **Avant « ## Bilan de rotation »**, les notes publiées, pour un patron de bar : ce qui change pour ses clients, pour lui, et comment l'installer. Mots simples, rien d'interne au dépôt.
-- **Après**, le bilan, gardé dans le dépôt : `node test/rejeu-soiree.js <soirée> --avant <dernier tag> --solveur` (`AGENTS.md`, « Juger la rotation sur une vraie soirée »), le tableau, la ligne « Verdict : … », puis l'empreinte du code jugé, donnée par `node scripts/notes-version.js --empreinte`.
+- **Après**, le bilan, gardé dans le dépôt : `node test/rejeu-soiree.js <soirée> --avant <dernier tag>` (`AGENTS.md`, « Juger la rotation sur une vraie soirée »), le tableau, la ligne « Verdict : … », puis l'empreinte du code jugé, donnée par `node scripts/notes-version.js --empreinte`.
 
 `node scripts/notes-version.js vX.Y.Z` dit si tout y est ; le workflow le refait avant tout autre travail. Un changement de la rotation fusionné après le bilan change l'empreinte : la publication est refusée jusqu'au bilan suivant.
 
@@ -115,10 +115,10 @@ Un fichier par version dans `docs/versions/`, nommé d'après elle, sur le modè
 
 | Job | Ce qu'il fait |
 | --- | --- |
-| `tests` | les notes et le bilan de rotation, la suite hors ligne et les SBOM |
+| `tests` | les notes et le bilan de rotation, la suite hors ligne et le SBOM |
 | `kit-windows` | le ZIP du kit, testé, et son empreinte SHA-256 |
-| `image` | l'image pour linux/amd64 et linux/arm64, vérifiée par `test/verifier-image.sh` ; elle échoue si Node ou Java n'y est pas de la version majeure des étiquettes du `Dockerfile` |
-| `publier` | le tag, les étiquettes, la release, l'empreinte de l'image et les versions de Node et de Java dans les notes, puis les SBOM et les attestations de provenance |
+| `image` | l'image pour linux/amd64 et linux/arm64, vérifiée par `test/verifier-image.sh` ; elle échoue si Node n'y est pas de la version majeure de l'étiquette du `Dockerfile` |
+| `publier` | le tag, les étiquettes, la release, l'empreinte de l'image et la version de Node dans les notes, puis le SBOM et les attestations de provenance |
 
 - La publication est construite sans aucun cache, à partir de dépendances téléchargées à neuf.
 - Un tag `v*` envoyé déclenche aussi le workflow.
@@ -126,14 +126,14 @@ Un fichier par version dans `docs/versions/`, nommé d'après elle, sur le modè
 
 ### Si un job échoue
 
-Un échec ne publie rien, sauf une attestation, faite en dernier : la release reste complète et installable, relancer le job `publier` dans les 24 heures la refait. Le kit, les SBOM, l'empreinte et les versions de l'image construits ne sont en effet gardés qu'un jour. Plus tard, relancer tout le workflow avec la même version reconstruit le kit et l'image, avec une nouvelle empreinte. Une relance remplace fichiers, étiquettes et empreinte.
+Un échec ne publie rien, sauf une attestation, faite en dernier : la release reste complète et installable, relancer le job `publier` dans les 24 heures la refait. Le kit, le SBOM, l'empreinte et la version de l'image construits ne sont en effet gardés qu'un jour. Plus tard, relancer tout le workflow avec la même version reconstruit le kit et l'image, avec une nouvelle empreinte. Une relance remplace fichiers, étiquettes et empreinte.
 
 ## Ce que contient une publication
 
-- **Kit Windows** : `KIT-BAR-KARAFUN.zip`, son empreinte et son attestation (`KIT-BAR-KARAFUN.zip.sigstore.json`). Le JAR Timefold, Node.js et Java 25 sont inclus ; les notices sont sous `LICENCES-JAVA/`, `node/LICENSE` et `solver-runtime/legal/`.
+- **Kit Windows** : `KIT-BAR-KARAFUN.zip`, son empreinte et son attestation (`KIT-BAR-KARAFUN.zip.sigstore.json`). Node.js est inclus, avec sa notice `node/LICENSE`.
 - **Image Docker** : `ghcr.io/jpfroud/karafun-plus:vX.Y.Z`. `latest` suit la plus haute version sans suffixe.
 - **Notes de version** : celles du fichier de cette version dans `docs/versions/`, sans le bilan de rotation.
-- **SBOM** au format CycloneDX : `karafun-plus-vX.Y.Z-npm.cdx.json` (dépendances npm de production) et `karafun-plus-vX.Y.Z-solveur.cdx.json` (optimiseur Java).
+- **SBOM** au format CycloneDX : `karafun-plus-vX.Y.Z-npm.cdx.json` (dépendances npm de production).
 
 Vérifier que le kit et l'image sortent bien de ce workflow, avec GitHub CLI :
 

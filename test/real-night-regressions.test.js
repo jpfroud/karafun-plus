@@ -133,7 +133,7 @@ test('départ du partenaire annule tous les duos le concernant mais garde les ti
 });
 
 test('simulation déterministe de 40 titres avec duos : aucun titre perdu ni tour invité consommé', () => {
-  const s = new Scheduler({ tableRotation: true });
+  const s = new Scheduler();
   const people = [
     join(s, '1', 'Anne', 2), join(s, '1', 'Alex'), join(s, '2', 'Bruno', 1),
     join(s, '3', 'Carla', 2), join(s, '3', 'Camille'),

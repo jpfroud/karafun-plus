@@ -15,7 +15,7 @@ const workflow = fs.readFileSync(path.join(root, '.github/workflows/release.yml'
 function depot(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-version-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  for (const name of ['scheduler.js', 'lib/scheduler/line.js', 'song-repeats.js', 'solver/bridge.js', 'solver/pom.xml', 'solver/src/main/A.java', 'docs/versions/x']) {
+  for (const name of ['scheduler.js', 'lib/scheduler/line.js', 'song-repeats.js', 'docs/versions/x']) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
     fs.writeFileSync(path.join(dir, name), `contenu de ${name}\nsuite\n`);
   }

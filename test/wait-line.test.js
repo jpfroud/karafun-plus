@@ -86,18 +86,15 @@ function fullHouse(options = {}) {
   return { ...e, regulars };
 }
 
-test('réglages d’origine : file d’attente en service, 45 minutes d’avance, tables qui alternent, premiers passages avec leur avance', () => {
-  assert.equal(DEFAULTS.waitLine, true);
+test('réglages d’origine : 45 minutes d’avance, tables qui alternent, premiers passages avec leur avance', () => {
   assert.equal(DEFAULTS.lineHeadStartMin, 45);
   assert.equal(DEFAULTS.lineTableTurn, true);
   assert.equal(DEFAULTS.lineFirstFirst, false);
   assert.equal(LINE_TABLE_TURN_SONGS, 1);
   const s = new Scheduler();
-  assert.equal(s.opts.waitLine, true);
   assert.equal(s.opts.lineHeadStartMin, 45);
   assert.equal(s.opts.lineTableTurn, true);
   assert.equal(s.opts.lineFirstFirst, false);
-  assert.equal(s._lineOn(), true);
   assert.equal(s._lineHeadStartMs(), 45 * 60000);
   assert.equal(s._lineTableTurnSongs(), 1);
   assert.equal(s._lineFirstFirst(), false);
@@ -106,8 +103,6 @@ test('réglages d’origine : file d’attente en service, 45 minutes d’avance
 });
 
 test('réglages abîmés à la création : valeurs d’origine', () => {
-  for (const waitLine of ['oui', 1, null, undefined]) assert.equal(new Scheduler({ waitLine }).opts.waitLine, true, String(waitLine));
-  assert.equal(new Scheduler({ waitLine: false }).opts.waitLine, false);
   for (const lineHeadStartMin of [-1, 121, 12.5, '30', null, NaN]) {
     assert.equal(new Scheduler({ lineHeadStartMin }).opts.lineHeadStartMin, 45, String(lineHeadStartMin));
   }
@@ -146,15 +141,6 @@ test('une arrivée passe comme après 45 minutes d’attente, pas devant ceux qu
     assert.equal(place('Arrivée'), late.readySince - 45 * 60000, 'sa demande, moins l’avance');
     steps(6);
     assert.deepEqual(passages.slice(20), order.slice(0, 6), 'les passages suivent l’ordre annoncé');
-  } finally { e.done(); }
-});
-
-test('modes par tours (file d’attente coupée) : l’arrivée passe la première, comme avant', () => {
-  const e = fullHouse({ waitLine: false });
-  try {
-    const { who, add, view } = e;
-    add(who('Arrivée'));
-    assert.equal(view()[0], 'Arrivée');
   } finally { e.done(); }
 });
 
@@ -773,18 +759,6 @@ test('envoi annulé : chacun retrouve sa place d’avant', () => run({}, ({ s, w
   assert.equal(a.placeTurn, 1);
 }));
 
-test('un passage choisi par la file ne crée pas de dette de tour', () => run({}, ({ s, who, add, steps }) => {
-  const people = ['A', 'B', 'C'].map(name => who(name));
-  people.forEach(p => add(p, 3));
-  for (let k = 0; k < 7; k++) {
-    const sel = s.select();
-    assert.equal('borrowable' in sel, false);
-    assert.equal(sel.borrowedIds?.length || 0, 0);
-    steps(1);
-  }
-  assert.equal(s.roundOwed.size, 0);
-}));
-
 test('céder sa place : les deux places s’échangent, sans doubler personne', () => run({}, ({ s, who, table, add, tick, view }) => {
   const [giver, friend] = table('Tablée', ['Donneur', 'Ami']);
   const [x, y] = ['X', 'Y'].map(name => who(name));
@@ -889,7 +863,7 @@ test('céder sa place : refusé quand l’autre passerait déjà devant sans ell
   });
 });
 
-test('place cédée par un invité de duo : acceptée dans la file d’attente, refusée en « Chacun son tour »', () => {
+test('place cédée par un invité de duo : acceptée', () => {
   const scene = options => {
     const e = evening(options);
     const { s, who, table, add, song, steps, tick } = e;
@@ -909,13 +883,9 @@ test('place cédée par un invité de duo : acceptée dans la file d’attente, 
     line.s.giveSpot(line.guest, line.friend.id);
     assert.equal(line.friend.givenWait.placeTurn, 0);
   } finally { line.done(); }
-  const turns = scene({ waitLine: false });
-  try {
-    assert.throws(() => turns.s.giveSpot(turns.guest, turns.friend.id), /ne se cède pas/);
-  } finally { turns.done(); }
 });
 
-test('sauvegarde : mode, avance et repères de place repris tels quels', () => run({ lineHeadStartMin: 5 }, ({ s, who, table, add, steps, view }) => {
+test('sauvegarde : avance, réglages et repères de place repris tels quels', () => run({ lineHeadStartMin: 5 }, ({ s, who, table, add, steps, view }) => {
   const [giver, friend] = table('Tablée', ['Donneur', 'Ami']);
   const people = ['A', 'B', 'C'].map(name => who(name));
   people.forEach(p => add(p, 3));
@@ -926,38 +896,33 @@ test('sauvegarde : mode, avance et repères de place repris tels quels', () => r
   s.giveSpot(giver, friend.id);
   assert.equal(friend.givenWait.placeTurn, 4);
   const data = saved(s);
-  assert.equal(data.scheduler.opts.waitLine, true);
   assert.equal(data.scheduler.opts.lineHeadStartMin, 5);
   const back = restored(data);
-  assert.equal(back.opts.waitLine, true);
   assert.equal(back.opts.lineHeadStartMin, 5);
   assert.equal(back.opts.lineTableTurn, true);
   assert.equal(back.opts.lineFirstFirst, false);
   for (const p of s.people.values()) assert.equal(back.people.get(p.id).placeTurn, p.placeTurn, p.name);
   assert.deepEqual(back.people.get(friend.id).givenWait, friend.givenWait);
   assert.deepEqual(back.readyView().map(item => item.name), view());
-  // Les choix du bar sont repris aussi : modes par tours, alternance des
+  // Les choix du bar sont repris aussi : alternance des
   // tables coupée, premiers passages d'abord.
-  s.opts.waitLine = false;
   s.opts.lineTableTurn = false;
   s.opts.lineFirstFirst = true;
   const chosen = restored(saved(s)).opts;
-  assert.deepEqual([chosen.waitLine, chosen.lineTableTurn, chosen.lineFirstFirst], [false, false, true]);
+  assert.deepEqual([chosen.lineTableTurn, chosen.lineFirstFirst], [false, true]);
 }));
 
-test('sauvegarde d’une version sans ces réglages : la file d’attente s’active seule, places lues du dernier passage', () => run({}, ({ s, who, add, steps, view }) => {
+test('sauvegarde d’une version sans ces réglages : réglages d’origine, places lues du dernier passage', () => run({}, ({ s, who, add, steps, view }) => {
   const people = ['A', 'B', 'C', 'D'].map(name => who(name));
   people.forEach(p => add(p, 3));
   steps(6);
   const expected = view();
   const data = saved(s);
-  delete data.scheduler.opts.waitLine;
   delete data.scheduler.opts.lineHeadStartMin;
   delete data.scheduler.opts.lineTableTurn;
   delete data.scheduler.opts.lineFirstFirst;
   for (const row of data.scheduler.people) delete row.placeTurn;
   const back = restored(data);
-  assert.equal(back.opts.waitLine, true);
   assert.equal(back.opts.lineHeadStartMin, 45);
   assert.equal(back.opts.lineTableTurn, true);
   assert.equal(back.opts.lineFirstFirst, false);
@@ -975,8 +940,7 @@ test('sauvegarde abîmée : réglages d’origine, repères écartés ou ramené
   steps(4);
   const damage = change => { const data = saved(s); change(data.scheduler); return restored(data); };
   const row = (sched, p) => sched.people.find(r => r.id === p.id);
-  let back = damage(sched => { sched.opts.waitLine = 'oui'; sched.opts.lineHeadStartMin = 500; sched.opts.lineTableTurn = 0; sched.opts.lineFirstFirst = 'oui'; });
-  assert.equal(back.opts.waitLine, true);
+  let back = damage(sched => { sched.opts.lineHeadStartMin = 500; sched.opts.lineTableTurn = 0; sched.opts.lineFirstFirst = 'oui'; });
   assert.equal(back.opts.lineHeadStartMin, 45);
   assert.equal(back.opts.lineTableTurn, true);
   assert.equal(back.opts.lineFirstFirst, false);
@@ -999,9 +963,9 @@ test('place reçue d’une version sans repère : le premier titre garde l’att
   assert.equal(friend.givenWait, undefined);
 }));
 
-test('changer de mode, d’avance ou de réglage de la file : la prévision gardée et les empreintes du calcul changent', () => run({}, ({ s, who, add }) => {
+test('changer d’avance ou de réglage de la file : la prévision gardée et les empreintes changent', () => run({}, ({ s, who, add }) => {
   ['A', 'B', 'C'].forEach(name => add(who(name), 2));
-  const marks = () => [s._viewKey([], null, false), s.solverContextFingerprint(), s.manualContextFingerprint()];
+  const marks = () => [s._viewKey([], null, false), s.queueFingerprint(), s.manualContextFingerprint()];
   const before = marks();
   s.opts.lineHeadStartMin = 20;
   const shorter = marks();
@@ -1012,25 +976,6 @@ test('changer de mode, d’avance ou de réglage de la file : la prévision gard
   s.opts.lineFirstFirst = true;
   const firsts = marks();
   firsts.forEach((mark, k) => assert.notEqual(mark, plain[k], `premiers passages d’abord, repère ${k}`));
-  s.opts.waitLine = false;
-  marks().forEach((mark, k) => assert.notEqual(mark, firsts[k], `mode, repère ${k}`));
-}));
-
-test('Timefold : pas demandé dans la file d’attente, demandé dans les modes par tours', () => run({}, ({ s, who, add }) => {
-  ['A', 'B', 'C', 'D'].forEach(name => add(who(name), 2));
-  const requests = [];
-  s.solverBridge = { available: true, lastError: null, close() {}, solve(request) { requests.push(request); return new Promise(() => {}); } };
-  assert.equal(s._maybeRequestSolver(), false);
-  s.readyView(); s.select(); s.predict();
-  assert.equal(s.solverStatus().line, true);
-  assert.equal(s.solverStatus().pending, false);
-  assert.equal(s._refineAllowed(), false);
-  assert.equal(s.forceReplan(), false, '« Recalculer » abandonne les gestes du bar, sans calcul à attendre');
-  assert.equal(requests.length, 0);
-  s.opts.waitLine = false;
-  assert.equal(s.solverStatus().line, false);
-  assert.equal(requests.length, 1);
-  assert.equal(s.solverStatus().pending, true);
 }));
 
 // Suite hors ligne du 19 décembre 2026 (test/bar-feedback-api.test.js) :
@@ -1051,7 +996,7 @@ test('geste du bar : seule la ligne déplacée bouge, les autres gardent l’ord
   try {
     assert.deepEqual(e.view(), ['T1', 'Solo', 'T2', 'T3', 'T4']);
     e.s.staffMove(e.seated[2].id, 0);
-    assert.equal(e.s.solverStatus().plan, 'manual');
+    assert.equal(e.s.planStatus().plan, 'manual');
     assert.deepEqual(e.view(), ['T3', 'T1', 'Solo', 'T2', 'T4'], 'les quatre autres lignes n’ont pas bougé');
     // L'ordre affiché est l'ordre chanté, le plan suivi d'un passage au suivant.
     e.steps(5);
@@ -1063,7 +1008,7 @@ test('geste du bar : seule la ligne déplacée bouge, les autres gardent l’ord
   try {
     e.s.staffMove(e.seated[2].id, 0);
     e.add(e.who('Arrivée'));
-    assert.equal(e.s.solverStatus().plan, 'local');
+    assert.equal(e.s.planStatus().plan, 'local');
     assert.deepEqual(e.view(), ['T3', 'Solo', 'T1', 'Arrivée', 'T2', 'T4']);
   } finally { e.done(); }
   // Geste annulé : l'ordre d'avant revient, sans plan.
@@ -1075,7 +1020,7 @@ test('geste du bar : seule la ligne déplacée bouge, les autres gardent l’ord
       before, native: 'a'.repeat(64) });
     e.s.undoLastManualChange(change.id, 'a'.repeat(64));
     assert.deepEqual(e.view(), ['T1', 'Solo', 'T2', 'T3', 'T4']);
-    assert.equal(e.s.solverStatus().plan, 'local');
+    assert.equal(e.s.planStatus().plan, 'local');
   } finally { e.done(); }
 });
 
@@ -1092,7 +1037,7 @@ test('geste du bar : l’espacement tient toujours derrière la ligne déplacée
   add(e2); add(f);
   assert.deepEqual(view(), ['A', 'B', 'C', 'E', 'D & A', 'F']);
   s.staffMove(c.id, 0);
-  assert.equal(s.solverStatus().plan, 'manual');
+  assert.equal(s.planStatus().plan, 'manual');
   assert.deepEqual(view(), ['C', 'A', 'B', 'E', 'F', 'D & A']);
   steps(6);
   assert.deepEqual(passages, ['C', 'A', 'B', 'E', 'F', 'D & A']);

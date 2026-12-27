@@ -15,8 +15,8 @@ const path = require('node:path');
 
 const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/;
 const BILAN = '## Bilan de rotation';
-// Tout ce qui décide de l'ordre de passage : l'ordonnanceur et l'optimiseur.
-const ROTATION = ['scheduler.js', 'lib/scheduler', 'song-repeats.js', 'solver/bridge.js', 'solver/pom.xml', 'solver/src/main'];
+// Tout ce qui décide de l'ordre de passage : l'ordonnanceur.
+const ROTATION = ['scheduler.js', 'lib/scheduler', 'song-repeats.js'];
 
 function fichiers(root, name) {
   const full = path.join(root, name);

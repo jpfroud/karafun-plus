@@ -11,26 +11,13 @@ const { test, after } = require('node:test');
 const rejeu = require('./rejeu-soiree');
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'soiree-2026-10-15-anonyme.json');
-const JAR = path.join(__dirname, '..', 'solver', 'target', 'karafun-solver.jar');
 const ev = rejeu.loadEvening(FIXTURE);
 let forced = null;
-// Règles du soir du 15 octobre, pour les essais de fidélité à la soirée
-// vécue : un duo où l'on est invité comptait comme son passage (réglage de
-// comparaison de l'ordonnanceur, depuis le 1er décembre 2026), et les premiers
-// passages passaient tous avant les habitués (« Nouveaux de suite au plus » à 0).
-const RULES_15_OCT = { guestIsTurn: true, firstRunMax: 0 };
-const forcedRun = async () => forced ||= await rejeu.runForced(ev, { options: RULES_15_OCT });
-const ids = d => d?.ids.join('+');
-// Envois réels du 15 octobre servis avant un premier passage demandé plus tôt.
-const FIRST_COME_MISSES = ['21:02:29', '21:09:20', '21:17:43', '21:21:38'];
-// Configurations Timefold écrites par les rejeux (limite de mouvements) :
-// chacune est effacée en fin de rejeu. Dossier temporaire propre à ce fichier
-// de tests : un rejeu lancé à côté n'y écrit pas.
+const forcedRun = async () => forced ||= await rejeu.runForced(ev);
+// Dossier temporaire propre à ce fichier de tests.
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-tests-'));
 for (const k of ['TMPDIR', 'TMP', 'TEMP']) process.env[k] = TMP;
 after(() => fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 }));
-const solverDirs = () => fs.readdirSync(os.tmpdir()).filter(f => f.startsWith('rejeu-timefold-')).sort();
-const dirsBefore = solverDirs();
 // Événement ajouté à son heure dans une copie de l'export : numéro d'ordre
 // juste après le dernier événement de la soirée qui le précède.
 function adder(events) {
@@ -84,49 +71,18 @@ test('rejeu libre : le journal rejoué garde les demandes réelles et remplace l
   assert.deepEqual(withSends.map(e => [e.entryId, e.t]), sent.filter(p => p.source === 'queue').map(p => [p.entryId, p.sentAt]));
 });
 
-// Premiers passages dans l'ordre d'ajout (constat du gérant du 25 octobre) :
-// ce soir-là, quatre premiers passages sont partis avant un premier passage
-// demandé plus tôt (part des tables), l'ordonnanceur sert maintenant le
-// premier ajouté. L'égalité de 21:06:30 entre S05 et S07, départagée en réel
-// par le plan Timefold, l'est de la même façon par l'ordre d'ajout.
-test('rejeu forcé sans Timefold : chaque envoi réel jusqu’au nouveau tour de 21:49:51, sauf quatre premiers passages hors de l’ordre d’ajout', async () => {
+// L'état suit la soirée vécue : à chaque envoi réel, le passage réel est engagé
+// et l'ordonnanceur dit celui que la file d'attente aurait envoyé.
+test('rejeu forcé : les 56 envois réels, chacun avec le choix de la file d’attente', async () => {
   const res = await forcedRun();
   const sends = res.decisions.filter(d => d.kind === 'send');
   assert.equal(sends.length, 56);
-  const reset = sends.findIndex(d => d.time === '21:49:51');
-  assert.ok(reset > 0, 'envoi de 21:49:51 retrouvé');
-  assert.equal(sends[reset].real.newRound, true);
-  const misses = sends.slice(0, reset + 1).filter(d => !d.match);
-  assert.deepEqual(misses.map(d => d.time), FIRST_COME_MISSES);
-  const asked = new Map(ev.events.filter(e => e.ev === 'song.requested').map(e => [e.entryId, e.t]));
-  for (const d of misses) {
-    assert.ok(asked.get(d.pick.entryId) < asked.get(d.real.entryId), `${d.time} : ${ids(d.pick)} demandé avant ${ids(d.real)}`);
-  }
-  assert.equal(sends.find(d => d.time === '21:06:30').match, true);
-  // L'état suit la soirée : le nouveau tour tombe aux mêmes envois.
-  assert.equal(sends.filter(d => d.committed.newRound === d.real.newRound).length, 56);
+  for (const d of sends) assert.ok(d.pick?.entryId && d.committed, `${d.time} : un choix et un passage engagé`);
+  const same = sends.filter(d => d.match).length;
+  assert.ok(same > 28 && same < 56, `${same} choix identiques à la soirée, vécue avec d'autres règles`);
 });
 
-test('rejeu forcé : le duo S07+S05 passe dans son tour, avant 22:10 (réel : 22:29:39, 72 min d’attente)', async () => {
-  const res = await forcedRun();
-  const sends = res.decisions.filter(d => d.kind === 'send');
-  const real = sends.find(d => ids(d.real) === 'S07+S05');
-  assert.equal(real.time, '22:29:39');
-  // La dette de l'invitée S05 (passage emprunté à 21:39:50) ne range plus le
-  // duo de S07, qui ne doit rien, derrière tout le tour.
-  const early = sends.filter(d => d.time >= '21:52' && d.time < '22:10' &&
-    (ids(d.pick) === 'S07+S05' || ids(d.reservation?.pick) === 'S07+S05'));
-  assert.ok(early.length > 0, 'duo choisi entre 21:52 et 22:10 : ' + sends.map(d => `${d.time} ${ids(d.pick)}`).join(', '));
-  // Explication tirée de l'état : S05 compte dans le tour par sa dette seule
-  // (aucune montée sur scène dans ce tour), que la rotation n'oppose plus au duo.
-  const guest = early[0].state.candidates.find(c => c.owner === 'S07').singers.find(p => p.key === 'S05');
-  assert.equal(guest.roundMember, true);
-  assert.equal(guest.roundApps, 0);
-  assert.equal(guest.debt, true);
-  assert.ok(res.analysis.debts.some(x => x.borrowedIds.includes('S05')), 'dette de S05 notée');
-});
-
-test('rejeu libre sans Timefold : une attente pour chacun des 56 titres chantés', async () => {
+test('rejeu libre : une attente pour chacun des 56 titres chantés', async () => {
   const res = await rejeu.runFree(ev);
   assert.equal(res.passages.length, 56);
   for (const p of res.passages) assert.ok(Number.isInteger(p.waitSec) && p.waitSec >= 0, `${p.entryId} ${p.waitSec}`);
@@ -140,11 +96,11 @@ test('CLI : rejeu libre, résumé, trace et JSON', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
   const json = path.join(dir, 'rejeu.json');
-  const code = await rejeu.main([FIXTURE, '--libre', '--court', '--trace', '21:39', '--json', json,
-    '--option', 'spacingSongs=2', '--option', 'guestIsTurn=true', '--option', 'firstRunMax=0'], l => lines.push(l));
+  const code = await rejeu.main([FIXTURE, '--libre', '--court', '--trace', '21:44', '--json', json,
+    '--option', 'spacingSongs=2'], l => lines.push(l));
   assert.equal(code, 0);
   const text = lines.join('\n');
-  assert.match(text, /^REJEU LIBRE \[sans Timefold\] options spacingSongs=2/);
+  assert.match(text, /^REJEU LIBRE options spacingSongs=2/);
   assert.match(text, /Attentes anormales/);
   assert.match(text, /── à l'envoi/);
   assert.equal(JSON.parse(fs.readFileSync(json, 'utf8')).passages.length, 56);
@@ -156,7 +112,7 @@ test('CLI : rejeu libre, résumé, trace et JSON', async t => {
 test('CLI : rejeu forcé en processus séparé', () => {
   const out = require('node:child_process').execFileSync(process.execPath,
     [path.join(__dirname, 'rejeu-soiree.js'), FIXTURE, '--court'], { encoding: 'utf8' });
-  assert.match(out, /^REJEU FORCÉ \[sans Timefold\]\nFidélité : \d+\/56 envois/);
+  assert.match(out, /^REJEU FORCÉ\nFidélité : \d+\/56 envois/);
 });
 
 test('CLI : erreur d’utilisation en une ligne, sans trace', async t => {
@@ -174,16 +130,11 @@ test('CLI : erreur d’utilisation en une ligne, sans trace', async t => {
   fs.writeFileSync(path.join(dir, 'casse.json'), '{"events": [');
   assert.match((await run([path.join(dir, 'vide.json')])).err, /^Export de soirée illisible : pas de liste « events »\.$/);
   assert.match((await run([path.join(dir, 'casse.json')])).err, /^Export de soirée illisible : .*casse\.json n'est pas du JSON/);
-  const jar = await run([FIXTURE, '--solveur', path.join(dir, 'absent.jar')]);
-  assert.equal(jar.code, 1);
-  assert.match(jar.err, /^Jar Timefold introuvable : .*absent\.jar$/);
   const ref = await run([FIXTURE, '--avant', 'pas-une-revision-0000']);
   assert.equal(ref.code, 1);
   assert.match(ref.err, /^--avant : « pas-une-revision-0000 » n'est ni un dossier ni une révision git de ce dépôt\.$/);
-  for (const r of [missing, jar, ref]) assert.doesNotMatch(r.err, /\n\s+at /);
+  for (const r of [missing, ref]) assert.doesNotMatch(r.err, /\n\s+at /);
   // Options mal assorties : aide et code 2.
-  assert.equal((await run([FIXTURE, '--solveur-avant', 'x.jar'])).code, 2);
-  assert.equal((await run([FIXTURE, '--avant', '.', '--solveur-avant', 'x.jar'])).code, 2);
   assert.equal((await run([FIXTURE, '--avant', '.', '--trace', '21:39'])).code, 2);
   assert.equal((await run([FIXTURE, '--avant'])).code, 2);
   // --json sans nom de fichier : l'option suivante n'est pas prise pour lui.
@@ -192,18 +143,9 @@ test('CLI : erreur d’utilisation en une ligne, sans trace', async t => {
   // Extrait d'un JSON abîmé cité dans l'erreur : sans séquence d'échappement.
   fs.writeFileSync(path.join(dir, 'echap.json'), '{"events": [\u001b[2J\u202e');
   assert.doesNotMatch((await run([path.join(dir, 'echap.json')])).err, /[\u001b\u202e]/);
-  // Ce qu'apporte Timefold : même code, sans puis avec.
-  const o = rejeu.parseArgs([FIXTURE, '--avant', '.', '--solveur', '--solveur-avant', 'sans']);
-  assert.deepEqual([o.before, o.solver, o.solverBefore], ['.', true, 'sans']);
-  // Effort de Timefold : mouvements (0 = temps seul), plafond de temps borné.
-  assert.deepEqual([o.moves, o.budget], [null, null]);
-  assert.deepEqual(['moves', 'budget'].map(k => rejeu.parseArgs([FIXTURE, '--mouvements', '0', '--budget', '3000'])[k]), [0, 3000]);
-  assert.throws(() => rejeu.parseArgs([FIXTURE, '--mouvements', '1.5']), /--mouvements attend un nombre entier/);
-  assert.throws(() => rejeu.parseArgs([FIXTURE, '--mouvements', '--court']), /--mouvements attend une valeur/);
-  assert.throws(() => rejeu.parseArgs([FIXTURE, '--budget', '60000']), /--budget attend un nombre de millisecondes de 100 à 30000/);
-  // Valeur vide (variable du shell vide), décimale ou trop grande : refusée.
-  for (const v of ['', ' ', '2500.5', '1e4']) assert.throws(() => rejeu.parseArgs([FIXTURE, '--budget', v]), /--budget attend/, v);
-  for (const v of ['', '1e19', '1000000001', '-1']) assert.throws(() => rejeu.parseArgs([FIXTURE, '--mouvements', v]), /--mouvements attend/, v);
+  // Anciennes options de l'optimiseur retiré : acceptées, sans effet (CLAUDE.md les demande encore).
+  const o = rejeu.parseArgs([FIXTURE, '--avant', '.', '--solveur', '--court']);
+  assert.deepEqual([o.before, o.short], ['.', true]);
 });
 
 test('bilan avant/après : même code des deux côtés, tout est égal', async () => {
@@ -2192,32 +2134,15 @@ test('rejeu libre : titre ou Battle joués directement dans KaraFun, scène occu
   assert.equal(res.notReplayed['battle.external'], undefined);
 });
 
-test('bilan avant/après : un seul côté sans Timefold, note pour le même code, alerte sinon', async () => {
+test('bilan avant/après : toute baisse de l’indice de Jain est « moins bien »', async () => {
   const cmp = await rejeu.runCompare(ev, { before: { code: path.join(__dirname, '..') } });
-  const oneSide = (side, sameCode) => rejeu.compareReport({ ...cmp, sameCode,
-    [side]: { ...cmp[side], solver: true } }, { short: true });
   assert.equal(cmp.sameCode, true);
-  assert.match(oneSide('after', true), /\n {2}NOTE avant sans Timefold : ce bilan mesure l'apport de Timefold/);
-  assert.match(oneSide('before', true), /\n {2}NOTE après sans Timefold/);
-  assert.match(oneSide('after', false), /\n {2}ATTENTION avant sans Timefold et version différente/);
-  for (const text of [oneSide('after', true), oneSide('after', false)]) assert.doesNotMatch(text, /ATTENTION rejeu sans Timefold/);
   // Indice de Jain : toute baisse est « moins bien » (AGENTS.md), même de 0,002.
   const lower = { ...cmp.after, balance: { ...cmp.after.balance,
     replay: { ...cmp.after.balance.replay, jain: cmp.before.balance.replay.jain - 0.002 } } };
   const jainText = rejeu.compareReport({ ...cmp, after: lower }, { short: true });
   assert.match(jainText, /indice de Jain[^\n]*MOINS BIEN/);
   assert.match(jainText, /équilibre \(Jain\) [\d,]+ → [\d,]+ \(MOINS BIEN\)/);
-  // Timefold lancé mais sans aucun plan : à réparer, ni « relancer avec
-  // --solveur » ni « apport de Timefold ».
-  const noPlan = r => ({ ...r, solver: false, jar: '/x/solver/target/karafun-solver.jar', timefold: { asked: 5, ok: 0, failed: 5, lastError: 'x' } });
-  const broken = rejeu.compareReport({ ...cmp, before: noPlan(cmp.before), after: { ...cmp.after, solver: true } }, { short: true });
-  assert.match(broken, /\n {2}avant : .* \[Timefold sans plan, 0\/5\] ;/);
-  assert.match(broken, /\n {2}ATTENTION Timefold lancé sans plan \(avant : \/x\/solver\/target\/karafun-solver\.jar\) : vérifier ce jar et Java.*--solveur-avant/);
-  assert.match(broken, /\n {2}ATTENTION avant sans plan Timefold : l'écart vient de la panne du solveur/);
-  assert.doesNotMatch(broken, /NOTE|apport de Timefold/);
-  const both = rejeu.compareReport({ ...cmp, before: noPlan(cmp.before), after: noPlan(cmp.after) }, { short: true });
-  assert.match(both, /ATTENTION Timefold lancé sans plan \(avant : \S+ ; après : \S+\).*les deux côtés sont rejoués/);
-  assert.doesNotMatch(both, /relancer avec --solveur/);
 });
 
 test('rejeu : attente avec un temps sans titre, fenêtre des anomalies depuis readySince ; sortie --cles et caractères de contrôle', async () => {
@@ -2295,9 +2220,8 @@ test('bilan avant/après : révision git extraite à part, dépôt intact', asyn
   const lines = [];
   assert.equal(await rejeu.main([FIXTURE, '--avant', 'HEAD', '--court'], l => lines.push(l), l => lines.push(l)), 0, lines.join('\n'));
   const text = lines.join('\n');
-  assert.match(text, new RegExp(`avant : HEAD \\(${sha.slice(0, 7)}\\) \\[sans Timefold\\]`));
-  assert.match(text, /après : version de travail \[sans Timefold\]/);
-  assert.match(text, /ATTENTION rejeu sans Timefold/);
+  assert.match(text, new RegExp(`avant : HEAD \\(${sha.slice(0, 7)}\\)`));
+  assert.match(text, /après : version de travail/);
   assert.ok(fs.existsSync(path.join(cache, sha, 'scheduler.js')));
   assert.deepEqual(fs.readdirSync(cache), [sha], 'aucun dossier temporaire laissé');
   assert.equal(git(['status', '--porcelain']), status, 'index et copie de travail intacts');
@@ -2347,7 +2271,7 @@ test('rejeu : un seul à la fois, et version « avant » inutilisable dite en un
   const cases = [
     [version('vide'), /pas de scheduler\.js/],
     [version('sans-methodes', 'class Scheduler {}\nmodule.exports = { Scheduler };\n'),
-      /pas de méthode _maybeRequestSolver, version trop éloignée de l'outil de rejeu/],
+      /pas de méthode select, version trop éloignée de l'outil de rejeu/],
     [version('qui-plante', 'class Scheduler { constructor() { throw new TypeError(\'boum\'); } }\nmodule.exports = { Scheduler };\n'),
       /^Rejeu impossible avec .*qui-plante : boum \(at .*\) ; version trop éloignée de l'outil de rejeu \?$/],
   ];
@@ -2491,10 +2415,13 @@ test('rejeu libre : demande acceptée d’une autre table, demande annulée, pla
   const third = [...tableOf].find(([pid, tid]) => tid !== tableOf.get(b.personId) && joinedAt.get(pid) < b.t && pid !== other)[0];
   at(b.t + 1000, 'duo.joinRequested', { requesterId: third, ownerId: b.personId, entryId: b.entryId, direct: false });
   at(b.t + 60000, 'duo.joinCancelled', { requesterId: third, ownerId: b.personId, entryId: b.entryId });
-  // Place cédée à une personne de la même table.
-  const c = solos.find(e => [...tableOf].some(([pid, tid]) => pid !== e.personId && tid === tableOf.get(e.personId) && joinedAt.get(pid) < e.t));
-  const mate = [...tableOf].find(([pid, tid]) => pid !== c.personId && tid === tableOf.get(c.personId) && joinedAt.get(pid) < c.t)[0];
-  at(c.t + 2000, 'person.gaveSpot', { personId: c.personId, toId: mate });
+  // Place cédée à une personne de la même table, qui a demandé son premier titre après.
+  const firsts = new Map();
+  for (const e of events) if (e.ev === 'song.requested' && !firsts.has(e.personId)) firsts.set(e.personId, e);
+  const after = (e, m) => m.personId !== e.personId && tableOf.get(m.personId) === tableOf.get(e.personId) && m.t > e.t && m.t < startOf.get(e.entryId) - 3 * 60000;
+  const c = events.find(e => firsts.get(e.personId) === e && startOf.has(e.entryId) && [...firsts.values()].some(m => after(e, m)));
+  const mate = [...firsts.values()].find(m => after(c, m));
+  at(mate.t + 2000, 'person.gaveSpot', { personId: c.personId, toId: mate.personId });
   const res = await rejeu.runFree(rejeu.loadEvening(raw));
   assert.deepEqual(res.passages.find(p => p.entryId === a.entryId)?.ids, [a.personId, other], 'demande acceptée : duo');
   assert.deepEqual(res.passages.find(p => p.entryId === b.entryId)?.ids, [b.personId], 'demande annulée : solo');
@@ -2544,7 +2471,7 @@ test('rejeu libre : candidatures avec niveau, choix d’office rejoué à l’en
   for (const [k, key] of ['S96', 'S97', 'S98'].entries()) at(firstJoin.t + k + 1, 'person.joined', { personId: key, tableId: firstJoin.tableId });
   const solos = events.filter(e => e.ev === 'song.requested' && startOf.get(e.entryId) > e.t + 20 * 60000 &&
     !events.some(x => x.entryId === e.entryId && /^duo\./.test(x.ev)));
-  const a = solos.find(e => base.passages.find(p => p.entryId === e.entryId)?.borrowedIds.length === 0);
+  const a = solos.find(e => base.passages.find(p => p.entryId === e.entryId)?.ids.length === 1);
   at(a.t + 1000, 'duo.openRequested', { personId: a.personId, entryId: a.entryId, fromCatalog: true, level: 2 });
   at(a.t + 2000, 'duo.joinRequested', { requesterId: 'S97', ownerId: a.personId, entryId: a.entryId, direct: false, open: true, level: 1 });
   at(a.t + 3000, 'duo.joinRequested', { requesterId: 'S98', ownerId: a.personId, entryId: a.entryId, direct: false, open: true, level: 3 });
@@ -2788,7 +2715,7 @@ test('bilan avant/après : evening-stats.js différent dans la version « avant 
   const repo = path.join(__dirname, '..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-stats-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  for (const f of ['scheduler.js', 'song-repeats.js', 'lib', path.join('solver', 'bridge.js')]) {
+  for (const f of ['scheduler.js', 'song-repeats.js', 'lib']) {
     fs.cpSync(path.join(repo, f), path.join(dir, f), { recursive: true });
   }
   fs.writeFileSync(path.join(dir, 'evening-stats.js'), fs.readFileSync(path.join(repo, 'evening-stats.js'), 'utf8') + '\n// autre version\n');
@@ -2801,273 +2728,6 @@ test('bilan avant/après : evening-stats.js différent dans la version « avant 
   fs.writeFileSync(path.join(dir, 'evening-stats.js'), fs.readFileSync(path.join(repo, 'evening-stats.js'), 'utf8').replace(/\r?\n/g, '\r\n'));
   assert.equal((await rejeu.runCompare(ev, { before: { code: dir } })).statsDiffer, false);
 });
-
-test('rejeu avec un jar Timefold inutilisable : avertissement, pas de faux « [Timefold] » muet', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-jar-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  const jar = path.join(dir, 'faux.jar');
-  fs.writeFileSync(jar, 'pas un jar');
-  const until = ev.events.find(e => e.ev === 'turn.sent' && rejeu.timeOf(e.t) === '21:06:30').t;
-  const res = await rejeu.runForced(ev, { solver: jar, budget: 200, until });
-  assert.equal(res.timefold.ok, 0);
-  assert.ok(res.timefold.asked > 0);
-  // Mode par tours : aucune décision comptée en file d'attente.
-  assert.equal(res.timefold.line, 0);
-  assert.ok(res.warnings.some(w => /^Timefold n'a rendu aucun plan sur \d+ demandes/.test(w)), res.warnings.join(' | '));
-  // Aucun plan : compté sans Timefold (étiquette et bilan avant/après).
-  assert.equal(res.solver, false);
-  assert.match(rejeu.report(res, { short: true }), /^REJEU FORCÉ \[Timefold sans plan\]\nATTENTION Timefold n'a rendu aucun plan/);
-  // Limite de mouvements par défaut, le budget donné reste son plafond ; la
-  // configuration du solveur écrite pour ce rejeu est effacée ensuite.
-  assert.deepEqual([res.timefold.moves, res.timefold.budgetMs], [20000, 200]);
-  assert.deepEqual(solverDirs(), dirsBefore);
-  // Dossier laissé par un rejeu interrompu : effacé au rejeu suivant après un
-  // jour, pas avant.
-  const stale = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-timefold-'));
-  const recent = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-timefold-'));
-  fs.utimesSync(stale, new Date(Date.now() - 25 * 3600_000), new Date(Date.now() - 25 * 3600_000));
-  await rejeu.runForced(ev, { solver: jar, budget: 200, until });
-  assert.deepEqual([fs.existsSync(stale), fs.existsSync(recent)], [false, true]);
-  fs.rmSync(recent, { recursive: true, maxRetries: 3 });
-  const timeOnly = await rejeu.runForced(ev, { solver: jar, budget: 200, moves: 0, until });
-  assert.deepEqual([timeOnly.timefold.moves, timeOnly.timefold.budgetMs], [0, 200]);
-  // Version sans configuration du solveur dans ses sources : limite non
-  // appliquée, dite (le temps décide alors du résultat).
-  const copy = path.join(dir, 'version');
-  for (const f of ['scheduler.js', 'song-repeats.js', 'evening-stats.js', 'lib', path.join('solver', 'bridge.js')]) {
-    fs.cpSync(path.join(__dirname, '..', f), path.join(copy, f), { recursive: true });
-  }
-  const cmp = await rejeu.runCompare(ev, { before: { code: copy, solver: jar }, after: { solver: false }, budget: 200 });
-  assert.equal(cmp.before.timefold.moves, 0);
-  assert.ok(cmp.before.warnings.some(w => /^limite de 20 000 mouvements non appliquée \(configuration du solveur introuvable dans .*version\) : Timefold limité au temps/.test(w)),
-    cmp.before.warnings.join(' | '));
-  assert.deepEqual(solverDirs(), dirsBefore);
-});
-
-test('rejeu libre avec Timefold : une file de moins de deux titres n’est pas un échec',
-  { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
-    const res = await rejeu.runFree(ev, { solver: JAR, moves: 1000 });
-    assert.ok(res.timefold.ok > 0);
-    assert.equal(res.timefold.failed, 0, JSON.stringify(res.timefold));
-    assert.deepEqual(res.warnings.filter(w => /Timefold/.test(w)), []);
-  });
-
-// « File d'attente » : le serveur n'y demande rien à Timefold, le rejeu non
-// plus. Avant le 19 décembre 2026, l'outil demandait un plan à chaque décision
-// et son en-tête annonçait « Timefold, 20 000 mouvements par décision » pour
-// un ordre que la file avait fixé seule.
-test('rejeu en file d’attente : Timefold pas demandé, en-tête qui le dit, même ordre que sans solveur', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-file-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  // Jar inutilisable : la moindre demande échouerait et serait comptée.
-  const jar = path.join(dir, 'faux.jar');
-  fs.writeFileSync(jar, 'pas un jar');
-  const options = { waitLine: true };
-  const res = await rejeu.runFree(ev, { solver: jar, budget: 200, options });
-  assert.deepEqual([res.timefold.asked, res.timefold.failed], [0, 0]);
-  assert.ok(res.timefold.line > 0);
-  assert.equal(res.solver, true);
-  assert.deepEqual(res.warnings.filter(w => /Timefold/.test(w)), []);
-  assert.ok(res.decisions.every(d => d.state?.plan !== true));
-  assert.match(rejeu.report(res, { short: true }), /^REJEU LIBRE \[file d'attente : Timefold pas demandé\] options waitLine=true\n/);
-  // Sans solveur : les mêmes passages aux mêmes heures.
-  const plain = await rejeu.runFree(ev, { options });
-  assert.equal(res.passages.length, 56);
-  assert.deepEqual(res.passages.map(p => [p.entryId, p.start]), plain.passages.map(p => [p.entryId, p.start]));
-  // Bilan avant/après : l'étiquette du côté en file d'attente, sans alerte
-  // « sans Timefold » ; mode changé en cours de soirée, les deux dits.
-  const cmp = await rejeu.runCompare(ev, { before: { code: path.join(__dirname, '..') } });
-  const withSolver = r => ({ ...r, solver: true, timefold: { asked: 9, ok: 9, failed: 0, line: 0, moves: 20000, budgetMs: 30000 } });
-  const lineText = rejeu.compareReport({ ...cmp, before: withSolver(cmp.before), after: { ...cmp.after, solver: true, timefold: res.timefold } }, { short: true });
-  assert.match(lineText, /\n {2}avant : .* \[Timefold, 20 000 mouvements par décision\] ;/);
-  assert.match(lineText, /\n {2}après : version de travail \[file d'attente : Timefold pas demandé\] ;/);
-  assert.doesNotMatch(lineText, /sans Timefold|sans plan/);
-  const mixed = rejeu.compareReport({ ...cmp, before: withSolver(cmp.before),
-    after: { ...cmp.after, solver: true, timefold: { asked: 4, ok: 4, failed: 0, line: 1, moves: 20000, budgetMs: 30000 } } }, { short: true });
-  assert.match(mixed, /\n {2}après : version de travail \[Timefold, 20 000 mouvements par décision ; pas demandé pour 1 décision en file d'attente\] ;/);
-});
-
-test('jar d’une révision extraite : verrou Maven abandonné repris, jar construit gardé',
-  { skip: process.platform === 'win32' && 'faux mvn en script shell' }, async t => {
-    const repo = path.join(__dirname, '..');
-    let sha;
-    try { sha = require('node:child_process').execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch (_) {
-      t.skip('pas de dépôt git'); return;
-    }
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-mvn-'));
-    const saved = { cache: process.env.KARAFUN_REJEU_CACHE, path: process.env.PATH };
-    process.env.KARAFUN_REJEU_CACHE = path.join(tmp, 'cache');
-    t.after(() => {
-      if (saved.cache === undefined) delete process.env.KARAFUN_REJEU_CACHE; else process.env.KARAFUN_REJEU_CACHE = saved.cache;
-      process.env.PATH = saved.path;
-      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
-    });
-    // Extraction d'abord, puis verrou laissé il y a 3 h par une construction interrompue.
-    assert.equal(await rejeu.main([FIXTURE, '--avant', sha, '--court'], () => {}, () => {}), 0);
-    const solver = path.join(tmp, 'cache', sha, 'solver');
-    const lock = path.join(solver, '.rejeu-mvn.lock');
-    const bin = path.join(tmp, 'bin');
-    fs.mkdirSync(bin);
-    const mvn = script => { fs.writeFileSync(path.join(bin, 'mvn'), `#!/bin/sh\n${script}`); fs.chmodSync(path.join(bin, 'mvn'), 0o755); };
-    process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
-    const fake = path.join(tmp, 'faux.jar');
-    fs.writeFileSync(fake, 'faux');
-    // Construction en échec, verrou rendu ; cause dite : la ligne [ERROR] de
-    // Maven (sur sa sortie standard) qui dit quelque chose, sinon la première
-    // ligne de l'erreur qui ne vient pas de Java, sinon la commande.
-    const java = 'echo "Picked up JAVA_TOOL_OPTIONS: -Dx=y" >&2\necho "WARNING: A terminally deprecated method in sun.misc.Unsafe has been called" >&2\n';
-    for (const [script, cause] of [
-      [`${java}echo "[ERROR] COMPILATION ERROR : "\necho "[ERROR] /x/Main.java:[1,1] erreur"\necho "[ERROR] Failed to execute goal: Compilation failure"\n`,
-        '[ERROR] /x/Main.java:[1,1] erreur'],
-      [`${java}echo "The JAVA_HOME environment variable is not defined correctly," >&2\n`, 'The JAVA_HOME environment variable is not defined correctly,'],
-      ['', 'Command failed: mvn -q -B -DskipTests package -f ']]) {
-      mvn(`${script}exit 1\n`);
-      const failed = [];
-      assert.equal(await rejeu.main([FIXTURE, '--avant', sha, '--solveur', fake, '--budget', '200', '--court'], l => failed.push(l), l => failed.push(l)), 1);
-      assert.ok(failed.join('\n').includes(`construction par Maven impossible (${cause}`), failed.join('\n'));
-      assert.ok(!fs.existsSync(lock));
-    }
-    fs.writeFileSync(lock, '');
-    const old = new Date(Date.now() - 3 * 3600_000);
-    fs.utimesSync(lock, old, old);
-    // Faux mvn : écrit un jar (inutilisable) à côté du pom donné par -f.
-    mvn('while [ "$1" != "-f" ]; do shift; done\nd=$(dirname "$2")/target\nmkdir -p "$d" && echo faux > "$d/karafun-solver.jar"\n');
-    // Un autre rejeu reprend ce même verrou à l'instant : pas de seconde construction.
-    const claim = `${lock}.reprise`;
-    fs.writeFileSync(claim, '');
-    const busy = [];
-    assert.equal(await rejeu.main([FIXTURE, '--avant', sha, '--solveur', fake, '--budget', '200', '--court'], l => busy.push(l), l => busy.push(l)), 1);
-    assert.match(busy.join('\n'), /construction déjà en cours/);
-    assert.ok(!fs.existsSync(path.join(solver, 'target', 'karafun-solver.jar')), 'aucune construction pendant la reprise');
-    fs.rmSync(claim);
-    const out = [];
-    assert.equal(await rejeu.main([FIXTURE, '--avant', sha, '--solveur', fake, '--budget', '200', '--court'], l => out.push(l), l => out.push(l)), 0);
-    assert.ok(fs.existsSync(path.join(solver, 'target', 'karafun-solver.jar')), 'faux mvn lancé malgré le vieux verrou');
-    assert.ok(fs.existsSync(path.join(solver, '.rejeu-jar-ok')));
-    assert.ok(!fs.existsSync(lock), 'verrou rendu');
-    assert.match(out.join('\n'), /ATTENTION avant : Timefold n'a rendu aucun plan/);
-  });
-
-test('rejeu forcé avec Timefold : l’égalité de 21:06:30 est départagée comme en réel',
-  { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
-    // Jusqu'au nouveau tour de 21:49:51 seulement : un calcul court par décision.
-    const until = ev.events.find(e => e.ev === 'turn.sent' && rejeu.timeOf(e.t) === '21:49:51').t;
-    const res = await rejeu.runForced(ev, { solver: JAR, moves: 1000, until, options: RULES_15_OCT });
-    const sends = res.decisions.filter(d => d.kind === 'send');
-    assert.equal(sends.at(-1).time, '21:49:51');
-    const tie = sends.find(d => d.time === '21:06:30');
-    assert.equal(tie.match, true, `rejeu : ${ids(tie.pick)}`);
-    // Seuls diffèrent les premiers passages servis ce soir-là avant un premier
-    // passage demandé plus tôt : Timefold ne contredit pas l'ordre d'ajout.
-    const misses = sends.filter(d => !d.match);
-    assert.deepEqual(misses.map(d => d.time), FIRST_COME_MISSES);
-    // Relecture (passe 5) : à ces quatre envois, Timefold sert bien le premier
-    // passage demandé plus tôt, celui que sert le rejeu sans Timefold.
-    const asked = new Map(ev.events.filter(e => e.ev === 'song.requested').map(e => [e.entryId, e.t]));
-    const local = (await forcedRun()).decisions.filter(d => d.kind === 'send');
-    for (const d of misses) {
-      assert.ok(asked.get(d.pick.entryId) < asked.get(d.real.entryId), `${d.time} : ${ids(d.pick)} demandé avant ${ids(d.real)}`);
-      const twin = local.find(x => x.time === d.time);
-      assert.equal(d.pick.entryId, twin.pick.entryId, `${d.time} : Timefold ${ids(d.pick)}, sans Timefold ${ids(twin.pick)}`);
-    }
-  });
-
-test('rejeu avec Timefold : effort compté en mouvements, plafond de temps atteint signalé',
-  { skip: !fs.existsSync(JAR) && 'jar Timefold absent' }, async () => {
-    const until = ev.events.find(e => e.ev === 'turn.sent' && rejeu.timeOf(e.t) === '21:49:51').t;
-    // 1 000 mouvements sous un plafond de 5 s : chaque décision s'arrête bien
-    // avant le plafond (une limite ignorée prendrait 5 s à chaque fois).
-    const started = Date.now();
-    const res = await rejeu.runForced(ev, { solver: JAR, moves: 1000, budget: 5000, until });
-    assert.ok(res.timefold.asked > 5 && res.timefold.ok === res.timefold.asked, JSON.stringify(res.timefold));
-    assert.equal(res.timefold.ceiling, 0);
-    // gstack-timing-ok: 1 000 mouvements prennent moins de 0,2 s par décision ; une limite ignorée en prend 5.
-    assert.ok(Date.now() - started < res.timefold.asked * 2000, `${Date.now() - started} ms pour ${res.timefold.asked} décisions`);
-    assert.match(rejeu.report(res, { short: true }), /^REJEU FORCÉ \[Timefold, 1 000 mouvements par décision\]\n(?!ATTENTION)/);
-    assert.deepEqual(solverDirs(), dirsBefore);
-    // Plafond plus court que la limite : le résultat dépend de la machine, dit.
-    const short = await rejeu.runForced(ev, { solver: JAR, moves: 50_000_000, budget: 300, until });
-    assert.equal(short.timefold.ceiling, short.timefold.asked);
-    assert.ok(short.warnings.some(w => w.startsWith(`Timefold arrêté au plafond de 0,3 s avant 50 000 000 mouvements pour ${short.timefold.asked} décisions`)),
-      short.warnings.join(' | '));
-  });
-
-test('Timefold : chaque calcul fait deux fois pour un solveur qui pouvait couper sa recherche, meilleure réponse gardée ; configuration non reconnue dite', async t => {
-  const repo = path.join(__dirname, '..');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejeu-version-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }));
-  const jar = path.join(dir, 'faux.jar');
-  fs.writeFileSync(jar, '');
-  const main = fs.readFileSync(path.join(repo, 'solver/src/main/java/fr/karafun/plus/solver/Main.java'), 'utf8');
-  // Ancien fil de lecture : la ligne déposée avant de lire la recherche en cours
-  // (fins de ligne CRLF sous Windows, git y convertit les sources).
-  const racyOf = source => source.replace(/Solver<QueuePlan> running = active\.get\(\);(\r?\n\s*)inbox\.put\(line\);/,
-    'inbox.put(line);$1Solver<QueuePlan> running = active.get();');
-  const racy = racyOf(main);
-  assert.notEqual(racy, main);
-  const xml = fs.readFileSync(path.join(repo, 'solver/src/main/resources/solverConfig.xml'), 'utf8');
-  const crlf = text => text.replace(/\r?\n/g, '\r\n');
-  const version = (name, mainSource, config) => {
-    const v = path.join(dir, name);
-    for (const f of ['scheduler.js', 'song-repeats.js', 'evening-stats.js', 'lib']) fs.cpSync(path.join(repo, f), path.join(v, f), { recursive: true });
-    const java = path.join(v, 'solver/src/main/java/fr/karafun/plus/solver');
-    fs.mkdirSync(java, { recursive: true });
-    fs.mkdirSync(path.join(v, 'solver/src/main/resources'), { recursive: true });
-    fs.writeFileSync(path.join(java, 'Main.java'), mainSource);
-    fs.writeFileSync(path.join(v, 'solver/src/main/resources/solverConfig.xml'), config);
-    // Faux pont : rend l'ordre reçu et compte les demandes ; la réponse du
-    // n-ième calcul d'une même demande vient de global.rejeuFakeAnswers[n].
-    fs.writeFileSync(path.join(v, 'solver/bridge.js'), `'use strict';
-class TimefoldBridge {
-  constructor() { this.available = true; this.lastError = null; this.seen = new Map(); }
-  solve(request) {
-    global.rejeuFakeSolves = (global.rejeuFakeSolves || 0) + 1;
-    const n = this.seen.get(request.requestId) || 0;
-    this.seen.set(request.requestId, n + 1);
-    const answer = (global.rejeuFakeAnswers || [])[n] || { score: '0hard/0medium/0soft', elapsedMs: 1 };
-    if (answer.fail) return Promise.reject(new Error('calcul perdu'));
-    return Promise.resolve({ requestId: request.requestId, order: request.performances.map(p => p.id),
-      seedScore: '0hard/0medium/0soft', improved: false, ...answer });
-  }
-  close() {}
-}
-module.exports = { TimefoldBridge };
-`);
-    return v;
-  };
-  const until = ev.events.find(e => e.ev === 'turn.sent' && rejeu.timeOf(e.t) === '21:06:30').t;
-  const solves = async (code, answers = []) => {
-    global.rejeuFakeSolves = 0;
-    global.rejeuFakeAnswers = answers;
-    const res = await rejeu.runForced(ev, { code, solver: jar, until, budget: 1000 });
-    return { res, calls: global.rejeuFakeSolves };
-  };
-  const oldVersion = version('ancienne', racy, xml);
-  const old = await solves(oldVersion);
-  assert.ok(old.res.timefold.asked > 3);
-  assert.deepEqual([old.calls, old.res.timefold.retried], [2 * old.res.timefold.asked, old.res.timefold.asked]);
-  assert.match(rejeu.report(old.res, { short: true }), /^REJEU FORCÉ \[Timefold, 20 000 mouvements par décision, chaque calcul fait deux fois/);
-  // La meilleure des deux réponses est gardée (repérée ici par son temps :
-  // au plafond, elle est comptée comme telle), même améliorée la première
-  // fois ; un second calcul perdu laisse la première.
-  const cut = { score: '0hard/-5medium/0soft', elapsedMs: 1, improved: true };
-  const full = { score: '0hard/0medium/0soft', elapsedMs: 1000, improved: true };
-  assert.equal((await solves(oldVersion, [cut, full])).res.timefold.ceiling, old.res.timefold.asked);
-  assert.equal((await solves(oldVersion, [full, cut])).res.timefold.ceiling, old.res.timefold.asked);
-  const lost = (await solves(oldVersion, [full, { fail: true }])).res.timefold;
-  assert.deepEqual([lost.ok, lost.failed, lost.ceiling], [lost.asked, 0, lost.asked]);
-  // Sources en CRLF (extraction Windows) : même ancien solveur, même limite.
-  const oldCrlf = await solves(version('ancienne-crlf', racyOf(crlf(main)), crlf(xml)));
-  assert.deepEqual([oldCrlf.res.timefold.retried, oldCrlf.res.timefold.moves], [oldCrlf.res.timefold.asked, 20000]);
-  const fixed = await solves(version('corrigee', main, xml));
-  assert.deepEqual([fixed.calls, fixed.res.timefold.retried, fixed.res.timefold.moves], [fixed.res.timefold.asked, 0, 20000]);
-  // Configuration avec une seconde terminaison (de phase) : limite non appliquée.
-  const phases = await solves(version('phases', main, xml.replace('</solver>', '  <localSearch><termination><stepCountLimit>9</stepCountLimit></termination></localSearch>\n</solver>')));
-  assert.equal(phases.res.timefold.moves, 0);
-  assert.ok(phases.res.warnings.some(w => /^limite de 20 000 mouvements non appliquée \(configuration du solveur non reconnue dans /.test(w)), phases.res.warnings.join(' | '));
-  assert.deepEqual(solverDirs(), dirsBefore);
-});
-
 
 // Relecture, passe 26 : comme la route (POST /api/staff/move), le rejeu
 // --gestes ne note pas un glissement que les annonces gardées laissent à sa
@@ -3284,13 +2944,13 @@ test('A7 : export fusionné : --soiree 1 et --soiree 2 rejouent chacune la soir�
   const alone = structuredClone(ev.raw);
   delete alone.stats;
   // L'état de départ doit compter : les règles de la fixture sont celles par
-  // défaut de l'ordonnanceur, qu'un rejeu sans règles prendrait aussi. Un
-  // passage par tour au plus (roundAppearanceCap: 1), mis à la soirée seule et
+  // défaut de l'ordonnanceur, qu'un rejeu sans règles prendrait aussi. Sans
+  // l'alternance des tables (lineTableTurn), option mise à la soirée seule et
   // à l'export fusionné, change les décisions ; la soirée 2, sans ligne
   // evening.started à elle, ne le tient que de sa ligne reportée.
-  const cap1 = x => { for (const e of x.events) if (e.ev === 'evening.started') e.rules = { ...e.rules, roundAppearanceCap: 1 }; };
-  cap1(alone);
-  cap1(fusion);
+  const sansAlternance = x => { for (const e of x.events) if (e.ev === 'evening.started') e.rules = { ...e.rules, lineTableTurn: false }; };
+  sansAlternance(alone);
+  sansAlternance(fusion);
   fs.writeFileSync(file, JSON.stringify(fusion));
   const seule = path.join(dir, 'seule.json');
   fs.writeFileSync(seule, JSON.stringify(alone));
@@ -3317,7 +2977,7 @@ test('A7 : export fusionné : --soiree 1 et --soiree 2 rejouent chacune la soir�
     const expected = await lancer([seule, ...options(out('seule'))]);
     assert.deepEqual([expected.code, expected.err], [0, ''], label);
     if (label === 'bilan --avant') assert.match(expected.out, /Verdict : 0 indicateur mieux, 0 moins bien, 18 égaux/);
-    // Le plafond change bien le rejeu : sinon, rejouer sans l'état de départ passerait.
+    // Cette option change bien le rejeu : sinon, rejouer sans l'état de départ passerait.
     const fidelity = text => text.match(/^Fidélité : .*$/m)?.[0];
     if (label === 'rejeu forcé') assert.notEqual(fidelity(expected.out), fidelity(rejeu.report(await forcedRun(), { short: true })));
     for (const k of [1, 2]) {
@@ -3333,8 +2993,8 @@ test('A7 : export fusionné : --soiree 1 et --soiree 2 rejouent chacune la soir�
   const second = rejeu.soireeOf(fusion, 2);
   assert.deepEqual(second.events.filter(e => e.carried === true).map(e => e.ev), ['evening.started', 'karaoke.phase']);
   // Sa seule ligne evening.started est la reportée : les règles en vigueur à
-  // la coupure, plafond compris.
-  assert.deepEqual(second.events.filter(e => e.ev === 'evening.started').map(e => [e.carried, e.rules?.roundAppearanceCap]), [[true, 1]]);
+  // la coupure, l'option comprise.
+  assert.deepEqual(second.events.filter(e => e.ev === 'evening.started').map(e => [e.carried, e.rules?.lineTableTurn]), [[true, false]]);
   assert.equal(second.events.filter(e => e.carried !== true).length, 782);
   assert.equal(second.stats, undefined);
   assert.deepEqual(second.evening, fusion.evening);
@@ -3529,15 +3189,10 @@ function withMoves(moves) {
 // Espion sur l'ordonnanceur de la version de travail (même module que celui du rejeu).
 function spyMoves() {
   const { Scheduler } = require('../scheduler');
-  const move = Scheduler.prototype.moveToTable, regroup = Scheduler.prototype._regroupState;
+  const move = Scheduler.prototype.moveToTable;
   const calls = [];
-  let liveRenames = 0;
   Scheduler.prototype.moveToTable = function (...args) { calls.push({ ids: args[0].length, to: args[1], from: args[2]?.from }); return move.apply(this, args); };
-  Scheduler.prototype._regroupState = function (state, steps) {
-    if (state && 'groupDepartures' in state) liveRenames += steps.filter(step => step.op === 'rename').length;
-    return regroup.call(this, state, steps);
-  };
-  return { calls, renames: () => liveRenames, restore() { Scheduler.prototype.moveToTable = move; Scheduler.prototype._regroupState = regroup; } };
+  return { calls, restore() { Scheduler.prototype.moveToTable = move; } };
 }
 
 test('C5 : « Fermer » une table vidée par un déplacement : sans --gestes, ses personnes déplacées ne partent pas avec elle (table.left rejoué par personIds)', async () => {
@@ -3567,13 +3222,12 @@ test('C5 : table fermée avec des personnes qui y étaient arrivées par un dép
   assert.deepEqual(after.filter(p => !later.has(p.title)).map(p => `${p.ids.join('+')} ${p.title}`), [], 'partis avec la table : rien de leur file d’avant');
 });
 
-test('C5 : rejeu --gestes : une fusion écrite en quatre person.moved refaite par un seul moveToTable, son rename une seule fois ; sans l’option, signalée', async () => {
+test('C5 : rejeu --gestes : une fusion écrite en quatre person.moved refaite par un seul moveToTable ; sans l’option, signalée', async () => {
   const merged = withMoves(['S05', 'S06', 'S07', 'S08'].map(key => [parisAt('22:00:00'), key, 'T4', 'T1']));
   const spy = spyMoves();
   let res;
   try { res = await rejeu.runFree(merged, { gestures: true }); } finally { spy.restore(); }
   assert.deepEqual(spy.calls, [{ ids: 4, to: 'T1', from: 'T4' }]);
-  assert.equal(spy.renames(), 1, 'rename de la source vidée appliqué une seule fois à l’état courant');
   assert.deepEqual(res.gestures, { 'person.moved': 4 });
   assert.equal(res.notReplayed['person.moved'], undefined);
   assert.match(rejeu.report(res, { short: true }), /gestes du bar rejoués \(--gestes\) : person\.moved×4/);
@@ -3584,13 +3238,13 @@ test('C5 : rejeu --gestes : une fusion écrite en quatre person.moved refaite pa
 test('C5 : rejeu --gestes : deux gestes de suite vers deux cibles, deux appels ; ancienne version sans moveToTable : non rejoué, avertissement', async () => {
   const two = withMoves([[parisAt('22:00:00'), 'S05', 'T4', 'T1'], [parisAt('22:00:00'), 'S06', 'T4', 'T3']]);
   const spy = spyMoves();
-  try { await rejeu.runFree(two, { gestures: true, options: RULES_15_OCT }); } finally { spy.restore(); }
+  try { await rejeu.runFree(two, { gestures: true }); } finally { spy.restore(); }
   assert.deepEqual(spy.calls, [{ ids: 1, to: 'T1', from: 'T4' }, { ids: 1, to: 'T3', from: 'T4' }]);
   const { Scheduler } = require('../scheduler');
   const move = Scheduler.prototype.moveToTable;
   delete Scheduler.prototype.moveToTable;
   let old;
-  try { old = await rejeu.runFree(two, { gestures: true, options: RULES_15_OCT }); } finally { Scheduler.prototype.moveToTable = move; }
+  try { old = await rejeu.runFree(two, { gestures: true }); } finally { Scheduler.prototype.moveToTable = move; }
   assert.equal(old.notReplayed['person.moved'], 2);
   assert.ok(old.warnings.some(w => /déplacements de table non rejoués : .* n'a pas moveToTable/.test(w)), old.warnings.join(' | '));
   assert.deepEqual(old.gestures, {});

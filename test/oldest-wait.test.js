@@ -1,33 +1,19 @@
 'use strict';
-// À patience égale, la plus ancienne attente d'abord ; début d'attente au
-// passage sur scène (soirées des 23 et 24 octobre, analyse contre-vérifiée).
-// - Le 23 à 00:11:48, Remi (demande de 23:23) passait devant Gaspard (demande
-//   de 23:13, 107 min d'attente en tout) : Gaspard avait demandé pendant
-//   l'envoi du passage d'Remi (envoyé à 23:12:12, chanté à 23:15:05), ce
-//   passage comptait d'avant sa demande et la patience ne le protégeait plus ;
-//   puis la règle des tables départageait.
-// - Le 24, Kilian redemandait un titre à 00:37 et chantait à 00:47 devant
-//   onze personnes qui attendaient depuis 16 à 88 min : la part de sa table
-//   passait avant l'ancienneté des attentes.
-// « Il faut toujours mesurer le délai à partir duquel quelqu'un demande une
-// chanson » (le gérant). En « Chacun son tour », à patience égale, la plus
-// ancienne attente de l'auteur d'abord (max(dernier passage, demande après une
-// liste vide), à l'heure près) ; la part et la règle des tables ne départagent
-// qu'ensuite. Dans les modes de tables, la part d'abord, puis la même règle.
-// Une demande faite pendant qu'un passage est envoyé mais pas encore commencé
-// prend le début d'attente d'avant ce passage. À compteur égal, à l'heure,
-// comme dans les statistiques : l'attente d'un chanteur commence à la fin de
-// sa chanson, une demande faite pendant elle passe avant son titre suivant
-// (le 24 à 01:55, le dernier titre de la soirée allait au deuxième d'un
-// arrivant de 01:25 plutôt qu'à une demande faite pendant son premier).
+// Début d'attente au passage sur scène (soirées des 23 et 24 octobre) : « Il
+// faut toujours mesurer le délai à partir duquel quelqu'un demande une
+// chanson » (le gérant). Une demande faite pendant qu'un passage est envoyé
+// mais pas encore commencé prend le début d'attente d'avant ce passage.
+// L'attente d'un chanteur commence à la fin de sa chanson : une demande faite
+// pendant elle passe avant son titre suivant. Ces heures survivent à une
+// reprise, à une horloge en retard et à un titre rendu.
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { snapshotNight, restoreNight } = require('../night-state');
-// Modes par tours : ce fichier juge leurs règles (test/rotation-classique.js).
-require('./rotation-classique').classicRotation();
 
+// Fin du passage `turn`, ou Infinity s'il n'est pas fini.
+const stageEnd = (s, turn) => s.stageEnds.get(turn) ?? Infinity;
 const settings = () => ({ auto: true, autoPlay: false, baseUrl: 'https://chant.example.test',
   pushDelaySec: 45, playDelaySec: 8 });
 // Horloge du test, et une scène comme celle du bar : chaque passage est
@@ -41,7 +27,8 @@ function evening(options = {}) {
   const tick = (sec = 5) => { clock += sec * 1000; };
   let n = 1;
   const song = () => ({ songId: n, title: `Titre ${n++}`, artist: 'Essai' });
-  const s = new Scheduler(options);
+  // Sans avance, espacement ni alternance des tables : seule compte l'heure de la demande ou de la fin du passage.
+  const s = new Scheduler({ lineHeadStartMin: 0, spacingSongs: 0, lineTableTurn: false, ...options });
   const passages = [];
   let onStage = null;
   const step = onSent => {
@@ -136,35 +123,13 @@ test('cas Gaspard, sans la mesure à la scène : la plus ancienne attente passe 
   } finally { e.done(); }
 });
 
-test('cas Kilian : un retour qui redemande un titre tard prend sa place selon sa demande', () => {
-  const e = evening();
-  try {
-    const { s, tick, add, step, passages, view } = e;
-    s.setHeadcount('K', 5);
-    const [kilian, k2, k3, k4] = ['Kilian', 'K2', 'K3', 'K4'].map(name => s.join({ tableId: 'K', name }));
-    const others = ['O1', 'O2', 'O3'].map((name, k) => s.join({ tableId: `O${k}`, name, headcount: 1 }));
-    for (const p of [kilian, ...others, k2, k3, k4]) add(p);
-    for (const p of [...others, k2, k3, k4]) add(p);
-    for (let k = 0; k < 8; k++) step();
-    assert.deepEqual(passages, ['Kilian', 'O1', 'O2', 'O3', 'K2', 'K3', 'K4', 'O1']);
-    // Kilian, liste vide depuis son passage, redemande dix minutes plus tard :
-    // les autres attendent depuis leur dernier passage, avant sa demande.
-    tick(600);
-    add(kilian);
-    const order = view();
-    assert.deepEqual(order, ['O2', 'O3', 'K2', 'K3', 'K4', 'Kilian'], `sa table ne passe plus devant : ${order.join(' ')}`);
-    for (let k = 0; k < 6; k++) step();
-    assert.deepEqual(passages.slice(8), order);
-  } finally { e.done(); }
-});
-
 test('à compteur égal, à l’heure : une demande faite pendant une chanson passe avant le titre suivant de son chanteur', () => {
   for (const [moment, expected] of [['pendant', ['O', 'Tess', 'Yves']], ['après', ['O', 'Yves', 'Tess']]]) {
     const e = yvesEvening(moment);
     try {
       const { s, tess, yves, view, endedAt } = e;
       assert.equal(tess.readySerial, yves.lastAppearanceTurn, `${moment} : même compteur`);
-      assert.equal(s._stageEnd(yves.lastAppearanceTurn), endedAt);
+      assert.equal(stageEnd(s, yves.lastAppearanceTurn), endedAt);
       assert.equal(tess.readySince < endedAt, moment === 'pendant');
       assert.deepEqual(view(), expected, `${moment} : ${view().join(' ')}`);
       // Reprise après un redémarrage : la fin du passage est sauvegardée ;
@@ -178,7 +143,7 @@ test('à compteur égal, à l’heure : une demande faite pendant une chanson pa
       for (const data of [saved, legacy]) {
         const back = new Scheduler();
         restoreNight(JSON.parse(JSON.stringify(data)), { scheduler: back, access: new TableAccess(), settings: settings() });
-        assert.equal(back._stageEnd(yves.lastAppearanceTurn), s._stageEnd(yves.lastAppearanceTurn));
+        assert.equal(stageEnd(back, yves.lastAppearanceTurn), stageEnd(s, yves.lastAppearanceTurn));
         assert.deepEqual(back.readyView().map(item => item.name), expected, `${moment}, reprise`);
       }
       // Le bar vide l'historique de scène : l'ordre ne change pas.
@@ -207,12 +172,12 @@ test('horloge du PC reculée pendant une chanson : une demande faite pendant ell
       tick(60); add(ines); // Hugo est sur scène
       tick(-back); tick(60); endSong();
       const label = `horloge reculée de ${back} s`;
-      assert.ok(s._stageEnd(hugo.lastAppearanceTurn) > ines.readySince, label);
+      assert.ok(stageEnd(s, hugo.lastAppearanceTurn) > ines.readySince, label);
       assert.deepEqual(view(), ['Zoé', 'Inès', 'Hugo'], `${label} : ${view().join(' ')}`);
       // Une demande faite après la fin, toujours sur l'horloge reculée, vient après elle.
       const gil = s.join({ tableId: 'T-Gil', name: 'Gil', headcount: 1 });
       add(gil);
-      assert.ok(gil.readySince > s._stageEnd(hugo.lastAppearanceTurn), label);
+      assert.ok(gil.readySince > stageEnd(s, hugo.lastAppearanceTurn), label);
     } finally { e.done(); }
   }
 });
@@ -226,11 +191,11 @@ test('à compteur égal : chanson pas encore finie, toute demande déjà faite p
     for (let k = 0; k < 3; k++) step();
     tick(60);
     add(tess); // Yves est encore sur scène
-    assert.equal(s._stageEnd(yves.lastAppearanceTurn), Infinity);
+    assert.equal(stageEnd(s, yves.lastAppearanceTurn), Infinity);
     assert.deepEqual(view(), ['O', 'Tess', 'Yves']);
     // Un passage plus ancien, sans fin connue (titre jamais fini dans
     // l'application) : de même, après les demandes faites à son compteur.
-    assert.equal(s._stageEnd(0), Infinity);
+    assert.equal(stageEnd(s, 0), Infinity);
   } finally { e.done(); }
 });
 
@@ -256,11 +221,6 @@ test('à compteur égal : un titre redemandé pendant sa propre chanson attend l
     assert.deepEqual(view(), ['O', 'Tess', 'Yves'], 'Yves encore sur scène : toute demande déjà faite passe avant lui');
     tick(60); endSong();
     assert.deepEqual(view(), ['O', 'Tess', 'Yves'], 'son attente commence à la fin de sa chanson, comme dans les statistiques');
-    let req;
-    s.solverBridge = { available: true, solve: r => { req = r; return new Promise(() => {}); } };
-    s._requestSolver(s.solverContextFingerprint(), { budgetMs: 100 });
-    assert.ok(req.addedOrder[tess.id] < req.addedOrder[yves.id], 'Timefold reçoit le même ordre');
-    s.solverBridge = null;
     for (let k = 0; k < 3; k++) step();
     assert.deepEqual(e.passages.slice(3), ['O', 'Tess', 'Yves'], 'les passages suivent l’ordre annoncé');
   } finally { e.done(); }
@@ -349,133 +309,6 @@ test('priorité pour la personne sur scène : la fin de sa chanson ne fait pas c
   } finally { e.done(); }
 });
 
-test('duo : l’attente qui compte est celle de son auteur', () => {
-  const e = evening();
-  try {
-    const { s, tick, add, step, passages, view } = e;
-    const owner = s.join({ tableId: 'D', name: 'Auteur', headcount: 2 });
-    const guest = s.join({ tableId: 'G', name: 'Invitée', headcount: 1 });
-    const [a, b] = ['A', 'B'].map((name, k) => s.join({ tableId: `O${k}`, name, headcount: 1 }));
-    for (const p of [owner, guest, a, b]) add(p);
-    for (const p of [a, b]) add(p);
-    for (let k = 0; k < 4; k++) step();
-    assert.deepEqual(passages, ['Auteur', 'Invitée', 'A', 'B']);
-    // L'auteur, liste vide depuis son passage, invite plus tard l'invitée :
-    // son duo attend depuis sa demande, après A, qui attend depuis son passage
-    // (avant, la table de l'auteur, ouverte la première, passait devant) ; B,
-    // qui vient de chanter, attend ensuite ses trois chansons.
-    tick(300);
-    const duo = s.inviteDuet(owner, guest.id, e.song());
-    s.answerDuet(guest, true, duo.entryId);
-    const order = view();
-    assert.deepEqual(order, ['A', 'Auteur & Invitée', 'B'], order.join(' '));
-    for (let k = 0; k < 3; k++) step();
-    assert.deepEqual(passages.slice(4), order);
-  } finally { e.done(); }
-});
-
-test('tables à tour de rôle : à part égale, la plus ancienne attente d’abord', () => {
-  for (const options of [{ tableRotation: true }, { tableRotation: true, weightedTables: true }]) {
-    const e = evening(options);
-    try {
-      const { s, add, step, passages, view } = e;
-      const people = ['A', 'B', 'C', 'D', 'E'].map((name, k) => s.join({ tableId: `T${k}`, name, headcount: 1 }));
-      const [a, b] = people;
-      for (const p of people) add(p);
-      for (const p of people.slice(2)) add(p);
-      for (let k = 0; k < 5; k++) step();
-      assert.deepEqual(passages, ['A', 'B', 'C', 'D', 'E']);
-      // A et B redemandent, B d'abord : chaque table a eu sa part, B passe
-      // avant A (avant, la table de A, ouverte la première, passait devant).
-      add(b);
-      add(a);
-      const order = view();
-      assert.ok(order.indexOf('B') < order.indexOf('A'), `${JSON.stringify(options)} : ${order.join(' ')}`);
-    } finally { e.done(); }
-  }
-});
-
-test('malus : pas protégé par l’ancienneté non plus ; bonus reposé : peut passer avant', () => {
-  const e = evening();
-  try {
-    const { s, add, step, passages, view } = e;
-    const names = ['A', 'B', 'C', 'D', 'E', 'F'];
-    const people = names.map((name, k) => s.join({ tableId: `T${k}`, name, headcount: 1 }));
-    const a = people[0];
-    for (const p of people) { add(p); add(p); add(p); }
-    for (let k = 0; k < 6; k++) step();
-    assert.deepEqual(passages, names);
-    assert.deepEqual(view().slice(0, 6), names, 'chacun dans l’ordre de son attente');
-    s.setPersonBonus(a.id, -1);
-    assert.deepEqual(view().slice(0, 6), ['B', 'C', 'D', 'E', 'F', 'A'], 'malus : les autres passent d’abord');
-    // Bonus : son deuxième passage du tour, une fois reposé et espacé, peut
-    // passer avant ceux qui attendent depuis plus longtemps (il chante plus
-    // souvent), sans enchaîner deux de ses titres.
-    s.setPersonBonus(a.id, 1);
-    const round = view().slice(0, 7);
-    assert.equal(round.filter(name => name === 'A').length, 2, round.join(' '));
-    assert.equal(round[0], 'A');
-    assert.ok(round.indexOf('A', 1) < 6, `deuxième passage avant la fin du tour : ${round.join(' ')}`);
-  } finally { e.done(); }
-});
-
-// Relecture (passe 3) : l'exception « bonus reposé » du filtre de la plus
-// ancienne attente (rotation.js, `rested`) n'était tenue par aucun test : sans
-// elle, A1 rechantait avant B1 au 6e passage et les passages en plus des
-// bonus changeaient de main. Son pendant Timefold (QueueScore#restedBonus) a
-// son test dans timefold-integration.test.js.
-test('chacun son tour : un bonus reposé reste en lice face à la plus ancienne attente', () => {
-  const e = evening();
-  try {
-    const { s, add, step, passages } = e;
-    s.setHeadcount('A', 3);
-    const [a1, a2, a3] = ['A1', 'A2', 'A3'].map(name => s.join({ tableId: 'A', name }));
-    const b1 = s.join({ tableId: 'B', name: 'B1', headcount: 1 });
-    const c1 = s.join({ tableId: 'C', name: 'C1', headcount: 1 });
-    s.setPersonBonus(a1.id, 1);
-    s.setPersonBonus(b1.id, 1);
-    for (const p of [a1, a2, a3, b1, c1]) for (let k = 0; k < 4; k++) add(p);
-    for (let k = 0; k < 10; k++) step();
-    // Sans l'exception : A1 B1 C1 A2 A3 A1 B1 C1 A2 A1.
-    assert.deepEqual(passages, ['A1', 'B1', 'C1', 'A2', 'A3', 'B1', 'A1', 'C1', 'A2', 'B1']);
-  } finally { e.done(); }
-});
-
-// Relecture (passe 4) : l'attente pondérée d'un bonus se compare au millième
-// près, comme dans QueueScore.java. Zoé a +2 à une table à −1 (poids
-// 1,5 × 0,8, 1,2000000000000002 en virgule flottante) et a chanté il y a cinq
-// passages ; Maud a +2 à une table neutre (1,5), il y a quatre. 5 × 1,2 =
-// 4 × 1,5 : même attente pondérée, le plus fort bonus (Maud) d'abord. Avant,
-// Node comparait 4,999999999999999 à 5 et faisait passer Zoé, Java l'inverse.
-test('attente pondérée égale : le plus fort bonus d’abord, même avec un poids composé (1,5 × 0,8)', () => {
-  const realNow = Date.now;
-  let clock = Date.UTC(2026, 9, 23, 21);
-  Date.now = () => clock;
-  try {
-    const s = new Scheduler({});
-    const join = (tableId, name) => s.join({ tableId, name, headcount: 2 });
-    const zoe = join('TZ', 'Zoé'), ines = join('TZ', 'Inès'), maud = join('TM', 'Maud'), gil = join('TM', 'Gil');
-    const hugo = join('TH', 'Hugo'), paulo = join('TP', 'Paulo');
-    const all = [zoe, ines, maud, gil, hugo, paulo];
-    let n = 1;
-    for (let k = 0; k < 3; k++) for (const p of all) { clock += 5000; s.chooseSong(p, { songId: n, title: `T${n++}`, artist: 'x' }, 'append'); }
-    // Parts des tables égales (2 et 2) : seule l'attente départage.
-    s.tables.get(zoe.tableId).bonus = -1; zoe.bonus = 2; maud.bonus = 2; gil.bonus = -3;
-    assert.equal(s.personWeight(zoe.id), 1.5 * 0.8);
-    assert.notEqual(s.personWeight(zoe.id), 1.2);
-    s.appearanceSerial = 10;
-    const last = new Map([[zoe, 6], [maud, 7], [ines, 8], [gil, 9], [hugo, 10], [paulo, 5]]);
-    for (const [p, turn] of last) {
-      p.sung = 1; p.lastAppearanceTurn = turn; p.readySerial = 0;
-      s.stageEnds.set(turn, clock - (11 - turn) * 200000);
-    }
-    s.roundPeople = new Set([ines.id, gil.id, hugo.id, paulo.id]);
-    s.lastGroup = hugo.group;
-    s.recentGroups = [[paulo.group], [zoe.group], [maud.group], [ines.group], [gil.group], [hugo.group]];
-    assert.deepEqual(s.select().names, ['Maud']);
-  } finally { Date.now = realNow; }
-});
-
 // Reprise après un redémarrage, pendant la chanson de Yves (relecture du
 // 27 octobre) : les demandes faites ensuite sont datées à leur vraie heure,
 // sur la même horloge que les fins de passage. Une demande faite pendant la
@@ -537,20 +370,16 @@ test('reprise sur une horloge en retard sur celle de la sauvegarde : les heures 
       add(tess); add(yves); add(yves);
       for (let k = 0; k < 3; k++) step();
       if (moment === 'pendant') { tick(30); add(o); } else { tick(120); endOnStage(); tick(5); }
-      // Un envoi en cours, choisi juste avant la sauvegarde : l'heure de son
-      // choix (`pickedAt`, cycle des premiers passages), prise comme _pick
-      // sur l'horloge des débuts d'attente, recule avec les autres.
-      const sending = { ...s.select(), pickedAt: s._readyMark() };
-      // Plan Timefold adopté (ici l'ordre local) : il survit à la reprise.
-      s.solverPlan = { version: s.version, fingerprint: s.solverContextFingerprint(), source: 'timefold',
+      const sending = s.select();
+      // Ordre gardé après un geste du bar (ici l'ordre de la file) : il survit à la reprise.
+      s.keptPlan = { fingerprint: s.queueFingerprint(),
         ranks: new Map(s.readyView().map((row, index) => [row.entryId, index])) };
       const saved = save(s, { pending: { sel: sending, before: [], at: Date.now(), attempts: 1 } });
       assert.ok(saved.scheduler.solverPlan, `${moment} : plan sauvegardé`);
       tick(-300);
-      const { back, byName, endSong, recovered, warnings, view } = restart(s, saved);
-      assert.equal(recovered.pending.sel.pickedAt, sending.pickedAt - (moment === 'pendant' ? 300000 : 295000));
-      assert.equal(back.solverPlan?.source, 'timefold', `${moment} : plan repris`);
-      assert.equal(back.solverPlan.fingerprint, back.solverContextFingerprint(), `${moment} : plan encore valable`);
+      const { back, byName, endSong, warnings, view } = restart(s, saved);
+      assert.ok(back.keptPlan, `${moment} : plan repris`);
+      assert.equal(back.keptPlan.fingerprint, back.queueFingerprint(), `${moment} : plan encore valable`);
       assert.ok(warnings.some(text => /en avance de (295|300) s/.test(text)), `${moment} : ${warnings.join(' ; ')}`);
       const now = Date.now();
       for (const p of back.people.values()) assert.ok(p.readySince <= now, `${moment}, ${p.name} : début d’attente pas dans le futur`);
@@ -588,7 +417,7 @@ test('reprise puis horloge du PC reculée : une demande faite après la fin d’
       tick(-late);
       const { back, byName, view } = restart(s, saved);
       const label = `reprise ${late ? `en retard de ${late} s` : 'à la même heure'}`;
-      const end = back._stageEnd(byName('Hugo').lastAppearanceTurn);
+      const end = stageEnd(back, byName('Hugo').lastAppearanceTurn);
       assert.ok(Number.isFinite(end) && end <= Date.now(), `${label} : fin de Hugo reprise`);
       assert.ok(back._readyClock >= end, `${label} : l’horloge reprend après la fin de Hugo`);
       tick(-120); tick(10); // l'horloge du PC recule après la reprise
@@ -650,7 +479,7 @@ test('reprise sur une horloge en retard : une place cédée à quelqu’un encor
     tick(10); back.chooseSong(back.join({ tableId: '4', name: 'Inès', headcount: 1 }), song());
     tick(10); back.chooseSong(byName('Max'), song());
     assert.ok(byName('Max').readySince <= Date.now());
-    assert.deepEqual(view(), ['Max', 'Zoé', 'Gus', 'Inès', 'Léa']);
+    assert.deepEqual(view(), ['Max', 'Zoé', 'Gus', 'Léa', 'Inès']);
   } finally { e.done(); }
 });
 
@@ -735,20 +564,20 @@ test('reprise sur une horloge en retard : un duo noté puis annulé rend des re�
   } finally { f.done(); }
 });
 
-// Même reprise : chaque geste du bar garde le plan Timefold affiché avant
+// Même reprise : chaque geste du bar garde l'ordre affiché avant
 // lui (`planBefore`), avec son empreinte, qui contient les heures. Seul le
 // plan en cours prenait l'empreinte aux heures reculées : l'annulation
 // exacte d'un geste disait « ordre précédent retrouvé » mais montrait
 // l'ordre local.
-test('reprise sur une horloge en retard : annuler les gestes du bar rend les plans Timefold d’avant eux', () => {
-  const e = evening({ tableRotation: true });
+test('reprise sur une horloge en retard : annuler les gestes du bar rend l’ordre gardé avant eux', () => {
+  const e = evening();
   try {
     const { s, add } = e;
     const people = ['Léa', 'Max', 'Zoé', 'Inès'].map((name, k) => s.join({ tableId: `T${k}`, name, headcount: 1 }));
     for (const p of people) add(p);
     const local = s.readyView().map(row => row.entryId);
     const desired = [local[2], local[0], local[3], local[1]];
-    s.solverPlan = { version: s.version, fingerprint: s.solverContextFingerprint(), source: 'timefold',
+    s.keptPlan = { fingerprint: s.queueFingerprint(),
       ranks: new Map(desired.map((entryId, index) => [entryId, index])) };
     const shown = sch => sch.readyView().map(row => row.name);
     assert.deepEqual(shown(s), ['Zoé', 'Léa', 'Inès', 'Max']);
@@ -772,8 +601,8 @@ test('reprise sur une horloge en retard : annuler les gestes du bar rend les pla
     assert.deepEqual(shown(back), afterFirst, 'ordre d’après le premier geste');
     assert.ok(back.canUndoManualChange(native));
     back.undoLastManualChange(null, native);
-    assert.equal(back.solverPlan?.source, 'timefold', 'plan Timefold d’avant les gestes');
-    assert.equal(back.solverPlan.fingerprint, back.solverContextFingerprint(), 'encore valable');
+    assert.ok(back.keptPlan, 'ordre gardé avant les gestes');
+    assert.equal(back.keptPlan.fingerprint, back.queueFingerprint(), 'encore valable');
     assert.deepEqual(shown(back), ['Zoé', 'Léa', 'Inès', 'Max']);
   } finally { e.done(); }
 });
@@ -781,10 +610,10 @@ test('reprise sur une horloge en retard : annuler les gestes du bar rend les pla
 // Reprise dans la même milliseconde que des ajouts (relance immédiate, ou
 // essai) : ces ajouts ont pris chacun la milliseconde suivante (_readyStamp),
 // un peu après l'heure de l'horloge. Rien n'est corrigé : les heures et le
-// plan Timefold repris restent tels quels (night-state.test.js perdait son
+// ordre gardé repris restent tels quels (night-state.test.js perdait son
 // plan quand la reprise tombait dans cette milliseconde).
-test('reprise dans la milliseconde des derniers ajouts : heures et plan Timefold inchangés', () => {
-  const e = evening({ tableRotation: true });
+test('reprise dans la milliseconde des derniers ajouts : heures et ordre gardé inchangés', () => {
+  const e = evening();
   try {
     const { s, song } = e;
     const people = ['Léa', 'Max', 'Zoé', 'Inès'].map((name, k) => s.join({ tableId: `T${k}`, name, headcount: 1 }));
@@ -792,7 +621,7 @@ test('reprise dans la milliseconde des derniers ajouts : heures et plan Timefold
     assert.ok(people.at(-1).readySince > Date.now(), 'les derniers ajouts prennent les millisecondes suivantes');
     const local = s.readyView().map(row => row.entryId);
     const desired = [local[2], local[0], local[3], local[1]];
-    s.solverPlan = { version: s.version, fingerprint: s.solverContextFingerprint(), source: 'timefold',
+    s.keptPlan = { fingerprint: s.queueFingerprint(),
       ranks: new Map(desired.map((entryId, index) => [entryId, index])) };
     const { back, warnings, view } = restart(s, save(s));
     assert.deepEqual(warnings, []);
@@ -823,7 +652,7 @@ test('reprise sur une horloge en retard : l’heure de la première demande recu
     for (let k = 0; k < 4; k++) onStage = step();
     assert.deepEqual(e.passages, ['A & B', 'D', 'F', 'H']);
     const before = s.readyView().map(item => item.name);
-    assert.deepEqual(before, ['J', 'L', 'B']);
+    assert.deepEqual(before, ['B', 'J', 'L']);
     const saved = save(s, { tracked: [{ sel: onStage, queueId: 7 }] });
     tick(-30);
     const { back, recovered, warnings, view } = restart(s, saved);

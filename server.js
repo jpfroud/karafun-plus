@@ -52,7 +52,9 @@ const STARTED_AT = Date.now();
 // Identifie ce démarrage : une alerte fermée au bar revient après un redémarrage.
 const BOOT_ID = crypto.randomBytes(6).toString('hex');
 const { Scheduler, DEFER_MAX, SONG_GAP_MIN_SAMPLES, DEFAULTS: SCHED_DEFAULTS } = require('./scheduler');
-const { duetLevel, LINE_HEAD_START_MAX } = require('./lib/scheduler/common');
+const { duetLevel, LINE_HEAD_START_MAX, RETIRED_OPTIONS } = require('./lib/scheduler/common');
+// Réglages que le bar ne choisit plus ; `gap` et `cap` servent encore à la file, à leur valeur d'origine.
+const CLOSED_SETTINGS = Object.freeze([...RETIRED_OPTIONS, 'gap', 'cap']);
 const { KaraFunBridge, BATTLE_MOD, isBattleItem, maskCode, nameRefusal, unknownSettingsSupport } = require('./karafun');
 const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
@@ -77,7 +79,7 @@ const { createHosted } = require('./lib/hosted');
 const { createSongAllowance } = require('./lib/song-allowance');
 const { createReport } = require('./lib/report');
 const { createRemoteWatch, CALM_MS } = require('./lib/remote-watch');
-const { fromError, fromPage, fromSolver, fromKaraFun, isInternal, createPageQuota } = require('./lib/bugs');
+const { fromError, fromPage, fromKaraFun, isInternal, createPageQuota } = require('./lib/bugs');
 const { eveningIn, eveningRecord } = require('./evening-record');
 const assist = require('./lib/assist');
 const { createFirstSteps } = require('./lib/first-steps');
@@ -93,7 +95,7 @@ const OPTIONS = {
   code: ['<chiffres>', 'code de la télécommande KaraFun (gardé d’un démarrage à l’autre)'],
   demo: ['', 'faux KaraFun intégré, pour essayer ; rien n’est écrit dans data/'],
   'song-seconds': ['<secondes>', 'durée des chansons de la démo (45)'],
-  solver: ['', 'sans effet depuis la v4.4.0, accepté pour les anciens lanceurs'],
+  solver: ['', 'sans effet, accepté pour les anciens lanceurs'],
   port: ['<port>', 'page du bar (3000, ou la variable PORT)'],
   'public-port': ['<port>', 'pages des clients (le port du bar + 1)'],
   'no-open': ['', 'n’ouvre pas la page du bar dans le navigateur'],
@@ -477,7 +479,7 @@ function catalogText(song) {
   if (song?.catalogText === true) return true;
   const seen = battleCatalogSongs.get(Number(song?.songId));
   if (!seen) return false;
-  const probe = new Scheduler({ solverEnabled: false });
+  const probe = new Scheduler();
   const listed = probe.join({ tableId: 'Comptoir', name: 'Catalogue' });
   probe.chooseSong(listed, seen);
   return listed.song.title === song.title && listed.song.artist === song.artist;
@@ -489,9 +491,7 @@ function certifiedBattleSongs(songs) {
   return songs.map(song => catalogSong(song, 'Retrouve ce titre dans le catalogue avant de proposer la Battle.'));
 }
 
-// La file d'attente fixe l'ordre à elle seule : l'optimiseur Java des modes par
-// tours, retirés en v4.4.0, n'est plus jamais lancé.
-const sched = new Scheduler({ solverEnabled: false });
+const sched = new Scheduler();
 // Journal de soirée (data/soirees/<id>/), en mémoire en démo. Écriture au
 // mieux : un disque plein est signalé mais n'arrête jamais la file.
 // `citedIds` (evening-stats.js) : les personnes qu'une ligne cite, pour la
@@ -592,7 +592,7 @@ sched.duoOnlyRule = () => !!settings.duoOnly;
 sched.openCallRule = song => catalogText(song);
 // Règles en vigueur, notées au début de chaque soirée.
 function journalRules() {
-  return { waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+  return { waitLine: true, lineHeadStartMin: sched.opts.lineHeadStartMin,
     lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
     requirePresence: !!sched.opts.requirePresence,
     roundAppearanceCap: sched.opts.roundAppearanceCap, spacingSongs: sched.opts.spacingSongs,
@@ -758,11 +758,6 @@ const settings = { ...DEFAULT_SETTINGS, baseUrl: SERVER ? SERVER.publicUrl : nul
 // (clearEvening, by 'auto'). L'envoi automatique est à part : il ne se
 // rallume que si rien ne l'interdit (autoResumeBlocked).
 const ROTATION_OPTIONS = Object.freeze(['requirePresence', 'lineHeadStartMin', 'lineTableTurn', 'lineFirstFirst']);
-// Modes par tours et leurs réglages, retirés en v4.4.0 : seule la file
-// d'attente reste, à ces valeurs. Une soirée, des options par défaut ou une
-// page d'une version précédente peuvent encore les porter.
-const RETIRED_OPTIONS = Object.freeze(Object.fromEntries(['waitLine', 'tableRotation', 'weightedTables', 'interleaveArrivals', 'firstRunMax',
-  'guestIsTurn', 'gap', 'cap'].map(key => [key, SCHED_DEFAULTS[key]])));
 function defaultOptions() {
   const { auto, ...rest } = DEFAULT_SETTINGS;
   return { auto, settings: rest, rotation: Object.fromEntries(ROTATION_OPTIONS.map(key => [key, SCHED_DEFAULTS[key]])),
@@ -833,7 +828,7 @@ function loadBarOptions() {
   }
   const options = {};
   for (const [key, value] of Object.entries(data.options)) {
-    if (Object.hasOwn(RETIRED_OPTIONS, key)) continue;
+    if (CLOSED_SETTINGS.includes(key)) continue;
     if (Object.hasOwn(DEFAULT_OPTION_CHECKS, key) && DEFAULT_OPTION_CHECKS[key](value)) options[key] = value;
     else appLog(`Options par défaut : « ${key.slice(0, 40)} » écarté (${shownOption(value)}), réglage d’usine utilisé.`);
   }
@@ -1056,7 +1051,6 @@ function stopHelper(reason = 'stop') {
   remoteWatch?.stop();
   report?.flush();
   appLog(reason === 'stop' ? 'Arrêt de la file karaoké demandé par le bar.' : `Arrêt de la file karaoké (signal ${reason}).`);
-  sched.closeSolver();
   try { bridge?.disconnect(); bridge?.releaseIdentity(); } catch (_) { /* arrêt en cours */ }
   try { fake?.close(); } catch (_) { /* arrêt en cours */ }
   removeOwnRuntime();
@@ -1239,8 +1233,8 @@ function presenceCandidate({ current, upcoming } = analyze()) {
   // Priorité du bar pour une personne encore sur scène : elle passe juste
   // après (reservePresenceNext) ; sa présence sera demandée à sa sortie.
   if (sched.reservedNext?.byStaff && excluded.includes(sched.reservedNext.personId)) return null;
-  // L'ordre local est immédiat et Timefold ne déplace jamais le prochain
-  // réservé : la notification « Je suis là » vise donc la bonne personne.
+  // Rien ne déplace le prochain réservé : la notification « Je suis là »
+  // vise donc la bonne personne.
   // Chansons permises toutes prises : rien ne part, personne n'est demandé.
   if (songRoom() <= 0) return null;
   const planned = sched.presenceView(excluded).find(turn => !turn.future && turn.song);
@@ -4095,16 +4089,13 @@ function battleForPhone(battle, tableId, person, managed) {
 // Premier passage de la soirée (règle 1, rotation.js#_pick), montré à toute
 // la salle (demande du 30 novembre 2026 : « Ah, c'est la première fois qu'il
 // chante ») : personne du passage n'avait chanté un de ses titres avant lui ;
-// un duo où l'on était invité ne compte pas (1er décembre 2026), sauf case
-// du bar décochée (`guestIsTurn`). Envoyé à KaraFun (`sent`), il compte déjà
-// pour son auteur (pour chacun, quand le duo compte pour l'invité).
+// un duo où l'on était invité ne compte pas (1er décembre 2026). Envoyé à
+// KaraFun (`sent`), il compte déjà pour son auteur.
 function firstPassage(sel, sent) {
-  const guestIsTurn = sched.opts.guestIsTurn === true;
   const owners = new Set(sel.consumedIds || sel.ids.slice(0, 1));
   return sel.ids.every(pid => {
     const p = sched.people.get(pid);
-    const count = (p?.sung || 0) + (guestIsTurn ? p?.duetGuestCount || 0 : 0);
-    return !!p && count === (sent && (guestIsTurn || owners.has(pid)) ? 1 : 0);
+    return !!p && (p.sung || 0) === (sent && owners.has(pid) ? 1 : 0);
   });
 }
 
@@ -4164,9 +4155,8 @@ function publicState(person, tableId, managed = null) {
   // titres plus haut (sur scène, envoi en cours, titre prévu avant) n'a plus
   // son premier passage plus bas (relecture du 1er décembre 2026). Un duo où
   // elle n'est qu'invitée, plus haut, ne le lui prend pas, comme dans la file
-  // (règle 1), sauf case du bar décochée. L'auteur d'un passage est son
-  // premier chanteur.
-  const counted = ids => sched.opts.guestIsTurn === true ? ids : ids.slice(0, 1);
+  // d'attente. L'auteur d'un passage est son premier chanteur.
+  const counted = ids => ids.slice(0, 1);
   const seen = new Set(counted(stage?.ids || []));
   for (const item of queue) {
     if (item.isNew && (item.ids || []).some(pid => seen.has(pid))) item.isNew = false;
@@ -4453,12 +4443,6 @@ function requireRemoteWatch() {
   throw Object.assign(new Error('Le suivi à distance n’existe que pour un bar installé sur son propre serveur.'), { status: 409 });
 }
 function noteBug(bug) { if (report && bug) try { report.bug(bug); } catch (_) { /* un pépin perdu ne gêne pas la soirée */ } }
-let solverFailure = null; // dernier échec de Timefold déjà noté ; il s'efface au calcul réussi
-function watchSolver() {
-  const message = sched.solverLastError || null;
-  if (message !== solverFailure) noteBug(fromSolver(message));
-  solverFailure = message;
-}
 const pageQuota = createPageQuota();
 // Erreur d'une page du bar ou des clients : ni clé, ni jeton, ni geste. Une
 // demande de trop est refusée avant d'être lue.
@@ -4488,7 +4472,6 @@ function staffEveningRecord(id) {
   return null;
 }
 function watchFailures() {
-  watchSolver();
   if (bridge?.ready) karafunSeen = true;
   else if (!bridge || karafunReleased) karafunSeen = false;
   report.watch({ 'karafun-lost': karafunSeen && !bridge.ready, 'sync-failed': !!syncFailure, 'save-failed': persistenceError !== null,
@@ -4525,6 +4508,7 @@ function staffReport() {
       barDefault: Object.hasOwn(barOptions.options, key) ? barOptions.options[key] : factory[key] })),
     tonight: settings, firstSteps: firstSteps.report(), alerts: reportAlerts(),
     songAllowance: songAllowance.report(),
+    ...(hosted.enabled ? { karafunPages: bridge?.pagesReport?.({ evening: hosted.access().evening }) } : {}),
     tells: ready ? { askOptions: bridge.preferences?.askOptions, singerRotation: bridge.preferences?.singerRotation,
       rights: Object.fromEntries(['viewQueue', 'addToQueue', 'manageQueue', 'managePlayback', 'manageVolumes'].map(key => [key, right(key)])) } : null });
 }
@@ -4682,10 +4666,10 @@ function staffState(req) {
     log: sched.log.slice(-120).reverse(),
     settings: { ...settings, requirePresence: sched.opts.requirePresence,
       // File d'attente (mode par défaut), son avance et ses deux réglages.
-      waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+      waitLine: true, lineHeadStartMin: sched.opts.lineHeadStartMin,
       lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
       ...battleOptions() },
-    solver: sched.solverStatus(),
+    solver: sched.planStatus(),
     app: { ...BUILD, mode: SERVER ? 'server' : 'pc' }, bootId: BOOT_ID,
     update: updateState(),
     stageHistory: stageHistoryView(),
@@ -5208,6 +5192,10 @@ function runCatalogWork(load) {
     }
   });
 }
+// Hébergeur qui compte les lectures de KaraFun : ses bars partagent une adresse.
+// Une liste sert alors une heure, une recherche dix minutes.
+const LIST_SHARED_MS = 60 * 60 * 1000, SEARCH_SHARED_MS = 10 * 60 * 1000;
+const catalogTtl = (alone, shared) => hosted.karafunPages?.() ? shared : alone;
 async function readCatalog(reader, key, ttlMs, load) {
   // Le bar garde toujours sa recherche même si les clients remplissent la file.
   if (reader.kind === 'staff' || reader.kind === 'pc-local') return load();
@@ -5784,7 +5772,7 @@ function withoutHistory(person) {
   return !person.sung && !person.duetGuestCount && !person.lastAppearanceTurn && !sched.roundPeople.has(id) &&
     !sched.songsOf(person).length && !sched.Q.includes(id) &&
     !liveReceipts().some(sel => sel.ids?.includes(id)) &&
-    !person.duet && !person.duetOf && !person.invite && !sched.duetCooldowns.has(id) &&
+    !person.duet && !person.duetOf && !person.invite &&
     ![...sched.people.values()].some(owner => sched.songsOf(owner).some(song =>
       Array.isArray(song.duoRequests) && song.duoRequests.some(row => row?.fromId === id))) &&
     !(ballot && (ballot.proposerId === id || ballot.votes?.some(([voter]) => voter === id)));
@@ -7394,26 +7382,14 @@ function clearQueue() {
   }
   sched._refreshDuetViews();
   sched.Q = [];
-  sched.roundGroups.clear();
-  sched.firstCycle.clear();
-  // Le tour en cours se termine comme un tour normal : une dette (passage
-  // emprunté, malus) reste due au tour suivant, sans compter deux fois le
+  // Le tour en cours se termine comme un tour normal : une dette (malus) reste due au tour suivant, sans compter deux fois le
   // passage que le vidage efface du tour. Les reçus des titres encore en
   // route vers KaraFun passent au même nouveau tour : un titre retiré sans
   // avoir été chanté rend alors sa part (rollbackUnplayed compare à ce reçu).
-  // Leur roundOwed reste tel quel : un passage dû, retiré sans être chanté,
-  // redevient dû malgré le vidage.
-  // Le cycle des premiers passages repart de zéro, lui aussi dans ces reçus
-  // et dans le cycle noté au choix de ces titres : sinon un titre qui
-  // fermait le cycle, retiré sans être chanté, rendait le cycle d'avant le
-  // vidage, et sa table passait devant les autres (relecture, passe 12).
   for (const sel of liveReceipts()) {
-    if (Array.isArray(sel.firstCycle)) sel.firstCycle = [];
-    if (Array.isArray(sel.cycleClosing)) sel.cycleClosing = [];
     const credit = sel.turnCredit;
     if (!credit || credit.rolledBack) continue;
     for (const state of [credit.before, credit.after]) {
-      if (Array.isArray(state?.firstCycle)) state.firstCycle = [];
       if (!Array.isArray(state?.roundPeople) || !Array.isArray(state.roundUse)) continue;
       const people = new Set(state.roundPeople), use = new Map(state.roundUse), apps = new Map(state.roundApps || []);
       sched._resetRound(people, use, apps);
@@ -7423,9 +7399,7 @@ function clearQueue() {
     }
   }
   sched._resetRound(sched.roundPeople, sched.roundUse, sched.roundApps);
-  sched.roundOwed.clear();
   sched.invalidateManualOrder();
-  sched.duetCooldowns.clear();
   sched.releaseNext();
   settings.queueClearPending = true;
   battleVote.reset();
@@ -7572,19 +7546,11 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   sched.byToken.clear();
   sched.Q = [];
   sched.lastGroup = null;
-  sched.roundGroups.clear();
-  sched.firstCycle.clear();
-  // Départs de tables de la soirée close. Le compteur, lui, continue :
-  // aucun reçu de la nouvelle soirée ne peut dater d'avant un départ noté.
-  sched.groupDepartures.clear();
   sched.unstartedTurn = 0;
   sched.stageEnds.clear();
   sched.roundPeople.clear();
   sched.roundApps.clear();
-  sched.roundOwed.clear();
   sched.invalidateManualOrder();
-  sched.tableServeCounts.clear();
-  sched.duetCooldowns.clear();
   sched.releaseNext();
   sched.slotSamples = [];
   sched.songGapSamples = [];
@@ -7596,7 +7562,6 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // Rien de la soirée précédente ne reste : historique de scène (prénoms),
   // partage entre tables, crédits de tour et compteur de passages.
   sched.clearStageHistory([onStageEntryId()]);
-  sched.recentGroups = [];
   sched.roundUse.clear();
   sched.appearanceSerial = 0;
   personShareCodes.clear();
@@ -7703,7 +7668,7 @@ function journalSettingsState() {
   return { auto: !!settings.auto, autoPlay: !!settings.autoPlay, pushDelaySec: settings.pushDelaySec, playDelaySec: settings.playDelaySec,
     repeatWarnMin: settings.repeatWarnMin, presenceGraceSec: settings.presenceGraceSec, presenceMaxSkips: settings.presenceMaxSkips,
     requirePresence: !!sched.opts.requirePresence,
-    waitLine: sched.opts.waitLine === true, lineHeadStartMin: sched.opts.lineHeadStartMin,
+    waitLine: true, lineHeadStartMin: sched.opts.lineHeadStartMin,
     lineTableTurn: sched.opts.lineTableTurn !== false, lineFirstFirst: sched.opts.lineFirstFirst === true,
     ...battleOptions(), baseUrl: !!settings.baseUrl,
     singerSongSettings: settings.singerSongSettings !== false, privateEvent: privateEvent.enabled,
@@ -8070,7 +8035,7 @@ const handlers = {
   'POST /api/staff/connect': async (req, res, body) => {
     const code = String(body.code || '').replace(/\D/g, '');
     if (!code) throw new Error('Code KaraFun manquant : recopie les chiffres affichés dans la télécommande de KaraFun.');
-    return connectionAnswer(connectKaraFun(code));
+    return connectionAnswer(connectKaraFun(code, { byBar: true }));
   },
   // « Déconnecter KaraFun » : la file reste, plus rien ne part, KaraFun garde ce
   // qu'il a. Disque plein : c'est fait, mais un redémarrage reconnecterait.
@@ -8097,7 +8062,7 @@ const handlers = {
     // retiré n'est jamais appliqué. Demandé seul, il est refusé avec la marche
     // à suivre ; envoyé avec d'autres, il est ignoré.
     const asked = Object.keys(body);
-    if (asked.length && asked.every(key => Object.hasOwn(RETIRED_OPTIONS, key)) && asked.some(key => body[key] !== RETIRED_OPTIONS[key])) {
+    if (asked.length && asked.every(key => CLOSED_SETTINGS.includes(key)) && asked.some(key => !(key === 'waitLine' && body[key] === true))) {
       throw Object.assign(new Error('Ce réglage n’existe plus : la file suit toujours la plus ancienne attente. Recharge cette page.'),
         { status: 409, code: 'RETIRED_OPTION' });
     }
@@ -9137,7 +9102,7 @@ const handlers = {
     else if (body.action === 'restart') startRestart();
     else if (body.action === 'reconnect') {
       if (!CODE) throw new Error('Pas de code KaraFun : saisis d’abord le code affiché dans KaraFun.');
-      return connectionAnswer(connectKaraFun());
+      return connectionAnswer(connectKaraFun(CODE, { byBar: true }));
     }
     else if (body.action === 'new-name') { bridge.forceNewName(); sched._event?.('karafun.renamed', {}); }
     else if (body.action === 'dismiss-notice') bridge.dismissIdentityNotice?.();
@@ -9388,7 +9353,7 @@ const server = http.createServer(async (req, res) => {
         const q = String(u.searchParams.get('q') || '').trim();
         if (q.length < 2) return send(res, 200, []);
         if (!bridge) return send(res, 503, { error: 'KaraFun non connecté' });
-        try { return send(res, 200, await readCatalog(reader, `search:${q.toLowerCase()}`, 15000,
+        try { return send(res, 200, await readCatalog(reader, `search:${q.toLowerCase()}`, catalogTtl(15000, SEARCH_SHARED_MS),
           () => bridge.search(q).then(rememberBattleSongs))); }
         catch (e) { if (catalogBusy(res, e)) return; return send(res, 502, { error: `Recherche KaraFun impossible : ${e.message}` }); }
       }
@@ -9398,17 +9363,17 @@ const server = http.createServer(async (req, res) => {
           const c = catalog();
           if (p.endsWith('/categories')) {
             const type = u.searchParams.get('type');
-            const categories = await readCatalog(reader, `categories:${type}`, 120000, () => c.categories(type));
+            const categories = await readCatalog(reader, `categories:${type}`, catalogTtl(120000, LIST_SHARED_MS), () => c.categories(type));
             return send(res, 200, (Array.isArray(categories) ? categories : []).map(cat => ({ ...cat, img: coverUrl(cat?.img) })));
           }
           if (p.endsWith('/highlights')) {
             const type = u.searchParams.get('type');
-            return send(res, 200, await readCatalog(reader, `highlights:${type}`, 60000,
+            return send(res, 200, await readCatalog(reader, `highlights:${type}`, catalogTtl(60000, LIST_SHARED_MS),
               () => c.highlights(type).then(rememberBattleSongs)));
           }
           const filter = u.searchParams.get('filter');
           const offset = Number(u.searchParams.get('offset') || 0);
-          const page = await readCatalog(reader, `songs:${filter}:${offset}`, 60000, () => c.songs(filter, offset));
+          const page = await readCatalog(reader, `songs:${filter}:${offset}`, catalogTtl(60000, LIST_SHARED_MS), () => c.songs(filter, offset));
           rememberBattleSongs(page.songs);
           return send(res, 200, page);
         } catch (e) { if (catalogBusy(res, e)) return; return send(res, 502, { error: catalogPhoneError(e) }); }
@@ -9547,6 +9512,8 @@ function karafunBridgeOptions() {
   return { logDir: LOG_DIR, bases: DEMO ? [fake.base] : undefined, log: appLog,
     identityFile: DEMO ? null : path.join(STORE, 'data', 'karafun-login.json'),
     budgetFile: DEMO ? null : path.join(STORE, 'data', 'karafun-pages.json'),
+    // Hébergeur : lectures permises à ce bar, et lien de la session gardé pour un redémarrage.
+    ...(hosted.enabled && !DEMO ? { hostPages: () => hosted.karafunPages(), linkFile: path.join(STORE, 'data', 'karafun-link.json') } : {}),
     lockOwner: DEMO ? null : { port: PORT }, appMode: SERVER ? 'server' : 'pc' };
 }
 
@@ -9579,6 +9546,7 @@ function releaseKaraFun(by) {
   seenQueueIds = null;
   forgetSeenKaraFun();
   bridge?.disconnect();
+  if (by === 'bar') bridge?.forgetLink?.();
   journalEvent('karafun.released', { by });
   sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
   appLog(`KaraFun déconnecté (${by === 'host' ? 'soirée fermée chez l’hébergeur' : 'par le bar'}).`);
@@ -9607,7 +9575,8 @@ function startKaraFun() {
   appLog('KaraFun reste déconnecté, comme avant le redémarrage : « Reconnecter » sur la page du bar le reprend.');
 }
 
-function connectKaraFun(code = CODE) {
+// `byBar` : le bar vient de cliquer (KaraFunBridge#connect).
+function connectKaraFun(code = CODE, { byBar = false } = {}) {
   if (!code) { appLog('Pas de code KaraFun : saisis-le sur la page du bar.'); return 'no-code'; }
   // Fin de soirée vérifiée avant toute connexion (A2) : la file de la veille
   // ne repart pas vers KaraFun ; une exception est rattrapée par sa garde.
@@ -9620,7 +9589,7 @@ function connectKaraFun(code = CODE) {
   // KaraFun, déconnecté d'ici là.
   const sameCode = bridge.code === String(code).replace(/\D/g, '');
   const fromAlert = sameCode && !!bridge.connectionState?.().canReconnect;
-  const result = bridge.connect(code);
+  const result = bridge.connect(code, { byBar });
   if (!sameCode) alertReconnect = false;
   else if (fromAlert && result === 'started') alertReconnect = true;
   // Budget de l'heure épuisé et connexion prête : le pont garde son code
@@ -9762,7 +9731,7 @@ function failedEveningOpen(result, resumed) {
 // tables étaient un choix. Rend vrai si le bar avait choisi un mode par tours.
 function leaveTurnModes(saved) {
   const turns = saved?.waitLine === false || (saved?.waitLine === undefined && saved?.tableRotation === true);
-  Object.assign(sched.opts, RETIRED_OPTIONS, { solverEnabled: false });
+  Object.assign(sched.opts, { gap: SCHED_DEFAULTS.gap, cap: SCHED_DEFAULTS.cap });
   if (!turns) return false;
   sched.note('Rotation : file d’attente, la plus ancienne attente d’abord (les modes par tours n’existent plus)', 'staff');
   sched.version++;
@@ -10103,6 +10072,7 @@ function clientsListening() {
       // La version candidate attend le contrôle de santé de l'agent hôte
       // avant de retrouver la télécommande et ses automatismes.
       if (SERVER && !serverUpdate.isBusy()) startKaraFun();
+      if (hosted.enabled) shielded('Lectures de KaraFun non suivies', () => bridge?.followPages?.());
       safeSync();
     }, 2000);
     setInterval(() => { if (!serverUpdate.isBusy()) battleVote.tick(); }, 2000);

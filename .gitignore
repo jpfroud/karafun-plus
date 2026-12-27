@@ -15,8 +15,6 @@
 /KaraFun Plus.exe
 /solver-runtime/
 /solver/target/
-/solver/karafun-solver.jar
-/solver/dependency-reduced-pom.xml
 /build-info.json
 *.sha256
 /dist/

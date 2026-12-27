@@ -9,7 +9,7 @@ indent_size = 2
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-[*.{cs,java,ps1,py}]
+[*.{cs,ps1,py}]
 indent_size = 4
 
 # Mise en forme de Caddy (caddy fmt).

@@ -43,7 +43,7 @@ function harness() {
     } },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');
@@ -312,7 +312,7 @@ test('sauvegarde de la soirée : la limite revient après un redémarrage, une v
     const copy = plain(snapshot);
     if (maxSongSec === undefined) delete copy.settings.maxSongSec; else copy.settings.maxSongSec = maxSongSec;
     const settings = { maxSongSec: null };
-    restoreNight(copy, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings });
+    restoreNight(copy, { scheduler: new Scheduler(), access: new TableAccess(), settings });
     return settings.maxSongSec;
   };
   assert.equal(restore(330), 330);

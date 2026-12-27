@@ -743,7 +743,7 @@ test('« Recalculer » après une « Priorité » et une nouvelle table : le bar
   s.presenceView();
   assert.equal(s.manualOrderActive, true);
   assert.deepEqual(s.manualOrder, [people[2].id]);
-  assert.notEqual(s.solverPlan?.source, 'manual');
+  assert.notEqual(s.planStatus().plan, 'manual');
   assert.equal(s.reservedNext?.byStaff, true);
   s.forceReplan();
   assert.equal(s.reservedNext, null);

@@ -20,7 +20,7 @@ const path = require('node:path');
 const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { spawnSync } = require('node:child_process');
-const { snapshotNight, FULL_RESTORE_SINCE } = require('../night-state');
+const { snapshotNight, restoreNight, FULL_RESTORE_SINCE } = require('../night-state');
 
 function populatedNight() {
   const scheduler = new Scheduler();
@@ -108,11 +108,25 @@ if (process.argv.includes('--ecrire')) {
   }
 }
 
+// Champs des modes par tours et de leur optimiseur, retirés après la v4.4.0
+// sans relever FULL_RESTORE_SINCE : de la v4.0.0 à la v4.4.0, la file d'attente
+// ne s'en sert pas et prend leur valeur d'origine (reprise, titre retiré et
+// suite de la soirée essayés dans les deux). Fixes : un autre champ retiré
+// échoue ici.
+const RETIRED = new Set([
+  ...['departureSerial', 'firstCycle', 'groupDepartures', 'recentGroups', 'roundOwed'].map(key => `.scheduler.${key}`),
+  ...['continuousSolver', 'firstRunMax', 'guestIsTurn', 'interleaveArrivals', 'solverEnabled', 'solverRefinePauseMs', 'solverSettleMs',
+    'tableRotation', 'waitLine', 'weightedTables'].map(key => `.scheduler.opts.${key}`),
+  ...['.pending.sel', '.tracked[].sel'].flatMap(sel => ['cycleClosing', 'departures', 'firstCycle', 'newGroupRound', 'pickedAt'].map(key => `${sel}.${key}`)),
+  ...['before', 'after'].flatMap(state => ['departures', 'duetCooldowns', 'firstCycle', 'recentGroups', 'roundGroups', 'roundOwed', 'tableServeCounts']
+    .map(key => `.tracked[].sel.turnCredit.${state}.${key}`)),
+]);
+
 test('chaque champ sauvegardé d’une soirée remplie est repris depuis FULL_RESTORE_SINCE', () => {
   assert.match(FULL_RESTORE_SINCE, /^v\d+\.\d+\.\d+$/);
   assert.ok(fs.existsSync(fixture), `${path.basename(fixture)} absent : enregistrer les chemins de ${FULL_RESTORE_SINCE}`);
   const expected = JSON.parse(fs.readFileSync(fixture, 'utf8'));
-  assert.deepEqual([...savedPaths(populatedNight())].sort(), expected,
+  assert.deepEqual([...savedPaths(populatedNight())].sort(), expected.filter(item => !RETIRED.has(item)),
     'champ sauvegardé ajouté ou retiré : mettre FULL_RESTORE_SINCE (night-state.js) à la version qui le publiera, puis enregistrer ses chemins (--ecrire)');
   for (const known of ['.scheduler.firstCycle', '.scheduler.reservedNext.then.personId', '.scheduler.reservedNext.pulledBack',
     '.scheduler.stageHistory[].turn', '.scheduler.people[].deferral.afterPriority',
@@ -141,4 +155,26 @@ test('--ecrire ne remplace jamais les chemins figés d’une version', { skip: p
     `Déjà dans main \\(git fetch origin main, puis git cat-file -e origin/main:test/fixtures/${name.replace(/\./g, '\\.')} réussit\\) : version publiée ou publiable, relève FULL_RESTORE_SINCE \\(night-state\\.js\\), puis relance --ecrire\\.\n` +
     'Absent de main : jamais publié, efface-le, puis relance --ecrire\\.'));
   assert.equal(fs.readFileSync(fixture, 'utf8'), before);
+});
+
+// Soirée d'essai sauvegardée par le code de la v4.4.0 après deux gestes du bar
+// (« Compromis » choisi avant la file d'attente) : ses empreintes comptaient
+// les champs des modes par tours. Sans conversion, « Annuler » ne rendait plus
+// l'ordre affiché, et des lignes que le bar n'avait pas touchées bougeaient.
+test('Sauvegarde de la v4.4.0 : « Annuler » rend l’ordre affiché avant le geste', () => {
+  const { save, beforeSecond } = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'soiree-gestes-v4.4.0.json'), 'utf8'));
+  const native = save.scheduler.manualChanges[0].native;
+  const resume = change => {
+    const copy = structuredClone(save), scheduler = new Scheduler();
+    change?.(copy.scheduler);
+    restoreNight(copy, { scheduler, access: new TableAccess(), settings: {} });
+    return scheduler;
+  };
+  const s = resume();
+  assert.equal(s.canUndoManualChange(native), true, 'dernier geste annulable à l’identique');
+  s.undoLastManualChange(null, native);
+  assert.deepEqual(s.presenceView().filter(turn => !turn.future).map(turn => turn.ids[0]), beforeSecond);
+  assert.equal(s.canUndoManualChange(native), true, 'le geste d’avant aussi');
+  // File changée depuis le geste : l'annulation reste recalculée.
+  assert.equal(resume(data => { data.appearanceSerial++; }).canUndoManualChange(native), false);
 });

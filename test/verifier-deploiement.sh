@@ -406,7 +406,7 @@ const fs = require("fs");
 const faute = texte => { console.log(texte); process.exit(1); };
 const lignes = fs.readFileSync(0, "utf8").replace(/\n$/, "").split("\n");
 const commun = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).commun;
-const attendu = [...new Set(commun.map(e => e.split("/")[0])), "build-info.json", "node_modules", "solver-runtime", "LICENCES-JAVA", "data", "journal"].sort();
+const attendu = [...new Set(commun.map(e => e.split("/")[0])), "build-info.json", "node_modules", "data", "journal"].sort();
 const fin = lignes.findIndex(l => /^\d+ \S+ \/app\//.test(l));
 if (fin < 0) faute("sortie de stat absente");
 const vus = lignes.slice(0, fin).sort();

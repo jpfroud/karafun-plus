@@ -90,7 +90,7 @@ function evening() {
 function fairness(s, p) {
   return plain({ sung: p.sung, duetGuestCount: p.duetGuestCount || 0, lastAppearanceTurn: p.lastAppearanceTurn || 0,
     lastSungAt: p.lastSungAt || 0, inRound: s.roundPeople.has(p.id), roundApps: s.roundApps.get(p.id) || 0,
-    owed: s.roundOwed.has(p.id), cooldown: s.duetCooldowns.get(p.id) ?? null, song: p.song?.title || null,
+    song: p.song?.title || null,
     appearanceSerial: s.appearanceSerial });
 }
 const openEntry = s => s.stageHistory.at(-1);
@@ -252,14 +252,11 @@ test('annulation après un redémarrage : le reçu sauvegardé suffit ; un autre
   const saved = plain(stage.staffDuo);
   stage.staffDuo = saved;
   openEntry(s).staffDuo = plain(saved);
-  // Un autre passage part dans KaraFun entre-temps : le répit de Dam avance d'un cran.
+  // Un autre passage part dans KaraFun entre-temps.
   const other = s.select(); s.commit(other);
   assert.notEqual(other.ids[0], dam.id);
-  const cooldownBefore = beforeMark.cooldown;
   await f.call('POST /api/staff/duo-unmark', { queueId: 1 });
   assert.equal(dam.duetGuestCount || 0, beforeMark.duetGuestCount);
-  assert.equal(s.duetCooldowns.get(dam.id) ?? null, cooldownBefore == null || cooldownBefore <= 1 ? null : cooldownBefore - 1,
-    'le répit d’avant le duo, avancé du passage envoyé depuis');
   assert.ok(jp, 'JP reste inscrit');
   assert.throws(() => s.staffUncountPartner(null), { message: 'Aucun duo noté par le bar sur ce passage.' });
   assert.equal(s.setStagePeople(null, []), null);

@@ -57,8 +57,7 @@ function serverEnv(overrides = {}) {
 }
 
 // Copie temporaire du serveur (comme night-restart-api.test.js, sans injection
-// de panne ni data/) : .js de la racine, lib/, solver/bridge.js sans le jar,
-// public/. launch() y ajoute NODE_PATH vers les node_modules du dépôt.
+// de panne ni data/) : .js de la racine, lib/, public/. launch() y ajoute NODE_PATH vers les node_modules du dépôt.
 function sandboxCopy() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-server-mode-'));
   temporary.push(dir);
@@ -66,8 +65,6 @@ function sandboxCopy() {
     fs.copyFileSync(path.join(root, name), path.join(dir, name));
   }
   fs.cpSync(path.join(root, 'lib'), path.join(dir, 'lib'), { recursive: true });
-  fs.mkdirSync(path.join(dir, 'solver'));
-  fs.copyFileSync(path.join(root, 'solver', 'bridge.js'), path.join(dir, 'solver', 'bridge.js'));
   fs.cpSync(path.join(root, 'public'), path.join(dir, 'public'), { recursive: true });
   return dir;
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Vérification d'une image construite (Linux, Docker) : 38 contrôles V01 à V38.
-# L'image elle-même (utilisateur, commande, fichiers livrés, Java), ses refus
+# Vérification d'une image construite (Linux, Docker) : 35 contrôles V01 à V35.
+# L'image elle-même (utilisateur, commande, fichiers livrés), ses refus
 # de démarrer, une démo en mode serveur, une soirée arrêtée par SIGTERM puis
-# reprise dans un nouveau conteneur, et le rejeu Timefold de la soirée de
-# référence, refait dans l'image et comparé au Java de cette machine.
+# reprise dans un nouveau conteneur, et le rejeu de la soirée de
+# référence, refait dans l'image et comparé au Node de cette machine.
 # Conteneurs et volumes nommés verif-image-<pid>, retirés à la fin, même en
 # échec ou interrompu. Aucune connexion au vrai KaraFun : la démo parle au faux
 # KaraFun de l'image, la soirée n'a pas de code de télécommande.
@@ -22,19 +22,12 @@ SOURCE=https://github.com/jpfroud/karafun-plus
 SOIREE=test/fixtures/soiree-2026-10-15-anonyme.json
 
 prerequis() { echo "ÉCHEC prérequis : $1" >&2; exit 1; }
-for commande in docker curl node java git; do
+for commande in docker curl node git; do
   command -v "$commande" > /dev/null 2>&1 || prerequis "commande absente : $commande"
 done
 docker info > /dev/null 2>&1 || prerequis "Docker ne répond pas (docker info)."
 VERSION_NODE=$(node -v)
 [[ $VERSION_NODE == v26.* ]] || prerequis "Node 26 attendu, trouvé $VERSION_NODE"
-# Première ligne de java --version (stdout ; JAVA_TOOL_OPTIONS s'annonce sur stderr).
-LIGNE_JAVA=$(java --version 2> /dev/null | sed -n 1p) || LIGNE_JAVA=''
-MOTIF_JAVA='^(openjdk|java) 25([. ]|$)'
-[[ $LIGNE_JAVA =~ $MOTIF_JAVA ]] || prerequis "Java 25 attendu sur cette machine pour le rejeu de référence, trouvé « $LIGNE_JAVA »"
-# solver/bridge.js préfère solver-runtime/bin/java près du code au Java du PATH.
-[ ! -e "$RACINE/solver-runtime" ] \
-  || prerequis "solver-runtime/ existe à la racine du dépôt ; le rejeu de référence n'utiliserait pas le Java de cette machine. Le déplacer puis relancer."
 docker image inspect "$IMAGE" > /dev/null 2>&1 || prerequis "image introuvable : $IMAGE"
 
 PREFIXE="verif-image-$$"
@@ -146,17 +139,11 @@ refus() {
   [ "$code" = 1 ] || echec "code $code, attendu 1 (124 : toujours en marche après 30 s) ; stderr : $(head -c 300 "$TMP/refus.err")"
   [ "$(cat "$TMP/refus.err")" = "$attendu" ] || echec "stderr : $(head -c 300 "$TMP/refus.err")"
 }
-# Contrôle du JSON d'un rejeu (fichier, jar attendu facultatif).
+# Contrôle du JSON d'un rejeu (fichier) : il a pris des décisions.
 verifier_rejeu() {
   verifier_json '
-const r = lire(process.argv[1]), t = r.timefold;
-if (!t) faute("rejeu sans Timefold");
-if (!(t.asked > 0)) faute("timefold.asked = " + t.asked + ", attendu au moins 1");
-if (t.ok !== t.asked) faute("timefold.ok = " + t.ok + " pour " + t.asked + " demandes");
-if (t.failed !== 0) faute("timefold.failed = " + t.failed);
-if (t.ceiling !== 0) faute("timefold.ceiling = " + t.ceiling + " (plafond de temps atteint)");
-if (t.moves !== 20000) faute("timefold.moves = " + t.moves + ", attendu 20000");
-if (process.argv[2] && r.jar !== process.argv[2]) faute("jar = " + r.jar + ", attendu " + process.argv[2]);
+const r = lire(process.argv[1]);
+if (!Array.isArray(r.decisions) || !r.decisions.length) faute("rejeu sans décision");
 ' "$@"
 }
 
@@ -196,7 +183,7 @@ const attendu = { KARAOKE_MODE: "server", KARAOKE_BIND: "0.0.0.0", KARAOKE_PUBLI
 for (const [nom, valeur] of Object.entries(attendu)) {
   if (!meme(valeurs(nom), [valeur])) faute(nom + " = " + (valeurs(nom).join(" ; ") || "absente") + ", attendu " + valeur);
 }
-for (const nom of ["KARAOKE_PUBLIC_URL", "KARAOKE_STAFF_URL", "KARAOKE_STAFF_KEY_FILE", "KARAOKE_TRUSTED_PROXIES", "KARAOKE_SOLVER_JVM_ARGS"]) {
+for (const nom of ["KARAOKE_PUBLIC_URL", "KARAOKE_STAFF_URL", "KARAOKE_STAFF_KEY_FILE", "KARAOKE_TRUSTED_PROXIES"]) {
   if (valeurs(nom).length) faute(nom + " fixée dans l\u2019image (réglage du déploiement)");
 }
 ' <<< "$INSPECT"
@@ -242,20 +229,15 @@ controle V08 'fichiers livrés'
 VUE=$(docker run --rm --name "$PREFIXE-fichiers" "$IMAGE" node -e "$JS_COMMUN"'
 const path = require("path");
 const m = JSON.parse(process.argv[1]), app = "/app";
-const attendu = [...new Set(m.commun.map(e => e.split("/")[0])), "build-info.json", "node_modules", "solver-runtime",
-  "LICENCES-JAVA", "data", "journal"].sort();
+const attendu = [...new Set(m.commun.map(e => e.split("/")[0])), "build-info.json", "node_modules", "data", "journal"].sort();
 const vus = fs.readdirSync(app).sort();
 const absents = attendu.filter(e => !vus.includes(e)), enTrop = vus.filter(e => !attendu.includes(e));
 if (absents.length || enTrop.length) faute("/app : absents " + (absents.join(", ") || "aucun") + " ; en trop " + (enTrop.join(", ") || "aucun"));
 for (const e of m.commun) if (!fs.existsSync(path.join(app, e))) faute("fichier de « commun » absent : " + e);
-const solveur = fs.readdirSync(path.join(app, "solver")).sort();
-if (!meme(solveur, ["bridge.js", "karafun-solver.jar"])) faute("/app/solver : " + solveur.join(", ") + ", attendu bridge.js et karafun-solver.jar");
 for (const e of ["start-evening.js", "stop.js", ...m.windows]) if (fs.existsSync(path.join(app, e))) faute("fichier du kit Windows livré : " + e);
-for (const e of ["solver-runtime/bin/java", "LICENCES-JAVA/THIRD-PARTY.txt", "LICENCES-JAVA/licenses.xml", "LICENCES-JAVA/textes",
-  "node_modules/qrcode", "node_modules/socket.io-client"]) {
+for (const e of ["node_modules/qrcode", "node_modules/socket.io-client"]) {
   if (!fs.existsSync(path.join(app, e))) faute("absent de l\u2019image : " + e);
 }
-if (!fs.readdirSync(path.join(app, "LICENCES-JAVA/textes")).length) faute("LICENCES-JAVA/textes vide");
 for (const d of ["data", "journal"]) {
   const s = fs.statSync(path.join(app, d)), mode = (s.mode & 0o777).toString(8);
   if (!s.isDirectory() || mode !== "700" || s.uid !== process.getuid()) faute(d + " : mode " + mode + ", uid " + s.uid + ", attendu 700 à l\u2019uid du conteneur " + process.getuid());
@@ -266,56 +248,29 @@ for (const d of ["data", "journal"]) {
 ok
 
 # ---------------------------------------------------------------- V09
-controle V09 "Java 25 de l'image"
-code=0
-docker run --rm --name "$PREFIXE-java" "$IMAGE" /app/solver-runtime/bin/java --version > "$TMP/java.out" 2> "$TMP/java.err" || code=$?
-[ "$code" = 0 ] || echec "java --version : code $code, $(head -c 300 "$TMP/java.err")"
-LIGNE=$(sed -n 1p "$TMP/java.out")
-[[ $LIGNE =~ $MOTIF_JAVA ]] || echec "java --version : « $LIGNE », attendu openjdk 25"
-ok
-
-# ---------------------------------------------------------------- V10
-controle V10 'modules Java'
-docker run --rm --name "$PREFIXE-modules" "$IMAGE" /app/solver-runtime/bin/java --list-modules > "$TMP/modules.out" 2> "$TMP/modules.err" \
-  || echec "java --list-modules en échec : $(head -c 300 "$TMP/modules.err")"
-MODULES=$(sed 's/@.*//' "$TMP/modules.out" | sed '/^$/d' | sort | tr '\n' ' ')
-[ "$MODULES" = 'java.base java.logging java.management java.xml jdk.management jdk.unsupported ' ] \
-  || echec "modules : ${MODULES% }, attendu java.base java.logging java.management java.xml jdk.management jdk.unsupported"
-ok
-
-# ---------------------------------------------------------------- V11
-controle V11 "Timefold dans l'image"
-code=0
-docker run --rm --name "$PREFIXE-fumee" -v "$RACINE/test:/app/test:ro" "$IMAGE" \
-  node test/portable-solver-smoke.js solver-runtime/bin/java solver/karafun-solver.jar > "$TMP/fumee.out" 2> "$TMP/fumee.err" || code=$?
-[ "$code" = 0 ] && [ "$(cat "$TMP/fumee.out")" = 'Timefold embarqué : calcul de la file confirmé.' ] \
-  || echec "code $code, stdout : $(head -c 200 "$TMP/fumee.out") ; stderr : $(head -c 300 "$TMP/fumee.err")"
-ok
-
-# ---------------------------------------------------------------- V12
-controle V12 'refus sans adresse obligatoire'
+controle V09 'refus sans adresse obligatoire'
 refus "Impossible de démarrer : KARAOKE_PUBLIC_URL manque : indique l’adresse HTTPS des QR clients, par exemple https://chant.exemple.fr." \
   -e KARAOKE_STAFF_URL=https://bar.exemple.fr
 refus "Impossible de démarrer : KARAOKE_STAFF_URL manque : indique l’adresse HTTPS de la page du bar, par exemple https://bar.exemple.fr." \
   -e KARAOKE_PUBLIC_URL=https://clients.exemple.fr
 ok
 
-# ---------------------------------------------------------------- V13
-controle V13 "refus d'une adresse clients en http"
+# ---------------------------------------------------------------- V10
+controle V10 "refus d'une adresse clients en http"
 refus 'Impossible de démarrer : KARAOKE_PUBLIC_URL invalide : Une adresse accessible depuis Internet doit utiliser HTTPS.' \
   -e KARAOKE_PUBLIC_URL=http://clients.exemple.fr -e KARAOKE_STAFF_URL=https://bar.exemple.fr
 ok
 
-# ---------------------------------------------------------------- V14
-controle V14 "refus d'une clé du bar trop courte"
+# ---------------------------------------------------------------- V11
+controle V11 "refus d'une clé du bar trop courte"
 printf 'abcdefghij\n' > "$TMP/cle-courte"
 chmod 644 "$TMP/cle-courte"
 refus 'Impossible de démarrer : La clé de KARAOKE_STAFF_KEY_FILE doit compter au moins 22 caractères parmi A-Z, a-z, 0-9, - et _.' \
   "${URLS[@]}" -v "$TMP/cle-courte:/run/cle-du-bar:ro" -e KARAOKE_STAFF_KEY_FILE=/run/cle-du-bar
 ok
 
-# ---------------------------------------------------------------- V15
-controle V15 '/healthz du bar'
+# ---------------------------------------------------------------- V12
+controle V12 '/healthz du bar'
 KEY=$(node -e 'process.stdout.write(require("crypto").randomBytes(16).toString("base64url"))')
 printf '%s\n' "$KEY" > "$TMP/cle-du-bar"
 chmod 644 "$TMP/cle-du-bar"
@@ -329,8 +284,8 @@ CORPS=$(requete "http://$BAR/healthz")
 [ "$CORPS" = ok ] || echec "BAR/healthz : « $CORPS », attendu ok"
 ok
 
-# ---------------------------------------------------------------- V16
-controle V16 '/healthz du port clients'
+# ---------------------------------------------------------------- V13
+controle V13 '/healthz du port clients'
 REPONSE=$(requete -w '\n%{http_code}' "http://$CLI/healthz") || echec "CLI/healthz en échec"
 [ "$REPONSE" = $'ok\n200' ] || echec "CLI/healthz : $(tr '\n' ' ' <<< "$REPONSE"), attendu ok et 200"
 for cible in "$BAR" "$CLI"; do
@@ -339,8 +294,8 @@ for cible in "$BAR" "$CLI"; do
 done
 ok
 
-# ---------------------------------------------------------------- V17
-controle V17 'GET / refusé sans redirection'
+# ---------------------------------------------------------------- V14
+controle V14 'GET / refusé sans redirection'
 for cible in "$BAR" "$CLI"; do
   s=$(requete -D "$TMP/v17.h" -o "$TMP/v17.b" -w '%{http_code}' "http://$cible/") || echec "GET http://$cible/ en échec"
   [ "$s" = 403 ] || echec "GET http://$cible/ : HTTP $s, attendu 403"
@@ -360,29 +315,29 @@ fetch("http://127.0.0.1:3000/", { redirect: "manual" }).then(async r => {
   || echec "GET http://127.0.0.1:3000/ dans le conteneur : ${VUE:-sans réponse} (la boucle locale ne doit donner aucun droit)"
 ok
 
-# ---------------------------------------------------------------- V18
-controle V18 'arrêt par HTTP fermé'
+# ---------------------------------------------------------------- V15
+controle V15 'arrêt par HTTP fermé'
 s=$(requete -X POST -o "$TMP/v18.b" -w '%{http_code}' "http://$BAR/internal/shutdown") || echec "POST /internal/shutdown en échec"
 [ "$s" = 404 ] && [ "$(cat "$TMP/v18.b")" = '{"error":"Introuvable"}' ] \
   || echec "POST BAR/internal/shutdown : HTTP $s, « $(head -c 200 "$TMP/v18.b") », attendu 404 {\"error\":\"Introuvable\"}"
 ok
 
-# ---------------------------------------------------------------- V19
-controle V19 'démo prête'
+# ---------------------------------------------------------------- V16
+controle V16 'démo prête'
 # Le faux KaraFun de la démo parle KCS (issue #59) : prête, la démo a ouvert le
 # même WebSocket de Node que le vrai KaraFun du bar, dans l'image.
 demo_prete() { ETAT=$(etat_bar) && [ "$(champ_json 'd.karafun.demo === true && d.karafun.ready === true && d.kf.protocol === "kcs"' <<< "$ETAT")" = true ]; }
 attendre 30 demo_prete || echec "karafun.demo, karafun.ready et kf.protocol = kcs pas obtenus en 30 s"
 ok
 
-# ---------------------------------------------------------------- V20
-controle V20 'clé du bar refusée sur le port clients'
+# ---------------------------------------------------------------- V17
+controle V17 'clé du bar refusée sur le port clients'
 s=$(requete -o /dev/null -w '%{http_code}' "http://$CLI/api/staff/state?key=$KEY") || echec "CLI/api/staff/state en échec"
 [ "$s" = 403 ] || echec "CLI/api/staff/state avec la clé : HTTP $s, attendu 403"
 ok
 
-# ---------------------------------------------------------------- V21
-controle V21 'en-têtes du mode serveur'
+# ---------------------------------------------------------------- V18
+controle V18 'en-têtes du mode serveur'
 requete -D "$TMP/page-du-bar.h" -o "$TMP/page-du-bar.html" "http://$BAR/staff?key=$KEY" || echec "BAR/staff en échec"
 requete -D "$TMP/port-clients.h" -o /dev/null "http://$CLI/" || echec "CLI/ en échec"
 verifier_json '
@@ -402,8 +357,8 @@ for (const fichier of process.argv.slice(3)) {
 ' "$RACINE/lib/static-files.js" "$TMP/page-du-bar.html" "$TMP/page-du-bar.h" "$TMP/port-clients.h"
 ok
 
-# ---------------------------------------------------------------- V22
-controle V22 '/readyz sans secret'
+# ---------------------------------------------------------------- V19
+controle V19 '/readyz sans secret'
 attendre_http 30 200 "http://$BAR/readyz" || echec "BAR/readyz pas à 200 en 30 s"
 s=$(requete -o "$TMP/v22.b" -w '%{http_code}|%{content_type}' "http://$BAR/readyz") || echec "BAR/readyz en échec"
 [ "$s" = '200|application/json; charset=utf-8' ] || echec "BAR/readyz : $s, attendu 200 et application/json; charset=utf-8"
@@ -413,8 +368,8 @@ REPONSE=$(requete -w '\n%{http_code}' "http://$CLI/readyz") || echec "CLI/readyz
 [ "$REPONSE" = $'Introuvable\n404' ] || echec "CLI/readyz : $(tr '\n' ' ' <<< "$REPONSE"), attendu Introuvable et 404"
 ok
 
-# ---------------------------------------------------------------- V23
-controle V23 'faux KaraFun sur la boucle locale'
+# ---------------------------------------------------------------- V20
+controle V20 'faux KaraFun sur la boucle locale'
 read -r IP _ <<< "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$DEMO") "
 [[ $IP =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || echec "adresse IP du conteneur introuvable"
 REPONSE=$(requete --max-time 3 -w '\n%{http_code}' "http://$IP:3000/healthz") || echec "http://$IP:3000/healthz en échec"
@@ -427,14 +382,14 @@ requete --max-time 3 -o /dev/null "http://$IP:4001/" 2> /dev/null || code=$?
 [ "$code" = 7 ] || echec "http://$IP:4001/ : curl code $code, attendu 7 (connexion refusée : faux KaraFun sur 127.0.0.1 seulement)"
 ok
 
-# ---------------------------------------------------------------- V24
-controle V24 'conteneur sain'
+# ---------------------------------------------------------------- V21
+controle V21 'conteneur sain'
 sain() { [ "$(docker inspect -f '{{.State.Health.Status}}' "$DEMO")" = healthy ]; }
 attendre 90 sain || echec "état $(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}sans contrôle de santé{{end}}' "$DEMO") après 90 s, attendu healthy"
 ok
 
-# ---------------------------------------------------------------- V25
-controle V25 'journaux sans clé'
+# ---------------------------------------------------------------- V22
+controle V22 'journaux sans clé'
 journaux "$DEMO" "$TMP/demo.log"
 sans_cle "$TMP/demo.log"
 ! grep -qF 'Laisse cette fenêtre ouverte' "$TMP/demo.log" || echec "texte du mode PC « Laisse cette fenêtre ouverte » dans docker logs"
@@ -444,16 +399,16 @@ grep -qE "^Clé du bar +: empreinte $(empreinte "$KEY") \(KARAOKE_STAFF_KEY_FILE
   || echec "ligne « Clé du bar : empreinte <8 hex> (KARAOKE_STAFF_KEY_FILE) » absente ou d'une autre clé"
 ok
 
-# ---------------------------------------------------------------- V26
-controle V26 'arrêt de la démo par SIGTERM'
+# ---------------------------------------------------------------- V23
+controle V23 'arrêt de la démo par SIGTERM'
 arreter "$DEMO"
 journaux "$DEMO" "$TMP/demo.log"
 grep -qxF 'Arrêt de la file karaoké (signal SIGTERM).' "$TMP/demo.log" || echec "« Arrêt de la file karaoké (signal SIGTERM). » absent de docker logs"
 docker rm -v "$DEMO" > /dev/null
 ok
 
-# ---------------------------------------------------------------- V27
-controle V27 "mode serveur par la variable de l'image"
+# ---------------------------------------------------------------- V24
+controle V24 "mode serveur par la variable de l'image"
 SOIREE1=$PREFIXE-soiree
 # Sans argument : CMD de l'image, mode serveur par KARAOKE_MODE=server.
 docker run -d --init --name "$SOIREE1" "${PORTS[@]}" "${URLS[@]}" "${VOLUMES[@]}" "$IMAGE" > /dev/null
@@ -466,8 +421,8 @@ s=$(requete -o "$TMP/v27.b" -w '%{http_code}' "http://$BAR/readyz") || echec "BA
   || echec "BAR/readyz : HTTP $s, $(head -c 300 "$TMP/v27.b")"
 ok
 
-# ---------------------------------------------------------------- V28
-controle V28 'lien du bar'
+# ---------------------------------------------------------------- V25
+controle V25 'lien du bar'
 code=0
 docker exec "$SOIREE1" node server.js --print-staff-url > "$TMP/lien.out" 2> "$TMP/lien.err" || code=$?
 [ "$code" = 0 ] || echec "--print-staff-url : code $code, $(head -c 300 "$TMP/lien.err")"
@@ -483,8 +438,8 @@ attendre 10 ligne_au_journal "$SOIREE1" "^Clé du bar +: empreinte $(empreinte "
   || echec "ligne « Clé du bar : empreinte <8 hex> (data/staff-key, créée à ce démarrage) » absente ou d'une autre clé"
 ok
 
-# ---------------------------------------------------------------- V29
-controle V29 'KaraFun jamais contacté'
+# ---------------------------------------------------------------- V26
+controle V26 'KaraFun jamais contacté'
 ETAT=$(etat_bar) || echec "état du bar illisible avec la clé de --print-staff-url"
 verifier_json '
 const d = entree();
@@ -494,7 +449,7 @@ if (d.code !== "") faute("code KaraFun « " + d.code + " », attendu vide");
 ok
 
 # Règle d'apresHuitHeures() (test/server-mode-startup.test.js) : la soirée de
-# V30 à V34 se fait et redémarre hors démo, à l'heure réelle et sous
+# V27 à V31 se fait et redémarre hors démo, à l'heure réelle et sous
 # TZ=Europe/Paris (Dockerfile). Si le prochain 8 h de Paris tombe dans les
 # 5 min qui viennent, attendre 8 h 01 : aucune fin de soirée pendant ces
 # contrôles. Seul le 8 h du jour peut être si proche : passé, le suivant est à
@@ -509,8 +464,8 @@ apres_huit_heures() {
 }
 apres_huit_heures
 
-# ---------------------------------------------------------------- V30
-controle V30 'soirée créée'
+# ---------------------------------------------------------------- V27
+controle V27 'soirée créée'
 # poster <adresse> <corps JSON> <fichier de réponse> : 200 exigé.
 poster() {
   local s
@@ -546,8 +501,8 @@ if (!d.queue.some(l => l.id === id || (l.ids || []).includes(id))) faute("titre 
 soiree_presente "$ADRESSE_T1" "$PERSONNE"
 ok
 
-# ---------------------------------------------------------------- V31
-controle V31 'arrêt par SIGTERM journalisé'
+# ---------------------------------------------------------------- V28
+controle V28 'arrêt par SIGTERM journalisé'
 # Son absence après l'arrêt ne prouve quelque chose que s'il existe pendant la marche.
 docker exec "$SOIREE1" test -f /app/data/runtime-3000.json \
   || echec "data/runtime-3000.json absent pendant la marche : son absence après l'arrêt ne prouverait rien"
@@ -576,14 +531,14 @@ process.stdout.write(soirees[0]);
 ' "$COPIE" 2>&1) || echec "$SOIREE_ID"
 ok
 
-# ---------------------------------------------------------------- V32
-controle V32 'clé écrite seulement dans data/staff-key'
+# ---------------------------------------------------------------- V29
+controle V29 'clé écrite seulement dans data/staff-key'
 TROUVES=$(grep -rlF -- "$KEY" "$COPIE" | sort) || TROUVES=''
 [ "$TROUVES" = "$COPIE/data/staff-key" ] || echec "clé du bar trouvée dans : ${TROUVES//"$COPIE/"/} (attendu data/staff-key seul)"
 ok
 
-# ---------------------------------------------------------------- V33
-controle V33 'redémarrage'
+# ---------------------------------------------------------------- V30
+controle V30 'redémarrage'
 docker rm "$SOIREE1" > /dev/null
 SOIREE2=$PREFIXE-soiree2
 docker run -d --init --name "$SOIREE2" "${PORTS[@]}" "${URLS[@]}" "${VOLUMES[@]}" "$IMAGE" > /dev/null
@@ -599,8 +554,8 @@ attendre 10 ligne_au_journal "$SOIREE2" "^Clé du bar +: empreinte $(empreinte "
   || echec "ligne « Clé du bar : empreinte <8 hex> (data/staff-key) » absente ou d'une autre clé"
 ok
 
-# ---------------------------------------------------------------- V34
-controle V34 'soirée restaurée'
+# ---------------------------------------------------------------- V31
+controle V31 'soirée restaurée'
 soiree_presente "$ADRESSE_T1" "$PERSONNE"
 SOIREES=$(docker exec "$SOIREE2" ls -A /app/data/soirees 2>&1) || echec "ls /app/data/soirees : $SOIREES"
 [ "$SOIREES" = "$SOIREE_ID" ] || echec "dossiers de soirée : $(tr '\n' ' ' <<< "$SOIREES"), attendu $SOIREE_ID seul"
@@ -614,47 +569,44 @@ if (!lignes.slice(arret + 1).some(l => l.ev === "app.started" && l.restored === 
 ' "$TMP/journal2.jsonl"
 ok
 
-# ---------------------------------------------------------------- V35
-controle V35 'second arrêt'
+# ---------------------------------------------------------------- V32
+controle V32 'second arrêt'
 arreter "$SOIREE2"
 journaux "$SOIREE2" "$TMP/soiree2.log"
 sans_cle "$TMP/soiree2.log"
 ok
 
-# ---------------------------------------------------------------- V36
-controle V36 'rejeu de référence sur cette machine'
-docker create --name "$PREFIXE-jar" "$IMAGE" > /dev/null
-docker cp -q "$PREFIXE-jar:/app/solver/karafun-solver.jar" "$TMP/karafun-solver.jar" || echec "copie du jar de l'image en échec"
-docker rm -v "$PREFIXE-jar" > /dev/null
+# ---------------------------------------------------------------- V33
+controle V33 'rejeu de référence sur cette machine'
 code=0
-(cd "$RACINE" && TZ=Europe/Paris node test/rejeu-soiree.js "$SOIREE" --libre --solveur "$TMP/karafun-solver.jar" --cles --court \
+(cd "$RACINE" && TZ=Europe/Paris node test/rejeu-soiree.js "$SOIREE" --libre --cles --court \
   --json "$TMP/rejeu-hote.json") > "$TMP/rejeu-hote.txt" 2>&1 || code=$?
 [ "$code" = 0 ] || echec "rejeu en échec (code $code) : $(tail -n 5 "$TMP/rejeu-hote.txt")"
 verifier_rejeu "$TMP/rejeu-hote.json"
 ok
 
-# ---------------------------------------------------------------- V37
-controle V37 "rejeu dans l'image"
+# ---------------------------------------------------------------- V34
+controle V34 "rejeu dans l'image"
 mkdir "$TMP/sortie"
 chmod 777 "$TMP/sortie"
 code=0
-docker run --rm --name "$PREFIXE-rejeu" -v "$RACINE/test:/app/test:ro" -v "$RACINE/solver/src:/app/solver/src:ro" \
-  -v "$TMP/sortie:/sortie" "$IMAGE" node test/rejeu-soiree.js "$SOIREE" --libre --solveur --cles --court \
+docker run --rm --name "$PREFIXE-rejeu" -v "$RACINE/test:/app/test:ro" \
+  -v "$TMP/sortie:/sortie" "$IMAGE" node test/rejeu-soiree.js "$SOIREE" --libre --cles --court \
   --json /sortie/rejeu-image.json > "$TMP/rejeu-image.txt" 2>&1 || code=$?
 [ "$code" = 0 ] || echec "rejeu en échec (code $code) : $(tail -n 5 "$TMP/rejeu-image.txt")"
-verifier_rejeu "$TMP/sortie/rejeu-image.json" /app/solver/karafun-solver.jar
+verifier_rejeu "$TMP/sortie/rejeu-image.json"
 ok
 
-# ---------------------------------------------------------------- V38
-controle V38 "mêmes décisions avec le Java de l'image"
+# ---------------------------------------------------------------- V35
+controle V35 "mêmes décisions avec le Node de l'image"
 verifier_json '
 const hote = lire(process.argv[1]), image = lire(process.argv[2]);
-const champs = [...new Set([...Object.keys(hote), ...Object.keys(image)])].filter(k => k !== "jar" && k !== "warnings").sort();
+const champs = [...new Set([...Object.keys(hote), ...Object.keys(image)])].filter(k => k !== "warnings").sort();
 for (const k of champs) {
-  if (JSON.stringify(hote[k]) !== JSON.stringify(image[k])) faute("le runtime de l\u2019image ne refait pas les décisions du Java de référence (champ " + k + ")");
+  if (JSON.stringify(hote[k]) !== JSON.stringify(image[k])) faute("le runtime de l\u2019image ne refait pas les décisions de cette machine (champ " + k + ")");
 }
 ' "$TMP/rejeu-hote.json" "$TMP/sortie/rejeu-image.json"
 ok
 
-[ "$COMPTE" = 38 ] || { ID=fin; LIBELLE=comptage; echec "$COMPTE contrôles réussis sur 38"; }
-echo "Image vérifiée : 38 contrôles réussis ($IMAGE)."
+[ "$COMPTE" = 35 ] || { ID=fin; LIBELLE=comptage; echec "$COMPTE contrôles réussis sur 35"; }
+echo "Image vérifiée : 35 contrôles réussis ($IMAGE)."

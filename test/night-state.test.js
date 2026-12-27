@@ -8,10 +8,6 @@ const { Scheduler } = require('../scheduler');
 const { TableAccess } = require('../table-access');
 const { NightStateStore, snapshotNight, restoreNight, inspectRecoveredPending, PHONE_LIMIT_MAX } = require('../night-state');
 const { STAGE_ENDS_LIMIT } = require('../lib/scheduler/passages');
-// Sauvegardes d'une soirée dans les modes par tours, dont ce fichier attend
-// les ordres (test/rotation-classique.js) ; celles de la file d'attente :
-// test/wait-line.test.js.
-require('./rotation-classique').classicRotation();
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'karafun-night-test-'));
 const song = (songId, title) => ({ songId, title, artist: 'Artiste' });
@@ -19,7 +15,7 @@ const settings = () => ({ auto: true, autoPlay: false, baseUrl: 'https://chant.e
   pushDelaySec: 45, playDelaySec: 8 });
 
 try {
-  const sched = new Scheduler({ tableRotation: true, weightedTables: true });
+  const sched = new Scheduler();
   const access = new TableAccess();
   for (const [id, count] of [['1', 4], ['2', 2]]) {
     sched.table(id); sched.setHeadcount(id, count); access.issue(id);
@@ -43,8 +39,6 @@ try {
   sched.manualOrder = [bob.id, alice.id];
   sched.reserveNext();
   const reservedId = sched.reservedNext.personId;
-  sched.duetCooldowns.set(clara.id, 2);
-  sched.tableServeCounts.set('1', 3);
   const beforeQ = [...sched.Q];
   const originalSecret = access.get('1');
   const originalToken = alice.token;
@@ -98,7 +92,6 @@ try {
   assert.equal(resumed.songsOf(resumed.people.get(bob.id)).length, 2);
   assert.equal(resumed.duetInvites(resumed.people.get(clara.id)).length, 0);
   assert.equal(resumed.songsOf(resumed.people.get(alice.id)).at(-1).duet.state, 'accepted');
-  assert.equal(resumed.duetCooldowns.get(clara.id), 2);
   assert.equal(resumedSettings.auto, true);
   assert.deepEqual(resumed.predict().map(v => v.song?.title),
     sched.predict().map(v => v.song?.title), 'prévision inchangée à la reprise');
@@ -155,12 +148,9 @@ try {
     assert.deepEqual(rebuilt.people.get(ben.id).stageCount, { solo: 0, duo: 1, soloAt: null, duoAt: 2000 }, 'relevé absent relu dans l’historique');
   }
   {
-    // Une mise à jour en soirée redémarre le serveur : l'ordre adopté par
-    // Timefold doit survivre aussi, sans devenir une intervention du bar.
-    // « Tables à tour de rôle » : quatre premiers passages de même part, que
-    // le plan départage (en « Chacun son tour », le cycle des tables puis
-    // premier ajouté, premier servi les range avant le plan).
-    const planned = new Scheduler({ tableRotation: true });
+    // Une mise à jour en soirée redémarre le serveur : l'ordre gardé après un
+    // geste du bar doit survivre aussi, sans devenir un geste de plus.
+    const planned = new Scheduler();
     const plannedAccess = new TableAccess();
     const singers = ['1', '2', '3', '4'].map((tableId, index) => {
       planned.table(tableId); plannedAccess.issue(tableId);
@@ -170,8 +160,8 @@ try {
     });
     const local = planned.readyView().map(row => row.entryId);
     const desired = [local[2], local[0], local[3], local[1]];
-    planned.solverPlan = { version: planned.version, fingerprint: planned.solverContextFingerprint(),
-      ranks: new Map(desired.map((entryId, index) => [entryId, index])), source: 'timefold' };
+    planned.keptPlan = { fingerprint: planned.queueFingerprint(),
+      ranks: new Map(desired.map((entryId, index) => [entryId, index])) };
     assert.deepEqual(planned.readyView().map(row => row.entryId), desired,
       'la recette part bien d’un ordre différent du repli local');
     const announced = planned.reserveNext();
@@ -186,12 +176,18 @@ try {
     assert.deepEqual(restoredPlan.readyView().map(row => row.entryId), desired,
       'tous les passages gardent leur ordre après une mise à jour');
     assert.equal(restoredPlan.reservedNext.personId, announced.ids[0]);
-    assert.equal(restoredPlan.solverPlan.source, 'timefold');
+    assert.ok(restoredPlan.keptPlan);
     assert.equal(restoredPlan.manualOrderActive, false, 'le plan repris ne verrouille pas la file comme un geste du bar');
     assert.deepEqual(restoredPlan.manualOrder, []);
     restoredPlan.chooseSong(restoredPlan.people.get(singers[1].id), song(210, 'Nouveau titre'), 'append');
     restoredPlan.readyView();
-    assert.equal(restoredPlan.solverPlan, null, 'un vrai changement de titres permet le prochain calcul normal');
+    assert.equal(restoredPlan.keptPlan, null, 'un vrai changement de titres rend à la file ses places');
+
+    // Sauvegarde de la v4.4.0 ou d'avant : empreinte faite autrement, ordre repris.
+    const older = structuredClone(saved);
+    older.scheduler.opts.waitLine = true;
+    older.scheduler.solverPlan.fingerprint = 'b'.repeat(64);
+    assert.deepEqual(resume(older).readyView().map(row => row.entryId), desired, 'ordre gardé repris d’une version précédente');
 
     // Le plan conserve les rangs des titres déjà chantés. La sauvegarde ne
     // garde que les titres encore en liste et reprend leur ordre relatif.
@@ -206,6 +202,7 @@ try {
 
     for (const badPlan of [undefined, null, [], 'invalide', {},
       { ...saved.scheduler.solverPlan, source: 'inconnu' },
+      { ...saved.scheduler.solverPlan, source: 'timefold' }, // optimiseur des versions précédentes
       { ...saved.scheduler.solverPlan, fingerprint: 'a'.repeat(64) },
       { ...saved.scheduler.solverPlan, order: [desired[0], desired[0], ...desired.slice(2)] },
       { ...saved.scheduler.solverPlan, order: [...desired.slice(0, -1), 'titre-inconnu'] },
@@ -215,7 +212,7 @@ try {
       if (badPlan === undefined) delete damaged.scheduler.solverPlan;
       else damaged.scheduler.solverPlan = badPlan;
       const repaired = resume(damaged);
-      assert.equal(repaired.solverPlan, null, `plan absent, périmé ou abîmé ignoré : ${JSON.stringify(badPlan)}`);
+      assert.equal(repaired.keptPlan, null, `plan absent, périmé ou abîmé ignoré : ${JSON.stringify(badPlan)}`);
       assert.equal(repaired.people.size, singers.length, 'les personnes restent inscrites');
       assert.equal(repaired.readyView().length, singers.length, 'aucun titre perdu avec un plan ignoré');
       assert.equal(repaired.reservedNext.personId, announced.ids[0], 'le prochain annoncé reste garanti');
@@ -273,7 +270,6 @@ try {
   delete legacy.scheduler.manualChanges;
   delete legacy.scheduler.roundPeoplePhysical;
   legacy.scheduler.roundPeople = [alice.id];
-  legacy.scheduler.roundGroups = ['1'];
   legacy.tracked = [{ queueId: 99, sel: { ids: [alice.id, clara.id],
     song: sched.songsOf(alice).at(-1), label: 'Alice & Clara' } }];
   // Ancienne sauvegarde : la vérification des repères, retirée, ne revient pas.
@@ -284,7 +280,6 @@ try {
   assert.ok(!('verifiedAt' in migrated.people.get(bob.id)), 'l’ancienne vérification est oubliée');
   assert.deepEqual(migrated.roundPeople, new Set([alice.id, clara.id]),
     'la reprise conserve les propriétaires du tour et ajoute l’invitée connue dans KaraFun');
-  assert.deepEqual(migrated.roundGroups, new Set(['1']));
   assert.deepEqual(migrated.Q, sched.Q, 'la migration conserve les titres et les places');
 
   const selected = sched.select();
@@ -396,13 +391,13 @@ try {
   {
     // « Duos uniquement » : gardé après un redémarrage ; une valeur abîmée laisse la valeur actuelle.
     const base = { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8, closingAt: null };
-    const snapshot = JSON.parse(JSON.stringify(snapshotNight({ scheduler: new Scheduler({ solverEnabled: false }),
+    const snapshot = JSON.parse(JSON.stringify(snapshotNight({ scheduler: new Scheduler(),
       access: new TableAccess(), settings: { ...base, duoOnly: true } })));
     const restore = (value, current = false) => {
       const copy = structuredClone(snapshot);
       if (value === undefined) delete copy.settings.duoOnly; else copy.settings.duoOnly = value;
       const settings = { ...base, duoOnly: current };
-      restoreNight(copy, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings });
+      restoreNight(copy, { scheduler: new Scheduler(), access: new TableAccess(), settings });
       return settings.duoOnly;
     };
     assert.equal(restore(true), true, 'option gardée après un redémarrage');
@@ -413,10 +408,10 @@ try {
   {
     // Relecture : en « Duos uniquement », un duo ouvert sans partenaire ne
     // part pas (_openHeld) : ni lui ni les titres suivants de son auteur ne
-    // sont dans le plan de Timefold. Le plan doit quand même être sauvegardé
+    // sont dans l'ordre gardé après un geste du bar. Le plan doit quand même être sauvegardé
     // et repris, sous la même règle qu'à la sauvegarde.
     const rules = { duoOnly: true };
-    const planned = new Scheduler({ tableRotation: true });
+    const planned = new Scheduler();
     planned.duoOnlyRule = () => !!rules.duoOnly;
     const plannedAccess = new TableAccess();
     const singers = ['1', '2', '3', '4'].map((tableId, index) => {
@@ -435,8 +430,8 @@ try {
     const local = planned.readyView().map(row => row.entryId);
     assert.equal(local.length, 4, 'les titres retenus sont hors de la file');
     const desired = [local[2], local[0], local[3], local[1]];
-    planned.solverPlan = { version: planned.version, fingerprint: planned.solverContextFingerprint(),
-      ranks: new Map(desired.map((entryId, index) => [entryId, index])), source: 'timefold' };
+    planned.keptPlan = { fingerprint: planned.queueFingerprint(),
+      ranks: new Map(desired.map((entryId, index) => [entryId, index])) };
     assert.deepEqual(planned.readyView().map(row => row.entryId), desired);
     const base = { ...settings(), duoOnly: true };
     const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: planned, access: plannedAccess, settings: base })));
@@ -446,7 +441,7 @@ try {
     const resumed = new Scheduler();
     resumed.duoOnlyRule = () => !!target.duoOnly;
     restoreNight(saved, { scheduler: resumed, access: new TableAccess(), settings: target });
-    assert.equal(resumed.solverPlan?.source, 'timefold', 'plan repris');
+    assert.ok(resumed.keptPlan, 'plan repris');
     assert.deepEqual(resumed.readyView().map(row => row.entryId), desired, 'même ordre après le redémarrage');
     assert.equal(resumed.manualOrderActive, false);
   }
@@ -551,14 +546,14 @@ try {
   const now = Date.now();
   const banner = { kind: 'reset', at: now - 60000, closedAt: now - 3600000, eveningId: '2026-11-06_2040_ab12', openedAt: now - 12 * 3600000,
     titles: 37, singers: 18, autoStopped: false, privateEvent: true };
-  const snapshot = JSON.parse(JSON.stringify(snapshotNight({ scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(),
+  const snapshot = JSON.parse(JSON.stringify(snapshotNight({ scheduler: new Scheduler(), access: new TableAccess(),
     settings: { ...base, autoClose: banner, splitHandledAt: now - 3600000, autoNewEvening: false },
     evening: { id: '2026-11-07_0956_cd34', startedAt: now - 60000 } })));
   const restore = edit => {
     const copy = structuredClone(snapshot);
     edit(copy);
     const settings = { ...base };
-    const out = restoreNight(copy, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings });
+    const out = restoreNight(copy, { scheduler: new Scheduler(), access: new TableAccess(), settings });
     return { settings, warnings: out.warnings };
   };
   const kept = restore(() => {});
@@ -599,7 +594,7 @@ try {
 // un avis fait d'un seul petit mot n'a plus que { name, title }, et un
 // `params.why` inconnu est retiré, sans faire échouer la reprise.
 {
-  const sched = new Scheduler({ solverEnabled: false });
+  const sched = new Scheduler();
   const access = new TableAccess();
   for (const id of ['1', '2', '3']) { sched.table(id); sched.setHeadcount(id, 2); access.issue(id); }
   const max = sched.join({ tableId: '1', name: 'Max' });
@@ -628,7 +623,7 @@ try {
   const copy = JSON.parse(text);
   const maxCopy = copy.scheduler.people.find(p => p.id === max.id);
   maxCopy.inbox.push({ id: 'abcdef012345', kind: 'duoRefused', at: maxCopy.inbox[0].at, params: { name: 'Léa', title: 'Autre', why: 'constructor' } });
-  const resumed = new Scheduler({ solverEnabled: false });
+  const resumed = new Scheduler();
   const runtime = restoreNight(copy, { scheduler: resumed, access: new TableAccess(), settings: settings() });
   const back = resumed.people.get(max.id).inbox.map(n => n.params);
   assert.deepEqual(back, [{ name: 'Léa', title: 'Toxic', why: 'tooHard' }, { name: 'Zoé', title: 'Seul' }, { name: 'Léa', title: 'Autre' }]);
@@ -641,7 +636,7 @@ try {
   // neuve pour une table qui n'en a pas (sauvegarde d'avant le jalon 2) ; un
   // movedFrom abîmé, ou qui nomme une table reprise sans instance, est retiré
   // avec un avertissement, sans empêcher la reprise.
-  const sched = new Scheduler({ solverEnabled: false });
+  const sched = new Scheduler();
   const access = new TableAccess();
   for (const id of ['4', '5', '6']) { sched.table(id); sched.setHeadcount(id, 3); access.issue(id); }
   const lea = sched.join({ tableId: '4', name: 'Léa' });
@@ -654,7 +649,7 @@ try {
   assert.equal(saved.scheduler.tables.find(t => t.id === '4').instance, instances['4'], 'instance sauvegardée');
   delete saved.scheduler.tables.find(t => t.id === '6').instance;
   saved.scheduler.people.find(p => p.id === max.id).movedFrom = { tableId: 4, instance: 'x', at: 'hier' };
-  const resumed = new Scheduler({ solverEnabled: false });
+  const resumed = new Scheduler();
   const runtime = restoreNight(saved, { scheduler: resumed, access: new TableAccess(), settings: settings() });
   assert.equal(resumed.tables.get('4').instance, instances['4']);
   assert.equal(resumed.tables.get('5').instance, instances['5']);
@@ -670,7 +665,7 @@ try {
 {
   // C5 : movedFrom qui nomme une table au nom invalide ('', « a/b », plus de 20
   // caractères) : retiré avec un avertissement, jamais un échec de la reprise.
-  const sched = new Scheduler({ solverEnabled: false });
+  const sched = new Scheduler();
   const access = new TableAccess();
   for (const id of ['4', '5']) { sched.table(id); sched.setHeadcount(id, 3); access.issue(id); }
   const lea = sched.join({ tableId: '4', name: 'Léa' });
@@ -679,7 +674,7 @@ try {
   for (const tableId of ['', 'a/b', 'x'.repeat(21)]) {
     const copy = structuredClone(saved);
     copy.scheduler.people.find(p => p.id === lea.id).movedFrom.tableId = tableId;
-    const resumed = new Scheduler({ solverEnabled: false });
+    const resumed = new Scheduler();
     const runtime = restoreNight(copy, { scheduler: resumed, access: new TableAccess(), settings: settings() });
     assert.equal(resumed.people.get(lea.id).movedFrom, undefined, `table « ${tableId} » : movedFrom retiré`);
     assert.equal(runtime.warnings.filter(w => /déplacement de table/.test(w)).length, 1);
@@ -687,7 +682,7 @@ try {
   // Nom de table à normaliser (« 4 » entouré d'espaces) : gardé sous sa clé.
   const spaced = structuredClone(saved);
   spaced.scheduler.people.find(p => p.id === lea.id).movedFrom.tableId = ' 4 ';
-  const kept = new Scheduler({ solverEnabled: false });
+  const kept = new Scheduler();
   restoreNight(spaced, { scheduler: kept, access: new TableAccess(), settings: settings() });
   assert.equal(kept.people.get(lea.id).movedFrom?.tableId, '4', 'clé normalisée gardée');
   console.log('ok - C5 : movedFrom d’une table au nom invalide retiré avec avertissement, sans échec de la reprise ; nom à normaliser gardé sous sa clé');
@@ -698,7 +693,7 @@ try {
 // abîmée, la demande d'une table disparue ou d'une personne partie sont oubliées.
 {
   assert.equal(PHONE_LIMIT_MAX, 20);
-  const sched = new Scheduler({ solverEnabled: false });
+  const sched = new Scheduler();
   const access = new TableAccess();
   sched.table('6'); sched.setHeadcount('6', 4); access.issue('6');
   const marie = sched.join({ tableId: '6', name: 'Marie' });
@@ -713,8 +708,8 @@ try {
     ['d'.repeat(64), { ...claim, tableId: '9' }], ['e'.repeat(64), { ...granted, status: 'pending' }], ['f'.repeat(64), { ...claim, id: 'x' }],
     ['a'.repeat(64), lost]] };
   const saved = JSON.parse(JSON.stringify(snapshotNight({ scheduler: sched, access, settings: settings(), phones })));
-  const restore = data => restoreNight(data, { scheduler: new Scheduler({ solverEnabled: false }), access: new TableAccess(), settings: settings() });
-  const resumed = new Scheduler({ solverEnabled: false });
+  const restore = data => restoreNight(data, { scheduler: new Scheduler(), access: new TableAccess(), settings: settings() });
+  const resumed = new Scheduler();
   const runtime = restoreNight(saved, { scheduler: resumed, access: new TableAccess(), settings: settings() });
   const kept = ['a'.repeat(64), { ...lost, soloId: null }];
   assert.deepEqual(runtime.phones, { limits: [[hash, 3]], requests: [[hash, granted], [other, claim], kept] });

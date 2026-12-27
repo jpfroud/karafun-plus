@@ -25,11 +25,11 @@ plus et refuse de l'installer.
 
 | Domaine | Mise en place | Où |
 |---|---|---|
-| Dépendances npm (application et `tools/lint`), Maven, actions, images Docker | Dependabot chaque jour, une heure par écosystème (Maven et actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
+| Dépendances npm (application et `tools/lint`), actions, images Docker | Dependabot chaque jour, une heure par écosystème (actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
 | Nouvelles LTS, fins de support, outils hors Dependabot, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
-| Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, l'optimiseur (Timefold et ses autres dépendances Maven : bilan avant/après exigé), Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
+| Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
 | Entretien | Toutes les trois heures : une analyse ou une suite d'essais en échec est relancée une fois ; ce qui attend une personne tient dans une seule issue ([ci-dessous](#ce-qui-attend-une-personne)) | `.github/workflows/entretien.yml` |
-| Code | CodeQL (JavaScript, Java, Python, workflows), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
+| Code | CodeQL (JavaScript, Python, workflows, anciennes sources Java de `solver/`), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
 | JavaScript | ESLint, règles de correction seulement (`npm run lint`), à chaque PR | `.github/workflows/ci.yml`, `tools/lint/eslint.config.js` |
 | Dépendances ajoutées par une PR | Revue des dépendances : refus d'une version vulnérable (gravité moyenne ou plus) | `.github/workflows/securite.yml` |
 | Dépendances de production | `npm audit --omit=dev --audit-level=high` | `.github/workflows/securite.yml` |
@@ -37,7 +37,6 @@ plus et refuse de l'installer.
 | Image déjà publiée | Trivy sur `ghcr.io/jpfroud/karafun-plus:latest` chaque lundi : un échec demande une nouvelle release | `.github/workflows/securite.yml` |
 | Workflows | zizmor (injections, droits, déclencheurs, caches) et actionlint | `.github/workflows/securite.yml`, `.github/workflows/ci.yml` |
 | Bonnes pratiques | OpenSSF Scorecard chaque semaine | `.github/workflows/scorecard.yml` |
-| Rotation | Bilan avant/après d'une vraie soirée pour toute PR qui touche Timefold ou l'ordonnanceur | `.github/workflows/bilan-timefold.yml` |
 | Régressions de ces règles | `node test/workflows.test.js` (suite hors ligne) | `test/workflows.test.js` |
 
 ## Captures du guide
@@ -76,8 +75,8 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
 
 | Outil | Version visée | Où elle se lit |
 |---|---|---|
-| Node.js, Java (Temurin), Ubuntu de la CI | dernière LTS | `Dockerfile`, workflows |
-| Debian des images, Maven de l'image | dernière version stable (pas de LTS) | `Dockerfile` |
+| Node.js, Ubuntu de la CI | dernière LTS | `Dockerfile`, workflows |
+| Debian des images | dernière version stable (pas de LTS) | `Dockerfile` |
 | Playwright, Trivy, zizmor, actionlint | dernière version parue depuis 7 jours | workflows |
 
 - **Qui prévient.** Chaque jour, le workflow « Veille des versions » signale une
@@ -91,32 +90,30 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
   planifiées d'un dépôt public après 60 jours sans activité, en l'annonçant par
   e-mail : les réactiver.
 - **Ce que Dependabot fait.** Il propose chaque nouvelle empreinte de la ligne en
-  service, 7 jours après sa publication. Ce délai court image par image : Maven et
-  Temurin arrivent dans une seule PR si les deux l'ont passé, sinon dans deux, avec les
-  mêmes étiquettes. Ces PR fusionnent seules une fois la CI verte, si le diff lu par
+  service, 7 jours après sa publication. Ces PR fusionnent seules une fois la CI verte, si le diff lu par
   l'API ne change que des empreintes dans les lignes `FROM` du `Dockerfile` : leur
   message, lui, ne montre pas l'étiquette (« from `abc` to `def` »). `main` exige une
   branche à jour : après la première fusion, une autre PR ouverte reste en attente.
   Chaque écosystème a donc son heure ; une PR restée en retard plus de trois jours est
   signalée, et `@dependabot rebase` la relance. Dependabot ne reconnaît pas les LTS (il proposait
-  Node 25 et Java 26, #48 à #50) : ses montées de Node, de Temurin et de Maven sont
+  Node 25, #50) : ses montées de Node sont
   écartées (`ignore`), et la fusion automatique refuse toute autre étiquette de ces
   images.
 - **Ce que cette fusion ne couvre pas.** Une empreinte peut apporter une version
-  mineure de Node ou un correctif de la JVM, sans bilan avant/après ni essai de
-  KaraFun. La CI rejoue la soirée de référence dans l'image et compare ses décisions à
-  celles du Java du runner (V36 à V38 de `test/verifier-image.sh`) : elle voit une JVM
-  de l'image qui décide autrement, pas un changement commun aux deux.
+  mineure de Node, sans essai de KaraFun. La CI rejoue la soirée de référence dans
+  l'image et compare ses décisions à celles du Node du runner (V33 à V35 de
+  `test/verifier-image.sh`) : elle voit un Node de l'image qui décide autrement, pas un
+  changement commun aux deux.
 - **Le dernier garde-fou est la publication**, décidée à la main : rien n'arrive au
   bar avant. [Avant de publier](.github/RELEASE.md#avant-de-publier) y fait lancer
   `node test/comparer-images.js <dernier tag>`, qui compare les décisions de
   l'ancienne et de la nouvelle image, puis essayer la télécommande KaraFun si Node a
   changé. Deux choses lui échappent, dites au même endroit : l'autre architecture, et
-  le Node et le Java du kit Windows. La publication échoue si la version majeure de
-  Node ou de Java de l'image n'est pas celle des étiquettes du `Dockerfile`.
+  le Node du kit Windows. La publication échoue si la version majeure de Node de
+  l'image n'est pas celle de l'étiquette du `Dockerfile`.
 - **Comment monter.** D'un seul tenant, dans une PR : `Dockerfile`, CI, tests et
   documents ; le test W11 de `test/workflows.test.js` refuse une montée partielle.
-  Java : bilan avant/après d'une vraie soirée (`AGENTS.md`). Node : essai réel de la
+  Node : essai réel de la
   télécommande KaraFun, car le lien avec la télécommande actuelle passe par le
   WebSocket de Node (`kcs-transport.js:59`), qu'aucun essai automatique n'ouvre vers
   le vrai KaraFun. Laisser passer le délai de 7 jours, sauf faille à corriger.
@@ -132,7 +129,7 @@ Le workflow « Entretien » (`scripts/entretien.js`) passe toutes les trois heur
   soient tous verts. Il ne fusionne rien et ne relance jamais une publication.
 - **Une seule issue**, « Entretien », assignée au propriétaire du dépôt : une PR de
   Dependabot qui échoue deux fois, une PR à relire (version majeure, action GitHub,
-  optimiseur, Socket.IO) ouverte depuis un jour, une PR restée en retard depuis trois
+  Socket.IO) ouverte depuis un jour, une PR restée en retard depuis trois
   jours, ou `main` et l'image publiée en échec. Un message seulement pour une
   nouveauté ; elle se ferme seule. La « Veille des versions » garde la sienne.
 - **S'il ne peut pas lire GitHub**, après trois essais, son exécution échoue : le
@@ -159,9 +156,9 @@ Le workflow « Entretien » (`scripts/entretien.js`) passe toutes les trois heur
 - **Images de base et Caddy épinglés par empreinte** (`Dockerfile`,
   `deploy/compose.yaml`), mis à jour par Dependabot.
 - **Chaque release porte** l'empreinte SHA-256 du kit, l'empreinte de l'image,
-  deux SBOM CycloneDX (dépendances npm de production et optimiseur Java) et des
-  attestations de provenance Sigstore pour le kit, les SBOM et l'image. Les SBOM
-  ne listent ni Node.js, ni le Java intégré, ni les paquets Debian de l'image :
+  un SBOM CycloneDX (dépendances npm de production) et des
+  attestations de provenance Sigstore pour le kit, le SBOM et l'image. Le SBOM
+  ne liste ni Node.js, ni les paquets Debian de l'image :
   Trivy analyse l'image elle-même.
 
 Vérifier un kit téléchargé (GitHub CLI) :
@@ -323,7 +320,7 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 - **Versions anciennes proposées au retour** : l'analyse hebdomadaire de Trivy
   ne porte que sur `latest`. Une version plus ancienne garde les failles
   corrigées depuis (la v3.2.0 embarque Jackson 2.19.2, sans entrée JSON
-  extérieure dans l'optimiseur). Si une faille atteignable est corrigée, marquer
+  extérieure dans l'optimiseur Java d'alors). Si une faille atteignable est corrigée, marquer
   les versions touchées « Pre-release » : elles ne sont plus proposées.
 - **Fusions automatiques et workflows de `main`** : la fusion est activée avec
   le jeton du workflow ; GitHub ne relance alors ni « Tests », ni « CodeQL », ni
@@ -342,7 +339,7 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 
   | Règle | Où | Pourquoi |
   |---|---|---|
-  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. |
+  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. Chez un hébergeur, cette adresse `wss:` est aussi gardée (`data/karafun-link.json`), et ne sert qu'à s'y reconnecter. |
   | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
   | `xss-through-exception` | `public/client.html` | L'adresse de la place de ce soir accompagne le refus du serveur, qui l'écrit lui-même (`devicePlace`) : aucun texte d'erreur n'y entre. |
   | `http-to-file-access` | `karafun.js` (`_record`), `server.js` (`appLog`) | Journaux : une ligne par message (JSON, ou texte nettoyé par `logText`), dans un fichier nommé par la date et jamais exécuté. |

@@ -84,12 +84,14 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 |---|---|
 | `scheduler.js` | la classe `Scheduler` : personnes, tables, titres et vue ; ses méthodes sont rangées par thème dans `lib/scheduler/` |
 | `lib/scheduler/line.js` | la file d'attente : la place de chacun |
-| `lib/scheduler/rotation.js` | choix du prochain, réservation, prévision ; modes par tours retirés de l'application en v4.4.0 |
+| `lib/scheduler/rotation.js` | choix du prochain, réservation, prévision |
 | `lib/scheduler/duets.js`, `lib/scheduler/presence.js` | duos ; « Je suis là » et « Pas prêt » |
 | `lib/scheduler/staff.js`, `lib/scheduler/tables.js` | gestes du bar ; déplacer, regrouper et scinder des tables |
 | `lib/scheduler/passages.js` | envoi, scène, crédit rendu quand un titre n'est pas chanté |
-| `lib/scheduler/solver.js`, `solver/bridge.js`, `solver/` | optimiseur Java (Timefold) des modes par tours, plus jamais lancé depuis la v4.4.0 ; ordre gardé après un geste du bar |
+| `lib/scheduler/plan.js` | ordre gardé après un geste du bar |
 | `song-repeats.js`, `song-settings.js` | titre déjà chanté ; tonalité, tempo et voix |
+
+`solver/` ne sert plus, ni à l'application, ni à l'image, ni au kit : ses sources partent dès que l'ancienne analyse CodeQL de Java est retirée de GitHub.
 
 **KaraFun et le son**
 
@@ -120,11 +122,10 @@ Les casser ne se voit pas toujours tout de suite. Chacune a ses essais.
 
 1. **Tout changement de la file écrit `version`.** La vue est calculée une fois par état, puis resservie à toutes les pages. Un changement sans `version` ne s'affiche pas ; un refus qui l'écrit fait tout recalculer pour rien.
 2. **L'ordonnanceur reste pur.** Ni réseau, ni disque : c'est ce qui permet de rejouer une vraie soirée en quelques secondes.
-3. **Une seule politique, écrite deux fois.** `QueueScore.java` note les ordres comme `_pick` de `lib/scheduler/rotation.js`. Changer l'une, c'est changer l'autre.
-4. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée. Un retrait de KaraFun, lui, n'est annoncé qu'une fois le titre sorti (`bridge.remove`).
-5. **Dans le doute, on n'envoie pas.** Message illisible, envoi interrompu, disque plein : l'envoi automatique s'arrête et le bar est prévenu, pour qu'un titre ne parte pas deux fois.
-6. **Ce qui est sauvegardé doit pouvoir être relu.** Un champ ajouté à `night-state.js` a sa valeur par défaut pour les anciennes sauvegardes, et relève `FULL_RESTORE_SINCE`.
-7. **Rien de privé ne sort.** Une page de client ne reçoit ni bonus, ni repère du bar, ni jeton d'une autre personne. Le journal ne porte pas de prénom.
+3. **Un geste ne tombe pas à cause de KaraFun.** Une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement : si KaraFun répond mal, le geste reste fait et la panne est notée. Un retrait de KaraFun, lui, n'est annoncé qu'une fois le titre sorti (`bridge.remove`).
+4. **Dans le doute, on n'envoie pas.** Message illisible, envoi interrompu, disque plein : l'envoi automatique s'arrête et le bar est prévenu, pour qu'un titre ne parte pas deux fois.
+5. **Ce qui est sauvegardé doit pouvoir être relu.** Un champ ajouté à `night-state.js` a sa valeur par défaut pour les anciennes sauvegardes, et relève `FULL_RESTORE_SINCE`.
+6. **Rien de privé ne sort.** Une page de client ne reçoit ni bonus, ni repère du bar, ni jeton d'une autre personne. Le journal ne porte pas de prénom.
 
 ## Deux modes, un seul programme
 

@@ -8,7 +8,7 @@
 
 - [ ] Correctif
 - [ ] Fonctionnalité
-- [ ] Rotation ou temps d'attente (choix du passage, tours, dettes, duos, présences, Timefold, statistiques d'attente)
+- [ ] Rotation ou temps d'attente (choix du passage, duos, présences, statistiques d'attente)
 - [ ] Sécurité ou dépendances
 - [ ] Documentation
 - [ ] CI, image Docker ou déploiement
@@ -25,8 +25,7 @@
 
 ## Bilan avant/après (rotation seulement)
 
-<!-- Tableau de `node test/rejeu-soiree.js <export.json> --avant <commit> --solveur --cles`
-     (ou résumé du workflow « Bilan Timefold ») : attentes, équilibre des
+<!-- Tableau de `node test/rejeu-soiree.js <export.json> --avant <commit> --cles` : attentes, équilibre des
      passages (Jain), anomalies, personnes qui y perdent ou y gagnent. -->
 
 ## Sécurité

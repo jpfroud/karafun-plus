@@ -65,9 +65,6 @@ test('après crash, un titre chargé mais non chanté rend ses crédits sans eff
   assert.equal(resumed.people.get(bob.id).sung, 0);
   assert.equal(resumed.people.get(bob.id).lastAppearanceTurn, 0);
   assert.deepEqual(resumed.roundPeople, new Set([alice.id]));
-  assert.deepEqual(resumed.roundGroups, new Set(['1']));
-  assert.equal(resumed.tableServeCounts.get('1'), 1);
-  assert.equal(resumed.tableServeCounts.get('2') || 0, 0);
   assert.equal(resumed.people.get(bob.id).song.songId, 103,
     'le prochain titre de Bob reste disponible sans ressusciter celui retiré');
   assert.notEqual(resumed.select().ids[0], alice.id,

@@ -24,7 +24,7 @@ const fromServer = createRequire(path.join(root, 'server.js'));
 // `setTimeout` : minuterie donnée au serveur (par défaut, aucune ne part) ;
 // `Date` : horloge du serveur (par défaut, la vraie) ; `persistent` : serveur
 // sans --demo, faux magasin de soirée (sauvegardes gardées dans `f.saves`),
-// sans Java ni fichier Spotify (comme stage-progress-server.test.js).
+// sans fichier Spotify (comme stage-progress-server.test.js).
 function harness({ setTimeout: later = () => ({ unref() {} }), Date: clock = null, persistent = false } = {}) {
   const entry = source.lastIndexOf('main().catch(');
   assert.ok(entry > 0, 'point d’entrée du serveur introuvable');
@@ -40,7 +40,7 @@ function harness({ setTimeout: later = () => ({ unref() {} }), Date: clock = nul
     } },
     './scheduler': (() => {
       const real = fromServer('./scheduler');
-      return { ...real, Scheduler: class extends real.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } };
+      return { ...real, Scheduler: real.Scheduler };
     })(),
     './spotify': (() => {
       const real = fromServer('./spotify');
@@ -3822,7 +3822,7 @@ test('filet de la synchronisation : déplacement du bar pendant la panne, soiré
   const moved = await post(f, `/api/staff/move?key=${f.STAFF_KEY}`, { personId: second, toIndex: 0 });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   assert.ok(f.saves.length > saves, 'soirée enregistrée');
-  const scheduler = new Scheduler({ solverEnabled: false });
+  const scheduler = new Scheduler();
   assert.doesNotThrow(() => restoreNight(f.saves.at(-1), { scheduler, access: new TableAccess(), settings: { auto: true } }),
     'la soirée enregistrée pendant la panne se reprend');
   const change = scheduler.manualChanges.at(-1);

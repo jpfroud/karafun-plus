@@ -425,7 +425,7 @@ test('« Je suis là » obligatoire : report levé faute d’autre passage aprè
 // Relecture (passe 9) : reservePresenceNext libérait l'annonce d'un duo
 // retenu par le « Pas prêt » de son invitée, puis l'annonçait de nouveau
 // aussitôt (premier passage visible) : à chaque balayage une nouvelle annonce,
-// le plan Timefold perdu et la prévision recalculée. Un passage retenu par un
+// la prévision recalculée. Un passage retenu par un
 // report n'est pas annoncé, comme un titre reporté.
 test('duo retenu par le report de son invitée, seul passage visible : l’annonce ne change pas à chaque balayage', () => {
   const s = new Scheduler({ requirePresence: true });
@@ -441,9 +441,9 @@ test('duo retenu par le report de son invitée, seul passage visible : l’annon
   s.commit(sel);
   s.reservePresenceNext(sel.ids);
   assert.notEqual(s.reservedNext?.personId, omar.id, 'le duo retenu n’est pas annoncé');
-  const fingerprint = s.solverContextFingerprint(), version = s.version;
+  const fingerprint = s.queueFingerprint(), version = s.version;
   s.reservePresenceNext(sel.ids);
-  assert.equal(s.solverContextFingerprint(), fingerprint, 'même annonce, même plan');
+  assert.equal(s.queueFingerprint(), fingerprint, 'même annonce, même plan');
   assert.equal(s.version, version, 'rien ne change');
 });
 
@@ -456,7 +456,7 @@ test('duo retenu par le report de son invitée, seul passage visible : l’annon
 // remplace le titre sauté.
 test('« Pas prêt » levé par une priorité, titre sauté, priorité annulée : la file et l’envoi s’accordent', () => {
   const NATIVE = 'a'.repeat(64);
-  const s = new Scheduler({ requirePresence: true, solverEnabled: false });
+  const s = new Scheduler({ requirePresence: true });
   const ana = s.join({ tableId: '1', name: 'Ana', headcount: 1 });
   const bob = s.join({ tableId: '2', name: 'Bob', headcount: 1 });
   const cid = s.join({ tableId: '3', name: 'Cid', headcount: 1 });
@@ -493,7 +493,7 @@ test('« Pas prêt » levé par une priorité, titre sauté, reprise sur une hor
   const realNow = Date.now;
   try {
     const NATIVE = 'a'.repeat(64);
-    const s = new Scheduler({ requirePresence: true, solverEnabled: false });
+    const s = new Scheduler({ requirePresence: true });
     const ana = s.join({ tableId: '1', name: 'Ana', headcount: 1 });
     const bob = s.join({ tableId: '2', name: 'Bob', headcount: 1 });
     const cid = s.join({ tableId: '3', name: 'Cid', headcount: 1 });
@@ -515,7 +515,7 @@ test('« Pas prêt » levé par une priorité, titre sauté, reprise sur une hor
       settings: { auto: true, autoPlay: false, pushDelaySec: 45, playDelaySec: 8 } })));
     const t0 = realNow();
     Date.now = () => t0 - 300000;
-    const back = new Scheduler({ requirePresence: true, solverEnabled: false });
+    const back = new Scheduler({ requirePresence: true });
     const { warnings } = restoreNight(saved, { scheduler: back, access: new TableAccess(), settings: {} });
     assert.ok(warnings.some(text => /en avance/.test(text)), warnings.join(' ; '));
     const again = back.people.get(cid.id);
@@ -532,7 +532,7 @@ test('« Pas prêt » levé par une priorité, titre sauté, reprise sur une hor
 // celui de Dan, levait aussi ce dernier et annonçait Dan : rien ne partait et
 // deux « Pas prêt » prenaient fin. Part le passage que la file montre.
 test('scène libre, duo en tête retenu par un titre sauté et le « Pas prêt » de son invitée : il part, comme la file le montre', () => {
-  const s = new Scheduler({ requirePresence: true, solverEnabled: false });
+  const s = new Scheduler({ requirePresence: true });
   const [bob, dan, ana] = ['Bob', 'Dan', 'Ana'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   const duoBob = s.inviteDuet(bob, dan.id, song()); s.answerDuet(dan, true, duoBob.entryId);
   s.chooseSong(dan, song());
@@ -554,7 +554,7 @@ test('scène libre, duo en tête retenu par un titre sauté et le « Pas prêt �
 // Rien ne retient le passage en tête : le repli n'annonce personne et ne note
 // rien (sinon select() le rappelait sans fin).
 test('scène libre, passage en tête que rien ne retient : le repli ne lève rien et n’annonce personne', () => {
-  const s = new Scheduler({ requirePresence: true, solverEnabled: false });
+  const s = new Scheduler({ requirePresence: true });
   const [ana, bob] = ['Ana', 'Bob'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   s.chooseSong(ana, song()); s.chooseSong(bob, song());
   const logLen = s.log.length, version = s.version;
@@ -570,7 +570,7 @@ test('scène libre, passage en tête que rien ne retient : le repli ne lève rie
 // son report avec. Annoncé et retenu à la fois, il restait le prochain
 // annoncé pour la file et les téléphones jusqu'au balayage suivant.
 test('titre reporté redevenu le titre en cours de la personne annoncée : l’annonce est libérée', () => {
-  const s = new Scheduler({ solverEnabled: false });
+  const s = new Scheduler();
   const [ana, bob, cid] = ['Ana', 'Bob', 'Cid'].map((name, i) => s.join({ tableId: String(i + 1), name, headcount: 1 }));
   s.chooseSong(ana, song()); s.chooseSong(bob, song()); s.chooseSong(cid, song());
   s.chooseSong(bob, song(), 'append');

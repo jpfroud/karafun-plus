@@ -38,7 +38,6 @@ for (const solo of [true, false]) {
     s.requeueUnplayed(loaded);
     assert.equal(dam.song.title, 'Dam 1', 'son titre revient en tête de sa liste');
     assert.ok(s.roundPeople.has(dam.id), 'le duo compte comme son passage du tour');
-    assert.ok(!s.roundOwed.has(dam.id), 'Dam ne redevient pas prioritaire');
     s.songEnded(stage.ids); s.endStage(stage);
     const next = s.select();
     assert.equal(next.ids[0], jp.id, 'JP passe avant Dam, qui vient de chanter en duo');

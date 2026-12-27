@@ -63,7 +63,7 @@ function computer({ hosted = false } = {}) {
     const overrides = {
       './karafun': { ...fromServer('./karafun'), KaraFunBridge: Bridge },
       './night-state': { ...real.state, NightStateStore: class { load() { return null; } save() { return true; } } },
-      './scheduler': { ...real.scheduler, Scheduler: class extends real.scheduler.Scheduler { constructor(o) { super({ ...o, solverEnabled: false }); } } },
+      './scheduler': { ...real.scheduler, Scheduler: real.scheduler.Scheduler },
       './spotify': { ...real.spotify, SpotifyLink: class extends real.spotify.SpotifyLink { constructor(o) { super({ ...o, file: null }); } } },
       ...(hosted ? { './lib/hosted': { createHosted: () => ({ enabled: true, barName: () => '', songAllowance: () => null, oneNight: () => false, view: () => ({}),
         access: () => ({ open: host.settings.clientAccess?.open ?? null, evening: host.settings.clientAccess?.open === true && Date.parse(host.settings.serviceEndsAt) > Date.now() }) }) } } : {}),
@@ -295,6 +295,8 @@ test('vrai serveur hébergé : fermer la soirée lâche KaraFun, la rouvrir le r
   const off = await app.until(s => s.kfReleased === 'host', 'fermeture');
   assert.deepEqual([off.kf.ready, off.kf.connection.phase], [false, 'idle']);
   assert.equal(off.hosted.closeEveningLink.url, 'https://exemple.fr/fermer');
+  const pages = (await app.staff('/api/staff/report')).body.karafunPages;
+  assert.deepEqual([pages.used, pages.wants, pages.refusedUntil], [0, null, null], 'l’hébergeur sait que cette version suit ses lectures');
   app.put(evening());
   await app.until(s => s.kfReleased === null && s.kf.ready, 'réouverture');
 });
