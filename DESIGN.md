@@ -79,6 +79,8 @@ Un message ne couvre jamais le bouton qu'on vient d'utiliser, et une erreur dit 
 - **Page du bar** : grille de 12 colonnes (`.staff-layout`), une carte par rangée sous 1100 px. Sous 900 px, les onglets passent en bas et les actions d'une ligne dans « ⋯ ». Sous 650 px, une ligne de la file ne garde que l'essentiel.
 - Un prénom fait jusqu'à 24 caractères, un nom de table 40, un titre bien plus, parfois sans espace : il se coupe ou passe à la ligne, il n'écrase jamais un bouton.
 
+- **Écran de salle** (`public/ecran.html`) : lu à six mètres. `1rem` vaut 100 px en 1920 × 1080 et suit l'écran ; un prénom fait 60 px au moins, sauf très long : il rapetisse d'un tiers au plus, puis prend deux lignes. Il s'adresse à toute la salle : on y dit « vous ». Il se vérifie en 1920 × 1080, 1280 × 720 et debout, avec un duo de longs prénoms.
+
 ## Mouvement et son
 
 Rien ne clignote. Seule une info urgente bat trois fois, et seulement si le téléphone accepte les animations (`prefers-reduced-motion`). Le son et la vibration servent aux demandes qui attendent une réponse, et se coupent.

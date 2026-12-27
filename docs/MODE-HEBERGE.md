@@ -293,6 +293,24 @@ Les pages chargent `public/page-errors.js`, qui envoie à `POST /api/page-error`
 
 `corrections` dit chaque changement du bar : `up`, `down`, `priority`, `remove`, `table`, `clear`, `recalculate`, `settings`. `why` est déduit des nombres du moment, jamais demandé : `never-sang`, `waited-longest`, `fewer-songs`, `favour`, `duo`, `table`, `unknown`. `undone` : le bar est revenu dessus. Deux cents lignes au plus pour chaque liste.
 
+## Écran de salle
+
+Le bar peut allumer un écran que toute la salle lit : qui chante, qui suit, vers quelle heure ([guide du bar](../GUIDE-BAR.md#écran-de-salle)). Rien à régler dans `hebergeur.json`, mais ton relais doit laisser passer ces chemins, sur l'adresse des clients comme sur celle du bar :
+
+| Chemin | Rôle |
+|---|---|
+| `GET /ecran`, `GET /ecran.js`, `GET /icon-192.png` | la page, sans secret |
+| `POST /api/ecran/code` | l'écran demande son code de quatre lettres |
+| `GET /api/ecran` | ce qu'il montre, relu toutes les quatre secondes |
+| `GET /api/ecran/qr.svg` | le QR de l'événement privé, s'il est allumé |
+| `GET /logo/*` | le logo du bar |
+
+- **Laisse-les ouverts hors soirée aussi.** Avec `clientAccess.open` à `false`, l'écran dit « À bientôt » dès que la chanson en cours est finie, et n'annonce plus personne. Si ton relais coupe l'adresse, il garde sa dernière image dix minutes, avec « Connexion perdue ».
+- **Transmets les cookies.** L'écran est reconnu par `karaoke_ecran` (`HttpOnly`, `Secure`, `SameSite=Strict`). Ce témoin n'ouvre rien d'autre, et ne vaut rien avant que le bar ait tapé le code.
+- **Transmets l'adresse de l'appareil** (`KARAOKE_CLIENT_IP_HEADER`) : dix codes par minute et par appareil, soixante en tout. Sans elle, tous les appareils n'en font qu'un.
+- Un code refusé, éteint ou inconnu répond `403` en JSON (`state` : `off` ou `none`) : ne le remplace pas par ta propre page.
+- L'assistance n'a pas accès à l'écran, ni à ses réglages.
+
 ## Assistance
 
 L'hébergeur peut présenter la page du bar à quelqu'un qui l'aide, sans lui donner la clé. Il ajoute à chaque requête l'en-tête `X-Karaoke-Assist` :

@@ -465,6 +465,7 @@
       'ta table': 'your table',
       // Premier passage d'un chanteur dans la file (demande du 30 novembre 2026).
       '1re fois': '1st time',
+      'Un écran de la salle montre aussi qui chante et qui suit : prénoms, tables et heures.': 'A screen in the room also shows who is singing and who’s next: first names, tables and times.',
       'Pas encore chanté ce soir : passe en priorité.': 'Hasn’t sung yet tonight: goes first.',
       // File d'attente (réglage d'origine depuis la v4.0) : l'ordre en une phrase.
       'Ordre de la file : qui attend depuis le plus longtemps chante d’abord. Le bar peut adapter l’ordre.': 'Queue order: whoever has waited the longest sings first. The bar may adjust the order.',

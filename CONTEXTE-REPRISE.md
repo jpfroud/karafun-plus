@@ -967,6 +967,17 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 
+### Écran de salle (27 décembre 2026)
+
+Un second écran, que toute la salle lit (`lib/room-screen.js`, `public/ecran.html`). Décisions à garder :
+
+- éteint tant que le bar n'y touche pas : une seule ligne de plus dans « Plus » ;
+- lecture seule, avec son propre accès : ni la clé du bar, ni celle d'une table. Il ne reçoit que ce qu'il montre ; les titres des passages suivants n'en font pas partie ;
+- le code de quatre lettres ne donne rien par lui-même : c'est le bar qui l'accepte. Le témoin de l'écran est un cookie `HttpOnly`, dont le serveur ne garde que l'empreinte ;
+- les heures sont celles de « La file » des téléphones, écrites à l'heure du bar : l'horloge d'un téléviseur est souvent fausse. En pause, l'ordre reste et les heures partent, car elles glisseraient ;
+- « Éteindre » ne remontre pas de code tout seul : personne ne veut un code affiché devant la salle ;
+- la page des chanteurs dit qu'un écran est allumé.
+
 ### Rapport d'état et assistance (26 décembre 2026)
 
 Pour un hébergeur qui aide ses bars à distance (`lib/report.js`, `lib/assist.js`, [docs/MODE-HEBERGE.md](docs/MODE-HEBERGE.md)). Décisions à garder :

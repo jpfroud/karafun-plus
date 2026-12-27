@@ -323,6 +323,17 @@
       <p class="small muted">Une ligne tout en bas de « Ma table » : <a id="clientLinkText" target="_blank" rel="noopener noreferrer"></a></p></div>
   </section>
 
+  <section class="card screen-panel" data-tab="plus">
+    <details class="disclosure" id="roomScreen"><summary><h2>Écran de salle</h2><span id="roomScreenState"></span></summary>
+      <p class="small">Sur un téléviseur ou une tablette, toute la salle voit qui chante, qui suit et vers quelle heure. Il n’y a rien à toucher.</p>
+      <p class="small">Sur cet écran, ouvre <b class="address" id="roomScreenUrl"></b> puis tape ici les quatre lettres qu’il affiche.</p>
+      <form class="row wrap" id="roomScreenForm"><input id="roomScreenCode" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex. KRTZ" aria-label="Code affiché par l’écran" required><button class="btn small primary">Allumer l’écran</button></form>
+      <div class="screen-here"><button type="button" class="btn small" id="roomScreenHere">Ouvrir ici</button><span class="small muted">Sur cet ordinateur : une fenêtre à glisser sur le second écran, puis F11 pour l’agrandir.</span></div>
+      <div id="roomScreenLinked" hidden><p class="small" id="roomScreenCount" role="status"></p>
+        <div class="row wrap"><button type="button" class="btn small danger" id="roomScreenOff">Éteindre</button><button type="button" class="btn small danger" id="roomScreenRenew">Renouveler</button></div></div>
+    </details>
+  </section>
+
   <section class="card journal-panel" data-tab="plus">
     <div class="section-heading"><div><div class="eyebrow">Suivi</div><h2>Statistiques et journal</h2></div></div>
     <p class="small muted">Les statistiques des soirées sont réservées au bar ; l’export masque les prénoms sauf demande.</p>
@@ -3187,6 +3198,7 @@
     $('staffAccess').hidden = !!S.hosted?.staffPhoneLink;
     $('staffPhones').hidden = !S.staffPhones;
     $('staffPhonesCount').textContent = S.staffPhones > 1 ? `${S.staffPhones} téléphones gardent l’accès d’un soir à l’autre.` : 'Un téléphone garde l’accès d’un soir à l’autre.';
+    renderRoomScreen();
     $('printLink').href = '/print' + kq;
     // QR imprimés une seule fois ; absents d'une soirée unique et de l'assistance.
     const lasting = S.lastingQr;
@@ -3894,6 +3906,39 @@
     if (confirm('Renouveler le QR de l’événement privé ? L’ancien QR, affiché ou imprimé, ne permettra plus de s’inscrire ; les personnes déjà inscrites gardent leur accès. Pense à réimprimer le nouveau.')) {
       act('/api/staff/private-event', { rotate: true }, 'Nouveau QR d’événement privé : l’ancien est refusé');
     }
+  };
+  // Écran de salle : le code qu'il affiche, ou une fenêtre de cet ordinateur.
+  function renderRoomScreen() {
+    const { linked = 0, live = 0, url = '' } = S.roomScreens || {};
+    $('roomScreenState').textContent = live ? ' · allumé' : '';
+    $('roomScreenUrl').textContent = url.replace(/^https?:\/\//, '');
+    $('roomScreenLinked').hidden = !linked;
+    $('roomScreenCount').textContent = `${linked > 1 ? `${linked} écrans reliés` : 'Un écran relié'}, ${live ? live > 1 ? `${live} allumés` : linked > 1 ? 'un allumé' : 'allumé' : 'aucun allumé'} en ce moment. Un écran relié se rallume seul, d’une soirée à l’autre.`;
+  }
+  $('roomScreenForm').onsubmit = async event => {
+    event.preventDefault();
+    try {
+      await post('/api/staff/room-screen', { action: 'link', code: $('roomScreenCode').value });
+      $('roomScreenCode').value = '';
+      toast('Écran relié : il s’allume dans quelques secondes');
+      load();
+    } catch (error) { toast(error.message, true); }
+  };
+  $('roomScreenHere').onclick = async () => {
+    // Ouverte pendant le clic, sinon le navigateur la bloque ; l'accès vient ensuite.
+    const view = window.open('', 'ecran-de-salle', 'popup,width=1280,height=720');
+    try {
+      await post('/api/staff/room-screen', { action: 'open' });
+      if (view) view.location = '/ecran';
+      else toast('Le navigateur a bloqué la fenêtre : autorise-la, puis recommence.', true);
+      load();
+    } catch (error) { view?.close(); toast(error.message, true); }
+  };
+  $('roomScreenOff').onclick = () => {
+    if (confirm('Éteindre tous les écrans de salle ? Pour en rallumer un, il faudra taper son nouveau code ici.')) act('/api/staff/room-screen', { action: 'off' }, 'Écrans de salle éteints');
+  };
+  $('roomScreenRenew').onclick = () => {
+    if (confirm('Renouveler l’accès des écrans ? Tous s’arrêtent et affichent un nouveau code, à taper ici.')) act('/api/staff/room-screen', { action: 'renew' }, 'Chaque écran affiche un nouveau code');
   };
   $('issueSoloInvitation').onclick = async () => {
     try {
