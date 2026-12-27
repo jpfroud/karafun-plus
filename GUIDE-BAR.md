@@ -78,7 +78,7 @@ Un téléphone affiche « Lien périmé » ou « Ce QR ne sert plus » : fais-lu
 
 Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi. Pour le rouvrir : « Plus » → « Premiers pas ».
 
-1. **Où est KaraFun ?** Sur cet ordinateur ou un autre, KaraFun ou KaraFun Stage.
+1. **Où est KaraFun ?** Sur cet ordinateur ou un autre, KaraFun ou KaraFun Stage. Sur un téléphone, il est toujours sur un autre appareil : la question ne se pose pas.
 2. **Allumer la Télécommande**, puis recopier son code.
 3. **Régler KaraFun**, un geste par écran. Ce que KaraFun transmet se coche seul (« vu dans KaraFun ») ; le reste, KaraFun ne le dit pas : tu le confirmes toi-même (« Oui, c’est coché »).
 4. **Essayer avec un téléphone** : une table « Essai » est créée, le téléphone choisit une chanson, « Lecture » la lance. La table et sa chanson disparaissent ensuite. Si KaraFun n'a rien lancé après quelques secondes, l'écran dit quoi faire.
@@ -87,11 +87,11 @@ Il s'ouvre seul sur une installation neuve, jamais sur un bar qui a déjà servi
    - « Je lance chaque chanson » : touche « Lecture » quand le chanteur a le micro.
 
    Ça se change à tout moment sur l'écran « Scène », avec « Lecture automatique ».
-6. **La page du bar sur votre téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
+6. **La page du bar sur un téléphone** : un QR privé à scanner, puis une icône à poser sur l'écran d'accueil. L'étape se coche seule quand le téléphone ouvre la page. Voir « La page du bar sur un téléphone », juste après.
 7. **Accueillir les clients** : tables (leur nombre et leurs places, avec des QR à imprimer une seule fois ou pour ce soir seulement), personnes seules, soirée privée ; plusieurs choix possibles.
 8. **C'est prêt** : ce qu'il faut faire chaque soir.
 
-Chaque soir, la lecture automatique repart coupée. Quand la première chanson attend et que personne n'est sur scène, la page du bar affiche « Tout est prêt : lance … ». Touche « Lecture », ou coche « Enchaîner tout seul » : les chansons partent alors toutes seules, celle-ci comprise. Le message disparaît au premier titre lancé ; la croix le ferme pour toute la soirée.
+Chaque soir, la lecture automatique repart coupée. Quand la première chanson attend et que personne n'est sur scène, la page du bar affiche « Tout est prêt : lance … ». Touche « Lecture », ou coche « Lecture automatique » : les chansons partent alors toutes seules, celle-ci comprise. Le message disparaît au premier titre lancé ; la croix le ferme pour toute la soirée.
 
 La croix le ferme : il reprend au même endroit, même sur un autre appareil. « Passer le guide » l'arrête pour de bon. L'essai compte comme un passage dans les statistiques de la soirée.
 
