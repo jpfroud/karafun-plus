@@ -264,3 +264,36 @@ test('bar endormi chez l’hébergeur (409 NOT_OPEN) : « À bientôt », jamais
     await page.close();
   }
 });
+
+test('« Hugo », « Gaby », « Ça » : chaque ligne garde la place des jambages, même en Noto Sans, sans pousser les autres', async t => {
+  const chromium = loadPlaywright();
+  if (!chromium) return skipped('Jambages de l’écran de salle, en navigateur');
+  const browser = await chromium.launch(), pub = path.join(__dirname, '..', 'public');
+  t.after(() => browser.close());
+  const next = ['Gaby', 'Jérôme', 'Peggy & Jean-Philippe-Grégory de la Fougeraye-Ploumagoar'].map(who => ({ who, table: 'Au fond, près du bar', time: '22:10', first: true }));
+  const state = { state: 'on', page: 'p', mode: 'stage', bar: { name: 'Le Pingouin', logo: null }, next, qr: null, over: false, closing: null, stage: { who: 'Hugo', table: 'Grange', title: 'Ça plane pour moi, garçon' } };
+  for (const [width, height] of [[1920, 1080], [1280, 720], [800, 1280]]) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    await page.route('**/*', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === '/ecran') return route.fulfill({ path: path.join(pub, 'ecran.html') });
+      if (pathname === '/ecran.js') return route.fulfill({ path: path.join(pub, 'ecran.js') });
+      return pathname.startsWith('/api/ecran') ? route.fulfill({ json: state }) : route.abort();
+    });
+    await page.goto('http://ecran.test/ecran');
+    await page.waitForSelector('#list li:nth-child(3)');
+    const { short, sizes, gaps } = await page.evaluate(() => {
+      const nodes = [...document.querySelectorAll('#room .one')].filter(node => node.textContent && node.getClientRects().length);
+      const em = node => parseFloat(getComputedStyle(node).fontSize);
+      return { sizes: nodes.length,
+        // Du haut des accents au bas des jambages, Noto Sans prend 1,362 fois sa taille.
+        short: nodes.filter(node => node.clientHeight + 1 < em(node) * (/ two/.test(node.className) ? 1.05 + 1.28 : 1.362)).map(node => node.textContent),
+        // La marge ajoutée est rendue : la ligne du prénom reste à la hauteur de son texte.
+        gaps: [...document.querySelectorAll('#list .top')].filter(top => !top.querySelector('.two') && !document.body.className).map(top => top.offsetHeight - em(top.querySelector('.who')) * 1.15) };
+    });
+    assert.ok(sizes >= 9, `${width} : ${sizes} lignes`);
+    assert.deepEqual(short, [], `${width} × ${height} : lignes trop basses`);
+    assert.ok(gaps.every(gap => Math.abs(gap) <= 2), `${width} : ${gaps}`);
+    await page.close();
+  }
+});
