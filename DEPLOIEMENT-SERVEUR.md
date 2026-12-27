@@ -667,6 +667,16 @@ avec le conteneur.
 sudo bash deploy/install-update-agent.sh --repo /home/karaoke/karafun-plus
 ```
 
+**Agent installé avant la v4.9.0 : le premier clic échoue.** La page affiche « Une commande
+de mise à jour a échoué ; l'ancienne version est conservée. », et la soirée n'est pas touchée.
+Docker voulait écrire dans le dossier personnel, que ce service ne peut que lire. Relance
+l'installation de l'agent ci-dessus : le nouvel agent lui donne son propre dossier privé. En
+attendant, cette commande, une fois, avec le compte du service (`karaoke`), débloque le bouton :
+
+```bash
+docker buildx ls
+```
+
 Le script d'installation publié après la v3.2.0 refuse un agent plus ancien que celui déjà
 installé ; celui de la v3.2.0 ou d'avant ne le vérifie pas. Après un retour à une version
 précédente, le dépôt contient l'ancien script et l'ancien agent : lance alors ceux de la

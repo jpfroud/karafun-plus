@@ -50,7 +50,8 @@ const CATALOG = [
 
 // Listes du catalogue de la démo, comme les onglets de KaraFun : `playlist`, `styles` et
 // `top` rendent des listes à ouvrir, `news` et `featured` des titres. Un titre se nomme
-// par son texte ; un nom absent de CATALOG arrête le démarrage.
+// par son texte ; un nom absent de CATALOG arrête le démarrage. LISTS_EN : le même
+// catalogue comme le montre le domaine anglais de KaraFun.
 const LISTS = [
   ['playlist', 'Pour se lancer', ['Les Champs-Élysées', 'Sweet Caroline', 'Wonderwall', 'Toi + Moi', 'Je te promets', 'Hey Jude', 'Le Sud', 'Tout le bonheur du monde']],
   ['playlist', 'Toute la salle chante', ['Les lacs du Connemara', 'Bohemian Rhapsody', 'Alexandrie Alexandra', 'Les démons de minuit', "Livin' on a Prayer", 'Ça plane pour moi', "Don't Stop Me Now", 'Nuit de folie', 'Mamma Mia']],
@@ -70,9 +71,15 @@ const LISTS = [
   if (!song) throw new Error(`Liste de la démo : titre inconnu « ${title} »`);
   return song;
 }) }));
+const EN_NAMES = { 'Pour se lancer': 'Easy starters', 'Toute la salle chante': 'Crowd pleasers', 'À chanter à deux': 'Duets', 'Grandes voix': 'Big voices',
+  'Chanson française': 'French songs', 'Pop': 'Pop', 'Rock': 'Rock', 'Disco et années 80': 'Disco and 80s',
+  'Les plus chantées': 'Top songs', 'Les plus chantées en français': 'Top French', 'Les plus chantées en anglais': 'Top English' };
+const FRENCH = ['Chanson française', 'Les plus chantées en français'];
+const LISTS_EN = [...LISTS].sort((a, b) => FRENCH.includes(a.name) - FRENCH.includes(b.name))
+  .map(list => ({ ...list, name: EN_NAMES[list.name] || '' }));
 const SONG_PAGE = 20;
 // Réponse du catalogue pour ces paramètres d'adresse ; null : demande ou liste inconnue.
-function catalogAnswer(params) {
+function catalogAnswer(params, LISTS) {
   const type = params.get('type');
   if (type === 'song_list') {
     const [, prefix, id] = /^(pl|st)_(\d{1,10})$/.exec(params.get('filter') || '') || [];
@@ -289,7 +296,7 @@ function optionsFrom(given) {
   return out;
 }
 
-function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, autoplay = true, pingMs = 1000, log = () => {} } = {}) {
+function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, autoplay = true, pingMs = 1000, lang = 'fr', log = () => {} } = {}) {
   const server = http.createServer((req, res) => {
     let u;
     try { u = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
@@ -300,7 +307,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(out));
     }
-    const answer = m && catalogAnswer(u.searchParams);
+    const answer = m && catalogAnswer(u.searchParams, lang === 'en' ? LISTS_EN : LISTS);
     if (answer) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(answer));
@@ -374,9 +381,31 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
       try {
         const wasBattle = !!queue.shift()?.options?.mod?.data?.battle;
         if (autoplay && !wasBattle) playFirst();
-        else { state = 'infoscreen'; broadcast(); }
+        else { state = 'infoscreen'; ended(); }
       } catch (error) { log(`[faux KaraFun] fin de titre : ${error.message}`); }
     }, songSeconds * 1000);
+  }
+
+  // Titre fini tout seul : KaraFun envoie pour le suivant les états 1 et 4 ensemble,
+  // dans un ordre qui varie, puis attend « Lecture » (3) : vu sur le vrai, même jour.
+  let ends = 0;
+  function ended() {
+    if (!queue.length) { broadcast(); return; }
+    sendQueue();
+    for (const announced of ends++ % 2 ? [4, 1] : [1, 4]) sendStatus(announced);
+    timer = setTimeout(() => { if (queue.length) { live = liveFrom(queue[0].options); sendStatus(3); } }, 1000);
+  }
+
+  // Après « Suivant », KaraFun annonce un instant le titre suivant en lecture (état 4),
+  // puis le charge (2) et attend « Lecture » (3) : vu sur le vrai, le 27 décembre 2026.
+  function passed() {
+    if (!queue.length) { broadcast(); return; }
+    sendQueue();
+    sendStatus(4);
+    timer = setTimeout(() => {
+      if (queue.length) { live = liveFrom(queue[0].options); sendStatus(2); }
+      timer = setTimeout(() => { if (queue.length) sendStatus(3); }, 150);
+    }, 200);
   }
 
   // Valeurs des demandes, lues seulement si elles ont le bon type : jamais de
@@ -496,7 +525,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
         return;
       case 'remote.NextRequest':
         reply();
-        if (state === 'playing') { queue.shift(); state = 'infoscreen'; clearTimeout(timer); broadcast(); }
+        if (state === 'playing') { queue.shift(); state = 'infoscreen'; clearTimeout(timer); passed(); }
         return;
       default:
         if (id !== undefined) refuse('Unknown request');

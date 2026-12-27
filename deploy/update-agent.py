@@ -28,7 +28,7 @@ import uuid
 
 # Raised at each agent change that a reinstall from an older checkout must not
 # undo (install-update-agent.sh refuses to replace this agent by an older one).
-AGENT_VERSION = 2
+AGENT_VERSION = 3
 REPOSITORY = "jpfroud/karafun-plus"
 IMAGE = "ghcr.io/" + REPOSITORY
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
@@ -139,7 +139,10 @@ class Agent:
     def command(self, arguments, timeout=120, data=None):
         try:
             payload = {"stdin": data} if hasattr(data, "read") else {"input": data}
-            result = subprocess.run(arguments, cwd=self.deploy, capture_output=True,
+            # buildx keeps files of its own, by default in the home directory,
+            # read-only for this service (ProtectHome): it gets a private folder.
+            environment = {**os.environ, "BUILDX_CONFIG": str(self.private / "buildx")}
+            result = subprocess.run(arguments, cwd=self.deploy, capture_output=True, env=environment,
                                     timeout=timeout, check=False, **payload)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise UpdateError("Une commande de mise à jour n'a pas pu se terminer.") from error

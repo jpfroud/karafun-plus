@@ -97,11 +97,11 @@ function harness(limit) {
     globalThis.fixture = { sched, settings, handlers, sync, hosted, battleVote, publicState, staffState, analyze, sendStop, journalOutlook, karaokeOutlook, presenceCandidate,
       priorityPullCheck, getTracked: () => tracked, getPending: () => pending, setBridge: b => { bridge = b; } };
   `, context, { filename: 'server.js' });
-  const f = context.fixture, kf = { queue: [], current: null, sent: [], nextId: 1 };
+  const f = context.fixture, kf = { queue: [], current: null, sent: [], nextId: 1, plays: 0 };
   const push = (songId, singer, options = {}) => { kf.sent.push(songId); kf.queue.push({ queueId: kf.nextId++, songId, singer, title: `Titre ${songId}`, options }); };
   f.setBridge({ ready: true, connected: true, permissions: {}, protocol: 'kcs', raw: { configuration: {} }, events: [],
     get queue() { return kf.queue; }, get status() { return kf.current == null ? { state: 'idle' } : { state: 'playing', songPlaying: { queueId: kf.current } }; },
-    snapshot: () => ({ ready: true, events: [] }), battleModForSong: () => BATTLE_MOD, play() {}, next() {},
+    snapshot: () => ({ ready: true, events: [] }), battleModForSong: () => BATTLE_MOD, play() { kf.plays++; }, next() {},
     add: (songId, singer) => push(songId, singer), addBattle: songId => push(songId, '', { mod: BATTLE_MOD }),
     remove(id) { kf.queue = kf.queue.filter(item => item.queueId !== id); return Promise.resolve({ ok: true }); } });
   Object.assign(f.settings, { auto: true, autoPlay: false, pushDelaySec: 0 });
@@ -149,6 +149,37 @@ test('envoi automatique : cinq chansons sur cinq, la sixième attend, puis la fi
   assert.equal(f.kf.sent.length, 6, 'repart sans un geste');
   assert.deepEqual(names(f), waiting);
   assert.equal(Object.hasOwn(f.publicState(null, null), 'paused'), false);
+});
+
+test('limite atteinte avec un titre déjà dans KaraFun : il y garde sa place, ne part ni seul ni par « Lecture », puis repart', async () => {
+  const f = harness(null), press = body => f.handlers['POST /api/staff/kf'](null, null, body);
+  const tick = async () => { f.load(); await new Promise(resolve => setImmediate(resolve)); };
+  Object.assign(f.settings, { autoPlay: true, playDelaySec: 0 });
+  f.singers(3);
+  await tick(); f.start(); await tick();
+  assert.equal(f.kf.queue.length, 2, 'le suivant est déjà dans KaraFun');
+  f.limit = limitOf(0); // la soirée se ferme pendant la chanson
+  f.sync();
+  await press({ action: 'play' }); // chanson en cours : « Lecture » la reprend toujours
+  const before = f.kf.plays;
+  f.end();
+  const waiting = names(f);
+  await tick(); await tick(); await tick();
+  assert.equal(f.kf.plays, before, 'rien ne part seul');
+  await assert.rejects(press({ action: 'play' }), { message: 'La file est gardée. Elle repart dès que la soirée est ouverte.' });
+  assert.equal(f.kf.plays, before);
+  const state = f.publicState(null, null);
+  assert.deepEqual([state.paused, f.kf.queue.length, names(f)], [true, 1, waiting]);
+  assert.ok(state.queue.every(item => item.eta === null), 'aucune heure inventée');
+  assert.equal(f.journalOutlook({ ...f.analyze(), awaitingPresence: false }, Date.now()), 'song-allowance');
+  assert.equal(f.karaokeOutlook(), 'silent');
+  f.settings.autoPlay = false;
+  assert.equal(f.staffState(null).launchReminder, null, 'le bar n’est pas invité à la lancer');
+  f.settings.autoPlay = true;
+  f.limit = null; // la soirée rouvre
+  await tick(); await tick();
+  assert.ok(f.kf.plays > before, 'elle part sans un geste');
+  assert.deepEqual(names(f), waiting);
 });
 
 test('une chanson retirée avant de commencer rend sa place ; vider la file ou une nouvelle soirée ne rend rien', async () => {
@@ -225,7 +256,7 @@ test('boutons du bar : titre d’essai compté puis refusé, « Lecture » sans 
   assert.equal(f.staffState(null).songAllowance.left, 0);
   await press({ action: 'play' });
   f.end();
-  await assert.rejects(press({ action: 'play' }), /Votre chanson d’essai est passée\. La file est gardée/);
+  await assert.rejects(press({ action: 'play' }), /Ta chanson d’essai est passée\. La file est gardée/);
   await assert.rejects(press({ action: 'test-add', songId: 704 }), /La file est gardée/);
   assert.deepEqual(f.kf.sent, [702]);
 });
@@ -274,9 +305,14 @@ test('heures : seulement pour les chansons qui peuvent encore passer', () => {
 });
 
 // ------------------------------------------------------------- vrai serveur
-async function start(t, dir) {
-  const port = await choosePorts(3420), settings = serverEnv({ KARAOKE_HOST_DIR: dir });
-  const child = launch(['--demo', '--song-seconds', '4', '--no-open', '--port', String(port)], { env: settings, cwd: sandboxCopy() });
+async function start(t, dir, { songSeconds = 4, paused = false } = {}) {
+  const port = await choosePorts(3420), settings = serverEnv({ KARAOKE_HOST_DIR: dir }), cwd = sandboxCopy();
+  if (paused) { // le KaraFun d'un bar : il attend « Lecture » entre deux chansons
+    const file = path.join(cwd, 'fake-karafun.js'), code = fs.readFileSync(file, 'utf8');
+    assert.match(code, /autoplay = true/);
+    fs.writeFileSync(file, code.replace('autoplay = true', 'autoplay = false'));
+  }
+  const child = launch(['--demo', '--song-seconds', String(songSeconds), '--no-open', '--port', String(port)], { env: settings, cwd });
   t.after(() => child.stop());
   const base = `http://127.0.0.1:${port}`, phones = `http://127.0.0.1:${port + 1}`;
   for (let i = 0; !await fetch(`${base}/healthz`).then(r => r.ok, () => false); i++) {
@@ -294,6 +330,42 @@ async function start(t, dir) {
 async function until(read, wanted, what) {
   for (let i = 0; i < 300; i++) { const seen = await read(); if (wanted(seen)) return seen; await new Promise(resolve => setTimeout(resolve, 100)); }
   assert.fail(`jamais arrivé : ${what}`);
+}
+
+// Nora chante, Karim attend dans KaraFun : lecture automatique, sans délai.
+async function noraThenKarim(t, dir, songSeconds) {
+  put(dir, {});
+  const server = await start(t, dir, { songSeconds, paused: true }), { phones, staff, state } = server;
+  await staff('/api/staff/settings', { auto: true, autoPlay: true, pushDelaySec: 0, playDelaySec: 0, requirePresence: false });
+  for (const [id, name, songId] of [['1', 'Nora', 1], ['2', 'Karim', 2]]) {
+    await staff('/api/staff/table', { id, headcount: 4 });
+    const [, , table, access] = new URL((await state()).tables.find(x => String(x.id) === id).url).pathname.split('/');
+    const phone = async (route, body) => (await fetch(phones + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table, access, ...body }) })).json();
+    const me = await phone('/api/table/person', { name });
+    await phone('/api/table/song', { personId: me.id, token: me.token, song: { songId, title: `Titre ${songId}`, artist: 'Artiste' } });
+  }
+  await until(state, s => onStage(s) === 'Nora' && s.queue.some(q => q.name === 'Karim' && q.source === 'karafun'), 'Nora chante, Karim est dans KaraFun');
+  return server;
+}
+const onStage = s => s.stage?.singers[0]?.name || null;
+
+for (const [how, songSeconds] of [['« Passer »', 120], ['fin de la chanson', 8]]) {
+  test(`vrai serveur, limite atteinte puis ${how} : la suivante, annoncée un instant en lecture, ne compte pas et ne part pas`, async t => {
+    const dir = folder(t), { staff, state } = await noraThenKarim(t, dir, songSeconds);
+    const solos = s => s.people.find(p => p.name === 'Karim').stages?.solo || 0;
+    put(dir, { songAllowance: { ref: 'd-9', max: 1, used: 1, link: LINK } });
+    await until(state, s => s.songAllowance?.left === 0, 'la limite');
+    if (songSeconds === 120) await staff('/api/staff/kf', { action: 'next' });
+    await until(state, s => onStage(s) !== 'Nora', 'Nora a fini');
+    // Assez longtemps pour que l'application ait le temps de relancer.
+    const seen = new Set();
+    for (let i = 0; i < 80; i++) { seen.add(onStage(await state())); await new Promise(resolve => setTimeout(resolve, 100)); }
+    assert.deepEqual([...seen], [null], 'personne ne monte sur scène');
+    const held = await state();
+    assert.deepEqual([held.queue.map(q => [q.name, q.source]), solos(held), (await staff('/api/staff/report')).songAllowance.used], [[['Karim', 'karafun']], 0, 1]);
+    put(dir, {});
+    assert.equal(solos(await until(state, s => onStage(s) === 'Karim', 'Karim à la réouverture')), 1, 'un seul passage');
+  });
 }
 
 test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause des clients, le rapport, puis la reprise', async t => {
@@ -317,8 +389,8 @@ test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause d
   const widths = [320, 390, 1366], shots = process.env.KARAOKE_CAPTURES;
   const bars = browser ? await Promise.all(widths.map(width => open(`${base}/staff?key=${key}`, width))) : [];
   for (const page of bars) {
-    await page.waitForFunction(() => document.getElementById('allowanceLine')?.textContent.startsWith('Essai : encore 1 chanson.'));
-    assert.equal(await page.getAttribute('#allowanceLine a', 'href'), LINK.url);
+    await page.waitForFunction(() => document.getElementById('eveningLine')?.textContent.startsWith('Encore 1 chanson pour tes essais.'));
+    assert.equal(await page.getAttribute('#eveningLine a', 'href'), LINK.url);
     assert.equal(await page.locator('[data-alert="allowance"]').count(), 0);
     if (shots) await page.screenshot({ path: path.join(shots, `reste-${page.viewportSize().width}.png`) });
   }
@@ -335,15 +407,16 @@ test('vrai serveur, trois largeurs : la ligne, le bloc et son bouton, la pause d
   for (const [i, page] of bars.entries()) {
     const block = page.locator('[data-alert="allowance"]');
     await block.waitFor();
-    assert.match(await block.locator('span').first().textContent(), /^Vos 2 chansons d’essai sont passées\. La file est gardée, elle reprend dès que la soirée est ouverte\.$/);
+    assert.match(await block.locator('span').first().textContent(), /^Tes 2 chansons d’essai sont passées\. La file est gardée, elle reprend dès que la soirée est ouverte\.$/);
     assert.deepEqual([await block.locator('a.primary').getAttribute('href'), await block.locator('.alert-close').count()], [LINK.url, 0]);
-    assert.deepEqual([await page.locator('#allowanceLine').isVisible(), await fits(page)], [false, true], `${widths[i]} px`);
+    assert.deepEqual([await page.locator('#eveningLine').isVisible(), await fits(page)], [false, true], `${widths[i]} px`);
     if (shots) await page.screenshot({ path: path.join(shots, `bar-${widths[i]}.png`) });
   }
   const clients = browser ? await Promise.all(widths.map(width => open(`${phones}/t/${table}/${access}`, width))) : [];
   for (const [i, page] of clients.entries()) {
     await page.locator('#breakBox').waitFor();
     assert.match(await page.textContent('#breakBox'), /Petite pause\.?\s*La file est gardée, elle reprend bientôt\./);
+    assert.equal(await page.textContent('#stageWhat'), '', '« Petite pause. » une seule fois');
     assert.equal(await fits(page), true, `${widths[i]} px`);
     if (shots) await page.screenshot({ path: path.join(shots, `client-${widths[i]}.png`) });
   }
@@ -400,7 +473,26 @@ test('en navigateur, accès fini : le texte de l’hébergeur dans le bloc, un s
   await shows({ clientAccess: access, songAllowance: { ...none, link: undefined } }, [kept, [access.link.url], 0, 'Soirée pas encore ouverte. Ouvrir la soirée'], 'bloc sans bouton : la ligne garde le sien');
   await shows({ clientAccess: access, message }, [undefined, [access.link.url, message.link.url], 1, 'Soirée pas encore ouverte. Ouvrir la soirée'], 'sans limite : comme avant');
   await shows({ songAllowance: { ref: 'd-3', max: 1, used: 1, link: LINK }, message },
-    ['Votre chanson d’essai est passée. La file est gardée, elle reprend dès que la soirée est ouverte.', [LINK.url, message.link.url], 1, ''], 'chansons d’essai passées : comme avant');
+    ['Ta chanson d’essai est passée. La file est gardée, elle reprend dès que la soirée est ouverte.', [LINK.url, message.link.url], 1, ''], 'chansons d’essai passées : comme avant');
+
+  // Avant la soirée, des essais restent : une ligne, un lien.
+  await shows({ clientAccess: access, songAllowance: { ref: 'd-4', max: 5, link: LINK } },
+    [undefined, [access.link.url], 0, 'Soirée pas encore ouverte. Encore 5 chansons pour tes essais. Ouvrir la soirée'], 'des essais restent');
+  assert.equal(await page.locator('.one-night a:visible').count(), 1);
+  // Fin de la soirée : elle n'est pas « pas encore ouverte », même un instant, tant
+  // que le fichier n'est pas réécrit, puis juste après.
+  await page.evaluate(() => { window.said = []; const line = document.getElementById('eveningLine');
+    new MutationObserver(() => window.said.push(line.textContent)).observe(line, { childList: true, characterData: true, subtree: true }); });
+  put(dir, { clientAccess: { ...access, open: true }, serviceEndsAt: new Date(Date.now() + 8000).toISOString() });
+  await page.waitForFunction(() => /^Soirée ouverte/.test(document.getElementById('eveningLine').textContent));
+  await page.waitForFunction(() => document.getElementById('eveningLine').hidden);
+  await page.locator('[data-alert="service"]').waitFor();
+  await shows({ clientAccess: access, songAllowance: { ref: 'd-5', max: 5, link: LINK } },
+    [undefined, [access.link.url], 0, 'Soirée finie. Encore 5 chansons pour tes essais. Ouvrir la soirée'], 'soirée fermée');
+  await page.waitForTimeout(2500);
+  put(dir, { clientAccess: access, songAllowance: none });
+  await page.locator('[data-alert="allowance"]').waitFor();
+  assert.ok(!(await page.evaluate(() => window.said)).some(text => /pas encore/.test(text)), 'la ligne n’a pas clignoté');
 
   // Le guide, ouvert par-dessus, dit la même chose.
   put(dir, { songAllowance: none, message });

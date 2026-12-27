@@ -43,6 +43,17 @@ async function demo(t, from) {
   return { ...app, until, table, access, read, sorties: () => fs.existsSync(left) ? fs.readFileSync(left, 'utf8') : '' };
 }
 
+test('le faux KaraFun suit la langue du bar, comme les deux domaines du vrai', async t => {
+  const { startFakeKaraFun } = require('../fake-karafun');
+  const names = async (lang, port) => {
+    const kf = await startFakeKaraFun({ port, lang });
+    t.after(() => kf.close());
+    return (await (await fetch(`${kf.base}/123456/?type=top`)).json()).map(list => list.name);
+  };
+  assert.deepEqual(await names('fr', 4411), ['Les plus chantées', 'Les plus chantées en français', 'Les plus chantées en anglais']);
+  assert.deepEqual(await names('en', 4412), ['Top songs', 'Top English', 'Top French']);
+});
+
 test('catalogue de la démo : cinq onglets remplis par le faux KaraFun, rien vers karafun.com', async t => {
   const app = await demo(t, 3410);
   const state = await app.read(`/api/state?table=${app.table}&access=${app.access}`);

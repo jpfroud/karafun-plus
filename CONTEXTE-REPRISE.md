@@ -64,6 +64,7 @@ Le détail de ce que [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) résume, modul
   - KaraFun garde l'ancienne connexion plus de 15 min après un arrêt, même propre, et ne rend un nom qu'au même appareil. Il le reconnaît au cookie `remote_uid` que donne la page de la télécommande. La file le garde donc avec son nom (`data/karafun-login.json`, `device`) et le rend à la page suivante : nom accepté en 0,1 s. Le même vaut pour `karafun.com` et `karafun.fr`, que la file essaie tour à tour. Sans lui, chaque démarrage perdait KaraFun deux minutes, puis le nom et ses droits. Ce cookie ne va ni dans un journal ni sur une page.
   - KaraFun envoie sa file et la lecture (`ready`) avant de répondre au nom, et refuse toute commande tant qu'il ne l'a pas accepté. `bridge.awaitingName` les retient donc : `_checkCommands` dans `karafun.js`, `commandsHeld()` et `sendStop()` (`name`) dans `server.js`. Un titre choisi pendant ce temps part ensuite une seule fois, au lieu de finir en « Envoi à vérifier » ; un réglage de titre répond « pas encore envoyé », comme pendant l'alerte d'un message illisible.
   - Les droits reçus avant le nom sont ceux d'un participant sans nom. Rien n'en est conclu (`rightsPending`), ni alerte de réglage, ni envoi automatique coupé, ni réglages de titre dits refusés, jusqu'au nom accepté, puis 2 s au plus : KaraFun envoie alors ceux de la file.
+  - Nom tenu par un autre appareil (page lue par le navigateur du bar, soirée d'essai du 27 décembre 2026) : KaraFun ne le rend pas avant un quart d'heure. Les deux minutes d'attente sont le choix de la file, pas celui de KaraFun, parce que les droits d'administrateur sont donnés à un nom. Quand KaraFun donne déjà tous ses droits à un participant sans nom (`_nameIsFree`), rien ne dépend du nom : la file en prend un autre tout de suite, une fois par connexion, sans avis. Sinon elle attend, avec une ligne et un compte à rebours ; l'avis du nouveau nom s'efface dès que KaraFun accepte ses commandes.
   - Deux connexions du même appareil : KaraFun ferme la plus ancienne avec le code 4090. Un dossier `data/` copié ferait donc deux files qui se coupent sans fin. La file connectée depuis une minute revient sous son nom ; celle qui vient d'arriver, coupée à son tour, prend un nom et un appareil à elle, une fois par lancement.
 - Dans `server.js`, une route qui change la soirée appelle `syncAfterChange()`, jamais `sync()` directement (seule l'inscription, `joinPersonDurably`, garde son propre filet autour de `sync()`), et relit KaraFun par `routeRead(lecture, repli)` : une panne de la mise à jour est notée (`noteSyncFailure`), le geste reste fait et l'enveloppe des POST enregistre la soirée ; hors requête, `safeSync()`.
 - Un repli qui finit dans la soirée enregistrée doit en avoir la forme (empreinte `NATIVE_UNREAD` d'un changement manuel du bar), sinon la reprise refuse la sauvegarde et le serveur ne redémarre plus ; de même, pendant l'alerte, un retrait de KaraFun décidé d'après une vue peut-être figée est noté puis envoyé à la première vue lisible (envoi annulé, duo noté pendant un envoi).
@@ -146,7 +147,7 @@ Le détail de ce que [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) résume, modul
   - `forgetDefaults()` garde les chœurs changés depuis le démarrage du pont (`_backingChanged`, jamais remis à faux, même après une session perdue : file, options d'un titre, réglage en direct, titre vu à une autre valeur que la valeur connue sans remise ; une valeur reprise de la sauvegarde ne compte pas) : ceux que KaraFun garde d'un titre ne sont alors jamais relevés, seulement une remise au chargement.
   - Sans chœurs changés, le titre suivant redonne la valeur, provisoire.
 - `night-state.js` : sauvegarde de la soirée et reprise après crash (compteurs dérivés en désaccord, que l'application en marche tolère, réparés au lieu de refuser toute la soirée : un `lastAppearanceTurn` au-dessus de `appearanceSerial` ramené au compteur, une personne du tour inconnue oubliée ; chaque réparation est rendue dans `warnings` et notée au journal du serveur par `main()`, « Sauvegarde de soirée réparée : … » ; une valeur qui n'est pas un entier positif reste refusée).
-- `catalog.js` : recherche dans le catalogue KaraFun.
+- `catalog.js` : recherche dans le catalogue KaraFun. KaraFun choisit la langue de ses listes par le domaine (français sur karafun.fr, anglais sur karafun.com), jamais par `Accept-Language` : `catalogBases` met celui de la langue du bar en premier (`KARAOKE_LANG`, français par défaut), et le catalogue y revient 5 minutes après une panne.
 
 ### Journal et bornes des soirées
 
@@ -753,6 +754,7 @@ Demande du gérant du 25 décembre 2026 : prévenir quand un réglage de sa fich
 - Le bar laisse rejoindre les participants et démarre la Battle lui-même.
 - La lecture automatique ne doit ni démarrer la Battle, ni lancer aussitôt le titre suivant après les résultats.
 - Une Battle ajoutée directement dans KaraFun doit également entraîner cette pause.
+- « Passer » : KaraFun annonce un instant le titre suivant en lecture (état 4), le charge (2), puis attend (3), relevé le 27 décembre 2026. À la fin naturelle : 1 et 4 ensemble, dans un ordre qui varie, puis 3 une seconde après. Un titre qui en suit un autre sans avoir été vu en 2 ou 3 n’est donc sur scène qu’après 3 s dans l’état 4 (`_startInDoubt`, karafun.js), sinon il comptait comme chanté.
 - Reprise : KaraFun ignore « Lecture » reçue pendant le chargement du titre et le garde en pause (état 3, relevé le 25 décembre 2026). `syncBattle` la redemande une fois, après `BATTLE_SETTLE_MS`.
 
 #### Droits des invités de KaraFun
@@ -972,6 +974,9 @@ Un hébergeur peut faire tourner un exemplaire de l'application par bar (`lib/ho
 - un seul fichier, déposé par l'hébergeur et relu en marche, plutôt que des variables : un message ou une heure de fin change sans redémarrage ;
 - le nom du bar proposé cède la place au premier enregistrement du bar ;
 - l'annonce de fin de service informe seulement : elle ne ferme ni ne vide la file ;
+- limite de chansons atteinte (`allowanceHoldsHead`) : la chanson en cours finit, et un titre déjà dans KaraFun y garde sa place sans partir, ni seul ni par « Lecture ». Il part dès que la soirée est rouverte. Une relance de la chanson déjà comptée reste permise ;
+- soirée fermée pendant que des téléphones sont ouverts : la page reconnaît trois réponses de l'hébergeur (docs/MODE-HEBERGE.md), jamais n'importe quel 403, et ne montre alors plus rien de la soirée ;
+- le mot « hébergeur » n'est écrit nulle part où le bar le lit : personne ne sait que c'est son abonnement. Une seule ligne sous le titre dit l'état de la soirée, avec un seul lien ;
 - message, lien de retour et fin de service ne sont envoyés qu'à la page du bar ;
 - l'hébergeur met à jour, donc la carte « Mise à jour » et sa route sont fermées.
 

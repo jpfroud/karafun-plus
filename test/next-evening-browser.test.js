@@ -18,7 +18,7 @@ test('du réglage à l’affiche : le bar touche un jour, tout le monde lit la m
   const host = fs.mkdtempSync(path.join(os.tmpdir(), 'karaoke-hebergeur-')), ahead = Date.parse('2032-01-07T19:00:00+01:00') - Date.now();
   t.after(() => fs.rmSync(host, { recursive: true, force: true, maxRetries: 3 }));
   const open = async is => {
-    fs.writeFileSync(path.join(host, 'n.json'), JSON.stringify({ clientAccess: { open: is } }));
+    fs.writeFileSync(path.join(host, 'n.json'), JSON.stringify({ clientAccess: { open: is }, ...(is ? { serviceEndsAt: '2032-01-08T02:00:00+01:00' } : {}) }));
     fs.renameSync(path.join(host, 'n.json'), path.join(host, 'hebergeur.json'));
     for (let i = 0; bar && ((await bar.scan(row)).status === 200) !== is; i++) { assert.ok(i < 100); await new Promise(resolve => setTimeout(resolve, 100)); }
   };
@@ -64,7 +64,9 @@ test('du réglage à l’affiche : le bar touche un jour, tout le monde lit la m
 
   // Soirée fermée : le QR collé sur la table, et l'écran de salle.
   await open(false);
-  await says(await page(clients + new URL(row.url).pathname, { width: 320 }), 'next', 'Prochain karaoké : vendredi 9 janvier, 20 h 30');
+  const scanned = await page(clients + new URL(row.url).pathname, { width: 320 });
+  await says(scanned, 'title', 'Le karaoké est fini pour ce soir.');
+  await says(scanned, 'next', 'Prochain karaoké : vendredi 9 janvier, 20 h 30');
   const screen = await page(`${clients}/ecran`, { width: 1280 });
   await screen.waitForFunction(() => /^[A-Z]{4}$/.test(document.getElementById('code').textContent));
   assert.equal((await bar.staff('/api/staff/room-screen', { action: 'link', code: await screen.textContent('#code') })).status, 200);

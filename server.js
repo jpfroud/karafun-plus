@@ -60,7 +60,7 @@ const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent, clientKey } = require('./private-event');
-const { Catalog } = require('./catalog');
+const { Catalog, catalogBases } = require('./catalog');
 const { BattleVote, VOTE_DURATION_MS, COOLDOWN_MS, REJECTED_COOLDOWN_MS, MIN_VOTERS } = require('./battle-vote');
 const { NightStateStore, snapshotNight, restoreNight, FULL_RESTORE_SINCE, PHONE_LIMIT_MAX } = require('./night-state');
 const { DEFAULT_REPEAT_MIN, songNotice, queueRepeats } = require('./song-repeats');
@@ -365,7 +365,8 @@ function rememberedCode() {
   try {
     const saved = JSON.parse(fs.readFileSync(CODE_FILE, 'utf8'));
     return { code: String(saved.code || '').replace(/\D/g, ''), answered: saved.answered !== false, ever: saved.ever !== false,
-      released: ['bar', 'host'].includes(saved.released) ? saved.released : null, hostEvening: saved.hostEvening === true };
+      released: ['bar', 'host'].includes(saved.released) ? saved.released : null, hostEvening: saved.hostEvening === true,
+      hostClosedAt: Number.isFinite(saved.hostClosedAt) ? saved.hostClosedAt : null };
   } catch (error) { return { code: '', answered: false, ever: error.code !== 'ENOENT' }; } // abîmé : un code avait été saisi
 }
 const REMEMBERED = rememberedCode();
@@ -383,6 +384,9 @@ let karafunReleased = CODE === REMEMBERED.code && (REMEMBERED.released !== 'host
 // Une soirée est ouverte chez l'hébergeur ; gardé aussi, pour voir au démarrage
 // une fermeture faite pendant que l'application était arrêtée.
 let hostEvening = REMEMBERED.hostEvening === true;
+// Fin de la dernière soirée de l'hébergeur, pour dire « finie » plutôt que « pas
+// encore ouverte » pendant EVENING_JUST_ENDED_MS (eveningJustEnded).
+let hostClosedAt = REMEMBERED.hostClosedAt ?? null, hostFollowed = false;
 const LOG_DIR = path.join(STORE, 'journal');
 fs.mkdirSync(LOG_DIR, { recursive: true });
 // Mode serveur : clé persistante (lien du bar stable). Mode PC : tirée à chaque démarrage.
@@ -1043,7 +1047,8 @@ function saveNight({ required = false, replaceBoth = false } = {}) {
 function rememberCode() {
   if (DEMO || !CODE) return;
   writeSmallFile(CODE_FILE, JSON.stringify({ code: CODE, answered: codeAnswered, ever: anyCodeAnswered,
-    ...(karafunReleased ? { released: karafunReleased } : {}), ...(hostEvening ? { hostEvening } : {}) }), { disk: fs });
+    ...(karafunReleased ? { released: karafunReleased } : {}), ...(hostEvening ? { hostEvening } : {}),
+    ...(hostClosedAt ? { hostClosedAt } : {}) }), { disk: fs });
 }
 function noteCodeAnswered() {
   if (codeAnswered || !CODE || !bridge?.ready || bridge.code !== CODE) return;
@@ -1628,17 +1633,30 @@ function noteTestsSeen(q) {
 // ni une Battle ajoutés dans KaraFun, pas la relance d'un titre déjà compté.
 function countSongStarted(current) {
   if (!songAllowance.limited()) return;
-  const tr = tracked.find(item => isOnStage(item, current)), id = String(current.queueId ?? ''), battle = battleVote.automation;
-  const ours = tr || current.singer === TEST_SINGER ||
+  const key = countedAs(current, tracked.find(item => isOnStage(item, current)));
+  if (key) songAllowance.started(key);
+}
+// Ce qui reconnaît un titre de l'application dans le compte ; null pour un autre.
+function countedAs(item, tr) {
+  const id = String(item.queueId ?? ''), battle = battleVote.automation;
+  const ours = tr || item.singer === TEST_SINGER ||
     (battle?.sentAt != null && [battle.queueId, battle.plainId, battle.modeTarget].some(sent => sent != null && String(sent) === id));
-  if (ours) songAllowance.started(tr?.sel.song.entryId || `${id}:${current.songId}`);
+  return ours ? tr?.sel.song.entryId || `${id}:${item.songId}` : null;
+}
+// Limite atteinte (soirée fermée, essai fini) alors que le prochain titre est déjà
+// dans KaraFun : il y garde sa place et ne part ni seul, ni par « Lecture ».
+function allowanceHoldsHead({ upcoming }) {
+  const head = upcoming[0];
+  if (!head || !songAllowance.limited()) return false;
+  const key = countedAs(head, tracked.find(item => String(item.queueId) === String(head.queueId)));
+  return !!key && songAllowance.over(key);
 }
 // Même phrase que le bloc de la page du bar (staff.html, allowanceEnd).
 function allowanceRefusal() {
   const { max, left } = songAllowance.view();
   if (left > 0) return 'La dernière chanson d’essai est déjà dans KaraFun. La file est gardée, elle reprend dès que la soirée est ouverte.';
   if (max === 0) return 'La file est gardée. Elle repart dès que la soirée est ouverte.';
-  return `${max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
+  return `${max === 1 ? 'Ta chanson d’essai est passée.' : `Tes ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`;
 }
 
 // Attente de la fin de soirée (A2, « Rien vers KaraFun tant qu'elle attend ») :
@@ -1953,7 +1971,7 @@ function syncBattle({ current, upcoming, q }, now) {
     // attend un message lisible (ou le nom de la file accepté).
     if (current && !isBattleItem(current)) {
       battleVote.updateAutomation('released');
-    } else if (!state.resumePlaySentAt && upcoming.length && !current && !commandsHeld()) {
+    } else if (!state.resumePlaySentAt && upcoming.length && !current && !commandsHeld() && !allowanceHoldsHead({ upcoming })) {
       const first = upcoming[0];
       if (!isBattleItem(first)) {
         try {
@@ -1964,7 +1982,7 @@ function syncBattle({ current, upcoming, q }, now) {
       }
     } else if (state.resumePlaySentAt && !state.resumePlayRetryAt && now - state.resumePlaySentAt >= BATTLE_SETTLE_MS &&
         now - state.resumePlaySentAt <= RESTART_START_TIMEOUT_MS && bridge.status?.kcsState === 3 && upcoming.length &&
-        !current && !commandsHeld() && !isBattleItem(upcoming[0])) {
+        !current && !commandsHeld() && !isBattleItem(upcoming[0]) && !allowanceHoldsHead({ upcoming })) {
       // « Lecture » arrivée pendant le chargement du titre : KaraFun l'ignore
       // et garde le titre chargé, en pause (état 3, vu le 25 décembre 2026).
       // Le bar a déjà donné son accord : elle repart, une seule fois, et jamais
@@ -3249,10 +3267,10 @@ function sync() {
 }
 
 // Le titre en tête de KaraFun peut partir, lancé seul (sync) ou par le bar
-// (launchReminder) : ni vidage, ni fin de soirée due, ni Battle qui garde la
-// file, et ses chanteurs sont là (« Je suis là » compris quand il est demandé).
+// (launchReminder) : ni vidage, ni fin de soirée due, ni limite atteinte, ni
+// Battle qui garde la file, et ses chanteurs sont là (« Je suis là » compris quand il est demandé).
 function headCanStart(queue, owner) {
-  return !settings.queueClearPending && !eveningEndHolds() &&
+  return !settings.queueClearPending && !eveningEndHolds() && !allowanceHoldsHead(queue) &&
     (!battleVote.automation || battleVote.automation.status === 'released' || songBeforeBattle(queue)) &&
     !!owner && !owner.cancelled && !owner.pulled && !owner.absent && owner.sel.ids.every(pid => sched.people.has(pid)) &&
     (!sched.opts.requirePresence || !!owner.sel.presenceConfirmed || sched.confirmedForTurn(owner.sel.ids));
@@ -3408,7 +3426,7 @@ function journalOutlook({ current, upcoming, awaitingPresence }, now) {
     else if (closingBlocksStart(null, 0, now)) blocker = 'closing';
     else if (recoveredPending) blocker = 'recovered-pending';
     else if (permissionPause) blocker = 'permission';
-    else if (!upcoming.length && !pending && songRoom() <= 0 && readyTurns().length) blocker = 'song-allowance';
+    else if (allowanceHoldsHead({ upcoming }) || (!upcoming.length && !pending && songRoom() <= 0 && readyTurns().length)) blocker = 'song-allowance';
     // Titre devant la Battle (songBeforeBattle) : il peut partir, l'attente
     // a sa cause ordinaire (relecture du 1er décembre 2026).
     else if (battleHoldsQueue() && !songBeforeBattle({ current, upcoming })) blocker = 'battle-hold';
@@ -4223,6 +4241,15 @@ function firstPassage(sel, sent) {
   });
 }
 
+// « Léa accepte de chanter… » : montré tant que ce duo est à venir, plus une fois
+// commencé, retiré ou défait.
+const DUO_AGREED = new Set(['duoAccepted', 'duoAdded', 'joinAccepted', 'openAccepted', 'openAutoChosen']);
+function duoAhead(p, { name, title }) {
+  const isIt = (ids, song) => ids.includes(p.id) && song?.title === title && ids.some(id => id !== p.id && sched.people.get(id)?.name === name);
+  return [...sched.people.values()].some(owner => sched.songsOf(owner).some(song => song.duet?.state === 'accepted' && isIt([owner.id, song.duet.partnerId], song))) ||
+    [...tracked.filter(tr => !tr.cancelled && notYetPlayed(tr)), pending].some(sent => !!sent && isIt(sent.sel.ids, sent.sel.song));
+}
+
 // `managed` : personnes gérées par le téléphone qui demande, seules à
 // recevoir leurs messages (voir Scheduler#notify).
 function publicState(person, tableId, managed = null) {
@@ -4241,13 +4268,15 @@ function publicState(person, tableId, managed = null) {
   // même fin de scène (stageFreeAt) ; sinon, le passage moyen. Écart compris.
   // Chansons permises par l'hébergeur : pas d'heure pour celles qui n'ont plus de place.
   const room = songRoom();
-  const paused = room <= 0 && !upcoming.length && !pending;
+  const paused = room <= 0 && ((!upcoming.length && !pending) || allowanceHoldsHead({ upcoming }));
+  // KaraFun lâché par le bar, ou soirée fermée : aucune heure ne tient non plus.
+  const timeless = paused || !!karafunReleased;
   const firstFreeAt = !current ? Date.now() : closingAt() != null ? stageFreeAt(current)
     : (curTr && curTr.startedAt) ? curTr.startedAt + step : Date.now() + slot / 2 + gap;
   const stage = current ? describe(current, byQid) : null;
   if (stage) stage.progress = stageProgressView(current, stage.kind, Date.now());
   const queue = upcoming.map((it, i) => ({ ...describe(it, byQid),
-    source: 'karafun', pos: i + 1, eta: firstFreeAt + i * step,
+    source: 'karafun', pos: i + 1, eta: timeless ? null : firstFreeAt + i * step,
     waitingPresence: i === 0 && presence?.source === 'karafun' && presenceMissingIds.size > 0,
     name: byQid.has(it.queueId) ? passageNames(byQid.get(it.queueId).sel) :
       withoutSoloGroup(it.singer || (isBattleItem(it) ? 'Battle collective' : 'KaraFun')),
@@ -4257,7 +4286,7 @@ function publicState(person, tableId, managed = null) {
     isNew: byQid.has(it.queueId) && firstPassage(byQid.get(it.queueId).sel, true),
   }));
   if (pending) queue.push({ source: 'envoi', ours: true, queueId: null,
-    pos: queue.length + 1, eta: firstFreeAt + queue.length * step,
+    pos: queue.length + 1, eta: timeless ? null : firstFreeAt + queue.length * step,
     singer: shownLabel(pending.sel), name: passageNames(pending.sel),
     title: pending.sel.song.title, artist: pending.sel.song.artist,
     ids: pending.sel.ids, kind: pending.sel.kind, song: fmtSong(pending.sel.song), singers: singersOf(pending.sel.ids),
@@ -4266,7 +4295,7 @@ function publicState(person, tableId, managed = null) {
   // plus tard. Seul le prochain reçoit l'alerte et bloque l'envoi réel.
   const ready = sched.presenceView(pending ? (pending.sel.consumedIds || pending.sel.ids) : [], pending ? pending.sel : null);
   for (const [i, v] of ready.entries()) queue.push({ source: 'helper', ours: true, queueId: null,
-    pos: queue.length + 1, eta: i < room ? firstFreeAt + queue.length * step : null,
+    pos: queue.length + 1, eta: i < room && !timeless ? firstFreeAt + queue.length * step : null,
     singer: v.label, name: v.name, title: v.song.title, artist: v.song.artist,
     id: v.ids[0], ids: v.ids, kind: v.kind, song: fmtSong(v.song), table: v.table, tableId: v.tableId,
     singers: singersOf(v.ids),
@@ -4485,7 +4514,7 @@ function publicState(person, tableId, managed = null) {
       duet: p.duet?.state === 'open' ? { state: 'open' } : p.duet ? { partnerName: sched.people.get(p.duet.partnerId)?.name || 'Un chanteur',
         state: p.duet.state } : p.duetOf ? { partnerName: sched.people.get(p.duetOf)?.name || 'Un chanteur',
         state: 'accepted', asPartner: true } : null,
-      ...(managed?.has(p.id) ? { inbox: sched.inboxOf(p).map(n => ({ id: n.id, kind: n.kind, params: n.params, at: n.at })) } : {}),
+      ...(managed?.has(p.id) ? { inbox: sched.inboxOf(p).filter(n => !DUO_AGREED.has(n.kind) || duoAhead(p, n.params)).map(n => ({ id: n.id, kind: n.kind, params: n.params, at: n.at })) } : {}),
       // Réglages de titre : seul l'auteur du titre les change, avant son début.
       // `lock` dit pourquoi le téléphone ne peut plus : 'duo' (partenaire),
       // 'started' (commencé ou sur scène), 'leaving' (sort de KaraFun). La
@@ -4698,7 +4727,7 @@ function staffState(req) {
     // Logo d'avant ses icônes, ou qui vient de changer : la page du bar les dessine.
     ...(barIdentity.iconMissing() ? { barIconMissing: true } : {}),
     // Mode hébergé : réservé au bar, absent sinon.
-    ...(hosted.enabled ? { hosted: hosted.view() } : {}),
+    ...(hosted.enabled ? { hosted: { ...hosted.view(), finished: eveningJustEnded() } } : {}),
     ...(clientLink.view() ? { clientLink: clientLink.view() } : {}),
     ...(nextEvening.view() ? { nextEvening: nextEvening.view() } : {}),
     ...(songAllowance.limited() ? { songAllowance: songAllowance.view(songsSent()) } : {}),
@@ -5291,6 +5320,12 @@ function closedBar() {
   return next ? { name: null, logo: null, ...bar, next } : bar;
 }
 
+const EVENING_JUST_ENDED_MS = 12 * 60 * 60 * 1000; // « fini pour ce soir », puis « pas encore commencé »
+// Une vraie soirée de l'hébergeur, pas un essai fait avant elle (followHostEvening,
+// que la minuterie n'a peut-être pas encore passé : `hostEvening`).
+const eveningJustEnded = () => hosted.access().open === false &&
+  (hostEvening || (hostClosedAt !== null && Date.now() - hostClosedAt < EVENING_JUST_ENDED_MS));
+
 // QR de table imprimé une seule fois, scanné : l'accès du soir à sa table. La
 // table s'ouvre au premier scan ; partie, elle se rouvre neuve et les liens des
 // clients d'avant restent morts. Rien d'autre ne crée de table : ni la lecture
@@ -5304,7 +5339,9 @@ function openLastingTable(req, res, body) {
     throw Object.assign(new Error('Ce QR ne sert plus. Demande le nouveau QR au bar.'), { code: 'TABLE_ACCESS', place: devicePlace(req, res) });
   }
   if (hosted.access().open === false) {
-    throw Object.assign(new Error('Le karaoké n’a pas encore commencé.'), { code: 'NOT_OPEN', status: 409, bar: closedBar() });
+    const bar = closedBar(), finished = eveningJustEnded();
+    throw Object.assign(new Error(finished ? 'Le karaoké est fini pour ce soir.' : 'Le karaoké n’a pas encore commencé.'),
+      { code: 'NOT_OPEN', status: 409, bar, next: bar?.next, finished });
   }
   let table = sched.table(id, false);
   if (!table || !access.get(id) || (table.headcount == null && !table.individual)) {
@@ -7410,6 +7447,7 @@ function karaokeOutlook() {
   if (current) return 'singing';
   if (closingBlocksStart(null)) return 'silent';
   if (isBattleItem(upcoming[0]) || battleStarting() || battleVote.automation?.status === 'after') return 'battle';
+  if (allowanceHoldsHead({ upcoming })) return 'silent';
   if (upcoming.length || (pending && !pending.cancelled)) return 'between';
   // presenceView compte aussi les chanteurs qui doivent encore confirmer
   // « Je suis là » : la file n'est pas vide pour autant.
@@ -7520,6 +7558,11 @@ async function playKaraFun({ queueId = null } = {}) {
       if (commandsHeld() || eveningEndHolds() || !settings.autoPlay || current || !head ||
           String(head.queueId) !== String(queueId) || !tr || tr.cancelled || tr.pulled || tr.absent || closingBlocksStart(null)) return false;
     }
+    const seen = analyze();
+    if (!seen.current && allowanceHoldsHead(seen)) {
+      if (queueId != null) return false;
+      throw new Error(allowanceRefusal());
+    }
     bridge.play();
     return true;
   })();
@@ -7589,15 +7632,15 @@ async function spotifyTick() {
 // Le catalogue essaie les deux domaines KaraFun comme la recherche, en gardant
 // d'une requête à l'autre celui qui a répondu : refait seulement si le code ou
 // la liste des domaines change. Au bar, un des domaines refusait les sélections (HTTP 403).
+// Langue des listes de KaraFun (catalogBases, catalog.js) : français, sauf KARAOKE_LANG=en.
+const CATALOG_LANG = String(process.env.KARAOKE_LANG || '').trim().toLowerCase() === 'en' ? 'en' : 'fr';
 let catalogApi = null;
 let catalogKey = '';
 const CATALOG_FAILURES = { timeout: 'délai dépassé', json: 'réponse illisible', invalid: 'réponse inattendue', network: 'réseau injoignable' };
 function catalog() {
   // Démo : le faux KaraFun seulement, jamais karafun.com.
   if (!CODE || (DEMO && !fake)) throw new Error('Catalogue KaraFun indisponible sans code.');
-  const known = DEMO ? [fake.base] : bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'];
-  const first = known.includes(bridge?.base) ? bridge.base : known[0];
-  const bases = [first, ...known.filter(base => base !== first)];
+  const bases = catalogBases(DEMO ? [fake.base] : bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'], CATALOG_LANG);
   const key = `${CODE}|${[...bases].sort().join(' ')}`;
   if (!catalogApi || catalogKey !== key) {
     // Journal : le domaine et le statut seulement, jamais l'URL (elle contient le code).
@@ -8248,7 +8291,7 @@ const handlers = {
   // Un code vide est refusé : il effaçait le code retenu sans rien connecter.
   'POST /api/staff/update': async (req, res, body) => {
     if (hosted.enabled) {
-      const error = new Error('Les mises à jour sont faites par l’hébergeur.');
+      const error = new Error('Les mises à jour se font toutes seules ici.');
       error.status = 409;
       throw error;
     }
@@ -9353,7 +9396,7 @@ const handlers = {
         if (!nextNative && !nextLocal) {
           throw new Error('Aucun titre suivant. Ajoute d’abord une chanson, puis lance la reprise.');
         }
-        if (!nextNative && !nextPending && songRoom() <= 0) throw new Error(allowanceRefusal());
+        if (nextNative ? allowanceHoldsHead(analyze()) : !nextPending && songRoom() <= 0) throw new Error(allowanceRefusal());
         if (!nextNative && !nextPending && !settings.auto) {
           throw new Error('Active l’envoi automatique à KaraFun avant de lancer le titre suivant.');
         }
@@ -9809,7 +9852,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
     }
     send(res, errorStatus(e), { error: e.message, code: e.code || null,
-      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}), ...(e.next ? { next: e.next } : {}) });
+      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}), ...(e.next ? { next: e.next } : {}), ...(e.finished ? { finished: true } : {}) });
   }
 });
 // Point d'entrée réservé au tunnel HTTPS (mode serveur : au relais HTTPS des
@@ -9873,7 +9916,7 @@ function releaseKaraFun(by) {
   bridge?.disconnect();
   if (by === 'bar') bridge?.forgetLink?.();
   journalEvent('karafun.released', { by });
-  sched.note(by === 'host' ? 'Soirée fermée chez l’hébergeur : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
+  sched.note(by === 'host' ? 'Soirée fermée : KaraFun déconnecté, la file est gardée.' : 'KaraFun déconnecté par le bar : la file est gardée.', 'staff');
   appLog(`KaraFun déconnecté (${by === 'host' ? 'soirée fermée chez l’hébergeur' : 'par le bar'}).`);
   rememberCode();
 }
@@ -9883,9 +9926,12 @@ function releaseKaraFun(by) {
 function followHostEvening() {
   if (!hosted.enabled) return;
   const { open, evening } = hosted.access();
+  const missed = !hostFollowed; // fermée pendant que l'application était arrêtée : au dernier geste
+  hostFollowed = true;
   if (evening && !hostEvening) { hostEvening = true; rememberCode(); }
   if (open === false && hostEvening) {
     hostEvening = false;
+    hostClosedAt = (missed && report?.lastAt()) || Date.now();
     if (CODE && !karafunReleased) releaseKaraFun('host');
     else rememberCode();
   } else if (open === true && karafunReleased === 'host') connectKaraFun();
@@ -10324,7 +10370,7 @@ async function main() {
   pendingBaseUrlWarning = printedBaseUrlWarning();
   if (DEMO) {
     const { startFakeKaraFun } = require('./fake-karafun');
-    fake = await startFakeKaraFun({ port: PORT + 1001, code: '123456', songSeconds: SONG_SECONDS, log: appLog });
+    fake = await startFakeKaraFun({ port: PORT + 1001, code: '123456', songSeconds: SONG_SECONDS, lang: CATALOG_LANG, log: appLog });
     CODE = fake.code;
     appLog(`Mode démo : faux KaraFun sur ${fake.base} (chansons de ${SONG_SECONDS} s)`);
   }

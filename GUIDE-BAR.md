@@ -199,7 +199,7 @@ Une image du PC ou du téléphone convient : la page la réduit et la pose sur u
 
 Le nom et le logo ne font pas partie de la soirée : ils restent d'un soir à l'autre, après « Supprimer toutes les tables », la nouvelle soirée du matin et « Remettre les options par défaut ». Ils sont gardés dans `data/bar.json`.
 
-**Chez un hébergeur**, une ligne de sa part peut paraître tout en bas de « Ma table », sur le téléphone de tes clients. Pour la retirer, décoche « Montrer le lien de l'hébergeur aux chanteurs », au même endroit. Ce choix reste d'un soir à l'autre. Sans la case, il n'y a pas de lien.
+**Chez un hébergeur**, une ligne de sa part peut paraître tout en bas de « Ma table », sur le téléphone de tes clients. Pour la retirer, décoche « Montrer ce lien aux chanteurs », au même endroit. Ce choix reste d'un soir à l'autre. Sans la case, il n'y a pas de lien.
 
 ### Prochain karaoké
 
@@ -297,7 +297,7 @@ Tu les colles sur les tables, et tu n'y touches plus : ils marchent à chaque so
 - **« Table partie »** : le scan suivant ouvre une table neuve, du même nom. Les clients d'avant n'y reviennent pas avec leur ancien lien.
 - **Changer la liste** : « Ajouter, retirer ou renommer des tables ». Les autres QR ne bougent pas. Une table renommée ici demande un nouveau QR ; renommée pour un soir dans « Accueil », non.
 - **« Renouveler les QR »** : tous ceux déjà imprimés cessent de marcher, il faut les réimprimer. Les clients de ce soir gardent leur place.
-- **Chez un hébergeur**, avant l'ouverture de la soirée, le téléphone affiche « Le karaoké n’a pas encore commencé. » Sa table s'ouvre ensuite toute seule.
+- **Chez un hébergeur**, avant l'ouverture de la soirée, le téléphone affiche « Le karaoké n’a pas encore commencé. » Sa table s'ouvre ensuite toute seule. Quand tu fermes la soirée, les téléphones restés ouverts le disent en moins d'une minute, avec la date du prochain karaoké si tu l'as réglée.
 
 Quelqu'un qui a gardé la photo du QR peut s'inscrire sans être là : la règle « Je suis là » et « Renouveler les QR » servent à ça.
 
@@ -493,7 +493,7 @@ En haut de la page, la **version installée** (par exemple « v4.0.0 · 51a9360 
 
 **Lignes de la File.** Sur ordinateur et tablette, chaque passage tient sur deux lignes : le prénom et la table, avec dessous tous ses badges (« Premier passage », « 📱 avec … », « Pas prêt »…), qui passent à la ligne plutôt que d'être coupés ; le titre (deux lignes au plus, la souris posée dessus le donne en entier), avec l'interprète dessous. Au téléphone, la ligne garde le prénom, la table et le titre, sans les badges.
 
-**Solos et duos déjà chantés.** Sur chaque ligne de la File, « S2 D1 » donne les solos et les duos déjà chantés ce soir par son chanteur (invitée de duo comprise ; « S2 D1 / S0 D3 » pour un duo) ; la souris posée dessus, ou sur le prénom, détaille chaque chanteur, l'heure de son dernier solo et de son dernier duo et le temps écoulé depuis (« dernier à 21:40, il y a 35 min »), pour repérer d'un coup d'œil une attente trop longue.
+**Solos et duos déjà chantés.** Sur chaque ligne de la File, « 2 solos, 1 duo » donne les solos et les duos déjà chantés ce soir par son chanteur (invitée de duo comprise ; « Léa : 2 solos / Max : 3 duos » pour un duo) ; la souris posée dessus, ou sur le prénom, détaille chaque chanteur, l'heure de son dernier solo et de son dernier duo et le temps écoulé depuis (« dernier à 21:40, il y a 35 min »), pour repérer d'un coup d'œil une attente trop longue.
 
 Au téléphone ou à la tablette (moins de 900 px de large, sans souris), touche ⋯ au bout de la ligne : le même détail s'affiche sous elle, sur toute sa largeur, jusqu'à ce que le menu se referme. Rien ne s'affiche pour qui n'a encore rien chanté (la ligne porte alors « Premier passage »). Après une mise à jour en pleine soirée, ce compte se relit dans l'historique de scène (60 passages au plus, moins si le bar l'a vidé).
 
@@ -858,7 +858,7 @@ Dans KaraFun, avec un abonnement **Pro**, clique sur « Télécommande » et vé
 
 Ce nom est **fixe** : il est conservé dans `data\karafun-login.json` et réutilisé à chaque reconnexion et redémarrage. Ce fichier garde aussi ce qui fait reconnaître la file par KaraFun, comme un téléphone qui revient : après un redémarrage ou une mise à jour, il lui rend son nom aussitôt et la soirée continue.
 
-Si KaraFun refuse quand même ce nom, il refuse aussi toutes les commandes de la file. Elle garde alors ses titres, redemande le même nom pendant environ **deux minutes**, puis en prend un autre, l'annonce dans une alerte et reprend ses envois seule ; si l'envoi de titres échoue ensuite, redonne les droits d'administrateur à ce nouveau nom. En attendant, lance et passe les titres dans KaraFun. Cela peut arriver une dernière fois à la mise à jour qui apporte ce changement, si KaraFun reste ouvert : fais-la hors soirée. Comme toutes les alertes du bar, celle du nouveau nom se ferme avec **×** ; elle revient si le problème se reproduit.
+Si KaraFun refuse quand même ce nom, il refuse aussi toutes les commandes de la file. Si les invités ont déjà tous les droits, elle prend un autre nom aussitôt et continue. Sinon, elle garde ses titres, redemande le même nom pendant environ **deux minutes** pour ne pas perdre ses droits, puis en prend un autre, l'annonce dans une alerte et reprend ses envois seule. L'alerte s'efface dès que KaraFun accepte ses commandes ; si elle reste, redonne les droits d'administrateur à ce nouveau nom. En attendant, lance et passe les titres dans KaraFun. Cela peut arriver une dernière fois à la mise à jour qui apporte ce changement, si KaraFun reste ouvert : fais-la hors soirée. Comme toutes les alertes du bar, celle du nouveau nom se ferme avec **×** ; elle revient si le problème se reproduit.
 
 Une alerte apparaît aussi si les droits d'ajout, de lecture ou de Battle disparaissent après une reconnexion ; l'envoi automatique coupé pour cette raison reprend seul quand les droits reviennent.
 
@@ -1453,7 +1453,7 @@ La page du bar dit où en est la connexion, en une phrase : recherche de la tél
 - **« KaraFun fermé ou code changé : essais arrêtés »** : après environ 4 minutes d'essais, la file n'essaie plus seule (bar fermé, PC de KaraFun éteint). Une alerte rouge le rappelle, avec « Reconnecter » et « Saisir le code ». À l'ouverture, lance KaraFun, active sa Télécommande, puis clique sur « Reconnecter » ; si le code a changé, utilise « Saisir le code ».
 - **« KaraFun limite les essais jusqu'à 20:00 »** : le site de KaraFun a refusé la recherche de la télécommande (voir « Limite horaire de KaraFun » ci-dessous). Une alerte rouge, impossible à fermer, le rappelle. **Inutile de cliquer** : la file réessaie seule juste après l'heure indiquée.
 - **« Réseau coupé » / « KaraFun trop lent »** : vérifie la connexion Internet de l'ordinateur qui fait tourner la file. Sur un serveur Linux, vérifie aussi celle du PC du bar, où tourne KaraFun.
-- **« KaraFun garde encore l'ancienne connexion de FileKaraoke-… »** : première connexion depuis la mise à jour qui garde ce nom (voir « Avant de montrer le QR KaraFun à la salle »), ou autre File karaoké avec le même nom. La file redemande son nom toutes les 4 s pendant **deux minutes au total**, même si la connexion se coupe entre-temps, puis prend un autre nom. D'ici là, KaraFun refuse ses commandes : elle garde les titres et les envoie ensuite ; « Lecture » et « Suivant » se font dans KaraFun. Un réglage fait entre-temps sur un titre déjà dans KaraFun affiche « pas encore envoyé » : il part ensuite si le titre n'a pas commencé, sinon règle-le dans KaraFun. Le message affiche le temps restant ; « Prendre un autre nom maintenant » le fait tout de suite. Dans les deux cas, redonne les droits d'administrateur au nouveau nom dans les Participants de KaraFun.
+- **« KaraFun garde encore l'ancien nom de la file »** : KaraFun croit l'ancienne connexion toujours là (retour après une coupure, ou autre File karaoké avec le même nom ; voir « Avant de montrer le QR KaraFun à la salle »). La file redemande son nom toutes les 4 s pendant **deux minutes au total**, même si la connexion se coupe entre-temps, puis prend un autre nom. D'ici là, KaraFun refuse ses commandes : elle garde les titres et les envoie ensuite ; « Lecture » et « Suivant » se font dans KaraFun. Un réglage fait entre-temps sur un titre déjà dans KaraFun affiche « pas encore envoyé » : il part ensuite si le titre n'a pas commencé, sinon règle-le dans KaraFun. Le message affiche le temps restant ; « Prendre un autre nom maintenant » le fait tout de suite. Dans les deux cas, redonne les droits d'administrateur au nouveau nom dans les Participants de KaraFun.
 - **« Une autre File karaoké est connectée à KaraFun avec le même nom … »** : le dossier de la file a été copié (autre PC, kit d'essai), et les deux copies se sont connectées au même KaraFun. Celle qui tournait déjà garde son nom et ses droits ; la nouvelle venue, qui affiche l'alerte, en prend un autre, sinon les deux se couperaient l'une l'autre. Ferme celle qui ne sert pas.
 
 ### Déconnecter KaraFun
@@ -1461,7 +1461,7 @@ La page du bar dit où en est la connexion, en une phrase : recherche de la tél
 Pour te servir de KaraFun sans la file, ou le laisser à un autre appareil : « Plus » → « KaraFun » → « Déconnecter KaraFun ».
 
 - La file est gardée, et les clients peuvent encore choisir par la recherche ; plus aucun titre ne part. Ce qui est déjà dans KaraFun y reste.
-- La page du bar indique « KaraFun déconnecté par toi », sans alerte. Les téléphones lisent « Le karaoké est en pause ».
+- La page du bar indique « KaraFun déconnecté par toi », sans alerte. Ta page, les téléphones et l'écran de salle disent tous « Le karaoké est en pause », sans heure.
 - La file ne se reconnecte pas seule, même après un redémarrage ou le lendemain. « Reconnecter », au même endroit, reprend avec le même code.
 
 Chez un hébergeur, fermer la soirée déconnecte aussi KaraFun ; la soirée suivante le reprend seule, sauf si tu l'avais déconnecté toi-même.

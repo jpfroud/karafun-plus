@@ -316,14 +316,14 @@ test('conflit de nom : compte à rebours, alerte et bouton pour le bar, journal 
   const c = bridge.snapshot().connection;
   assert.equal(c.phase, 'waiting-name', 'données reçues mais nom refusé : pas encore « prêt »');
   assert.equal(c.level, 'wait');
-  assert.equal(c.label, `KaraFun garde encore l’ancienne connexion de ${name} : nouvel essai, changement de nom dans 1 min 20`);
+  assert.equal(c.label, 'KaraFun connecté, commandes en attente');
   assert.deepEqual(c.nameConflict, { holder: name, since: 0, tries: 1, switchAt: 120000 });
   assert.equal(c.canRename, true);
-  assert.match(c.alert, /prendre un autre nom maintenant/);
+  assert.match(c.alert, /Elle reprend seule dans 1 min 20 au plus tard\.$/);
   alive(79000);
-  assert.match(bridge.connectionState().label, /changement de nom dans 1 s$/);
+  assert.match(bridge.connectionState().alert, /dans 1 s au plus tard\.$/);
   alive(1000);
-  assert.match(bridge.connectionState().label, /changement de nom imminent$/);
+  assert.match(bridge.connectionState().alert, /dans quelques secondes\.$/);
   ws.receive({ id: 7, type: 'remote.UsernameUpdateEvent', payload: { username: name } });
   assert.equal(bridge.connectionState().phase, 'ready');
   assert.equal(bridge.nameConflictSince, null);
@@ -867,7 +867,7 @@ test('commandes retenues avec une raison claire jusqu’à ce que KaraFun accept
   for (const command of each) assert.throws(command, new RegExp(`n’a pas encore accepté le nom ${bridge.username}.*fais-le dans KaraFun`));
   ws.receive({ ...USED, id: 1 });
   assert.equal(bridge.awaitingName, true, 'nom refusé');
-  assert.match(bridge.connectionState().alert, /D’ici là, KaraFun refuse les commandes de la file : elle garde les titres et les enverra ensuite\. Lance ou passe un titre dans KaraFun\./);
+  assert.match(bridge.connectionState().alert, /garde encore l’ancien nom de la file\. Elle reprend seule dans/);
   for (const command of each) assert.throws(command, /n’a pas encore accepté le nom/);
   assert.deepEqual(commands(), [], 'rien n’est parti');
   assert.equal(bridge._backingChanged, false, 'ni noté comme réglé');

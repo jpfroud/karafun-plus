@@ -2597,7 +2597,7 @@ test('valeurs imprévues : raison d’un refus de KaraFun bornée, pour le bar c
   assert.deepEqual(answers.map(answer => answer.message), [long.slice(0, 200)]);
   // Nom déjà pris : reconnu sur toute la raison, même longue.
   ws.receive({ type: 'Error', payload: { type: 4, message: `${' '.repeat(300)}Username is already used` } });
-  assert.notEqual(bridge.nameConflictSince, null);
+  assert.equal(bridge.awaitingName, true);
 });
 
 // Filet du pont : un message que le pont ne peut pas lire jusqu'au bout est

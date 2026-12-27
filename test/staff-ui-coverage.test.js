@@ -953,7 +953,7 @@ test('file du bar : solos et duos déjà chantés, heure et durée du dernier, a
     assert.ok(line.children.includes(line.querySelector('.queue-tags')), 'badges dans une case de la ligne');
   }
   const stage = line => line.querySelector('.queue-tags .badge.stage-count');
-  assert.equal(stage(lines[0]).textContent, 'S2 D1');
+  assert.equal(stage(lines[0]).textContent, '2 solos, 1 duo');
   assert.equal(stage(lines[0]).title,
     `Alice : 2 solos (dernier à ${hhmm(soloAt)}, il y a 1 h 00) · 1 duo (dernier à ${hhmm(duoAt)}, il y a 20 min)`);
   assert.equal(stage(lines[0]).getAttribute('aria-label'), null, 'le détail n’est lu qu’une fois (title)');
@@ -964,7 +964,7 @@ test('file du bar : solos et duos déjà chantés, heure et durée du dernier, a
   assert.equal(lines[0].querySelector('.note-pop').textContent, 't-shirt rouge', 'bulle du repère inchangée');
   const bruno = lines.find(line => line.querySelector('.person')?.textContent === 'Bruno' && stage(line));
   assert.equal(bruno.querySelector('.person').getAttribute('title'), `Bruno\n${stage(bruno).title}`);
-  assert.equal(stage(lines[4]).textContent, 'S2 D1 / S0 D0', 'un duo montre ses deux chanteurs');
+  assert.equal(stage(lines[4]).textContent, 'Alice : 2 solos, 1 duo', 'un duo dit de qui il parle, sans « 0 »');
   assert.equal(stage(lines[4]).title.split('\n')[1], 'Dora : 0 solo · 0 duo');
   assert.equal(stage(lines[1]), null, 'Dora seule n’a encore rien chanté : pas de repère');
   // Menu ⋯ (téléphone et tablette, sans survol) : le toucher ouvre le même
@@ -3321,6 +3321,14 @@ test('code KaraFun : première ouverture calme, code qui n’a jamais répondu d
   await page.update({ kf: null });
   assert.match(band().textContent, /^KaraFun n’a pas de code/);
   assert.equal(band().className, 'staff-alert kf-alert');
+});
+
+test('mode hébergé, soirée fermée : pas de « Je suis là » en attente, aucun téléphone ne peut répondre', async () => {
+  const hosted = { appName: null, message: null, backLink: null, serviceEndsAt: null, openUntil: null, clientAccess: { open: false, link: null } };
+  const page = await openPage({ world: { ...baseWorld(), presencePending: ['Karim'], hosted } });
+  assert.equal(page.in('staffAlerts', '[data-alert="presence"]'), null);
+  await page.update({ hosted: { ...hosted, clientAccess: { open: true, link: null } } });
+  assert.match(page.in('staffAlerts', '[data-alert="presence"]').textContent, /pour Karim/);
 });
 
 // Page restée ouverte après l'arrêt de l'exemplaire par l'hébergeur.

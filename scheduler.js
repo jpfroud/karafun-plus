@@ -1462,7 +1462,8 @@ class Scheduler {
     this._refreshDuetViews();
     if (!p.song) this._endLine(p.id);
     this._event('song.removed', { personId: p.id, entryId: key, by });
-    this.note(`${p.name} a retiré une chanson de sa liste`);
+    // Retirée par l'application : skipUnconfirmed l'écrit lui-même.
+    if (by !== 'presence-max') this.note(`${p.name} a retiré une chanson de sa liste`);
   }
 
   // Nouvelle attente : `readySerial` (compteur des passages) et `readySince` (heure, premier ajouté premier servi parmi

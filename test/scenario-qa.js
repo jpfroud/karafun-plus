@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { portFree } = require('./ports');
 const { launch } = require('./server-mode-startup.test');
-const { copieEssai, envEssai, argsEssai, KARAFUN_CODE, demarree, cleBar, relieeAuFaux, soireeParRoutes, antidater, dernierSeq,
+const { copieEssai, envEssai, argsEssai, KARAFUN_CODE, demarree, cleBar, relieeAuFaux, soireeParRoutes, antidater, unJourAvant, dernierSeq,
   soireeSauvegardee } = require('./evening-end-process.test');
 const { NightStateStore } = require('../night-state');
 const { startFakeKaraFun } = require('../fake-karafun');
@@ -77,7 +77,7 @@ async function main(kind, port) {
     store.save({ ...saved, settings: { ...saved.settings, auto: true } });
     // decoupage : un jour seulement, pour une coupure du matin de moins de
     // 24 h (A2, « Marque durable »), comme une mise à jour installée le soir.
-    antidater(dir, kind === 'decoupage' ? DAY : 2 * DAY, keep);
+    antidater(dir, kind === 'decoupage' ? unJourAvant() : 2 * DAY, keep);
     child = launch(argsEssai(port, { code: true }), { env, cwd: dir });
     await demarree(child, dir, port);
     key = await cleBar(base, env);
