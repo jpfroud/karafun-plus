@@ -231,6 +231,7 @@ for (const width of [1280, 320]) test(`le guide en entier, en largeur ${width}`,
   const prepared = await state();
   assert.deepEqual([prepared.lastingQr, prepared.tables.length], [{ count: 3, places: 5, error: null }, opened]);
   await page.locator('.fs-panel').getByRole('link', { name: 'Imprimer les QR' }).waitFor();
+  assert.equal(await page.locator('#fsTables').count(), 0, 'la liste se change sur la page d’impression, qui prévient avant de tuer un QR déjà collé');
   // Des tables et des personnes seules, le même soir.
   await page.locator('#fs-welcome-solo').check();
   await page.locator('.fs-panel', { hasText: 'QR individuel' }).waitFor();

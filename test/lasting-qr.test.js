@@ -19,7 +19,7 @@ function memory(files = {}) {
   return Object.assign(disk, { kept, mkdirSync() {},
     readFileSync(file) { if (!kept.has(file)) throw Object.assign(new Error('absent'), { code: 'ENOENT' }); return kept.get(file); },
     writeFileSync(file, text, { mode } = {}) { if (disk.fail) throw Object.assign(new Error(`plein : ${file}`), { code: disk.fail }); kept.set(file, text); disk.modes[file] = mode; },
-    renameSync(from, to) { kept.set(to, kept.get(from)); kept.delete(from); }, unlinkSync(file) { kept.delete(file); } });
+    renameSync(from, to) { if (!kept.has(from)) throw Object.assign(new Error('absent'), { code: 'ENOENT' }); kept.set(to, kept.get(from)); kept.delete(from); }, unlinkSync(file) { kept.delete(file); } });
 }
 const FILE = 'qr-tables.json';
 const open = (disk, more = {}) => createLastingQr({ file: FILE, disk, ...more });
@@ -93,6 +93,20 @@ test('fichier abîmé ou d’une version inconnue : dit au bar, jamais écrasé 
   demo.save({ count: 2, places: 4 });
   demo.renew();
   assert.deepEqual([demo.view().count, disk.kept.size], [2, 0]);
+});
+
+test('relu : une casse changée garde le QR imprimé ; disque plein sur un fichier abîmé, l’essai suivant passe', () => {
+  const disk = memory(), qr = open(disk);
+  qr.save({ names: ['Terrasse'], places: 4 });
+  const [before] = qr.list();
+  qr.save({ names: ['terrasse', 'Bar'], places: 4 });
+  assert.deepEqual(qr.list()[0], before);
+  const broken = memory({ [FILE]: '{' }), other = open(broken);
+  broken.fail = 'ENOSPC';
+  assert.throws(() => other.save({ count: 1, places: 4 }), /ENOSPC/);
+  broken.fail = null;
+  other.save({ count: 1, places: 4 });
+  assert.deepEqual([other.view().count, other.view().error, broken.kept.get(`${FILE}.illisible`)], [1, null, '{']);
 });
 
 test('jetons refusés : comptés par adresse, sur une minute', () => {

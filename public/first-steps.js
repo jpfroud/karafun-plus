@@ -292,12 +292,13 @@
     tables: () => {
       const lasting = lastingCount(), count = lasting || tableCount();
       return `${count ? `${note(`✓ ${count} table${count > 1 ? 's prêtes' : ' prête'}${lasting ? '' : ' pour ce soir'}.`, 'ok')}
-        ${lasting ? '<p>Imprimer les QR une seule fois, et en coller un par table. Chaque soir, le premier client qui scanne ouvre sa table.</p>' : ''}
+        ${lasting ? '<p>Imprimer les QR une seule fois, et en coller un par table. Chaque soir, le premier client qui scanne ouvre sa table. La liste des tables se change sur la même page.</p>' : ''}
         <p><a class="btn${lasting ? ' primary' : ''}" href="${esc(host.link('/print'))}" target="_blank" rel="noopener">${lasting ? 'Imprimer les QR' : 'Voir et imprimer les QR'}</a></p>`
-        : S.lastingQr ? '<p>Un QR par table, imprimé une seule fois : il marche à chaque soirée.</p>' : ''}
-      <form id="fsTables" class="fs-code"><label for="fsCount">Nombre de tables, de 1 à 59</label><input id="fsCount" type="number" inputmode="numeric" min="1" max="59" required value="${esc(tables)}">
+        : S.lastingQr && !S.lastingQr.error ? '<p>Un QR par table, imprimé une seule fois : il marche à chaque soirée.</p>' : ''}
+      ${note(S.lastingQr?.error)}
+      ${lasting ? '' : `<form id="fsTables" class="fs-code"><label for="fsCount">Nombre de tables, de 1 à 59</label><input id="fsCount" type="number" inputmode="numeric" min="1" max="59" required value="${esc(tables)}">
       <label for="fsSeats">Places par table, au plus</label><div class="row"><input id="fsSeats" type="number" inputmode="numeric" min="1" max="40" required value="${esc(seats)}"><button class="btn${count ? '' : ' primary'}"${busy ? ' disabled' : ''}>${S.lastingQr ? 'Préparer les QR' : 'Créer'}</button></div>
-      ${S.lastingQr && !lasting ? `<p class="small">Sans imprimante : ${button('tonight', 'Créer pour ce soir seulement')}</p>` : ''}</form>`;
+      ${S.lastingQr ? `<p class="small">Sans imprimante : ${button('tonight', 'Créer pour ce soir seulement')}</p>` : ''}</form>`}`;
     },
     solo: () => invite ? `<img class="fs-qr" src="${esc(invite)}" alt="QR code pour une personne seule" width="240" height="240"><p>Un QR par personne, à scanner dans les 30 minutes. Le suivant : ${at('Accueil', 'Personne seule : QR individuel')}.</p>`
       : `<p>Rien à préparer. À l’arrivée d’une personne seule, lui montrer son propre QR : ${at('Accueil', 'Personne seule : QR individuel')}.</p>${button('solo', 'Montrer un QR maintenant')}`,
