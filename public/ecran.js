@@ -27,7 +27,12 @@
   }
   function later(run, ms) { clearTimeout(timer); timer = setTimeout(run, ms); }
 
-  function read() { call('GET', '/api/ecran', took); }
+  function read() {
+    call('GET', '/api/ecran', function (answer) {
+      if (answer && answer.state === 'code') asked = 0; // code relu : l'accès est bien gardé
+      took(answer);
+    });
+  }
   function ask() { off = false; call('POST', '/api/ecran/code', took); }
 
   function took(answer) {
@@ -99,7 +104,10 @@
   function picture(id, src) {
     var img = $(id);
     show(id, !!src);
-    if (src && img.getAttribute('src') !== src) img.src = src;
+    if (!src || img.getAttribute('src') === src) return;
+    // Image perdue dans une coupure : redemandée à la lecture suivante.
+    img.onerror = function () { img.removeAttribute('src'); shown = ''; };
+    img.src = src;
   }
 
   function closingText(closing) {
@@ -128,7 +136,7 @@
     text('who', stage ? stage.who : state.mode !== 'pause' ? 'La prochaine chanson arrive bientôt' : state.released ? 'Le karaoké est en pause' : 'Petite pause');
     text('table', stage && stage.table);
     text('title', stage ? stage.title : state.mode === 'pause' ? 'Les chansons et les places sont gardées.' : '');
-    var list = $('list'), over = state.closing && state.closing.passed;
+    var list = $('list'), over = state.over;
     while (list.firstChild) list.removeChild(list.firstChild);
     state.next.forEach(function (item) { list.appendChild(row(item)); });
     show('next', !over);

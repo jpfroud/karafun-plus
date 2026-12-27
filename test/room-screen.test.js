@@ -115,14 +115,14 @@ test('fichier abîmé : aucun accès, et le journal le dit ; disque plein : rien
 // ------------------------------------------------------------- ce qui sort
 const line = (name, more = {}) => ({ singer: `${name} · Table 1`, name, title: 'Titre secret', artist: 'X', ids: ['p1'], img: 'https://x', song: { entryId: 'e1', settings: {} },
   singers: [{ id: 'p1', name, table: 'Table 1', individual: false }], eta: 60000, isNew: false, qi: 0.4, over: 2, ...more });
-const state = (more = {}) => ({ bar: { name: 'Bar', logo: '/logo/x' }, karafun: { connected: true }, stage: null, queue: [], closing: null,
+const state = (more = {}) => ({ bar: { name: 'Bar', logo: '/logo/x' }, karafun: { connected: true, ready: true }, stage: null, queue: [], closing: null,
   log: ['secret'], people: [{ id: 'p1' }], waiting: [{ id: 'p2', name: 'Sans titre' }], battle: {}, ...more });
 const time = at => `T${at / 60000}`;
 
 test('cinq suivants, sans titre ni identifiant : seulement ce que l’écran montre', () => {
   const duo = { singers: [{ id: 'a', name: 'Léa', table: 'Table 3' }, { id: 'b', name: 'Max', table: 'En solo', individual: true }] };
   const view = roomView(state({ stage: line('Zoé', { title: 'Wannabe' }), queue: [line('Léa', { ...duo, isNew: true }), ...'BCDEFG'.split('').map(name => line(name))] }), { time });
-  assert.deepEqual(view, { mode: 'stage', bar: { name: 'Bar', logo: '/logo/x' }, stage: { who: 'Zoé', table: 'Table 1', title: 'Wannabe' }, released: false, closing: null,
+  assert.deepEqual(view, { mode: 'stage', bar: { name: 'Bar', logo: '/logo/x' }, stage: { who: 'Zoé', table: 'Table 1', title: 'Wannabe' }, released: false, over: false, closing: null,
     next: [{ who: 'Léa & Max', table: 'Table 3', time: 'T1', first: true, late: false },
       ...'BCDE'.split('').map(who => ({ who, table: 'Table 1', time: 'T1', first: false, late: false }))] });
   // Ajouté dans KaraFun lui-même : le nom qu'il porte, comme sur les téléphones.
@@ -134,7 +134,7 @@ test('salle vide, prochaine chanson, pause, fermeture : un seul état à la fois
   const queue = [line('Léa', { afterClosing: true })], closing = { at: 120000, passed: false, full: true };
   const modes = more => roomView(state(more), { time }).mode;
   assert.deepEqual([modes({}), modes({ queue }), modes({ queue, paused: true }), modes({ stage: line('A'), paused: true })], ['empty', 'soon', 'pause', 'stage']);
-  const released = roomView(state({ queue, karafun: { released: true } }), { time });
+  const released = roomView(state({ queue, karafun: { ready: true, released: true } }), { time });
   assert.deepEqual([released.mode, released.released, released.next[0].time], ['pause', true, ''], 'en pause, l’heure ne glisse pas');
   const open = roomView(state({ queue, closing }), { time });
   assert.deepEqual([open.closing, open.next[0].late], [{ time: 'T2', passed: false, full: true }, true]);
@@ -143,5 +143,11 @@ test('salle vide, prochaine chanson, pause, fermeture : un seul état à la fois
   const last = roomView(state({ stage: line('Zoé'), queue, closing: passed }), { time });
   assert.deepEqual([last.mode, last.next, last.closing.passed], ['stage', [], true]);
   assert.deepEqual([modes({ queue, closing: passed }), roomView(state({ queue }), { time, closed: true }).mode], ['closed', 'closed']);
-  assert.deepEqual(roomView(state({ queue, bar: undefined }), { time, closed: true }), { mode: 'closed', bar: null, stage: null, next: [], released: false, closing: null });
+  assert.deepEqual(roomView(state({ queue, bar: undefined }), { time, closed: true }), { mode: 'closed', bar: null, stage: null, next: [], released: false, over: true, closing: null });
+  // Fermé par l'hébergeur pendant une chanson : elle finit, personne n'est invité à chanter.
+  const ending = roomView(state({ stage: line('Zoé'), queue }), { time, closed: true });
+  assert.deepEqual([ending.mode, ending.over, ending.next], ['stage', true, []]);
+  // KaraFun coupé en pleine chanson : le dernier nom connu ne reste pas affiché.
+  const cut = { stage: line('Zoé'), queue, karafun: { connected: false, ready: false } };
+  assert.deepEqual([modes(cut), modes({ ...cut, closing: passed }), roomView(state(cut), { time, silent: true }).mode], ['stage', 'closed', 'soon']);
 });

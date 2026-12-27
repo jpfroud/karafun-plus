@@ -49,7 +49,7 @@ test('l’écran a son propre accès : rien avant l’accord du bar, rien d’au
   const { id: personId, token } = phone.person;
   assert.ok(personId && token);
   const answer = await get('/api/ecran'), text = await answer.text(), view = JSON.parse(text);
-  assert.deepEqual(Object.keys(view).sort(), ['bar', 'closing', 'mode', 'next', 'page', 'qr', 'released', 'stage', 'state']);
+  assert.deepEqual(Object.keys(view).sort(), ['bar', 'closing', 'mode', 'next', 'over', 'page', 'qr', 'released', 'stage', 'state']);
   assert.equal(answer.headers.get('cache-control'), 'no-store');
   for (const secret of [personId, token, demo.key]) assert.equal(text.includes(secret), false);
   assert.equal((await phone.read()).roomScreen, true);
@@ -182,4 +182,39 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
   await tv.keyboard.press('Enter');
   await code.filter({ hasText: /^[A-Z]{4}$/ }).waitFor();
   assert.deepEqual(errors, [], 'aucune erreur dans les pages');
+});
+
+test('écran laissé seul : des codes qui expirent ne font pas croire à un refus des cookies ; un QR perdu est redemandé', async t => {
+  const chromium = loadPlaywright();
+  if (!chromium) return skipped('Écran de salle laissé seul, en navigateur');
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage(), pub = path.join(__dirname, '..', 'public');
+  let answer = { state: 'none' }, asks = 0, images = 0, keep = true;
+  await page.clock.install();
+  await page.route('**/*', route => {
+    const { pathname } = new URL(route.request().url());
+    const json = body => route.fulfill({ status: 200, json: { page: 'p', ...body } });
+    if (pathname === '/ecran') return route.fulfill({ path: path.join(pub, 'ecran.html') });
+    if (pathname === '/ecran.js') return route.fulfill({ path: path.join(pub, 'ecran.js') });
+    if (pathname === '/api/ecran/code') { asks++; if (keep) answer = { state: 'code', code: 'KRTZ' }; return json({ state: 'code', code: 'KRTZ' }); }
+    if (pathname === '/api/ecran') return json(answer);
+    if (pathname.endsWith('qr.svg')) images++;
+    return route.abort();
+  });
+  const tick = async until => { for (let i = 0; !await until(); i++) { assert.ok(i < 100); await page.clock.runFor(4000); await new Promise(resolve => setTimeout(resolve, 20)); } };
+  await page.goto('http://ecran.test/ecran');
+  const quiet = async () => assert.equal(await page.getByText('Autorisez les cookies').isVisible(), false);
+  for (let i = 1; i <= 6; i++) {
+    await tick(async () => { await quiet(); return asks === i && page.isVisible('#code'); });
+    await page.clock.runFor(4000);
+    await tick(async () => { await quiet(); answer = { state: 'none' }; return asks > i; });
+  }
+  assert.equal(await page.textContent('#code'), 'KRTZ');
+  // Témoin jamais renvoyé : là, l'écran le dit.
+  keep = false;
+  answer = { state: 'none' };
+  await tick(() => page.getByText('Autorisez les cookies').isVisible());
+  answer = { state: 'on', mode: 'empty', bar: null, next: [], qr: '/api/ecran/qr.svg?v=1' };
+  await tick(() => images >= 2);
 });
