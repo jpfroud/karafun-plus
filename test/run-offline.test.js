@@ -71,11 +71,10 @@ test('fichiers lancés ensemble : sorties entières, échec et fichier bloqué s
 test('poste : chaque manque avec sa commande, rien à dire quand tout y est', () => {
   const ready = { node: '26.1.0', dependencies: true, browser: true, jq: true };
   assert.deepEqual(missingTools(ready), []);
-  const playwright = /playwright@(\d+\.\d+\.\d+)/.exec(fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8'))[1];
   const missing = change => missingTools({ ...ready, ...change });
   assert.deepEqual(missing({ node: '22.4.0' }), [{ blocking: true, text: 'Node 22.4.0 : il faut Node 26 ou plus récent (https://nodejs.org).' }]);
   assert.deepEqual(missing({ dependencies: false }), [{ blocking: true, text: 'Dépendances absentes : npm ci --ignore-scripts' }]);
-  assert.equal(missing({ browser: false })[0].text, `Playwright ou Chromium absent : npm install --global playwright@${playwright}, puis playwright install chromium`);
+  assert.equal(missing({ browser: false })[0].text, 'Playwright ou Chromium absent : npm ci --prefix tools/navigateur --ignore-scripts, puis node tools/navigateur/node_modules/playwright/cli.js install chromium');
   assert.match(missing({ jq: false })[0].text, /^jq absent/);
   assert.ok([{ browser: false }, { jq: false }].every(change => !missing(change)[0].blocking), 'la suite tourne quand même, en le disant');
 });

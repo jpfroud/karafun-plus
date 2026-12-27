@@ -264,6 +264,10 @@ test('V8 la liste des fichiers non livrés ne recouvre ni le kit, ni l’image, 
     ...fs.readdirSync(path.join(root, 'deploy')).map(f => `deploy/${f}`)]) {
     assert.ok(!HORS.some(forme => forme.test(nom)), nom);
   }
+  // Outils de la CI : leur montée ne retient pas une version d'entretien, et n'en déclenche aucune.
+  for (const nom of ['tools/navigateur/package.json', 'tools/navigateur/package-lock.json', 'tools/images/compose.yaml', 'tools/zizmor/requirements.txt', 'tools/lint/package.json']) {
+    assert.ok(HORS.some(forme => forme.test(nom)), nom);
+  }
 });
 
 test('V9 le workflow : les images tournent sans droit d’écriture, Release vérifie le commit et l’historique', () => {

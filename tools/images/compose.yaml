@@ -1,0 +1,36 @@
+# Images des outils de contrôle de la CI, lancées par .github/workflows : jamais
+# dans le kit, dans l'image ni sur un serveur. Une version exacte et son empreinte,
+# ici seulement : Dependabot les monte, et un correctif ou une version mineure
+# fusionne seul une fois la CI verte (SECURITY.md, « Outils de la CI »).
+# Docker Hub seulement : Dependabot n'attend pas ses 7 jours pour un autre registre.
+#
+#   docker compose -f tools/images/compose.yaml run --rm actionlint
+#
+# Le dépôt est monté en lecture seule, sans la prise de Docker ni aucun jeton.
+x-durci: &durci
+  working_dir: /repo
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  # Contient aussi shellcheck.
+  actionlint:
+    <<: *durci
+    image: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+    network_mode: none
+    volumes:
+      - ../..:/repo:ro
+
+  # Le réseau sert à sa base de failles, gardée d'une étape à l'autre du même job.
+  trivy:
+    <<: *durci
+    image: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    network_mode: bridge
+    volumes:
+      - ../..:/repo:ro
+      - trivy-cache:/root/.cache/trivy
+
+volumes:
+  trivy-cache:

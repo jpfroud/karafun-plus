@@ -25,9 +25,9 @@ plus et refuse de l'installer.
 
 | Domaine | Mise en place | Où |
 |---|---|---|
-| Dépendances npm (application et `tools/lint`), actions, images Docker | Dependabot chaque jour, une heure par écosystème (actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
-| Nouvelles LTS, fins de support, outils hors Dependabot, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
-| Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
+| Dépendances npm (application et `tools/lint`), [outils de la CI](#outils-de-la-ci), actions, images Docker | Dependabot chaque jour, une heure par écosystème (actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
+| Nouvelles LTS, fins de support, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
+| Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes, une image d'un `compose.yaml` (Caddy, outils de la CI) dont le diff change autre chose que sa version et son empreinte, un diff d'image qui n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
 | Versions d'entretien | Chaque nuit : une version de correctif sort seule quand rien de livré n'a changé à part des mises à jour de dépendances ([ci-dessous](#versions-dentretien)) | `.github/workflows/version-entretien.yml` |
 | Entretien | Toutes les trois heures : une analyse ou une suite d'essais en échec est relancée une fois ; ce qui attend une personne tient dans une seule issue ([ci-dessous](#ce-qui-attend-une-personne)) | `.github/workflows/entretien.yml` |
 | Code | CodeQL (JavaScript, Python, workflows, anciennes sources Java de `solver/`), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
@@ -78,16 +78,14 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
 |---|---|---|
 | Node.js, Ubuntu de la CI | dernière LTS | `Dockerfile`, workflows |
 | Debian des images | dernière version stable (pas de LTS) | `Dockerfile` |
-| Playwright, Trivy, zizmor, actionlint | dernière version parue depuis 7 jours | workflows |
 
 - **Qui prévient.** Chaque jour, le workflow « Veille des versions » signale une
   nouvelle version de ce tableau, une ligne en service hors LTS ou une fin de support
   à moins de 180 jours : une seule issue, assignée au propriétaire du dépôt (GitHub
   envoie alors une notification), mise à jour avec un message à chaque alerte nouvelle,
   fermée seule quand tout est à jour ; fermée à la main, elle revient le lendemain
-  tant que l'alerte tient. Il lit endoflife.date, le registre npm et les releases
-  GitHub. Une source illisible fait échouer l'exécution, et GitHub prévient alors par
-  e-mail : le silence ne veut jamais dire « tout est à jour ». GitHub coupe les tâches
+  tant que l'alerte tient. Il lit endoflife.date. Une source illisible fait échouer
+  l'exécution, et GitHub prévient alors par e-mail : le silence ne veut jamais dire « tout est à jour ». GitHub coupe les tâches
   planifiées d'un dépôt public après 60 jours sans activité, en l'annonçant par
   e-mail : les réactiver.
 - **Ce que Dependabot fait.** Il propose chaque nouvelle empreinte de la ligne en
@@ -115,11 +113,45 @@ Le dépôt reste sur la dernière LTS de ses outils (décision du mainteneur, 6 
   l'image n'est pas celle de l'étiquette du `Dockerfile`.
 - **Comment monter.** D'un seul tenant, dans une PR : `Dockerfile`, CI, tests et
   documents ; le test W11 de `test/workflows.test.js` refuse une montée partielle.
+  Ubuntu : Playwright ne fournit Chromium que pour les versions qu'il connaît.
   Node : essai réel de la
   télécommande KaraFun, car le lien avec la télécommande actuelle passe par le
   WebSocket de Node (`kcs-transport.js:59`), qu'aucun essai automatique n'ouvre vers
   le vrai KaraFun. Laisser passer le délai de 7 jours, sauf faille à corriger.
 - **Exception.** Socket.IO reste en 2.x (ci-dessous). Une migration se traite à part.
+
+## Outils de la CI
+
+Quatre outils contrôlent le dépôt sans jamais être livrés. Chacun a sa version exacte et ses
+empreintes à un seul endroit, hors des workflows, là où Dependabot les lit.
+
+| Outil | Où il vit | Où il tourne |
+|---|---|---|
+| Playwright (navigateur des essais) | `tools/navigateur` (npm, avec son verrou) | jobs `linux` de « Tests » et `tests` de « Release » |
+| actionlint, Trivy | `tools/images/compose.yaml` (images Docker) | « Tests », « Release » (actionlint seul), « Sécurité » |
+| zizmor | `tools/zizmor/requirements.txt` (PyPI) | « Sécurité » |
+
+- **Ce qui monte seul** : un correctif ou une version mineure, sept jours après sa parution, une
+  fois « Tests OK » et « Sécurité OK » verts. Ces contrôles tournent sur la PR avec le nouvel outil.
+- **Ce qui attend une personne** : une version majeure, un contrôle rouge (une nouvelle règle de
+  zizmor, par exemple), un fichier de trop, un diff d'image qui change autre chose ou n'a pas pu
+  être lu. L'issue « Entretien » le signale.
+- **Le délai** vient de Dependabot, qui ne l'applique aux images que si Docker Hub lui donne leur
+  date : `ghcr.io` ne la donne pas. Trivy est donc pris sur Docker Hub, et zizmor, absent de Docker
+  Hub, sur PyPI (test W10 de `test/workflows.test.js`). Docker Hub muet ce jour-là, Dependabot
+  propose l'image sans attendre, comme pour Caddy et Node.
+
+**Un outil piégé.** Personne ne relisait leur contenu avant de les monter. Ce qui le retient :
+
+- **actionlint et Trivy** tournent dans un conteneur, par leur empreinte : dépôt en lecture seule,
+  ni droits, ni prise de Docker, ni jeton ; actionlint n'a pas non plus de réseau. Trivy analyse une
+  copie de l'image construite. Il pourrait encore mentir dans son rapport.
+- **zizmor** n'a qu'un jeton en lecture, sur un dépôt public.
+- **Playwright** tourne dans des jobs en lecture seule, sans script d'installation. Dans « Release »,
+  il passe avant le kit et l'image, que d'autres machines construisent ensuite à partir de `main` :
+  il ne peut toucher ni à l'un, ni à l'autre, ni au tag. Le kit et les empreintes d'image déposés
+  sous leur nom par ces jobs remplacent ce qu'il y aurait mis. Reste l'inventaire des dépendances
+  (SBOM), déposé par le même job, qu'il pourrait fausser, comme avant.
 
 ## Ce qui attend une personne
 
@@ -428,12 +460,6 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
     mode serveur. Resté après un plantage, il ne vaut plus rien, même si un autre
     programme a pris le port.
 
-- **Playwright installé par sa version, sans empreinte** (Scorecard,
-  `PinnedDependenciesID`, dans `ci.yml` et `release.yml`) : il ne sert qu'aux
-  essais, dans des jobs en lecture seule, et n'entre ni dans le kit ni dans
-  l'image. La version est exacte, et le registre npm n'accepte pas deux contenus
-  pour une même version. `test/workflows.test.js` (W10) refuse toute autre
-  installation de ce genre. Fermer ces alertes avec cette raison.
 - **Paquets Debian sans correctif publié** : rien à faire tant que Debian n'a
   pas corrigé. Ils ne sont donc pas dans l'onglet Security, qui ne montre que ce
   qui se corrige ; la liste entière est dans le journal du job « Trivy (image

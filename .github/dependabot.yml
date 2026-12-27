@@ -60,6 +60,62 @@ updates:
           - "minor"
           - "patch"
 
+  # Outils de la CI, jamais livrés (SECURITY.md, « Outils de la CI ») : le navigateur
+  # des essais (Playwright), les images d'actionlint et de Trivy, puis zizmor.
+  - package-ecosystem: "npm"
+    directory: "/tools/navigateur"
+    schedule:
+      interval: "daily"
+      time: "23:00"
+      timezone: "Europe/Paris"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "navigateur"
+      include: "scope"
+    groups:
+      navigateur-correctifs:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker-compose"
+    directory: "/tools/images"
+    schedule:
+      interval: "daily"
+      time: "00:00"
+      timezone: "Europe/Paris"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "outils"
+      include: "scope"
+    groups:
+      outils-correctifs:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "pip"
+    directory: "/tools/zizmor"
+    schedule:
+      interval: "daily"
+      time: "01:00"
+      timezone: "Europe/Paris"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "zizmor"
+      include: "scope"
+    groups:
+      zizmor-correctifs:
+        update-types:
+          - "minor"
+          - "patch"
+
   # Ancien optimiseur de file Java (Timefold) et extensions Maven.
   - package-ecosystem: "maven"
     directory: "/solver"

@@ -6,8 +6,9 @@ name: Dependabot - fusion automatique
 # activé. Jamais pour une version majeure,
 # Socket.IO et sa pile (protocole KaraFun), une action GitHub
 # (droits de la publication), une image du Dockerfile dont le diff change autre
-# chose que ses empreintes ou n'a pas pu être lu (règle de la dernière LTS,
-# SECURITY.md) ni une PR dont un commit ne vient pas de Dependabot ; une fusion
+# chose que ses empreintes (règle de la dernière LTS, SECURITY.md), une image d'un
+# compose.yaml dont le diff change autre chose que sa version, un diff qui n'a pas pu
+# être lu, ni une PR dont un commit ne vient pas de Dependabot ; une fusion
 # activée plus tôt est alors retirée.
 #
 # pull_request, et non pull_request_target : GitHub bloque ce dernier par défaut
@@ -73,7 +74,9 @@ jobs:
             echo "dependabot=oui" >> "$GITHUB_OUTPUT"
           fi
 
-      # Une image du Dockerfile ne fusionne seule que si seule son empreinte change.
+      # Une image du Dockerfile ne fusionne seule que si seule son empreinte change ; celle
+      # d'un compose.yaml (Caddy, outils de la CI), que si seules sa version, dans la même
+      # majeure, et son empreinte changent, dans ce seul fichier.
       # La preuve vient du diff, pas du message de Dependabot : une empreinte seule s'y
       # écrit « from `abc` to `def` », sans étiquette, et previous-version ne couvre que
       # la première image d'un groupe. seule=non : le diff lu change autre chose.
@@ -81,12 +84,23 @@ jobs:
       # cause et un avertissement ; pas de fusion seule non plus.
       - name: Comparer les images
         id: images
-        if: steps.meta.outputs.package-ecosystem == 'docker'
+        if: startsWith(steps.meta.outputs.package-ecosystem, 'docker')
         env:
           GH_TOKEN: ${{ github.token }}
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
           seule=non
+          # Fichier attendu, ce qui peut y changer (retiré avant de comparer), forme d'une ligne.
+          if [ "$ECOSYSTEM" = docker ]; then
+            attendu='^modified Dockerfile$'
+            variable='@sha256:[0-9a-f]{64}'
+            forme='^[-+]FROM( --platform=[^ ]+)? [^ @]+:[^ @]+@sha256:[0-9a-f]{64}( AS [A-Za-z0-9_-]+)?$'
+          else
+            attendu='^modified (deploy|tools/images)/compose\.yaml$'
+            variable='\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$'
+            forme='^[-+] +image: [^ @:]+:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$'
+          fi
           # Un objet JSON par fichier ; patch null quand l'API omet le diff (trop grand, binaire).
           if ! fichiers=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" --paginate --jq '.[] | {status, filename, patch} | tojson'); then
             seule=inconnu; cause="lecture des fichiers de la PR par l'API GitHub en échec"
@@ -94,14 +108,13 @@ jobs:
             seule=inconnu; cause="aucun fichier dans la réponse de l'API GitHub"
           elif ! liste=$(jq -r '.status + " " + .filename' <<<"$fichiers"); then
             seule=inconnu; cause="réponse de l'API GitHub illisible par jq"
-          elif [ "$liste" = "modified Dockerfile" ]; then
+          elif [[ $liste =~ $attendu ]]; then
             if ! patch=$(jq -er '.patch' <<<"$fichiers"); then
-              seule=inconnu; cause="diff du Dockerfile absent de la réponse de l'API GitHub (trop grand ?)"
+              seule=inconnu; cause="diff du fichier absent de la réponse de l'API GitHub (trop grand ?)"
             else
               lignes=$(grep -E '^[-+]' <<<"$patch" || true)
-              avant=$(printf '%s\n' "$lignes" | sed -n 's/^-//p' | sed -E 's/@sha256:[0-9a-f]{64}//')
-              apres=$(printf '%s\n' "$lignes" | sed -n 's/^+//p' | sed -E 's/@sha256:[0-9a-f]{64}//')
-              forme='^[-+]FROM( --platform=[^ ]+)? [^ @]+:[^ @]+@sha256:[0-9a-f]{64}( AS [A-Za-z0-9_-]+)?$'
+              avant=$(printf '%s\n' "$lignes" | sed -n 's/^-//p' | sed -E "s/$variable//")
+              apres=$(printf '%s\n' "$lignes" | sed -n 's/^+//p' | sed -E "s/$variable//")
               if [ -n "$avant" ] && [ "$avant" = "$apres" ] && ! grep -qvE "$forme" <<<"$lignes"; then
                 seule=oui
               fi
@@ -131,9 +144,9 @@ jobs:
             version-update:semver-patch | version-update:semver-minor)
               decision=fusion; raison="correctif mineur ou de version" ;;
             '')
-              # Caddy (compose.yaml) : une nouvelle empreinte de la même version s'écrit
+              # Image d'un compose.yaml : une nouvelle empreinte de la même version s'écrit
               # « from 2.11.8 to 2.11.8 », lue des deux côtés : elle fusionne comme ses
-              # correctifs. Version illisible : relecture humaine. Dockerfile : voir plus bas.
+              # correctifs. Version illisible : relecture humaine. Preuve par le diff : plus bas.
               if [[ $ECOSYSTEM == docker* ]] && [ -n "$PREVIOUS" ] && [ "$PREVIOUS" = "$NEW" ]; then
                 decision=fusion; raison="nouvelle empreinte de la même image"
               fi ;;
@@ -158,6 +171,14 @@ jobs:
               decision=relire; raison="diff de l'image non vérifié, $CAUSE_DIFF : relancer l'exécution refait la preuve, sinon relecture humaine"
             else
               decision=relire; raison="diff de l'image non limité à de nouvelles empreintes : une montée se fait d'un seul tenant, règle de la dernière LTS (SECURITY.md)"
+            fi
+          fi
+          # Image d'un compose.yaml (Caddy, outils de la CI) : le type annoncé par Dependabot
+          # ne suffit pas, le diff doit ne changer que la version, dans la même majeure.
+          if [ "$ECOSYSTEM" = docker_compose ] && [ "$EMPREINTE_SEULE" != oui ]; then
+            decision=relire; raison="diff de compose.yaml non limité à une version de la même majeure"
+            if [ "$EMPREINTE_SEULE" = inconnu ]; then
+              raison="diff de l'image non vérifié, $CAUSE_DIFF : relancer l'exécution refait la preuve, sinon relecture humaine"
             fi
           fi
           # Pile du protocole de la télécommande KaraFun : Socket.IO 2.x, Engine.IO

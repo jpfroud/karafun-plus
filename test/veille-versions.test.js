@@ -1,17 +1,16 @@
 'use strict';
 // Veille des versions (scripts/veille-versions.js), sans réseau : les réponses de
-// endoflife.date, du registre npm et de GitHub sont simulées, sur le modèle de
+// endoflife.date et de GitHub sont simulées, sur le modèle de
 // leurs réponses réelles du 6 novembre 2026, celles de KaraFun du 26 décembre 2026. Le premier test lit les vrais
 // fichiers du dépôt : un changement de leur forme se voit ici, pas pendant la veille.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
-const { versionsEnService, comparer, alertesCycle, alertesOutil, parutionsNpm, parutionsGithub, cyclesLus, corpsIssue, versionsDuGuide, versionKarafun, veille, CYCLES, OUTILS, KARAFUN, FICHE, MARQUE } = require('../scripts/veille-versions');
+const { versionsEnService, comparer, alertesCycle, cyclesLus, corpsIssue, versionsDuGuide, versionKarafun, veille, CYCLES, KARAFUN, FICHE, MARQUE } = require('../scripts/veille-versions');
 
 const cycle = id => CYCLES.find(c => c.id === id);
-const outil = id => OUTILS.find(o => o.id === id);
 const AUJOURDHUI = '2026-11-06';
-const EN_SERVICE = { node: '26', debian: 'trixie', ubuntu: '26.04', playwright: '1.64.1', actionlint: '1.7.12', trivy: '0.76.1', zizmor: '1.32.0' };
+const EN_SERVICE = { node: '26', debian: 'trixie', ubuntu: '26.04' };
 // Une ligne LTS dont la phase LTS commence plus tard a, chez endoflife.date, isLts à
 // vrai et ltsFrom à cette date. ltsFrom est vide quand isLts est faux, quand la phase
 // LTS commence dès la sortie (Ubuntu) ou quand la date n'est pas connue
@@ -37,7 +36,6 @@ test('V1 les versions en service se lisent dans les vrais fichiers du dépôt', 
   assert.match(lues.node, /^\d+$/);
   assert.match(lues.debian, /^[a-z]+$/);
   assert.match(lues.ubuntu, /^\d+\.\d+$/);
-  for (const nom of ['playwright', 'actionlint', 'trivy', 'zizmor']) assert.match(lues[nom], /^\d+\.\d+\.\d+$/, nom);
   assert.throws(() => versionsEnService(() => 'rien ici'), /Dockerfile : version introuvable/);
 });
 
@@ -115,37 +113,6 @@ test('V5 une version en service inconnue ou une réponse illisible fait échouer
     assert.throws(() => lire(sans), /cycle illisible/, champ);
   }
   assert.throws(() => alertes('node', [{ ...NODE[1], isLts: false }]), /aucune version LTS parue/);
-  for (const reponse of [{}, { time: {} }, { versions: {} }]) {
-    assert.throws(() => parutionsNpm(reponse, 'playwright'), /réponse inattendue/, JSON.stringify(reponse));
-  }
-  assert.throws(() => parutionsGithub({ message: 'rate limit' }, 'aquasecurity/trivy'), /réponse inattendue/);
-  assert.throws(() => alertesOutil(outil('trivy'), EN_SERVICE, [], AUJOURDHUI), /aucune parution/);
-});
-
-test('V6 un outil hors Dependabot alerte après 7 jours, comme le délai de Dependabot', () => {
-  const npm = parutionsNpm({ time: { created: '2011-01-01T00:00:00Z', modified: '2026-11-05T00:00:00Z', '1.64.1': '2026-10-14T00:00:00Z',
-    '1.65.0': '2026-11-05T18:00:00Z', '1.66.0-alpha-1': '2026-10-01T00:00:00Z' },
-  versions: { '1.64.1': {}, '1.65.0': {}, '1.66.0-alpha-1': {} } }, 'playwright');
-  assert.deepEqual(npm.map(p => p.version), ['1.64.1', '1.65.0'], 'ni préversion ni champs du registre');
-  // `time` garde les versions retirées : c'est le cas que le délai de 7 jours doit écarter.
-  const retirees = parutionsNpm({ time: { '1.64.1': '2026-10-14T00:00:00Z', '1.65.0': '2026-10-15T00:00:00Z', '1.66.0': '2026-10-16T00:00:00Z' },
-    versions: { '1.64.1': {}, '1.65.0': { deprecated: 'à ne plus utiliser' } } }, 'playwright');
-  assert.deepEqual(retirees.map(p => p.version), ['1.64.1'], 'ni retirée ni dépréciée');
-  assert.deepEqual(alertesOutil(outil('playwright'), EN_SERVICE, npm, AUJOURDHUI), [], '1 jour : trop tôt');
-  assert.deepEqual(alertesOutil(outil('playwright'), EN_SERVICE, npm, '2026-11-11'), [], '6 jours : trop tôt');
-  const [alerte] = alertesOutil(outil('playwright'), EN_SERVICE, npm, '2026-11-12');
-  assert.equal(alerte.cle, 'playwright:1.65.0');
-  assert.equal(alerte.lien, 'https://github.com/microsoft/playwright/releases');
-  const github = parutionsGithub([
-    { tag_name: 'v0.77.0', published_at: '2026-10-01T00:00:00Z', draft: true, prerelease: false },
-    { tag_name: 'v0.78.0-rc1', published_at: '2026-10-01T00:00:00Z', draft: false, prerelease: true },
-    { tag_name: 'canari', published_at: '2026-10-01T00:00:00Z', draft: false, prerelease: false },
-    { tag_name: 'v0.76.2', published_at: '2026-10-20T00:00:00Z', draft: false, prerelease: false },
-    { tag_name: 'v0.76.0', published_at: '2026-10-14T00:00:00Z', draft: false, prerelease: false },
-  ], 'aquasecurity/trivy');
-  assert.deepEqual(github.map(p => p.version), ['0.76.2', '0.76.0']);
-  assert.deepEqual(alertesOutil(outil('trivy'), EN_SERVICE, github, AUJOURDHUI).map(a => [a.cle, a.enService, a.propose]), [['trivy:0.76.2', '0.76.1', '0.76.2']]);
-  assert.deepEqual(alertesOutil(outil('trivy'), { ...EN_SERVICE, trivy: '0.76.2' }, github, AUJOURDHUI), [], 'déjà à jour');
 });
 
 const renvoi = (vers, status = 302) => ({ status, vers });
@@ -163,10 +130,6 @@ function reseau({ issues = [], reponses = {}, refus = null, assignees = [{ login
     'https://endoflife.date/api/v1/products/nodejs/': { result: { releases: NODE } },
     'https://endoflife.date/api/v1/products/ubuntu/': { result: { releases: UBUNTU } },
     'https://endoflife.date/api/v1/products/debian/': { result: { releases: DEBIAN } },
-    'https://registry.npmjs.org/playwright': { time: { '1.64.1': '2026-10-14T00:00:00Z' }, versions: { '1.64.1': {} } },
-    'https://api.github.com/repos/aquasecurity/trivy/releases?per_page=30': [{ tag_name: 'v0.76.1', published_at: '2026-10-21T00:00:00Z' }],
-    'https://api.github.com/repos/zizmorcore/zizmor/releases?per_page=30': [{ tag_name: 'v1.32.0', published_at: '2026-11-02T00:00:00Z' }],
-    'https://api.github.com/repos/rhysd/actionlint/releases?per_page=30': [{ tag_name: 'v1.7.12', published_at: '2026-03-30T00:00:00Z' }],
     ...TELECHARGEMENTS,
     ...reponses,
   };
@@ -196,12 +159,20 @@ const FICHE_ESSAI = {
 const FICHIERS = {
   [FICHE]: JSON.stringify(FICHE_ESSAI),
   Dockerfile: 'FROM node:26-trixie-slim@sha256:c\n',
-  '.github/workflows/ci.yml': 'runs-on: ubuntu-26.04\nrun: npm install --global playwright@1.64.1\nrhysd/actionlint:1.7.12@sha256:d\n',
-  '.github/workflows/securite.yml': `TRIVY_VERSION: v0.76.1\n      - uses: zizmorcore/zizmor-action@${'a'.repeat(40)} # v0.8.1\n        with:\n          # version fixée\n          version: 1.32.0\n`,
+  '.github/workflows/ci.yml': 'runs-on: ubuntu-26.04\n',
 };
 const lancer = (filet, jour = AUJOURDHUI) => veille({ appel: filet.appel, lire: f => FICHIERS[f], aujourdHui: jour, depot: 'proprietaire/depot', jeton: 'jeton-essai', journal: () => {} });
-const NOUVELLE_TRIVY = { 'https://api.github.com/repos/aquasecurity/trivy/releases?per_page=30': [{ tag_name: 'v0.76.2', published_at: '2026-10-20T00:00:00Z' }] };
-const NOUVEAU_ZIZMOR = { 'https://api.github.com/repos/zizmorcore/zizmor/releases?per_page=30': [{ tag_name: 'v1.33.0', published_at: '2026-10-01T00:00:00Z' }] };
+const parution = (produit, sorties, sortie) => ({ [`https://endoflife.date/api/v1/products/${produit}/`]: { result: { releases: [sortie, ...sorties] } } });
+const FORKY = { name: '14', codename: 'Forky', releaseDate: '2026-11-01', isLts: false, isEol: false, eolFrom: '2032-06-30', isMaintained: true };
+const NOUVELLE_DEBIAN = parution('debian', DEBIAN, FORKY);
+const NOUVELLE_UBUNTU = parution('ubuntu', UBUNTU, { name: '28.04', releaseDate: '2026-11-01', isLts: true, isEol: false, eolFrom: '2033-05-31', isMaintained: true });
+
+test('V6 Playwright, Trivy, zizmor et actionlint ne regardent plus la veille : leur ancienne issue se ferme seule', async () => {
+  const body = `${MARQUE}\n<!-- cles: playwright:1.66.1 -->\n| [Playwright](https://github.com/microsoft/playwright/releases) | 1.66.0 | 1.66.1 | nouvelle version |`;
+  const filet = reseau({ issues: [{ number: 71, body }] });
+  // Une adresse de plus que celles d'endoflife.date, de KaraFun et des issues serait refusée (reseau).
+  assert.equal((await lancer(filet)).action, 'issue #71 fermée');
+});
 
 test('V7 tout à jour et aucune issue : aucune écriture', async () => {
   const filet = reseau();
@@ -212,7 +183,7 @@ test('V7 tout à jour et aucune issue : aucune écriture', async () => {
 });
 
 test('V8 une alerte ouvre une seule issue, assignée au propriétaire du dépôt', async () => {
-  const filet = reseau({ reponses: NOUVELLE_TRIVY });
+  const filet = reseau({ reponses: NOUVELLE_DEBIAN });
   const { action } = await lancer(filet);
   assert.equal(action, 'issue #7 ouverte');
   assert.equal(filet.ecritures.length, 1);
@@ -222,35 +193,35 @@ test('V8 une alerte ouvre une seule issue, assignée au propriétaire du dépôt
   assert.deepEqual(corps.assignees, ['proprietaire']);
   assert.equal(corps.title, 'Veille des versions : 1 remontée à faire');
   assert.ok(corps.body.startsWith(MARQUE));
-  assert.match(corps.body, /\| \[Trivy\]\(https:\/\/github\.com\/aquasecurity\/trivy\/releases\) \| 0\.76\.1 \| 0\.76\.2 \| nouvelle version \|/);
+  assert.match(corps.body, /\| \[Debian \(images\)\]\(https:\/\/endoflife\.date\/debian\) \| 13 \| 14 \| nouvelle version stable \|/);
   assert.match(corps.body, /Règle de la dernière LTS/);
   assert.equal(entetes.Authorization, 'Bearer jeton-essai');
 });
 
 test('V9 issue ouverte : inchangée sans écriture, message seulement pour une alerte nouvelle', async () => {
-  const [alerteTrivy] = alertesOutil(outil('trivy'), EN_SERVICE, [{ version: '0.76.2', date: '2026-10-20T00:00:00Z' }], AUJOURDHUI);
-  const issue = { number: 3, body: corpsIssue([alerteTrivy]) };
+  const [alerteDebian] = alertes('debian', [FORKY, ...DEBIAN]);
+  const issue = { number: 3, body: corpsIssue([alerteDebian]) };
   const autres = [{ number: 1, body: 'autre issue du robot' }, { number: 2, body: `${MARQUE} dans une PR`, pull_request: {} }];
 
-  const meme = reseau({ issues: [...autres, issue], reponses: NOUVELLE_TRIVY });
+  const meme = reseau({ issues: [...autres, issue], reponses: NOUVELLE_DEBIAN });
   assert.equal((await lancer(meme)).action, 'issue #3 inchangée');
   assert.deepEqual(meme.ecritures, []);
 
-  const plus = reseau({ issues: [...autres, issue], reponses: { ...NOUVELLE_TRIVY, ...NOUVEAU_ZIZMOR } });
+  const plus = reseau({ issues: [...autres, issue], reponses: { ...NOUVELLE_DEBIAN, ...NOUVELLE_UBUNTU } });
   assert.equal((await lancer(plus)).action, 'issue #3 mise à jour');
   assert.deepEqual(plus.ecritures.map(e => [e.methode, e.url]), [['POST', '/issues/3/comments'], ['PATCH', '/issues/3']]);
-  assert.match(plus.ecritures[0].corps.body, /^Nouveau :\n\n- zizmor : nouvelle version, 1\.32\.0 en service, 1\.33\.0 proposé$/);
+  assert.match(plus.ecritures[0].corps.body, /^Nouveau :\n\n- Ubuntu \(CI\) : nouvelle LTS, 26\.04 en service, 28\.04 proposé$/);
   assert.equal(plus.ecritures[1].corps.title, 'Veille des versions : 2 remontées à faire');
 
   // Une alerte en moins : le corps change, sans message.
-  const moins = reseau({ issues: [{ number: 3, body: plus.ecritures[1].corps.body }], reponses: NOUVELLE_TRIVY });
+  const moins = reseau({ issues: [{ number: 3, body: plus.ecritures[1].corps.body }], reponses: NOUVELLE_DEBIAN });
   assert.equal((await lancer(moins)).action, 'issue #3 mise à jour');
   assert.deepEqual(moins.ecritures.map(e => [e.methode, e.url]), [['PATCH', '/issues/3']]);
 });
 
 test('V10 tout à jour avec une issue ouverte : message puis fermeture', async () => {
-  const [alerteTrivy] = alertesOutil(outil('trivy'), EN_SERVICE, [{ version: '0.76.2', date: '2026-10-20T00:00:00Z' }], AUJOURDHUI);
-  const filet = reseau({ issues: [{ number: 3, body: corpsIssue([alerteTrivy]) }] });
+  const [alerteDebian] = alertes('debian', [FORKY, ...DEBIAN]);
+  const filet = reseau({ issues: [{ number: 3, body: corpsIssue([alerteDebian]) }] });
   assert.equal((await lancer(filet)).action, 'issue #3 fermée');
   assert.deepEqual(filet.ecritures.map(e => [e.methode, e.url]), [['POST', '/issues/3/comments'], ['PATCH', '/issues/3']]);
   assert.deepEqual(filet.ecritures[1].corps, { state: 'closed', state_reason: 'completed' });
@@ -260,23 +231,20 @@ test('V11 une source en panne fait échouer sans rien écrire', async () => {
   const panne = reseau({ reponses: { 'https://endoflife.date/api/v1/products/debian/': 503 } });
   await assert.rejects(lancer(panne), /products\/debian\/ : HTTP 503/);
   assert.deepEqual(panne.ecritures, []);
-  const limite = reseau({ reponses: { 'https://api.github.com/repos/rhysd/actionlint/releases?per_page=30': 403 } });
-  await assert.rejects(lancer(limite), /rhysd\/actionlint.* : HTTP 403/);
-  assert.deepEqual(limite.ecritures, []);
   // Liste des issues illisible : aucune écriture, sinon une seconde issue s'ouvrirait.
-  const issues = reseau({ issues: { message: 'indisponible' }, reponses: NOUVELLE_TRIVY });
+  const issues = reseau({ issues: { message: 'indisponible' }, reponses: NOUVELLE_DEBIAN });
   await assert.rejects(lancer(issues), /issues ouvertes : réponse inattendue/);
   assert.deepEqual(issues.ecritures, []);
 });
 
 test('V12 --simulation n’écrit rien et le script refuse de tourner sans jeton', async () => {
-  const filet = reseau({ reponses: NOUVELLE_TRIVY });
+  const filet = reseau({ reponses: NOUVELLE_DEBIAN });
   const lignes = [];
   const { action, alertes: vues } = await veille({ appel: filet.appel, lire: f => FICHIERS[f], aujourdHui: AUJOURDHUI, simulation: true, journal: ligne => lignes.push(ligne) });
   assert.equal(action, 'simulation');
   assert.equal(vues.length, 1);
   assert.deepEqual(filet.ecritures, []);
-  assert.match(lignes.join('\n'), /Trivy : nouvelle version, 0\.76\.1 en service, 0\.76\.2 proposé/);
+  assert.match(lignes.join('\n'), /Debian \(images\) : nouvelle version stable, 13 en service, 14 proposé/);
   const { GITHUB_REPOSITORY, GITHUB_TOKEN, ...env } = process.env;
   const sans = spawnSync(process.execPath, [require.resolve('../scripts/veille-versions')], { encoding: 'utf8', env });
   assert.equal(sans.status, 2);
@@ -284,14 +252,14 @@ test('V12 --simulation n’écrit rien et le script refuse de tourner sans jeton
 });
 
 test('V13 une issue ouverte sans assigné fait échouer : personne ne serait prévenu', async () => {
-  const filet = reseau({ reponses: NOUVELLE_TRIVY, assignees: [] });
+  const filet = reseau({ reponses: NOUVELLE_DEBIAN, assignees: [] });
   await assert.rejects(lancer(filet), /issue #7 ouverte sans assigné/);
 });
 
 test('V14 un message refusé laisse l’issue telle quelle : le lendemain le renvoie', async () => {
-  const [alerteTrivy] = alertesOutil(outil('trivy'), EN_SERVICE, [{ version: '0.76.2', date: '2026-10-20T00:00:00Z' }], AUJOURDHUI);
-  const issue = { number: 3, body: corpsIssue([alerteTrivy]) };
-  const reponses = { ...NOUVELLE_TRIVY, ...NOUVEAU_ZIZMOR };
+  const [alerteDebian] = alertes('debian', [FORKY, ...DEBIAN]);
+  const issue = { number: 3, body: corpsIssue([alerteDebian]) };
+  const reponses = { ...NOUVELLE_DEBIAN, ...NOUVELLE_UBUNTU };
   const panne = reseau({ issues: [issue], reponses, refus: '/issues/3/comments' });
   await assert.rejects(lancer(panne), /HTTP 500/);
   assert.deepEqual(panne.ecritures, [], 'corps inchangé : les clés restent les anciennes');
@@ -301,23 +269,18 @@ test('V14 un message refusé laisse l’issue telle quelle : le lendemain le ren
 });
 
 test('V15 du texte ajouté au-dessus du marqueur n’ouvre pas une seconde issue', async () => {
-  const [alerteTrivy] = alertesOutil(outil('trivy'), EN_SERVICE, [{ version: '0.76.2', date: '2026-10-20T00:00:00Z' }], AUJOURDHUI);
-  const filet = reseau({ issues: [{ number: 3, body: `Note du mainteneur\n\n${corpsIssue([alerteTrivy])}` }], reponses: NOUVELLE_TRIVY });
+  const [alerteDebian] = alertes('debian', [FORKY, ...DEBIAN]);
+  const filet = reseau({ issues: [{ number: 3, body: `Note du mainteneur\n\n${corpsIssue([alerteDebian])}` }], reponses: NOUVELLE_DEBIAN });
   assert.equal((await lancer(filet)).action, 'issue #3 mise à jour');
   assert.deepEqual(filet.ecritures.map(e => [e.methode, e.url]), [['PATCH', '/issues/3']]);
 });
 
 test('V16 un champ renommé par la source ne ferme jamais l’issue', async () => {
-  const [alerteTrivy] = alertesOutil(outil('trivy'), EN_SERVICE, [{ version: '0.76.2', date: '2026-10-20T00:00:00Z' }], AUJOURDHUI);
+  const [alerteDebian] = alertes('debian', [FORKY, ...DEBIAN]);
   const sansLts = NODE.map(({ isLts, ...reste }) => reste);
-  const filet = reseau({ issues: [{ number: 3, body: corpsIssue([alerteTrivy]) }], reponses: { 'https://endoflife.date/api/v1/products/nodejs/': { result: { releases: sansLts } } } });
+  const filet = reseau({ issues: [{ number: 3, body: corpsIssue([alerteDebian]) }], reponses: { 'https://endoflife.date/api/v1/products/nodejs/': { result: { releases: sansLts } } } });
   await assert.rejects(lancer(filet), /nodejs : cycle illisible/);
   assert.deepEqual(filet.ecritures, []);
-});
-
-test('V17 la version de zizmor se lit sous son action, pas sur un autre « version: »', () => {
-  const lues = versionsEnService(fichier => fichier === '.github/workflows/securite.yml' ? `          version: 9.9.9\n${FICHIERS[fichier]}` : FICHIERS[fichier]);
-  assert.equal(lues.zizmor, '1.32.0');
 });
 
 test('V18 un nouveau KaraFun alerte le jour même et dit ce que montre le guide', async () => {
@@ -335,9 +298,9 @@ test('V18 un nouveau KaraFun alerte le jour même et dit ce que montre le guide'
 
   // Sur Mac, le guide n'a pas d'image : le dire. Le message de l'issue ne répète pas les versions.
   const issue = { number: 3, body: corps.body };
-  const plus = reseau({ issues: [issue], reponses: { ...NOUVELLE_TRIVY, [mac]: renvoi('https://cdn.exemple.test/x/KaraFun_2.20.0.dmg') } });
+  const plus = reseau({ issues: [issue], reponses: { ...NOUVELLE_DEBIAN, [mac]: renvoi('https://cdn.exemple.test/x/KaraFun_2.20.0.dmg') } });
   await lancer(plus);
-  assert.equal(plus.ecritures[0].corps.body, 'Nouveau :\n\n- Trivy : nouvelle version, 0.76.1 en service, 0.76.2 proposé\n- KaraFun Mac : KaraFun est passé de 2.19.0 à 2.20.0 ; aucune image dans le guide, essai à refaire');
+  assert.equal(plus.ecritures[0].corps.body, 'Nouveau :\n\n- Debian (images) : nouvelle version stable, 13 en service, 14 proposé\n- KaraFun Mac : KaraFun est passé de 2.19.0 à 2.20.0 ; aucune image dans le guide, essai à refaire');
   assert.equal(plus.ecritures[1].corps.title, 'Veille des versions : KaraFun a changé, guide à vérifier, 1 remontée à faire');
   assert.match(plus.ecritures[1].corps.body, /Une montée change/);
 });
@@ -345,7 +308,7 @@ test('V18 un nouveau KaraFun alerte le jour même et dit ce que montre le guide'
 test('V19 une adresse de KaraFun illisible fait échouer, sans rien écrire', async () => {
   for (const { id, lien } of KARAFUN) {
     for (const reponse of [renvoi(null), renvoi(null, 200), renvoi(null, 404), renvoi('https://cdn.exemple.test/accueil'), renvoi('http://['), renvoi('https://cdn.exemple.test/x/KaraFun-derniere.exe')]) {
-      const filet = reseau({ reponses: { ...NOUVELLE_TRIVY, [lien]: reponse } });
+      const filet = reseau({ reponses: { ...NOUVELLE_DEBIAN, [lien]: reponse } });
       await assert.rejects(lancer(filet), /redirection attendue|version introuvable dans la redirection/, `${id} ${JSON.stringify(reponse)}`);
       assert.deepEqual(filet.ecritures, []);
     }

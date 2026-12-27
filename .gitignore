@@ -11,6 +11,7 @@
 /node/
 /node_modules/
 /tools/lint/node_modules/
+/tools/navigateur/node_modules/
 *.zip
 /KaraFun Plus.exe
 /solver-runtime/

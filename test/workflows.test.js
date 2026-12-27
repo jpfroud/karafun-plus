@@ -222,11 +222,13 @@ test('W6 Dependabot suit chaque écosystème avec un délai', () => {
   }).sort();
   // Une branche en retard ne fusionne pas : jamais deux écosystèmes à la même heure.
   const heures = updates.map(block => /interval: "daily"/.test(block) && /time: "([\d:]+)"/.exec(block)[1]).filter(Boolean);
-  assert.equal(heures.length, 4, 'npm, lint, images et Caddy chaque jour');
+  assert.equal(heures.length, 7, 'npm, lint, images, Caddy et outils de la CI chaque jour');
   assert.equal(new Set(updates.map(block => /time: "([\d:]+)"/.exec(block)[1])).size, updates.length, 'une heure par écosystème');
-  assert.deepEqual(covered, ['docker /', 'docker-compose /deploy', 'github-actions /', 'maven /solver', 'npm /', 'npm /tools/lint']);
+  assert.deepEqual(covered, ['docker /', 'docker-compose /deploy', 'docker-compose /tools/images', 'github-actions /', 'maven /solver',
+    'npm /', 'npm /tools/lint', 'npm /tools/navigateur', 'pip /tools/zizmor']);
   // Chaque manifeste du dépôt est suivi.
-  for (const manifest of ['package-lock.json', 'tools/lint/package-lock.json', 'solver/pom.xml', 'Dockerfile', 'deploy/compose.yaml']) {
+  for (const manifest of ['package-lock.json', 'tools/lint/package-lock.json', 'tools/navigateur/package-lock.json', 'tools/images/compose.yaml',
+    'tools/zizmor/requirements.txt', 'solver/pom.xml', 'Dockerfile', 'deploy/compose.yaml']) {
     assert.ok(fs.existsSync(path.join(root, manifest)), manifest);
   }
   for (const name of ['socket.io-client', 'socket.io']) {
@@ -303,6 +305,12 @@ test('W6b la décision de fusion de Dependabot, exécutée', { skip: bash ? fals
     { DEPENDENCIES: 'xmlhttprequest-ssl' }, { ECOSYSTEM: 'github_actions' }]) {
     assert.equal(decide({ ...ok, ...change }).decision, 'relire', JSON.stringify(change));
   }
+  // Playwright et zizmor (tools/navigateur, tools/zizmor) : correctif ou mineure seuls, majeure jamais.
+  for (const outil of [{ DEPENDENCIES: 'playwright' }, { ECOSYSTEM: 'pip', DEPENDENCIES: 'zizmor' }]) {
+    for (const [type, attendu] of [['patch', 'fusion'], ['minor', 'fusion'], ['major', 'relire']]) {
+      assert.equal(decide({ ...ok, ...outil, UPDATE_TYPE: `version-update:semver-${type}` }).decision, attendu, `${outil.DEPENDENCIES}, ${type}`);
+    }
+  }
   // Sources Java gardées pour CodeQL : plus rien ne les construit, jamais de fusion seule.
   assert.equal(decide({ ...ok, ECOSYSTEM: 'maven', DEPENDENCIES: 'org.slf4j:slf4j-simple' }).decision, 'relire');
   // Dockerfile : seule la preuve du diff (étape « Comparer les images ») laisse fusionner seul.
@@ -332,10 +340,10 @@ test('W6b la décision de fusion de Dependabot, exécutée', { skip: bash ? fals
   }
   assert.equal(decide({ ...docker, EMPREINTE_SEULE: 'oui', COMMITS: 'non' }).decision, 'relire', 'la preuve ne couvre pas un commit d’un autre auteur');
   assert.equal(decide({ ...docker, EMPREINTE_SEULE: 'oui', DEPENDENCIES: 'node, socket.io' }).decision, 'relire', 'ni la pile Socket.IO');
-  // Caddy (compose.yaml) ne passe pas par cette preuve : ses règles ne changent pas. Une nouvelle
-  // empreinte y porte la version des deux côtés, « from 2.11.7 to 2.11.7 » (vraies PR publiques, novembre 2026).
-  assert.equal(decide({ ...correctif, ECOSYSTEM: 'docker_compose', DEPENDENCIES: 'caddy', PREVIOUS: '2.11.8', NEW: '2.11.9' }).decision, 'fusion', 'Caddy : correctif ordinaire');
-  assert.equal(decide({ ECOSYSTEM: 'docker_compose', DEPENDENCIES: 'caddy', COMMITS: 'oui', PREVIOUS: '2.11.8', NEW: '2.11.8' }).decision, 'fusion', 'Caddy : nouvelle empreinte, même version lue');
+  // Images d'un compose.yaml (Caddy, outils de la CI) : la preuve du diff, et le type annoncé. Une nouvelle
+  // empreinte de Caddy y porte la version des deux côtés, « from 2.11.7 to 2.11.7 » (vraies PR publiques, novembre 2026).
+  assert.equal(decide({ ...correctif, ECOSYSTEM: 'docker_compose', DEPENDENCIES: 'caddy', PREVIOUS: '2.11.8', NEW: '2.11.9', EMPREINTE_SEULE: 'oui' }).decision, 'fusion', 'Caddy : correctif ordinaire');
+  assert.equal(decide({ ECOSYSTEM: 'docker_compose', DEPENDENCIES: 'caddy', COMMITS: 'oui', PREVIOUS: '2.11.8', NEW: '2.11.8', EMPREINTE_SEULE: 'oui' }).decision, 'fusion', 'Caddy : nouvelle empreinte, même version lue');
   assert.equal(decide({ ECOSYSTEM: 'docker_compose', DEPENDENCIES: 'caddy', COMMITS: 'oui', PREVIOUS: '', NEW: '2.11.8', EMPREINTE_SEULE: 'oui' }).decision, 'relire', 'Caddy : version illisible, à relire');
   assert.match(decide({ ...ok, COMMITS: 'non' }).raison, /autre auteur/);
 });
@@ -379,7 +387,7 @@ test('W6c la fusion automatique n’est activée que si main exige « Tests OK �
   }
 });
 
-test('W6f seule une nouvelle empreinte dans le Dockerfile compte comme preuve, exécuté', { skip: jq ? false : 'bash ou jq absent' }, () => {
+test('W6f seule une nouvelle empreinte dans le Dockerfile, ou une version de la même majeure dans un compose.yaml, compte comme preuve, exécuté', { skip: jq ? false : 'bash ou jq absent' }, () => {
   const script = stepScript('dependabot-auto-merge.yml', 'Comparer les images');
   // gh api <chemin> --paginate --jq <filtre> : fichiers simulés de la PR 7, filtrés par jq
   // comme le fait gh. Un autre chemin ou d'autres options : refus, donc aucune preuve.
@@ -398,15 +406,15 @@ test('W6f seule une nouvelle empreinte dans le Dockerfile compte comme preuve, e
       fs.writeFileSync(path.join(directory, 'gh'), fakeGh, { mode: 0o755 });
       const output = path.join(directory, 'output');
       const run = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', script], { encoding: 'utf8', env: {
-        PATH: `${directory}${path.delimiter}${process.env.PATH}`, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'proprietaire/depot', NUMBER: '7',
+        PATH: `${directory}${path.delimiter}${process.env.PATH}`, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: 'proprietaire/depot', NUMBER: '7', ECOSYSTEM: 'docker',
         FAUX_FICHIERS: typeof fichiers === 'string' ? fichiers : JSON.stringify(fichiers), ...env } });
       assert.equal(run.status, 0, run.stderr);
       return { ...outputs(output), avertissement: /^::warning::/m.test(run.stdout) };
     } finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
   };
   // Diff lu : « oui » ou « non », sans cause ni avertissement.
-  const seule = fichiers => {
-    const { seule: verdict, ...reste } = comparer(fichiers);
+  const seule = (fichiers, env) => {
+    const { seule: verdict, ...reste } = comparer(fichiers, env);
     assert.deepEqual(reste, { avertissement: false }, `diff lu, rien d’autre attendu que seule=${verdict}`);
     return verdict;
   };
@@ -463,7 +471,7 @@ test('W6f seule une nouvelle empreinte dans le Dockerfile compte comme preuve, e
   assert.match(workflow('dependabot-auto-merge.yml'), /CAUSE_DIFF: \$\{\{ steps\.images\.outputs\.cause \}\}/, 'cause transmise à « Décider »');
   for (const [cas, fichiers, motif] of [['API en panne', 'panne', /API GitHub en échec/], ['aucun fichier', [], /aucun fichier/],
     ['réponse que jq ne lit pas', 'brut:{"filename": tronqué', /illisible par jq/],
-    ['diff absent, trop grand', [{ filename: 'Dockerfile', status: 'modified' }], /diff du Dockerfile absent/]]) {
+    ['diff absent, trop grand', [{ filename: 'Dockerfile', status: 'modified' }], /diff du fichier absent/]]) {
     const sortie = comparer(fichiers);
     assert.equal(sortie.seule, 'inconnu', cas);
     assert.match(sortie.cause, motif, cas);
@@ -474,6 +482,61 @@ test('W6f seule une nouvelle empreinte dans le Dockerfile compte comme preuve, e
     assert.ok(raison.includes(sortie.cause), `${cas} : ${raison}`);
     assert.doesNotMatch(raison, /non limité|dernière LTS/, `${cas} : raison d’un diff lu`);
   }
+
+  // compose.yaml : du faux diff à la décision, avec les vraies lignes d'image du dépôt.
+  const OUTILS = 'tools/images/compose.yaml', CADDY = 'deploy/compose.yaml';
+  const compose = { ECOSYSTEM: 'docker_compose' };
+  const ligneDe = (chemin, image) => read(chemin).split('\n').find(ligne => ligne.trim().startsWith(`image: ${image}:`));
+  const [actionlint, trivy, caddy] = [ligneDe(OUTILS, 'rhysd/actionlint'), ligneDe(OUTILS, 'aquasec/trivy'), ligneDe(CADDY, 'caddy')];
+  // Mineure, correctif ou majeure suivante, avec une autre empreinte.
+  const montee = (ligne, rang) => ligne.replace(/:(\d+)\.(\d+)\.(\d+)@sha256:[0-9a-f]{64}$/, (_, ...v) => `:${v.slice(0, 3).map((n, i) => i < rang ? n : i === rang ? Number(n) + 1 : 0).join('.')}${b}`);
+  const change = (ligne, rang) => [`-${ligne}`, `+${montee(ligne, rang)}`];
+  const issue = (fichiers, plus = {}) => {
+    const { seule: verdict, cause = '' } = comparer(fichiers, compose);
+    return decide({ ...compose, UPDATE_TYPE: 'version-update:semver-minor', DEPENDENCIES: 'aquasec/trivy', COMMITS: 'oui', EMPREINTE_SEULE: verdict, CAUSE_DIFF: cause, ...plus });
+  };
+  const outils = lignes => fichier(lignes, { filename: OUTILS });
+  for (const [cas, fichiers] of Object.entries({
+    'Trivy, mineure': [outils(change(trivy, 1))],
+    'actionlint, correctif': [outils(change(actionlint, 2))],
+    'les deux images du groupe': [outils([...change(actionlint, 2), ...change(trivy, 1)])],
+    'nouvelle empreinte seule': [outils([`-${trivy}`, `+${neuve(trivy)}`])],
+    'Caddy, correctif': [fichier(change(caddy, 2), { filename: CADDY })],
+  })) {
+    assert.equal(seule(fichiers, compose), 'oui', cas);
+    assert.equal(issue(fichiers).decision, 'fusion', cas);
+  }
+  for (const [cas, fichiers] of Object.entries({
+    'version majeure': [outils(change(trivy, 0))],
+    'version majeure cachée dans un groupe': [outils([...change(actionlint, 2), ...change(trivy, 0)])],
+    'autre image': [outils([`-${trivy}`, `+${montee(trivy, 1).replace('aquasec/', 'exemple/')}`])],
+    'autre registre': [outils([`-${trivy}`, `+${montee(trivy, 1).replace('aquasec/', 'ghcr.io/aquasec/')}`])],
+    'empreinte retirée': [outils([`-${trivy}`, `+${montee(trivy, 1).split('@')[0]}`])],
+    'étiquette sans version exacte': [outils([`-${trivy}`, `+${trivy.replace(/:\d+\.\d+\.\d+@/, ':latest@')}`])],
+    'montage ajouté': [outils([...change(trivy, 1), '+      - /var/run/docker.sock:/var/run/docker.sock'])],
+    'réseau ouvert': [outils([...change(actionlint, 2), '-    network_mode: none', '+    network_mode: host'])],
+    'fichier de trop': [outils(change(trivy, 1)), fichier(['-a', '+b'], { filename: 'package.json' })],
+    'les deux compose.yaml': [outils(change(trivy, 1)), fichier(change(caddy, 2), { filename: CADDY })],
+    'workflow en plus': [outils(change(trivy, 1)), fichier(['-a', '+b'], { filename: '.github/workflows/ci.yml' })],
+    'autre compose.yaml': [fichier(change(trivy, 1), { filename: 'autre/compose.yaml' })],
+    'fichier créé': [fichier(change(trivy, 1), { filename: OUTILS, status: 'added' })],
+    'Dockerfile annoncé en compose': [fichier(node)],
+  })) {
+    assert.equal(seule(fichiers, compose), 'non', cas);
+    const { decision, raison } = issue(fichiers);
+    assert.equal(decision, 'relire', cas);
+    assert.match(raison, /même majeure/, cas);
+  }
+  // La preuve ne suffit pas : type annoncé, commits de Dependabot, diff lu.
+  const bon = [outils(change(trivy, 1))];
+  for (const plus of [{ UPDATE_TYPE: 'version-update:semver-major' }, { UPDATE_TYPE: '' }, { COMMITS: 'non' }]) assert.equal(issue(bon, plus).decision, 'relire', JSON.stringify(plus));
+  for (const fichiers of ['panne', [], 'brut:{"filename": tronqué', [{ filename: OUTILS, status: 'modified' }]]) {
+    const { decision, raison } = issue(fichiers);
+    assert.equal(decision, 'relire', JSON.stringify(fichiers));
+    assert.match(raison, /diff de l'image non vérifié/);
+  }
+  assert.equal(decide({ ...compose, UPDATE_TYPE: 'version-update:semver-patch', DEPENDENCIES: 'caddy', COMMITS: 'oui' }).decision, 'relire', 'sans preuve');
+  assert.match(workflow('dependabot-auto-merge.yml'), /if: startsWith\(steps\.meta\.outputs\.package-ecosystem, 'docker'\)\n/, 'preuve demandée pour les compose.yaml aussi');
 });
 
 test('W6d le commentaire d’une PR de Dependabot non fusionnée, exécuté', { skip: bash ? false : 'bash absent' }, () => {
@@ -658,19 +721,18 @@ test('W7 analyses de sécurité en place', () => {
   // plus de 400 alertes de Debian sans correctif y cachaient les autres (24 décembre
   // 2026). La liste entière est alors au journal, sans filtre et sans rien bloquer.
   for (const [key, image] of [['trivy-depot', false], ['trivy-image', true], ['image-publiee', true]]) {
-    const scans = steps(jobs('securite.yml').find(job => job.key === key)).filter(step => /uses: aquasecurity\/trivy-action@/.test(step));
-    const blocking = scans.filter(step => /exit-code: '1'/.test(step));
+    const scans = steps(jobs('securite.yml').find(job => job.key === key)).filter(step => /^ {12}trivy (?:fs|image) /m.test(step));
+    const blocking = scans.filter(step => /--exit-code 1\b/.test(step));
     assert.equal(blocking.length, 1, `${key} : un contrôle bloquant`);
-    assert.match(blocking[0], /severity: HIGH,CRITICAL\n\s+ignore-unfixed: true\n/, `${key} : élevée ou critique, corrigeable`);
-    const sarif = scans.filter(step => /format: sarif/.test(step));
+    assert.match(blocking[0], /--severity HIGH,CRITICAL --ignore-unfixed /, `${key} : élevée ou critique, corrigeable`);
+    const sarif = scans.filter(step => /--format sarif/.test(step));
     assert.equal(sarif.length, 1, `${key} : un rapport pour l’onglet Security`);
-    assert.equal(/ignore-unfixed: true/.test(sarif[0]), image, `${key} : onglet Security`);
-    const complete = scans.filter(step => !/exit-code|ignore-unfixed|severity:|format: sarif/.test(step));
+    assert.equal(/--ignore-unfixed/.test(sarif[0]), image, `${key} : onglet Security`);
+    const complete = scans.filter(step => !/--(?:exit-code|ignore-unfixed|severity|format)/.test(step));
     assert.equal(complete.length, image ? 1 : 0, `${key} : liste entière au journal`);
     if (image) assert.match(complete[0], /if: always\(\)/, `${key} : liste entière même après un refus`);
   }
-  assert.match(securite, /config: \.github\/zizmor\.yml/);
-  assert.match(securite, /zizmor-action@[0-9a-f]{40} # v[\d.]+\n\s+with:\n(?:\s+#.*\n)*\s+version: \d+\.\d+\.\d+\n/, 'version de zizmor fixée');
+  assert.match(securite, /zizmor\/bin\/zizmor" .*--config=\.github\/zizmor\.yml \.\n/);
   assert.match(securite, /cron: '\d+ \d+ \* \* 1'/, 'veille hebdomadaire');
   assert.match(workflow('scorecard.yml'), /publish_results: true/);
   const veille = workflow('veille-versions.yml');
@@ -773,23 +835,43 @@ test('W9b l’analyse statique tourne avant les essais, sur tout le dépôt', ()
   for (const [name, version] of Object.entries(devDependencies)) assert.match(version, /^\d+\.\d+\.\d+$/, `${name} : version exacte`);
 });
 
-test('W10 aucune installation hors fichier de verrouillage, sauf Playwright à version exacte', () => {
-  // Exception déclarée à zizmor (adhoc-packages, .github/zizmor.yml) pour
-  // ci.yml et release.yml : ce test la restreint à cette seule ligne.
+test('W10 aucune installation hors fichier de verrouillage, chaque outil de la CI à un seul endroit', () => {
   const adhoc = /\b(?:npm (?:install|i|add)\b|npx\b|pip3? install|pipx install|uv (?:pip|tool) install|uvx\b|yarn (?:add|global)|pnpm (?:add|dlx)|gem install|cargo install|go install|curl\b[^\n|]*\|\s*(?:ba)?sh|wget\b[^\n|]*\|\s*(?:ba)?sh)/;
-  const allowed = /^\s*npm install --global playwright@\d+\.\d+\.\d+$/;
-  let playwright = 0;
+  // Seul pip install admis : zizmor, par ses empreintes, sans dépendance ni construction.
+  const zizmor = /^\s*python3 -m pip install --quiet --no-deps --only-binary=:all: --require-hashes --target "\$RUNNER_TEMP\/zizmor" -r tools\/zizmor\/requirements\.txt$/;
+  const found = WORKFLOWS.flatMap(name => workflow(name).split('\n').map((line, index) => ({ name, number: index + 1, line })))
+    .filter(({ line }) => !/^\s*#/.test(line) && adhoc.test(line));
+  assert.deepEqual(found.map(({ name, number, line }) => zizmor.test(line) ? name : `${name}:${number} : ${line.trim()}`), ['securite.yml'],
+    'installation hors fichier de verrouillage');
+  // Aucune version d'outil dans un workflow : Dependabot ne la verrait pas.
   for (const name of WORKFLOWS) {
-    workflow(name).split('\n').forEach((line, index) => {
-      if (/^\s*#/.test(line) || !adhoc.test(line)) return;
-      assert.match(line, allowed, `${name}:${index + 1} : installation hors fichier de verrouillage : ${line.trim()}`);
-      assert.ok(['ci.yml', 'release.yml'].includes(name), `${name}:${index + 1} : Playwright hors de ci.yml et release.yml`);
-      playwright++;
-    });
+    assert.doesNotMatch(workflow(name), /playwright@|actionlint:|trivy:|trivy-action|zizmor-action|zizmor==|TRIVY_VERSION/, `${name} : version d'un outil de la CI`);
   }
-  assert.equal(playwright, 2, 'Playwright installé par le job linux des tests et le job tests de la publication');
-  const versions = new Set(WORKFLOWS.flatMap(name => [...workflow(name).matchAll(/playwright@(\d+\.\d+\.\d+)/g)].map(match => match[1])));
-  assert.equal(versions.size, 1, `une seule version de Playwright : ${[...versions].join(', ')}`);
+  // Images : version exacte et empreinte. Docker Hub seulement (pas de nom de registre) :
+  // Dependabot n'applique pas le délai de 7 jours aux autres registres.
+  const compose = read('tools/images/compose.yaml');
+  const images = [...compose.matchAll(/^\s+image: (.+)$/gm)].map(match => match[1]);
+  assert.deepEqual(images.map(image => image.split(':')[0]), ['rhysd/actionlint', 'aquasec/trivy']);
+  for (const image of images) assert.match(image, /^[a-z]+\/[a-z]+:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/, image);
+  // Ce qui retient un outil piégé : dépôt en lecture seule, ni droits, ni prise de Docker, ni jeton.
+  assert.equal((compose.match(/^ {4}<<: \*durci$/gm) || []).length, images.length);
+  assert.match(compose, /x-durci: &durci\n {2}working_dir: \/repo\n {2}cap_drop:\n {4}- ALL\n {2}security_opt:\n {4}- no-new-privileges:true\n/);
+  assert.deepEqual([...compose.matchAll(/^ {6}- (.+)$/gm)].map(match => match[1]), ['../..:/repo:ro', '../..:/repo:ro', 'trivy-cache:/root/.cache/trivy']);
+  assert.doesNotMatch(compose.replace(/^#.*$/gm, ''), /docker\.sock|privileged|cap_add|environment|env_file/);
+  assert.match(compose, /actionlint:1[^\n]+\n {4}network_mode: none\n/, 'actionlint sans réseau');
+  for (const name of WORKFLOWS) assert.doesNotMatch(workflow(name), /docker\.sock/, name);
+  // Playwright : version exacte, verrou, sans script d'installation, dans des jobs en lecture seule.
+  const { devDependencies } = JSON.parse(read('tools/navigateur/package.json'));
+  assert.deepEqual(Object.keys(devDependencies), ['playwright']);
+  assert.match(devDependencies.playwright, /^\d+\.\d+\.\d+$/);
+  const verrou = JSON.parse(read('tools/navigateur/package-lock.json')).packages;
+  assert.equal(verrou['node_modules/playwright'].version, devDependencies.playwright);
+  for (const [cle, paquet] of Object.entries(verrou)) if (cle) assert.match(paquet.integrity, /^sha512-/, cle);
+  const navigateur = WORKFLOWS.flatMap(name => jobs(name).filter(job => /tools\/navigateur/.test(job.lines.join('\n'))).map(job => ({ name, job })));
+  assert.deepEqual(navigateur.map(({ name, job }) => `${name}/${job.key}`), ['ci.yml/linux', 'release.yml/tests']);
+  for (const { name, job } of navigateur) assert.doesNotMatch(job.lines.join('\n'), /: write\b|secrets\.|github\.token/, `${name}/${job.key} : ni droit d'écriture ni jeton`);
+  // zizmor : une seule version, avec ses empreintes.
+  assert.match(read('tools/zizmor/requirements.txt').replace(/^#.*\n/gm, ''), /^zizmor==\d+\.\d+\.\d+(?: \\\n {4}--hash=sha256:[0-9a-f]{64})+\n$/);
 });
 
 test('W11 une montée de version change tout le dépôt d’un seul tenant', () => {
@@ -806,7 +888,6 @@ test('W11 une montée de version change tout le dépôt d’un seul tenant', () 
   const all = WORKFLOWS.map(workflow).join('\n');
   assert.equal(one(all, /node-version: '(\d+)'/g, 'node-version des workflows'), node);
   one(all, /\bubuntu-(\d+\.\d+)/g, 'Ubuntu des workflows');
-  one(all, /rhysd\/actionlint:(\d+\.\d+\.\d+)@/g, 'actionlint des workflows');
   assert.equal(JSON.parse(read('package.json')).engines.node, `>=${node}`, 'package.json');
   assert.equal(JSON.parse(read('package-lock.json')).packages[''].engines.node, `>=${node}`, 'package-lock.json');
   assert.equal(read('.node-version').trim(), node, '.node-version (fnm, nodenv, asdf…)');
