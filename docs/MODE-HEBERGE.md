@@ -165,7 +165,7 @@ Le serveur lit toujours d'abord. S'il voudrait lire et n'en a plus le droit, il 
 - Aucune page ouverte, ou lecture ratée : la file attend comme ci-dessus. Un clic sur « Reconnecter » redemande.
 - Jamais plus de douze de ces lectures par heure. Elles ne comptent pas dans `used` : elles ne viennent pas de ton adresse.
 - L'assistance, les clients et l'écran de salle n'y ont pas accès.
-- Ne retire pas l'en-tête `Content-Security-Policy` de la page du bar et ne le remplace pas : il permet ces deux sites, `www.karafun.com` et `www.karafun.fr`.
+- La page lit par un petit cadre isolé, `/karafun-reader.html`, sur l'adresse du bar : KaraFun ne voit pas cette adresse. Si ton relais ajoute son propre `X-Frame-Options` ou sa propre `Content-Security-Policy` à ce fichier, la lecture ne se fait pas et la file attend comme ci-dessus. Laisse passer ceux de l'application.
 - La réponse que la page rend au serveur pèse environ 200 Ko : ton relais doit laisser passer un envoi de 900 Ko, comme pour les photos.
 
 ## Changer un réglage en marche

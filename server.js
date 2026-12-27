@@ -73,7 +73,7 @@ const { DEFAULTS: SONG_DEFAULTS, TRACK, rangesFrom, normalizeSettings, validateF
   settingsFromLive, neutralTarget, catchUpCommands } = require('./song-settings');
 const stageProgress = require('./stage-progress');
 const { writeSmallFile } = require('./lib/durable-write');
-const { createStaticFiles } = require('./lib/static-files');
+const { createStaticFiles, KARAFUN_READER } = require('./lib/static-files');
 const { createBarIdentity } = require('./lib/bar-identity');
 const { createHosted } = require('./lib/hosted');
 const { createLastingQr } = require('./lib/lasting-qr');
@@ -351,7 +351,8 @@ const hosted = createHosted({ directory: SERVER ? process.env.KARAOKE_HOST_DIR :
 const serverUpdate = createServerUpdate({ directory: SERVER && !hosted.enabled ? process.env.KARAOKE_UPDATE_DIR : null, version: BUILD.version });
 const STAFF_KEY_INFO = SETUP.keyInfo;
 // En-têtes de sécurité de toutes les réponses (send), dans les deux modes,
-// jamais écrasés par un appel. Aucune page n'en encadre une autre, ni n'a de
+// jamais écrasés par un appel. Aucune page n'en encadre une autre, sauf le cadre
+// de lecture de KaraFun (KARAFUN_READER, sendFile), ni n'a de
 // <base> ou d'objet. Le mode PC parle HTTP : pas de Strict-Transport-Security.
 // Une page porte en plus sa politique complète (pagePolicy, sendFile).
 const SECURITY_HEADERS = Object.freeze({ ...(SERVER ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
@@ -4948,7 +4949,7 @@ const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', 
 // Lecteur de QR des téléphones sans le leur (iPhone) : le paquet npm `qr`, que
 // la page des chanteurs ne charge que pour scanner.
 const QR_READER = { '/qr/decode.js': 'qr/decode.js', '/qr/index.js': 'qr' };
-const staticFile = createStaticFiles({ staffReads: !!SERVER && !DEMO });
+const staticFile = createStaticFiles();
 // Application posée sur l'écran d'accueil : elle porte le nom et le logo du bar,
 // dans la page pour l'iPhone, qui les lit sans attendre un script, dans le
 // manifeste pour Android. Rien d'autre n'y change : ce qui l'identifie sur
@@ -4983,7 +4984,9 @@ const sendFile = (res, file, type, code = 200, { assist: mode = null } = {}) => 
   // Icônes : gardées un jour par le téléphone, qui les montre à chaque notification.
   const kept = type.startsWith('image/') ? { 'Cache-Control': 'public, max-age=86400' } : {};
   res.writeHead(code, { 'Content-Type': type, ...responseHeaders(kept), Vary: 'Accept-Encoding', ...(zipped ? { 'Content-Encoding': 'gzip' } : {}),
-    ...(policy ? { 'Content-Security-Policy': policy } : {}) });
+    ...(policy ? { 'Content-Security-Policy': policy } : {}),
+    // Le seul fichier qu'une page encadre : la page du bar.
+    ...(file === KARAFUN_READER ? { 'X-Frame-Options': 'SAMEORIGIN' } : {}) });
   res.end(zipped ? gzip : raw);
 });
 
@@ -9384,6 +9387,8 @@ const server = http.createServer(async (req, res) => {
       if (p === '/print') { if (!isStaff(req, u)) return send(res, 403, 'Réservé au bar', 'text/plain; charset=utf-8'); return sendFile(res, 'print.html', 'text/html; charset=utf-8'); }
       // Écran de salle : une page sans secret, qui montre un code tant que le bar ne l'a pas acceptée.
       if (p === '/ecran' || p === '/ecran/') return sendFile(res, 'ecran.html', 'text/html; charset=utf-8');
+      // Lecture de KaraFun par la page du bar : là seulement où le serveur la demande (browserPages).
+      if (p === `/${KARAFUN_READER}` && SERVER && !DEMO && req.socket.localPort !== PUBLIC_PORT) return sendFile(res, KARAFUN_READER, 'text/html; charset=utf-8');
       if (p === '/page-errors.js' && report) return sendFile(res, 'page-errors.js', JAVASCRIPT);
       if (Object.hasOwn(OPEN_FILES, p)) return sendFile(res, p.slice(1), OPEN_FILES[p]);
       if (Object.hasOwn(QR_READER, p)) return sendFile(res, require.resolve(QR_READER[p]), JAVASCRIPT);

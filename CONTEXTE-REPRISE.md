@@ -1035,6 +1035,7 @@ Décisions à garder :
 - la page du bar lit seulement quand le serveur voudrait lire et n'en a pas le droit ; une fois par demande, jamais en boucle, douze par heure au plus ;
 - ne jamais déguiser l'application en navigateur, ni chercher à passer la page « Client Challenge » : c'est un refus ;
 - la page du bar rend la page lue, pas son avis : `classifyDiscovery` est seul juge. Le lien ne part que chez KaraFun (`browserLink`) ;
+- un cadre isolé lit, pas la page du bar : un `fetch` vers un autre site envoie toujours l'en-tête `Origin`, même sans référent. KaraFun apprendrait l'adresse de la page, et quel bar se sert de la file. La page qui tient la clé n'a pas non plus à pouvoir parler à un autre site ;
 - rien sur le PC du bar : son navigateur a la même adresse que l'application ;
 - un autre code saisi pendant une connexion qui marche garde la règle d'avant : la connexion reste, l'autre code attend une lecture du serveur.
 

@@ -211,7 +211,8 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 ## Ce que le serveur envoie aux navigateurs
 
 - **En-têtes de chaque réponse.** `Content-Security-Policy: frame-ancestors
-  'none'; base-uri 'none'; object-src 'none'`, `X-Frame-Options: DENY` et
+  'none'; base-uri 'none'; object-src 'none'`, `X-Frame-Options: DENY` (sauf le
+  [cadre de lecture](#lien-karafun-reçu-dun-navigateur)) et
   `X-Content-Type-Options: nosniff`, dans les deux modes. Le mode serveur y
   ajoute `Strict-Transport-Security` ; le PC parle HTTP.
 - **Politique complète de chaque page** (`pagePolicy`, `lib/static-files.js`).
@@ -322,8 +323,13 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 - **Ce qui circule.** Le code ne part que vers les deux sites de KaraFun, sans
   témoin ni référent. Le lien contient un jeton : il n'est ni dans un journal, ni
   dans un rapport, ni dans l'état.
-- **Politique de contenu.** `connect-src` ajoute ces deux sites à la seule page du
-  bar d'un serveur.
+- **Cadre isolé** (`public/karafun-reader.html`). La page du bar, qui tient la clé,
+  ne peut toujours parler à aucun autre site : ce cadre lit à sa place, sans
+  origine (`sandbox allow-scripts`, jamais `allow-same-origin`). KaraFun reçoit
+  `Origin: null`, donc pas l'adresse du bar. Le cadre ne reçoit qu'une adresse à
+  lire, et sa politique ne permet que ces deux sites. Lui seul s'encadre
+  (`X-Frame-Options: SAMEORIGIN`), dans la page du bar ; il n'existe ni sur le port
+  des clients, ni sur le PC du bar, ni en démonstration.
 
 ## Risques connus et acceptés
 

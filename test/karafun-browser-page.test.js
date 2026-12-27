@@ -11,7 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { KaraFunBridge, browserLink } = require('../karafun');
-const { createStaticFiles, pagePolicy, KARAFUN_SITES } = require('../lib/static-files');
+const { createStaticFiles, pagePolicy } = require('../lib/static-files');
 const { HOSTED_FILE } = require('../lib/hosted');
 const { choosePorts } = require('./ports');
 const { serverEnv, sandboxCopy, launch } = require('./server-mode-startup.test');
@@ -214,12 +214,14 @@ test('PC du bar et démonstration : rien n’est demandé', async t => {
   assert.equal(b.bridge.takePage(1), false);
 });
 
-test('politique de contenu : la page du bar d’un serveur lit KaraFun, aucune autre', () => {
-  const html = Buffer.from('<html></html>'), server = createStaticFiles({ staffReads: true }), pc = createStaticFiles();
-  assert.match(server('staff.html', html).policy, /; connect-src 'self' https:\/\/www\.karafun\.com https:\/\/www\.karafun\.fr;/);
-  for (const name of ['client.html', 'ecran.html', 'stats.html', 'view-staff.html', 'act-staff.html']) assert.equal(server(name, html).policy, pagePolicy('<html></html>'), name);
-  assert.equal(pc('staff.html', html).policy, pagePolicy('<html></html>'));
-  assert.equal(server('staff.html', html).policy, pagePolicy('<html></html>', KARAFUN_SITES));
+test('politique de contenu : seul le cadre de lecture atteint KaraFun', () => {
+  const prepare = createStaticFiles(), html = Buffer.from('<script>1</script>');
+  const policy = prepare('karafun-reader.html', html).policy;
+  assert.match(policy, /^default-src 'none'; script-src 'sha256-[^']+'; connect-src https:\/\/www\.karafun\.com https:\/\/www\.karafun\.fr; /);
+  assert.match(policy, /; frame-ancestors 'self'; .*sandbox allow-scripts$/);
+  assert.doesNotMatch(policy, /allow-same-origin/);
+  for (const name of ['staff.html', 'client.html', 'ecran.html', 'view-staff.html', 'act-staff.html']) assert.equal(prepare(name, html).policy, pagePolicy(html), name);
+  assert.doesNotMatch(pagePolicy(html), /connect-src|karafun/);
 });
 
 // ------------------------------------------------------------- vrai serveur
@@ -267,8 +269,14 @@ test('accès : la page du bar seulement ; ni clients, ni écran, ni assistance ;
     assert.notEqual((await app.ask(ROUTE, { body, ...options })).status, 200, name);
   }
   for (const mode of ['view', 'act']) assert.equal((await app.ask('/api/staff/state', { headers: { 'X-Karaoke-Assist': mode } })).json.karafunPage, undefined);
-  assert.match((await app.staff(`/staff?key=${app.key}`)).headers['content-security-policy'], /connect-src 'self' https:\/\/www\.karafun\.com/);
-  assert.doesNotMatch((await app.ask('/staff', { headers: { 'X-Karaoke-Assist': 'act' } })).headers['content-security-policy'], /connect-src/);
+  const READER = '/karafun-reader.html', reader = await app.ask(READER);
+  assert.deepEqual([reader.status, reader.headers['x-frame-options']], [200, 'SAMEORIGIN']);
+  assert.match(reader.headers['content-security-policy'], /frame-ancestors 'self'/);
+  const staffPage = await app.staff(`/staff?key=${app.key}`);
+  assert.equal(staffPage.headers['x-frame-options'], 'DENY');
+  assert.doesNotMatch(staffPage.headers['content-security-policy'], /karafun/);
+  assert.equal((await app.ask(READER, { on: app.port + 1 })).status, 404, 'pas chez les clients');
+  assert.notEqual((await app.ask(READER, { headers: { 'X-Karaoke-Assist': 'act' } })).status, 200, 'pas en assistance');
   const before = (await app.staff('/api/staff/report')).json.activity;
   assert.equal((await app.staff(ROUTE, body)).status, 200);
   assert.equal((await app.staff(ROUTE, body)).status, 409, 'déjà prise');
@@ -288,7 +296,7 @@ test('accès : la page du bar seulement ; ni clients, ni écran, ni assistance ;
 
   const demo = await start(t, ['--demo']);
   assert.equal((await demo.state()).karafunPage, null);
-  assert.doesNotMatch((await demo.staff(`/staff?key=${demo.key}`)).headers['content-security-policy'], /connect-src/);
+  assert.equal((await demo.ask('/karafun-reader.html')).status, 404);
 });
 
 test('vrai navigateur : la page du bar lit KaraFun et relie la file', { timeout: 120000 }, async t => {
@@ -307,7 +315,7 @@ test('vrai navigateur : la page du bar lit KaraFun et relie la file', { timeout:
     if (old) await context.addInitScript(() => { delete AbortSignal.timeout; });
     await context.route(/^https:\/\/www\.karafun\.(com|fr)\//, async route => {
       const request = route.request(), headers = await request.allHeaders();
-      reads.push([request.url(), headers.cookie ?? null, headers.referer ?? null]);
+      reads.push([request.url(), headers.origin ?? null, headers.cookie ?? null, headers.referer ?? null]);
       if (request.url().includes('.com')) return route.abort('internetdisconnected');
       return route.fulfill({ status: 200, contentType: 'text/html', headers: { 'Access-Control-Allow-Origin': '*' }, body: GOOD.html });
     });
@@ -315,7 +323,36 @@ test('vrai navigateur : la page du bar lit KaraFun et relie la file', { timeout:
     for (const page of pages) { page.on('console', m => { if (/Content.Security/i.test(m.text())) errors.push(m.text()); }); await page.goto(`http://127.0.0.1:${app.port}/staff?key=${app.key}`); }
     assert.equal((await app.staff('/api/staff/connect', { code: CODE })).json.ok, true);
     for (let i = 0; !(await app.state()).karafun.ready; i++) { assert.ok(i < 100, `jamais relié : ${JSON.stringify(reads)} ${errors}`); await new Promise(resolve => setTimeout(resolve, 100)); }
-    assert.deepEqual(reads, ['com', 'fr'].map(end => [`https://www.karafun.${end}/${CODE}/`, null, null]), 'deux pages, une seule lecture ; ni témoin ni référent');
+    assert.deepEqual(reads, ['com', 'fr'].map(end => [`https://www.karafun.${end}/${CODE}/`, 'null', null, null]), 'deux pages, une seule lecture ; ni adresse du bar, ni témoin, ni référent');
     assert.deepEqual(errors, []);
+    assert.equal(await pages[0].locator('iframe').count() + await pages[1].locator('iframe').count(), 0, 'cadre retiré');
+    assert.equal(await pages[0].evaluate(() => fetch('https://www.karafun.fr/1/').then(() => 'lu', () => 'refusé')), 'refusé');
+    assert.equal(reads.length, 2, 'la page du bar ne peut pas lire elle-même');
+  });
+});
+
+test('cadre bloqué par un relais : la demande n’est pas prise, rien ne se fige', { timeout: 120000 }, async t => {
+  if (!loadPlaywright()) return skipped('Cadre de lecture bloqué');
+  let playwright;
+  try { playwright = require('playwright'); } catch { return skipped('Cadre de lecture bloqué'); }
+  for (const engine of ['chromium', 'webkit']) await t.test(engine, async st => {
+    if (!fs.existsSync(playwright[engine].executablePath())) return skipped(`Cadre de lecture bloqué, ${engine}`);
+    const app = await start(st), browser = await playwright[engine].launch(), reads = [];
+    st.after(() => browser.close());
+    const page = await browser.newPage();
+    let frames = 0;
+    await page.route(/^https:\/\/www\.karafun\./, route => { reads.push(1); return route.abort(); });
+    await page.route('**/karafun-reader.html', async route => {
+      frames++;
+      const response = await route.fetch();
+      return route.fulfill({ response, headers: { ...response.headers(), 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } });
+    });
+    await page.goto(`http://127.0.0.1:${app.port}/staff?key=${app.key}`);
+    assert.equal((await app.staff('/api/staff/connect', { code: CODE })).json.ok, true);
+    await page.waitForTimeout(8000);
+    const { karafunPage } = await app.state();
+    assert.equal(karafunPage?.code, CODE, 'la demande reste pour une autre page');
+    assert.deepEqual([frames, reads.length, await page.locator('iframe').count()], [1, 0, 0], 'un essai par minute, cadre retiré');
+    assert.equal(await page.evaluate(() => fetch('/api/staff/state', { method: 'HEAD' }).then(() => 1 + 1)), 2, 'page vivante');
   });
 });
