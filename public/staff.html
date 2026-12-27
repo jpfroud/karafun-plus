@@ -1074,7 +1074,7 @@
       if (!guideWanted && icon) openGuide(null, true);
       else if (guideWanted || S.firstSteps?.auto && !S.oneNight) openGuide();
     }
-    // L'étape « La page du bar sur votre téléphone » se coche seule.
+    // L'étape « La page du bar sur un téléphone » se coche seule.
     if (onPhone && !phoneTold && S.firstSteps?.step === 'phone' && !S.firstSteps.phone) {
       phoneTold = true;
       post('/api/staff/first-steps', { action: 'phone' }).catch(() => { phoneTold = false; });
@@ -1993,8 +1993,8 @@
     const launch = S.launchReminder, delay = S.settings?.playDelaySec;
     if (!launch) return '';
     return `<div class="staff-alert launch-alert with-actions"><span>Tout est prêt\u00a0: lance ${esc(launch.name)}, «\u00a0${esc(launch.title)}\u00a0».</span><span class="alert-actions"><button type="button" class="btn primary" data-launch-play>▶ Lecture</button>${
-      launch.held ? '' : '<label class="switch"><input type="checkbox" data-launch-auto> Enchaîner tout seul</label>'}</span><button type="button" class="alert-close" data-launch-close aria-label="Fermer ce message pour la soirée">×</button><p class="alert-more">KaraFun attend ton départ : touche «\u00a0Lecture\u00a0» quand le micro est pris.${
-      launch.held ? '' : ` «\u00a0Enchaîner tout seul\u00a0» lance chaque chanson, celle-ci comprise, ${delay ? `après ${delay} s d’attente` : 'dès qu’elle est prête'}.`}</p></div>`;
+      launch.held ? '' : '<label class="switch"><input type="checkbox" data-launch-auto> Lecture automatique</label>'}</span><button type="button" class="alert-close" data-launch-close aria-label="Fermer ce message pour la soirée">×</button><p class="alert-more">KaraFun attend ton départ : touche «\u00a0Lecture\u00a0» quand le micro est pris.${
+      launch.held ? '' : ` «\u00a0Lecture automatique\u00a0» lance chaque chanson, celle-ci comprise, ${delay ? `après ${delay} s d’attente` : 'dès qu’elle est prête'}.`}</p></div>`;
   };
   // Nombre choisi dans une demande de téléphone, gardé jusqu'à la réponse.
   const phoneChoices = new Map();
@@ -2091,7 +2091,7 @@
     if (missedLoads < 2 || !S.hosted) return '';
     const back = S.hosted.backLink;
     return `<div class="staff-alert offline-alert with-actions"><span>${serviceEnded() ? 'Le service est terminé : cette page ne se met plus à jour.' :
-      'L’application ne répond plus. Cette page se remettra à jour seule à son retour.'}</span>${back ? `<span class="alert-actions"><a class="btn small primary" href="${esc(back.url)}" rel="noreferrer">${esc(back.text)}</a></span>` : ''}</div>`;
+      'L’application ne répond plus. Vérifie la connexion Internet de cet appareil. Cette page se remet à jour toute seule.'}</span>${back ? `<span class="alert-actions"><a class="btn small primary" href="${esc(back.url)}" rel="noreferrer">${esc(back.text)}</a></span>` : ''}</div>`;
   }
   // Quelqu'un regarde cette page ou agit : le bar le voit toujours, avec de quoi
   // l'arrêter. Une fenêtre ouverte couvre la page et la rend inerte : le bandeau

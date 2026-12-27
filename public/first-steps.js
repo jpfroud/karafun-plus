@@ -81,7 +81,7 @@
   const BASE_SETTINGS = ['options', 'rotation', 'pause', 'qr'];
 
   let host = null, dialog = null, S = null, mode = null, shown = '', busy = false, message = null;
-  let helpKeys = [], helpApp = null, helpSystem = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, tables = '10', seats = '6';
+  let helpKeys = [], helpApp = null, helpSystem = null, choice = {}, later = new Set(), seen = new Set(), welcome = null, invite = null, made = false, tables = '10', seats = '6';
   let closedSince = null, loadedAt = null, playedAt = null, lastScreen = '';
   // `told` : ce que KaraFun a dit de chaque réglage ; `away` : le bar est parti dans KaraFun.
   let told = {}, away = false;
@@ -129,11 +129,12 @@
 
   // ---------------------------------------------------------------- écrans
   function whereScreen() {
-    const place = choice.place || guide().place, own = choice.app || guide().app;
+    // Sur un téléphone, KaraFun est forcément sur un autre appareil : rien à demander.
+    const place = host.onPhone ? 'other' : choice.place || guide().place, own = choice.app || guide().app;
     const radio = (name, value, picked, html) => `<label class="fs-choice"><input type="radio" name="fs-${name}" id="fs-${name}-${value}" value="${value}"${picked === value ? ' checked' : ''}> <span>${html}</span></label>`;
     return { title: 'Où est KaraFun ?', body: `
-      <fieldset><legend>KaraFun est ouvert :</legend>${radio('place', 'here', place, 'sur cet ordinateur')}${radio('place', 'other', place, 'sur un autre ordinateur')}</fieldset>
-      <fieldset><legend>${place === 'other' ? 'L’autre ordinateur est sous :' : 'Cet ordinateur est sous :'}</legend>${systemSwitch()}</fieldset>
+      ${host.onPhone ? '' : `<fieldset><legend>KaraFun est ouvert :</legend>${radio('place', 'here', place, 'sur cet ordinateur')}${radio('place', 'other', place, 'sur un autre ordinateur')}</fieldset>`}
+      <fieldset><legend>${host.onPhone ? 'L’ordinateur de KaraFun est sous :' : place === 'other' ? 'L’autre ordinateur est sous :' : 'Cet ordinateur est sous :'}</legend>${systemSwitch()}</fieldset>
       <fieldset><legend>Il ressemble à :</legend><div class="fs-looks">${radio('app', 'karafun', own, `<img src="/guide/${onMac() ? 'mac-' : ''}fenetre.webp" width="228" height="290" alt="">KaraFun, <small>en rose</small>`)}${radio('app', 'stage', own, '<img src="/guide/stage-fenetre.webp" width="228" height="290" alt="">KaraFun Stage, <small>en bleu</small>')}</div></fieldset>
       <p class="small">Pas encore installé ? <a href="https://www.karafun.fr/" target="_blank" rel="noopener noreferrer">Site officiel de KaraFun</a></p>`,
     main: button('where', 'Continuer', { primary: true, off: !place || !own }) };
@@ -150,11 +151,11 @@
     return {};
   }
   function remoteScreen() {
-    const state = link(), elsewhere = guide().place === 'other';
+    const state = link(), elsewhere = host.onPhone || guide().place === 'other';
     if (state.ready) return { title: 'Allumer la Télécommande', body: note('✓ KaraFun est relié.', 'ok'), main: button('step', 'Continuer', { primary: true, value: 'settings' }) };
     return { title: 'Allumer la Télécommande', body: `<p>${elsewhere ? 'Sur l’ordinateur de KaraFun, dans' : 'Dans'} ${APPS[app()]} :</p>${gesture('remote')}
-      <form id="fsCodeForm" class="fs-code"><label for="fsCode">Recopier le code ici</label><div class="row"><input id="fsCode" type="text" inputmode="numeric" autocomplete="off" placeholder="123456" aria-describedby="fsStatus">
-      <button class="btn primary"${busy || state.pending ? ' disabled' : ''}>${state.pending ? 'Connexion…' : 'Relier KaraFun'}</button></div></form>${note(message || state.text, state.pending ? '' : 'bad')}`, main: '' };
+      <form id="fsCodeForm" class="fs-code"><label for="fsCode">Recopier le code ici</label>${note(message || state.text, state.pending ? '' : 'bad')}<div class="row"><input id="fsCode" type="text" inputmode="numeric" autocomplete="off" placeholder="123456" aria-describedby="fsStatus">
+      <button class="btn primary"${busy || state.pending ? ' disabled' : ''}>${state.pending ? 'Connexion…' : 'Relier KaraFun'}</button></div></form>`, main: '' };
   }
 
   // Sous 900 px, la page du bar a des écrans ; au-delà, tout tient sur une page.
@@ -187,7 +188,7 @@
     const { wrong } = states[key], { title, answer } = GESTURES[key], just = keys[keys.indexOf(key) - 1];
     const passed = just ? `<span class="fs-just${states[just].done ? ' ok' : ''}">${states[just].done ? '✓ ' : ''}${esc(GESTURES[just].label)} : ${states[just].text}</span>` : '';
     return { title, body: `<p class="fs-count"><b>Réglage ${keys.indexOf(key) + 1} sur ${keys.length}</b>${passed}</p>${gesture(key)}${list}`,
-      main: `<p class="fs-ask">${wrong ? 'KaraFun dit que ce n’est pas encore bon. Cet écran avance tout seul dès que c’est fait.' : `KaraFun ne nous dit pas si ${answer} : <b>c’est vous qui le confirmez.</b>`}</p>${
+      main: `<p class="fs-ask">${wrong ? 'KaraFun dit que ce n’est pas encore bon. Cet écran avance tout seul dès que c’est fait.' : `KaraFun ne nous dit pas si ${answer} : <b>à confirmer ici.</b>`}</p>${
         wrong ? '' : button('check', `Oui, ${answer}`, { primary: true, value: key })}${button('later', 'Plus tard', { value: key })}` };
   }
 
@@ -198,7 +199,7 @@
     if (room !== 0) return '';
     const message = max === 0 ? S.hosted?.message : null, next = link || message?.link;
     const said = message?.text || (max === 0 ? 'La file est gardée. Elle repart dès que la soirée est ouverte.' :
-      `${max === 1 ? 'Votre chanson d’essai est passée.' : `Vos ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`);
+      `${max === 1 ? 'La chanson d’essai est passée.' : `Les ${max} chansons d’essai sont passées.`} La file est gardée, elle reprend dès que la soirée est ouverte.`);
     return `${note(said)}${next ? `<p>${outside(next, ' primary')}</p>` : ''}`;
   }
   function tryScreen() {
@@ -223,10 +224,10 @@
       return { title, body: `${note('Accès du téléphone en cours d’ouverture…')}${slow ? `<p><a class="btn" href="${esc(access.link.url)}" rel="noreferrer">${esc(access.link.text)}</a></p>` : ''}${ticks}`, main: skip };
     }
     closedSince = null;
-    const wifi = S.app?.mode !== 'server' && t.url.startsWith('http:') ? '<p class="small muted">Le téléphone doit être sur le même Wi-Fi que cet ordinateur.</p>' : '';
+    const wifi = S.app?.mode !== 'server' && t.url.startsWith('http:') ? '<p class="small muted">Le téléphone doit être sur le même Wi-Fi que l’ordinateur.</p>' : '';
     return { title, body: t.arrived ? `<p>Sur le téléphone : écrire un prénom, toucher « + Chanson » (plus bas sur l’écran), puis choisir un titre.</p>${ticks}`
-      : `<p>Ouvrir l’appareil photo du téléphone et viser ce QR code.</p><img class="fs-qr" src="${esc(host.qr(t.table, t.url))}" alt="QR code de la table d’essai" width="240" height="240">${wifi}
-        <p class="small">Pas de téléphone ? <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page des chanteurs ici</a></p>${ticks}`, main: skip };
+      : `<p>Ouvrir l’appareil photo ${host.onPhone ? 'd’un autre téléphone' : 'du téléphone'} et viser ce QR code.</p><img class="fs-qr" src="${esc(host.qr(t.table, t.url))}" alt="QR code de la table d’essai" width="240" height="240">${wifi}
+        <p class="small">Pas ${host.onPhone ? 'd’autre ' : 'de '}téléphone ? <a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Ouvrir la page des chanteurs ici</a></p>${ticks}`, main: skip };
   }
 
   // La lecture automatique est coupée à chaque nouvelle soirée : le bar apprend
@@ -245,7 +246,7 @@
 
   // --- la page du bar sur un téléphone : l'ordinateur montre comment l'ouvrir,
   // le téléphone comment en poser l'icône.
-  const PHONE_TITLE = 'La page du bar sur votre téléphone';
+  const PHONE_TITLE = 'La page du bar sur un téléphone';
   function phoneAccess() {
     const { staffPhoneLink: link, backLink: home } = S.hosted || {};
     if (link) return `<p>Ouvrir la page du bar sur le téléphone :</p><p>${outside(link, ' primary')}</p>`;
@@ -284,8 +285,8 @@
     main: (here ? iconButton() : '') + button('step', ready ? 'Continuer' : 'Plus tard', { primary: ready, value: 'welcome' }) };
   }
 
-  // Sans nombre de places, une table n'inscrit personne : la table 1 de l'installation n'en a pas.
-  const tableCount = () => (S.tables || []).filter(table => table.id !== 'Comptoir' && table.headcount).length;
+  // La table 1 de l'installation, seule, ne compte pas : le bar n'a encore rien préparé.
+  const tableCount = () => { const own = (S.tables || []).filter(table => table.id !== 'Comptoir'); return own.length === 1 && own[0].id === '1' && !made ? 0 : own.length; };
   // QR imprimés une seule fois ; une soirée sans suite n'en a pas (S.lastingQr absent).
   const lastingCount = () => S.lastingQr?.count || 0;
   const PANELS = {
@@ -317,11 +318,10 @@
   }
   // L'hébergeur ouvre l'accès des clients soirée par soirée : son lien d'abord.
   const eveningLink = () => S.hosted && !S.hosted.openUntil && S.hosted.clientAccess?.link || null;
-  const readyScreen = () => ({ title: 'C’est prêt', body: `${eveningLink() ? note(`« ${eveningLink().text} » : à faire quand vos clients arrivent. Pour préparer seulement, toucher « Terminer ».`) : ''}<p>Chaque soir :</p><ol class="fs-memo">
+  const readyScreen = () => ({ title: 'C’est prêt', body: `${eveningLink() ? note(`« ${eveningLink().text} » : à faire quand les clients arrivent. Pour préparer seulement, toucher « Terminer ».`) : ''}<p>Chaque soir :</p><ol class="fs-memo">
       <li>Ouvrir KaraFun. En haut de la page du bar, lire « KaraFun connecté ». Sinon, toucher « Reconnecter ».</li>
-      <li>${lastingCount() ? 'Les clients scannent le QR de leur table : elle s’ouvre toute seule. Personne seule : lui montrer son QR' : 'Montrer les QR du soir'}, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.</li>
-      <li>Quand la première chanson attend, la page affiche « Tout est prêt ». Toucher « Lecture » pour lancer le chanteur, ou cocher « Enchaîner tout seul ».</li>
-      <li>${automatic() ? 'Pour cette soirée, « Lecture automatique » est déjà cochée : les chansons partent toutes seules, la première aussi' : 'Ensuite, toucher « Lecture » à chaque chanson, ou cocher « Lecture automatique »'}.</li>
+      <li>${lastingCount() ? 'Les clients scannent le QR de leur table. Personne seule : lui montrer son QR' : 'Montrer aux clients le QR de leur table'}, ${window.matchMedia('(min-width: 900px)').matches ? 'depuis cette page' : 'depuis l’écran « Accueil »'}.${lastingCount() || !S.lastingQr ? '' : ' Imprimés une seule fois (étape d’avant), les QR servent chaque soir.'}</li>
+      <li>Quand la page affiche « Tout est prêt », toucher « Lecture » à chaque chanson, ou cocher « Lecture automatique » pour toute la soirée.${automatic() ? ' Pour cette soirée, elle est déjà cochée.' : ''}</li>
       <li>En cas de doute, ou pour ouvrir la page du bar sur un téléphone : ${at('Plus', 'Premiers pas')}.</li></ol>
       <p><a class="btn" href="/fiche-karafun${app() === 'stage' ? '-stage' : ''}.pdf" target="_blank" rel="noopener">Fiche ${APPS[app()]} à imprimer</a></p>
       <p class="small muted">Tous les réglages de ${APPS[app()]} sur une feuille. Elle reste dans « Plus ».</p>`,
@@ -360,6 +360,7 @@
     shown = html;
     const active = dialog.contains(document.activeElement) ? document.activeElement : null;
     const back = active?.id ? `#${active.id}` : active?.dataset?.fs ? `[data-fs="${active.dataset.fs}"][data-value="${active.dataset.value || ''}"], [data-fs="${active.dataset.fs}"]:not([data-value])` : null;
+    const refusal = () => dialog.querySelector('#fsCodeForm .fs-note.bad')?.textContent || '', refused = refusal();
     const code = dialog.querySelector('#fsCode')?.value || '', top = dialog.scrollTop;
     dialog.innerHTML = `${html}<p id="fsStatus" class="sr-only" role="status"></p>`;
     if (code && dialog.querySelector('#fsCode')) dialog.querySelector('#fsCode').value = code;
@@ -372,6 +373,8 @@
     } else {
       dialog.scrollTop = top;
       (back && dialog.querySelector(back) || title).focus({ preventScroll: true });
+      // Code refusé : la raison et le champ viennent sous les yeux, sans curseur ni clavier.
+      if (refusal() && refusal() !== refused) dialog.querySelector('#fsCodeForm').scrollIntoView({ block: 'nearest' });
     }
     // Ce qui vient de changer, dit au lecteur d'écran.
     dialog.querySelector('#fsStatus').textContent = dialog.querySelector('.fs-note, .fs-just')?.textContent || '';
@@ -400,7 +403,7 @@
   }
   const act = body => host.post('/api/staff/first-steps', body);
   // Les tables du bar, pour de bon (leurs QR s'impriment une fois) ou pour ce soir.
-  const createTables = tonight => run(() => tonight ? host.post('/api/staff/tables-create', { count: Number(tables), headcount: Number(seats) })
+  const createTables = tonight => run(() => tonight ? host.post('/api/staff/tables-create', { count: Number(tables), headcount: Number(seats) }).then(() => { made = true; })
     : host.post('/api/staff/lasting-qr', { count: Number(tables), places: Number(seats) }));
   const DO = {
     tonight: () => { if (dialog.querySelector('#fsTables').reportValidity()) createTables(true); },
@@ -413,7 +416,7 @@
       else { choice.system = null; run(() => act({ action: 'system', system: next })); return; }
       draw();
     },
-    where: () => run(() => act({ action: 'where', place: choice.place || guide().place, app: choice.app || guide().app, system: system() })),
+    where: () => run(() => act({ action: 'where', place: choice.place || guide().place || 'other', app: choice.app || guide().app, system: system() })),
     step: value => run(() => act({ action: 'step', step: value })),
     check: value => run(() => act({ action: 'check', key: value })),
     later: value => { later.add(value); draw(); },

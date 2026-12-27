@@ -131,7 +131,7 @@ for (const [mode, env] of [['mode serveur', () => serverEnv()], ['mode PC', pcEn
     assert.deepEqual((await bar.tables()).map(table => table.id), ['1'], 'la page du bar ne se remplit pas');
     // Première soirée.
     const lea = await bar.sing(printed[1], 'Léa');
-    assert.deepEqual((await bar.tables()).map(table => [table.id, table.name, table.headcount]), [['1', 'Table 1', null], ['2', 'Table 2', 6]]);
+    assert.deepEqual((await bar.tables()).map(table => [table.id, table.name, table.headcount]), [['1', 'Table 1', 6], ['2', 'Table 2', 6]]);
     assert.equal((await bar.scan(printed[1])).body.url, lea.url, 'un second scan mène à la même table');
     // Redémarrage en pleine soirée : même soirée, même place.
     await bar.stop();
@@ -191,7 +191,7 @@ test('un scan : table partie, renommée, nom pris, regroupée, QR renouvelé, t�
   assert.equal((await bar.phone('/q/2/court')).status, 404);
   assert.equal((await bar.phone('/q/2')).status, 403);
   assert.equal((await bar.tables()).length, 1);
-  // Places données par le bar : gardées ; sans places, celles de la liste.
+  // Places données par le bar : gardées ; la table 1 de l'installation prend celles de la liste.
   await post('/api/staff/table', { id: '3', headcount: 2 });
   await bar.scan(rows[3]);
   await bar.scan(rows[1]);

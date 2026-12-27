@@ -195,7 +195,7 @@ Sur une installation neuve, la page du bar ouvre seule un guide en huit étapes,
 
 **Mettre la page du bar sur un téléphone.** L'étape 6 montre `staffPhoneLink`. Sans lui, elle dit d'ouvrir `backLink` depuis le téléphone ; sans aucun des deux, elle montre le QR de l'application. Elle se coche seule dès que la page du bar s'ouvre sur un téléphone, où elle propose alors une icône pour l'écran d'accueil. L'icône reprend l'adresse de la page, avec la clé du bar : ta connexion reste demandée.
 
-**Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide montre ce lien à côté de « Terminer », « à faire quand vos clients arrivent », et la page du bar affiche « Soirée pas encore ouverte » avec le lien, sauf si le bloc des chansons permises montre déjà un bouton. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
+**Ouvrir une soirée.** Avec un `clientAccess.link` et sans `serviceEndsAt` à venir, aucune soirée n'est ouverte : le dernier écran du guide montre ce lien à côté de « Terminer », « à faire quand les clients arrivent », et la page du bar affiche « Soirée pas encore ouverte » avec le lien, sauf si le bloc des chansons permises montre déjà un bouton. Avec un `serviceEndsAt` à venir, elle affiche « Soirée ouverte jusqu'à… ». `open` n'y change rien.
 
 **Imprimer les QR.** L'hébergeur répond de leur adresse : la page d'impression ne demande aucune vérification.
 

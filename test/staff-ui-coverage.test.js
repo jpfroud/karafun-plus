@@ -3351,7 +3351,7 @@ test('mode hébergé : application injoignable, la page le dit et ramène vers l
   assert.equal(page.$('kfPill').textContent, 'Service injoignable');
   assert.equal(line(), null, 'un seul essai manqué : pas de bandeau');
   await page.poll();
-  assert.match(line().textContent, /^L’application ne répond plus/);
+  assert.match(line().textContent, /^L’application ne répond plus\. Vérifie la connexion Internet de cet appareil\. Cette page se remet à jour toute seule\./);
   assert.equal(page.in('staffAlerts', '.offline-alert a').href, backLink.url);
   page.stateStatus = 200;
   await page.poll();
