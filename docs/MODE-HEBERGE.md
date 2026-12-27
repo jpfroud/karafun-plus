@@ -11,6 +11,8 @@ Pour un hébergeur qui fait tourner l'application pour un ou plusieurs bars, un 
 
 La variable suffit à allumer le mode : la carte « Mise à jour » disparaît de la page du bar et `POST /api/staff/update` répond 409, puisque l'hébergeur s'en charge. `KARAOKE_UPDATE_DIR` est alors ignorée.
 
+**Langue des sélections.** Les listes de KaraFun (« Top », playlists, styles) sont celles de son site français. Pour un bar en anglais, ajoute `KARAOKE_LANG=en` au conteneur : ce sont celles du site anglais. Cette variable marche aussi hors du mode hébergé.
+
 ## Le fichier `hebergeur.json`
 
 ```json

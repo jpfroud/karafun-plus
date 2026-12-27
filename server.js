@@ -60,7 +60,7 @@ const { analyzeState } = require('./karafun-state');
 const { TableAccess } = require('./table-access');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent, clientKey } = require('./private-event');
-const { Catalog } = require('./catalog');
+const { Catalog, catalogBases } = require('./catalog');
 const { BattleVote, VOTE_DURATION_MS, COOLDOWN_MS, REJECTED_COOLDOWN_MS, MIN_VOTERS } = require('./battle-vote');
 const { NightStateStore, snapshotNight, restoreNight, FULL_RESTORE_SINCE, PHONE_LIMIT_MAX } = require('./night-state');
 const { DEFAULT_REPEAT_MIN, songNotice, queueRepeats } = require('./song-repeats');
@@ -7487,15 +7487,15 @@ async function spotifyTick() {
 // Le catalogue essaie les deux domaines KaraFun comme la recherche, en gardant
 // d'une requête à l'autre celui qui a répondu : refait seulement si le code ou
 // la liste des domaines change. Au bar, un des domaines refusait les sélections (HTTP 403).
+// Langue des listes de KaraFun (catalogBases, catalog.js) : français, sauf KARAOKE_LANG=en.
+const CATALOG_LANG = String(process.env.KARAOKE_LANG || '').trim().toLowerCase() === 'en' ? 'en' : 'fr';
 let catalogApi = null;
 let catalogKey = '';
 const CATALOG_FAILURES = { timeout: 'délai dépassé', json: 'réponse illisible', invalid: 'réponse inattendue', network: 'réseau injoignable' };
 function catalog() {
   // Démo : le faux KaraFun seulement, jamais karafun.com.
   if (!CODE || (DEMO && !fake)) throw new Error('Catalogue KaraFun indisponible sans code.');
-  const known = DEMO ? [fake.base] : bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'];
-  const first = known.includes(bridge?.base) ? bridge.base : known[0];
-  const bases = [first, ...known.filter(base => base !== first)];
+  const bases = catalogBases(DEMO ? [fake.base] : bridge?.bases?.length ? bridge.bases : ['https://www.karafun.fr', 'https://www.karafun.com'], CATALOG_LANG);
   const key = `${CODE}|${[...bases].sort().join(' ')}`;
   if (!catalogApi || catalogKey !== key) {
     // Journal : le domaine et le statut seulement, jamais l'URL (elle contient le code).
@@ -10223,7 +10223,7 @@ async function main() {
   pendingBaseUrlWarning = printedBaseUrlWarning();
   if (DEMO) {
     const { startFakeKaraFun } = require('./fake-karafun');
-    fake = await startFakeKaraFun({ port: PORT + 1001, code: '123456', songSeconds: SONG_SECONDS, log: appLog });
+    fake = await startFakeKaraFun({ port: PORT + 1001, code: '123456', songSeconds: SONG_SECONDS, lang: CATALOG_LANG, log: appLog });
     CODE = fake.code;
     appLog(`Mode démo : faux KaraFun sur ${fake.base} (chansons de ${SONG_SECONDS} s)`);
   }

@@ -55,15 +55,25 @@ function normalizeCategory(item, type) {
   };
 }
 
+// KaraFun choisit la langue de ses listes par le domaine : français sur
+// karafun.fr, anglais sur karafun.com, quel que soit `Accept-Language` (relevé le
+// 27 décembre 2026). Celui de la langue du bar passe en premier.
+function catalogBases(bases, lang = 'fr') {
+  const own = lang === 'en' ? /\.com$/ : /\.fr$/, mine = base => own.test(new URL(base).hostname);
+  return [...bases].sort((a, b) => mine(b) - mine(a));
+}
+const OWN_DOMAIN_RETRY_MS = 5 * 60000; // retour au premier domaine après une panne
+
 // Mêmes en-têtes que la recherche (karafun.js), qui passe là où le catalogue était refusé.
 const HEADERS = Object.freeze({ Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' });
 const validSongPage = data => !!data && Array.isArray(data.songs) &&
   Number.isInteger(Number(data.total)) && Number(data.total) >= 0;
 
 class Catalog {
-  // `bases` : domaines KaraFun essayés dans l'ordre, en commençant par le dernier
-  // qui a répondu (comme la recherche). `base` seul reste accepté.
-  constructor({ base, bases, code, fetchImpl = globalThis.fetch, timeoutMs = 8000, onFailure = null }) {
+  // `bases` : domaines KaraFun essayés dans l'ordre (catalogBases), en commençant
+  // par le dernier qui a répondu (comme la recherche), le premier de nouveau au
+  // bout de OWN_DOMAIN_RETRY_MS. `base` seul reste accepté.
+  constructor({ base, bases, code, fetchImpl = globalThis.fetch, timeoutMs = 8000, onFailure = null, now = Date.now }) {
     const list = Array.isArray(bases) && bases.length ? bases : [base];
     const origins = [...new Set(list.map(b => {
       const origin = new URL(b);
@@ -76,6 +86,8 @@ class Catalog {
     if (onFailure != null && typeof onFailure !== 'function') throw new Error('onFailure invalide');
     this.endpoints = origins.map(origin => new URL(`/${code}/`, origin));
     this.baseIdx = 0;
+    this.now = now;
+    this.retryAt = 0;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
     this.onFailure = onFailure;
@@ -120,12 +132,14 @@ class Catalog {
   async _get(params, isValid = () => true, invalidMessage = 'Réponse du catalogue invalide') {
     let last = null;
     let lastStatus = null;
+    if (this.now() >= this.retryAt) this.baseIdx = 0;
     for (let k = 0; k < this.endpoints.length; k++) {
       const idx = (this.baseIdx + k) % this.endpoints.length;
       const endpoint = this.endpoints[idx];
       try {
         const data = await this._fetchOne(endpoint, params);
         if (!isValid(data)) throw Object.assign(new Error(invalidMessage), { kind: 'invalid', shape: true });
+        if (idx && idx !== this.baseIdx) this.retryAt = this.now() + OWN_DOMAIN_RETRY_MS;
         this.baseIdx = idx;
         this._report(endpoint, null);
         return data;
@@ -164,4 +178,4 @@ class Catalog {
   }
 }
 
-module.exports = { Catalog, catalogBattleMod, normalizeSong, normalizeCategory };
+module.exports = { Catalog, catalogBases, catalogBattleMod, normalizeSong, normalizeCategory };

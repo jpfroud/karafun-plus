@@ -147,7 +147,7 @@ Le détail de ce que [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) résume, modul
   - `forgetDefaults()` garde les chœurs changés depuis le démarrage du pont (`_backingChanged`, jamais remis à faux, même après une session perdue : file, options d'un titre, réglage en direct, titre vu à une autre valeur que la valeur connue sans remise ; une valeur reprise de la sauvegarde ne compte pas) : ceux que KaraFun garde d'un titre ne sont alors jamais relevés, seulement une remise au chargement.
   - Sans chœurs changés, le titre suivant redonne la valeur, provisoire.
 - `night-state.js` : sauvegarde de la soirée et reprise après crash (compteurs dérivés en désaccord, que l'application en marche tolère, réparés au lieu de refuser toute la soirée : un `lastAppearanceTurn` au-dessus de `appearanceSerial` ramené au compteur, une personne du tour inconnue oubliée ; chaque réparation est rendue dans `warnings` et notée au journal du serveur par `main()`, « Sauvegarde de soirée réparée : … » ; une valeur qui n'est pas un entier positif reste refusée).
-- `catalog.js` : recherche dans le catalogue KaraFun.
+- `catalog.js` : recherche dans le catalogue KaraFun. KaraFun choisit la langue de ses listes par le domaine (français sur karafun.fr, anglais sur karafun.com), jamais par `Accept-Language` : `catalogBases` met celui de la langue du bar en premier (`KARAOKE_LANG`, français par défaut), et le catalogue y revient 5 minutes après une panne.
 
 ### Journal et bornes des soirées
 
