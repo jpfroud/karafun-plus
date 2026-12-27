@@ -60,6 +60,34 @@ updates:
           - "minor"
           - "patch"
 
+  # Ancien optimiseur de file Java (Timefold) et extensions Maven.
+  - package-ecosystem: "maven"
+    directory: "/solver"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Paris"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "maven"
+      include: "scope"
+    groups:
+      # Sources gardées pour CodeQL seulement (docs/ARCHITECTURE.md) : l'application
+      # ne s'en sert plus. Timefold à part, le reste (Jackson, journalisation,
+      # extensions Maven) groupé.
+      timefold:
+        patterns:
+          - "ai.timefold.solver:*"
+      maven-correctifs:
+        exclude-patterns:
+          - "ai.timefold.solver:*"
+        update-types:
+          - "minor"
+          - "patch"
+
   # Actions GitHub, épinglées par SHA : Dependabot met à jour le SHA et le
   # commentaire de version ensemble.
   - package-ecosystem: "github-actions"

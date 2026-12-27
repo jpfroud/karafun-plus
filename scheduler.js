@@ -744,18 +744,23 @@ class Scheduler {
   // Les notes, photos et noms peuvent changer sans modifier la file. Cette
   // empreinte ne couvre que les données qui déterminent les places prévues.
   manualContextFingerprint() {
-    const people = this.Q.map(pid => {
+    const context = { people: this._queuePeople(), Q: this.Q, lastGroup: this.lastGroup,
+      roundPeople: [...this.roundPeople], roundUse: [...this.roundUse], roundApps: [...this.roundApps],
+      opts: this.opts, appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
+      ...this.manualOverrideState() };
+    return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
+  }
+
+  // Chacun dans la file, avec ses titres (night-state.js#convertGesturePrints
+  // aussi).
+  _queuePeople() {
+    return this.Q.map(pid => {
       const p = this.people.get(pid);
       return p ? [pid, p.group, p.withdrawnAt, p.sung, p.duetGuestCount || 0,
         p.lastAppearanceTurn || 0, this._isPresenceRetry(p), this._deferralKey(p),
         p.over, p.held, p.song?.entryId || null, this._duetKey(p.song),
         (p.backlog || []).map(song => [song.entryId, this._duetKey(song)])] : [pid];
     });
-    const context = { people, Q: this.Q, lastGroup: this.lastGroup,
-      roundPeople: [...this.roundPeople], roundUse: [...this.roundUse], roundApps: [...this.roundApps],
-      opts: this.opts, appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
-      ...this.manualOverrideState() };
-    return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
   }
 
   _bonusContext() {
@@ -767,6 +772,18 @@ class Scheduler {
   // confirmations, notes et photos n'y figurent pas : la fin d'une chanson ou
   // une inscription sans titre n'y changent donc rien.
   queueFingerprint() {
+    const { entries, physical } = this._queueTurns();
+    const context = { entries, physical, lastGroup: this.lastGroup,
+      roundPeople: [...this.roundPeople], roundUse: [...this.roundUse], roundApps: [...this.roundApps],
+      rotation: [this.opts.lineHeadStartMin, this.opts.lineTableTurn !== false, this.opts.lineFirstFirst === true],
+      appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
+      ...this.manualOverrideState() };
+    return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
+  }
+
+  // Passages prêts et personnes qu'ils font monter sur scène
+  // (night-state.js#convertGesturePrints aussi).
+  _queueTurns() {
     const readyQ = this.Q.filter(pid => {
       const p = this.people.get(pid);
       return p && !p.withdrawnAt && this.songsOf(p).length > 0;
@@ -790,12 +807,7 @@ class Scheduler {
       return p ? [pid, p.group, p.withdrawnAt, p.sung, p.duetGuestCount || 0,
         p.lastAppearanceTurn || 0, this._isPresenceRetry(p), this._deferralKey(p)] : [pid];
     });
-    const context = { entries, physical, lastGroup: this.lastGroup,
-      roundPeople: [...this.roundPeople], roundUse: [...this.roundUse], roundApps: [...this.roundApps],
-      rotation: [this.opts.lineHeadStartMin, this.opts.lineTableTurn !== false, this.opts.lineFirstFirst === true],
-      appearanceSerial: this.appearanceSerial, bonus: this._bonusContext(),
-      ...this.manualOverrideState() };
-    return crypto.createHash('sha256').update(JSON.stringify(context)).digest('hex');
+    return { entries, physical, relevant };
   }
 
   // Rien n'a changé depuis le dernier geste (file du helper et KaraFun) :

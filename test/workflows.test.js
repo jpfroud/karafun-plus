@@ -222,9 +222,9 @@ test('W6 Dependabot suit chaque écosystème avec un délai', () => {
   const heures = updates.map(block => /interval: "daily"/.test(block) && /time: "([\d:]+)"/.exec(block)[1]).filter(Boolean);
   assert.equal(heures.length, 4, 'npm, lint, images et Caddy chaque jour');
   assert.equal(new Set(updates.map(block => /time: "([\d:]+)"/.exec(block)[1])).size, updates.length, 'une heure par écosystème');
-  assert.deepEqual(covered, ['docker /', 'docker-compose /deploy', 'github-actions /', 'npm /', 'npm /tools/lint']);
+  assert.deepEqual(covered, ['docker /', 'docker-compose /deploy', 'github-actions /', 'maven /solver', 'npm /', 'npm /tools/lint']);
   // Chaque manifeste du dépôt est suivi.
-  for (const manifest of ['package-lock.json', 'tools/lint/package-lock.json', 'Dockerfile', 'deploy/compose.yaml']) {
+  for (const manifest of ['package-lock.json', 'tools/lint/package-lock.json', 'solver/pom.xml', 'Dockerfile', 'deploy/compose.yaml']) {
     assert.ok(fs.existsSync(path.join(root, manifest)), manifest);
   }
   for (const name of ['socket.io-client', 'socket.io']) {
@@ -301,6 +301,8 @@ test('W6b la décision de fusion de Dependabot, exécutée', { skip: bash ? fals
     { DEPENDENCIES: 'xmlhttprequest-ssl' }, { ECOSYSTEM: 'github_actions' }]) {
     assert.equal(decide({ ...ok, ...change }).decision, 'relire', JSON.stringify(change));
   }
+  // Sources Java gardées pour CodeQL : plus rien ne les construit, jamais de fusion seule.
+  assert.equal(decide({ ...ok, ECOSYSTEM: 'maven', DEPENDENCIES: 'org.slf4j:slf4j-simple' }).decision, 'relire');
   // Dockerfile : seule la preuve du diff (étape « Comparer les images ») laisse fusionner seul.
   const docker = { ECOSYSTEM: 'docker', DEPENDENCIES: 'node', COMMITS: 'oui' };
   // Formes réelles d'une empreinte seule, relevées sur des PR publiques le 6 novembre 2026 :
@@ -638,7 +640,9 @@ test('W5b les notes d’une release donnent l’image, son empreinte et sa versi
 
 test('W7 analyses de sécurité en place', () => {
   const codeql = workflow('codeql.yml');
-  assert.match(codeql, /language: \[actions, javascript-typescript, python\]/);
+  assert.match(codeql, /language: \[actions, java-kotlin, javascript-typescript, python\]/);
+  // solver/ ne reste que pour cette analyse : ni dans l'image, ni dans le kit.
+  for (const file of ['.dockerignore', 'livrable.json', 'Dockerfile']) assert.doesNotMatch(read(file), /solver/, file);
   assert.match(codeql, /queries: security-extended/);
   assert.match(codeql, /config-file: \.github\/codeql\/codeql-config\.yml/);
   assert.ok(fs.existsSync(path.join(root, '.github', 'codeql', 'codeql-config.yml')));

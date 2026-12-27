@@ -14,7 +14,7 @@
 *.zip
 /KaraFun Plus.exe
 /solver-runtime/
-/solver/
+/solver/target/
 /build-info.json
 *.sha256
 /dist/
