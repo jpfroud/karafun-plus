@@ -126,6 +126,7 @@ Avec `songAllowance`, l'application ne lance que `max` chansons en tout. Ensuite
 |---|---|
 | une chanson envoyée par l'application commence | elle compte, celles de la table d'essai du guide et la Battle aussi |
 | une chanson est envoyée et n'a pas commencé | elle retient une place, rendue si elle est retirée |
+| limite atteinte, une chanson déjà dans KaraFun | celle en cours finit ; la suivante garde sa place et ne part ni seule, ni par « Lecture » |
 | « Relancer depuis le début », ou un titre ajouté dans KaraFun lui-même | rien ne compte |
 | redémarrage, « Nouvelle soirée », fin de soirée, tables supprimées | le compte reste (`data/chansons-permises.json`) |
 | nouveau `ref` | le compte repart de 0 |

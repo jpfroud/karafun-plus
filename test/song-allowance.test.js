@@ -97,11 +97,11 @@ function harness(limit) {
     globalThis.fixture = { sched, settings, handlers, sync, hosted, battleVote, publicState, staffState, analyze, sendStop, journalOutlook, karaokeOutlook, presenceCandidate,
       priorityPullCheck, getTracked: () => tracked, getPending: () => pending, setBridge: b => { bridge = b; } };
   `, context, { filename: 'server.js' });
-  const f = context.fixture, kf = { queue: [], current: null, sent: [], nextId: 1 };
+  const f = context.fixture, kf = { queue: [], current: null, sent: [], nextId: 1, plays: 0 };
   const push = (songId, singer, options = {}) => { kf.sent.push(songId); kf.queue.push({ queueId: kf.nextId++, songId, singer, title: `Titre ${songId}`, options }); };
   f.setBridge({ ready: true, connected: true, permissions: {}, protocol: 'kcs', raw: { configuration: {} }, events: [],
     get queue() { return kf.queue; }, get status() { return kf.current == null ? { state: 'idle' } : { state: 'playing', songPlaying: { queueId: kf.current } }; },
-    snapshot: () => ({ ready: true, events: [] }), battleModForSong: () => BATTLE_MOD, play() {}, next() {},
+    snapshot: () => ({ ready: true, events: [] }), battleModForSong: () => BATTLE_MOD, play() { kf.plays++; }, next() {},
     add: (songId, singer) => push(songId, singer), addBattle: songId => push(songId, '', { mod: BATTLE_MOD }),
     remove(id) { kf.queue = kf.queue.filter(item => item.queueId !== id); return Promise.resolve({ ok: true }); } });
   Object.assign(f.settings, { auto: true, autoPlay: false, pushDelaySec: 0 });
@@ -149,6 +149,37 @@ test('envoi automatique : cinq chansons sur cinq, la sixième attend, puis la fi
   assert.equal(f.kf.sent.length, 6, 'repart sans un geste');
   assert.deepEqual(names(f), waiting);
   assert.equal(Object.hasOwn(f.publicState(null, null), 'paused'), false);
+});
+
+test('limite atteinte avec un titre déjà dans KaraFun : il y garde sa place, ne part ni seul ni par « Lecture », puis repart', async () => {
+  const f = harness(null), press = body => f.handlers['POST /api/staff/kf'](null, null, body);
+  const tick = async () => { f.load(); await new Promise(resolve => setImmediate(resolve)); };
+  Object.assign(f.settings, { autoPlay: true, playDelaySec: 0 });
+  f.singers(3);
+  await tick(); f.start(); await tick();
+  assert.equal(f.kf.queue.length, 2, 'le suivant est déjà dans KaraFun');
+  f.limit = limitOf(0); // la soirée se ferme pendant la chanson
+  f.sync();
+  await press({ action: 'play' }); // chanson en cours : « Lecture » la reprend toujours
+  const before = f.kf.plays;
+  f.end();
+  const waiting = names(f);
+  await tick(); await tick(); await tick();
+  assert.equal(f.kf.plays, before, 'rien ne part seul');
+  await assert.rejects(press({ action: 'play' }), { message: 'La file est gardée. Elle repart dès que la soirée est ouverte.' });
+  assert.equal(f.kf.plays, before);
+  const state = f.publicState(null, null);
+  assert.deepEqual([state.paused, f.kf.queue.length, names(f)], [true, 1, waiting]);
+  assert.ok(state.queue.every(item => item.eta === null), 'aucune heure inventée');
+  assert.equal(f.journalOutlook({ ...f.analyze(), awaitingPresence: false }, Date.now()), 'song-allowance');
+  assert.equal(f.karaokeOutlook(), 'silent');
+  f.settings.autoPlay = false;
+  assert.equal(f.staffState(null).launchReminder, null, 'le bar n’est pas invité à la lancer');
+  f.settings.autoPlay = true;
+  f.limit = null; // la soirée rouvre
+  await tick(); await tick();
+  assert.ok(f.kf.plays > before, 'elle part sans un geste');
+  assert.deepEqual(names(f), waiting);
 });
 
 test('une chanson retirée avant de commencer rend sa place ; vider la file ou une nouvelle soirée ne rend rien', async () => {

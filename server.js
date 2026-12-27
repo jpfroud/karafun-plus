@@ -1519,10 +1519,23 @@ function noteTestsSeen(q) {
 // ni une Battle ajoutés dans KaraFun, pas la relance d'un titre déjà compté.
 function countSongStarted(current) {
   if (!songAllowance.limited()) return;
-  const tr = tracked.find(item => isOnStage(item, current)), id = String(current.queueId ?? ''), battle = battleVote.automation;
-  const ours = tr || current.singer === TEST_SINGER ||
+  const key = countedAs(current, tracked.find(item => isOnStage(item, current)));
+  if (key) songAllowance.started(key);
+}
+// Ce qui reconnaît un titre de l'application dans le compte ; null pour un autre.
+function countedAs(item, tr) {
+  const id = String(item.queueId ?? ''), battle = battleVote.automation;
+  const ours = tr || item.singer === TEST_SINGER ||
     (battle?.sentAt != null && [battle.queueId, battle.plainId, battle.modeTarget].some(sent => sent != null && String(sent) === id));
-  if (ours) songAllowance.started(tr?.sel.song.entryId || `${id}:${current.songId}`);
+  return ours ? tr?.sel.song.entryId || `${id}:${item.songId}` : null;
+}
+// Limite atteinte (soirée fermée, essai fini) alors que le prochain titre est déjà
+// dans KaraFun : il y garde sa place et ne part ni seul, ni par « Lecture ».
+function allowanceHoldsHead({ upcoming }) {
+  const head = upcoming[0];
+  if (!head || !songAllowance.limited()) return false;
+  const key = countedAs(head, tracked.find(item => String(item.queueId) === String(head.queueId)));
+  return !!key && songAllowance.over(key);
 }
 // Même phrase que le bloc de la page du bar (staff.html, allowanceEnd).
 function allowanceRefusal() {
@@ -1844,7 +1857,7 @@ function syncBattle({ current, upcoming, q }, now) {
     // attend un message lisible (ou le nom de la file accepté).
     if (current && !isBattleItem(current)) {
       battleVote.updateAutomation('released');
-    } else if (!state.resumePlaySentAt && upcoming.length && !current && !commandsHeld()) {
+    } else if (!state.resumePlaySentAt && upcoming.length && !current && !commandsHeld() && !allowanceHoldsHead({ upcoming })) {
       const first = upcoming[0];
       if (!isBattleItem(first)) {
         try {
@@ -1855,7 +1868,7 @@ function syncBattle({ current, upcoming, q }, now) {
       }
     } else if (state.resumePlaySentAt && !state.resumePlayRetryAt && now - state.resumePlaySentAt >= BATTLE_SETTLE_MS &&
         now - state.resumePlaySentAt <= RESTART_START_TIMEOUT_MS && bridge.status?.kcsState === 3 && upcoming.length &&
-        !current && !commandsHeld() && !isBattleItem(upcoming[0])) {
+        !current && !commandsHeld() && !isBattleItem(upcoming[0]) && !allowanceHoldsHead({ upcoming })) {
       // « Lecture » arrivée pendant le chargement du titre : KaraFun l'ignore
       // et garde le titre chargé, en pause (état 3, vu le 25 décembre 2026).
       // Le bar a déjà donné son accord : elle repart, une seule fois, et jamais
@@ -3142,10 +3155,10 @@ function sync() {
 }
 
 // Le titre en tête de KaraFun peut partir, lancé seul (sync) ou par le bar
-// (launchReminder) : ni vidage, ni fin de soirée due, ni Battle qui garde la
-// file, et ses chanteurs sont là (« Je suis là » compris quand il est demandé).
+// (launchReminder) : ni vidage, ni fin de soirée due, ni limite atteinte, ni
+// Battle qui garde la file, et ses chanteurs sont là (« Je suis là » compris quand il est demandé).
 function headCanStart(queue, owner) {
-  return !settings.queueClearPending && !eveningEndHolds() &&
+  return !settings.queueClearPending && !eveningEndHolds() && !allowanceHoldsHead(queue) &&
     (!battleVote.automation || battleVote.automation.status === 'released' || songBeforeBattle(queue)) &&
     !!owner && !owner.cancelled && !owner.pulled && !owner.absent && owner.sel.ids.every(pid => sched.people.has(pid)) &&
     (!sched.opts.requirePresence || !!owner.sel.presenceConfirmed || sched.confirmedForTurn(owner.sel.ids));
@@ -3301,7 +3314,7 @@ function journalOutlook({ current, upcoming, awaitingPresence }, now) {
     else if (closingBlocksStart(null, 0, now)) blocker = 'closing';
     else if (recoveredPending) blocker = 'recovered-pending';
     else if (permissionPause) blocker = 'permission';
-    else if (!upcoming.length && !pending && songRoom() <= 0 && readyTurns().length) blocker = 'song-allowance';
+    else if (allowanceHoldsHead({ upcoming }) || (!upcoming.length && !pending && songRoom() <= 0 && readyTurns().length)) blocker = 'song-allowance';
     // Titre devant la Battle (songBeforeBattle) : il peut partir, l'attente
     // a sa cause ordinaire (relecture du 1er décembre 2026).
     else if (battleHoldsQueue() && !songBeforeBattle({ current, upcoming })) blocker = 'battle-hold';
@@ -4131,13 +4144,13 @@ function publicState(person, tableId, managed = null) {
   // même fin de scène (stageFreeAt) ; sinon, le passage moyen. Écart compris.
   // Chansons permises par l'hébergeur : pas d'heure pour celles qui n'ont plus de place.
   const room = songRoom();
-  const paused = room <= 0 && !upcoming.length && !pending;
+  const paused = room <= 0 && ((!upcoming.length && !pending) || allowanceHoldsHead({ upcoming }));
   const firstFreeAt = !current ? Date.now() : closingAt() != null ? stageFreeAt(current)
     : (curTr && curTr.startedAt) ? curTr.startedAt + step : Date.now() + slot / 2 + gap;
   const stage = current ? describe(current, byQid) : null;
   if (stage) stage.progress = stageProgressView(current, stage.kind, Date.now());
   const queue = upcoming.map((it, i) => ({ ...describe(it, byQid),
-    source: 'karafun', pos: i + 1, eta: firstFreeAt + i * step,
+    source: 'karafun', pos: i + 1, eta: paused ? null : firstFreeAt + i * step,
     waitingPresence: i === 0 && presence?.source === 'karafun' && presenceMissingIds.size > 0,
     name: byQid.has(it.queueId) ? passageNames(byQid.get(it.queueId).sel) :
       withoutSoloGroup(it.singer || (isBattleItem(it) ? 'Battle collective' : 'KaraFun')),
@@ -7289,6 +7302,7 @@ function karaokeOutlook() {
   if (current) return 'singing';
   if (closingBlocksStart(null)) return 'silent';
   if (isBattleItem(upcoming[0]) || battleStarting() || battleVote.automation?.status === 'after') return 'battle';
+  if (allowanceHoldsHead({ upcoming })) return 'silent';
   if (upcoming.length || (pending && !pending.cancelled)) return 'between';
   // presenceView compte aussi les chanteurs qui doivent encore confirmer
   // « Je suis là » : la file n'est pas vide pour autant.
@@ -7398,6 +7412,11 @@ async function playKaraFun({ queueId = null } = {}) {
       // Spotify (A2) : le lancement automatique renonce.
       if (commandsHeld() || eveningEndHolds() || !settings.autoPlay || current || !head ||
           String(head.queueId) !== String(queueId) || !tr || tr.cancelled || tr.pulled || tr.absent || closingBlocksStart(null)) return false;
+    }
+    const seen = analyze();
+    if (!seen.current && allowanceHoldsHead(seen)) {
+      if (queueId != null) return false;
+      throw new Error(allowanceRefusal());
     }
     bridge.play();
     return true;
@@ -9233,7 +9252,7 @@ const handlers = {
         if (!nextNative && !nextLocal) {
           throw new Error('Aucun titre suivant. Ajoute d’abord une chanson, puis lance la reprise.');
         }
-        if (!nextNative && !nextPending && songRoom() <= 0) throw new Error(allowanceRefusal());
+        if (nextNative ? allowanceHoldsHead(analyze()) : !nextPending && songRoom() <= 0) throw new Error(allowanceRefusal());
         if (!nextNative && !nextPending && !settings.auto) {
           throw new Error('Active l’envoi automatique à KaraFun avant de lancer le titre suivant.');
         }
