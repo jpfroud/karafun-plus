@@ -24,9 +24,10 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { choosePorts, portFree } = require('./ports');
 const { serverEnv, sandboxCopy, launch, waitLine, apresHuitHeures } = require('./server-mode-startup.test');
-const { recopierFixture, DAY, MIN } = require('./journaux-tires');
+const { recopierFixture, DAY, H, MIN } = require('./journaux-tires');
 const { NightStateStore } = require('../night-state');
 const { newKeys } = require('../lib/web-push');
+const { closingMorning, DAY_START_HOUR, MORNING_HOUR } = require('../evening-bounds');
 const { parseLines } = require('../evening-journal');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -206,6 +207,13 @@ async function soireeParRoutes(base, key, { table = '1', prenoms = ['Alice', 'Br
 const instant = value => typeof value === 'number' && value > 1.5e12 && value < 2.3e12;
 const decaler = (value, ms) => instant(value) ? value + ms : Array.isArray(value) ? value.map(item => decaler(item, ms)) :
   value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, decaler(item, ms)])) : value;
+// Un jour, pour une soirée close la veille au matin ou ce matin, il y a moins de
+// 24 h. Entre 4 h et 8 h, 4 h de plus : commencée la veille à cette heure-là, ce
+// serait un événement en journée (evening-bounds.js), pas encore clos.
+const unJourAvant = (now = Date.now()) => {
+  const hour = new Date(now).getHours();
+  return hour >= DAY_START_HOUR && hour < MORNING_HOUR ? DAY + 4 * H : DAY;
+};
 // Copie arrêtée, antidatée de `ms` (sauvegarde et journal de la soirée en
 // cours) : elle redémarre comme ce temps plus tard. Les lignes au-delà de
 // `garderApres` (seq) et les personnes et tables de `garder` restent à leur
@@ -232,7 +240,7 @@ function antidater(dir, ms, { garderApres = Infinity, garder = { tables: [], per
 const dernierSeq = (dir, id) => Math.max(0, ...lignesSoiree(dir, id).map(e => e.seq));
 
 module.exports = { portsEssai, copieEssai, envEssai, argsEssai, KARAFUN_CODE, lireRuntime, demarree, cleBar, relieeAuFaux, journalServeur,
-  soireeParRoutes, antidater, dernierSeq, etat,
+  soireeParRoutes, antidater, unJourAvant, dernierSeq, etat,
   nuitsMelees, poserSoiree, soireeSauvegardee };
 
 // ---------------------------------------------------------------- essais
@@ -544,6 +552,14 @@ fs.writeFileSync = function (file, ...rest) {
     } finally { fake.close(); }
   });
 
+  test('unJourAvant : à chaque heure du jour, la soirée antidatée est close, depuis moins de 24 h', () => {
+    for (let quarter = 0; quarter < 96; quarter++) {
+      const now = new Date(2026, 11, 15, 0, 15 * quarter).getTime();
+      const age = now - closingMorning(now - unJourAvant(now));
+      assert.ok(age >= 0 && age < DAY, `${new Date(now).toLocaleTimeString('fr-FR')} : close il y a ${age / H} h`);
+    }
+  });
+
   test('A2 : mise à jour en pleine soirée (mode PC) : journal d’une soirée de l’avant-veille et d’une activité de la dernière heure : au démarrage, la réparation de la soirée en cours, le bandeau du découpage, aucune remise à zéro, ni ajout ni lancement dans le faux KaraFun ; après « Retirer les personnes de la soirée précédente » et l’envoi réactivé, seul un titre d’après la coupure part', async () => {
     const port = await portsEssai();
     const fake = await fauxKaraFun(port);
@@ -572,7 +588,7 @@ fs.writeFileSync = function (file, ...rest) {
       store.save({ ...saved, settings: { ...saved.settings, auto: true } });
       // Un jour, pas deux : la coupure du matin a moins de 24 h, comme une mise
       // à jour installée le soir qui suit (A2, « Marque durable »).
-      const id = antidater(dir, DAY, { garderApres: mark, garder: { tables: ['2'], personnes: recent.people.map(p => p.id) } });
+      const id = antidater(dir, unJourAvant(), { garderApres: mark, garder: { tables: ['2'], personnes: recent.people.map(p => p.id) } });
       const before = journalServeur(dir).length;
       child = launch(argsEssai(port, { code: true }), { env, cwd: dir });
       try {
