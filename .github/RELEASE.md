@@ -48,7 +48,7 @@ Un correctif de Node.js, de Debian, de Caddy ou d'une librairie n'arrive chez un
 
 - **Quand.** Deux passages chaque nuit : le premier lance sur `main` les contrôles qui y manquent, le second publie.
 - **Ses notes** s'écrivent seules : ce qui est monté, de … à …. `scripts/notes-version.js` les refuse pour toute autre version. Le bilan est celui de la version d'avant : l'empreinte de la rotation doit être la même.
-- **L'alerte** tient en une ligne de l'issue « Entretien », après deux passages en échec, sans autre passage concluant entre eux (`SECURITY.md`, « Ce qui attend une personne »). Sa raison est dans le détail de l'exécution ; publier alors à la main, avec des notes et un bilan.
+- **L'alerte** tient en une ligne de l'issue « Entretien », après deux passages en échec en trois jours, sans autre passage concluant entre eux (`SECURITY.md`, « Ce qui attend une personne »). Sa raison est dans le détail de l'exécution ; publier alors à la main, avec des notes et un bilan.
 - **Savoir ce qui se passerait**, sans rien faire : `node scripts/version-entretien.js --simulation`. Avec deux commits en plus, il juge seulement ce qui a changé entre eux.
 - **L'arrêter.** Actions → « Version d'entretien » → « ··· » → « Disable workflow ». Rien d'autre à changer ; l'alerte se tait aussi. « Enable workflow » le remet.
 - **Une version d'entretien défectueuse.** La marquer « Pre-release » ([ci-dessous](#retirer-une-version-défectueuse-ou-vulnérable)) : son numéro ayant servi, plus aucune ne sort seule avant la version d'une personne.
@@ -164,7 +164,7 @@ Un fichier par version dans `docs/versions/`, nommé d'après elle, sur le modè
 
 ### Si un job échoue
 
-Un échec ne publie rien, sauf une attestation, faite en dernier : la release reste complète et installable, relancer le job `publier` dans les 24 heures la refait. Le kit, le SBOM, l'empreinte et la version de l'image construits ne sont en effet gardés qu'un jour. Plus tard, relancer tout le workflow avec la même version reconstruit le kit et l'image, avec une nouvelle empreinte. Une relance remplace fichiers, étiquettes et empreinte.
+Un échec avant l'étiquette ne publie rien. Entre l'étiquette et la release, l'image peut être sortie seule : relancer tout le workflow. Si seule l'attestation, faite en dernier, a échoué, la release reste complète et installable : relancer le job `publier` dans les 24 heures la refait. Le kit, le SBOM, l'empreinte et la version de l'image construits ne sont en effet gardés qu'un jour. Plus tard, relancer tout le workflow avec la même version reconstruit le kit et l'image, avec une nouvelle empreinte. Une relance remplace fichiers, étiquettes et empreinte.
 
 ## Ce que contient une publication
 

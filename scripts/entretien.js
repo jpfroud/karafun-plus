@@ -53,19 +53,19 @@ function examinerMain({ nom, fichier }, evenement, execution) {
 }
 
 // La version d'entretien (version-entretien.yml) échoue quand elle est due et ne peut pas sortir. Jugée
-// sur ses deux derniers passages concluants, sans relance : une coupure passe seule au suivant.
+// sur ses passages concluants des trois derniers jours, sans relance : il en faut deux en échec.
 // Un passage qui attend, ou qui lance des contrôles, ne conclut rien : l'alerte tient jusqu'à
 // « Rien à publier » ou une publication lancée. Workflow arrêté : plus d'alerte.
 async function examinerVersion(api) {
   const fichier = '/actions/workflows/version-entretien.yml';
   if ((await api(fichier)).state !== 'active') return { relances: [], alerte: null };
-  const { workflow_runs: passages } = await api(`${fichier}/runs?branch=main&event=schedule&status=completed&per_page=14`);
+  const { workflow_runs: passages } = await api(`${fichier}/runs?branch=main&event=schedule&status=completed&per_page=6`);
   const rates = [];
   for (const passage of liste(passages, 'versions d’entretien')) {
     if (echoue(passage)) rates.push(passage);
     else if (passage.conclusion === 'success') {
       const { jobs } = await api(`/actions/runs/${passage.id}/jobs`);
-      if (jobs.some(job => job.conclusion === 'success' && (job.name === 'Lancer Release' || job.steps.some(etape => etape.name === 'Rien à publier' && etape.conclusion === 'success')))) break;
+      if (jobs.some(job => job.steps.some(etape => ['Rien à publier', 'Release lancée'].includes(etape.name) && etape.conclusion === 'success'))) break;
     }
     if (rates.length === 2) break;
   }

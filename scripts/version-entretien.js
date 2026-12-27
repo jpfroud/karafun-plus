@@ -177,11 +177,15 @@ async function decider({ api, root, tete, maintenant = Date.now(), simulation = 
   const { workflow_runs: publications } = await api('/actions/workflows/release.yml/runs?per_page=30');
   const { autres, mises, doutes } = examiner(root, reference, tete);
   const rendre = (etat, raison, plus = {}) => ({ etat, raison, version, reference, mises, ...plus });
-  // Notes écrites seules : la dernière version était déjà une version d'entretien. Sortie à moitié
-  // (sans l'empreinte de son image, sans attestation), personne d'autre ne le verrait.
-  const seule = !git(root, 'ls-tree', '--name-only', reference, `docs/versions/${reference}.md`);
-  const sienne = seule && publications.find(p => p.head_sha === git(root, 'rev-parse', `${reference}^{commit}`).trim());
-  if (sienne && sienne.status === 'completed' && sienne.conclusion !== 'success') return rendre('personne', `${reference} est sortie, mais « Release » a échoué ensuite, relancer ses jobs en échec : ${sienne.html_url}`);
+  // Notes écrites seules : c'était une version d'entretien. Sortie à moitié (étiquette sans release,
+  // ou release sans attestation), personne d'autre ne le verrait.
+  const entretien = tag => !git(root, 'ls-tree', '--name-only', tag, `docs/versions/${tag}.md`);
+  const seule = entretien(reference);
+  for (const tag of git(root, 'tag', '--list', reference, version).split('\n').filter(Boolean)) {
+    const commit = git(root, 'rev-parse', `${tag}^{commit}`).trim();
+    const siennes = publications.filter(p => p.head_sha === commit);
+    if (siennes.length && entretien(tag) && siennes.every(p => p.status === 'completed' && p.conclusion !== 'success')) return rendre('personne', `« Release » a échoué en publiant ${tag}, la relancer en entier (« Re-run all jobs ») : ${siennes[0].html_url}`);
+  }
   if (autres.length) return rendre('rien', `du code livré a changé depuis ${reference} (${autres.slice(0, 3).join(', ')}${autres.length > 3 ? '…' : ''}) : une personne publie la prochaine version`);
   if (!mises.length && !doutes.length) return rendre('rien', `rien de livré n’a changé depuis ${reference}`);
   if (git(root, 'ls-tree', '--name-only', tete, `docs/versions/${version}.md`)) return rendre('rien', `une personne prépare ${version} (docs/versions/${version}.md)`);

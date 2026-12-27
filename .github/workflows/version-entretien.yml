@@ -98,6 +98,11 @@ jobs:
           node-version: '26'
           package-manager-cache: false
       - name: Revoir tout, puis lancer Release
+        id: lancer
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/version-entretien.js --publier
+      # Nom lu par scripts/entretien.js : si main a avancé entre-temps, rien n'est lancé.
+      - name: Release lancée
+        if: steps.lancer.outputs.etat == 'prete'
+        run: echo 'Release lancée.'

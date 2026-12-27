@@ -102,8 +102,8 @@ test('E9 une version d’entretien due qui ne sort pas : une alerte après deux 
   const cles = async (runs, version) => { const { alertes, relances } = await github({ runs, version }).lancer(); assert.deepEqual(relances, []); return alertes.map(a => a.cle); };
   assert.deepEqual(await cles(passages('failure', 'failure')), ['version-entretien']);
   // Un passage qui n'a fait qu'attendre ne lève pas l'alerte ; « Rien à publier » ou une publication, si.
-  const attente = [{ name: 'Une version est-elle due ?', conclusion: 'success', steps: [{ name: 'Rien à publier', conclusion: 'skipped' }] }, { name: 'Lancer Release', conclusion: 'skipped', steps: [] }];
-  const rien = [{ ...attente[0], steps: [{ name: 'Rien à publier', conclusion: 'success' }] }], sortie = [attente[0], { ...attente[1], conclusion: 'success' }];
+  const attente = [{ name: 'Une version est-elle due ?', conclusion: 'success', steps: [{ name: 'Rien à publier', conclusion: 'skipped' }] }, { name: 'Lancer Release', conclusion: 'success', steps: [{ name: 'Release lancée', conclusion: 'skipped' }] }];
+  const rien = [{ ...attente[0], steps: [{ name: 'Rien à publier', conclusion: 'success' }] }], sortie = [attente[0], { ...attente[1], steps: [{ name: 'Release lancée', conclusion: 'success' }] }];
   const situation = passages('success', 'failure', 'success', 'failure');
   assert.deepEqual(await cles({ ...situation, 'jobs 9': attente, 'jobs 7': attente }), ['version-entretien']);
   for (const conclu of [rien, sortie]) {

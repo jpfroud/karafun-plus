@@ -246,6 +246,14 @@ test('V7 une version d’entretien par semaine ; du code changé reste silencieu
   const publication = conclusion => ({ publications: [{ status: 'completed', conclusion, head_sha: sortie, html_url: 'x' }] });
   assert.equal(await etat(sortie, publication('failure')), 'personne');
   assert.equal(await etat(sortie, publication('success')), 'rien');
+  // Une autre publication ratée sur le même commit ne dit rien de celle qui a réussi.
+  assert.equal(await etat(sortie, { publications: [...publication('failure').publications, ...publication('success').publications] }), 'rien');
+  // Étiquette posée, puis échec avant la release : signalé même si du code est fusionné ensuite.
+  const inachevee = enregistrer(caddy(caddyPlus)); g('tag', 'v9.1.2');
+  const ratee = { publications: [{ status: 'completed', conclusion: 'failure', head_sha: inachevee, html_url: 'x' }] }, code = enregistrer({ 'server.js': 'autre\n' });
+  assert.equal(await etat(code, ratee), 'personne');
+  assert.equal(await etat(code), 'rien', 'version retirée');
+  g('tag', '-d', 'v9.1.2'); g('reset', '-q', '--hard', 'v9.1.1');
   assert.equal(await etat(enregistrer(paquet('ws', plusUn('ws')))), 'personne');
   assert.equal(await etat(enregistrer({ 'server.js': 'autre\n' })), 'rien');
 });
@@ -267,7 +275,7 @@ test('V9 le workflow : les images tournent sans droit d’écriture, Release vé
   assert.equal(texte.match(/if: github\.ref == 'refs\/heads\/main'/g).length, 1);
   // Noms lus par les deux scripts.
   assert.ok(lire('.github/workflows/securite.yml').includes(`    name: ${IMAGE_PUBLIEE}\n`));
-  assert.match(texte, /    name: Lancer Release\n/);
+  assert.match(texte, /- name: Release lancée\n\s+if: steps\.lancer\.outputs\.etat == 'prete'/);
   assert.match(texte, /- name: Rien à publier\n\s+if: steps\.examiner\.outputs\.etat == 'rien'/);
   const release = lire('.github/workflows/release.yml');
   assert.match(release, /COMMIT_EXIGE: \$\{\{ inputs\.commit \}\}/);

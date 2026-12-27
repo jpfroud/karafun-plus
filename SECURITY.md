@@ -133,7 +133,7 @@ Le workflow « Entretien » (`scripts/entretien.js`) passe toutes les trois heur
   Dependabot qui échoue deux fois, une PR à relire (version majeure, action GitHub,
   Socket.IO) ouverte depuis un jour, une PR restée en retard depuis trois
   jours, `main` et l'image publiée en échec, ou une version d'entretien due qui n'a
-  pas pu sortir deux passages de suite. Un message seulement pour une
+  pas pu sortir (deux passages en échec en trois jours). Un message seulement pour une
   nouveauté ; elle se ferme seule. La « Veille des versions » garde la sienne.
 - **S'il ne peut pas lire GitHub**, après trois essais, son exécution échoue : le
   silence ne veut jamais dire « tout va bien ».
