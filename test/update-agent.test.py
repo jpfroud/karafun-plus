@@ -477,7 +477,7 @@ class AgentReinstall(unittest.TestCase):
         self.assertGreaterEqual(MODULE.AGENT_VERSION, 2, "premier agent versionné : 2")
         for installed, candidate, accepted in [(None, current, True), (current, current, True),
                                                ("x = 1\n", current, True), (current, "x = 1\n", False),
-                                               ("AGENT_VERSION = 3\n", current, False)]:
+                                               ("AGENT_VERSION = 99\n", current, False)]:
             with self.subTest(installed=installed, candidate=candidate):
                 result = self.run_check(installed, candidate)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
@@ -1020,6 +1020,33 @@ class SharedFolderWrites(unittest.TestCase):
                 self.assertEqual(MODULE.read_json(target), {"phase": "idle"})
                 if os.name == "posix" and system is os:
                     self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o660)
+
+
+class ReadOnlyHome(unittest.TestCase):
+    """Soirée d'essai du 27 décembre 2026 : sur un serveur neuf, le premier clic échouait.
+    Le service lit le dossier personnel sans pouvoir y écrire (ProtectHome=read-only),
+    et buildx veut créer ~/.docker/buildx. Ici, un faux docker fait pareil."""
+
+    def test_buildx_writes_in_the_private_folder_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "repo/deploy").mkdir(parents=True)
+            (root / "private").mkdir()
+            home = root / "home"
+            home.write_text("lecture seule")  # rien ne peut s'y créer
+            buildx = root / "buildx.py"
+            buildx.write_text("import os, pathlib\n"
+                              "place = os.environ.get('BUILDX_CONFIG') or os.path.join(os.environ['HOME'], '.docker', 'buildx')\n"
+                              "pathlib.Path(place, 'activity').mkdir(parents=True)\nprint(place)\n")
+            agent = MODULE.Agent(root / "repo", root / "private")
+            with patch.dict(os.environ, {"HOME": str(home)}):
+                os.environ.pop("BUILDX_CONFIG", None)
+                place = agent.command([MODULE.sys.executable, str(buildx)])
+            self.assertEqual(Path(place), agent.private / "buildx")
+        # La protection du service reste entière : son dossier privé suffit.
+        unit = (Path(__file__).parents[1] / "deploy/install-update-agent.sh").read_text(encoding="utf-8")
+        self.assertIn("\nProtectHome=read-only\n", unit)
+        self.assertIn("\nReadWritePaths=$repo $state\n", unit)
 
 
 class SystemBoundaries(unittest.TestCase):
