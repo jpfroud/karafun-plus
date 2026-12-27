@@ -104,7 +104,7 @@ async function run({ sources, revision, port, out }) {
   const { loadPlaywright } = require('../test/playwright-browser');
   const chromium = loadPlaywright();
   if (!chromium) {
-    throw stop(3, 'Playwright ou Chromium absent (cherchés comme dans test/playwright-browser.js) ; rien n\'est écrit. Installe-les comme la CI : npm install --global playwright@1.56.1, puis playwright install --with-deps chromium ; puis relance la même commande.');
+    throw stop(3, 'Playwright ou Chromium absent (cherchés comme dans test/playwright-browser.js) ; rien n\'est écrit. Installe-les comme la CI : npm ci --prefix tools/navigateur --ignore-scripts, puis node tools/navigateur/node_modules/playwright/cli.js install --with-deps chromium ; puis relance la même commande.');
   }
   fs.mkdirSync(out, { recursive: true });
   fs.rmSync(path.join(out, 'mesures.json'), { force: true });
@@ -140,7 +140,7 @@ async function run({ sources, revision, port, out }) {
     }
     try { browser = await chromium.launch(); }
     catch (_) {
-      throw stop(3, 'Playwright ou Chromium absent (cherchés comme dans test/playwright-browser.js) ; rien n\'est écrit. Installe-les comme la CI : npm install --global playwright@1.56.1, puis playwright install --with-deps chromium ; puis relance la même commande.');
+      throw stop(3, 'Playwright ou Chromium absent (cherchés comme dans test/playwright-browser.js) ; rien n\'est écrit. Installe-les comme la CI : npm ci --prefix tools/navigateur --ignore-scripts, puis node tools/navigateur/node_modules/playwright/cli.js install --with-deps chromium ; puis relance la même commande.');
     }
     const measures = await scenario({ call, browser, BASE, staffRoute, src, label, out });
     fs.writeFileSync(path.join(out, 'mesures.json'), `${JSON.stringify(measures, null, 1)}\n`);

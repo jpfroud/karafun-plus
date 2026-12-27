@@ -63,6 +63,7 @@ Ce lanceur n'est pas dans le kit du bar : ouvert par erreur un soir de service, 
 | `node test/run-offline.js duo table-move` | les fichiers dont le nom contient un de ces mots |
 | `npm test` | toute la suite, environ 5 minutes sur 4 cœurs |
 | `npm run lint` | l'analyse du JavaScript ; une fois avant : `npm ci --prefix tools/lint --ignore-scripts` |
+| `docker compose -f tools/images/compose.yaml run --rm actionlint` | la relecture des workflows, comme la CI |
 | `npm run coverage` | la suite et sa couverture : 95 % des lignes au moins, comme la CI |
 
 La suite est verte quand elle finit avec le code 0 et la ligne « T1 et recette approfondie hors ligne OK ». Un échec n'arrête pas les autres fichiers : ils sont tous nommés à la fin, chacun se relance seul avec `node test/<fichier>`. Un essai qui échoue ne se relance pas tel quel pour voir : on cherche pourquoi.

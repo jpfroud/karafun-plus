@@ -192,7 +192,7 @@ function missingTools(found) {
   const missing = [];
   if (parseInt(found.node, 10) < Number(node)) missing.push({ blocking: true, text: `Node ${found.node} : il faut Node ${node} ou plus récent (https://nodejs.org).` });
   if (!found.dependencies) missing.push({ blocking: true, text: 'Dépendances absentes : npm ci --ignore-scripts' });
-  if (!found.browser) missing.push({ text: `Playwright ou Chromium absent : npm install --global playwright@${pinned('.github/workflows/ci.yml', /playwright@(\d+\.\d+\.\d+)/)}, puis playwright install chromium` });
+  if (!found.browser) missing.push({ text: 'Playwright ou Chromium absent : npm ci --prefix tools/navigateur --ignore-scripts, puis node tools/navigateur/node_modules/playwright/cli.js install chromium' });
   if (!found.jq) missing.push({ text: 'jq absent : à installer avec les paquets du système (apt install jq, brew install jq)' });
   return missing;
 }

@@ -1,11 +1,4 @@
 # Exceptions de zizmor (job « zizmor (workflows) » du workflow « Sécurité »),
-# chacune justifiée. Toute autre alerte fait échouer le contrôle.
-rules:
-  adhoc-packages:
-    ignore:
-      # Seule installation hors fichier de verrouillage : Playwright, à version
-      # exacte, pour les mesures en navigateur des tests (il n'est pas une
-      # dépendance du projet). Le test W10 de test/workflows.test.js refuse
-      # toute autre installation de ce genre.
-      - ci.yml
-      - release.yml
+# chacune justifiée. Toute autre alerte fait échouer le contrôle. Aucune en ce
+# moment.
+rules: {}

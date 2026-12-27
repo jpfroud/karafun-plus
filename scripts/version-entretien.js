@@ -29,7 +29,7 @@ const DEPENDANCES = ['package.json', 'package-lock.json', 'Dockerfile', 'deploy/
 // livrable.json compte comme livré : fabrication du kit, deploy/, fichier inconnu. Les workflows,
 // release.yml compris, ne donnent aucun fichier au kit ni à l'image : une personne les relit
 // toujours, et « Release » vérifie ce qu'il a construit.
-const HORS = [/^(?:\.claude|\.codex|\.github|\.gstack|docs|solver|test|tools\/lint)\//, /^scripts\/(?!preparer-livrable\.js$)/,
+const HORS = [/^(?:\.claude|\.codex|\.github|\.gstack|docs|solver|test)\//, /^tools\/(?!diag-karafun\.js$)/, /^scripts\/(?!preparer-livrable\.js$)/,
   /^(?:AGENTS|CLAUDE|CONTEXTE-REPRISE|CONTRIBUTING|DESIGN|README|SECURITY|TODOS)\.md$/, /^\.(?:editorconfig|gitignore|trivyignore)$/];
 // Pile du protocole KaraFun : jamais sans essai de la télécommande (dependabot-auto-merge.yml).
 const PROTOCOLE = /^(?:socket\.io.*|engine\.io.*|ws|xmlhttprequest-ssl)$/;

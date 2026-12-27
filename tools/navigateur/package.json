@@ -1,0 +1,8 @@
+{
+  "name": "karafun-plus-navigateur",
+  "description": "Navigateur des essais, à part : le kit du bar et l'image n'embarquent que les dépendances de la racine",
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

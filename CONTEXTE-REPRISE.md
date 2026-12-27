@@ -893,6 +893,7 @@ Pour reprendre ou publier, partir de la dernière branche et du dernier tag effe
   - Une PR qui ne change que des empreintes d'image du `Dockerfile` fusionne seule aussi (preuve par le diff, #57), et Node, Debian et Ubuntu ne montent que par la veille, d'un seul tenant (test W11).
   - Workflows « CodeQL », « Sécurité » (revue des dépendances, `npm audit`, Trivy sur le dépôt, l'image construite et l'image `latest` publiée, zizmor sur les workflows) et « OpenSSF Scorecard ».
 - Règle de la dernière LTS (décision du 6 novembre 2026) : le workflow « Veille des versions » ouvre une issue quand un outil doit remonter. Depuis le 26 décembre 2026, il passe chaque jour et compare aussi KaraFun aux captures du guide (`scripts/guide-captures.json`).
+- Depuis le 27 décembre 2026, Playwright, actionlint, Trivy et zizmor vivent dans `tools/navigateur`, `tools/images` et `tools/zizmor`, plus dans les workflows : Dependabot les monte et leurs correctifs fusionnent seuls (`SECURITY.md`, « Outils de la CI »).
 - Toutes les actions sont épinglées par SHA, chaque job a ses droits au plus juste et un délai maximal, et « Tests OK » résume les trois jobs de « Tests ».
 - La release se construit sans cache et joint un SBOM CycloneDX et des attestations de provenance (kit, SBOM, image).
 - `test/workflows.test.js` garde ces règles dans la suite hors ligne.

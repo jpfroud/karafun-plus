@@ -70,7 +70,7 @@ jobs:
       - name: Verifier les notes de version et le bilan de rotation
         run: node scripts/notes-version.js "$RELEASE_VERSION"
       - name: Verifier les workflows
-        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+        run: docker compose -f tools/images/compose.yaml run --rm -T actionlint -color
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
@@ -94,8 +94,8 @@ jobs:
           overwrite: true
       - name: Installer Playwright et Chromium
         run: |
-          npm install --global playwright@1.66.0
-          playwright install --with-deps chromium
+          npm ci --prefix tools/navigateur --ignore-scripts --no-audit --no-fund
+          node tools/navigateur/node_modules/playwright/cli.js install --with-deps chromium
       # Sans un outil, la suite resterait verte en ignorant des essais.
       - name: Verifier qu'aucun essai ne sera ignore faute d'outil
         run: node test/run-offline.js --verifier-poste

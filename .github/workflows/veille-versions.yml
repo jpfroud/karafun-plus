@@ -2,9 +2,8 @@ name: Veille des versions
 
 # Chaque jour : une nouvelle version de KaraFun ou de KaraFun Stage, Windows ou Mac
 # (le guide « Premiers pas » montre leurs écrans), une nouvelle LTS (Node, Ubuntu), une nouvelle version
-# stable (Debian), une ligne en service hors LTS, une fin de support à moins
-# de 180 jours ou un outil en retard parmi ceux que Dependabot ne voit pas
-# (Playwright, Trivy, zizmor, actionlint) ouvrent ou mettent à jour une seule issue,
+# stable (Debian), une ligne en service hors LTS ou une fin de support à moins
+# de 180 jours ouvrent ou mettent à jour une seule issue,
 # assignée au propriétaire du dépôt, qui se ferme seule quand tout est à jour. Une
 # source illisible fait échouer l'exécution : GitHub prévient alors par e-mail.
 # Règle : SECURITY.md.

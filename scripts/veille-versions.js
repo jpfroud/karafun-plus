@@ -7,22 +7,19 @@
 //                                                 (GITHUB_REPOSITORY, GITHUB_TOKEN)
 //   node scripts/veille-versions.js --simulation  affiche seulement les alertes
 //
-// Sources : API de endoflife.date (Node, Ubuntu, Debian), registre
-// npm (Playwright), releases GitHub (Trivy, zizmor, actionlint), adresses officielles
+// Sources : API de endoflife.date (Node, Ubuntu, Debian), adresses officielles
 // de téléchargement de KaraFun (numéro porté par la redirection, rien n'est
 // téléchargé), comparées aux captures du guide « Premiers pas ». Une source
 // illisible fait échouer le script, donc le workflow : le silence ne veut jamais
 // dire « tout est à jour ». Seuls des numéros de version et des dates validés,
-// venus de ces sources, entrent dans l'issue.
+// venus de ces sources, entrent dans l'issue. Playwright, Trivy, zizmor et actionlint
+// n'en sont pas : Dependabot les monte (SECURITY.md, « Outils de la CI »).
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 // Assez tôt pour monter sans urgence, hors soirée.
 const JOURS_AVANT_FIN = 180;
-// Même délai que Dependabot (.github/dependabot.yml) : une version piégée a le
-// temps d'être retirée avant d'arriver ici.
-const JOURS_DELAI = 7;
 const MARQUE = '<!-- veille-versions -->';
 const VERSION = /^\d+(?:\.\d+)*$/;
 // AAAA-MM-JJ, avec ou sans heure : une vraie date, jamais un texte qui commence comme une date.
@@ -34,13 +31,6 @@ const CYCLES = [
   { id: 'node', nom: 'Node.js', produit: 'nodejs', lts: true },
   { id: 'ubuntu', nom: 'Ubuntu (CI)', produit: 'ubuntu', lts: true },
   { id: 'debian', nom: 'Debian (images)', produit: 'debian', lts: false },
-];
-// Outils épinglés dans les workflows, que Dependabot ne voit pas.
-const OUTILS = [
-  { id: 'playwright', nom: 'Playwright', paquet: 'playwright', lien: 'https://github.com/microsoft/playwright/releases' },
-  { id: 'trivy', nom: 'Trivy', depot: 'aquasecurity/trivy' },
-  { id: 'zizmor', nom: 'zizmor', depot: 'zizmorcore/zizmor' },
-  { id: 'actionlint', nom: 'actionlint', depot: 'rhysd/actionlint' },
 ];
 
 // KaraFun, que le bar a sous les yeux : l'adresse officielle renvoie vers un fichier
@@ -59,18 +49,14 @@ function lu(fichier, motif, lire) {
   return trouve[1];
 }
 
-// Versions en service, lues dans le dépôt : les tests W10 et W11 de
-// test/workflows.test.js garantissent qu'il n'y en a qu'une de chaque.
+// Versions en service, lues dans le dépôt : le test W11 de
+// test/workflows.test.js garantit qu'il n'y en a qu'une de chaque.
 const lireDepot = fichier => fs.readFileSync(path.join(ROOT, fichier), 'utf8').replace(/\r\n/g, '\n');
 function versionsEnService(lire = lireDepot) {
   return {
     node: lu('Dockerfile', /\bnode:(\d+)-\w+-slim@/, lire),
     debian: lu('Dockerfile', /\bnode:\d+-(\w+)-slim@/, lire),
     ubuntu: lu('.github/workflows/ci.yml', /runs-on: ubuntu-(\d+\.\d+)\b/, lire),
-    playwright: lu('.github/workflows/ci.yml', /playwright@(\d+\.\d+\.\d+)/, lire),
-    actionlint: lu('.github/workflows/ci.yml', /rhysd\/actionlint:(\d+\.\d+\.\d+)@/, lire),
-    trivy: lu('.github/workflows/securite.yml', /TRIVY_VERSION: v(\d+\.\d+\.\d+)/, lire),
-    zizmor: lu('.github/workflows/securite.yml', /zizmor-action@[0-9a-f]{40}[^\n]*\n\s+with:\n(?:\s+#.*\n)*\s+version: (\d+\.\d+\.\d+)\s*$/m, lire),
   };
 }
 
@@ -122,33 +108,6 @@ function alertesCycle(cycle, enService, sorties, aujourdHui) {
     alertes.push(alerte(`fin:${courante.name}`, `fin de support le ${courante.eolFrom.slice(0, 10)}`));
   }
   return alertes;
-}
-
-// Parutions d'un paquet npm : champ `time` du registre, sans les préversions. Il garde
-// aussi les versions retirées, absentes de `versions`, celles que le délai doit écarter.
-function parutionsNpm(reponse, paquet) {
-  if (!reponse || !reponse.time || !reponse.versions || typeof reponse.time !== 'object' || typeof reponse.versions !== 'object') {
-    throw new Error(`npm, ${paquet} : réponse inattendue`);
-  }
-  return Object.entries(reponse.time)
-    .filter(([version, date]) => /^\d+\.\d+\.\d+$/.test(version) && dateLisible(date) && reponse.versions[version] && !reponse.versions[version].deprecated)
-    .map(([version, date]) => ({ version, date }));
-}
-
-// Parutions d'un dépôt GitHub : releases publiées, sans brouillons ni préversions.
-function parutionsGithub(reponse, depot) {
-  if (!Array.isArray(reponse)) throw new Error(`GitHub, ${depot} : réponse inattendue`);
-  return reponse.filter(r => !r.draft && !r.prerelease && /^v?\d+\.\d+\.\d+$/.test(String(r.tag_name)) && dateLisible(r.published_at))
-    .map(r => ({ version: r.tag_name.replace(/^v/, ''), date: r.published_at }));
-}
-
-function alertesOutil(outil, enService, parutions, aujourdHui) {
-  if (!parutions.length) throw new Error(`${outil.nom} : aucune parution lue`);
-  const voulue = enService[outil.id];
-  const derniere = parutions.filter(p => joursEntre(p.date, aujourdHui) >= JOURS_DELAI).map(p => p.version).sort(comparer).pop();
-  if (!derniere || comparer(derniere, voulue) <= 0) return [];
-  return [{ cle: `${outil.id}:${derniere}`, outil: outil.nom, enService: voulue, propose: derniere, raison: 'nouvelle version',
-    lien: outil.lien || `https://github.com/${outil.depot}/releases` }];
 }
 
 // Ce que montre le guide, par logiciel et système : la plus ancienne version de ses
@@ -220,19 +179,13 @@ async function lireJson(appel, url, options = {}) {
 }
 
 // Toutes les alertes du moment. `appel` : fetch ; `aujourdHui` : AAAA-MM-JJ.
-async function alertesDuJour({ appel, lire = lireDepot, aujourdHui, entetesGithub = {} }) {
+async function alertesDuJour({ appel, lire = lireDepot, aujourdHui }) {
   const enService = versionsEnService(lire);
   const montrees = versionsDuGuide(lire(FICHE));
   const alertes = [];
   for (const cycle of CYCLES) {
     const reponse = await lireJson(appel, `https://endoflife.date/api/v1/products/${cycle.produit}/`);
     alertes.push(...alertesCycle(cycle, enService, cyclesLus(reponse, cycle.produit), aujourdHui));
-  }
-  for (const outil of OUTILS) {
-    const parutions = outil.paquet
-      ? parutionsNpm(await lireJson(appel, `https://registry.npmjs.org/${outil.paquet}`), outil.paquet)
-      : parutionsGithub(await lireJson(appel, `https://api.github.com/repos/${outil.depot}/releases?per_page=30`, { headers: entetesGithub }), outil.depot);
-    alertes.push(...alertesOutil(outil, enService, parutions, aujourdHui));
   }
   for (const logiciel of KARAFUN) alertes.push(...alertesKarafun(logiciel, montrees[logiciel.id], await versionKarafun(appel, logiciel)));
   return alertes;
@@ -272,7 +225,7 @@ async function tenirIssue({ appel, depot, entetesGithub, alertes }) {
 async function veille({ appel = fetch, lire, aujourdHui = new Date().toISOString().slice(0, 10), depot, jeton, simulation = false, journal = console.log }) {
   const entetesGithub = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'karafun-plus-veille',
     ...(jeton ? { Authorization: `Bearer ${jeton}` } : {}) };
-  const alertes = await alertesDuJour({ appel, lire, aujourdHui, entetesGithub });
+  const alertes = await alertesDuJour({ appel, lire, aujourdHui });
   journal(alertes.length ? lignesAlertes(alertes) : 'Tout est à jour.');
   if (simulation) return { alertes, action: 'simulation' };
   const action = await tenirIssue({ appel, depot, entetesGithub, alertes });
@@ -293,4 +246,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { versionsEnService, comparer, alertesCycle, alertesOutil, parutionsNpm, parutionsGithub, cyclesLus, corpsIssue, versionsDuGuide, versionKarafun, alertesKarafun, veille, CYCLES, OUTILS, KARAFUN, FICHE, MARQUE };
+module.exports = { versionsEnService, comparer, alertesCycle, cyclesLus, corpsIssue, versionsDuGuide, versionKarafun, alertesKarafun, veille, CYCLES, KARAFUN, FICHE, MARQUE };
