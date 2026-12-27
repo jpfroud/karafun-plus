@@ -64,7 +64,9 @@ test('du réglage à l’affiche : le bar touche un jour, tout le monde lit la m
 
   // Soirée fermée : le QR collé sur la table, et l'écran de salle.
   await open(false);
-  await says(await page(clients + new URL(row.url).pathname, { width: 320 }), 'next', 'Prochain karaoké : vendredi 9 janvier, 20 h 30');
+  const scanned = await page(clients + new URL(row.url).pathname, { width: 320 });
+  await says(scanned, 'title', 'Le karaoké est fini pour ce soir.');
+  await says(scanned, 'next', 'Prochain karaoké : vendredi 9 janvier, 20 h 30');
   const screen = await page(`${clients}/ecran`, { width: 1280 });
   await screen.waitForFunction(() => /^[A-Z]{4}$/.test(document.getElementById('code').textContent));
   assert.equal((await bar.staff('/api/staff/room-screen', { action: 'link', code: await screen.textContent('#code') })).status, 200);

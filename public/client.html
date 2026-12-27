@@ -231,6 +231,10 @@
   .client .scan-view { width: 100%; max-height: 50vh; aspect-ratio: 1; object-fit: cover; border-radius: 14px; background: #000; display: block; margin-top: 12px; }
   .client .scan-address { font-weight: 800; overflow-wrap: anywhere; }
   .client #fatalScan { margin-top: 12px; }
+  .client .over-box { max-width: 560px; margin: 0 auto; padding: 18vh 24px 24px; text-align: center; }
+  .client .over-box h1 { margin: 0; font-size: 28px; line-height: 1.2; text-wrap: balance; }
+  .client .over-box p { margin: 16px 0 0; color: var(--muted); font-size: 17px; text-wrap: balance; }
+  body.client.is-over :is(#infoBar, #stageBox, #tabsNav, #mainContent, #nameGate) { display: none; }
   .client .scan-link { display: block; min-height: 44px; }
   /* Une seule ligne, loin des boutons ; un texte trop long finit par « … ». */
   .client .next-evening { margin: 28px 0 0; color: var(--muted); font-size: 14px; text-align: center; text-wrap: balance; }
@@ -433,6 +437,12 @@
     <span id="conn" class="pill" role="status">Connexion…</span>
   </div>
 </header>
+
+<!-- Soirée fermée pendant que la page était ouverte : seul à l'écran (showOver). -->
+<section id="overBox" class="over-box" role="status" hidden>
+  <h1 id="overTitle"></h1>
+  <p id="overNext" hidden></p>
+</section>
 
 <div id="infoBar" class="info-bar" role="status" aria-live="polite" aria-atomic="false" hidden></div>
 
@@ -2702,17 +2712,21 @@
       }
     } finally { clearTimeout(timer); }
     if (!response.ok) {
-      const error = failure(() => serverText(data.error) || (response.status === 403 ? t('Lien de table invalide.') : t('Une erreur est survenue.')));
+      const over = karaokeOver(response.status, data);
+      const error = failure(() => serverText(data.error) || (over ? overText(over) : response.status === 403 ? t('Lien de table invalide.') : t('Une erreur est survenue.')));
       error.status = response.status;
       error.code = data.code;
       // Action envoyée à l'ancienne table par une personne déplacée (C3) : la
       // page relit l'état aussitôt, et suit.
       if (data.code === 'PERSON_MOVED') setTimeout(() => refresh(), 0);
+      // Un geste arrivé après la fermeture : la page le dit sans attendre son relevé.
+      if (over && !path.startsWith('/api/state?')) setTimeout(() => refresh(), 0);
       // Prénom déjà pris : sa personne se reprend-elle d'ici (code à 4 chiffres) ?
       error.recoverable = data.recoverable === true;
       // Lien mort : l'adresse de la place de ce téléphone, inscrit ailleurs ce soir.
       error.place = data.place;
-      error.next = data.next;
+      error.next = data.next || data.bar?.next;
+      error.over = over;
       // Délai annoncé par le serveur avant un nouvel essai (429), en secondes.
       error.retryAfter = Number(response.headers?.get?.('Retry-After')) || null;
       if (catalogRead && response.status === 429) {
@@ -2723,6 +2737,15 @@
     }
     return data;
   }
+
+  // Soirée fermée : la porte de l'hébergeur répond à la place de l'application
+  // (docs/MODE-HEBERGE.md). `finished` : une soirée vient de finir.
+  const OVER_ERRORS = { pas_commence: 403, karaoke_ferme: 404, soiree_finie: 403, demonstration_finie: 403 };
+  function karaokeOver(status, data) {
+    if (data?.erreur === undefined ? status !== 409 || data?.code !== 'NOT_OPEN' : OVER_ERRORS[data.erreur] !== status) return null;
+    return { finished: data.finished === true || data.erreur === 'soiree_finie' || data.erreur === 'demonstration_finie' };
+  }
+  const overText = ({ finished }) => finished ? t('Le karaoké est fini pour ce soir.') : t('Le karaoké n’est pas ouvert pour le moment.');
 
   async function post(path, body) {
     const singerToken = body?.personId && path !== '/api/table/person/claim' ? personTokens[String(body.personId)] : null;
@@ -2771,6 +2794,7 @@
         if (!Object.keys(follows).some(followPending)) invalidAccess = true;
         return;
       }
+      leaveOver();
       if (!state) enterNav();
       state = data;
       // Écart entre l'horloge du serveur et celle du téléphone (barre de lecture).
@@ -2855,6 +2879,9 @@
         else if (error.place && !followedAway) location.replace(error.place);
         return;
       }
+      if (error.over) { showOver({ ...error.over, next: error.next }); return; }
+      // La soirée rouvre et l'espace se réveille : une réponse, pas une coupure.
+      if (over && error.status === 503) { over.readAt = 0; return; }
       setConnection(() => t('Hors ligne'), 'bad');
     } finally { phoneLinkOpening = false; }
   }
@@ -2883,8 +2910,38 @@
     $('conn').hidden = tone === 'ok';
   }
 
+  // Soirée fermée : plus une question ni une promesse à l'écran, le prénom et la
+  // table gardés. Relue sans hâte ; un relevé accepté rend la file (leaveOver).
+  const OVER_MS = 20000;
+  let over = null;
+  function showOver(found = over) {
+    if (found !== over) {
+      over = { ...found, readAt: Date.now() + OVER_MS };
+      confirmItem = null;
+      if (!$('attention').hidden) closeAttention();
+      if (!$('sheet').hidden) closeSheet();
+      $('nameGate').hidden = true;
+      syncBackground();
+      attentionItems = [];
+      updateTitle();
+      $('toast').hidden = true;
+      document.body.classList.add('is-over');
+      setConnection(() => t('À jour'), 'ok');
+    }
+    $('overBox').hidden = false;
+    if ($('overTitle').textContent !== overText(over)) $('overTitle').textContent = overText(over);
+    showNextEvening($('overNext'), over.next);
+  }
+  function leaveOver() {
+    if (!over) return;
+    over = null;
+    $('overBox').hidden = true;
+    document.body.classList.remove('is-over');
+  }
+
   let deadNext = null; // prochain karaoké, reçu avec le refus d'un lien mort
   function showInvalidLink() {
+    leaveOver();
     if (!$('attention').hidden) closeAttention();
     // Plus rien ne s'y ferait : ni fiche ouverte ni fenêtre de prénom par-dessus le
     // message. Déjà affiché (table fermée, relue toutes les 4 s) : la fiche est le lecteur de QR.
@@ -5850,8 +5907,9 @@
     renderNameGateMessage();
     $('conn').textContent = connectionText();
     renderAlertPreference();
+    if (over) showOver();
     if (invalidAccess) showInvalidLink();
-    else if (state) { battleVotesSignature = ''; render(); }
+    else if (state && !over) { battleVotesSignature = ''; render(); }
     updateTitle();
     if (catalogView) $('catalogContent').innerHTML = catalogView();
   }
@@ -5875,7 +5933,7 @@
   // Un seul relevé à la fois : un réseau muet n'empile pas les demandes.
   let polling = false;
   async function poll() {
-    if (invalidAccess || polling) return;
+    if (invalidAccess || polling || Date.now() < over?.readAt) return;
     polling = true;
     try { await refresh(); } finally { polling = false; }
   }

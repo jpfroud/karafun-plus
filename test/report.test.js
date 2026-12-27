@@ -33,6 +33,17 @@ test('soirée : ouverte par une personne ou une chanson, jamais par des tables n
   assert.match(evening.id, /^[0-9a-f]{16}$/);
 });
 
+test('« fini pour ce soir » : douze heures après le dernier titre, soirée rangée ou non', t => {
+  const { report, clock } = open(t), hours = 12 * 60 * MIN, evening = journalOf([joined(NIGHT, 'a')]), empty = { id: null, events: [] };
+  assert.equal(report.endedWithin(empty, hours), false);
+  clock.at = NIGHT + hours - MIN;
+  assert.equal(report.endedWithin(evening, hours), true);
+  report.ended(evening);
+  assert.equal(report.endedWithin(empty, hours), true, 'rangée');
+  clock.at = NIGHT + hours;
+  assert.deepEqual([report.endedWithin(evening, hours), report.endedWithin(empty, hours)], [false, false]);
+});
+
 test('soirée finie au matin : null ; une activité ensuite en ouvre une autre', t => {
   const { report, clock } = open(t), first = [joined(NIGHT, 'a')];
   clock.at = NIGHT + 60 * MIN;

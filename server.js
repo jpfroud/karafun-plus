@@ -5169,6 +5169,8 @@ function closedBar() {
   return next ? { name: null, logo: null, ...bar, next } : bar;
 }
 
+const EVENING_JUST_ENDED_MS = 12 * 60 * 60 * 1000; // « fini pour ce soir », puis « pas encore commencé »
+
 // QR de table imprimé une seule fois, scanné : l'accès du soir à sa table. La
 // table s'ouvre au premier scan ; partie, elle se rouvre neuve et les liens des
 // clients d'avant restent morts. Rien d'autre ne crée de table : ni la lecture
@@ -5182,7 +5184,9 @@ function openLastingTable(req, res, body) {
     throw Object.assign(new Error('Ce QR ne sert plus. Demande le nouveau QR au bar.'), { code: 'TABLE_ACCESS', place: devicePlace(req, res) });
   }
   if (hosted.access().open === false) {
-    throw Object.assign(new Error('Le karaoké n’a pas encore commencé.'), { code: 'NOT_OPEN', status: 409, bar: closedBar() });
+    const bar = closedBar(), finished = !!report?.endedWithin(journalNow(), EVENING_JUST_ENDED_MS);
+    throw Object.assign(new Error(finished ? 'Le karaoké est fini pour ce soir.' : 'Le karaoké n’a pas encore commencé.'),
+      { code: 'NOT_OPEN', status: 409, bar, next: bar?.next, finished });
   }
   let table = sched.table(id, false);
   if (!table || !access.get(id) || (table.headcount == null && !table.individual)) {
@@ -9685,7 +9689,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 429, { error: e.message, code: e.code }, undefined, { 'Retry-After': String(Math.max(1, e.retryAfter || 1)) });
     }
     send(res, errorStatus(e), { error: e.message, code: e.code || null,
-      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}), ...(e.next ? { next: e.next } : {}) });
+      ...(typeof e.recoverable === 'boolean' ? { recoverable: e.recoverable } : {}), ...(e.place ? { place: e.place } : {}), ...(e.bar ? { bar: e.bar } : {}), ...(e.next ? { next: e.next } : {}), ...(e.finished ? { finished: true } : {}) });
   }
 });
 // Point d'entrée réservé au tunnel HTTPS (mode serveur : au relais HTTPS des
