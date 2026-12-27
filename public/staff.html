@@ -2169,7 +2169,8 @@
         kfReady ? 'Vidage de la file en cours : vérifie KaraFun. Les nouveaux titres attendent la confirmation des retraits.' :
         'File vidée ici, mais KaraFun n’est pas connecté : ses titres en attente seront retirés dès sa connexion, avant tout nouvel envoi.',
         '<button type="button" class="btn small" data-alert-stop-clear>Arrêter le vidage</button>'],
-      ['presence', S.presencePending?.length ? `En attente de « Je suis là » pour ${S.presencePending.join(' et ')}. Sans réponse ${grace} s après la fin du titre en cours, le passage suivant chante d’abord.` : ''],
+      ['presence', !S.presencePending?.length ? '' : S.presenceHere?.length ? `En attente de « Je suis là » pour ${listFr(S.presencePending)}. ${listFr(S.presenceHere)} a répondu et chante d’abord si personne ne vient.` :
+        `En attente de « Je suis là » pour ${listFr(S.presencePending)}. Sans réponse, le passage suivant chante d’abord : dès que quelqu’un d’autre répond, sinon ${grace} s après la fin du titre en cours.`],
       ['removal', !S.removalPending ? '' : refusal ? `KaraFun refuse de retirer ${S.removalPending} titre${many ? 's' : ''} de sa file : ${refusal.why}. Corrige ce réglage, ${many ? 'ils partiront seuls' : 'il partira seul'}.` :
         kfReady ? `${S.removalPending} retrait${many ? 's' : ''} en attente de confirmation dans KaraFun. Vérifie sa file.` :
         S.queueClearPending ? '' : `${S.removalPending} titre${many ? 's envoyés' : ' envoyé'} à KaraFun ${many ? 'seront retirés' : 'sera retiré'} dès sa connexion.`],

@@ -4039,7 +4039,7 @@ test('filet de la synchronisation : panne qui empêche de lire KaraFun, « Je su
     f.safeSync();
     assert.equal(notes(f).at(-1), 'Mise à jour avec KaraFun rétablie : la file pilote de nouveau KaraFun.');
     if (before === 'titre sur scène') {
-      assert.deepEqual(plain(f.staffState().presencePending), ['Léa'], 'délai parti de la reprise : Léa peut encore confirmer');
+      assert.deepEqual(plain(f.staffState().presencePending), ['Léa', 'Tom'], 'délai parti de la reprise : Léa peut encore confirmer ; muette et scène vide, Tom est demandé aussi');
       assert.equal(f.sched.presenceSkipsOf(lea.person), 0);
       continue;
     }

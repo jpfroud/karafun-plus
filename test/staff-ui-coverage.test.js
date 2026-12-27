@@ -2299,7 +2299,7 @@ test('alertes et notifications du bar : sonnerie, personnes parties, avis KaraFu
     'Envoi interrompu à vérifier dans KaraFun avant de reprendre la file.',
     'Vidage de la file en cours : vérifie KaraFun. Les nouveaux titres attendent la confirmation des retraits.',
     'Arrêter le vidage',
-    'En attente de « Je suis là » pour Zoé et Yann. Sans réponse 30 s après la fin du titre en cours, le passage suivant chante d’abord.',
+    'En attente de « Je suis là » pour Zoé et Yann. Sans réponse, le passage suivant chante d’abord : dès que quelqu’un d’autre répond, sinon 30 s après la fin du titre en cours.',
     '2 retraits en attente de confirmation dans KaraFun. Vérifie sa file.',
     'KaraFun affiche maintenant « FileKaraoke ».',
     'Droits KaraFun incomplets.', 'Voir où']);

@@ -968,7 +968,15 @@ let curKey = null, curSince = 0;
 // Barre de lecture : horloge du titre sur scène (stage-progress.js), gardée
 // dans la sauvegarde pour qu'un redémarrage ne remette pas le titre à zéro.
 let stageClock = null;
-let presenceWait = null; // { key, askedAt, freeSince } : demande « Je suis là » en cours
+// Demandes « Je suis là » en cours. Scène vide : une personne muette dix
+// secondes, on demande aussi à la suivante, quatre au plus à la fois ; pendant
+// une chanson, à une seule de plus, 45 s avant sa fin.
+const PRESENCE_STEP_MS = 10000, PRESENCE_MAX = 4, PRESENCE_AHEAD_MS = 45000;
+let presenceAsked = new Map();   // demande ouverte (presenceKey) → son heure
+let presenceEarly = [];          // passages demandés, ou déjà là, derrière le prochain
+let presenceLate = [];           // { ids, entryId, dueAt, counted } : laissés derrière avant la fin de leur délai
+let presenceFreeSince = null;    // la scène est libre et rien n'y va, depuis
+const presenceCounted = new Map(); // personne → sa dernière absence { entryId, at, serial }
 let pending = null;     // chanson envoyée à KaraFun, en attente de confirmation
 let restartOp = null;   // « Relancer depuis le début » en cours (copie du titre puis Suivant)
 let tracked = [];       // nos chansons présentes dans KaraFun
@@ -1005,7 +1013,6 @@ let curQueueId = null;      // titre en cours noté dans le journal (stage.start
 let curBattle = false;      // la scène en cours est une Battle
 let songGap = null;         // { since, clean } : écart entre deux titres en cours de mesure (measureSongGap)
 let phaseKey = null;        // dernier état karaoke.phase noté
-let presenceAskKey = null;  // dernière demande « Je suis là » notée
 let lastSampleAt = 0;       // dernier relevé queue.sample
 const seenJournal = new Map(); // personne → dernier person.seen noté
 
@@ -1266,23 +1273,117 @@ function presenceMissing(candidate) {
   return people.map(p => p.id);
 }
 
+// Ce qui distingue une demande de la précédente : le titre et ses manques. Un
+// passage laissé derrière avant la fin de son délai (presenceLate) a déjà sa
+// nouvelle demande : la compter absente ensuite ne le refait pas sonner.
+const isLate = entryId => presenceLate.some(late => late.entryId === entryId && !late.counted);
+const presenceKey = turn => `${turn.song?.entryId || ''}:${sched.presenceSkipsOf(sched.people.get(turn.ids[0])) + (isLate(turn.song?.entryId) ? 1 : 0)}`;
+
+// Toutes les demandes ouvertes, la première d'abord : { turn, early, missing }.
+function presenceQuestions(first = presenceCandidate()) {
+  const out = [], seen = new Set();
+  const put = (turn, early) => {
+    const missing = presenceMissing(turn).filter(pid => !seen.has(pid));
+    missing.forEach(pid => seen.add(pid));
+    if (missing.length) out.push({ turn, early, missing });
+  };
+  if (first) put(first, false);
+  if (!sched.opts.requirePresence) return out;
+  for (const late of presenceLate) if (lateStands(late)) put(late.turn, false);
+  if (out.length && first?.source === 'helper') {
+    for (const turn of presenceEarly) if (sched.people.get(turn.ids[0])?.song?.entryId === turn.song.entryId) put(turn, true);
+  }
+  return out;
+}
+
+const lateStands = ({ entryId, turn }) => {
+  const p = sched.people.get(turn.ids[0]);
+  return !!p && !p.withdrawnAt && p.song?.entryId === entryId && !sched.isDeferred(p) && !sched.confirmedForTurn(turn.ids);
+};
+
+// Une absence ne se compte que pour une demande restée ouverte tout son délai
+// sur un téléphone, et pas plus souvent qu'à raison d'un délai par passage de la
+// file tant que rien n'est chanté : plusieurs demandes à la fois ne retirent
+// pas un titre plus vite qu'une demande après l'autre.
+function absenceCounts(turn, now) {
+  const last = presenceCounted.get(turn.ids[0]);
+  if (turn.ids.every(pid => withoutPhone(sched.people.get(pid)))) return false;
+  return !last || last.entryId !== turn.song.entryId || last.serial !== sched.appearanceSerial ||
+    now - last.at >= settings.presenceGraceSec * 1000 * sched.presenceView().filter(v => !v.future).length;
+}
+function countAbsence(turn, now, options) {
+  presenceCounted.set(turn.ids[0], { entryId: turn.song.entryId, at: now, serial: sched.appearanceSerial });
+  return sched.skipUnconfirmed(turn.ids[0], settings.presenceMaxSkips, options);
+}
+
+// Laissé derrière une personne présente : ses trente secondes continuent. Sans
+// réponse à leur terme, son absence est comptée ; il reste le prochain.
+function countLateAbsences(now, current, first) {
+  for (const late of presenceLate) {
+    if (late.counted || !lateStands(late)) continue;
+    if (bridge?.unreadable) late.dueAt = now + settings.presenceGraceSec * 1000;
+    if (now < late.dueAt) continue;
+    if (absenceCounts(late.turn, now)) countAbsence(late.turn, now, { passed: true });
+    late.counted = true;
+  }
+  // Gardé jusqu'à ce que la demande ordinaire lui revienne : elle ne s'efface
+  // pas sur son téléphone pendant que l'autre titre se charge.
+  presenceLate = presenceLate.filter(late => lateStands(late) && !(late.counted && (current || first?.ids[0] === late.turn.ids[0])));
+}
+
+// Rien ne joue, rien ne part, et la file enverrait : elle peut conclure.
+const presenceMoves = () => presenceFreeSince !== null && settings.auto && !settings.queueClearPending && !battleHoldsQueue() &&
+  !recoveredPending && !!bridge?.ready;
+
+// Le prochain ne répond pas depuis dix secondes et quelqu'un d'autre est là :
+// la mieux placée des personnes présentes chante, lui juste après elle.
+function letPresentPass(presence, missing, now) {
+  if (presence?.source !== 'helper' || !missing.length || !presenceMoves()) return false;
+  const askedAt = presenceAsked.get(presenceKey(presence));
+  if (askedAt === undefined || now - askedAt < PRESENCE_STEP_MS) return false;
+  const here = sched.presenceFollowers(presence.ids, [], PRESENCE_MAX - 1).find(turn => sched.confirmedForTurn(turn.ids));
+  if (!here) return false;
+  sched.letPresentPass(presence.ids[0], here.ids[0]);
+  presenceLate.push({ entryId: presence.song.entryId, turn: { ids: [...presence.ids], song: presence.song, source: 'helper' },
+    dueAt: Math.max(askedAt, presenceFreeSince) + settings.presenceGraceSec * 1000, counted: false });
+  return true;
+}
+
+// Ouvre les demandes du moment et note au journal celles qui sont neuves.
+function askPresence(presence, missing, current, stageIds, now) {
+  presenceEarly = [];
+  const near = presenceMoves() || (!!current && settings.auto && !battleHoldsQueue() && !bridge?.unreadable &&
+    songEndsAt(current, now) - now <= PRESENCE_AHEAD_MS);
+  if (presence?.source === 'helper' && missing.length && near) {
+    let last = presenceAsked.get(presenceKey(presence)) ?? now;
+    for (const turn of sched.presenceFollowers(presence.ids, stageIds, current ? 1 : PRESENCE_MAX - 1)) {
+      const here = sched.confirmedForTurn(turn.ids);
+      const askedAt = presenceAsked.get(presenceKey(turn));
+      if (!here && askedAt === undefined && now - last < PRESENCE_STEP_MS) break;
+      presenceEarly.push({ ...turn, source: 'helper' });
+      if (here) break; // quelqu'un est là : inutile de déranger plus de monde
+      last = Math.max(last, askedAt ?? now);
+    }
+  }
+  const open = new Map();
+  for (const { turn, missing: personIds } of presenceQuestions(presence)) {
+    const key = presenceKey(turn);
+    // Message de KaraFun illisible : chaque délai repart de zéro après lui.
+    open.set(key, bridge?.unreadable || lastSyncBlind ? now : presenceAsked.get(key) ?? now);
+    if (!presenceAsked.has(key)) journalEvent('presence.asked', { personIds, entryId: turn.song?.entryId || null, source: turn.source });
+  }
+  presenceAsked = open;
+}
+
 // Le prochain passage n'a pas confirmé alors que la scène est libre depuis
 // `presenceGraceSec` (ou depuis la demande, si rien ne jouait) : la soirée
 // continue avec le passage suivant, et ce titre revient juste après lui.
 // Message de KaraFun illisible : la scène vue peut être figée, KaraFun chante
 // peut-être. Rien n'est sauté (ni un report « Pas prêt » levé, plus bas) :
 // comme scène occupée, le délai repart de zéro à la première vue lisible où
-// la scène est libre.
-function skipAbsentIfDue({ current, upcoming }, presence, missing, now) {
-  if (!sched.opts.requirePresence || presence?.source !== 'helper' || !missing.length) {
-    presenceWait = null;
-    return false;
-  }
-  const key = `${presence.ids.join('+')}|${presence.song?.entryId || ''}`;
-  if (presenceWait?.key !== key) presenceWait = { key, askedAt: now, freeSince: null };
-  if (current || upcoming.length || pending || bridge?.unreadable) { presenceWait.freeSince = null; return false; }
-  presenceWait.freeSince ??= now;
-  if (!settings.auto || settings.queueClearPending || battleHoldsQueue() || recoveredPending || !bridge?.ready) return false;
+// la scène est libre (presenceFreeSince).
+function skipAbsentIfDue(presence, missing, now) {
+  if (!sched.opts.requirePresence || presence?.source !== 'helper' || !missing.length || !presenceMoves()) return false;
   // Passage repoussé (« Pas prêt ») en tête de la file, scène libre : plus
   // personne d'autre ne peut chanter (la prévision ne le met devant qu'ainsi).
   // Ce n'est pas une absence : comme le repli de Scheduler#select, son report
@@ -1290,12 +1391,13 @@ function skipAbsentIfDue({ current, upcoming }, presence, missing, now) {
   // commence alors. Sinon il était compté absent pendant son report, et son
   // titre retiré au bout de trois manques (relecture, passe 9 ; déjà sur main).
   if (sched.isDeferred(sched.people.get(presence.ids[0]))) {
-    presenceWait = null;
     return !!sched.releaseAloneDeferral();
   }
-  if (now - Math.max(presenceWait.askedAt, presenceWait.freeSince) < settings.presenceGraceSec * 1000) return false;
-  presenceWait = null;
-  const result = sched.skipUnconfirmed(presence.ids[0], settings.presenceMaxSkips);
+  const key = presenceKey(presence);
+  if (now - Math.max(presenceAsked.get(key) ?? now, presenceFreeSince) < settings.presenceGraceSec * 1000) return false;
+  presenceAsked.delete(key);
+  if (!absenceCounts(presence, now)) return sched.letPresentPass(presence.ids[0]);
+  const result = countAbsence(presence, now);
   if (result) appLog(`Présence non confirmée : ${presence.name || presence.label || presence.ids[0]} ${result.removed ? 'retiré' : 'passe après le titre suivant'}.`);
   return !!result;
 }
@@ -3065,18 +3167,16 @@ function sync() {
     } else if (current) sched.reserveNext();
   }
   let presence = presenceCandidate({ current, upcoming });
-  if (skipAbsentIfDue({ current, upcoming }, presence, presenceMissing(presence), now)) {
+  presenceFreeSince = current || upcoming.length || pending || bridge?.unreadable ? null : presenceFreeSince ?? now;
+  countLateAbsences(now, current, presence);
+  if (letPresentPass(presence, presenceMissing(presence), now) || skipAbsentIfDue(presence, presenceMissing(presence), now)) {
     const onStage = tracked.find(tr => isOnStage(tr, current));
     sched.reservePresenceNext(onStage?.sel.ids || []);
     presence = presenceCandidate({ current, upcoming });
   }
   const missingNow = presenceMissing(presence);
   const awaitingPresence = missingNow.length > 0;
-  const askKey = awaitingPresence ? `${presence.ids.join('+')}|${presence.song?.entryId || ''}` : null;
-  if (askKey !== presenceAskKey) {
-    presenceAskKey = askKey;
-    if (askKey) journalEvent('presence.asked', { personIds: missingNow, entryId: presence.song?.entryId || null, source: presence.source });
-  }
+  askPresence(presence, missingNow, current, tracked.find(tr => isOnStage(tr, current))?.sel.ids || [], now);
   const canPush = !current || Date.now() - curSince >= settings.pushDelaySec * 1000;
   // Heure de fermeture : nos titres déjà chargés qui commenceraient après
   // sont retirés de KaraFun (ils reviennent s'ils tiennent de nouveau avant
@@ -4121,7 +4221,10 @@ function firstPassage(sel, sent) {
 function publicState(person, tableId, managed = null) {
   const { current, upcoming } = shownState();
   const presence = presenceCandidate();
+  const presenceOpen = presenceQuestions(presence);
   const presenceMissingIds = new Set(presenceMissing(presence));
+  const presenceOf = new Map(presenceOpen.flatMap(ask => ask.missing.map(pid => [pid, ask])));
+  const presenceEntries = new Set(presenceOpen.map(({ turn }) => turn.song?.entryId));
   const byQid = new Map(tracked.map(tr => [tr.queueId, tr]));
   // Durée moyenne d'un titre, et d'un début de titre au suivant (écart
   // mesuré entre deux titres compris) : chaque passage prévu en tient compte.
@@ -4161,8 +4264,7 @@ function publicState(person, tableId, managed = null) {
     id: v.ids[0], ids: v.ids, kind: v.kind, song: fmtSong(v.song), table: v.table, tableId: v.tableId,
     singers: singersOf(v.ids),
     qi: v.qi, over: v.over, cap: v.cap, confirmed: v.confirmed, future: !!v.future,
-    waitingPresence: presence?.source === 'helper' && presenceMissingIds.size > 0 &&
-      v.entryId === presence.song?.entryId,
+    waitingPresence: presenceEntries.has(v.entryId),
     isNew: !v.future && firstPassage(v, false),
     guaranteed: !v.future && sched.reservedNext?.personId === v.ids[0],
     // Titre retiré de KaraFun pour une priorité du bar : pas un « Pas prêt ».
@@ -4221,11 +4323,13 @@ function publicState(person, tableId, managed = null) {
   const nextEta = next?.eta || null;
   const confirmedForPage = p => !!sched._confirmedRecently(p) ||
     tracked.some(tr => tr.sel.ids.includes(p.id) && tr.sel.presenceConfirmed);
-  const needsPresence = p => presenceMissingIds.has(p.id) &&
+  const needsPresence = p => presenceOf.has(p.id) &&
     !(stage?.ours && stage.ids.includes(p.id));
-  // Ce qui distingue cette demande de la précédente : le titre et ses manques.
-  // Le téléphone annonce chacune, même sans avoir vu la précédente s'effacer.
-  const presenceAsk = presence ? `${presence.song?.entryId || ''}:${sched.presenceSkipsOf(sched.people.get(presence.ids[0]))}` : null;
+  // Le téléphone annonce chaque demande, même sans avoir vu la précédente
+  // s'effacer (`presenceAsk`) ; `presenceEarly` : elle peut passer plus tôt, si
+  // le prochain ne répond pas.
+  const presenceFields = p => needsPresence(p) ? { presenceAsk: presenceKey(presenceOf.get(p.id).turn),
+    ...(presenceOf.get(p.id).early ? { presenceEarly: true } : {}) } : {};
   const waiting = sched.Q.map(pid => sched.people.get(pid)).filter(p => p && !p.song && !tracked.some(tr => tr.sel.ids.includes(p.id)))
     .map(p => ({ id: p.id, name: p.name, table: sched.table(p.tableId, false)?.name || '' }));
 
@@ -4349,7 +4453,7 @@ function publicState(person, tableId, managed = null) {
       // Personnes écartées d'un appel : pour le seul téléphone qui gère l'auteur.
       songs: sched.songsOf(p).map(managed?.has(p.id) ? fmtTableSong : fmtSong),
       confirmed: confirmedForPage(p),
-      needConfirm: needsPresence(p), ...(needsPresence(p) ? { presenceAsk } : {}),
+      needConfirm: needsPresence(p), ...presenceFields(p),
       ...(invites => ({ invite: invites[0] ? { fromName: invites[0].fromName, song: invites[0].song } : null, invites }))(invitesFor(p)),
       guestDuos: guestDuosOf(p),
       // Demandes de duo reçues sur ses titres, et envoyées à d'autres.
@@ -4536,13 +4640,19 @@ function staffReport() {
       rights: Object.fromEntries(['viewQueue', 'addToQueue', 'manageQueue', 'managePlayback', 'manageVolumes'].map(key => [key, right(key)])) } : null });
 }
 
+// Soliste déplacé par le bar qu'aucun téléphone ne gère encore.
+const withoutPhone = p => !!p && !p.withdrawnAt && !!p.movedFrom && !!sched.table(p.tableId, false)?.individual &&
+  !(Array.isArray(p.soloDeviceHashes) && p.soloDeviceHashes.length);
+
 function staffState(req) {
   // Avant la vue de la connexion, qui dit si une page du bar est en train de lire.
   const karafunPage = bridge?.pageRequest?.() ?? null;
   const pub = publicState(null, null);
-  const presence = presenceCandidate();
-  const presenceIds = new Set(presenceMissing(presence));
-  const presencePending = [...presenceIds].map(pid => sched.people.get(pid)?.name).filter(Boolean);
+  const presenceNames = ids => ids.map(pid => sched.people.get(pid)?.name).filter(Boolean);
+  const presenceOpen = presenceQuestions();
+  const presencePending = presenceNames(presenceOpen.flatMap(ask => ask.missing));
+  // Déjà là, pendant que le prochain n'a pas répondu.
+  const presenceHere = presenceOpen.length ? presenceNames(presenceEarly.filter(turn => sched.confirmedForTurn(turn.ids)).flatMap(turn => turn.ids)) : [];
   // Mode serveur : aucune adresse du Wi-Fi n'est proposée au bar.
   const ips = SERVER ? [] : lanAddresses();
   const latestManual = sched.manualChanges.at(-1);
@@ -4671,7 +4781,7 @@ function staffState(req) {
       unavailableReason: index > 0 ? 'Annule d’abord les interventions plus récentes.' : null,
     })),
     priorityUndo: latestManual?.kind === 'priority' ? { available: true, name: latestManual.name } : null,
-    presencePending,
+    presencePending, ...(presenceHere.length ? { presenceHere } : {}),
     // « Je suis là » manqué plusieurs fois : titre retiré, le bar vérifie.
     maybeGone: [...sched.people.values()].filter(p => p.maybeGone && !p.withdrawnAt).map(p => ({
       // Un soliste est nommé par son seul prénom (jamais « En solo »).
@@ -4730,8 +4840,7 @@ function staffState(req) {
       active: !p.withdrawnAt, songCount: sched.songsOf(p).length, sentCount: songCounts([p], current).sentCount,
       // Soliste déplacé par le bar qu'aucun téléphone ne gère encore (C2) :
       // repère « sans téléphone » de « Solistes ».
-      noPhone: !p.withdrawnAt && !!p.movedFrom && !!sched.table(p.tableId, false)?.individual &&
-        !(Array.isArray(p.soloDeviceHashes) && p.soloDeviceHashes.length),
+      noPhone: withoutPhone(p),
       privateNote: p.privateNote || '', bonus: p.bonus || 0,
       // Autres personnes présentes gérées par le même téléphone (accord du bar).
       phoneMates: p.deviceHash && !p.withdrawnAt ? (phoneMates.get(p.deviceHash) || []).filter(o => o !== p).map(o => o.name) : [],
@@ -6667,7 +6776,7 @@ function confirmPresence(p) {
     const candidate = presenceCandidate();
     const { current } = analyze();
     const currentOwner = tracked.find(tr => isOnStage(tr, current));
-    if (!candidate?.ids.includes(p.id) || currentOwner?.sel.ids.includes(p.id)) {
+    if ((!candidate?.ids.includes(p.id) && !presenceQuestions(candidate).some(({ turn }) => turn.ids.includes(p.id))) || currentOwner?.sel.ids.includes(p.id)) {
       throw new Error('La présence sera demandée quand ce chanteur sera le prochain à passer.');
     }
   }
@@ -6994,10 +7103,13 @@ function duoAnswerHold(current, upcoming, now = Date.now()) {
   if (!current || upcoming.length || pending) return false;
   const owner = sched.reservedNext ? sched.people.get(sched.reservedNext.personId) : null;
   if (!owner?.song || !sched.duoAwaitsAnswer(owner.song)) return false;
+  return now < songEndsAt(current, now) - DUO_HOLD_MARGIN_MS;
+}
+// Fin de la chanson en cours, sans l'écart jusqu'à la suivante.
+function songEndsAt(current, now) {
   const free = stageFreeInfo(current, now);
   const slot = sched.avgSlotSec() * 1000, gap = sched.songGapSec() * 1000;
-  const songEnd = (free.estimated ? Math.min(free.at, curSince + slot + gap) : free.at) - gap;
-  return now < songEnd - DUO_HOLD_MARGIN_MS;
+  return (free.estimated ? Math.min(free.at, curSince + slot + gap) : free.at) - gap;
 }
 
 // Fermeture du bar : un titre qui démarrerait dans `ahead` passages (titre
@@ -7513,7 +7625,6 @@ function clearQueue() {
     p.song = null;
     p.backlog = [];
     p.over = 0;
-    p.held = 0;
   }
   sched._refreshDuetViews();
   sched.Q = [];
@@ -7767,7 +7878,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   if (!closedSave) journal.start({ rules: journalRules() });
   // État vivant de la fin de soirée remis à neuf, bouton compris (A2).
   forgetEveningEnd();
-  phaseKey = null; presenceAskKey = null; lastSampleAt = 0;
+  phaseKey = null; presenceAsked.clear(); presenceEarly = []; presenceLate = []; presenceCounted.clear(); lastSampleAt = 0;
   written('data/tables.json', () => ensureSoloGroup());
   journalRoster();
   restartSweep = null;

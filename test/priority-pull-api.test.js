@@ -500,7 +500,7 @@ test('priorité avant un titre chargé avec « Je suis là » : la priorité dé
   assert.deepEqual(f.sched.select().ids, [driss.id]);
   f.sched.commit(f.sched.select());
   assert.equal(f.sched.reservedNext?.personId, bruno.id);
-  assert.equal(bruno.held, 0, 'pas compté absent');
+  assert.equal(bruno.presenceSkips || 0, 0, 'pas compté absent');
   assert.ok(f.sched.confirmedForTurn([bruno.id]), 'son « Je suis là » donné pour ce titre tient');
 });
 

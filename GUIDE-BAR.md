@@ -651,7 +651,9 @@ La limite reste après un redémarrage ; la nouvelle soirée automatique du mati
 
 ### « Je suis là » obligatoire
 
-L'option « Je suis là » obligatoire demande une confirmation **uniquement au prochain passage après la personne sur scène**, ou au premier passage si rien ne joue ; elle ne sollicite pas toute la file à l'avance. Tant que chacun confirme à temps, elle ne change pas l'ordre de passage : chacun garde sa place, comme sans elle. Pour un duo, **la réponse de l'un des deux suffit**.
+L'option « Je suis là » obligatoire demande une confirmation **au prochain passage après la personne sur scène**, ou au premier passage si rien ne joue ; elle ne sollicite pas toute la file à l'avance. Tant que chacun confirme à temps, elle ne change pas l'ordre de passage : chacun garde sa place, comme sans elle. Pour un duo, **la réponse de l'un des deux suffit**.
+
+**La scène n'attend pas une personne muette quand une autre est là.** Scène vide, sans réponse au bout de dix secondes, la demande part aussi à la personne suivante, puis à la suivante, quatre au plus. Pendant une chanson, elle part à une seule personne de plus, 45 secondes avant la fin. La mieux placée de celles qui ont répondu chante, et la personne muette passe juste après elle. Les autres gardent leur place, sans absence comptée. L'alerte du bar dit qui est attendu et qui a répondu. Après une « Priorité » ou un ordre fixé par le bar, une seule personne est demandée à la fois.
 
 Elle **ne bloque plus la soirée** : si personne n'a répondu une fois la scène libre (délai réglable, 30 secondes par défaut, compté depuis la fin du titre en cours), le passage suivant chante d'abord et ce titre revient **juste après lui**, avec une nouvelle demande. « Priorité » sur ce titre le remet en tête : la demande « Je suis là » revient à cette personne et son titre part dès qu'elle confirme ; sans réponse, la priorité prend fin et le titre laisse de nouveau passer le suivant.
 

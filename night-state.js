@@ -72,7 +72,8 @@ const DAY_MS = 24 * 3600 * 1000;
 // (`settings.launchReminderDone`) et le titre « Hors rotation » déjà signalé
 // au bar (`tracked[].hiddenNoted`). Les champs des modes par tours, retirés
 // après la v4.4.0, ne la changent pas non plus : la file d'attente de ces
-// versions ne s'en sert pas.
+// versions ne s'en sert pas. De même le compteur de « recule de 3 places »
+// (`people[].held`), retiré après la v4.9.0.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js

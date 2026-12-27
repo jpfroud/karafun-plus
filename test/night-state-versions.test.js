@@ -120,6 +120,9 @@ const RETIRED = new Set([
   ...['.pending.sel', '.tracked[].sel'].flatMap(sel => ['cycleClosing', 'departures', 'firstCycle', 'newGroupRound', 'pickedAt'].map(key => `${sel}.${key}`)),
   ...['before', 'after'].flatMap(state => ['departures', 'duetCooldowns', 'firstCycle', 'recentGroups', 'roundGroups', 'roundOwed', 'tableServeCounts']
     .map(key => `.tracked[].sel.turnCredit.${state}.${key}`)),
+  // Compteur de « recule de 3 places », retiré après la v4.9.0 : il ne changeait
+  // que la place dans Q, que la file d'attente ne lit qu'à égalité parfaite.
+  '.scheduler.people[].held', ...['before', 'after'].map(state => `.tracked[].sel.turnCredit.${state}.people[].held`),
 ]);
 
 test('chaque champ sauvegardé d’une soirée remplie est repris depuis FULL_RESTORE_SINCE', () => {
