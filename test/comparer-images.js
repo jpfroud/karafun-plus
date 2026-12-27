@@ -12,7 +12,11 @@
 // et compare leurs décisions comme V35 : c'est la comparaison --json de AGENTS.md entre
 // l'ancien et le nouvel outil. Ce qui reste à faire à la main (essai de la télécommande,
 // essais d'une montée) est redit en fin de sortie, sous « À faire avant de publier ».
-//   node test/comparer-images.js <dernier tag> [--essai]
+// Quand Node a changé, test/essai-liaison.js tourne dans les deux images : même envoi à
+// KaraFun et mêmes étapes réussies, l'essai de la télécommande n'est plus à faire.
+//   node test/comparer-images.js <dernier tag> [--essai] [--seul]
+// --seul, pour une version d'entretien (scripts/version-entretien.js) : ce qui reste à faire
+// à la main donne le code 3 au lieu de 0.
 // Sans --essai, la copie de travail doit être le main du serveur (git ls-remote), sans
 // modification ni fichier non suivi : le verdict vaut alors pour ce commit-là. --essai le
 // lève pour un essai. Au verdict, HEAD, le Dockerfile et, sans --essai, l'absence de
@@ -23,12 +27,13 @@
 // étapes du Dockerfile changées, ligne FROM hors de la forme épinglée ou Dockerfile
 // illisible depuis la révision, construction ou rejeu en échec, version inattendue,
 // rejeu sans décision, erreur imprévue ; un rejeu déjà fait est
-// gardé). Il faut git et Docker ; les deux images restent, sans étiquette, sous les
-// identifiants affichés.
+// gardé) ; 3 avec --seul, quelque chose reste à faire à la main. Il faut git et Docker ; les
+// deux images restent, sans étiquette, sous les identifiants affichés.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { ecarts: ecartsLiaison } = require('./essai-liaison');
 
 const root = path.join(__dirname, '..');
 const SOIREE = 'test/fixtures/soiree-2026-10-15-anonyme.json';
@@ -146,7 +151,8 @@ const essaiKaraFun = image => `docker run --rm --init --pull never -v "${path.jo
 // sa PR (SECURITY.md, « Comment monter »), et l'essai de la télécommande pour un autre Node.
 // Une montée de Node est toujours rappelée, même si une empreinte a changé sa version
 // depuis : la commande de l'essai n'est alors donnée qu'une fois, avec l'autre Node.
-function aFaire({ tag, montees, image = null, node = null }) {
+// Rend le code de sortie : 3 si quelque chose reste à faire et que personne n'est là (seul).
+function aFaire({ tag, montees, image = null, node = null, seul = false }) {
   const lignes = [];
   if (montees.some(r => r.image === 'node')) {
     lignes.push(`Node est monté depuis ${tag} : sa PR doit avoir fait l'essai de la télécommande KaraFun et la comparaison --json (AGENTS.md)`
@@ -158,6 +164,7 @@ function aFaire({ tag, montees, image = null, node = null }) {
     lignes.push(`Montée depuis ${tag} de ${autres.join(' et ')} : sa PR doit avoir fait le bilan d'une vraie soirée et la comparaison --json (AGENTS.md).`);
   }
   if (lignes.length) console.log(['À faire avant de publier :', ...lignes.map(ligne => `- ${ligne}`)].join('\n'));
+  return seul && lignes.length ? 3 : 0;
 }
 
 function lancer(commande, args, options = {}) {
@@ -175,11 +182,25 @@ function exiger(r, quoi) {
 
 const git = (args, quoi) => exiger(lancer('git', args), quoi).trim();
 
+// Pourquoi la liaison avec KaraFun n'est pas prouvée la même dans les deux images ; vide si elle l'est.
+function liaison(ids) {
+  const releves = {};
+  for (const nom of NOMS) {
+    const r = lancer('docker', ['run', '--rm', '--init', '--network', 'none', '-v', `${path.join(root, 'test')}:/app/test:ro`, ids[nom], 'node', 'test/essai-liaison.js']);
+    try {
+      if (r.status !== 0) throw new Error('échec');
+      releves[nom] = JSON.parse(r.stdout);
+    } catch { return [`essai en échec dans l'image ${nom} (${String(r.stderr || '').trim().split('\n').pop() || `code ${r.status}`})`]; }
+  }
+  return ecartsLiaison(releves.ancienne, releves.nouvelle);
+}
+
 function main(argv) {
   const essai = argv.includes('--essai');
-  const args = argv.filter(arg => arg !== '--essai');
+  const seul = argv.includes('--seul');
+  const args = argv.filter(arg => arg !== '--essai' && arg !== '--seul');
   if (args.length !== 1 || !args[0]) {
-    console.error('Usage : node test/comparer-images.js <dernier tag publié> [--essai]');
+    console.error('Usage : node test/comparer-images.js <dernier tag publié> [--essai] [--seul]');
     return 2;
   }
   const tag = args[0];
@@ -224,8 +245,7 @@ function main(argv) {
   if (!changees.length) {
     inchangee();
     console.log(`Aucune empreinte d'image de base changée depuis ${tag}${montees.length ? ' ni depuis les montées' : ''} : rien à comparer.`);
-    aFaire({ tag, montees });
-    return 0;
+    return aFaire({ tag, montees, seul });
   }
   // Une image citée sur deux lignes FROM (étape de construction et image finale) ne s'affiche qu'une fois.
   for (const ligne of new Set(changees.map(c => `${c.image} : ${c.avant.slice(7, 19)} devenue ${c.apres.slice(7, 19)}`))) console.log(ligne);
@@ -256,8 +276,7 @@ function main(argv) {
       inchangee();
       console.log('Même image pour cette architecture : les empreintes changées n\'y changent rien. Pour l\'autre architecture, rien ne '
         + 'compare l\'ancienne et la nouvelle image : la publication la vérifie seulement contre le Node du runner (V33 à V35).');
-      aFaire({ tag, montees, image: ids.nouvelle });
-      return 0;
+      return aFaire({ tag, montees, image: ids.nouvelle, seul });
     }
     const rejeux = {}, versions = {};
     for (const nom of NOMS) {
@@ -289,12 +308,18 @@ function main(argv) {
     }
     console.log(`Mêmes décisions dans les deux images (${rejeux.nouvelle.decisions.length} chacune).`);
     // L'essai de la télécommande vise cette image-là, par son identifiant (.github/RELEASE.md).
-    const node = versions.ancienne.node !== versions.nouvelle.node ? `${versions.ancienne.node} puis ${versions.nouvelle.node}` : null;
-    if (!node && changees.some(c => c.image.startsWith('node:'))) {
+    let node = versions.ancienne.node !== versions.nouvelle.node ? `${versions.ancienne.node} puis ${versions.nouvelle.node}` : null;
+    if (node) {
+      const problemes = liaison(ids);
+      if (problemes.length) console.log(`Liaison avec KaraFun non prouvée : ${problemes.join(' ; ')}.`);
+      else {
+        console.log(`Node a changé (${node}), même liaison avec KaraFun (test/essai-liaison.js) : essai de la télécommande inutile.`);
+        node = null;
+      }
+    } else if (changees.some(c => c.image.startsWith('node:'))) {
       console.log(`Empreinte de Node changée, même version ${versions.nouvelle.node} : essai de la télécommande facultatif (${essaiKaraFun(ids.nouvelle)}).`);
     }
-    aFaire({ tag, montees, image: ids.nouvelle, node });
-    return 0;
+    return aFaire({ tag, montees, image: ids.nouvelle, node, seul });
   } catch (err) {
     // Rien n'est prouvé, mais un rejeu déjà fait reste, pour en voir la raison.
     const faits = NOMS.filter(nom => fs.existsSync(path.join(sortie, `${nom}.json`)));

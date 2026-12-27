@@ -154,7 +154,7 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
     // docker peut y changer le Dockerfile en cours de route sans toucher au dépôt.
     const depot = path.join(dir, 'depot');
     fs.mkdirSync(path.join(depot, 'test'), { recursive: true });
-    fs.copyFileSync(path.join(__dirname, 'comparer-images.js'), path.join(depot, 'test', 'comparer-images.js'));
+    for (const nom of ['comparer-images.js', 'essai-liaison.js']) fs.copyFileSync(path.join(__dirname, nom), path.join(depot, 'test', nom));
     fs.writeFileSync(path.join(depot, 'Dockerfile'), actuel);
     // Faux git : révisions et Dockerfile servis depuis $FAUX (un fichier par commit). Il
     // refuse tout autre appel que ceux de l'outil, historique de main compris.
@@ -185,6 +185,7 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
       '  run) nom=$(image "$@"); case "$*" in',
       '      *"node --version") v=FAUX_NODE_$nom; echo "${!v:-$FAUX_NODE_nouvelle}" ;;',
       '      *) case "$*" in *" --network none "*) ;; *) exit 3 ;; esac',
+      '         case "$*" in *"test/essai-liaison.js") v=FAUX_LIAISON_$nom; [ -n "${!v}" ] || exit 1; printf "%s" "${!v}"; exit 0 ;; esac',
       '         for a; do case "$a" in *:/sortie) s=${a%:/sortie};; /sortie/*.json) f=${a#/sortie/};; esac; done',
       '         v=FAUX_REJEU_$nom; printf "%s" "${!v}" > "$s/$f" ;;',
       '    esac ;;', '  *) exit 2 ;;', 'esac'].join('\n') + '\n');
@@ -202,6 +203,19 @@ test('C8 le verdict après Docker : 0 mêmes décisions, 1 écart gardé, 2 rien
     assert.match(memes.stdout, new RegExp(`Node a changé \\(v${n}\\.12\\.0 puis v${n}\\.13\\.0\\).*id-nouvelle node test/probe-kcs\\.js`), 'essai visant l’image comparée');
     assert.deepEqual(lignesFrom(fs.readFileSync(path.join(dir, 'construit'), 'utf8')).map(f => f.empreinte),
       lignesFrom(changer(actuel, node)).map(f => f.empreinte), 'ancienne image construite avec les empreintes de la révision');
+    // Autre Node : la même liaison dans les deux images remplace l'essai ; sinon --seul s'arrête (3).
+    const releve = octets => JSON.stringify({ octets: [octets], etapes: ['liaison'], autorites: ['x'] });
+    const prouvee = lancer({ FAUX_LIAISON_ancienne: releve('a'), FAUX_LIAISON_nouvelle: releve('a') }, ['v0.0.0', '--seul']);
+    assert.equal(prouvee.status, 0, prouvee.stderr);
+    assert.match(prouvee.stdout, /même liaison avec KaraFun/);
+    assert.doesNotMatch(prouvee.stdout, /À faire avant de publier/);
+    for (const [cas, env, motif] of [['autre envoi', { FAUX_LIAISON_ancienne: releve('a'), FAUX_LIAISON_nouvelle: releve('b') }, /pas la même chose/],
+      ['essai en échec', { FAUX_LIAISON_ancienne: releve('a') }, /essai en échec dans l'image nouvelle/]]) {
+      const r = lancer(env, ['v0.0.0', '--seul']);
+      assert.equal(r.status, 3, `${cas} : ${r.stderr}`);
+      assert.match(r.stdout, motif, cas);
+      assert.match(r.stdout, /À faire avant de publier :\n- Node a changé/, cas);
+    }
     const memeNode = lancer({ FAUX_NODE_ancienne: `v${n}.13.0` });
     assert.doesNotMatch(memeNode.stdout, /Node a changé/, 'même version de Node : pas d’essai à refaire');
     assert.match(memeNode.stdout, new RegExp(`même version v${n}\\.13\\.0 : essai de la télécommande facultatif`));
@@ -284,7 +298,7 @@ const gitPresent = spawnSync('git', ['--version']).status === 0;
 function depotGit(dir, env = {}) {
   const depot = path.join(dir, 'depot');
   fs.mkdirSync(path.join(depot, 'test'), { recursive: true });
-  fs.copyFileSync(path.join(__dirname, 'comparer-images.js'), path.join(depot, 'test', 'comparer-images.js'));
+  for (const nom of ['comparer-images.js', 'essai-liaison.js']) fs.copyFileSync(path.join(__dirname, nom), path.join(depot, 'test', nom));
   const config = path.join(dir, 'gitconfig');
   fs.writeFileSync(config, '');
   const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'essai', GIT_AUTHOR_EMAIL: 'essai@example.invalid',

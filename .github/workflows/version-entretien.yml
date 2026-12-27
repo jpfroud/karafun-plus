@@ -1,0 +1,99 @@
+name: Version d'entretien
+
+# Chaque nuit : quand, depuis la dernière version, rien de ce qui est livré n'a
+# changé à part des mises à jour de dépendances, lance « Release » pour le numéro
+# de correctif suivant, après les mêmes vérifications qu'à la main. Règles :
+# .github/RELEASE.md, « Les versions d'entretien ».
+#
+# Pour l'arrêter : Actions → « Version d'entretien » → « ··· » → « Disable workflow ».
+on:
+  schedule:
+    # Deux passages : le premier fait passer sur main les contrôles qui y manquent
+    # (une fusion automatique n'en lance aucun), le second publie.
+    - cron: '23 1,5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-entretien
+  cancel-in-progress: false
+
+jobs:
+  examiner:
+    name: Une version est-elle due ?
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Lancer ou relancer Tests, Sécurité et CodeQL sur main.
+      actions: write
+    outputs:
+      version: ${{ steps.examiner.outputs.version }}
+      reference: ${{ steps.examiner.outputs.reference }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Les étiquettes et l'historique depuis la dernière version.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      # Aucune dépendance installée : le script n'utilise que Node et git.
+      - name: Examiner ce qui a changé
+        id: examiner
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/version-entretien.js
+
+  # Les nouvelles images de base tournent ici, dans un job sans aucun droit d'écriture.
+  comparer:
+    name: Mêmes décisions, même liaison KaraFun
+    needs: examiner
+    if: needs.examiner.outputs.version != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Vérifier les notes et l'empreinte de la rotation
+        env:
+          VERSION: ${{ needs.examiner.outputs.version }}
+        run: node scripts/notes-version.js "$VERSION"
+      - name: Comparer à l'image de la dernière version
+        env:
+          REFERENCE: ${{ needs.examiner.outputs.reference }}
+        run: node test/comparer-images.js "$REFERENCE" --seul
+
+  publier:
+    name: Lancer Release
+    needs: comparer
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Lancer « Release ».
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Revoir tout, puis lancer Release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/version-entretien.js --publier

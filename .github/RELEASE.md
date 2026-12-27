@@ -1,6 +1,6 @@
 # Publier une version : kit Windows et image Docker
 
-Une publication fabrique, à partir d'un même commit de `main`, le kit Windows du bar et l'image Docker du serveur. Elle se lance à la main ; le workflow **Release** fait le reste.
+Une publication fabrique, à partir d'un même commit de `main`, le kit Windows du bar et l'image Docker du serveur. Elle se lance à la main ; le workflow **Release** fait le reste. Seules [les versions d'entretien](#les-versions-dentretien) sortent sans personne.
 
 ## Quand publier
 
@@ -9,7 +9,7 @@ Une seule application, un seul numéro, pour tous les bars : ceux qui ont leur P
 **Ce qui déclenche une publication** :
 
 - un changement visible au bar ou chez les chanteurs est dans `main` et va être mis en service quelque part, hébergeur compris : la version se publie d'abord ;
-- un correctif de sécurité de l'image ou d'une dépendance livrée : sans attendre le reste.
+- un correctif de sécurité de l'image ou d'une dépendance livrée : sans attendre le reste. Si rien d'autre n'a changé, il sort seul.
 
 Un changement des seuls documents, essais ou workflows attend la version suivante.
 
@@ -23,7 +23,35 @@ Un changement des seuls documents, essais ou workflows attend la version suivant
 | décisions différentes entre les images de base | `test/comparer-images.js`, à la main |
 | mise à jour ou retour non essayés quand la sauvegarde, `deploy/` ou l'agent ont changé | relecture de la PR des notes |
 
-Rien ne publie tout seul : le workflow se lance à la main, avec l'accord du mainteneur.
+Hors versions d'entretien, rien ne publie tout seul : le workflow se lance à la main, avec l'accord du mainteneur.
+
+## Les versions d'entretien
+
+Un correctif de Node.js, de Debian, de Caddy ou d'une librairie n'arrive chez un bar que par une version. Quand rien d'autre n'a changé, le workflow « Version d'entretien » (`scripts/version-entretien.js`) publie seul le numéro de correctif suivant.
+
+**Ce qui la déclenche.** Depuis la dernière version, parmi ce que prennent le kit, l'image et le serveur, seuls ont changé :
+
+- les versions de `package.json` et de `package-lock.json`, en correctif ou en mineure, depuis le registre npm ;
+- les empreintes des lignes `FROM` du `Dockerfile`, à étiquette égale ;
+- l'image de Caddy dans `deploy/compose.yaml`, dans la même version majeure.
+
+**Ce qui l'empêche :**
+
+| Situation | Suite |
+| --- | --- |
+| un autre fichier livré a changé, ou un fichier inconnu | rien ne sort, sans alerte : une personne publie la prochaine version, correctifs compris |
+| version majeure, paquet ajouté ou retiré, pile Socket.IO, autre ligne changée | alerte |
+| Tests, Sécurité ou CodeQL rouge deux fois sur ce commit de `main` | alerte |
+| `test/comparer-images.js` ne rend pas 0, ou l'essai de la télécommande reste à faire | alerte |
+| « Release » n'a pas abouti sur ce commit, ou le numéro a déjà servi (version retirée) | alerte ; jamais de second essai seul |
+| version sortie depuis moins d'un jour, version d'entretien depuis moins de sept, publication en cours, notes de la suivante déjà dans `docs/versions/` | attente |
+
+- **Quand.** Deux passages chaque nuit : le premier lance sur `main` les contrôles qui y manquent, le second publie.
+- **Ses notes** s'écrivent seules : ce qui est monté, de … à …. `scripts/notes-version.js` les refuse pour toute autre version. Le bilan est celui de la version d'avant : l'empreinte de la rotation doit être la même.
+- **L'alerte** tient en une ligne de l'issue « Entretien », après deux passages en échec de suite (`SECURITY.md`, « Ce qui attend une personne »). Publier alors à la main, avec des notes et un bilan.
+- **Savoir ce qui se passerait**, sans rien faire : `node scripts/version-entretien.js --simulation`. Avec deux commits en plus, il juge seulement ce qui a changé entre eux.
+- **L'arrêter.** Actions → « Version d'entretien » → « ··· » → « Disable workflow ». Rien d'autre à changer ; l'alerte se tait aussi. « Enable workflow » le remet.
+- **Une version d'entretien défectueuse.** La marquer « Pre-release » ([ci-dessous](#retirer-une-version-défectueuse-ou-vulnérable)) : son numéro ayant servi, plus aucune ne sort seule avant la version d'une personne.
 
 ## En bref
 
@@ -51,6 +79,7 @@ La troisième ligne donne le dernier tag. Compter deux minutes avec le cache de 
 
 - Pour chaque empreinte d'image de base changée depuis ce tag, il construit l'image de `main` et la même avec les anciennes empreintes. Le code est le même : seules les images de base diffèrent.
 - Il contrôle la version de Node de chaque image, rejoue la soirée de référence dans chacune, sans réseau, et compare leurs décisions. C'est la comparaison `--json` de `AGENTS.md`, contrôlée comme V34 et V35 de `test/verifier-image.sh`.
+- Si Node a changé, il lance `test/essai-liaison.js` dans les deux images ([ci-dessous](#essayer-la-télécommande-karafun)).
 - Une ligne `FROM` montée depuis (autre image ou étiquette) se compare depuis le commit de `main` où elle a pris son étiquette actuelle. La montée elle-même s'essaie dans sa PR, ce que l'outil rappelle.
 
 Deux choses ne sont pas comparées :
@@ -65,6 +94,7 @@ Deux choses ne sont pas comparées :
 | 0 | mêmes décisions, aucune empreinte changée, ou même image pour cette architecture | publier |
 | 1 | décisions différentes | ne pas publier avant d'avoir compris l'écart, dans les deux rejeux que l'outil garde et dont il donne le chemin |
 | 2 | rien n'est prouvé | corriger la cause, puis relancer ; un rejeu déjà fait est gardé, l'outil donne son chemin |
+| 3 | avec `--seul` (version d'entretien) : 0, mais quelque chose reste « À faire avant de publier » | le faire, puis publier à la main |
 
 Causes d'un code 2 :
 
@@ -76,7 +106,15 @@ Causes d'un code 2 :
 
 ### Essayer la télécommande KaraFun
 
-Seulement si l'outil le demande en fin de sortie, sous « À faire avant de publier » : autre version de Node, ou Node monté sans essai dans sa PR. Le lien avec la télécommande actuelle passe par le WebSocket de Node (`kcs-transport.js:59`), qu'aucun essai automatique n'ouvre vers le vrai KaraFun.
+Seulement si l'outil le demande en fin de sortie, sous « À faire avant de publier » : la liaison d'un autre Node n'est pas prouvée la même, ou Node est monté sans essai dans sa PR. Le lien avec la télécommande actuelle passe par le WebSocket de Node (`kcs-transport.js:59`), qu'aucun essai automatique n'ouvre vers le vrai KaraFun.
+
+**La preuve automatique.** Quand seul le numéro de Node change, `test/essai-liaison.js` tourne dans l'ancienne image et dans la nouvelle, sans réseau, et l'outil compare :
+
+- ce que Node envoie : premier message TLS, demande de la page, demande du canal. Si rien ne diffère, KaraFun ne peut pas distinguer les deux ;
+- ce que le vrai client de l'application (`kcs-transport.js`) fait des réponses d'un faux KaraFun en `wss:` : liaison, commande, battement, coupure, reprise, réponse compressée et en morceaux, HTTP/2 ;
+- les autorités de certification livrées avec Node : aucune en moins.
+
+Tout pareil : cela vaut l'essai à la main, qui ne verrait en plus qu'une panne de KaraFun lui-même. Au moindre écart, l'essai à la main reste dû.
 
 KaraFun ouvert, lancer dans PowerShell la commande `docker run … node test/probe-kcs.js <code>` qu'il affiche, `<code>` remplacé par le code de la télécommande. La sonde lit une fois la page de télécommande comme la file (une lecture comptée dans la limite horaire de KaraFun). Elle ouvre ensuite pendant 12 s le canal de la file (`KcsTransport`) et juge ses messages et ses coupures comme elle. Lecture seule : rien n'est ajouté à la file.
 

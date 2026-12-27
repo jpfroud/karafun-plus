@@ -13,7 +13,7 @@ const execution = (id, extra = {}) => ({ id, workflow_id: 1, run_number: id, run
   status: 'completed', conclusion: 'success', html_url: `https://exemple.test/run/${id}`, ...extra });
 
 // `runs` : exécutions par sha, ou par « fichier événement » pour main.
-function github({ prs = [], runs = {}, issues = [], pannes = 0, assignees = ['jpfroud'] } = {}) {
+function github({ version = 'active', prs = [], runs = {}, issues = [], pannes = 0, assignees = ['jpfroud'] } = {}) {
   const ecrits = [];
   const appel = async (url, { method, body }) => {
     const { pathname, searchParams } = new URL(url), chemin = pathname.replace('/repos/jpfroud/karafun-plus', '');
@@ -23,6 +23,7 @@ function github({ prs = [], runs = {}, issues = [], pannes = 0, assignees = ['jp
     if (chemin === '/pulls') return rendre(prs);
     if (chemin === '/issues') return rendre(issues);
     if (chemin === '/actions/runs') return rendre({ workflow_runs: (runs[searchParams.get('head_sha')] || []).map(r => ({ head_sha: searchParams.get('head_sha'), ...r })) });
+    if (chemin === '/actions/workflows/version-entretien.yml') return rendre({ state: version });
     const fichier = /^\/actions\/workflows\/(.+)\/runs$/.exec(chemin)[1];
     assert.equal(searchParams.get('branch'), 'main');
     return rendre({ workflow_runs: runs[`${fichier} ${searchParams.get('event')}`] || [] });
@@ -92,6 +93,16 @@ test('E7 une coupure passagère est relue ; une vraie panne, un assigné refusé
   await assert.rejects(github({ pannes: 3 }).lancer(), /HTTP 502/);
   await assert.rejects(github({ prs: { message: 'non' } }).lancer(), /réponse inattendue/);
   await assert.rejects(github({ prs: [pr(1, { created_at: ilYA(5) })], assignees: [] }).lancer(), /sans assigné/);
+});
+
+test('E9 une version d’entretien due qui ne sort pas : une alerte après deux passages finis, sans relance, tue si le workflow est arrêté', async () => {
+  const passages = (...conclusions) => ({ 'version-entretien.yml schedule': conclusions.map((conclusion, i) => execution(9 - i, { conclusion })) });
+  const cles = async (runs, version) => { const { alertes, relances } = await github({ runs, version }).lancer(); assert.deepEqual(relances, []); return alertes.map(a => a.cle); };
+  assert.deepEqual(await cles(passages('failure', 'failure')), ['version-entretien']);
+  assert.deepEqual(await cles(passages('failure', 'success')), []);
+  assert.deepEqual(await cles(passages('success', 'failure')), []);
+  assert.deepEqual(await cles(passages('failure')), []);
+  assert.deepEqual(await cles(passages('failure', 'failure'), 'disabled_manually'), []);
 });
 
 test('E8 la simulation lit sans rien écrire ; sans dépôt, le script le dit', async () => {

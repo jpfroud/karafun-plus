@@ -52,6 +52,17 @@ function examinerMain({ nom, fichier }, evenement, execution) {
   return { relances, alerte: definitifs.length ? { cle: `main:${fichier}:${evenement}`, texte: `${quoi} échoue deux fois de suite : [détail](${execution.html_url}).${suite}` } : null };
 }
 
+// La version d'entretien (version-entretien.yml) échoue quand elle est due et ne peut pas sortir. Jugée
+// sur ses deux derniers passages finis, sans relance : une coupure passe seule au suivant, et
+// l'alerte tient, sans clignoter, jusqu'à un passage réussi. Workflow arrêté : plus d'alerte.
+async function examinerVersion(api) {
+  const fichier = '/actions/workflows/version-entretien.yml';
+  if ((await api(fichier)).state !== 'active') return { relances: [], alerte: null };
+  const { workflow_runs: passages } = await api(`${fichier}/runs?branch=main&event=schedule&status=completed&per_page=2`);
+  if (liste(passages, 'versions d’entretien').length < 2 || !passages.every(echoue)) return { relances: [], alerte: null };
+  return { relances: [], alerte: { cle: 'version-entretien', texte: `des dépendances sont à jour sur \`main\` mais leur version n'a pas pu sortir seule : [raison](${passages[0].html_url}). La publier à la main (RELEASE.md).` } };
+}
+
 const lignes = alertes => alertes.map(a => `- ${a.texte}`).join('\n');
 const titreIssue = alertes => `Entretien : ${alertes.length} point${alertes.length > 1 ? 's' : ''} à voir`;
 const corpsIssue = alertes => [MARQUE, `<!-- cles: ${alertes.map(a => a.cle).join(' ')} -->`,
@@ -120,6 +131,7 @@ async function entretien({ appel = fetch, depot, jeton, maintenant = Date.now(),
     const { workflow_runs: executions } = await api(`/actions/workflows/${suivi.fichier}/runs?branch=main&event=${evenement}&per_page=1`);
     resultats.push(examinerMain(suivi, evenement, liste(executions, `exécutions de ${suivi.fichier}`)[0]));
   }
+  resultats.push(await examinerVersion(api));
   const relances = resultats.flatMap(r => r.relances), alertes = resultats.map(r => r.alerte).filter(Boolean);
   for (const execution of relances) {
     journal(`Relance : ${execution.name} (${execution.html_url})`);
@@ -144,4 +156,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { dernieres, examinerPr, examinerMain, entretien, MARQUE, SUIVIS };
+module.exports = { client, dernieres, examinerPr, examinerMain, entretien, MARQUE, SUIVIS };
