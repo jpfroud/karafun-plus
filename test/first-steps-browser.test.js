@@ -452,6 +452,8 @@ test('icône du téléphone, mode PC : posée en deux gestes, elle ouvre encore 
   await page.locator('.fs-steps', { hasText: 'Sur l’écran d’accueil' }).waitFor();
   assert.deepEqual([kept(), (await second.state()).staffPhones], [phoneKey, 1], 'le même téléphone garde sa clé');
   await page.locator('.fs-foot .btn').click();
+  // La fermeture recule d’une étape, un peu après : finie, avant de quitter la page.
+  await page.waitForFunction(() => !history.state?.dialog);
   assert.equal((await second.call('/api/staff/phone-forget', {})).status, 200);
   assert.deepEqual([await status(phoneKey), (await second.state()).staffPhones], [403, 0]);
   assert.equal((await second.call('/api/staff/phone-keep', {})).status, 409, 'oublié jusqu’au redémarrage, même avec la clé du jour');
