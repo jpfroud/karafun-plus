@@ -152,10 +152,21 @@ Le bar demande une lecture de plus par `karafunPages.wants` dans son [rapport](#
 | application relancée, même session de KaraFun | elle se reconnecte sans lire la page, par le lien gardé dans `data/karafun-link.json` |
 | lien refusé par KaraFun, code changé, « Déconnecter KaraFun » | le lien est effacé |
 | KaraFun fermé | deux relances, après environ 30 secondes puis 2 minutes ; ensuite, le clic du bar |
-| plus de lecture permise | la page du bar donne l'heure du prochain essai, « au plus tard » |
+| plus de lecture permise, ou refus de KaraFun | une page du bar ouverte lit à la place du serveur ; sinon, elle donne l'heure du prochain essai, « au plus tard » |
 | recherches et listes de chansons | gardées 10 minutes et 1 heure, au lieu de 15 secondes et 1 à 2 minutes |
 
 `data/karafun-link.json` permet de piloter le KaraFun du bar : protège-le comme le reste de `data/`. L'application ne le montre nulle part. Elle l'essaie d'abord tant que le code reste le même, quel que soit son âge ; refusé, il est effacé et la page est lue.
+
+### Quand une page du bar lit à la place du serveur
+
+Le serveur lit toujours d'abord. S'il voudrait lire et n'en a plus le droit, il le demande à une page du bar ouverte : elle lit la page de KaraFun avec la connexion de l'appareil qui la montre, une fois, et la lui rend. Le bar ne règle rien et ne voit que « Ouverture de la connexion à KaraFun… ». Un bar sur son propre serveur en profite aussi.
+
+- Une seule page lit, même si plusieurs sont ouvertes. Sans réponse en dix secondes, une autre peut essayer, une fois.
+- Aucune page ouverte, ou lecture ratée : la file attend comme ci-dessus. Un clic sur « Reconnecter » redemande.
+- Jamais plus de douze de ces lectures par heure. Elles ne comptent pas dans `used` : elles ne viennent pas de ton adresse.
+- L'assistance, les clients et l'écran de salle n'y ont pas accès.
+- La page lit par un petit cadre isolé, `/karafun-reader.html`, sur l'adresse du bar : KaraFun ne voit pas cette adresse. Si ton relais ajoute son propre `X-Frame-Options` ou sa propre `Content-Security-Policy` à ce fichier, la lecture ne se fait pas et la file attend comme ci-dessus. Laisse passer ceux de l'application.
+- La réponse que la page rend au serveur pèse environ 200 Ko : ton relais doit laisser passer un envoi de 900 Ko, comme pour les photos.
 
 ## Changer un réglage en marche
 
@@ -244,6 +255,7 @@ Il ne contient que des nombres, des dates, des états et des réglages. Jamais u
 | `songAllowance` | `{ "ref", "used" }` : chansons comptées pour ce `ref` ; `null` si aucune limite n'a jamais été lue. La clé est toujours là |
 | `karafunPages` | lectures de la page de KaraFun : `hour` (heure pleine), `used` (faites dans cette heure), `refusedUntil` (fin d'un refus, ou `null`) et `wants`. La clé dit que cette version suit `karafunPages` ; absente hors du mode hébergé |
 | `karafunPages.wants` | l'application voudrait lire et n'en a plus le droit. `first` : le bar vient de cliquer, ou une soirée est ouverte et KaraFun n'a pas encore été relié ; `retry` : les autres essais automatiques ; sinon `null`, aussi pendant un refus |
+| `karafunPages.browser` | `{ "read", "failed" }` : lectures faites par une page du bar dans l'heure pleine en cours, réussies et ratées. KaraFun trouvé fermé est une lecture réussie. La clé dit que cette version sait le demander |
 
 - Une valeur que l'application ne connaît pas vaut `null`, jamais 0. Une clé inconnue s'ignore.
 - Une soirée commence à la première personne inscrite ou au premier titre, pas quand le bar prépare ses tables. Elle finit le matin, comme la fin automatique.

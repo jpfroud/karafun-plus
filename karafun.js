@@ -339,6 +339,16 @@ const HOST_CLICK_MS = 60000;
 // (`unproven`) : une session vide l'efface tout de suite, et 3 échecs du réseau
 // (au lieu de 20) suffisent à relire la page.
 const LINK_FAIL_REDISCOVER = 3;
+// Serveur sans lecture permise, ou refusé par KaraFun : une page du bar ouverte
+// lit à sa place, avec sa propre connexion (pageRequest, takePage, pageAnswer).
+// Une seule page à la fois ; muette dix secondes, une autre peut essayer, une
+// fois. Ratée, plus aucune demande avant l'heure pleine ou un clic du bar.
+const BROWSER_HOSTS = ['www.karafun.com', 'www.karafun.fr'];
+const BROWSER_PATIENCE_MS = 10000;
+const BROWSER_TURNS = 2;
+const BROWSER_REST_MS = 120000;
+const BROWSER_LINK_HOSTS = ['.recis.io', '.karafun.com', '.karafun.fr'];
+const BROWSER_LINK_MAX = 2048;
 // URL KCS gardée en échec 20 fois de suite sans refus de KaraFun (erreur,
 // coupure 1006, délai dépassé : le réseau plutôt que l'URL), soit environ
 // 9 min : la page est relue une fois pour la vérifier, si le budget le
@@ -390,7 +400,7 @@ const DISCOVERY_HEADERS = Object.freeze({
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
 });
-const CHALLENGE = /cf-chl|challenge-platform|captcha|just a moment/i;
+const CHALLENGE = /cf-chl|challenge-platform|captcha|client challenge|just a moment/i;
 // Échecs de découverte : [motif court pour l'état, message pour le diagnostic].
 const DISCOVERY_ERRORS = {
   'unknown-code': [CLOSED_REASON,
@@ -491,6 +501,16 @@ function readLink(file, code) {
   } catch { return null; }
 }
 
+// URL KCS rendue par un navigateur : le serveur ne doit pouvoir être envoyé que
+// chez KaraFun. Rend l'adresse relue, ou null.
+function browserLink(value) {
+  if (typeof value !== 'string' || value.length > BROWSER_LINK_MAX || value.includes('#')) return null;
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  return url.protocol === 'wss:' && !url.port && !url.username && !url.password &&
+    BROWSER_LINK_HOSTS.some(end => url.hostname.endsWith(end)) ? url.href : null;
+}
+
 const limitMessage = (until, appMode = 'pc') => appMode === 'server' ?
   `KaraFun limite les essais depuis le serveur de la file jusqu’à ${clock(until, true)} : inutile de cliquer, la file réessaiera seule. Un téléphone, en Wi-Fi ou en 4G/5G, n’est pas concerné.` :
   `KaraFun limite les essais depuis cette connexion jusqu’à ${clock(until, true)} : inutile de cliquer, la file réessaiera seule. Un téléphone sur un autre réseau (4G/5G) n’est pas concerné.`;
@@ -498,7 +518,7 @@ const BUSY_REASON = 'Trop d’essais auprès de KaraFun cette heure-ci';
 
 class KaraFunBridge extends EventEmitter {
   constructor({ logDir, bases, identityFile = null, log = null, lockOwner = null, budgetFile = null, appMode = 'pc',
-    hostPages = null, linkFile = null } = {}) {
+    hostPages = null, linkFile = null, browserPages = false } = {}) {
     super();
     this.bases = bases || ['https://www.karafun.com', 'https://www.karafun.fr'];
     this.baseIdx = 0;
@@ -599,6 +619,13 @@ class KaraFunBridge extends EventEmitter {
     this._pageGranted = false; // une lecture de plus donnée à une file qui attendait
     this._pageWait = false;    // le prochain essai lit la page…
     this._pageDue = 0;         // …et se ferait à ce moment si une lecture était permise
+    this._pageFrom = 0;        // …ou à celui-ci par une page du bar, que la limite du serveur ne vise pas
+    this._browserPages = browserPages;
+    this._request = null;      // lecture demandée à une page du bar : { id, code, at, takenAt, turn }
+    this._requestId = randomInt(1, 1e9);
+    this._browserNext = 0;     // aucune demande avant ce moment
+    this._browserReads = { hour: null, read: 0, failed: 0 };
+    this._viaBrowser = false;  // dernière page lue par une page du bar
     this._checkWanted = false; // l'URL gardée serait vérifiée si une lecture était permise
     this._asked = null;        // connexion demandée ('click' du bar, 'start'), pas encore obtenue
     this._codeClickAt = null;  // autre code refusé faute de lecture permise
@@ -689,7 +716,7 @@ class KaraFunBridge extends EventEmitter {
   _canCheckPage(reserve = 0, now = Date.now()) {
     const host = !!this._hostPages();
     const allowed = !this._limitPending(now) && this._autoLeft(now) > (host ? 0 : reserve);
-    this._checkWanted = host && !allowed && !this._limitPending(now);
+    this._checkWanted = !allowed && (this._browserPages || (host && !this._limitPending(now)));
     return allowed;
   }
 
@@ -748,12 +775,76 @@ class KaraFunBridge extends EventEmitter {
   }
   _codeAsked(now) { return this._codeClickAt != null && now - this._codeClickAt < HOST_CLICK_MS; }
 
+  // ------------------------------------------------- lecture par une page du bar
+  _browserCount(now) {
+    const hour = Math.floor(now / HOUR_MS);
+    if (this._browserReads.hour !== hour) this._browserReads = { hour, read: 0, failed: 0 };
+    return this._browserReads;
+  }
+  // La file voudrait lire maintenant, et son serveur n'en a pas le droit.
+  _browserWanted(now) {
+    if (!this._browserPages || !this.code || this._isLocal() || now < this._browserNext) return false;
+    const { read, failed } = this._browserCount(now);
+    if (read + failed >= PAGE_LIMIT || (!this._limitActive(now) && this._canReadPage(false, now))) return false;
+    return (this._phase === 'retry' && this._pageWait && now >= this._pageFrom) || this._checkHeld(now);
+  }
+  _browserBusy(now) { return !!this._request && now - (this._request.takenAt ?? this._request.at) < BROWSER_PATIENCE_MS; }
+  _browserFailed(now, why) {
+    this._browserCount(now).failed++;
+    this._viaBrowser = false;
+    this._log(`KaraFun : la page du bar n’a pas pu lire KaraFun (${why}).`);
+  }
+  // Demande à montrer aux pages du bar : { id, code }, ou null.
+  pageRequest(now = Date.now()) {
+    let request = this._request;
+    if (!this._browserWanted(now) || (request && request.code !== this.code)) request = null;
+    if (request?.takenAt != null && now - request.takenAt >= BROWSER_PATIENCE_MS) {
+      this._browserFailed(now, 'sans réponse');
+      if (request.turn >= BROWSER_TURNS) this._browserNext = this._nextWindow(now);
+      request = request.turn < BROWSER_TURNS ? { id: ++this._requestId, code: this.code, at: now, takenAt: null, turn: request.turn + 1 } : null;
+    } else if (!request && this._browserWanted(now)) request = { id: ++this._requestId, code: this.code, at: now, takenAt: null, turn: 1 };
+    this._request = request;
+    return request && request.takenAt == null ? { id: request.id, code: request.code } : null;
+  }
+  // Une page prend la demande : les autres ne lisent pas.
+  takePage(id, now = Date.now()) {
+    if (this.pageRequest(now)?.id !== id) return false;
+    this._request.takenAt = now;
+    return true;
+  }
+  // Ce que cette page a lu (`html`), ou rien. Jugé comme une page lue ici ;
+  // false : la demande n'est plus en cours, rien n'est fait.
+  pageAnswer({ id, host, status, html } = {}, now = Date.now()) {
+    const request = this._request;
+    if (request?.id !== id || request.takenAt == null || now - request.takenAt >= BROWSER_PATIENCE_MS ||
+      request.code !== this.code || !this._browserWanted(now)) return false;
+    this._request = null;
+    const read = BROWSER_HOSTS.includes(host) && Number.isInteger(status) && typeof html === 'string';
+    const found = read ? classifyDiscovery(host, { status, ok: status >= 200 && status < 300 }, html) : { kind: 'network' };
+    const url = found.settings && browserLink(found.settings.kcs_url), checking = this._checkHeld(now);
+    if (url || found.kind === 'unknown-code') {
+      this._browserCount(now).read++;
+      this._viaBrowser = true;
+      this._checkWanted = false;
+      this._browserNext = url || checking ? now + BROWSER_REST_MS : 0;
+      if (url) this._open({ link: { host, url } });
+      // Session vide vérifiée : comme une lecture d'ici, l'URL gardée est réessayée.
+      else if (!checking) this._discoveryFailed(found);
+      return true;
+    }
+    this._browserFailed(now, found.settings ? 'lien inattendu' : found.kind);
+    this._browserNext = this._nextWindow(now);
+    this.emit('change');
+    return true;
+  }
+
   // Pour le rapport à l'hébergeur (docs/MODE-HEBERGE.md). `evening` : une soirée
   // est ouverte chez lui. Ni code ni URL.
   pagesReport({ evening = false, now = Date.now() } = {}) {
     const pages = this._pageBudget(now), limit = this._limitActive(now);
     const first = this._asked === 'click' || this._codeAsked(now) || (evening && this._asked === 'start');
-    return { hour: pages.hour * HOUR_MS, used: pages.used, refusedUntil: limit ? limit.until : null,
+    const { read, failed } = this._browserCount(now);
+    return { hour: pages.hour * HOUR_MS, used: pages.used, refusedUntil: limit ? limit.until : null, browser: { read, failed },
       wants: !this._pageBlocked(now) ? null : first ? 'first' : 'retry' };
   }
 
@@ -781,7 +872,7 @@ class KaraFunBridge extends EventEmitter {
     if (saved?.hour === pages.hour) { pages.used = Math.max(pages.used, saved.used); pages.auto = Math.max(pages.auto, saved.auto); }
     pages.used++;
     if (!byBar) pages.auto++;
-    this._pageGranted = this._checkWanted = false;
+    this._pageGranted = this._checkWanted = this._viaBrowser = false;
     this._codeClickAt = null;
     this._savePages(now);
   }
@@ -820,6 +911,7 @@ class KaraFunBridge extends EventEmitter {
 
   // Premier moment permis pour un essai automatique de la page, à partir de `at`.
   _pageGate(at, now = Date.now()) {
+    this._pageFrom = at;
     const limit = this._limitActive(now);
     if (limit) at = Math.max(at, limit.retryAt);
     this._pageDue = at;
@@ -838,14 +930,14 @@ class KaraFunBridge extends EventEmitter {
     const step = this._discoveryFailures;
     const left = this._autoLeft(now);
     if (this._hostPages()) {
-      if (closed && (step >= HOST_STEPS_MS.length || this._limitActive(now) ||
+      if (closed && (step >= HOST_STEPS_MS.length || (this._limitActive(now) && !this._viaBrowser) ||
         (!step && this._stoppedHour === Math.floor(now / HOUR_MS)))) return null;
       const delay = HOST_STEPS_MS[step] ?? DISCOVERY_SPREAD_MIN_MS;
       return this._pageGate(now + Math.round(delay * (0.95 + 0.1 * this.random())), now);
     }
-    if (closed && (step >= DISCOVERY_STEPS_MS.length || left <= 0 || this._limitActive(now) ||
+    if (closed && (step >= DISCOVERY_STEPS_MS.length || ((left <= 0 || this._limitActive(now)) && !this._viaBrowser) ||
       (!step && this._stoppedHour === Math.floor(now / HOUR_MS)))) return null;
-    if (left <= 0) return this._pageGate(now, now);
+    if (left <= 0 && !closed) return this._pageGate(now, now);
     const rest = this._nextWindow(now) - now;
     const fast = closed || (step < DISCOVERY_STEPS_MS.length && left * DISCOVERY_COVER_MS >= rest - DISCOVERY_STEPS_MS[step]);
     const delay = fast ? DISCOVERY_STEPS_MS[step] : Math.max(DISCOVERY_SPREAD_MIN_MS, rest / (left + 1));
@@ -1206,6 +1298,8 @@ class KaraFunBridge extends EventEmitter {
     if (!host) byBar = true;
     if (!this._isLocal() && !(sameCode && this._kcs?.code === code) && !this._storedLink(code)) {
       this._followHostLimit();
+      // Clic du bar : sa page peut lire à la place du serveur, dès maintenant.
+      const reader = this._browserPages && asked === 'click';
       const now = Date.now(), limit = this._limitActive(now);
       // Même code, ou code retenu au démarrage pendant une limite reprise du
       // fichier : KaraFun refuserait, rien n'est relu. Sans essai prévu
@@ -1218,6 +1312,7 @@ class KaraFunBridge extends EventEmitter {
           this._retry(DISCOVERY_ERRORS.refused[0], { mode: 'page', kind: 'limited' });
         }
         this._asked = asked;
+        if (reader) return this._askBrowser(now);
         return { ok: false, reason: 'limited', message: limitMessage(limit.until, this.appMode) };
       }
       if (!this._canReadPage(byBar, now)) {
@@ -1240,6 +1335,7 @@ class KaraFunBridge extends EventEmitter {
           this._retry(host ? HOST_WAIT_REASON : BUSY_REASON, { mode: 'page', detail: `${host ? HOST_WAIT_REASON : BUSY_REASON}.` });
         }
         this._asked = asked;
+        if (reader) return this._askBrowser(now);
         if (host) {
           if (this._pageWait) this._pageDue = now; // une lecture donnée sert tout de suite
           return { ok: false, reason: 'budget',
@@ -1256,6 +1352,13 @@ class KaraFunBridge extends EventEmitter {
     this._asked = asked;
     if (host && asked === 'start' && this._kcs) this._kcs.unproven = true;
     this._open({ byBar });
+    return 'started';
+  }
+
+  _askBrowser(now) {
+    this._pageFrom = now;
+    if (this._pageWait) this._pageDue = Math.min(this._pageDue, now);
+    this._browserNext = 0;
     return 'started';
   }
 
@@ -1299,7 +1402,8 @@ class KaraFunBridge extends EventEmitter {
       Date.now() - this._phaseSince < RECONNECT_PATIENCE_MS;
   }
 
-  async _open({ byBar = false } = {}) {
+  // `link` : { host, url }, URL KCS lue par une page du bar (pageAnswer).
+  async _open({ byBar = false, link = null } = {}) {
     clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.retryAt = null;
@@ -1327,6 +1431,17 @@ class KaraFunBridge extends EventEmitter {
       this._setPhase('opening');
       try { this._openKcs(`ws://${new URL(base).host}/kcs/${encodeURIComponent(this.code)}`, active); }
       catch { this._discoveryFailed({ host: new URL(base).hostname, kind: this._socketFailure() }, 'socket'); }
+      return;
+    }
+    if (link) {
+      this._forgetKcs(null, 'autre URL lue par la page du bar');
+      this._kcs = { code: this.code, url: link.url };
+      this._urlFailures = 0;
+      this._emptyCheck = null;
+      this._log('KaraFun : page lue par la page du bar.');
+      this._record('info', 'discovery', { host: link.host, byBar: true });
+      try { this._openKcs(link.url, active); }
+      catch { this._kcs = null; this._discoveryFailed({ host: link.host, kind: this._socketFailure() }); }
       return;
     }
     // URL KCS de la dernière découverte réussie : pas de page à relire, sauf
@@ -1444,6 +1559,8 @@ class KaraFunBridge extends EventEmitter {
     this._retry(reason, { detail: `${this.lastError} [${where}]`, same: `${kind}|${status}|${this.lastError}`,
       mode: kind === 'unknown-code' && !socket ? 'closed' : mode,
       kind: socket ? null : kind === 'refused' ? 'limited' : kind === 'unknown-code' ? 'closed' : null });
+    // Cette adresse est refusée, pas celle du bar : sa page peut lire tout de suite.
+    if (kind === 'refused') this._pageFrom = Date.now();
     // Jamais le code ni l'URL KCS : l'hôte, l'état HTTP, le budget de l'heure.
     // `nextAt` null : essais arrêtés.
     const limit = this._limitActive();
@@ -1936,7 +2053,8 @@ class KaraFunBridge extends EventEmitter {
   // État de la connexion pour le bar (contrat C2) : une phrase courte, un
   // niveau pour la couleur, depuis quand et à quel essai.
   connectionState(now = Date.now()) {
-    const phase = this._phase;
+    // Une page du bar lit KaraFun : la connexion est en cours, pas en panne.
+    const phase = this._phase === 'retry' && this._browserBusy(now) ? 'opening' : this._phase;
     const conflict = this.nameConflictSince == null ? null : {
       holder: this.username, since: this.nameConflictSince, tries: this.nameConflictTries,
       switchAt: this.nameConflictSince + NAME_SWITCH_MS,
@@ -1947,10 +2065,12 @@ class KaraFunBridge extends EventEmitter {
     const wait = (this.retryAt ?? now) - now;
     const limited = phase === 'retry' && this._retryKind === 'limited' && limit;
     // Hébergeur : plus de lecture permise. L'heure est la plus tardive possible.
-    const held = this._pageHeld() && !!this._hostPages();
+    // Une page du bar vient de lire « KaraFun fermé » : elle relira avant.
+    const reread = this._viaBrowser && this._retryKind === 'closed';
+    const held = this._pageHeld() && !!this._hostPages() && !reread;
     const retry = limited ? `KaraFun limite les essais jusqu’à ${clock(limit.until, true)}` :
       held ? `${HOST_WAIT_REASON} : prochain essai à ${clock(this.retryAt, true)} au plus tard` :
-      this._retryKind === 'closed' ? `${CLOSED_REASON} : prochain essai à ${clock(this.retryAt ?? now)}` :
+      this._retryKind === 'closed' ? `${CLOSED_REASON} : prochain essai à ${clock(reread ? Math.max(now, this._pageFrom) : this.retryAt ?? now)}` :
       wait > 120000 ? `${this._retryReason} : prochain essai à ${clock(this.retryAt)}` :
       `${this._retryReason} : nouvel essai dans ${duration(wait)}${this._tries > 1 ? ` (essai ${this._tries + 1})` : ''}`;
     const labels = {
@@ -2431,4 +2551,4 @@ function normalizeResults(data) {
 
 module.exports = { KaraFunBridge, normalizeResults, readSettings, normalizeKcsItem, BATTLE_MOD, BATTLE_MODS_MAX, isBattleItem, battleModFor,
   maskCode, lockIdentity, nameRefusal, unknownSettingsSupport: freshSupport,
-  CHALLENGE, DISCOVERY_HEADERS, classifyDiscovery, retryAfterAt, urlRejected, kcsReason };
+  CHALLENGE, DISCOVERY_HEADERS, classifyDiscovery, browserLink, retryAfterAt, urlRejected, kcsReason };

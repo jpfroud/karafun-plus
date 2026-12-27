@@ -1666,6 +1666,51 @@
     }
   }
 
+  // Le serveur n'a plus le droit de lire la page de KaraFun : cet appareil la lit
+  // avec sa propre connexion, une fois, et la lui rend. Sans réponse, le serveur
+  // attend comme avant (karafun.js, pageRequest). Un cadre isolé lit : KaraFun ne
+  // voit pas l'adresse du bar (public/karafun-reader.html).
+  let readingKaraFun = false, noReaderUntil = 0;
+  // Rend read(adresse) → { status, html } ou null ; rien si le cadre n'a pas
+  // répondu en trois secondes, un relais qui le bloque par exemple.
+  function openKaraFunReader(frame) {
+    return new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel();
+      const late = setTimeout(resolve, 3000);
+      port1.onmessage = () => {
+        clearTimeout(late);
+        resolve(url => new Promise(done => { port1.onmessage = ({ data }) => done(data); port1.postMessage(url); }));
+      };
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.hidden = true;
+      frame.onload = () => { frame.onload = null; frame.contentWindow.postMessage('', '*', [port2]); };
+      frame.src = '/karafun-reader.html';
+      document.body.append(frame);
+    });
+  }
+  async function readKaraFun({ id, code }) {
+    if (readingKaraFun || Date.now() < noReaderUntil) return;
+    readingKaraFun = true;
+    const frame = document.createElement('iframe');
+    let timer;
+    try {
+      // Prêt avant de prendre la demande : une page qui la prend doit pouvoir répondre.
+      const read = await openKaraFunReader(frame);
+      if (!read) { noReaderUntil = Date.now() + 60000; return; }
+      await post('/api/staff/karafun-page', { id, take: true });
+      const late = new Promise(resolve => { timer = setTimeout(resolve, 8000, 'late'); });
+      let answer = null;
+      for (const host of ['www.karafun.com', 'www.karafun.fr']) {
+        const page = await Promise.race([read(`https://${host}/${encodeURIComponent(code)}/`), late]);
+        if (page === 'late') break;
+        if (page) { answer = { host, status: page.status, html: page.html }; break; }
+      }
+      await post('/api/staff/karafun-page', { id, ...answer });
+      load();
+    } catch (_) { /* prise par une autre page, ou plus demandée */ }
+    finally { clearTimeout(timer); frame.remove(); readingKaraFun = false; }
+  }
+
   async function load() {
     const number = ++loadsStarted;
     try {
@@ -1675,6 +1720,7 @@
       S = await r.json();
       if (ASSIST) S = { ...ASSIST_MISSING, ...S, kf: S.kf && { ...S.kf, events: [], username: 'le compte de la file' } };
       missedLoads = 0;
+      if (S.karafunPage) readKaraFun(S.karafunPage);
       // Mode serveur seulement : la clé de l'adresse est gardée pour cet onglet.
       if (urlKey && S.app?.mode === 'server') { try { sessionStore()?.setItem('bar-key', urlKey); } catch (_) { /* onglet sans mémoire */ } }
       // Écart entre l'horloge du serveur et celle de cet appareil (barre de lecture).

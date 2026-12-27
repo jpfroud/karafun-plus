@@ -1474,6 +1474,8 @@ Le 2 octobre, la file réessayait toutes les 5 s pendant que KaraFun était ferm
 - « KaraFun n'est pas encore relié : prochain essai à 21:01 au plus tard » : l'essai se fait seul, souvent plus tôt. Tu peux aussi cliquer une fois sur « Reconnecter ». La file est gardée.
 - Relancée pendant la soirée, elle retrouve KaraFun sans relire la page.
 
+**Sur un serveur, chez un hébergeur ou le tien**, garde une page du bar ouverte : quand KaraFun n'accepte plus les lectures du serveur, elle lit à sa place avec la connexion du bar. La file se relie alors en quelques secondes, sans attendre l'heure pile. Tu n'as rien à régler.
+
 - Un téléphone en 4G/5G n'est pas concerné : il passe par une autre connexion Internet. La télécommande KaraFun du téléphone peut donc servir en attendant. Sur un serveur Linux, un téléphone sur le Wi-Fi du bar n'est pas concerné non plus : la limite porte sur la connexion du serveur.
 
 ### Reconnexion après une coupure

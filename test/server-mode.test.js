@@ -1419,7 +1419,8 @@ test('TX3 options du pont KaraFun selon le mode', () => {
     ['mode serveur', harness({ persistent: true }), 'server']]) {
     const options = f.karafunBridgeOptions();
     assert.deepEqual(plain(options), { logDir: path.join(root, 'journal'), identityFile: path.join(DATA, 'karafun-login.json'),
-      budgetFile: path.join(DATA, 'karafun-pages.json'), lockOwner: { port: f.PORT }, appMode }, label);
+      budgetFile: path.join(DATA, 'karafun-pages.json'), lockOwner: { port: f.PORT }, appMode,
+      ...(appMode === 'server' ? { browserPages: true } : {}) }, label);
     assert.equal('bases' in options, true, `${label} : bases présent`);
     assert.equal(options.bases, undefined, `${label} : sites KaraFun par défaut`);
     assert.equal(typeof options.log, 'function', `${label} : journal du serveur`);
