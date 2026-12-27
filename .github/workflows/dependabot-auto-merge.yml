@@ -143,6 +143,10 @@ jobs:
           if [ "$ECOSYSTEM" = github_actions ]; then
             decision=relire; raison="action GitHub exécutée par la publication avec ses droits d'écriture"
           fi
+          # Anciennes sources Java (solver/) : la CI ne les construit plus.
+          if [ "$ECOSYSTEM" = maven ]; then
+            decision=relire; raison="anciennes sources Java, que la CI ne construit plus"
+          fi
           liste=",${DEPENDENCIES// /},"
           # Images du Dockerfile : une autre étiquette change d'outil, même si Dependabot la
           # classe en correctif (3.9-eclipse-temurin-26 lu comme 3.9.26, #48). Seule une nouvelle

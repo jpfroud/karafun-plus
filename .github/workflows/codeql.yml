@@ -1,7 +1,9 @@
 name: CodeQL
 
 # Analyse de sécurité du code : JavaScript (serveur et pages), Python
-# (agent de mise à jour du VPS) et les workflows eux-mêmes. Résultats dans l'onglet Security → Code scanning.
+# (agent de mise à jour du VPS), l'ancien optimiseur Java (solver/, qui ne sert
+# plus) et les workflows eux-mêmes. Résultats dans l'onglet Security → Code
+# scanning.
 # Si « Default setup » de CodeQL est activé dans les réglages du dépôt, le
 # désactiver : il refuse les analyses de ce workflow (SECURITY.md).
 on:
@@ -32,8 +34,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Aucune compilation nécessaire (build-mode none).
-        language: [actions, javascript-typescript, python]
+        # Aucune compilation nécessaire (build-mode none), même pour Java.
+        language: [actions, java-kotlin, javascript-typescript, python]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
