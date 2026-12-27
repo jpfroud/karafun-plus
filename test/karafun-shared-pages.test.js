@@ -183,7 +183,7 @@ test('une lecture donnée pendant l’attente sert tout de suite, à toutes les 
       await b.run(3);
       assert.equal(b.reads.length, 1);
       assert.equal(b.bridge.ready, true);
-      assert.deepEqual(b.bridge.pagesReport({ evening: true }), { hour: EIGHT, used: used + 1, wants: null, refusedUntil: null });
+      assert.deepEqual(b.bridge.pagesReport({ evening: true }), { hour: EIGHT, used: used + 1, wants: null, refusedUntil: null, browser: { read: 0, failed: 0 } });
     });
   }
 });
@@ -208,7 +208,7 @@ test('refus reçu par un autre bar : aucune lecture jusqu’à son heure, puis l
   await b.run(3);
   assert.match(b.bridge.connectionState().label, /limite les essais jusqu’à 22:00/);
   assert.equal(b.bridge.connect(CODE).reason, 'limited');
-  assert.deepEqual(b.bridge.pagesReport({ evening: true }), { hour: EIGHT, used: 1, wants: null, refusedUntil: EIGHT + HOUR });
+  assert.deepEqual(b.bridge.pagesReport({ evening: true }), { hour: EIGHT, used: 1, wants: null, refusedUntil: EIGHT + HOUR, browser: { read: 0, failed: 0 } });
   await b.run(48 * 60, 5);
   assert.equal(b.reads.length, 1);
   b.net.page = () => page(URL_ONE);
@@ -396,9 +396,9 @@ test('rapport : la clé existe toujours chez un hébergeur, avec des zéros au d
   const report = createReport({ file: 'x', disk: fs, persistent: false });
   const facts = { assist: true, options: [], alerts: [], live: {}, tonight: {}, firstSteps: {}, startedAt: EIGHT, version: 'x', mode: 'server' };
   const hour = '2026-12-27T20:00:00.000Z';
-  assert.deepEqual(report.build(facts).karafunPages, { hour, used: 0, wants: null, refusedUntil: null });
-  assert.deepEqual(report.build({ ...facts, karafunPages: { hour: EIGHT, used: 2, wants: 'first', refusedUntil: EIGHT + HOUR } }).karafunPages,
-    { hour, used: 2, wants: 'first', refusedUntil: '2026-12-27T21:00:00.000Z' });
+  assert.deepEqual(report.build(facts).karafunPages, { hour, used: 0, wants: null, refusedUntil: null, browser: { read: 0, failed: 0 } });
+  assert.deepEqual(report.build({ ...facts, karafunPages: { hour: EIGHT, used: 2, wants: 'first', refusedUntil: EIGHT + HOUR, browser: { read: 3, failed: 1 } } }).karafunPages,
+    { hour, used: 2, wants: 'first', refusedUntil: '2026-12-27T21:00:00.000Z', browser: { read: 3, failed: 1 } });
   assert.equal(report.build({ ...facts, karafunPages: { hour: EIGHT, used: 2, wants: '123456' } }).karafunPages.wants, null);
   assert.equal(Object.hasOwn(report.build({ ...facts, assist: false }), 'karafunPages'), false);
 });

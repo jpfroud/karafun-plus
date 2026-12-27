@@ -4450,7 +4450,7 @@ async function removeTrialTable(id) {
 // ------------------------- rapport pour l'hébergeur et le suivi à distance
 const journalNow = () => journal.current ? { id: journal.id, meta: journal.current.meta, events: journal.current.events } : { id: null, events: [] };
 // Gestes que la page d'un client ou du bar envoie toute seule : pas une activité.
-const AUTOMATIC_POSTS = new Set(['/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
+const AUTOMATIC_POSTS = new Set(['/api/staff/karafun-page', '/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
 const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
 let karafunSeen = false; // KaraFun a été connecté depuis le dernier code ou la dernière déconnexion voulue
 // Pépins (lib/bugs.js) : sans rapport, rien. Ne lève jamais.
@@ -4530,6 +4530,8 @@ function staffReport() {
 }
 
 function staffState(req) {
+  // Avant la vue de la connexion, qui dit si une page du bar est en train de lire.
+  const karafunPage = bridge?.pageRequest?.() ?? null;
   const pub = publicState(null, null);
   const presence = presenceCandidate();
   const presenceIds = new Set(presenceMissing(presence));
@@ -4740,7 +4742,7 @@ function staffState(req) {
       ...(tr.awaitingPlay && notYetPlayed(tr) ? { awaitingPlay: true } : {}) })),
     kf: bridge ? bridge.snapshot() : null,
     foreignSongs,
-    code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
+    karafunPage, code: CODE, kfReleased: karafunReleased, kfCode: { answered: codeAnswered, ever: anyCodeAnswered },
   };
 }
 
@@ -4946,7 +4948,7 @@ const OPEN_FILES = { ...SETTINGS_SHEETS, '/app.css': 'text/css; charset=utf-8', 
 // Lecteur de QR des téléphones sans le leur (iPhone) : le paquet npm `qr`, que
 // la page des chanteurs ne charge que pour scanner.
 const QR_READER = { '/qr/decode.js': 'qr/decode.js', '/qr/index.js': 'qr' };
-const staticFile = createStaticFiles();
+const staticFile = createStaticFiles({ staffReads: !!SERVER && !DEMO });
 // Application posée sur l'écran d'accueil : elle porte le nom et le logo du bar,
 // dans la page pour l'iPhone, qui les lit sans attendre un script, dans le
 // manifeste pour Android. Rien d'autre n'y change : ce qui l'identifie sur
@@ -8156,6 +8158,15 @@ const handlers = {
     if (!code) throw new Error('Code KaraFun manquant : recopie les chiffres affichés dans la télécommande de KaraFun.');
     return connectionAnswer(connectKaraFun(code, { byBar: true }));
   },
+  // La page de KaraFun, lue par une page du bar quand le serveur n'en a plus le
+  // droit : `take` prend la demande de l'état, puis la réponse la rend.
+  'POST /api/staff/karafun-page': async (req, res, body) => {
+    res.nightAlreadySaved = true; // la soirée n'a pas changé
+    if (!bridge?.pageAnswer || !(body.take === true ? bridge.takePage(body.id) : bridge.pageAnswer(body))) {
+      throw Object.assign(new Error('Cette lecture n’est plus demandée.'), { status: 409 });
+    }
+    return { ok: true };
+  },
   // « Déconnecter KaraFun » : la file reste, plus rien ne part, KaraFun garde ce
   // qu'il a. Disque plein : c'est fait, mais un redémarrage reconnecterait.
   'POST /api/staff/disconnect': async () => {
@@ -9681,6 +9692,8 @@ function karafunBridgeOptions() {
     budgetFile: DEMO ? null : path.join(STORE, 'data', 'karafun-pages.json'),
     // Hébergeur : lectures permises à ce bar, et lien de la session gardé pour un redémarrage.
     ...(hosted.enabled && !DEMO ? { hostPages: () => hosted.karafunPages(), linkFile: path.join(STORE, 'data', 'karafun-link.json') } : {}),
+    // Serveur : une page du bar peut lire KaraFun à sa place. Sur le PC du bar, même adresse : inutile.
+    ...(SERVER && !DEMO ? { browserPages: true } : {}),
     lockOwner: DEMO ? null : { port: PORT }, appMode: SERVER ? 'server' : 'pc' };
 }
 

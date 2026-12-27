@@ -1666,6 +1666,29 @@
     }
   }
 
+  // Le serveur n'a plus le droit de lire la page de KaraFun : cet appareil la lit
+  // avec sa propre connexion, une fois, et la lui rend. Sans réponse, le serveur
+  // attend comme avant (karafun.js, pageRequest).
+  let readingKaraFun = false;
+  async function readKaraFun({ id, code }) {
+    if (readingKaraFun) return;
+    readingKaraFun = true;
+    try {
+      await post('/api/staff/karafun-page', { id, take: true });
+      const answer = { id }, signal = AbortSignal.timeout(8000);
+      for (const host of ['www.karafun.com', 'www.karafun.fr']) {
+        try {
+          const r = await fetch(`https://${host}/${encodeURIComponent(code)}/`, { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal });
+          Object.assign(answer, { host, status: r.status, html: (await r.text()).slice(0, 600000) });
+          break;
+        } catch (_) { if (signal.aborted) break; }
+      }
+      await post('/api/staff/karafun-page', answer);
+      load();
+    } catch (_) { /* prise par une autre page, ou plus demandée */ }
+    finally { readingKaraFun = false; }
+  }
+
   async function load() {
     const number = ++loadsStarted;
     try {
@@ -1675,6 +1698,7 @@
       S = await r.json();
       if (ASSIST) S = { ...ASSIST_MISSING, ...S, kf: S.kf && { ...S.kf, events: [], username: 'le compte de la file' } };
       missedLoads = 0;
+      if (S.karafunPage) readKaraFun(S.karafunPage);
       // Mode serveur seulement : la clé de l'adresse est gardée pour cet onglet.
       if (urlKey && S.app?.mode === 'server') { try { sessionStore()?.setItem('bar-key', urlKey); } catch (_) { /* onglet sans mémoire */ } }
       // Écart entre l'horloge du serveur et celle de cet appareil (barre de lecture).
