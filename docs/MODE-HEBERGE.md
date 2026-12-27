@@ -43,7 +43,8 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "max": 5,
     "used": 2,
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
-  }
+  },
+  "karafunPages": { "hour": "2026-12-25T21:00:00.000Z", "max": 3, "until": null }
 }
 ```
 
@@ -72,6 +73,9 @@ Tout est facultatif. Un réglage absent ou `null` est éteint.
 | `songAllowance.max` | nombre entier, 0 à 99 | aucune limite |
 | `songAllowance.used` | nombre entier | l'application compte seule |
 | `songAllowance.link` | `text` (40 caractères) et `url` | aucun lien |
+| `karafunPages.hour` | heure pleine, date ISO 8601 avec fuseau | l'application compte seule : 12 lectures par heure |
+| `karafunPages.max` | nombre entier, 0 à 12 | l'application compte seule |
+| `karafunPages.until` | date ISO 8601 avec fuseau, ou `null` | aucun refus connu |
 
 Une `url` commence par `https://` (ou `http://localhost`, pour un essai sur ton propre poste), tient en 500 caractères et ne contient ni nom d'utilisateur ni mot de passe.
 
@@ -131,6 +135,27 @@ Avec `songAllowance`, l'application ne lance que `max` chansons en tout. Ensuite
 Le bar lit « Essai : encore 3 chansons », avec le lien. À zéro, un bandeau dit que les chansons d'essai sont passées et que la file est gardée, avec le lien en bouton ; les boutons qui envoient un titre donnent la même raison. Les clients voient seulement « Petite pause. La file est gardée, elle reprend bientôt. », sans heure de passage.
 
 `max` à 0 arrête l'accès, avant une soirée comme après. Le bandeau montre alors ton `message`, s'il y en a un, à la place de sa phrase, et un seul bouton : `songAllowance.link`, sinon le lien du message. Sans message : « La file est gardée. Elle repart dès que la soirée est ouverte. »
+
+## Partager les lectures de KaraFun
+
+Pour se relier, l'application lit une page du site de KaraFun. Ce site n'accepte que quelques dizaines de lectures par heure depuis une même adresse Internet, puis refuse tout jusqu'à l'heure pleine suivante. Plusieurs bars derrière la même adresse se partagent donc ce nombre : `karafunPages` dit à chacun combien il peut en faire.
+
+- `hour` est l'heure pleine concernée, `max` les lectures permises dans cette heure, celles déjà faites comprises. Tant que le fichier parle d'une autre heure, ou si le réglage est abîmé, l'application s'en permet deux.
+- `until` : KaraFun refuse cette adresse jusque-là. Le bar le traite comme un refus reçu par lui-même.
+- Dès que `max` vaut 2, une lecture reste pour un clic du bar.
+- Seules ces lectures sont comptées : un bar relié le reste, même avec `max` à 0.
+
+Le bar demande une lecture de plus par `karafunPages.wants` dans son [rapport](#le-rapport-détat). Réponds en écrivant un `max` plus grand que le précédent : il lit dans les secondes qui suivent, ou à la fin du délai normal de sa relance.
+
+| Avec `karafunPages` | Effet |
+|---|---|
+| application relancée, même session de KaraFun | elle se reconnecte sans lire la page, par le lien gardé dans `data/karafun-link.json` |
+| lien refusé par KaraFun, code changé, « Déconnecter KaraFun » | le lien est effacé |
+| KaraFun fermé | deux relances, après environ 30 secondes puis 2 minutes ; ensuite, le clic du bar |
+| plus de lecture permise | la page du bar donne l'heure du prochain essai, « au plus tard » |
+| recherches et listes de chansons | gardées 10 minutes et 1 heure, au lieu de 15 secondes et 1 à 2 minutes |
+
+`data/karafun-link.json` permet de piloter le KaraFun du bar : protège-le comme le reste de `data/`. L'application ne le montre nulle part. Elle l'essaie d'abord tant que le code reste le même, quel que soit son âge ; refusé, il est effacé et la page est lue.
 
 ## Changer un réglage en marche
 
@@ -198,6 +223,8 @@ Il ne contient que des nombres, des dates, des états et des réglages. Jamais u
 | `bugs` | erreurs du programme des sept derniers jours, vingt au plus : [les pépins](#les-pépins) |
 | `assist` | `1` : cette version connaît l'assistance ; absent hors du mode hébergé |
 | `songAllowance` | `{ "ref", "used" }` : chansons comptées pour ce `ref` ; `null` si aucune limite n'a jamais été lue. La clé est toujours là |
+| `karafunPages` | lectures de la page de KaraFun : `hour` (heure pleine), `used` (faites dans cette heure), `refusedUntil` (fin d'un refus, ou `null`) et `wants`. La clé dit que cette version suit `karafunPages` ; absente hors du mode hébergé |
+| `karafunPages.wants` | l'application voudrait lire et n'en a plus le droit. `first` : le bar vient de cliquer, ou une soirée est ouverte et KaraFun n'a pas encore été relié ; `retry` : les autres essais automatiques ; sinon `null`, aussi pendant un refus |
 
 - Une valeur que l'application ne connaît pas vaut `null`, jamais 0. Une clé inconnue s'ignore.
 - Une soirée commence à la première personne inscrite ou au premier titre, pas quand le bar prépare ses tables. Elle finit le matin, comme la fin automatique.

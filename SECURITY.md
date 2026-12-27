@@ -29,7 +29,7 @@ plus et refuse de l'installer.
 | Nouvelles LTS, fins de support, outils hors Dependabot, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
 | Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes ou n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
 | Entretien | Toutes les trois heures : une analyse ou une suite d'essais en échec est relancée une fois ; ce qui attend une personne tient dans une seule issue ([ci-dessous](#ce-qui-attend-une-personne)) | `.github/workflows/entretien.yml` |
-| Code | CodeQL (JavaScript, Python, workflows), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
+| Code | CodeQL (JavaScript, Python, workflows, anciennes sources Java de `solver/`), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
 | JavaScript | ESLint, règles de correction seulement (`npm run lint`), à chaque PR | `.github/workflows/ci.yml`, `tools/lint/eslint.config.js` |
 | Dépendances ajoutées par une PR | Revue des dépendances : refus d'une version vulnérable (gravité moyenne ou plus) | `.github/workflows/securite.yml` |
 | Dépendances de production | `npm audit --omit=dev --audit-level=high` | `.github/workflows/securite.yml` |
@@ -339,7 +339,7 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 
   | Règle | Où | Pourquoi |
   |---|---|---|
-  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. |
+  | `file-access-to-http` | `karafun.js`, `kcs-transport.js` | Le code de la télécommande, gardé dans `data/`, sert à s'y connecter. Il ne part que vers `www.karafun.com` ou `www.karafun.fr`, en HTTPS, puis vers l'adresse `wss:` que cette page donne. Le cookie d'appareil que donne cette page (`data/karafun-login.json`) ne repart que vers ces deux sites. Chez un hébergeur, cette adresse `wss:` est aussi gardée (`data/karafun-link.json`), et ne sert qu'à s'y reconnecter. |
   | `file-access-to-http` | `stop.js` | Le secret d'arrêt, lu dans `data/`, ne part que vers `127.0.0.1`. |
   | `xss-through-exception` | `public/client.html` | L'adresse de la place de ce soir accompagne le refus du serveur, qui l'écrit lui-même (`devicePlace`) : aucun texte d'erreur n'y entre. |
   | `http-to-file-access` | `karafun.js` (`_record`), `server.js` (`appLog`) | Journaux : une ligne par message (JSON, ou texte nettoyé par `logText`), dans un fichier nommé par la date et jamais exécuté. |

@@ -295,6 +295,8 @@ test('vrai serveur hébergé : fermer la soirée lâche KaraFun, la rouvrir le r
   const off = await app.until(s => s.kfReleased === 'host', 'fermeture');
   assert.deepEqual([off.kf.ready, off.kf.connection.phase], [false, 'idle']);
   assert.equal(off.hosted.closeEveningLink.url, 'https://exemple.fr/fermer');
+  const pages = (await app.staff('/api/staff/report')).body.karafunPages;
+  assert.deepEqual([pages.used, pages.wants, pages.refusedUntil], [0, null, null], 'l’hébergeur sait que cette version suit ses lectures');
   app.put(evening());
   await app.until(s => s.kfReleased === null && s.kf.ready, 'réouverture');
 });

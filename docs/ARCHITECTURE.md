@@ -92,6 +92,8 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/scheduler/plan.js` | ordre gardé après un geste du bar |
 | `song-repeats.js`, `song-settings.js` | titre déjà chanté ; tonalité, tempo et voix |
 
+`solver/` ne sert plus, ni à l'application, ni à l'image, ni au kit : ses sources partent dès que l'ancienne analyse CodeQL de Java est retirée de GitHub.
+
 **KaraFun et le son**
 
 | Fichier | Rôle |
