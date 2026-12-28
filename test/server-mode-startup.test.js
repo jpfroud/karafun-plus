@@ -510,7 +510,7 @@ if (require.main === module) {
     'Redémarre la file pour l’appliquer, puis donne aux gérants le lien de --print-staff-url : l’ancien lien ne marche plus.\n';
   // R10 à R10d : copie dont data/tables.json garde https://ancien.exemple.fr.
   const OLD_WARNING = 'Attention : data/tables.json indiquait https://ancien.exemple.fr pour les QR. ' +
-    'Les QR déjà imprimés avec cette adresse ne mènent pas à ce serveur. QR désormais créés pour https://clients.exemple.fr.';
+    'Les QR déjà imprimés avec cette adresse ne mènent pas à ce serveur. Nouveaux QR créés pour https://clients.exemple.fr.';
   const oldTablesCopy = () => {
     const dir = sandboxCopy();
     const tablesPath = path.join(dir, 'data', 'tables.json');

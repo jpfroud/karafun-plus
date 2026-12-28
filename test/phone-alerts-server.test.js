@@ -375,7 +375,7 @@ test('même téléphone, autre navigateur : le lien y amène ses personnes, une 
 });
 
 // Relecture du 25 décembre 2026 : avec les mêmes témoins des deux côtés, le
-// lien liait les deux navigateurs pour trois mois, et l'icône d'un autre soir,
+// lien liait les deux navigateurs pour un an, et l'icône d'un autre soir,
 // qui garde les anciens, ne retrouvait plus rien.
 test('lien vers un autre navigateur : l’icône d’un autre soir retrouve la place ; la soirée finie, les deux ne se connaissent plus', async t => {
   const { f, http, phone } = harness(t);
@@ -413,7 +413,7 @@ test('application d’une autre soirée : son lien mort la mène à sa place de 
   assert.deepEqual(await opened(first.cookie), [undefined, ''], 'pas encore inscrite ce soir');
 
   const alice = await phone('2', 'Alice', first.cookie);
-  assert.equal(alice.cookie, first.cookie, 'même témoin, reparti pour trois mois');
+  assert.equal(alice.cookie, first.cookie, 'même témoin, reparti pour un an');
   assert.deepEqual(await opened(first.cookie), [`/t/2/${alice.access}`, first.cookie], 'l’application garde le sien aussi longtemps');
   for (const cookie of ['', `karaoke_device=${'x'.repeat(32)}`]) assert.deepEqual(await opened(cookie), [undefined, '']);
 

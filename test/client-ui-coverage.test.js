@@ -532,7 +532,7 @@ test('langue : réglage du téléphone, choix gardé et stockage désactivé', a
   // Le jeton d'une personne ajoutée reste en mémoire et accompagne ses actions.
   page.node('newName').value = 'Zoé';
   await page.submit('addPersonForm');
-  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]);
+  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Zoé', noPhone: true }]);
   assert.equal(page.toast().text, 'Zoé was added to the table.', 'confirmation affichée en anglais');
   assert.ok(JSON.parse(page.stateRequests().at(-1).headers['x-person-tokens']).includes('jeton-zoe'), 'jeton présenté au serveur');
   await page.tap('peopleList', '[data-remove-song="z1"]');
@@ -2031,7 +2031,7 @@ test('infos : Battle, résultat, passage imminent, fermeture et messages ; deux 
   // Puis les messages de ce téléphone, avant ceux de la salle.
   assert.deepEqual(items().slice(2), ['La demande de duo d’Alice à Zoé a expiré : « Hit » est parti dans KaraFun.', 'Bob chantera « Slow » en duo avec Alice.',
     'Pas de Battle cette fois : la salle a voté contre.',
-    'Fermeture du bar à ' + timeOf(now + 3600000) + '. La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : la rotation décide s’il passe avant.']);
+    'Fermeture du bar à ' + timeOf(now + 3600000) + '. La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : il passera si ton tour vient avant.']);
   // « Pas prêt » depuis l'info du passage imminent.
   await page.tap('infoBar', '[data-info-defer="alice"]');
   assert.deepEqual(page.posts.at(-1), ['/api/table/defer', { table: '1', access: 'secret', personId: 'alice', songs: 1 }]);
@@ -2659,7 +2659,7 @@ test('accès : « Inscrire une personne » et « Reprendre » mènent au bon for
   assert.equal(page.document.activeElement, page.node('newName'));
   page.node('newName').value = 'Karim';
   await page.submit('addPersonForm');
-  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Karim' }]);
+  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Karim', noPhone: true }]);
   assert.equal(page.node('newName').value, '');
   assert.equal(page.toast().text, 'Karim a rejoint la table.');
 
@@ -8858,7 +8858,7 @@ test('un prénom par téléphone : demande au bar, réponse affichée, ajout fai
   // Le bar accepte jusqu'à 2 personnes : la page ajoute Zoé, une seule fois.
   page.state.phone = { managed: ['Alice'], limit: 2, request: { name: 'Zoé', kind: 'add', status: 'granted', limit: 2 } };
   await page.poll();
-  assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]]);
+  assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé', noPhone: true }]]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
   assert.equal(page.toast().text, 'Le bar accepte : Zoé a rejoint la table.');
   assert.ok(page.find('peopleList', '[data-person-card="zoe"]'), 'Zoé apparaît parmi les chanteurs du téléphone');

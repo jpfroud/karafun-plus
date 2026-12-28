@@ -347,6 +347,11 @@
   .client .catalog-list .song-row { display: flex; align-items: center; gap: 12px; padding: 8px 2px; }
   .client .catalog-list .song-row .grow { min-width: 0; }
   .client .catalog-list .song-row .song-title, .client .catalog-list .song-row .song-artist { display: block; }
+  .client .sung-list li { display: flex; align-items: center; gap: 4px; }
+  .client .sung-list .song-row { flex: 1; min-width: 0; width: auto; }
+  .client .sung-list .song-artist { overflow-wrap: anywhere; }
+  .client .sung-list .sung-remove { flex: none; width: 44px; min-height: 44px; padding: 0; text-align: center; color: var(--muted); }
+  .client .sung-tools { display: grid; gap: 8px; margin-top: 16px; }
   .client .catalog-list .song-row.picked { color: var(--ok); }
   /* Durée maximale du bar dépassée : pochette et titre grisés ; la ligne « 6:12 · trop long » garde son contraste. */
   .client .catalog-list .too-long .cover, .client .catalog-list .too-long .song-title, .client .catalog-list .too-long b { opacity: .55; }
@@ -613,6 +618,7 @@
       <label class="sr-only" for="searchInput" data-i18n>Rechercher un titre ou un artiste</label>
       <div class="search-field"><input id="searchInput" type="search" autocomplete="off" enterkeyhint="search" placeholder="Titre ou artiste" data-i18n-attr="placeholder"><button type="button" class="clear-input" id="searchClear" aria-label="Effacer la recherche" data-i18n-attr="aria-label" hidden>×</button></div>
       <div class="catalog-filters" aria-label="Explorer le catalogue" data-i18n-attr="aria-label">
+        <button type="button" class="btn small" id="sungFilter" data-catalog="sung" data-i18n hidden>Déjà chantées</button>
         <button type="button" class="btn small on" data-catalog="playlist" data-i18n>Playlists</button>
         <button type="button" class="btn small" data-catalog="styles" data-i18n>Styles</button>
         <button type="button" class="btn small" data-catalog="top" data-i18n>Top</button>
@@ -1458,6 +1464,8 @@
     let url;
     try { url = new URL(String(text).trim()); } catch (_) { return null; }
     const here = url.origin === new URL(location.href).origin;
+    // Lien personnel de « Déjà chantées » : sa page est ici, le secret reste derrière « # ».
+    if (here && url.pathname === '/deja-chantees' && url.hash) return { here, sung: true, href: url.href, host: url.host };
     if ((!here && url.protocol !== 'https:') || url.username || url.password ||
       !/^\/[tq]\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname)) return null;
     // `/q/` : QR de table imprimé une seule fois.
@@ -1596,6 +1604,8 @@
       stopCamera();
       $('scanView').hidden = true;
       $('scanText').textContent = t('QR lu, un instant…');
+      // Cette page-là revient ici, même dans l'application installée, sans bouton Retour.
+      if (page.sung) try { sessionStorage.setItem('kfPlace', location.pathname); } catch (_) { /* Stockage désactivé. */ }
       if (page.lasting) openLasting(page.href); else openPlace(page.href);
     } else openOtherBar(page);
     return true;
@@ -2270,7 +2280,7 @@
       const time = eta(closing.at);
       const phase = closing.passed ? 'passed' : closing.full ? 'full' : 'open';
       infos.push({ key: `closing:${closing.at}:${phase}`, text: phase === 'passed' ? t('Fermeture du bar atteinte : plus de titre lancé, sauf si le bar décale l’heure.')
-        : phase === 'full' ? `${t('Fermeture du bar à {time}', { time })}. ${t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : la rotation décide s’il passe avant.')}`
+        : phase === 'full' ? `${t('Fermeture du bar à {time}', { time })}. ${t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : il passera si ton tour vient avant.')}`
           : t('Fermeture du bar à {time}', { time }) });
     }
     for (const person of people) for (const notice of list(person.inbox)) {
@@ -3191,6 +3201,7 @@
     renderQueue(queue, waiting);
     renderClosing();
     renderBattlePick();
+    renderSungFilter();
     updateTarget();
     // Catalogue revenu : la sélection reportée part, sauf recherche en cours de saisie.
     if (catalogDeferred && state.catalogAvailable !== false && activeTab === 'catalog' && ['categories', 'highlights'].includes(catalogMode)
@@ -3236,7 +3247,7 @@
     if (!closing) { closingShown = ''; return; }
     const time = eta(closing.at);
     const detail = closing.passed ? t('Les titres prévus après l’heure ne seront pas lancés, sauf si le bar la décale.')
-      : closing.full ? t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : la rotation décide s’il passe avant.')
+      : closing.full ? t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : il passera si ton tour vient avant.')
         : tp(closing.fitCount, '{n} titre prévu passera avant la fermeture : il reste de la place.', '{n} titres prévus passeront avant la fermeture : il reste de la place.');
     const html = `<b>${esc(closing.passed ? t('Fermeture du bar atteinte') : t('Fermeture du bar à {time}', { time }))}</b><span class="small">${esc(detail)}</span>`;
     box.classList.toggle('warn', !!(closing.full || closing.passed));
@@ -4412,7 +4423,8 @@
         }
       }
       let result;
-      try { result = await post('/api/table/person', { name }); }
+      // `noPhone` : ses chansons n'iront pas dans « Déjà chantées » de ce téléphone.
+      try { result = await post('/api/table/person', { name, noPhone: true }); }
       catch (error) { if (error.code === 'PHONE_LIMIT') await refresh(); throw error; }
       if (result.token) savePersonToken(result.id, result.token);
       $('newName').value = '';
@@ -4473,7 +4485,7 @@
       toast(t('Le bar accepte : tu peux maintenant reprendre {name} sur ce téléphone.', { name: request.name }));
       clear();
     } else {
-      post('/api/table/person', { name: request.name }).then(async result => {
+      post('/api/table/person', { name: request.name, noPhone: true }).then(async result => {
         if (result.token) savePersonToken(result.id, result.token);
         await refresh();
         toast(t('Le bar accepte : {name} a rejoint la table.', { name: request.name }));
@@ -5264,6 +5276,7 @@
     for (const tab of ['table', 'queue', 'catalog']) $('tab-' + tab).hidden = tab !== name;
     if (name === 'catalog' && !categories.length && catalogMode === 'categories' && !catalogRetryView) showCategories(catalogType);
     if (name === 'catalog') scheduleCatalogRetry();
+    if (changed && name === 'catalog' && catalogMode === 'sung') loadSung();
     // Catalogue retrouvé sur un sous-écran : l'étape d'avant n'est pas ses sélections.
     if (changed && name === 'catalog') catDepth = subScreen(catalogMode) ? null : 0;
     if (changed) pushNav();
@@ -5434,6 +5447,7 @@
     $('searchInput').value = '';
     renderSearchClear();
     currentCategory = null;
+    if (type === 'sung') { catalogDeferred = null; loadSung(); return; }
     const number = ++catalogRequest;
     const highlights = type === 'news' || type === 'featured';
     if (state?.catalogAvailable === false) {
@@ -5471,6 +5485,79 @@
       if (categories.length) selections.set(type, { items: categories, at: Date.now(), top: 0 });
       renderCategories();
     } catch (error) { if (number === catalogRequest) catalogError(error); }
+  }
+
+  // « Déjà chantées » : ce que ce téléphone a chanté ici, ce soir ou un autre soir.
+  // Le relevé n'en porte que le nombre (`state.sung`) ; vide, la rubrique n'existe pas.
+  let sungOthers = 0; // autres téléphones qui lisent la même liste
+  let sungChoice = 0; // dernier titre touché dans la liste
+  let sungCount = 0;
+  function renderSungFilter() {
+    const count = Number(state?.sung) || 0;
+    $('sungFilter').hidden = !count;
+    if (catalogMode === 'sung' && !count) backToSelections('playlist');
+    else if (catalogMode === 'sung' && count !== sungCount && activeTab === 'catalog') loadSung();
+    sungCount = count;
+  }
+  const sungDate = at => {
+    const day = new Date(at), year = day.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+    return day.toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', ...year });
+  };
+  async function loadSung() {
+    const number = ++catalogRequest;
+    if (catalogMode !== 'sung') {
+      catalogMode = 'sung';
+      showCatalogView(catalogMessage(() => t('Chargement des chansons…')));
+    }
+    try {
+      const data = await request('/api/table/sung');
+      if (number !== catalogRequest) return;
+      songs = list(data.songs);
+      totalSongs = songs.length;
+      sungOthers = Number(data.others) || 0;
+      showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
+        <ul class="catalog-list sung-list">${songs.map((song, index) => `<li>${songRow(song, index, `<span class="song-artist">${esc(sungDate(song.at))}</span>`)}${battlePickMode ? '' : `<button type="button" class="sung-remove" data-sung-remove="${index}" aria-label="${esc(t('Retirer « {title} » de la liste', { title: song.title }))}">✕</button>`}</li>`).join('')}</ul>
+        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><p class="tiny muted">${esc(t('Cette liste s’efface après douze mois sans visite.'))}</p></div>`}`);
+    } catch (error) { if (number === catalogRequest) catalogError(error); }
+  }
+  // Titre retiré du catalogue de KaraFun depuis : il se dit avant d'être ajouté.
+  // Recherche en panne : la chanson part comme elle est dans la liste.
+  async function chooseSung(song, button) {
+    const number = ++sungChoice, battle = battlePickMode;
+    // Réponse tardive : la personne a touché autre chose depuis, rien ne s'ouvre.
+    const moved = () => number !== sungChoice || battle !== battlePickMode || activeTab !== 'catalog' || catalogMode !== 'sung' || !$('sheet').hidden || !$('attention').hidden;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      for (const term of [`${song.title} ${song.artist}`, song.title]) {
+        const found = list(await request(`/api/search?q=${encodeURIComponent(term)}`)).find(item => Number(item.songId) === Number(song.songId));
+        if (moved()) return;
+        if (found) { chooseSong(found); return; }
+      }
+      toast(t('KaraFun n’a plus « {title} ». Choisis-en une autre.', { title: song.title }), true);
+    } catch (_) { if (!moved()) chooseSong(song); }
+    finally { button.removeAttribute('aria-busy'); }
+  }
+  function confirmSung(title, text, label, act) {
+    openSheet(`<div class="row"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      ${text ? `<p class="small">${esc(text)}</p>` : ''}
+      <div class="sheet-actions"><button type="button" class="btn danger" id="sungConfirm">${esc(label)}</button><button type="button" class="btn ghost" data-close-sheet>${esc(t('Annuler'))}</button></div>`);
+    $('sungConfirm').addEventListener('click', () => perform($('sungConfirm'), async () => {
+      await act();
+      closeSheet();
+      await loadSung();
+      await refresh();
+    }));
+  }
+  async function openSungPhone() {
+    const { url, qr } = await request('/api/table/sung/link');
+    openSheet(`<div class="row"><h3 class="grow">${esc(t('Les retrouver sur un autre téléphone'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
+      <p class="small">${esc(t('Au bar, scanne ce QR avec ton nouveau téléphone.'))}</p>
+      <div class="transfer-qr"><img src="${esc(qr)}" alt="${esc(t('QR code de tes chansons déjà chantées'))}"></div>
+      <p class="small">${esc(t('Tu ne l’as pas encore ? Garde ce QR en photo, ou envoie-toi le lien.'))}</p>
+      <div class="sheet-actions"><button type="button" class="btn primary" id="sungSend">${esc(t('M’envoyer le lien'))}</button></div>
+      <p class="tiny muted">${esc(t('Ce lien ouvre ta liste : garde-le pour toi.'))}${/^http:/i.test(url) ? ` ${esc(t('Ce lien ne fonctionne que sur le Wi-Fi du bar.'))}` : ''}</p>`);
+    $('sungSend').addEventListener('click', () => shareOrCopy(url, { text: t('Mes chansons de karaoké, à ouvrir au bar :'),
+      copied: t('Lien copié : colle-le dans ton message.'), failed: t('Ce navigateur refuse la copie.') }));
   }
 
   function catalogError(error) {
@@ -5525,15 +5612,18 @@
     }
   }
 
+  // Titre à toucher ; `more` : une ligne de plus sous l'artiste.
+  function songRow(song, index, more = '') {
+    // Choix des titres d'une Battle : ceux déjà retenus sont marqués.
+    const picked = battlePickMode && battleDraft.some(item => Number(item.songId) === Number(song.songId));
+    return `<button type="button" class="song-row${picked ? ' picked' : ''}${songTooLong(song) ? ' too-long' : ''}" data-song-index="${index}"${battlePickMode ? ` aria-pressed="${picked}"` : ''}>${cover(song)}<span class="grow"><span class="song-title">${esc(song.title)}</span><span class="song-artist">${esc(lengthLabel(song.artist || '', song))}</span>${more}</span>${picked ? `<span class="badge lock">✓ ${esc(t('Choisi'))}</span>` : ''}</button>`;
+  }
+
   // `heading` est une fonction pour que le titre suive la langue.
   // `note` : phrase facultative entre le titre et la liste.
   function renderSongs(heading, back = false, note = null) {
     showCatalogView(() => `<div class="catalog-tools">${back ? `<button type="button" class="btn small" data-back>${esc(t('← Sélections'))}</button>` : ''}<b class="grow">${esc(heading())}</b></div>${note ? `<p class="empty-copy demo-empty">${esc(note())}</p>` : ''}`
-      + (songs.length ? `<ul class="catalog-list">${songs.map((song, index) => {
-        // Choix des titres d'une Battle : ceux déjà retenus sont marqués.
-        const picked = battlePickMode && battleDraft.some(item => Number(item.songId) === Number(song.songId));
-        return `<li><button type="button" class="song-row${picked ? ' picked' : ''}${songTooLong(song) ? ' too-long' : ''}" data-song-index="${index}"${battlePickMode ? ` aria-pressed="${picked}"` : ''}>${cover(song)}<span class="grow"><span class="song-title">${esc(song.title)}</span><span class="song-artist">${esc(lengthLabel(song.artist || '', song))}</span></span>${picked ? `<span class="badge lock">✓ ${esc(t('Choisi'))}</span>` : ''}</button></li>`;
-      }).join('')}</ul>` : `<p class="empty-copy">${esc(t('Aucune chanson trouvée.'))}</p>`)
+      + (songs.length ? `<ul class="catalog-list">${songs.map((song, index) => `<li>${songRow(song, index)}</li>`).join('')}</ul>` : `<p class="empty-copy">${esc(t('Aucune chanson trouvée.'))}</p>`)
       + (catalogMode === 'songs' && songs.length < totalSongs ? `<button type="button" class="btn wide" data-more style="margin-top:12px">${esc(t('Voir plus'))}</button>` : ''));
   }
 
@@ -5627,7 +5717,16 @@
     if (button.hasAttribute('data-retry')) { if (catalogRetryUntil <= Date.now()) reloadCatalog(); }
     else if (button.hasAttribute('data-back')) backToSelections();
     else if (button.hasAttribute('data-category-index')) showCategory(Number(button.dataset.categoryIndex));
-    else if (button.hasAttribute('data-song-index')) chooseSong(songs[Number(button.dataset.songIndex)]);
+    else if (button.hasAttribute('data-song-index')) {
+      const song = songs[Number(button.dataset.songIndex)];
+      if (catalogMode === 'sung') chooseSung(song, button); else chooseSong(song);
+    } else if (button.hasAttribute('data-sung-remove')) {
+      const song = songs[Number(button.dataset.sungRemove)];
+      confirmSung(t('Retirer « {title} » de la liste ?', { title: song.title }), '', t('Retirer'), () => post('/api/table/sung/remove', { songId: song.songId }));
+    } else if (button.hasAttribute('data-sung-erase')) {
+      confirmSung(t('Effacer cette liste ?'), sungOthers ? t('Elle disparaît de ce téléphone et reste sur l’autre.') : t('Tes chansons déjà chantées et le lien pour les retrouver disparaissent pour de bon.'),
+        t('Effacer'), () => post('/api/table/sung/forget', {}));
+    } else if (button.hasAttribute('data-sung-phone')) perform(button, openSungPhone);
     else if (button.hasAttribute('data-more')) showCategory(0, true);
   });
 

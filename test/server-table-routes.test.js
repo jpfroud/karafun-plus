@@ -598,7 +598,7 @@ test('paroles : la page de table reçoit les paroles, puis « réessaie dans une
 });
 
 // ---------------------------------------------------------------- « En solo » : un téléphone, une personne
-const SOLO_COOKIE_FORMAT = /^karaoke_solo_device=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=7776000; HttpOnly; SameSite=Lax$/;
+const SOLO_COOKIE_FORMAT = /^karaoke_solo_device=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax$/;
 
 test('« En solo » : invitation obligatoire, téléphone attaché par cookie, un seul inscrit par téléphone', async () => {
   const f = harness();
@@ -751,7 +751,7 @@ test('transfert : code et lien survivent à un redémarrage, seules leurs emprei
   assert.equal(r.body.id, alice.personId);
   assert.notEqual(r.body.token, alice.token);
   assert.deepEqual(plain(f.transferSnapshot()), [], 'code et lien utilisés : plus rien à sauvegarder');
-  assert.ok(f.sched.log.some(l => l.msg === 'Alice est désormais géré depuis un autre téléphone'));
+  assert.ok(f.sched.log.some(l => l.msg === 'Alice est maintenant géré depuis un autre téléphone'));
   r = await post(f, '/api/table/song', { ...alice, song: song(101, 'Ancien téléphone') });
   assert.equal(r.status, 403);
   assert.equal(r.body.code, 'PERSON_ACCESS');
@@ -1665,9 +1665,10 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
   // Un prénom par téléphone (18 décembre 2026) : ses deux routes ont leurs
   // propres cas (« un prénom par téléphone : routes du téléphone… »). Le lien
   // vers un autre navigateur aussi (phone-alerts-server.test.js), et le QR de
-  // table imprimé une seule fois (lasting-qr.test.js).
+  // table imprimé une seule fois (lasting-qr.test.js). « Déjà chantées » : sung-songs-server.test.js.
   const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/solo/open', '/api/table/enter', '/api/table/scan',
-    '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link'];
+    '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
+    '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link'];
   const listed = source.match(/p\.startsWith\('\/api\/table\/'\) && !\[([^\]]+)\]\.includes\(p\)/);
   assert.ok(listed, 'liste des routes à contrôle propre introuvable');
   assert.deepEqual(listed[1].replace(/\s+/g, ' ').split(',').map(x => x.trim().replace(/'/g, '')), ownControl,

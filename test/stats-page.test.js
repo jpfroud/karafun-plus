@@ -198,7 +198,7 @@ test('page des statistiques : chiffres clés, repères, graphiques et tableaux d
   const kpis = $('kpis').children;
   assert.equal(kpis.length, 8);
   assert.match(text(kpis[0]), /Attente moyenne par titre/);
-  assert.match(text(kpis[2]), /Équité de la rotation/);
+  assert.match(text(kpis[2]), /Équilibre des passages/);
   assert.ok($('insights').children.length >= 3);
   assert.match(text($('insights')), /Plus longue attente/);
   const ids = $('charts').children.map(c => c.getAttribute('id'));

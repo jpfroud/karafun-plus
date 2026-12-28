@@ -31,7 +31,7 @@ Téléphones des clients --HTTPS--> clients.exemple.fr --> caddy --> app:3001
 Gérants --HTTPS et mot de passe--> bar.exemple.fr    --> caddy --> app:3000
 Administrateur --tunnel SSH--> 127.0.0.1:3000 de l'hôte -------> app:3000
 Port 3001 : jamais publié. Pare-feu ufw : 22, 80 et 443 (443 aussi en UDP).
-PC du bar (Windows) : KaraFun et sa Télécommande, comme avant.
+PC du bar (Windows) : KaraFun et sa Télécommande, sans changement.
 ```
 
 Le serveur fait tourner deux conteneurs, décrits par `deploy/compose.yaml`. `caddy` reçoit tout le trafic d'Internet et obtient les certificats de Let's Encrypt. `app` est la file elle-même, en mode serveur.
@@ -305,6 +305,7 @@ Les secrets du déploiement :
 | Clé du bar | `data/staff-key`, dans le volume des données | jamais écrite au journal, qui n'en garde que l'empreinte ; renouvelable (section 13) |
 | Clé SSH privée | PC d'administration (`id_ed25519`) | protégée par sa phrase de passe |
 | `data/`, `journal/`, archives | volumes du serveur et `deploy/sauvegardes/` | prénoms, QR secrets, jetons, code KaraFun et jeton Spotify : privés |
+| « Déjà chantées » | `data/deja-chantees/`, dans le volume des données | un petit fichier par téléphone et par liste, avec le secret de son lien : privé ; compris dans la sauvegarde et la restauration ; créé seul, effacé après douze mois sans visite ; rien à régler |
 
 **Contrôle** : `git describe --tags --exact-match` affiche `vX.Y.Z`. `docker compose config --quiet` n'affiche rien, `stat -c '%a' .env` affiche `600`, et `grep -c -e '<' -e remplacer -e 'X\.Y\.Z' -e 'exemple\.fr' .env`, tapé tel quel, affiche `0` : aucune valeur d'exemple ne reste. La commande `awk` affiche `noms concordants`.
 

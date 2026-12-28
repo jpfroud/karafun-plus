@@ -80,6 +80,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/staff-phones.js` | mode PC : clés des téléphones du bar, valables après un redémarrage |
 | `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
+| `lib/sung-songs.js` | « Déjà chantées » : les chansons d'un téléphone, d'une soirée à l'autre, et son lien personnel |
 | `public/alerts.js` | ce qui s'annonce à un chanteur, et ses mots : lu par la page des clients et par le serveur |
 | `server-update.js`, `deploy/update-agent.py` | mise à jour depuis la page du bar, en mode serveur |
 
@@ -173,6 +174,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/staff-phones.json` | mode PC : empreintes des clés des téléphones du bar |
 | `data/ecrans.json` | empreintes des accès des écrans de salle, reliés et éteints |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
+| `data/deja-chantees/` | « Déjà chantées » : une liste par téléphone, sans prénom ; oubliée après douze mois sans visite |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |
 
 `journal/` garde les échanges avec KaraFun et le journal du serveur, pour le dépannage.

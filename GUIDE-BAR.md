@@ -272,6 +272,11 @@ Si l'ancien téléphone est perdu, éteint ou déchargé, le bar obtient le mêm
 
 La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette personne, tout en lui laissant les autres qu'il gère. Le QR de la table ne donne pas à lui seul le droit de modifier les chansons des autres.
 
+**« Déjà chantées ».** Un habitué voit dans « Catalogue » les chansons que son téléphone a déjà chantées chez toi, même un autre soir, et les redemande d'un geste. Tu n'as rien à régler, et tu ne vois pas ces listes.
+
+- **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. L'ancien téléphone est perdu et le lien n'a pas été gardé : la liste ne se retrouve pas.
+- **« Je ne vois rien »** : la liste paraît après une première chanson finie. Les chansons d'une personne ajoutée « sans téléphone » n'y vont pas.
+
 **Faire scanner sa table.** Juste après sa première inscription, un téléphone de table affiche la carte « Fais scanner ta table » : le QR de la table en grand, et « Partager le lien » pour l'envoyer par message. Les autres personnes de la table le scannent avec leur téléphone pour s'inscrire elles-mêmes et choisir leurs chansons : le bar n'a plus à montrer le QR à chacun. ✕ la replie en une ligne, le lien « Faire scanner ma table », en haut de « Ma table » ; elle l'est aussi à la prochaine ouverture de la page.
 
 Un nouveau téléphone qui scanne une table déjà commencée voit d'abord « Bienvenue à ta table ! » (le nom de la table reste en haut de la page) et le bouton « Rejoindre la table », puis le lien « Déjà inscrit par un autre téléphone ? ».
@@ -301,7 +306,7 @@ Tu les colles sur les tables, et tu n'y touches plus : ils marchent à chaque so
 
 Quelqu'un qui a gardé la photo du QR peut s'inscrire sans être là : la règle « Je suis là » et « Renouveler les QR » servent à ça.
 
-Le QR porte l'adresse de ta file. Sur un PC, une adresse du Wi-Fi peut changer, et il faudrait réimprimer : un domaine à toi est plus sûr. Tu n'as rien préparé ? Rien ne change : les QR du soir marchent comme avant.
+Le QR porte l'adresse de ta file. Sur un PC, une adresse du Wi-Fi peut changer, et il faudrait réimprimer : un domaine à toi est plus sûr. Tu n'as rien préparé ? Rien ne change : les QR du soir marchent toujours.
 
 ### Personnes seules : le groupe « En solo »
 
@@ -427,7 +432,7 @@ Une seule file : **la personne qui attend depuis le plus longtemps chante**. Rie
 
 - **Depuis quand on attend.** Depuis la fin de son dernier titre, qu'on ait déjà un titre en liste ou qu'on le choisisse plus tard : personne n'a besoin de remplir sa liste d'avance, et en préparer cinq n'avance à rien. Pour une première chanson, depuis sa demande.
 
-- **Avance d'une première chanson** (réglage « Avance d’une première chanson », 45 minutes au départ, de 0 à 120). Une première chanson de la soirée, ou un retour après une longue pause, passe comme après 45 minutes d'attente, pas plus : devant ceux qui ont quitté la scène depuis moins de 45 minutes, derrière les autres. Quelqu'un qui attend depuis plus longtemps que l'avance n'est donc plus doublé par une demande faite après la sienne. À 0 : dans l'ordre des demandes, sans avance. À 120 : une arrivée passe presque toujours la première.
+- **Avance d'une première chanson** (réglage « Avance d’une première chanson », 45 minutes au départ, de 0 à 120). Une première chanson de la soirée, ou un retour après une longue pause, passe comme après 45 minutes d'attente, pas plus : devant ceux qui ont quitté la scène depuis moins de 45 minutes, derrière les autres. Une nouvelle demande ne double donc pas quelqu'un qui attend depuis plus longtemps que l'avance. À 0 : dans l'ordre des demandes, sans avance. À 120 : une arrivée passe presque toujours la première.
 
 - **Après avoir chanté, on prend la dernière place.** Personne ne chante deux fois pendant l'attente d'un autre, sauf le prochain annoncé (il ne bouge plus), tes gestes (« Priorité », déplacements, « Pas prêt »), l'espacement (trois chansons au moins entre deux montées sur scène d'une même personne, invitée d'un duo comprise, tant que quelqu'un de plus reposé peut chanter) et les bonus.
 
@@ -439,13 +444,13 @@ Une seule file : **la personne qui attend depuis le plus longtemps chante**. Rie
 
 - **Alterner les tables** (case cochée au départ, sous l'avance). Quand une table vient de chanter et que la personne suivante est de la même table, la première personne d'une autre table passe entre les deux, si son attente a commencé au plus une chanson après ; la personne retardée chante juste après elle. Rien ne bouge quand cela ne ferait que déplacer deux passages de suite d'une même table. Le prix : la personne retardée voit parfois quelqu'un chanter deux fois pendant son attente.
 
-  Soirées des 18 et 19 décembre 2026 rejouées : 23 → 17 et 10 → 6 passages de suite d'une même table, pour un cas de plus de « vu deux fois » chaque soir, et des attentes déplacées de quelques minutes (les membres d'une grande table attendent un peu plus, ceux des petites tables un peu moins). Quand une table fait la moitié des chanteurs, la case ne change presque rien. Décochée : seule l'attente compte.
+  Les membres d'une grande table attendent un peu plus, ceux des petites tables un peu moins. Quand une table fait la moitié des chanteurs, la case ne change presque rien. Décochée : seule l'attente compte.
 
 - **Premiers passages d'abord** (case décochée au départ). Cochée, une personne qui n'a pas encore chanté ce soir passe avant celles qui ont déjà chanté, au lieu de passer comme après l'avance ; un duo avec quelqu'un qui a déjà chanté n'est pas un premier passage.
 
   Une exception : juste après un passage de sa propre table, une personne d'une autre table qui attendait déjà passe entre les deux, et une table arrivée d'un coup alterne donc avec ceux qui attendaient.
 
-  À garder pour un soir calme : un soir d'affluence, chaque arrivée retarde ceux qui attendent déjà (soirée du 18 décembre 2026 rejouée avec la case cochée : 11 personnes au lieu de 6 restent une heure sans monter sur scène, et la plus longue attente passe de 90 à 110 minutes).
+  À garder pour un soir calme : un soir d'affluence, chaque arrivée retarde ceux qui attendent déjà, et des habitués peuvent rester longtemps sans monter sur scène.
 
 - **Bonus et malus.** Un niveau vaut 10 minutes d'avance ou de retard (voir « Bonus et malus » plus bas).
 
@@ -457,9 +462,7 @@ Une seule file : **la personne qui attend depuis le plus longtemps chante**. Rie
 
 - **Le lendemain.** Tes réglages valent pour la soirée : la nouvelle soirée automatique du matin remet les options par défaut. « Remettre les options par défaut » (« Plus » → « Fin de soirée ») ramène 45 minutes d'avance, « Alterner les tables » cochée et « Premiers passages d’abord » décochée, sauf si tu as enregistré les tiennes.
 
-Pourquoi cette règle (soirée du 18 décembre 2026, 40 inscrits) : avec les tours d'avant la v4.0, les premiers passages passaient toujours d'abord, sans limite, et l'attente de quelqu'un repartait de zéro quand sa liste avait été vide ; des habitués ont attendu plus d'une heure et demie pendant que d'autres chantaient deux ou trois fois, et l'ordre ne s'expliquait à personne.
-
-**« Chacun son tour », « Tables à tour de rôle » et « Compromis » n'existent plus** depuis la v4.4.0. Une soirée ou des options par défaut réglées sur l'un d'eux passent toutes seules dans la file d'attente : personne ne perd sa place, son titre ni son duo, et les lignes que tu as placées restent. La page du bar te le dit une fois ; touche « J’ai compris ».
+Si la page du bar te dit que l'ordre de passage que tu avais choisi n'existe plus, touche « J’ai compris » : la file d'attente prend la suite, et personne ne perd sa place, son titre ni son duo.
 
 ### Bouton « Refaire l'ordre »
 
@@ -532,7 +535,7 @@ La suite décrit les cas particuliers. Elle sert surtout à comprendre une ligne
 **Un titre de la file déjà chargé dans KaraFun** (pas encore commencé) fait exception : « Priorité » (même sur le premier passage) ouvre la question « Faire passer Léa avant « titre » ? », avec trois choix.
 
 - **Avant « titre »** : le titre sort de KaraFun (la ligne affiche « Sort de KaraFun »), Léa part dès que KaraFun l'a vraiment retiré, et le titre retiré repasse juste après elle, sans perdre son tour (repère « Après la priorité » ; ce n'est pas un « Pas prêt » de la personne, son téléphone ne le lui reproche pas, son « Je suis là » tient).
-- **Juste après « titre »** : comme avant, Léa passe juste après ce titre, et le message le dit (pas proposé sur le premier passage, qui y est déjà).
+- **Juste après « titre »** : Léa passe juste après ce titre, et le message le dit (pas proposé sur le premier passage, qui y est déjà).
 - **Annuler** (ou Échap, ou Retour) : rien ne change.
 
 La question n'est posée que si le retrait est possible pour cette ligne ; sinon « Priorité » fait directement passer Léa juste après le titre chargé. Il n'est pas possible, et rien n'est retiré, quand rien ne partirait ensuite vers KaraFun : envoi automatique coupé (par toi, après une sauvegarde impossible ou parce que KaraFun refuse l'ajout de titres), Battle qui retient les envois (une Battle qui attend seulement une place laisse passer Léa d'abord), envoi interrompu à vérifier dans KaraFun. Il ne l'est pas non plus quand un réglage de KaraFun interdit les retraits (« Rotation des chanteurs » activée, `FileKaraoke-…` pas administrateur).
@@ -603,7 +606,7 @@ Si tu donnes « Priorité » à quelqu'un d'autre pendant que la priorité de L�
 
 Si la priorité de Léa prend fin pendant qu'elle attend ainsi (« Pas prêt », son titre retiré, Léa part), le titre retiré prend sa place, juste après la nouvelle ; si le passage de Léa revient de KaraFun sans être chanté (« Pas prêt » sur son titre chargé, absente à l'appel, titre passé dans KaraFun) ou en est retiré pour une autre priorité, le titre retiré reste le prochain, ou suit cette autre priorité : il ne passe jamais derrière une nouvelle table.
 
-Si son chanteur change l'ordre de sa liste pendant qu'il attend, ou si lui ou toi retirez ce titre alors qu'il en a un autre, ou s'il le remplace par un autre, le titre désormais en tête de sa liste garde cette place ; une ligne que tu glisses juste après la priorité se place après lui et les autres lignes gardées ; si tu le déplaces toi-même plus bas, sa place est celle que tu lui donnes ; si la priorité prend fin ensuite, « Annuler » ce déplacement ou « Refaire l'ordre » lui rend la tête.
+Si son chanteur change l'ordre de sa liste pendant qu'il attend, ou si lui ou toi retirez ce titre alors qu'il en a un autre, ou s'il le remplace par un autre, le titre alors en tête de sa liste garde cette place ; une ligne que tu glisses juste après la priorité se place après lui et les autres lignes gardées ; si tu le déplaces toi-même plus bas, sa place est celle que tu lui donnes ; si la priorité prend fin ensuite, « Annuler » ce déplacement ou « Refaire l'ordre » lui rend la tête.
 
 Si tu glisses plus bas la priorité elle-même, le titre retiré reprend la tête, comme si elle avait pris fin, et elle devient une ligne placée à l'endroit choisi, au plus haut juste après les lignes gardées ; « Annuler » lui rend la tête, le titre retiré juste derrière elle.
 
@@ -715,11 +718,11 @@ L'auteur lit sous son titre « Sans réponse avant ton tour, tu chanteras seul �
 
 **Demande vue ou pas encore vue.** Une demande ou une invitation de duo est « vue » quand sa fenêtre s'est affichée sur le téléphone qui gère la personne, page ouverte. Le demandeur lit sous sa demande « Mel l'a vue » ou « Mel ne l'a pas encore vue : va lui en parler ! » ; une invitation en attente affiche « invitation pas encore vue ». Sur « Scène », la liste des demandes en attente marque en orange « pas encore vue par … » : c'est le moment d'aller prévenir la personne. Un téléphone verrouillé ou une page fermée ne reçoit rien.
 
-**Seul le téléphone qui gère une personne peut répondre pour elle.** Les autres téléphones de la table ne montrent que leurs propres chanteurs. Pour répondre depuis un autre téléphone, il faut d'abord reprendre la personne : « Voir toute la table », puis « C'est moi » à côté de son prénom. Le code à 4 chiffres vient du téléphone qui la gère, ou du bar (« Donner un chanteur à un autre téléphone », en bas d'« Accueil », à déplier). Le 2 octobre, Mel voyait la demande de JP sur un téléphone qui ne la gérait pas, sans aucun bouton.
+**Seul le téléphone qui gère une personne peut répondre pour elle.** Les autres téléphones de la table ne montrent que leurs propres chanteurs. Pour répondre depuis un autre téléphone, il faut d'abord reprendre la personne : « Voir toute la table », puis « C'est moi » à côté de son prénom. Le code à 4 chiffres vient du téléphone qui la gère, ou du bar (« Donner un chanteur à un autre téléphone », en bas d'« Accueil », à déplier).
 
 ### Refus de duo motivé
 
-Sur le téléphone de l'invitée, **« Refuser » une invitation de duo** ouvre « Que dire à {prénom} ? » : trois réponses toutes faites, qui envoient d'un appui (🤔 Je ne la connais pas bien, 😅 Trop dur pour moi, 🙏 Pas cette fois, merci !), un **petit mot** de 80 caractères au plus avec « Envoyer », et **« Refuser sans rien dire »**, qui refuse comme avant. « Retour » revient à l'invitation, sans perdre le petit mot commencé. L'invitant lit la réponse et le petit mot dans la barre en haut de sa page (et en notification, page cachée). L'invitant est aussi prévenu quand l'invitée **accepte** (« … accepte de chanter … avec … »).
+Sur le téléphone de l'invitée, **« Refuser » une invitation de duo** ouvre « Que dire à {prénom} ? » : trois réponses toutes faites, qui envoient d'un appui (🤔 Je ne la connais pas bien, 😅 Trop dur pour moi, 🙏 Pas cette fois, merci !), un **petit mot** de 80 caractères au plus avec « Envoyer », et **« Refuser sans rien dire »**, qui refuse sans message. « Retour » revient à l'invitation, sans perdre le petit mot commencé. L'invitant lit la réponse et le petit mot dans la barre en haut de sa page (et en notification, page cachée). L'invitant est aussi prévenu quand l'invitée **accepte** (« … accepte de chanter … avec … »).
 
 Une demande « **Duo ?** », où quelqu'un propose de chanter sur le titre d'une personne, se refuse toujours d'un appui, sans raison, avec le message d'avant (« {prénom} préfère chanter « {titre} » sans {personne}. ») : les trois réponses parlent de la chanson proposée, pas d'un titre qu'on a choisi soi-même.
 
@@ -769,7 +772,7 @@ Sur un titre que le bar garde à sa place (« Priorité », ligne que tu as plac
 
 Quand la file ne prendrait pas d'elle-même le titre de l'auteur à cette place (nouvelle arrivée depuis l'annonce, par exemple), le candidat est jugé seul : présent et prêt, il ne chante dans aucun passage repoussé par « Pas prêt », ne vient pas de chanter, n'a pas atteint le plafond du tour, n'y a pas déjà chanté alors que l'auteur non, et n'a pas déjà chanté un de ses titres quand l'auteur passe pour la première fois.
 
-L'auteur et le choisi sont prévenus (pas les autres candidats), et le passage annoncé garde sa place, comptée comme avant (un passage pris avant son tour reste une avance sur le tour suivant) ; seul le titre qui part est complété d'office, les autres appels attendent leur tour.
+L'auteur et le choisi sont prévenus (pas les autres candidats), et le passage annoncé garde sa place, avec le même compte (un passage pris avant son tour reste une avance sur le tour suivant) ; seul le titre qui part est complété d'office, les autres appels attendent leur tour.
 
 **Sans candidat qui convienne, le titre part en solo** au nom de l'auteur seul : la demande se ferme à l'accusé de KaraFun, l'auteur est prévenu (« Personne n'a rejoint le duo de … », ou « Aucun candidat ne pouvait chanter tout de suite » quand il en avait), ses candidats aussi (leur candidature est close), et le journal du bar le note. Pendant l'envoi, plus personne ne peut postuler ni être choisi.
 
@@ -889,13 +892,13 @@ Après les résultats, la file reste en pause : félicite les gagnants, puis tou
 
 Dans le panneau « Battle KaraFun », « Lancer une Battle sans vote » permet au bar de chercher un titre et de le programmer directement : il est ajouté en mode Battle après le prochain passage annoncé, comme après un vote réussi. Le délai entre Battles ne s'applique pas à cette décision du bar, mais il redémarre à la fin de cette Battle. Un vote en cours est alors remplacé.
 
-Lors de l'essai local du 28 septembre 2026, KaraFun a explicitement refusé la commande d'ajout Battle de la télécommande et annonçait que le type Battle n'était pas autorisé. L'application signale désormais immédiatement ce refus, sans prétendre que l'ajout a réussi. Dans cette situation, le bar doit organiser la Battle manuellement dans KaraFun ou fermer la demande ; les droits du compte et l'abonnement Pro restent à vérifier sur place.
+KaraFun peut refuser l'ajout d'une Battle depuis la télécommande. L'application te le dit aussitôt. Dans ce cas, le bar doit organiser la Battle manuellement dans KaraFun ou fermer la demande ; les droits du compte et l'abonnement Pro restent à vérifier sur place.
 
-Seuls certains titres sont [compatibles avec le mode Battle](https://www.karafun.fr/help/windows_582.html), et le mode Battle d'un **duo** se fait sur une de ses voix : KaraFun le code autrement que pour un titre à une voix. Le 10 octobre, « Sarà perché ti amo » (un duo) est ainsi arrivé deux fois en **chanson normale** : l'application demandait le mode des titres à une voix, que KaraFun ignore sur ce titre sans rien dire.
+Seuls certains titres sont [compatibles avec le mode Battle](https://www.karafun.fr/help/windows_582.html), et le mode Battle d'un **duo** se fait sur une de ses voix : KaraFun le code autrement que pour un titre à une voix.
 
-Depuis le 25 décembre 2026, l'application demande le mode que le catalogue de KaraFun donne au titre choisi : un titre à une voix, un duo ou un titre dont les voix portent un nom (« Les démons de minuit ») part directement en Battle, sur sa première voix, même s'il n'est jamais passé par la file.
+L'application demande le mode que le catalogue de KaraFun donne au titre choisi : un titre à une voix, un duo ou un titre dont les voix portent un nom (« Les démons de minuit ») part directement en Battle, sur sa première voix, même s'il n'est jamais passé par la file.
 
-Si KaraFun ajoute malgré tout le titre choisi en chanson normale pendant l'attente de sa confirmation, et qu'il reste ainsi plus d'une seconde et demie, l'application le **passe elle-même en mode Battle** sur la première voix du duo (droit « Gérer la file d'attente »), comme tu l'as fait à la main ce soir-là, et la Battle est confirmée dès que KaraFun l'accepte ; le panneau Battle le dit pendant ce temps (« … sur la voix « Angela Brambati » »).
+Si KaraFun ajoute malgré tout le titre choisi en chanson normale pendant l'attente de sa confirmation, et qu'il reste ainsi plus d'une seconde et demie, l'application le **passe elle-même en mode Battle** sur la première voix du duo (droit « Gérer la file d'attente »), comme tu le ferais à la main, et la Battle est confirmée dès que KaraFun l'accepte ; le panneau Battle le dit pendant ce temps (« … sur la voix « Angela Brambati » »).
 
 Rien n'est jamais retiré de KaraFun d'office. Si KaraFun refuse ou ne suit pas dans les 15 secondes, ou pour un titre à une voix qu'il refuse en Battle, la demande attend le bar avec la consigne : passe le titre en mode Battle dans KaraFun (la page reconnaît alors la Battle et la suite reprend comme d'habitude), ou retire-le et touche « Ne pas lancer cette fois » sur l'écran « Scène », puis lance au besoin une Battle sans vote sur un autre titre depuis « Plus » (elle est refusée tant que la demande reste ouverte).
 
@@ -1006,7 +1009,7 @@ Avant l'envoi à KaraFun, les pistes du titre ne sont pas encore connues : la fi
 
 **Interrupteur.** « Plus » → « Règles de la soirée » → « Durée et réglages des titres », puis « Les chanteurs peuvent régler leurs titres (tonalité, tempo, guide, chœurs) ». Il est activé par défaut et s'enregistre seul ; la nouvelle soirée automatique du matin le réactive, comme toutes les options. Coupé, le bouton disparaît des téléphones en quelques secondes et leurs demandes sont refusées ; les réglages déjà faits restent appliqués, et le bar garde ses propres réglages. La ligne sous l'interrupteur dit ce que KaraFun a accepté, refusé ou laissé sans réponse depuis la dernière connexion (une reconnexion repart de zéro), et les droits qui lui manquent.
 
-**Comment c'est appliqué.** Les réglages partent avec le titre lors de son ajout à KaraFun. Pour un titre déjà chargé, ils remplacent ceux du titre dans KaraFun (droit « Gérer la file d'attente »), avec le même nom affiché et le même mode Battle. Si KaraFun les a ignorés, ils sont envoyés une seule fois quand KaraFun a chargé le titre (prêt à lancer) ou au début de la lecture (droit « Personnaliser la chanson en cours ») ; jamais sur l'annonce du titre, avant son chargement. Chaque voix guide reçoit son propre réglage : en duo, la seconde voix ne suit plus la première (une sauvegarde d'une ancienne version reprend la seconde voix d'un duo au même réglage que la première, comme avant). La relance ⏮ garde les réglages du titre.
+**Comment c'est appliqué.** Les réglages partent avec le titre lors de son ajout à KaraFun. Pour un titre déjà chargé, ils remplacent ceux du titre dans KaraFun (droit « Gérer la file d'attente »), avec le même nom affiché et le même mode Battle. Si KaraFun les a ignorés, ils sont envoyés une seule fois quand KaraFun a chargé le titre (prêt à lancer) ou au début de la lecture (droit « Personnaliser la chanson en cours ») ; jamais sur l'annonce du titre, avant son chargement. Chaque voix guide reçoit son propre réglage : en duo, la seconde voix ne suit plus la première (une sauvegarde d'une ancienne version reprend la seconde voix d'un duo au même réglage que la première). La relance ⏮ garde les réglages du titre.
 
 **Chaque titre repart de zéro.** Un réglage ne suit jamais le titre suivant : quand KaraFun charge un titre, la file vérifie une fois que la tonalité et le tempo sont à 0 et chaque voix guide du titre coupée, sauf ce que ce titre règle lui-même ; les chœurs reviennent à la valeur habituelle du KaraFun seulement si le titre précédent les avait changés. Seul ce qui diffère est envoyé : un KaraFun qui remet déjà tout à zéro ne reçoit rien de plus.
 
@@ -1094,7 +1097,7 @@ Une fois l'heure fixée, l'écran Scène rappelle « Fermeture 02:00 » avec un 
 
 Un titre compte s'il peut commencer au moins une demi-chanson avant l'heure (estimation sur la durée moyenne mesurée des titres, plus le temps mesuré entre deux titres, une dizaine de secondes, compté à chaque passage, et sur la durée du titre en cours donnée par le catalogue de KaraFun). Le temps entre deux titres se lit dans « Plus » → « KaraFun » → « Diagnostic KaraFun ».
 
-Les clients peuvent **toujours ajouter des titres**, même quand la file est complète jusqu'à la fermeture ou que l'heure est passée : c'est la rotation qui décide qui passe encore avant l'heure (quelqu'un qui arrive et n'a pas encore chanté peut passer devant un second titre). Leur téléphone l'explique.
+Les clients peuvent **toujours ajouter des titres**, même quand la file est complète jusqu'à la fermeture ou que l'heure est passée : c'est l'ordre de la file qui décide qui passe encore avant l'heure (quelqu'un qui arrive et n'a pas encore chanté peut passer devant un second titre). Leur téléphone l'explique.
 
 « +10 min », « +15 min », « +30 min » décalent l'heure pour une dernière chanson réclamée ; « Retirer » supprime l'annonce. « Nouvelle soirée » efface l'heure, et une heure oubliée cesse de compter six heures après. Réordonne ou retire les derniers titres dans la file comme d'habitude (« Priorité », glisser-déposer, « Retirer »).
 
@@ -1165,7 +1168,7 @@ Les personnes de la veille encore inscrites, sans activité depuis, portent le r
 
 Tant que des personnes d'avant la coupure ont des titres, l'envoi automatique reste suspendu, et la lecture automatique aussi si l'un de leurs titres était déjà dans KaraFun : réactive-les une fois la file vérifiée.
 
-**L'interrupteur « Nouvelle soirée automatique le matin »** (« Plus » → « Fin de soirée ») est allumé par défaut. Coupé, rien ne se clôt seul : fais « Supprimer toutes les tables » à la fermeture, comme avant ; la phrase sous ce bouton le rappelle.
+**L'interrupteur « Nouvelle soirée automatique le matin »** (« Plus » → « Fin de soirée ») est allumé par défaut. Coupé, rien ne se clôt seul : fais « Supprimer toutes les tables » à la fermeture ; la phrase sous ce bouton le rappelle.
 
 **Événement en journée ou de plus d'une nuit.** Rien à régler dans ces deux cas :
 
@@ -1194,7 +1197,7 @@ Le bouton de l'alerte (« Fin de soirée » ou « Mise à jour ») mène au pann
 
 Réservées au bar, jamais montrées aux clients : page du bar → onglet « Plus » → « Statistiques et journal » → « Statistiques des soirées » (ou `/stats?key=<clé du bar>`). La soirée en cours se met à jour toutes les 15 secondes ; le menu « Soirée » ouvre aussi chaque soirée archivée (toutes sont gardées). Le menu « Repère » met en avant une table ou une personne et affiche son détail (titres demandés, attentes, passages).
 
-- **Chiffres clés** : attente moyenne par titre, chansons par heure, équité de la rotation (indice de 0 à 1 ; 1 = tout le monde au même rythme par heure de présence, avec la valeur corrigée des bonus et malus ; seuls comptent ceux qui ont chanté ou avaient un titre en attente pendant leur présence au karaoké, avant l'heure de fermeture : un titre ajouté après elle ne fait pas baisser l'indice ; de même pour le nombre de chanteurs), part de temps mort, chanteurs, duos, Battles.
+- **Chiffres clés** : attente moyenne par titre, chansons par heure, équilibre des passages (indice de 0 à 1 ; 1 = tout le monde au même rythme par heure de présence, avec la valeur corrigée des bonus et malus ; seuls comptent ceux qui ont chanté ou avaient un titre en attente pendant leur présence au karaoké, avant l'heure de fermeture : un titre ajouté après elle ne fait pas baisser l'indice ; de même pour le nombre de chanteurs), part de temps mort, chanteurs, duos, Battles.
 
 - **Repères automatiques** : quelques phrases sur ce qui ressort (table qui a attendu plus que la moyenne, cause principale des temps morts, plus longue attente, personnes qui n'ont jamais chanté…).
 
@@ -1206,9 +1209,9 @@ Réservées au bar, jamais montrées aux clients : page du bar → onglet « Plu
 
   Les heures de l'axe s'espacent selon la largeur de l'écran ; quand un graphique couvre plus de 20 heures, le jour précède l'heure (« dim. 14:00 »). Survole ou touche une marque pour lire ses valeurs ; « Tableau » donne les mêmes chiffres sans graphique. Le tableau « Tous les chanteurs » se trie en touchant ses en-têtes. Le thème clair ou sombre se choisit en haut de la page.
 
-- **Attentes** : deux lectures. L'attente **par titre** (chiffres clés, graphiques, plus longue attente) suit la rotation : elle part de la fin du passage précédent de la personne avec un de ses titres, ou du moment où elle a eu un titre en liste, sans compter le temps où elle n'avait aucun titre ; changer, remplacer ou remonter un titre sans qu'un passage parte entre-temps ne la relance pas (un départ, « Vider toutes les chansons » ou un titre retiré faute de « Je suis là », si), et chanter en invité d'un duo ne la remet pas à zéro, puisque la rotation ne compte pas ce passage comme son tour.
+- **Attentes** : deux lectures. L'attente **par titre** (chiffres clés, graphiques, plus longue attente) suit l'ordre de passage : elle part de la fin du passage précédent de la personne avec un de ses titres, ou du moment où elle a eu un titre en liste, sans compter le temps où elle n'avait aucun titre ; changer, remplacer ou remonter un titre sans qu'un passage parte entre-temps ne la relance pas (un départ, « Vider toutes les chansons » ou un titre retiré faute de « Je suis là », si), et chanter en invité d'un duo ne la remet pas à zéro, puisque ce passage ne compte pas comme son tour.
 
-  La fiche de chaque personne et le tableau « Tous les chanteurs » donnent aussi la plus longue attente **sans monter sur scène**, invité compris : quelqu'un qui n'a chanté qu'en invité y a son attente, depuis l'acceptation du duo. Soirée du 15 octobre : le titre « L'aventurier » a attendu 81 min, mais sa chanteuse était montée sur scène en invitée 45 min après son passage précédent ; le repère « Plus longue attente » le précise.
+  La fiche de chaque personne et le tableau « Tous les chanteurs » donnent aussi la plus longue attente **sans monter sur scène**, invité compris : quelqu'un qui n'a chanté qu'en invité y a son attente, depuis l'acceptation du duo. Exemple : un titre a attendu 80 minutes, mais sa chanteuse est montée sur scène en invitée entre-temps ; le repère « Plus longue attente » le précise.
 
   L'attente **nette**, dans le fichier téléchargé, retire les « Pas prêt » de la personne.
 
@@ -1408,7 +1411,7 @@ Sur ton propre serveur seulement. Une personne de confiance peut voir de loin si
 
 **Arrêter** : « Arrêter le suivi », quand tu veux. Plus rien ne part aussitôt. Pour reprendre, il faut un nouveau code.
 
-Si le service tombe en panne, la carte le dit et ton karaoké continue comme avant.
+Si le service tombe en panne, la carte le dit et ton karaoké continue normalement.
 
 ## Sauvegarde et reprise après incident
 
@@ -1470,7 +1473,7 @@ Chez un hébergeur, fermer la soirée déconnecte aussi KaraFun ; la soirée sui
 
 Pour trouver la télécommande, la file lit une page du site de KaraFun. Ce site n'accepte qu'un petit nombre de lectures par heure depuis une même connexion Internet ; sur un serveur Linux, celle du serveur, pas celle du bar. Au-delà, il refuse tout jusqu'à l'heure pile suivante (20:00, 21:00…).
 
-Le 2 octobre, la file réessayait toutes les 5 s pendant que KaraFun était fermé : la limite était atteinte en quelques minutes, et le bar n'a pas pu se connecter avant 20:00. Désormais :
+Pour ne pas atteindre cette limite :
 
 - La file lit cette page **12 fois par heure au plus**. Ses essais automatiques en prennent 9 au plus. Les 3 autres sont gardées pour le démarrage, tes clics « Connecter » / « Reconnecter » et un nouveau code.
 
@@ -1508,7 +1511,7 @@ Une coupure d'Internet, même longue, ne fait pas oublier cette adresse : la fil
 
 Si KaraFun refuse cette adresse (sa session est finie, KaraFun fermé), la file relit la page une seule fois : KaraFun relancé, elle se reconnecte seule ; KaraFun toujours fermé, elle fait ses essais rapides puis s'arrête jusqu'au prochain « Reconnecter ».
 
-Si l'adresse gardée mène à une session vide après la coupure d'une connexion qui marchait (la connexion s'ouvre puis se referme aussitôt : KaraFun a fini cette session, comme les 2, 3 et 4 décembre), la file relit la page tout de suite : si KaraFun a ouvert une nouvelle session, elle s'y reconnecte en quelques secondes, sans clic.
+Si l'adresse gardée mène à une session vide après la coupure d'une connexion qui marchait (la connexion s'ouvre puis se referme aussitôt : KaraFun a fini cette session), la file relit la page tout de suite : si KaraFun a ouvert une nouvelle session, elle s'y reconnecte en quelques secondes, sans clic.
 
 Si la page ne donne pas de nouvelle adresse (KaraFun qui rouvre sa session un peu plus tard ou en train de redémarrer, KaraFun quitté sans fermer sa session, PC du bar privé d'Internet, KaraFun qui ne rejoint plus sa Télécommande, page refusée), la file continue de réessayer son adresse et relit la page encore deux fois, environ 1 min puis 3 min après la coupure (15 s après une lecture restée sans réponse du site de KaraFun) : elle se reconnecte seule dès que KaraFun a rouvert sa session. Ces lectures comptent parmi les 9 essais automatiques de l'heure : elles n'ont pas lieu pendant une limite de KaraFun, ni s'il n'en reste qu'un (gardé pour les autres relances).
 
