@@ -98,6 +98,15 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
       await openList(single.page);
       await fits(single.page, '.sung-list button, .sung-tools button', `${what} une chanson`);
       await photo(single.page, `${what}-liste-1`);
+      // La page du lien : la même phrase pour une chanson et pour plusieurs.
+      for (const [from, title] of [[single, lang === 'fr' ? '1 chanson déjà chantée ici' : '1 song already sung here'],
+        [one, lang === 'fr' ? '100 chansons déjà chantées ici' : '100 songs already sung here']]) {
+        await fresh.page.goto(`${bar.base}/deja-chantees#${from.secret()}`);
+        await fresh.page.reload();
+        await fresh.page.waitForSelector('#go:visible');
+        assert.deepEqual([await fresh.page.textContent('#title'), await fresh.page.textContent('#text')],
+          [title, lang === 'fr' ? 'Cette liste sera aussi sur ce téléphone.' : 'This list will be on this phone too.']);
+      }
       for (const { errors } of [one, fresh, single]) assert.deepEqual(errors, []);
     }
 
