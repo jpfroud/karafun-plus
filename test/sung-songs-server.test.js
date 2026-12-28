@@ -232,7 +232,9 @@ test('8 : passée tout de suite, retirée avant de partir, Battle, titre de Kara
   await max.ok(`/api/search?${new URLSearchParams({ table: me.table, access: me.access, q: f.title })}`);
   await bar.staff('battle/launch', { song: f });
   await until(() => bar.fake.state().queue.some(item => item.songId === f.songId), 'Battle dans KaraFun');
-  await bar.staff('kf', { action: 'play' });
+  // Refusé tant que l'application n'a pas lu la confirmation de KaraFun.
+  const play = `/api/staff/kf?key=${encodeURIComponent(bar.key)}`;
+  await until(async () => (await bar.http(play, { body: { action: 'play' } })).status === 200, 'Battle lancée');
   await sleep(2200);
   bar.fake.skip();
   await sleep(400);
