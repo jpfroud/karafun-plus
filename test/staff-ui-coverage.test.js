@@ -1826,6 +1826,13 @@ test('tables : tuiles, QR en grand, création, détails enregistrés seuls, bonu
   page.world.nextTableId = '3';
   await page.poll();
 
+  // Regression: chasse du 28 décembre 2026 — « 1 places ».
+  page.world.tables.find(table => table.id === '2').headcount = 1;
+  await page.poll();
+  assert.equal(card('2').querySelector('.occupancy').textContent, '1 actif / 1 inscrit / 1 place');
+  page.world.tables.find(table => table.id === '2').headcount = 2;
+  await page.poll();
+
   // Détails : nom et places enregistrés seuls, avec confirmation à côté.
   await page.click(card('2').querySelector('[data-table-more]'));
   assert.equal(page.$('tableSheet').open, true);

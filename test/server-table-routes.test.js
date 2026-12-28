@@ -1153,8 +1153,11 @@ test('recherche KaraFun : requête trop courte, KaraFun absent ou en erreur', as
   f.setBridge({ ready: false, connected: false, search: async q => { asked.push(q); throw new Error('délai dépassé'); } });
   r = await get(f, '/api/search?q=%20abba%20');
   assert.equal(r.status, 502);
-  assert.equal(r.body.error, 'Recherche KaraFun impossible : délai dépassé');
-  assert.deepEqual(asked, ['abba']);
+  // Au téléphone, une phrase et quoi faire ; la raison technique va au journal.
+  assert.equal(r.body.error, 'La recherche KaraFun ne répond pas pour le moment. Réessaie dans un instant.');
+  await get(f, '/api/search?q=abbas');
+  assert.equal(f.memory.journal().split('Recherche KaraFun : échec (délai dépassé).').length, 2, 'une seule ligne par panne');
+  assert.deepEqual(asked, ['abba', 'abbas']);
   f.setBridge({ ready: false, connected: false, search: async () => [{ songId: 7, title: 'Waterloo', artist: 'ABBA' }] });
   r = await get(f, '/api/search?q=abba');
   // Vignette : seule une image https du catalogue est transmise (aucune ici).
@@ -1361,7 +1364,7 @@ test('catalogue KaraFun : titres reçus certifiés pour une Battle, pannes expli
       'Battle gardée sur le disque');
     // Pannes : le téléphone garde la recherche, le journal ne contient jamais le code.
     const failures = [
-      [403, 'Catalogue KaraFun indisponible pour le moment (refus HTTP 403). La recherche reste possible.'],
+      [403, 'Catalogue KaraFun indisponible pour le moment (KaraFun refuse la demande). La recherche reste possible.'],
       ['json', 'Catalogue KaraFun indisponible pour le moment (réponse illisible). La recherche reste possible.'],
       ['network', 'Catalogue KaraFun indisponible pour le moment (réseau injoignable). La recherche reste possible.'],
     ];

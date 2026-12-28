@@ -7679,10 +7679,14 @@ function catalog() {
   return catalogApi;
 }
 
+// Raison du dernier échec de la recherche, vide dès qu'elle répond : elle va au
+// journal, le téléphone lit une phrase.
+let searchFailure = '';
+
 // Message montré aux téléphones quand aucun domaine KaraFun ne donne le catalogue.
 function catalogPhoneError(e) {
   if (!e?.catalogUnavailable) return e.message;
-  if (e.status) return `Catalogue KaraFun indisponible pour le moment (refus HTTP ${e.status}). La recherche reste possible.`;
+  if (e.status) return 'Catalogue KaraFun indisponible pour le moment (KaraFun refuse la demande). La recherche reste possible.';
   if (e.kind === 'timeout') return 'Catalogue KaraFun indisponible pour le moment (délai dépassé). La recherche reste possible.';
   if (e.kind === 'json') return 'Catalogue KaraFun indisponible pour le moment (réponse illisible). La recherche reste possible.';
   return 'Catalogue KaraFun indisponible pour le moment (réseau injoignable). La recherche reste possible.';
@@ -9746,9 +9750,18 @@ const server = http.createServer(async (req, res) => {
         const q = String(u.searchParams.get('q') || '').trim();
         if (q.length < 2) return send(res, 200, []);
         if (!bridge) return send(res, 503, { error: 'KaraFun non connecté' });
-        try { return send(res, 200, await readCatalog(reader, `search:${q.toLowerCase()}`, catalogTtl(15000, SEARCH_SHARED_MS),
-          () => bridge.search(q).then(rememberBattleSongs))); }
-        catch (e) { if (catalogBusy(res, e)) return; return send(res, 502, { error: `Recherche KaraFun impossible : ${e.message}` }); }
+        try {
+          const songs = await readCatalog(reader, `search:${q.toLowerCase()}`, catalogTtl(15000, SEARCH_SHARED_MS),
+            () => bridge.search(q).then(rememberBattleSongs));
+          searchFailure = '';
+          return send(res, 200, songs);
+        } catch (e) {
+          if (catalogBusy(res, e)) return;
+          // Une ligne par panne, pas une par lettre tapée sur chaque téléphone.
+          if (searchFailure !== e.message) appLog(`Recherche KaraFun : échec (${e.message}).`);
+          searchFailure = e.message;
+          return send(res, 502, { error: 'La recherche KaraFun ne répond pas pour le moment. Réessaie dans un instant.' });
+        }
       }
       if (p === '/api/catalog/categories' || p === '/api/catalog/highlights' || p === '/api/catalog/songs') {
         const reader = catalogReader(req, u);

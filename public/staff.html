@@ -2623,7 +2623,7 @@
       // pas une, comme dans activeCount : countsAsPresent du serveur).
       const idle = t.individual ? S.people.filter(p => p.tableId === t.id && !p.nameRequired && activityOf(p)?.level).length : 0;
       const occupancy = t.individual ? `${t.activeCount} soliste${t.activeCount === 1 ? '' : 's'}${idle ? ` · ${idle} sans nouvelles` : ''}` :
-        `${t.activeCount} actif${t.activeCount === 1 ? '' : 's'} / ${t.count} inscrit${t.count === 1 ? '' : 's'} / ${t.headcount || '—'} places`;
+        `${t.activeCount} actif${t.activeCount === 1 ? '' : 's'} / ${t.count} inscrit${t.count === 1 ? '' : 's'} / ${t.headcount || '—'} place${t.headcount === 1 ? '' : 's'}`;
       // Titres en file (C4) : le total de la liste et de KaraFun.
       const total = songsTotal(t);
       const songs = `<span class="table-songs${total ? '' : ' muted'}">${total ? `${plural(total, 'titre')} en file${sentPart(t)}` : 'Aucun titre en file'}</span>`;
@@ -2683,7 +2683,7 @@
     if (!t) { sheet.close(); return; }
     $('tableSheetTitle').textContent = t.name;
     $('tableSheetInfo').textContent = t.individual ? 'Groupe « En solo » : chacun garde son propre tour ; chaque personne reçoit son QR individuel.' :
-      `${t.activeCount} actif${t.activeCount === 1 ? '' : 's'}, ${t.count} inscrit${t.count === 1 ? '' : 's'}, ${t.headcount || '—'} places.`;
+      `${t.activeCount} actif${t.activeCount === 1 ? '' : 's'}, ${t.count} inscrit${t.count === 1 ? '' : 's'}, ${t.headcount || '—'} place${t.headcount === 1 ? '' : 's'}.`;
     syncField($('tableSheetName'));
     $('tableSheetHcRow').hidden = !!t.individual;
     if (!t.individual) syncField($('tableSheetHc'));

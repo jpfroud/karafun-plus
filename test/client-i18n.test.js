@@ -156,17 +156,22 @@ const inviter = sched.join({ tableId: '8', name: 'Eli', headcount: 2 }), gone = 
 sched.leave(gone);
 assert.equal(serverText(thrown(() => sched.inviteDuet(inviter, gone.id, { songId: 1, title: 'Un' }))),
   'This singer has left: choose another partner.');
-assert.ok(serverSources.includes('Recherche KaraFun impossible : ${e.message}'));
-assert.equal(serverText('Recherche KaraFun impossible : délai dépassé'), 'KaraFun search failed: délai dépassé');
+for (const [text, translated] of [
+  ['La recherche KaraFun ne répond pas pour le moment. Réessaie dans un instant.', 'KaraFun search isn’t answering right now. Try again in a moment.'],
+  ['Mise à jour en cours. Réessaie dans quelques instants.', 'Update in progress. Try again in a few moments.'],
+]) {
+  assert.ok(serverSources.includes(text), text);
+  assert.equal(serverText(text), translated);
+}
 // Durée maximale des titres (lot J) : refus avec la durée du titre et la limite.
 assert.ok(serverSources.includes('Ce titre dure ${minSec(sec)} : le bar limite les chansons à ${minSec(limit)}.'));
 assert.equal(serverText('Ce titre dure 6:12 : le bar limite les chansons à 5:00.'), 'This song lasts 6:12: the bar limits songs to 5:00.');
 assert.equal(serverText('Ce titre dure 20:00 : le bar limite les chansons à 15:00.'), 'This song lasts 20:00: the bar limits songs to 15:00.');
 assert.equal(serverText('Catalogue KaraFun : HTTP 503'), 'KaraFun catalogue: HTTP 503');
 // Catalogue refusé par les deux domaines KaraFun : texte clair, traduit, recherche encore possible.
-assert.ok(serverSources.includes('Catalogue KaraFun indisponible pour le moment (refus HTTP ${e.status}). La recherche reste possible.'));
-assert.equal(serverText('Catalogue KaraFun indisponible pour le moment (refus HTTP 403). La recherche reste possible.'),
-  'The KaraFun catalogue is unavailable right now (HTTP 403 refusal). Search still works.');
+assert.ok(serverSources.includes('Catalogue KaraFun indisponible pour le moment (KaraFun refuse la demande). La recherche reste possible.'));
+assert.equal(serverText('Catalogue KaraFun indisponible pour le moment (KaraFun refuse la demande). La recherche reste possible.'),
+  'The KaraFun catalogue is unavailable right now (KaraFun refuses the request). Search still works.');
 for (const reason of ['délai dépassé', 'réponse illisible', 'réseau injoignable']) {
   assert.match(serverText(`Catalogue KaraFun indisponible pour le moment (${reason}). La recherche reste possible.`) || '',
     /^The KaraFun catalogue is unavailable right now \((timed out|unreadable answer|network unreachable)\)\. Search still works\.$/, reason);

@@ -103,7 +103,7 @@ body.client { padding: 0 0 calc(24px + env(safe-area-inset-bottom)); }
 .qlist li { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .qlist li.me { background: rgba(124,92,255,.12); border-radius: 12px; padding: 10px; border-bottom-color: transparent; }
 .qlist .num { width: 28px; text-align: right; font-weight: 800; color: var(--muted); flex: none; }
-.qlist .name { font-weight: 700; }
+.qlist .name { font-weight: 700; overflow-wrap: anywhere; }
 .qlist .song { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qlist .eta { font-weight: 700; font-size: 14px; flex: none; text-align: right; }
 .qlist .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
@@ -245,7 +245,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 .live-card { display: grid; gap: 6px; }
 .live-who { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .live-person { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.live-singer { font-size: 22px; font-weight: 850; color: var(--accent); line-height: 1.15; }
+.live-singer { min-width: 0; overflow-wrap: anywhere; font-size: 22px; font-weight: 850; color: var(--accent); line-height: 1.15; }
 .live-table { font-size: 12px; font-weight: 750; padding: 2px 9px; border-radius: 999px; background: rgba(124,92,255,.18); color: #cfc4ff; border: 1px solid rgba(124,92,255,.45); white-space: nowrap; }
 .live-table.native { background: rgba(255,176,32,.12); color: var(--warn); border-color: rgba(255,176,32,.45); }
 .live-and { color: var(--muted); font-weight: 700; }
@@ -537,7 +537,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 .bar-panel .row.wrap { margin-top: 12px; }
 .bar-panel > .row.wrap { margin-top: 18px; }
 .bar-tones .btn[aria-pressed="true"] { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
-.bar-preview { margin: 6px 0 0; }
+.bar-preview { margin: 6px 0 0; min-width: 0; }
 .bar-preview figcaption { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .bar-preview .phone-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 390px; padding: 12px 16px; border: 1px solid var(--line);
   border-radius: 14px 14px 0 0; background: var(--bg); }
