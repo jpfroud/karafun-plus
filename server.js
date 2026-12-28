@@ -9751,10 +9751,9 @@ const server = http.createServer(async (req, res) => {
         if (q.length < 2) return send(res, 200, []);
         if (!bridge) return send(res, 503, { error: 'KaraFun non connecté' });
         try {
-          const songs = await readCatalog(reader, `search:${q.toLowerCase()}`, catalogTtl(15000, SEARCH_SHARED_MS),
-            () => bridge.search(q).then(rememberBattleSongs));
-          searchFailure = '';
-          return send(res, 200, songs);
+          // Remis à vide par KaraFun lui-même, pas par une réponse gardée en mémoire.
+          return send(res, 200, await readCatalog(reader, `search:${q.toLowerCase()}`, catalogTtl(15000, SEARCH_SHARED_MS),
+            () => bridge.search(q).then(songs => { searchFailure = ''; return rememberBattleSongs(songs); })));
         } catch (e) {
           if (catalogBusy(res, e)) return;
           // Une ligne par panne, pas une par lettre tapée sur chaque téléphone.
