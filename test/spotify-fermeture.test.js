@@ -478,7 +478,7 @@ test('fermeture : plus de proposition de Battle après l’heure', async () => {
 test('catalogue : message montré aux téléphones selon la panne', () => {
   const f = harness();
   const unavailable = extra => Object.assign(new Error('x'), { catalogUnavailable: true, ...extra });
-  assert.match(f.catalogPhoneError(unavailable({ status: 403 })), /refus HTTP 403/);
+  assert.match(f.catalogPhoneError(unavailable({ status: 403 })), /KaraFun refuse la demande/);
   assert.match(f.catalogPhoneError(unavailable({ kind: 'timeout' })), /délai dépassé/);
   assert.match(f.catalogPhoneError(unavailable({ kind: 'json' })), /réponse illisible/);
   assert.match(f.catalogPhoneError(unavailable({ kind: 'network' })), /réseau injoignable/);

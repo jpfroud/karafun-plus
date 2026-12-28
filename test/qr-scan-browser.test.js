@@ -62,15 +62,18 @@ async function icon({ video, camera = true, reader = '', standalone = true } = {
   browsers.push(browser);
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'fr-FR' });
   if (video) await phone.grantPermissions(['camera'], { origin: `http://localhost:${here.port}` });
-  await phone.addInitScript(({ native, iPhone }) => {
+  await phone.addInitScript(({ native, iPhone, none }) => {
     if (iPhone) navigator.standalone = true;
     delete window.BarcodeDetector;
     if (native) window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; } async detect() { if (native === 'panne') throw new Error('service absent'); return [{ rawValue: native }]; } };
     // La vraie caméra, seulement notée : l'essai regarde si elle s'éteint.
     window.streams = [];
     const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-    navigator.mediaDevices.getUserMedia = async options => { const stream = await ask(options); window.streams.push(stream); return stream; };
-  }, { native: reader, iPhone: standalone });
+    navigator.mediaDevices.getUserMedia = async options => {
+      // Un PC d'essai peut avoir une vraie webcam : absente ici quand même.
+      if (none) throw new DOMException('Requested device not found', 'NotFoundError');
+      const stream = await ask(options); window.streams.push(stream); return stream; };
+  }, { native: reader, iPhone: standalone, none: !camera });
   await phone.route(`${OTHER_BAR}/**`, async route => {
     const { pathname, search } = new URL(route.request().url());
     const answer = await fetch(`${other.base}${pathname}${search}`);

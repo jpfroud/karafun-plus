@@ -842,6 +842,68 @@ test('coupure d’une connexion qui marchait (4220), puis session vide par l’U
   assert.ok(bridge.events.some(e => e.name === 'url-kcs-oubliee' && e.data.cause === 'session vide après une coupure'));
 });
 
+// Vu le 28 décembre 2026 sur un vrai KaraFun resté ouvert deux jours : à la
+// première chanson reçue, il a trouvé sa session périmée, l'a rouverte et a
+// coupé sa télécommande, trois secondes après la connexion de la file. La file
+// a réessayé la session vide sans relire la page : « Lecture » refusée.
+for (const [cut, close] of [['4220', ws => ws.serverClose(4220)], ['AppLeftEvent', ws => ws.receive({ type: 'remote.AppLeftEvent', payload: {} })]]) {
+  test(`KaraFun change de session à la première chanson, 3 s après la connexion (${cut}) : page relue aussitôt, reconnectée en quelques secondes`, async t => {
+    mockTime(t, Date.parse('2026-12-28T10:53:00Z'));
+    let session = 'a';
+    const env = fakes(t, () => sessionPage(session));
+    const { bridge } = bridgeFor(t);
+    bridge.connect(CODE);
+    await flush();
+    accept(env.sockets[0]);
+    t.mock.timers.tick(3000);
+    env.sockets[0].receive({ type: 'remote.QueueEvent', payload: { queue: { items: [{ id: 'q1', song: { id: { id: 7 }, title: 'Zombie' } }] } } });
+    session = 'b';
+    const lostAt = Date.now();
+    close(env.sockets[0]);
+    await drive(t, bridge, env, { end: lostAt + 20 * MIN, onSocket: ws => accept(ws, { appLeft: ws.url === sessionUrl('a') }), done: () => bridge.ready });
+    assert.equal(bridge.connectionState().phase, 'ready');
+    assert.ok(Date.now() - lostAt < 10000, `reconnectée ${Math.round((Date.now() - lostAt) / 1000)} s après la coupure`);
+    assert.equal(env.calls.length, 2, 'une seule page de plus');
+  });
+}
+
+// La boucle qu'une connexion courte ne doit pas ouvrir : KaraFun accepte,
+// change sa file puis raccroche, sans fin, une fois sur deux par une session vide.
+test('KaraFun qui raccroche après chaque chanson, sans fin : essais espacés jusqu’à 30 s, pages comptées dans l’heure', async t => {
+  mockTime(t, Date.parse('2026-12-28T10:00:00Z'));
+  const env = fakes(t, () => sessionPage('a'));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  const at = [];
+  await drive(t, bridge, env, { end: Date.now() + 59 * MIN, onSocket: ws => {
+    at.push(Date.now());
+    if (at.length % 2 === 0) { accept(ws, { appLeft: true }); return; }
+    accept(ws);
+    ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [{ id: `q${at.length}`, song: { id: { id: 7 }, title: 'Zombie' } }] } } });
+    ws.serverClose(4220);
+  } });
+  const waits = at.slice(1).map((time, i) => time - at[i]);
+  assert.ok(waits[0] <= 3000, 'premier retour rapide');
+  // Un essai toutes les 30 s environ, plus une connexion par page lue (9 au plus).
+  assert.ok(at.filter(time => time - at[0] < 10 * MIN).length <= 35, `${at.filter(time => time - at[0] < 10 * MIN).length} essais en 10 minutes`);
+  assert.ok(waits.slice(-10).every(wait => wait >= 25000), `derniers essais : ${waits.slice(-10)}`);
+  assert.ok(env.calls.length <= 9, `${env.calls.length} pages dans l’heure`);
+});
+
+test('KaraFun absent qui répète sa dernière file : session toujours vide, la page n’est pas relue à chaque essai', async t => {
+  mockTime(t, Date.parse('2026-12-28T10:53:00Z'));
+  const env = fakes(t, () => sessionPage('a'));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  await drive(t, bridge, env, { end: Date.now() + 5 * MIN, onSocket: ws => {
+    accept(ws);
+    ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [] } } });
+    ws.receive({ type: 'remote.AppLeftEvent', payload: {} });
+  } });
+  assert.ok(env.sockets.length > 5, 'l’adresse gardée est réessayée');
+  assert.equal(env.calls.length, 1, 'une seule page lue');
+});
+
 // Vendredi 4 décembre vers 21 h 30 : la page relue donnait elle aussi une
 // session vide ; seule la Télécommande arrêtée puis réactivée dans KaraFun a
 // rétabli la connexion. KaraFun peut aussi revenir seul (PC du bar privé
