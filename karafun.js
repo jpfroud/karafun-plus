@@ -1604,6 +1604,15 @@ class KaraFunBridge extends EventEmitter {
       ...(limit ? { limitedUntil: new Date(limit.until).toISOString() } : {}) });
   }
 
+  // Connexion qui a tenu : dix secondes, ou moins si KaraFun y a déjà changé sa
+  // file. Resté ouvert depuis des heures, il change de session à la première
+  // chanson reçue (28 décembre 2026 : 3 s après la connexion, puis plus de
+  // 8 minutes à réessayer sa session vide).
+  _linkHeld(now = Date.now()) {
+    const { provenAt, alive } = this._link;
+    return provenAt != null && (!!alive || now - provenAt >= LINK_STABLE_MS);
+  }
+
   // Relance après un échec. `mode` : 'socket' (URL KCS gardée ou faux KaraFun
   // local, 3 à 30 s), 'discovery' (page après un échec de découverte,
   // budgétée), 'closed' (KaraFun fermé ou code changé : relances rapides de
@@ -1612,7 +1621,7 @@ class KaraFunBridge extends EventEmitter {
   _retry(reason = 'Connexion KaraFun perdue', { detail = this.lastError, same = detail, mode = 'socket', kind = null } = {}) {
     this._forgetSession();
     this._attempt++;
-    const now = Date.now(), link = this._link;
+    const now = Date.now();
     this._closeSocket();
     this.connected = this.ready = false;
     clearTimeout(this.retryTimer);
@@ -1623,7 +1632,7 @@ class KaraFunBridge extends EventEmitter {
     // Connexion qui a tenu : une série d'AppLeftEvent repart de zéro (la
     // coupure compte pour une, comme un AppLeftEvent sur cette connexion), et
     // l'URL gardée, qui date désormais d'avant la coupure, sera vérifiée.
-    if (link.provenAt != null && now - link.provenAt >= LINK_STABLE_MS) {
+    if (this._linkHeld(now)) {
       this._appLeftChecked = false;
       this._appLeftStreak = 1;
       this._emptyCheck = { step: 0, at: now };
@@ -1639,7 +1648,7 @@ class KaraFunBridge extends EventEmitter {
     if (mode === 'stop') { this._stop(reason, kind); return; }
     let at;
     if (mode === 'socket') {
-      if (link.provenAt != null && now - link.provenAt >= LINK_STABLE_MS) this._socketFailures = 0;
+      if (this._linkHeld(now)) this._socketFailures = 0;
       const failures = this._socketFailures++;
       const step = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(failures, 4));
       at = now + (failures ? Math.min(RETRY_MAX_MS, Math.round(step * (0.85 + 0.3 * this.random()))) : step);
@@ -1790,6 +1799,11 @@ class KaraFunBridge extends EventEmitter {
         if (items.includes(null)) { this._ignoredMessage(m.type, 'titre illisible dans la file'); return; }
         this.raw.queue = p.queue;
         this._learnBattleMods(items);
+        // File changée sur cette connexion : KaraFun est bien là. Une session
+        // vide ne renvoie que la dernière connue.
+        const order = items.map(item => item.queueId).join(' ');
+        if (this._link.order !== undefined && this._link.order !== order) this._link.alive = true;
+        this._link.order = order;
         this._accept('queue', items);
       } else if (m.type === 'remote.StatusEvent' || m.type === 'remote.StatusResponse') {
         if (!isRecord(p.status) || typeof p.status.state !== 'number') {
@@ -1831,7 +1845,7 @@ class KaraFunBridge extends EventEmitter {
         // après si la session reste vide (APP_LEFT_REDISCOVER) ; après la
         // relecture des 20 reconnexions sans connexion qui tienne, essais
         // arrêtés.
-        const brief = this._link.provenAt != null && Date.now() - this._link.provenAt < LINK_STABLE_MS;
+        const brief = this._link.provenAt != null && !this._linkHeld();
         this._appLeftStreak = brief ? this._appLeftStreak + 1 : 1;
         if (!brief) this._appLeftChecked = false;
         this.unreachable = true;
