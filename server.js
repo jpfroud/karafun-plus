@@ -607,14 +607,15 @@ function keepSungPhones(tr) {
   tr.sungPhones = { ...Object.fromEntries(kept), ...sungPhones(tr.sel.ids) };
 }
 // Accorde les listes avec qui a chanté ce passage (`ids`) : `sung.done` garde, par
-// personne, sa liste et la date que la chanson y avait. Le bar corrige un duo
+// personne, sa liste et la ligne que la chanson y a remplacée. Le bar corrige un duo
 // après la chanson : les listes suivent ; qui a chanté puis est parti garde la
 // sienne. Une panne du disque ne va pas plus loin.
 function settleSung(sung, ids, phones = sungPhones(ids)) {
   try {
+    const singers = Object.keys(sung.done).filter(pid => ids.includes(pid)).map(pid => sung.done[pid].phone);
     for (const [pid, { phone, before }] of Object.entries(sung.done)) {
       if (ids.includes(pid)) continue;
-      sungSongs.undo(phone, sung.song.songId, sung.song.at, before);
+      sungSongs.undo(phone, sung.song.songId, sung.song.at, before, singers);
       delete sung.done[pid];
     }
     for (const [pid, phone] of Object.entries(phones)) {

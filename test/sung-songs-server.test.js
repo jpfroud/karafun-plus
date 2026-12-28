@@ -184,11 +184,19 @@ test('7 : table partie pendant ou après la chanson : qui a chanté garde sa cha
   await bar.staff('duo-unmark', { stageEntryId: passage.id });
   assert.deepEqual([await max.titles(), await lea.titles()], [[a.title], []], 'le bar retire Léa ; Max, parti, garde la sienne');
 
+  // Leurs deux téléphones réunis avant la correction du bar : la chanson reste.
+  const zoe = bar.phone(), third = await zoe.join('3', 'Zoé'), c = bar.songs[2];
+  const next = await sing(bar, zoe, third, c);
+  await bar.staff('duo-mark', { stageEntryId: next.id, partnerId: her.id, replace: true });
+  assert.equal((await link(lea, await secretOf(zoe))).status, 200);
+  await bar.staff('duo-unmark', { stageEntryId: next.id });
+  assert.deepEqual([await zoe.titles(), await lea.titles()], [[c.title], [c.title]]);
+
   await lea.choose(her, b);
   await bar.onStage(b);
   await bar.staff('table-left', { id: '2' });
   await bar.finished(b);
-  assert.deepEqual(await lea.titles(), [b.title], 'finie après le départ de la table');
+  assert.deepEqual(await lea.titles(), [b.title, c.title], 'finie après le départ de la table');
 });
 
 test('8 : passée tout de suite, retirée avant de partir, Battle, titre de KaraFun et chanson d’essai n’y entrent pas ; relancée, une fois', async t => {

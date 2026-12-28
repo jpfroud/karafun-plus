@@ -31,7 +31,7 @@ test('une chanson par ligne, la plus récente en haut, relue par un autre démar
   assert.equal(sung.count(MAX), 0);
   assert.equal(sung.add(MAX, song(1, T0)), null);
   assert.equal(sung.add(MAX, song(2, T0 + 5)), null);
-  assert.equal(sung.add(MAX, song(1, T0 + 9)), T0);
+  assert.equal(sung.add(MAX, song(1, T0 + 9)).at, T0);
   assert.equal(sung.count(MAX), 2);
   assert.equal(sung.count(LEA), 0);
   assert.deepEqual(open().view(MAX), { songs: [song(1, T0 + 9), song(2, T0 + 5)], others: 0 });
@@ -226,6 +226,26 @@ test('disque plein : erreur pour l’appelant, liste d’avant intacte ; lecture
   once.visit(MAX);
   assert.deepEqual(titles(open().view(MAX)), ['Titre 1']);
   assert.ok(lines.length > 0 && lines.every(line => !line.includes(MAX) && /EACCES/.test(line)));
+});
+
+test('liste pleine : la correction du bar rend aussi la chanson qui en était sortie', t => {
+  const { sung } = setup(t);
+  for (let i = 1; i <= 100; i++) sung.add(MAX, song(i, T0 + i));
+  const all = sung.view(MAX);
+  const before = sung.add(MAX, song(500, T0 + 500));
+  sung.undo(MAX, 500, T0 + 500, JSON.parse(JSON.stringify(before)));
+  assert.deepEqual(sung.view(MAX), all);
+});
+
+test('duo corrigé après la réunion de leurs deux listes : la chanson reste à qui l’a chantée', t => {
+  const { sung } = setup(t);
+  sung.add(MAX, song(1, T0));
+  const before = sung.add(LEA, song(1, T0));
+  sung.link(sung.secretOf(MAX), LEA);
+  sung.undo(LEA, 1, T0, before, [MAX]);
+  assert.deepEqual(titles(sung.view(MAX)), ['Titre 1']);
+  sung.undo(LEA, 1, T0, before);
+  assert.deepEqual(titles(sung.view(MAX)), []);
 });
 
 test('réunion coupée après la première écriture : le geste refait la termine', t => {
