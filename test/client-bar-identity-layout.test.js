@@ -63,6 +63,8 @@ else {
     await poll();
     state.page = 'avant'; await poll(); await poll();
     assert.equal(loads, 0, 'ancien serveur, puis première empreinte');
+    state.page = null; await poll();
+    assert.equal(loads, 0, 'serveur qui vient de démarrer : il ne dit pas encore sa version');
     await page.locator('[data-tab="catalog"]').first().click();
     await page.locator('#searchInput').fill('reine');
     state.page = 'apres'; await poll();

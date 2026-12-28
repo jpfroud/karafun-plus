@@ -162,11 +162,20 @@ test('du code à « Éteindre », comme au bar : l’écran suit la file et les 
   await tv.locator('#lost').waitFor({ state: 'hidden' });
 
   // Nouvelle version : la page se recharge, et retrouve son accès sans code.
+  // Le serveur qui vient de démarrer ne dit pas encore la sienne : elle attend.
+  let told = 'ancienne', reads = 0;
   await tv.evaluate(() => { window.avant = true; });
   await tv.route('**/api/ecran', async route => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), page: 'nouvelle' } });
+    await route.fulfill({ response, json: { ...await response.json(), page: told } });
+    reads++;
   });
+  for (const page of ['ancienne', null]) {
+    told = page; reads = 0;
+    while (reads < 2) await tv.waitForTimeout(200);
+    assert.equal(await tv.evaluate(() => window.avant), true, `page ${page} : pas de rechargement`);
+  }
+  told = 'nouvelle';
   await tv.waitForFunction(() => !window.avant);
   await tv.unrouteAll({ behavior: 'wait' });
   await tv.locator('#who', { hasText: onStage }).waitFor();
