@@ -2280,7 +2280,7 @@
       const time = eta(closing.at);
       const phase = closing.passed ? 'passed' : closing.full ? 'full' : 'open';
       infos.push({ key: `closing:${closing.at}:${phase}`, text: phase === 'passed' ? t('Fermeture du bar atteinte : plus de titre lancé, sauf si le bar décale l’heure.')
-        : phase === 'full' ? `${t('Fermeture du bar à {time}', { time })}. ${t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : la rotation décide s’il passe avant.')}`
+        : phase === 'full' ? `${t('Fermeture du bar à {time}', { time })}. ${t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : il passera si ton tour vient avant.')}`
           : t('Fermeture du bar à {time}', { time }) });
     }
     for (const person of people) for (const notice of list(person.inbox)) {
@@ -3247,7 +3247,7 @@
     if (!closing) { closingShown = ''; return; }
     const time = eta(closing.at);
     const detail = closing.passed ? t('Les titres prévus après l’heure ne seront pas lancés, sauf si le bar la décale.')
-      : closing.full ? t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : la rotation décide s’il passe avant.')
+      : closing.full ? t('La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : il passera si ton tour vient avant.')
         : tp(closing.fitCount, '{n} titre prévu passera avant la fermeture : il reste de la place.', '{n} titres prévus passeront avant la fermeture : il reste de la place.');
     const html = `<b>${esc(closing.passed ? t('Fermeture du bar atteinte') : t('Fermeture du bar à {time}', { time }))}</b><span class="small">${esc(detail)}</span>`;
     box.classList.toggle('warn', !!(closing.full || closing.passed));
@@ -5517,7 +5517,7 @@
       sungOthers = Number(data.others) || 0;
       showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
         <ul class="catalog-list sung-list">${songs.map((song, index) => `<li>${songRow(song, index, `<span class="song-artist">${esc(sungDate(song.at))}</span>`)}${battlePickMode ? '' : `<button type="button" class="sung-remove" data-sung-remove="${index}" aria-label="${esc(t('Retirer « {title} » de la liste', { title: song.title }))}">✕</button>`}</li>`).join('')}</ul>
-        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button></div>`}`);
+        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><p class="tiny muted">${esc(t('Cette liste s’efface après douze mois sans visite.'))}</p></div>`}`);
     } catch (error) { if (number === catalogRequest) catalogError(error); }
   }
   // Titre retiré du catalogue de KaraFun depuis : il se dit avant d'être ajouté.

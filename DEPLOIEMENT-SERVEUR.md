@@ -31,7 +31,7 @@ Téléphones des clients --HTTPS--> clients.exemple.fr --> caddy --> app:3001
 Gérants --HTTPS et mot de passe--> bar.exemple.fr    --> caddy --> app:3000
 Administrateur --tunnel SSH--> 127.0.0.1:3000 de l'hôte -------> app:3000
 Port 3001 : jamais publié. Pare-feu ufw : 22, 80 et 443 (443 aussi en UDP).
-PC du bar (Windows) : KaraFun et sa Télécommande, comme avant.
+PC du bar (Windows) : KaraFun et sa Télécommande, sans changement.
 ```
 
 Le serveur fait tourner deux conteneurs, décrits par `deploy/compose.yaml`. `caddy` reçoit tout le trafic d'Internet et obtient les certificats de Let's Encrypt. `app` est la file elle-même, en mode serveur.

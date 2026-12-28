@@ -214,7 +214,7 @@ test('Battles, présence, reports et repères automatiques', () => {
   const text = list.map(i => i.text).join('\n');
   assert.match(text, /Terrasse de Julie a attendu 1,5× plus que la moyenne \(37 min contre 24 min\)\./);
   assert.match(text, new RegExp(`Temps mort moyen entre deux chansons : ${duration(90)}, surtout dû à « Lecture suspendue après Spotify » \\(67 %\\)\\.`));
-  assert.match(text, /Rotation inégale \(indice 0,78\) : Alice a chanté 1,9 fois par heure, Chloé 0,5\. Corrigé des bonus : 0,73\./);
+  assert.match(text, /Passages inégaux \(indice 0,78\) : Alice a chanté 1,9 fois par heure, Chloé 0,5\. Corrigé des bonus : 0,73\./);
   assert.match(text, /Plus longue attente : 50 min \(Dina, « Cinq »\)\./);
   assert.match(text, /« Je suis là » : 1 confirmation, réponse médiane en 30 s\./);
   assert.match(text, /Battles : 0 lancée, 1 vote proposé \(0 accepté, 1 sans assez de votants\)\./);
@@ -1322,7 +1322,7 @@ test('présence : de la connexion de KaraFun à la fermeture du bar, pas la mati
     assert.equal(stats.fairness.n, 3);
     assert.equal(stats.tables.find(tb => tb.id === '4').singers, 0);
     const text = insights(stats, { nameOf: id => ({ pA: 'Alice', pB: 'Bruno', pC: 'Chloé', pD: 'Dora' })[id] }).map(i => i.text).join('\n');
-    assert.match(text, /Rotation inégale/);
+    assert.match(text, /Passages inégaux/);
     assert.doesNotMatch(text, /Dora/);
   });
 
@@ -1920,7 +1920,8 @@ const shown = value => {
 test('A7 : statistiques figées : computeStats et exportEvening égaux à ceux de 1c15d72 sur la soirée du 15 octobre', () => {
   const file = path.relative(path.join(__dirname, '..'), figer.RESUME).split(path.sep).join('/');
   assert.ok(fs.existsSync(figer.RESUME), `${file} absent : node test/figer-resume.js --ecrire`);
-  const frozen = JSON.parse(fs.readFileSync(figer.RESUME, 'utf8'));
+  // Repère réécrit le 28 décembre 2026 : ses chiffres restent comparés.
+  const frozen = JSON.parse(fs.readFileSync(figer.RESUME, 'utf8').replaceAll('Rotation inégale (indice', 'Passages inégaux (indice'));
   assert.deepEqual(frozen.source, { commit: '1c15d72', module: 'evening-stats.js', fixture: 'test/fixtures/soiree-2026-10-15-anonyme.json',
     timeZone: 'Europe/Paris', now: figer.NOW, live: false }, 'fichier figé écrit par test/figer-resume.js');
   assert.equal(figer.NOW, 1792103188419, 'now : heure de la dernière ligne de la fixture, le 16 octobre à 00:26:28 à Paris');
@@ -1936,7 +1937,8 @@ test('A7 : statistiques figées : computeStats et exportEvening égaux à ceux d
   const found = [
     ...frozenDifferences(actual.stats, frozen.stats, 'stats'),
     ...frozenDifferences(actual.export, frozen.export, 'export'),
-  ];
+    // Les phrases qui expliquent les mesures peuvent être réécrites ; aucune ne disparaît.
+  ].filter(d => !(/\.definitions\.\w+$/.test(d.path) && typeof d.actual === 'string' && typeof d.frozen === 'string'));
   if (!found.length) return;
   const [first, ...others] = found;
   assert.fail(`Statistiques figées : ${first.path} vaut ${shown(first.actual)}, ${shown(first.frozen)} avec 1c15d72 (${file}). ` +

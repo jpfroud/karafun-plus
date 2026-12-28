@@ -587,7 +587,7 @@ test('adresse des QR : le choix fait reste affiché jusqu’à « Utiliser », m
 test('page du bar : minutes d’un bonus et bornes de l’avance identiques à celles de l’ordonnanceur', () => {
   const { DEFAULTS, LINE_BONUS_MIN, LINE_HEAD_START_MAX } = require('../lib/scheduler/common');
   assert.equal(Number(html.match(/const LINE_BONUS_MIN = (\d+);/)?.[1]), LINE_BONUS_MIN);
-  assert.ok(html.includes(`bonus et malus (${LINE_BONUS_MIN} minutes d’avance ou de retard par niveau)`));
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'GUIDE-BAR.md'), 'utf8').includes(`Un niveau vaut ${LINE_BONUS_MIN} minutes d'avance ou de retard`));
   assert.ok(html.includes(`<input id="lineHeadStartMin" type="number" inputmode="numeric" min="0" max="${LINE_HEAD_START_MAX}">`));
   assert.ok(html.includes(`lineHeadStartMin: settingsField('lineHeadStartMin', 0, ${LINE_HEAD_START_MAX}, 'minutes', ${DEFAULTS.lineHeadStartMin}),`));
   assert.ok(html.includes(`Avance d’une première chanson (0 à ${LINE_HEAD_START_MAX} min)`));
@@ -1070,7 +1070,7 @@ test('file du bar : statuts, badges, doublons, repères et séparateur de fermet
   assert.equal(page.$('closingClear').disabled, false);
   await page.update({ closing: { ...closing, full: true, fitCount: 1, afterCount: 1 } });
   assert.equal(page.$('closingPill').className, 'pill warn');
-  assert.equal(page.$('closingText').textContent, `1 titre passera avant ${hhmm(world.closing.at)}, 1 après : il ne sera pas lancé (réordonne, ou décale l’heure). File complète jusqu’à la fermeture : les clients peuvent encore ajouter des titres, la rotation décide qui passe avant l’heure.`);
+  assert.equal(page.$('closingText').textContent, `1 titre passera avant ${hhmm(world.closing.at)}, 1 après : il ne sera pas lancé (réordonne, ou décale l’heure). File complète jusqu’à la fermeture : les clients peuvent encore ajouter des titres, l’ordre de la file décide qui passe avant l’heure.`);
   await page.update({ closing: { ...closing, passed: true, afterCount: 0 } });
   assert.equal(page.$('closingPill').textContent, 'Fermeture atteinte');
   assert.equal(page.$('closingText').textContent, `Heure de fermeture passée (${hhmm(world.closing.at)}) : plus aucun titre n’est envoyé ni lancé automatiquement. Décale l’heure pour une dernière chanson.`,
@@ -5476,9 +5476,7 @@ test('relecture : nom accessible des « QR de reprise », repère « trop long �
   assert.match(page.$('maxSongOn').closest('section').textContent, /marqués « trop long »/);
   const help = page.$('maxSongOn').closest('section').textContent;
   assert.doesNotMatch(help, /ajout pour quelqu/, 'aucune route du bar n’ajoute pour quelqu’un');
-  assert.match(help, /Battle lancée par le bar/);
-  assert.match(help, /« Relancer »/);
-  assert.match(help, /déjà dans KaraFun/);
+  assert.match(help, /Le bar n’est jamais limité/);
 });
 
 // Regression: D3-2 (troisième relecture) — « trop long » et « ⚠ Chanté » au

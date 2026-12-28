@@ -2031,7 +2031,7 @@ test('infos : Battle, résultat, passage imminent, fermeture et messages ; deux 
   // Puis les messages de ce téléphone, avant ceux de la salle.
   assert.deepEqual(items().slice(2), ['La demande de duo d’Alice à Zoé a expiré : « Hit » est parti dans KaraFun.', 'Bob chantera « Slow » en duo avec Alice.',
     'Pas de Battle cette fois : la salle a voté contre.',
-    'Fermeture du bar à ' + timeOf(now + 3600000) + '. La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : la rotation décide s’il passe avant.']);
+    'Fermeture du bar à ' + timeOf(now + 3600000) + '. La file est complète jusqu’à cette heure. Tu peux encore ajouter un titre : il passera si ton tour vient avant.']);
   // « Pas prêt » depuis l'info du passage imminent.
   await page.tap('infoBar', '[data-info-defer="alice"]');
   assert.deepEqual(page.posts.at(-1), ['/api/table/defer', { table: '1', access: 'secret', personId: 'alice', songs: 1 }]);

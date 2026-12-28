@@ -1160,13 +1160,13 @@ test('D6 : GUIDE-BAR, chemins depuis « Plus » et « Accueil » : chaque étape
 });
 
 // Phrases sur ce que l'application n'a plus : les modes par tours (v4.4.0), l'optimiseur
-// (v4.5.0) et leurs boutons. Le guide dit une fois que les trois modes n'existent plus.
+// (v4.5.0) et leurs boutons.
 test('README, GUIDE-BAR et page du bar : rien sur une fonction disparue, et KaraFun Stage aussi règle les droits des invités', () => {
   const disparu = /protégé contre les nouveaux|rotation par personne|(?:changements?|calcul) de rotation|optimisation approfondie|recalculer la file|\btimefold\b|\bjava\b|chacun son tour|tables à tour de rôle|\bcompromis\b/i;
   const proSeul = /avec un abonnement \*\*Pro\*\*,|sur l’abonnement Pro que|réservée à Pro\./;
   for (const phrase of ['« Protégé contre les nouveaux », visible en rotation par personne', 'un nouveau calcul de rotation', 'Recalculer la file']) assert.match(phrase, disparu);
   const found = ['README.md', 'GUIDE-BAR.md', 'public/staff.html'].flatMap(file => {
-    const lines = read(file).split('\n').filter(line => !/n'existent plus\*\* depuis la v4\.4\.0/.test(line));
+    const lines = read(file).split('\n');
     return lines.flatMap(line => [disparu, proSeul].map(rule => rule.exec(line)).filter(Boolean)
       .map(m => `${file} : ${line.slice(Math.max(0, m.index - 50), m.index + 70).trim()}`));
   });

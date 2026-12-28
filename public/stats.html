@@ -694,7 +694,7 @@ function renderKpis() {
   const tiles = [
     ['Attente moyenne par titre', dur(g.waitAvgSec), `médiane ${dur(g.waitMedianSec)} · 9 sur 10 sous ${dur(g.waitP90Sec)}`],
     ['Chansons par heure', fmtNum(g.songsPerHour, 1), `durée moyenne ${dur(g.avgSongSec)}`],
-    ['Équité de la rotation', fmtNum(f.jain, 2), f.jain != null ? `sur ${f.n} chanteur${f.n > 1 ? 's' : ''}${f.bonusPeople ? ` · corrigé des bonus ${fmtNum(f.jainAdjusted, 2)}` : ' · 1 = même rythme'}`
+    ['Équilibre des passages', fmtNum(f.jain, 2), f.jain != null ? `sur ${f.n} chanteur${f.n > 1 ? 's' : ''}${f.bonusPeople ? ` · corrigé des bonus ${fmtNum(f.jainAdjusted, 2)}` : ' · 1 = même rythme'}`
       // Pas encore calculable : personne n'a 30 min de présence, ou personne n'a encore chanté.
       : f.n ? 'aucun passage pour le moment' : g.singers ? 'personne n’est encore là depuis 30 min' : 'pas encore de chanteurs'],
     ['Temps mort', pct(g.deadShare), g.deadGapCount ? `${dur(g.deadAvgSec)} en moyenne entre deux chansons` : 'aucun entre deux chansons'],
@@ -863,7 +863,7 @@ function renderSingerTable() {
 function renderDefinitions() {
   const box = clear($('definitions'));
   const labels = { presence: 'Présence', turns: 'Passages', wait: 'Attente (par titre)', stageWait: 'Sans monter sur scène', requestDelay: 'Délai depuis la demande', fairShare: 'Part attendue',
-    jain: 'Équité (indice de Jain)', jainAdjusted: 'Équité corrigée des bonus', demandJain: 'Équité selon les demandes', deadTime: 'Temps mort',
+    jain: 'Équilibre des passages', jainAdjusted: 'Équilibre corrigé des bonus', demandJain: 'Équilibre selon les demandes', deadTime: 'Temps mort',
     songsPerHour: 'Chansons par heure', firstTurn: 'Premier passage', guestTurns: 'Invité', turnsPerHour: 'Par heure' };
   for (const [key, text] of Object.entries(state.data.stats.definitions || {})) {
     box.appendChild(h('dt', { text: labels[key] || key }));

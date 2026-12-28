@@ -751,7 +751,7 @@ test('transfert : code et lien survivent à un redémarrage, seules leurs emprei
   assert.equal(r.body.id, alice.personId);
   assert.notEqual(r.body.token, alice.token);
   assert.deepEqual(plain(f.transferSnapshot()), [], 'code et lien utilisés : plus rien à sauvegarder');
-  assert.ok(f.sched.log.some(l => l.msg === 'Alice est désormais géré depuis un autre téléphone'));
+  assert.ok(f.sched.log.some(l => l.msg === 'Alice est maintenant géré depuis un autre téléphone'));
   r = await post(f, '/api/table/song', { ...alice, song: song(101, 'Ancien téléphone') });
   assert.equal(r.status, 403);
   assert.equal(r.body.code, 'PERSON_ACCESS');

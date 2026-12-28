@@ -643,7 +643,7 @@ const sungLinkError = () => new Error('Ce lien ne mène à aucune liste. Refais-
 const sungRoute = act => async (req, res, body) => {
   res.nightAlreadySaved = true;
   try { return await act(req, res, body); } catch (error) {
-    if (!error?.code) throw error;
+    if (!error?.code || FORBIDDEN.has(error.code)) throw error;
     sungSongs.report('lecture ou écriture impossible', error);
     throw Object.assign(new Error('Ta liste ne répond pas pour le moment. Réessaie dans un instant.'), { status: 503 });
   }
@@ -6778,7 +6778,7 @@ function claimPerson(body, req, res) {
   if (p.nameRequired) setHomePhone(req, res, p);
   p.lastActionAt = Date.now();
   journalEvent('person.transferred', { personId: p.id });
-  sched.note(`${p.name} est désormais géré depuis un autre téléphone`, 'info');
+  sched.note(`${p.name} est maintenant géré depuis un autre téléphone`, 'info');
   return { id: p.id, token: p.token };
 }
 
@@ -8146,8 +8146,6 @@ const handlers = {
     res.nightAlreadySaved = true; // rien de la soirée n'a changé
     return createPhoneLink(req, tableByAccess(body.table, body.access), body.tokens);
   },
-  // Notifications du téléphone (lib/phone-alerts.js) : la clé que son navigateur
-  // demande, puis son abonnement. `hello` : il en reçoit une aussitôt.
   // « Déjà chantées » (lib/sung-songs.js) : la liste de ce téléphone, et son lien
   // personnel, le secret derrière « # » : ni journal ni aperçu ne le reçoit.
   'GET /api/table/sung': sungRoute(async req => {
@@ -8173,12 +8171,14 @@ const handlers = {
   // est posé là. Un autre site ne peut pas le poser à la place de la page.
   'POST /api/table/sung/link': sungRoute(async (req, res, body) => {
     if (!['same-origin', undefined].includes(req.headers['sec-fetch-site'])) {
-      throw Object.assign(new Error('Ouvre ce lien dans ton navigateur.'), { status: 403 });
+      throw Object.assign(new Error('Ouvre ce lien dans ton navigateur.'), { code: 'SUNG_LINK_SITE' });
     }
     if (!sungSongs.look(body.secret)) throw sungLinkError();
     const { count } = sungSongs.link(body.secret, ensureDeviceCookie(req, res));
     return { count, place: devicePlace(req, res) };
   }),
+  // Notifications du téléphone (lib/phone-alerts.js) : la clé que son navigateur
+  // demande, puis son abonnement. `hello` : il en reçoit une aussitôt.
   'GET /api/table/alerts/key': async () => ({ key: phoneAlerts.key() }),
   'POST /api/table/alerts': async (req, res, body) => {
     const p = personAtTable(body, { passive: true });
@@ -9673,8 +9673,8 @@ async function runAction(p, h, req, res, body, me) {
   } finally { if (mutation) activeMutations--; }
 }
 const FORBIDDEN = new Set(['TABLE_ACCESS', 'PERSON_ACCESS', 'PERSON_LEFT', 'SOLO_DEVICE_USED', 'SOLO_DEVICE_ACCESS', 'SOLO_INVITATION', 'SOLO_KEY_REVOKED',
-  'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED']);
-const errorStatus = e => FORBIDDEN.has(e.code) ? 403 : [403, 409, 503].includes(e.status) ? e.status : 400;
+  'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED', 'SUNG_LINK_SITE']);
+const errorStatus = e => FORBIDDEN.has(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400;
 
 const server = http.createServer(async (req, res) => {
   // Cible de requête que URL ne sait pas lire (//x:99999/, http://[), deux
@@ -10194,10 +10194,10 @@ function printedBaseUrlWarning() {
   if (old === SERVER.publicUrl) return null;
   if (old === null) {
     return 'Attention : data/tables.json n’indiquait aucune adresse publique (QR du Wi-Fi local). ' +
-      `Les QR déjà imprimés ne mènent pas à ce serveur. QR désormais créés pour ${SERVER.publicUrl}.`;
+      `Les QR déjà imprimés ne mènent pas à ce serveur. Nouveaux QR créés pour ${SERVER.publicUrl}.`;
   }
   return `Attention : data/tables.json indiquait ${old} pour les QR. ` +
-    `Les QR déjà imprimés avec cette adresse ne mènent pas à ce serveur. QR désormais créés pour ${SERVER.publicUrl}.`;
+    `Les QR déjà imprimés avec cette adresse ne mènent pas à ce serveur. Nouveaux QR créés pour ${SERVER.publicUrl}.`;
 }
 // Avertissement lu par main() et pas encore écrit : après les lignes de
 // démarrage, ou juste avant de sortir si le démarrage échoue, car le fichier
@@ -10277,7 +10277,7 @@ function leaveTurnModes(saved) {
   const turns = saved?.waitLine === false || (saved?.waitLine === undefined && saved?.tableRotation === true);
   Object.assign(sched.opts, { gap: SCHED_DEFAULTS.gap, cap: SCHED_DEFAULTS.cap });
   if (!turns) return false;
-  sched.note('Rotation : file d’attente, la plus ancienne attente d’abord (les modes par tours n’existent plus)', 'staff');
+  sched.note('Ordre de passage : la plus longue attente d’abord', 'staff');
   sched.version++;
   noticeTurnModes();
   return true;

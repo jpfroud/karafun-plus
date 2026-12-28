@@ -2408,7 +2408,7 @@ test('soirée sauvegardée en mode par tours : reprise dans la file d’attente,
     assert.deepEqual(plain(g.sched.opts), plain(f.sched.opts), 'réglages retirés oubliés, les autres gardés');
     assert.equal(g.sched.reservedNext?.id, f.sched.reservedNext.id, 'priorité du bar gardée');
     assert.equal(g.sched.manualChanges.length, 1, 'geste du bar encore annulable');
-    assert.equal(notesOf(g).filter(note => /les modes par tours n’existent plus/.test(note)).length, 1);
+    assert.equal(notesOf(g).filter(note => /^Ordre de passage : la plus longue attente d’abord$/.test(note)).length, 1);
     assert.ok(g.journal.current.events.some(e => e.ev === 'settings.changed' && e.setting === 'waitLine' && e.from === false && e.to === true && e.restored));
     const saved = plain(g.saves.at(-1));
     assert.deepEqual(songsOf(saved), songsOf(loaded), 'titres gardés');
@@ -2417,7 +2417,7 @@ test('soirée sauvegardée en mode par tours : reprise dans la file d’attente,
     const h = harness({ persistent: true, memory: g.memory, loaded: saved });
     h.startNight();
     assert.equal(h.staffState().turnsNotice, true);
-    assert.equal(notesOf(h).filter(note => /les modes par tours n’existent plus/.test(note)).length, 1, 'une seule note');
+    assert.equal(notesOf(h).filter(note => /^Ordre de passage : la plus longue attente d’abord$/.test(note)).length, 1, 'une seule note');
     await post(h, '/api/staff/turns-notice/done', {});
     assert.equal(h.staffState().turnsNotice, false);
     const k = harness({ persistent: true, memory: h.memory, loaded: plain(h.saves.at(-1)) });

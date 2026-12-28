@@ -1203,7 +1203,7 @@ test('T10 adresse des QR non modifiable depuis la page du bar, autres réglages 
 test('T11 avertissement data/tables.json : texte exact, null sans écart', () => {
   const tables = baseUrl => ({ version: 1, ...(baseUrl === undefined ? {} : { baseUrl }), tables: [] });
   const warning = (files, options = {}) => harness({ persistent: true, files, ...options }).printedBaseUrlWarning();
-  const now = 'QR désormais créés pour https://clients.exemple.fr.';
+  const now = 'Nouveaux QR créés pour https://clients.exemple.fr.';
   const other = old => `Attention : data/tables.json indiquait ${old} pour les QR. Les QR déjà imprimés avec cette adresse ne mènent pas à ce serveur. ${now}`;
   const none = `Attention : data/tables.json n’indiquait aucune adresse publique (QR du Wi-Fi local). Les QR déjà imprimés ne mènent pas à ce serveur. ${now}`;
   const longRefused = `http://${'a'.repeat(300)}.exemple.fr`;

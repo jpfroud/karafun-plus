@@ -100,13 +100,13 @@ const DEFINITIONS = {
   turns: 'Passages sur scène de ses propres titres (le titre a réellement été lancé). Les titres retirés avant d’être chantés et les relances ne comptent pas.',
   guestTurns: 'Passages comme invité d’un duo, y compris les duos notés par le bar.',
   turnsPerHour: 'Passages de ses titres par heure de présence.',
-  wait: 'Attente d’un titre, comme la rotation la voit : du moment où la personne attendait son tour (fin de son passage précédent avec un de ses titres, ou début de la période où elle avait un titre en liste, au plus tôt la connexion de KaraFun) au début du passage, sans le temps passé sans aucun titre en liste. Changer, remplacer ou remonter un titre sans qu’un passage de la file soit parti entre-temps ne relance pas l’attente ; un départ, « Vider toutes les chansons » ou un titre retiré faute de « Je suis là » la relancent. Chanter en invité d’un duo ne la remet pas à zéro (la rotation ne compte pas ce passage comme son tour). Attente nette (fichier téléchargé) : sans les « Pas prêt » de la personne pendant ce temps.',
+  wait: 'Attente d’un titre, comme l’ordre de passage la compte : du moment où la personne attendait son tour (fin de son passage précédent avec un de ses titres, ou début de la période où elle avait un titre en liste, au plus tôt la connexion de KaraFun) au début du passage, sans le temps passé sans aucun titre en liste. Changer, remplacer ou remonter un titre sans qu’un passage de la file soit parti entre-temps ne relance pas l’attente ; un départ, « Vider toutes les chansons » ou un titre retiré faute de « Je suis là » la relancent. Chanter en invité d’un duo ne la remet pas à zéro (ce passage ne compte pas comme son tour). Attente nette (fichier téléchargé) : sans les « Pas prêt » de la personne pendant ce temps.',
   stageWait: 'Sans monter sur scène : pour chaque passage de la personne, invité compris, depuis sa montée sur scène précédente (quel que soit son rôle), ou depuis qu’elle attendait (un de ses titres en liste, ou un duo accepté), au plus tôt la connexion de KaraFun. Temps sans titre ni duo et coupures : comme l’attente par titre. Un invité noté par le bar au moment du passage n’attendait rien.',
   requestDelay: 'De la demande du titre (au plus tôt la connexion de KaraFun) à son passage sur scène, même s’il était loin dans la liste de la personne.',
   fairShare: 'Rythme attendu si chaque chanteur passait au même rythme par heure de présence, multiplié par son bonus ou malus moyen (pondéré par le temps où il était actif pendant sa présence).',
-  jain: 'Indice de Jain sur les passages par heure de présence : 1 = tout le monde au même rythme, 1/n = une seule personne chante. Calculé sur les chanteurs présents au moins 30 min qui ont chanté ou avaient un titre en attente pendant leur présence au karaoké, avant l’heure de fermeture.',
-  jainAdjusted: 'Même indice après division du rythme de chacun par son bonus ou malus moyen, pondéré par le temps où il était actif pendant sa présence (les écarts voulus par le bar ne comptent pas).',
-  demandJain: 'Indice de Jain sur les passages par heure avec au moins un titre en attente, pendant la présence au karaoké et avant l’heure de fermeture (au moins 15 min).',
+  jain: '1 = tout le monde a chanté au même rythme pendant sa présence ; plus c’est bas, plus les passages sont inégaux. Calculé sur les chanteurs présents au moins 30 min qui ont chanté ou avaient un titre en attente pendant leur présence au karaoké, avant l’heure de fermeture.',
+  jainAdjusted: 'Même mesure après division du rythme de chacun par son bonus ou malus moyen, pondéré par le temps où il était actif pendant sa présence (les écarts voulus par le bar ne comptent pas).',
+  demandJain: 'Même mesure, en ne comptant que le temps avec au moins un titre en attente, pendant la présence au karaoké et avant l’heure de fermeture (au moins 15 min).',
   deadTime: 'Temps entre deux chansons alors qu’un titre attendait, rapporté au temps de spectacle (chansons + temps morts). File vide et fermeture exclues.',
   songsPerHour: 'Chansons terminées par heure, du début de la première à la fin de la dernière (titre en cours et arrêts de l’application exclus).',
   firstTurn: 'Depuis la première demande de titre encore en attente lors de la connexion de KaraFun, ou faite après (comptée au plus tôt depuis cette connexion), jusqu’au premier passage de la personne.',
@@ -1598,12 +1598,12 @@ function insights(stats, { nameOf = id => id, tableName = id => id } = {}) {
       g.deadAvgSec > 60 ? 'warn' : 'info');
   }
   if (f.jain != null && f.n >= 3) {
-    if (f.jain >= 0.9) add('fairness', `Rotation équitable : indice ${fr(f.jain, 2)} sur ${f.n} chanteurs (1 = même rythme pour tous).`, 'good');
+    if (f.jain >= 0.9) add('fairness', `Passages équilibrés : indice ${fr(f.jain, 2)} sur ${f.n} chanteurs (1 = même rythme pour tous).`, 'good');
     else {
       const ranked = stats.singers.filter(s => s.askedInKaraoke && s.presenceSec * 1000 >= FAIR_MIN_MS && s.turnsPerHour != null)
         .sort((a, b) => b.turnsPerHour - a.turnsPerHour);
       const hi = ranked[0], lo = ranked.at(-1);
-      add('fairness', `Rotation inégale (indice ${fr(f.jain, 2)}) : ${nameOf(hi.id)} a chanté ${fr(hi.turnsPerHour)} fois par heure, ${nameOf(lo.id)} ${fr(lo.turnsPerHour)}.${f.bonusPeople ? ` Corrigé des bonus : ${fr(f.jainAdjusted, 2)}.` : ''}`, 'warn');
+      add('fairness', `Passages inégaux (indice ${fr(f.jain, 2)}) : ${nameOf(hi.id)} a chanté ${fr(hi.turnsPerHour)} fois par heure, ${nameOf(lo.id)} ${fr(lo.turnsPerHour)}.${f.bonusPeople ? ` Corrigé des bonus : ${fr(f.jainAdjusted, 2)}.` : ''}`, 'warn');
     }
   }
   if (g.longestWait && g.longestWait.sec >= 60) {
