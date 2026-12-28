@@ -4558,7 +4558,7 @@ function publicState(person, tableId, managed = null) {
   if (tid) {
     // La file commune reste publique, mais les personnes sans titre et le
     // journal des actions des autres tables ne concernent pas ce téléphone.
-    out.page = PHONE_PAGE;
+    out.page = pageTold(PHONE_PAGE);
     const hostLink = clientLink.shown();
     if (hostLink) out.hostLink = hostLink;
     const next = nextEvening.at({ singing: true });
@@ -5017,7 +5017,7 @@ function screenBody() {
     const event = privateEventView();
     const view = roomView(publicState(null, null), { time: at => eveningHhmm(at), closed: hosted.access().open === false, nextEvening: nextEvening.at({ late: true }),
       silent: karafunGoneAt !== null && now - karafunGoneAt >= SCREEN_SILENT_MS });
-    const body = JSON.stringify({ state: 'on', page: SCREEN_PAGE, ...view,
+    const body = JSON.stringify({ state: 'on', page: pageTold(SCREEN_PAGE), ...view,
       qr: event.url && !view.over ? `/api/ecran/qr.svg?v=${tokenDigest(event.url).slice(0, 8)}` : null });
     // Lue après la vue : la calculer peut faire avancer la version.
     screenKept = { at: now, version: sched.version, body };
@@ -5034,9 +5034,9 @@ async function screenRequest(req, res, p) {
   const token = cookieValue(req, SCREEN_COOKIE);
   if (req.method === 'POST' && p === '/api/ecran/code') {
     const { token: kept, ...answer } = roomScreens.ask(token, eventClient(req));
-    if (answer.state === 'busy') return send(res, 429, { ...answer, page: SCREEN_PAGE }, undefined, { 'Retry-After': '60' });
+    if (answer.state === 'busy') return send(res, 429, { ...answer, page: pageTold(SCREEN_PAGE) }, undefined, { 'Retry-After': '60' });
     setScreenCookie(req, res, kept);
-    return send(res, 200, { ...answer, page: SCREEN_PAGE });
+    return send(res, 200, { ...answer, page: pageTold(SCREEN_PAGE) });
   }
   if (req.method !== 'GET' || !['/api/ecran', '/api/ecran/qr.svg'].includes(p)) return send(res, 404, { error: 'Introuvable' });
   const found = roomScreens.read(token);
@@ -5046,7 +5046,7 @@ async function screenRequest(req, res, p) {
     return send(res, 200, await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), 'image/svg+xml');
   }
   if (found.state === 'on') return send(res, 200, screenBody());
-  return send(res, found.state === 'code' ? 200 : 403, { ...found, page: SCREEN_PAGE });
+  return send(res, found.state === 'code' ? 200 : 403, { ...found, page: pageTold(SCREEN_PAGE) });
 }
 
 // Titre de la file actuellement chanté (null si rien de la file n'est sur scène).
@@ -5160,6 +5160,10 @@ const pagePrint = files => {
 };
 const PHONE_PAGE = pagePrint(['client.html', 'client-i18n.js', 'alerts.js', 'next-evening.js', 'app.css']);
 const SCREEN_PAGE = pagePrint(['ecran.html', 'ecran.js', 'next-evening.js']);
+// Dite une minute après le démarrage : sur le serveur d'un bar, la porte d'entrée
+// redémarre juste après l'application (deploy/update-agent.py), et une page
+// rechargée à cet instant resterait sur l'erreur du navigateur.
+const pageTold = print => process.uptime() < 60 ? null : print;
 // JSON compressé (gzip) quand le navigateur l'accepte, ce que font tous les
 // navigateurs : à 400 invités, une lecture de téléphone (toutes les 4 s, pages
 // cachées comprises) pèse environ 240 Ko en clair, dix fois moins compressée,

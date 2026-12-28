@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var READ_MS = 4000, OFF_MS = 15000, CLOSED_MS = 20000, STALE_MS = 10 * 60000;
-  var timer = null, page = null, shown = '', view = null, lastOk = 0, misses = 0, asked = 0, off = false, clock = 0;
+  var timer = null, page = null, known = false, shown = '', view = null, lastOk = 0, misses = 0, asked = 0, off = false, clock = 0;
 
   function $(id) { return document.getElementById(id); }
   function show(id, on) { $(id).hidden = !on; }
@@ -49,10 +49,12 @@
       message(closed(answer.bar && answer.bar.name, answer.bar && answer.bar.next));
       return later(read, CLOSED_MS * (1 + Math.random() / 2));
     }
+    known = true;
     if (!page) page = answer.page;
-    // Application mise à jour : la page se recharge pour montrer la nouvelle.
+    // Application mise à jour : la page se recharge pour montrer la nouvelle, une
+    // fois que le serveur dit sa version (pageTold dans server.js).
     // Pas éteinte : elle redemanderait un code devant toute la salle.
-    if (answer.page !== page && answer.state !== 'off') { location.reload(); return; }
+    if (answer.page && answer.page !== page && answer.state !== 'off') { location.reload(); return; }
     if (answer.state === 'on') {
       asked = 0;
       if (!answer.mode) return read(); // page rouverte, déjà reliée : son accès, pas encore la file
@@ -93,7 +95,7 @@
       view = null;
     }
     // Page qui s'ouvre pendant une coupure : un hébergeur peut ne répondre qu'à la lecture.
-    later(page || misses % 2 ? read : ask, misses > 3 ? OFF_MS : READ_MS);
+    later(known || misses % 2 ? read : ask, misses > 3 ? OFF_MS : READ_MS);
   }
 
   // Soirée fermée : quand revenir, si le bar l'a dit.
