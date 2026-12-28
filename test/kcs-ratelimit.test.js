@@ -867,6 +867,29 @@ for (const [cut, close] of [['4220', ws => ws.serverClose(4220)], ['AppLeftEvent
   });
 }
 
+// La boucle qu'une connexion courte ne doit pas ouvrir : KaraFun accepte,
+// change sa file puis raccroche, sans fin, une fois sur deux par une session vide.
+test('KaraFun qui raccroche après chaque chanson, sans fin : essais espacés jusqu’à 30 s, pages comptées dans l’heure', async t => {
+  mockTime(t, Date.parse('2026-12-28T10:00:00Z'));
+  const env = fakes(t, () => sessionPage('a'));
+  const { bridge } = bridgeFor(t);
+  bridge.connect(CODE);
+  const at = [];
+  await drive(t, bridge, env, { end: Date.now() + 59 * MIN, onSocket: ws => {
+    at.push(Date.now());
+    if (at.length % 2 === 0) { accept(ws, { appLeft: true }); return; }
+    accept(ws);
+    ws.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [{ id: `q${at.length}`, song: { id: { id: 7 }, title: 'Zombie' } }] } } });
+    ws.serverClose(4220);
+  } });
+  const waits = at.slice(1).map((time, i) => time - at[i]);
+  assert.ok(waits[0] <= 3000, 'premier retour rapide');
+  // Un essai toutes les 30 s environ, plus une connexion par page lue (9 au plus).
+  assert.ok(at.filter(time => time - at[0] < 10 * MIN).length <= 35, `${at.filter(time => time - at[0] < 10 * MIN).length} essais en 10 minutes`);
+  assert.ok(waits.slice(-10).every(wait => wait >= 25000), `derniers essais : ${waits.slice(-10)}`);
+  assert.ok(env.calls.length <= 9, `${env.calls.length} pages dans l’heure`);
+});
+
 test('KaraFun absent qui répète sa dernière file : session toujours vide, la page n’est pas relue à chaque essai', async t => {
   mockTime(t, Date.parse('2026-12-28T10:53:00Z'));
   const env = fakes(t, () => sessionPage('a'));

@@ -1621,7 +1621,7 @@ class KaraFunBridge extends EventEmitter {
   _retry(reason = 'Connexion KaraFun perdue', { detail = this.lastError, same = detail, mode = 'socket', kind = null } = {}) {
     this._forgetSession();
     this._attempt++;
-    const now = Date.now();
+    const now = Date.now(), { provenAt } = this._link;
     this._closeSocket();
     this.connected = this.ready = false;
     clearTimeout(this.retryTimer);
@@ -1648,7 +1648,8 @@ class KaraFunBridge extends EventEmitter {
     if (mode === 'stop') { this._stop(reason, kind); return; }
     let at;
     if (mode === 'socket') {
-      if (this._linkHeld(now)) this._socketFailures = 0;
+      // Dix secondes pleines ici : KaraFun qui raccroche en boucle garde ses essais espacés.
+      if (provenAt != null && now - provenAt >= LINK_STABLE_MS) this._socketFailures = 0;
       const failures = this._socketFailures++;
       const step = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(failures, 4));
       at = now + (failures ? Math.min(RETRY_MAX_MS, Math.round(step * (0.85 + 0.3 * this.random()))) : step);
