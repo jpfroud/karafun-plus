@@ -73,7 +73,11 @@ const DAY_MS = 24 * 3600 * 1000;
 // au bar (`tracked[].hiddenNoted`). Les champs des modes par tours, retirés
 // après la v4.4.0, ne la changent pas non plus : la file d'attente de ces
 // versions ne s'en sert pas. De même le compteur de « recule de 3 places »
-// (`people[].held`), retiré après la v4.9.0.
+// (`people[].held`), retiré après la v4.9.0. De même ce qui remplit « Déjà
+// chantées », après la v4.10.4 : le téléphone de l'inscription
+// (`people[].homePhone`), le titre lu sur scène et les listes de ses
+// chanteurs (`tracked[].stageSong`, `sungPhones`), et ce qu'un passage y a noté
+// (`stageHistory[].sung`). Les listes elles-mêmes n'y sont pas (lib/sung-songs.js).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
@@ -541,6 +545,8 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     const turnOk = turn => Number.isSafeInteger(turn) && turn >= 0;
     if (person.placeTurn !== undefined && !turnOk(person.placeTurn)) delete person.placeTurn;
     if (person.givenWait?.placeTurn !== undefined && !turnOk(person.givenWait.placeTurn)) delete person.givenWait.placeTurn;
+    // Téléphone de son inscription (« Déjà chantées », après la v4.10.4) : abîmé, il est oublié.
+    if (person.homePhone !== undefined && !(typeof person.homePhone === 'string' && /^[0-9a-f]{64}$/.test(person.homePhone))) delete person.homePhone;
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
     // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
     // et un `why` qui n'est pas un code connu est retiré, sans échec.

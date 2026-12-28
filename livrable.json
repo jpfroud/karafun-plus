@@ -36,6 +36,7 @@
     "lib/hosted.js",
     "lib/lasting-qr.js",
     "lib/song-allowance.js",
+    "lib/sung-songs.js",
     "lib/report.js",
     "lib/remote-watch.js",
     "lib/room-screen.js",

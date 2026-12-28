@@ -15,7 +15,7 @@ const { startDemo } = require('./demo-server');
 const { loadPlaywright, skipped } = require('./playwright-browser');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
-const PAGES = ['client.html', 'staff.html', 'stats.html', 'print.html', 'table.html'];
+const PAGES = ['client.html', 'staff.html', 'stats.html', 'print.html', 'table.html', 'deja-chantees.html'];
 
 test('politique d’une page : ses scripts par empreinte, la même quelles que soient les fins de ligne', () => {
   const page = '<!doctype html>\n<script src="/a.js"></script>\n<script>\nlancer();\n</script>\n<script>suite()</script>';

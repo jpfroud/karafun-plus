@@ -272,6 +272,11 @@ Si l'ancien téléphone est perdu, éteint ou déchargé, le bar obtient le mêm
 
 La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette personne, tout en lui laissant les autres qu'il gère. Le QR de la table ne donne pas à lui seul le droit de modifier les chansons des autres.
 
+**« Déjà chantées ».** Un habitué voit dans « Catalogue » les chansons que son téléphone a déjà chantées chez toi, même un autre soir, et les redemande d'un geste. Tu n'as rien à régler, et tu ne vois pas ces listes.
+
+- **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. L'ancien téléphone est perdu et le lien n'a pas été gardé : la liste ne se retrouve pas.
+- **« Je ne vois rien »** : la liste paraît après une première chanson finie. Les chansons d'une personne ajoutée « sans téléphone » n'y vont pas.
+
 **Faire scanner sa table.** Juste après sa première inscription, un téléphone de table affiche la carte « Fais scanner ta table » : le QR de la table en grand, et « Partager le lien » pour l'envoyer par message. Les autres personnes de la table le scannent avec leur téléphone pour s'inscrire elles-mêmes et choisir leurs chansons : le bar n'a plus à montrer le QR à chacun. ✕ la replie en une ligne, le lien « Faire scanner ma table », en haut de « Ma table » ; elle l'est aussi à la prochaine ouverture de la page.
 
 Un nouveau téléphone qui scanne une table déjà commencée voit d'abord « Bienvenue à ta table ! » (le nom de la table reste en haut de la page) et le bouton « Rejoindre la table », puis le lien « Déjà inscrit par un autre téléphone ? ».

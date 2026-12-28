@@ -1317,7 +1317,7 @@ test('application d’une autre soirée, en solo : même témoin, son lien mort 
   const tonight = openSolo(f);
   const r = await post(f, '/api/table/solo/open', { ...tonight.tb, invitation: tonight.invite() }, { cookie: sam.cookie });
   assert.equal(cookieOf(r), sam.cookie);
-  assert.match(String(r.headers['set-cookie']), /; Max-Age=7776000;/);
+  assert.match(String(r.headers['set-cookie']), /; Max-Age=31536000;/);
   const place = async cookie => {
     const dead = await stateOf(f, tb, { token: sam.token, cookie });
     assert.deepEqual([dead.status, dead.body.code], [403, 'TABLE_ACCESS']);

@@ -88,6 +88,7 @@ const { createFirstSteps } = require('./lib/first-steps');
 const { createStaffPhones } = require('./lib/staff-phones');
 const { createRoomScreens, roomView, COOKIE: SCREEN_COOKIE } = require('./lib/room-screen');
 const { createNextEvening } = require('./lib/next-evening');
+const { createSungSongs } = require('./lib/sung-songs');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -580,6 +581,73 @@ function recordStage(sel, at) {
   const entry = sched.recordStage(sel, at);
   if (entry && onlyTrial(sel.ids)) sched.stageHistory = sched.stageHistory.filter(item => item !== entry);
 }
+
+// ------------------------------------------------------------------ « Déjà chantées »
+// Une chanson compte après 30 secondes sur scène (décision du propriétaire du
+// 28 décembre 2026) : passée tout de suite, elle n'a pas été chantée.
+const SUNG_MIN_MS = 30 * 1000;
+// Listes d'un passage : { personne: empreinte de son téléphone à elle }, celui de
+// son inscription (`homePhone`), quel que soit celui qui la gère ce soir. Une
+// seule personne par téléphone : la première inscrite encore là ; une place sans
+// prénom, ouverte puis laissée, ne compte pas.
+function sungPhones(ids) {
+  const phones = {};
+  for (const pid of ids) {
+    const p = sched.people.get(pid);
+    if (!p?.homePhone || inTrial(pid)) continue;
+    const first = [...sched.people.values()].find(o => o === p || (o.homePhone === p.homePhone && !o.withdrawnAt && !o.nameRequired));
+    if (first === p) phones[pid] = p.homePhone;
+  }
+  return phones;
+}
+// Listes d'un titre sur scène, relevées tant que ses chanteurs sont là : une table
+// partie ou la fin de soirée les efface avant la fin de leur chanson.
+function keepSungPhones(tr) {
+  const kept = Object.entries(tr.sungPhones || {}).filter(([pid]) => tr.sel.ids.includes(pid));
+  tr.sungPhones = { ...Object.fromEntries(kept), ...sungPhones(tr.sel.ids) };
+}
+// Accorde les listes avec qui a chanté ce passage (`ids`) : `sung.done` garde, par
+// personne, sa liste et la date que la chanson y avait. Le bar corrige un duo
+// après la chanson : les listes suivent ; qui a chanté puis est parti garde la
+// sienne. Une panne du disque ne va pas plus loin.
+function settleSung(sung, ids, phones = sungPhones(ids)) {
+  try {
+    for (const [pid, { phone, before }] of Object.entries(sung.done)) {
+      if (ids.includes(pid)) continue;
+      sungSongs.undo(phone, sung.song.songId, sung.song.at, before);
+      delete sung.done[pid];
+    }
+    for (const [pid, phone] of Object.entries(phones)) {
+      if (!sung.done[pid]) sung.done[pid] = { phone, before: sungSongs.add(phone, sung.song) };
+    }
+  } catch (error) { sungSongs.report('écriture impossible', error); }
+}
+// Titre fini, ou soirée qui se ferme pendant lui. Le texte est celui de KaraFun, lu
+// sur scène (`tr.stageSong`), jamais celui qu'un téléphone a envoyé.
+function noteSung(tr, entry = null) {
+  if (!sungSongs.enabled() || !tr.stageSong || tr.cancelled || restartCopyPending(tr) || Date.now() - tr.startedAt < SUNG_MIN_MS) return;
+  const sung = { song: { ...tr.stageSong, at: tr.startedAt }, done: {} };
+  keepSungPhones(tr);
+  settleSung(sung, tr.sel.ids, tr.sungPhones);
+  if (entry) entry.sung = sung;
+}
+// Le téléphone d'où cette personne s'inscrit : sa liste, pour toute la soirée.
+function setHomePhone(req, res, person) {
+  if (!sungSongs.enabled()) return;
+  person.homePhone = ensureDeviceCookie(req, res);
+  sungSongs.visit(person.homePhone);
+}
+const sungLinkError = () => new Error('Ce lien ne mène à aucune liste. Refais-le depuis ton ancien téléphone.');
+// Liste et lien personnels : le témoin du téléphone suffit, rien de la soirée ne change.
+const sungRoute = act => async (req, res, body) => {
+  res.nightAlreadySaved = true;
+  try { return await act(req, res, body); } catch (error) {
+    if (!error?.code) throw error;
+    sungSongs.report('lecture ou écriture impossible', error);
+    throw Object.assign(new Error('Ta liste ne répond pas pour le moment. Réessaie dans un instant.'), { status: 503 });
+  }
+};
+
 function journalEvent(type, fields = {}) {
   // QR ouvert sans prénom (peut-être abandonné) : rien au journal tant que la
   // personne ne s'est pas vraiment inscrite. Les statistiques l'ignorent.
@@ -858,6 +926,10 @@ const nextEvening = createNextEvening({ file: path.join(STORE, 'data', 'prochain
 // Notifications des téléphones dont la page ne tourne plus ; oubliés à la fin de la soirée.
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase, icon: () => barIdentity.icon(192) });
+// « Déjà chantées » : les chansons de chaque téléphone, d'une soirée à l'autre ;
+// ni démonstration, ni soirée unique, où rien n'est gardé.
+const sungSongs = createSungSongs({ dir: path.join(STORE, 'data', 'deja-chantees'), disk: fs, log: appLog,
+  enabled: () => !DEMO && !ONE_NIGHT && !hosted.oneNight() });
 // Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
 const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 const roomScreens = createRoomScreens({ file: path.join(STORE, 'data', 'ecrans.json'), disk: fs, persistent: !DEMO, log: appLog });
@@ -3083,6 +3155,9 @@ function sync() {
       if (alertJustEnded) tr.liveChecked = String(tr.queueId);
       sched.note(`« ${tr.sel.song.title} » repart du début.`, 'stage');
     }
+    if (onStage && !tr.stageSong) {
+      tr.stageSong = { songId: current.songId, title: String(current.title || '').slice(0, 100), artist: String(current.artist || '').slice(0, 80) };
+    }
     if (onStage && !tr.startedAt) {
       tr.startedAt = Date.now();
       // Vu sur scène pour la première fois à la fin de l'alerte d'un message
@@ -3147,7 +3222,7 @@ function sync() {
         // à zéro. Son passage se clôt sans mesure.
         if (!tr.cancelled && !restartCopyPending(tr)) sched.recordSlot((Date.now() - tr.startedAt) / 1000);
         sched.songEnded(tr.sel.ids);
-        sched.endStage(tr.sel);
+        noteSung(tr, sched.endStage(tr.sel));
       }
       else if (tr.absent) restore(tr, 'retirée (absent à l\'appel)');
       // Retrait de fermeture annulé, mais déjà envoyé à KaraFun : il aboutit.
@@ -4068,6 +4143,7 @@ function undoStaffDuo(target, record) {
   if (target.entry) {
     sched.setStagePeople(target.entry, target.entry.ids.filter(pid => pid !== record.partnerId), record.kindBefore || 'solo');
     delete target.entry.staffDuo;
+    if (target.entry.sung) settleSung(target.entry.sung, target.entry.ids);
   }
   const kept = [], back = [];
   for (const item of record.pulled || []) {
@@ -4627,7 +4703,7 @@ async function removeTrialTable(id) {
 // ------------------------- rapport pour l'hébergeur et le suivi à distance
 const journalNow = () => journal.current ? { id: journal.id, meta: journal.current.meta, events: journal.current.events } : { id: null, events: [] };
 // Gestes que la page d'un client ou du bar envoie toute seule : pas une activité.
-const AUTOMATIC_POSTS = new Set(['/api/staff/karafun-page', '/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/staff/phone-keep']);
+const AUTOMATIC_POSTS = new Set(['/api/staff/karafun-page', '/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/table/sung/look', '/api/staff/phone-keep']);
 const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
 let karafunSeen = false; // KaraFun a été connecté depuis le dernier code ou la dernière déconnexion voulue
 // Pépins (lib/bugs.js) : sans rapport, rien. Ne lève jamais.
@@ -5546,7 +5622,7 @@ const cookieDigest = value => value ? crypto.createHash('sha256').update(value).
 const cookieHash = (req, name) => cookieDigest(cookieValue(req, name));
 const newCookie = () => crypto.randomBytes(24).toString('base64url');
 
-// Les deux témoins d'un téléphone, posés ou renouvelés pour 90 jours avec la
+// Les deux témoins d'un téléphone, posés ou renouvelés pour un an avec la
 // réponse : celui de la place prise (`name`), et celui de l'autre sorte de
 // place, à table ou en solo, qui n'y désigne personne. Ils gardent leur valeur
 // d'une soirée à l'autre : l'application posée sur l'écran d'accueil d'un
@@ -5555,7 +5631,7 @@ const newCookie = () => crypto.randomBytes(24).toString('base64url');
 function setPhoneCookies(req, res, name, value = cookieValue(req, name) || newCookie()) {
   const other = name === SOLO_COOKIE ? DEVICE_COOKIE : SOLO_COOKIE;
   const lines = new Map([res.getHeader('Set-Cookie') || []].flat().map(line => [line.split('=', 1)[0], line]));
-  const put = (key, kept) => lines.set(key, `${key}=${kept}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
+  const put = (key, kept) => lines.set(key, `${key}=${kept}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
   put(name, value);
   if (!lines.has(other)) put(other, cookieValue(req, other) || newCookie());
   res.setHeader('Set-Cookie', [...lines.values()]);
@@ -6164,6 +6240,7 @@ function createPlaceholderDurably(req, res, table, { invitation = null, viaEvent
     }
     if (viaEvent) person.viaEvent = true;
     bindSoloDevice(req, res, person);
+    setHomePhone(req, res, person);
     saveNight({ required: true });
   } catch (error) {
     if (person) {
@@ -6308,6 +6385,8 @@ function joinPersonDurably(req, res, table, body, photo = null) {
       person.soloKeyHash = SoloInvitations.digest(body.invitation);
       bindSoloDevice(req, res, person);
     }
+    // Ajoutée « sans téléphone » : ce qu'elle chante n'est pas à celui qui l'inscrit.
+    if (body.noPhone !== true) setHomePhone(req, res, person);
     // Ne jamais annoncer une inscription que le disque n'a pas conservée :
     // sinon un QR individuel est brûlé et une place devient inaccessible.
     saveNight({ required: true });
@@ -6694,6 +6773,8 @@ function claimPerson(body, req, res) {
   // Son téléphone est désormais celui-ci ; en solo, le cookie « En solo » le dit.
   if (deviceHash) { p.deviceHash = deviceHash; phoneRequests.delete(deviceHash); } else delete p.deviceHash;
   if (t.individual) takeSoloPlace(req, res, p, goneOwner);
+  // Reprise avant même son prénom : c'est ce téléphone-ci qui s'inscrit.
+  if (p.nameRequired) setHomePhone(req, res, p);
   p.lastActionAt = Date.now();
   journalEvent('person.transferred', { personId: p.id });
   sched.note(`${p.name} est désormais géré depuis un autre téléphone`, 'info');
@@ -6723,6 +6804,7 @@ function claimPersonDurably(body, req, res) {
   const oldToken = person?.token;
   const oldDeviceHashes = person?.soloDeviceHashes?.slice();
   const oldPhone = person?.deviceHash;
+  const oldHome = person?.homePhone;
   const phoneBefore = new Map(phoneRequests);
   // Place partie que ce navigateur quitte en reprenant ce profil.
   const goneOwner = person && sched.table(person.tableId, false)?.individual ? soloDeviceOwner(req) : null;
@@ -6749,6 +6831,7 @@ function claimPersonDurably(body, req, res) {
     if (oldDeviceHashes) person.soloDeviceHashes = oldDeviceHashes;
     else delete person.soloDeviceHashes;
     if (oldPhone) person.deviceHash = oldPhone; else delete person.deviceHash;
+    if (oldHome) person.homePhone = oldHome; else delete person.homePhone;
     phoneRequests.clear();
     for (const [hash, request] of phoneBefore) phoneRequests.set(hash, request);
     if (goneOwner && goneOwner !== person) {
@@ -7872,6 +7955,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
     if (sel.turnCredit) sel.turnCredit.rolledBack = true;
   }
   for (const tr of tracked) delete tr.uncommitted;
+  for (const tr of tracked) if (tr.startedAt) { keepSungPhones(tr); noteSung(tr); }
   for (const tableId of sched.tables.keys()) access.revoke(tableId);
   soloInvitations.clear();
   privateEvent.clear();
@@ -8063,6 +8147,37 @@ const handlers = {
   },
   // Notifications du téléphone (lib/phone-alerts.js) : la clé que son navigateur
   // demande, puis son abonnement. `hello` : il en reçoit une aussitôt.
+  // « Déjà chantées » (lib/sung-songs.js) : la liste de ce téléphone, et son lien
+  // personnel, le secret derrière « # » : ni journal ni aperçu ne le reçoit.
+  'GET /api/table/sung': sungRoute(async req => {
+    const { songs, others } = sungSongs.view(cookieHash(req, DEVICE_COOKIE));
+    // Texte de KaraFun : ces titres se choisissent comme ceux du catalogue.
+    rememberBattleSongs(songs.filter(song => !battleCatalogSongs.has(song.songId)).map(song => ({ ...song })));
+    return { songs: songs.map(song => ({ ...song, img: catalogCovers.get(song.songId) || null, duration: catalogDurations.get(song.songId) || null })), others };
+  }),
+  'GET /api/table/sung/link': sungRoute(async req => {
+    const secret = sungSongs.secretOf(cookieHash(req, DEVICE_COOKIE));
+    if (!secret) throw new Error('Ta liste est vide.');
+    const url = `${phoneBase()}/deja-chantees#${secret}`;
+    return { url, qr: await QRCode.toDataURL(url, { margin: 1, errorCorrectionLevel: 'M' }) };
+  }),
+  'POST /api/table/sung/remove': sungRoute(async (req, res, body) => { sungSongs.remove(cookieHash(req, DEVICE_COOKIE), Number(body.songId)); return { ok: true }; }),
+  'POST /api/table/sung/forget': sungRoute(async req => { sungSongs.forget(cookieHash(req, DEVICE_COOKIE)); return { ok: true }; }),
+  'POST /api/table/sung/look': sungRoute(async (req, res, body) => {
+    const seen = sungSongs.look(body.secret);
+    if (!seen) throw sungLinkError();
+    return { count: seen.count, songs: seen.songs.map(({ title, artist }) => ({ title, artist })) };
+  }),
+  // Le geste « Retrouver mes chansons », même avant toute inscription : le témoin
+  // est posé là. Un autre site ne peut pas le poser à la place de la page.
+  'POST /api/table/sung/link': sungRoute(async (req, res, body) => {
+    if (!['same-origin', undefined].includes(req.headers['sec-fetch-site'])) {
+      throw Object.assign(new Error('Ouvre ce lien dans ton navigateur.'), { status: 403 });
+    }
+    if (!sungSongs.look(body.secret)) throw sungLinkError();
+    const { count } = sungSongs.link(body.secret, ensureDeviceCookie(req, res));
+    return { count, place: devicePlace(req, res) };
+  }),
   'GET /api/table/alerts/key': async () => ({ key: phoneAlerts.key() }),
   'POST /api/table/alerts': async (req, res, body) => {
     const p = personAtTable(body, { passive: true });
@@ -8778,6 +8893,7 @@ const handlers = {
     // Invités de duos d'autres tables : le titre de l'auteur reste en solo.
     const { upcomingTracks, keptAsSolo } = keepSentDuosOfLeavers(ids);
     if (pending?.sel.ids.some(id => ids.has(id))) pending.cancelled = true;
+    for (const tr of tracked) if (tr.startedAt) keepSungPhones(tr);
     sched.tableLeft(tableId);
     // Comme un départ (leavePerson) : leurs codes et liens de reprise meurent.
     for (const id of ids) personShareCodes.delete(id);
@@ -9302,6 +9418,7 @@ const handlers = {
     if (target.entry) {
       sched.setStagePeople(target.entry, [...target.entry.ids, partner.id], 'duo');
       target.entry.staffDuo = mark;
+      if (target.entry.sung) settleSung(target.entry.sung, target.entry.ids);
     }
     // Le partenaire du duo improvisé vient de monter sur scène : son propre
     // titre déjà chargé dans KaraFun ne doit pas passer juste après. Il est
@@ -9556,7 +9673,7 @@ async function runAction(p, h, req, res, body, me) {
 }
 const FORBIDDEN = new Set(['TABLE_ACCESS', 'PERSON_ACCESS', 'PERSON_LEFT', 'SOLO_DEVICE_USED', 'SOLO_DEVICE_ACCESS', 'SOLO_INVITATION', 'SOLO_KEY_REVOKED',
   'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED']);
-const errorStatus = e => FORBIDDEN.has(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400;
+const errorStatus = e => FORBIDDEN.has(e.code) ? 403 : [403, 409, 503].includes(e.status) ? e.status : 400;
 
 const server = http.createServer(async (req, res) => {
   // Cible de requête que URL ne sait pas lire (//x:99999/, http://[), deux
@@ -9600,6 +9717,8 @@ const server = http.createServer(async (req, res) => {
       }
       // QR imprimé une seule fois : la page demande elle-même l'accès du soir.
       if (/^\/q\/[^/]+\/[A-Za-z0-9_-]{22}\/?$/.test(p)) return sendFile(res, 'table.html', 'text/html; charset=utf-8');
+      // Lien personnel de « Déjà chantées » : une page vide de tout, le secret reste derrière « # ».
+      if (p === '/deja-chantees') return sendFile(res, 'deja-chantees.html', 'text/html; charset=utf-8');
       if (/^\/[tq]\/[^/]+\/?$/.test(p)) return send(res, 403, 'Scanne le QR code de ta table.', 'text/plain; charset=utf-8');
       if (p === '/staff') {
         if (!u.searchParams.has('key') && !isStaff(req, u) && authenticatedStaffEntry(req)) return redirectStaffEntry(res);
@@ -9677,6 +9796,9 @@ const server = http.createServer(async (req, res) => {
         }
         view.managedIds = [...new Set(owned.map(person => person.id))];
         if (!t.individual) view.phone = phoneView(req);
+        // « Déjà chantées » : un nombre, gardé en mémoire ; la liste se lit à part.
+        const sung = sungSongs.count(cookieHash(req, DEVICE_COOKIE));
+        if (sung) view.sung = sung;
         // Activité : sauf une page cachée (« 0 » ; la page continue d'interroger
         // en arrière-plan), pour toutes les personnes gérées par ce téléphone.
         // Sans en-tête : page gardée en cache d'avant la mise à jour, comptée.
@@ -9873,9 +9995,11 @@ const server = http.createServer(async (req, res) => {
       // Routes qui créent ou rattachent une personne : pas encore de téléphone associé.
       // `follow` (C3) fait son propre contrôle : une source fermée a son QR
       // révoqué, et « En solo » ne retrouve plus un soliste parti à une table.
+      // « Déjà chantées » tient au téléphone, pas à une table : son témoin, ou le secret du lien.
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
         '/api/table/solo/open', '/api/table/enter', '/api/table/scan', '/api/table/person/follow',
-        '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link'].includes(p)) {
+        '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
+        '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
         // dit où elle est. Source fermée ou reprise sous le même numéro : avec
         // le jeton seul, avant le contrôle d'accès.
@@ -10500,6 +10624,10 @@ function clientsListening() {
     setInterval(() => { if (!serverUpdate.isBusy()) phoneAlerts.tick().catch(error => appLog(`Notifications : ${error.message}`)); }, 1000);
     // Fin de soirée (A2) : chaque minute, KaraFun absent compris ; jamais en démo.
     if (!DEMO) setInterval(() => checkEveningEnd(Date.now(), 'minute'), 60000);
+    // « Déjà chantées » : douze mois sans venir, la liste part. Une fois par jour, jamais pendant le démarrage.
+    if (sungSongs.enabled()) for (const [timer, delay] of [[setTimeout, 10 * 60000], [setInterval, 24 * 3600000]]) {
+      timer(() => { if (!serverUpdate.isBusy()) sungSongs.sweep(); }, delay).unref();
+    }
     if (report) setInterval(watchFailures, 2000);
     remoteWatch?.start();
     setInterval(() => { if (!serverUpdate.isBusy()) spotifyTick().catch(() => {}); }, 3000);

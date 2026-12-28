@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Karaoké</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  main.scan { min-height: 100vh; min-height: 100dvh; max-width: 480px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+  .scan h1 { font-size: 24px; line-height: 1.25; margin: 0; text-wrap: balance; }
+  .scan p { margin: 0; max-width: 36ch; }
+  .scan ul { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 8px; }
+  .scan li { overflow-wrap: anywhere; }
+  .scan .btn { max-width: 100%; }
+</style>
+</head>
+<body class="client">
+<!-- Lien personnel de « Déjà chantées », ouvert sur un nouveau téléphone. L'ouvrir
+     ne relie rien : seul le bouton le fait. Le secret reste derrière « # ». -->
+<main class="scan" aria-live="polite">
+  <h1 id="title"></h1>
+  <ul id="songs" hidden></ul>
+  <p id="text"></p>
+  <button type="button" class="btn primary" id="go" hidden></button>
+  <a class="btn primary" id="place" hidden></a>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const TEXTS = {
+    fr: { opening: ['Un instant…', ''],
+      ready: [n => n === 1 ? '1 chanson déjà chantée ici' : `${n} chansons déjà chantées ici`, 'Elles seront aussi sur ce téléphone.'],
+      done: ['C’est fait', 'Tes chansons sont dans «\u00a0Catalogue\u00a0», «\u00a0Déjà chantées\u00a0».'],
+      scan: ['C’est fait', 'Scanne le QR de ta table. Tes chansons seront dans «\u00a0Catalogue\u00a0», «\u00a0Déjà chantées\u00a0».'],
+      dead: ['Ce lien ne mène à aucune liste', 'Refais-le depuis ton ancien téléphone\u00a0: «\u00a0Catalogue\u00a0», «\u00a0Déjà chantées\u00a0».'],
+      wait: ['Pas de réponse', 'Vérifie ta connexion, puis réessaie.'],
+      go: 'Retrouver mes chansons', again: 'Réessayer', place: 'Revenir à ma table' },
+    en: { opening: ['One moment…', ''],
+      ready: [n => n === 1 ? '1 song already sung here' : `${n} songs already sung here`, 'They will be on this phone too.'],
+      done: ['Done', 'Your songs are under “Catalogue”, “Already sung”.'],
+      scan: ['Done', 'Scan the QR code on your table. Your songs will be under “Catalogue”, “Already sung”.'],
+      dead: ['This link leads to no list', 'Make it again on your old phone: “Catalogue”, “Already sung”.'],
+      wait: ['No answer', 'Check your connection, then try again.'],
+      go: 'Get my songs back', again: 'Try again', place: 'Back to my table' },
+  };
+  // Même règle que la page de la table (client.html).
+  let lang = /^(?!fr(?:-|_|$))./i.test(navigator.languages?.[0] || navigator.language || '') ? 'en' : 'fr';
+  try { const kept = localStorage.getItem('kfLang'); if (kept === 'fr' || kept === 'en') lang = kept; } catch (_) { /* Stockage désactivé. */ }
+  document.documentElement.lang = lang;
+
+  let next = null; // ce que fait le bouton
+  function show(what, { count = 0, songs = [], place = null } = {}) {
+    const texts = TEXTS[lang], [title, text] = texts[what];
+    $('title').textContent = typeof title === 'function' ? title(count) : title;
+    $('text').textContent = text;
+    $('songs').replaceChildren(...songs.map(song => {
+      const row = document.createElement('li'), name = document.createElement('strong'), artist = document.createElement('div');
+      name.textContent = song.title;
+      artist.textContent = song.artist;
+      artist.className = 'muted';
+      row.append(name, artist);
+      return row;
+    }));
+    $('songs').hidden = !songs.length;
+    $('go').textContent = what === 'wait' ? texts.again : texts.go;
+    $('go').hidden = what !== 'ready' && what !== 'wait';
+    $('go').disabled = false;
+    $('place').hidden = !place;
+    if (place) { $('place').href = place; $('place').textContent = texts.place; }
+  }
+  async function ask(route) {
+    const limit = new AbortController(), slow = setTimeout(() => limit.abort(), 15000);
+    try {
+      const response = await fetch(`/api/table/sung/${route}`, { method: 'POST', cache: 'no-store', signal: limit.signal,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: location.hash.slice(1) }) });
+      const answer = await response.json();
+      if (response.ok) return answer;
+      if (response.status === 400) { show('dead'); return null; }
+    } catch (_) { /* Réseau coupé, réponse illisible : « Réessayer ». */ } finally { clearTimeout(slow); }
+    next = () => (route === 'look' ? look() : link());
+    show('wait');
+    return null;
+  }
+  async function look() {
+    show('opening');
+    const answer = await ask('look');
+    if (!answer) return;
+    next = link;
+    show('ready', answer);
+  }
+  async function link() {
+    $('go').disabled = true;
+    const answer = await ask('link');
+    if (!answer) return;
+    const page = value => typeof value === 'string' && /^\/t\/[^/]/.test(value) ? value : null;
+    const place = page(answer.place);
+    // Venu du lecteur de QR de l'application installée : elle n'a pas de bouton Retour.
+    let from = null;
+    try { from = page(sessionStorage.getItem('kfPlace')); } catch (_) { /* Stockage désactivé. */ }
+    show(place ? 'done' : 'scan', { place: place || from });
+  }
+  $('go').addEventListener('click', () => next?.());
+  window.addEventListener('hashchange', look);
+  look();
+})();
+</script>
+</body>
+</html>

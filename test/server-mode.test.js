@@ -1227,7 +1227,7 @@ test('T11 avertissement data/tables.json : texte exact, null sans écart', () =>
 
 // ---------------------------------------------------------------- 8. cookies, en-têtes, délais
 test('T12 cookies du téléphone Secure sur les deux ports', async () => {
-  const format = /^karaoke_(solo_device|device)=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=7776000; HttpOnly; SameSite=Lax; Secure$/;
+  const format = /^karaoke_(solo_device|device)=[A-Za-z0-9_-]{32}; Path=\/; Max-Age=31536000; HttpOnly; SameSite=Lax; Secure$/;
   const f = harness();
   f.ensureSoloGroup();
   const tb = { table: 'Comptoir', access: f.access.get('Comptoir') };

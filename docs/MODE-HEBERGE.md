@@ -252,6 +252,22 @@ Le bar imprime les QR de ses tables une fois, et ils marchent à chaque soirée.
 
 **Garder.** La liste et le secret du bar sont dans `data/qr-tables.json` : un exemplaire refait sans ce fichier rend inutiles tous les QR déjà collés. L'adresse d'un QR vaut un accès : ne l'écris pas dans tes journaux.
 
+## « Déjà chantées »
+
+Le téléphone d'un habitué retrouve les chansons qu'il a chantées dans ce bar, d'une soirée à l'autre.
+
+**Ce que ton entrée laisse passer.** Comme `/t/…`, sans connexion :
+
+- la page `/deja-chantees`, avec `/app.css` ;
+- `GET /api/table/sung` et `GET /api/table/sung/link` ;
+- `POST /api/table/sung/look`, `/link`, `/remove` et `/forget`.
+
+Le cookie `karaoke_device` reconnaît le téléphone et dure un an. Le secret du lien suit un `#` : il n'arrive jamais dans l'adresse demandée. Il est dans le corps des envois `look` et `link` : n'écris pas ces corps dans tes journaux.
+
+**Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, les titres, les artistes, la date de la dernière fois, et le secret de son lien. Ni prénom, ni table, ni adresse. Tout s'efface après douze mois sans visite, ou plus tôt par le chanteur lui-même. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
+
+Une soirée unique (`oneNight`) n'a pas de « Déjà chantées ». Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
+
 ## Le rapport d'état
 
 `GET /api/staff/report`, avec la clé du bar dans l'en-tête `x-staff-key`, dit où en est le bar : `200` et un objet JSON, `403` sans la clé. Un bar sur son propre serveur a la même lecture ; en mode PC, la route n'existe pas (`404`). La lire ne change rien et ne compte pas comme une activité.

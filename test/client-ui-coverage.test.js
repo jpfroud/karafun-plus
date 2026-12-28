@@ -532,7 +532,7 @@ test('langue : réglage du téléphone, choix gardé et stockage désactivé', a
   // Le jeton d'une personne ajoutée reste en mémoire et accompagne ses actions.
   page.node('newName').value = 'Zoé';
   await page.submit('addPersonForm');
-  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]);
+  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Zoé', noPhone: true }]);
   assert.equal(page.toast().text, 'Zoé was added to the table.', 'confirmation affichée en anglais');
   assert.ok(JSON.parse(page.stateRequests().at(-1).headers['x-person-tokens']).includes('jeton-zoe'), 'jeton présenté au serveur');
   await page.tap('peopleList', '[data-remove-song="z1"]');
@@ -2659,7 +2659,7 @@ test('accès : « Inscrire une personne » et « Reprendre » mènent au bon for
   assert.equal(page.document.activeElement, page.node('newName'));
   page.node('newName').value = 'Karim';
   await page.submit('addPersonForm');
-  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Karim' }]);
+  assert.deepEqual(page.posts.at(-1), ['/api/table/person', { table: '1', access: 'secret', name: 'Karim', noPhone: true }]);
   assert.equal(page.node('newName').value, '');
   assert.equal(page.toast().text, 'Karim a rejoint la table.');
 
@@ -8858,7 +8858,7 @@ test('un prénom par téléphone : demande au bar, réponse affichée, ajout fai
   // Le bar accepte jusqu'à 2 personnes : la page ajoute Zoé, une seule fois.
   page.state.phone = { managed: ['Alice'], limit: 2, request: { name: 'Zoé', kind: 'add', status: 'granted', limit: 2 } };
   await page.poll();
-  assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé' }]]);
+  assert.deepEqual(page.posts.slice(1), [['/api/table/person', { table: '1', access: 'secret', name: 'Zoé', noPhone: true }]]);
   assert.deepEqual(JSON.parse(page.storage.get('kfPeople:1:secret')), { zoe: 'jeton-zoe' });
   assert.equal(page.toast().text, 'Le bar accepte : Zoé a rejoint la table.');
   assert.ok(page.find('peopleList', '[data-person-card="zoe"]'), 'Zoé apparaît parmi les chanteurs du téléphone');
