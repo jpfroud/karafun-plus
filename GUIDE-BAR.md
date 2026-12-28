@@ -497,7 +497,7 @@ En haut de la page, la **version installée** (par exemple « v4.0.0 · 51a9360 
 
 Au téléphone ou à la tablette (moins de 900 px de large, sans souris), touche ⋯ au bout de la ligne : le même détail s'affiche sous elle, sur toute sa largeur, jusqu'à ce que le menu se referme. Rien ne s'affiche pour qui n'a encore rien chanté (la ligne porte alors « Premier passage »). Après une mise à jour en pleine soirée, ce compte se relit dans l'historique de scène (60 passages au plus, moins si le bar l'a vidé).
 
-**Prochain confirmé.** Quand un chanteur est annoncé comme suivant pendant le titre en cours, « Prochain confirmé » fixe sa place face aux nouvelles inscriptions et aux changements de rotation. L'envoi physique à KaraFun peut attendre le délai réglé dans « Envoi de la suivante » (« Plus » → « Règles de la soirée » → « Délais »). Cette place peut encore changer si le bar intervient, si la personne devient indisponible ou si sa chanson est retirée.
+**Prochain confirmé.** Quand un chanteur est annoncé comme suivant pendant le titre en cours, « Prochain confirmé » fixe sa place face aux nouvelles inscriptions et aux nouveaux calculs de la file. L'envoi physique à KaraFun peut attendre le délai réglé dans « Envoi de la suivante » (« Plus » → « Règles de la soirée » → « Délais »). Cette place peut encore changer si le bar intervient, si la personne devient indisponible ou si sa chanson est retirée.
 
 **Derniers passages.** Sur l'écran « Scène », « Derniers passages » (repliés) liste les dix derniers passages avec l'heure, le titre, la personne, sa table, sa photo et son repère privé. Le passage en cours est encadré « 🎤 En cours » ; les passages terminés sont grisés « passé ». « Vider » efface cette liste (le passage en cours reste affiché ; les fiches ne changent pas).
 
@@ -521,7 +521,7 @@ Les chansons déjà chargées dans KaraFun (le titre suivant y part, par défaut
 
 **Annuler un geste.** Sous la file, « Changements manuels de la file » affiche les priorités et déplacements : « Annuler ce changement » défait la dernière intervention, puis permet d'annuler la précédente, même après d'autres changements de la file ou de KaraFun : la ligne retrouve le calcul (ou la place de son déplacement précédent) et les autres interventions restent en place ; si rien n'a changé depuis, l'ordre d'avant revient exactement. Le message affiché après l'annulation dit lequel des deux s'est produit.
 
-« Annuler tous les changements manuels » les défait toutes en une fois ; il ne lance pas un nouveau calcul de rotation et ne touche jamais aux titres déjà dans KaraFun.
+« Annuler tous les changements manuels » les défait toutes en une fois ; il ne refait pas tout l'ordre et ne touche jamais aux titres déjà dans KaraFun.
 
 Une intervention dont le titre est parti vers KaraFun, ou dont la personne a vidé sa liste ou est partie, quitte la liste.
 
@@ -851,7 +851,7 @@ Si la page d'un client était ouverte pendant un redémarrage de la file, il doi
 
 ### Avant de montrer le QR KaraFun à la salle
 
-Dans KaraFun, avec un abonnement **Pro**, clique sur « Télécommande » et vérifie deux onglets ([Les réglages de KaraFun](#les-réglages-de-karafun)) :
+Avec KaraFun **Pro** ou KaraFun **Stage**, clique sur « Télécommande » et vérifie deux onglets ([Les réglages de KaraFun](#les-réglages-de-karafun)) :
 
 - « Permissions » : seule « Voir la file d'attente » est cochée. Les invités ne doivent pouvoir ni ajouter de titre, ni modifier la file, ni commander la lecture ;
 - « Participants » : le compte de la file, indiqué dans le panneau Battle du bar (`FileKaraoke-…`), est coché. Vérifie qu'il peut toujours gérer les titres.
@@ -869,7 +869,7 @@ Deux alertes **rouges**, en tête de la page du bar, signalent des invités qui 
 
 Dans les deux cas, ne laisse coché que « Voir la file d'attente » dans « Permissions ». Ces alertes ne remplacent pas l'essai : quand le compte de la file est administrateur et que personne n'ajoute de titre, KaraFun ne montre pas les droits des invités.
 
-Teste réellement ces droits depuis un téléphone invité en scannant le QR KaraFun. L'[aide officielle de KaraFun pour Windows](https://www.karafun.fr/help/windows_404.html) précise que les invités peuvent normalement ajouter des chansons et que la gestion des autorisations est réservée à Pro. Un essai à la maison avec **Premium** ne valide donc pas cette protection. Si les droits ne peuvent pas être réglés et vérifiés, n'affiche pas le QR KaraFun et choisis « Ne pas lancer cette fois ».
+Teste réellement ces droits depuis un téléphone invité en scannant le QR KaraFun. L'[aide officielle de KaraFun pour Windows](https://www.karafun.fr/help/windows_404.html) précise que les invités peuvent normalement ajouter des chansons et que la gestion des autorisations est réservée à Pro ; KaraFun Stage l'a aussi. Un essai à la maison avec **Premium** ne valide donc pas cette protection. Si les droits ne peuvent pas être réglés et vérifiés, n'affiche pas le QR KaraFun et choisis « Ne pas lancer cette fois ».
 
 ### Lancer la Battle
 
