@@ -194,3 +194,34 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     assert.deepEqual(errors, []);
   });
 }
+
+if (playwright) test('57 chanteurs ce soir : un geste dans « Repères » mène à « Habitués »', async t => {
+  const bar = await startBar(t, { songSeconds: 600, autoplay: false });
+  for (let i = 0; i < 57; i++) await bar.phone().join(String(1 + i % 12), `Chanteur ${i}`);
+  createSungSongs({ dir: path.join(bar.dir, 'data', 'deja-chantees'), disk: fs }).add(crypto.createHash('sha256').update('un').digest('hex'), { ...bar.songs[0], at: Date.now() - 7 * DAY }, 'Max');
+  for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwright, name))) {
+    const browser = await playwright[engine].launch();
+    t.after(() => browser.close());
+    for (const width of [360, 390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: width > 600 ? 900 : 740 } }), what = `${engine} ${width}`;
+      page.setDefaultTimeout(15000);
+      await page.goto(`${bar.base}/staff?key=${encodeURIComponent(bar.key)}#reperes`);
+      await page.waitForFunction(() => document.querySelectorAll('[data-identity-person]').length === 57);
+      const shot = name => process.env.HABITUES_PHOTOS ? page.screenshot({ path: path.join(process.env.HABITUES_PHOTOS, `${engine}-57-${width}-${name}.png`) }) : null;
+      const before = await page.evaluate(() => ({ url: location.href, steps: history.length }));
+      await shot('haut');
+      const button = page.locator('#regularsGo'), box = await button.boundingBox();
+      assert.ok(box && box.height >= 43.5 && box.x >= 0 && box.x + box.width <= width && box.y + box.height < 740, `${what} : ${JSON.stringify(box)}`);
+      await button.click();
+      await page.waitForFunction(() => !/Lecture/.test(document.querySelector('#regularsCount').textContent));
+      const seen = await page.evaluate(() => {
+        const title = document.querySelector('#regulars h3').getBoundingClientRect(), bar = document.querySelector('.staff-topbar');
+        const top = getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
+        return { shown: title.top >= top && title.bottom < innerHeight - 100, typing: /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName), over: document.documentElement.scrollWidth - innerWidth, url: location.href, steps: history.length };
+      });
+      assert.deepEqual({ ...seen, over: seen.over > 0 }, { shown: true, typing: false, over: false, ...before }, what);
+      await shot('habitues');
+      await page.close();
+    }
+  }
+});

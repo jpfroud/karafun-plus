@@ -720,7 +720,7 @@ Le bar voit qui revient, dans « Repères », et réunit deux fiches quand un cl
 - **Prénoms** : les cinq derniers. Celui que le bar corrige reste devant, et n'est pas changé par une inscription suivante.
 - **Le chanteur le sait et décide.** Une ligne à l'inscription ; dans sa liste, ce que voit le bar. « Ce n'est pas moi » défait une réunion. Il efface de ce téléphone, ou de tous. Retirer sa dernière chanson efface aussi la fiche. « Ne plus rien garder » efface et tient les soirs suivants (`refus-`), jusqu'à « Garder mes chansons » ; réunie par le bar, sa part disparaît aussi chez l'autre. « De tous mes téléphones » emporte ce que le bar a réuni : la page rappelle d'abord « Ce n'est pas moi ».
 - **Journal** : le geste, jamais le prénom.
-- **Revenir à la version d'avant** (v4.11.1) garde toutes les chansons et ne rouvre pas les listes effacées. Les réunions, les prénoms et les soirs notés peuvent s'y perdre.
+- **Revenir à la version d'avant** (v4.11.1) garde toutes les chansons et ne rouvre pas les listes effacées. Elle ignore les réunions et les refus : chacun n'y voit que les siennes, et elle garde de nouveau les chansons d'un téléphone qui a refusé. Remettre la v4.12.0 rend les deux et efface ce qui a été gardé malgré un refus (à la visite du téléphone, ou au ménage). Les prénoms et les soirs notés peuvent se perdre.
 - **Absent** de la démonstration et d'une soirée unique, comme « Déjà chantées ».
 - **Mesuré** avec 60 téléphones inscrits et 2 000 fiches de 40 chansons, avant et après : `/api/state` 0,9 ms et `/api/staff/state` 96 ms des deux côtés (médianes), mémoire 95 Mo. La liste du bar se lit par paquets de vingt fiches, à l'ouverture de « Repères » seulement : 0,2 s, et un téléphone n'attend pas plus de 40 ms pendant ce temps.
 

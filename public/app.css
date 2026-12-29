@@ -471,7 +471,7 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 .regular-sheet { width: min(520px, calc(100vw - 16px)); }
 .regular-sheet h2 { margin-bottom: 8px; overflow-wrap: anywhere; }
 .regular-who + form { margin-top: 10px; }
-.regular-sheet .btn, .regulars .btn { min-height: 44px; }
+#regularsGo, .regular-sheet .btn, .regulars .btn { min-height: 44px; }
 .regular-sheet h3 { margin: 12px 0 4px; font-size: 14px; }
 .regular-songs { list-style: none; margin: 4px 0; padding: 0; max-height: 34vh; overflow-y: auto; }
 .regular-songs li { padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }

@@ -120,7 +120,7 @@
 
   <!-- ======================================================== Repères -->
   <section class="card identity-panel" data-tab="reperes">
-    <div class="section-heading"><div><div class="eyebrow">Reconnaître les chanteurs</div><h2>Repères <span class="count" id="identityCount">0</span></h2></div></div>
+    <div class="section-heading"><div><div class="eyebrow">Reconnaître les chanteurs</div><h2>Repères <span class="count" id="identityCount">0</span></h2></div><button type="button" class="btn small" id="regularsGo" hidden>Habitués</button></div>
     <div id="identityStageBox" class="identity-stage" hidden><h3>Sur scène maintenant</h3><div id="identityStage"></div></div>
     <div id="identityPhonesBox" class="identity-phones" hidden><h3>📱 Plusieurs personnes sur un même téléphone</h3><p class="tiny muted">Quand l’une d’elles passe, vérifie que c’est bien elle qui chante.</p><div id="identityPhones"></div></div>
     <p id="identityIntro" class="small muted">Note un signe distinctif, par exemple « t-shirt rouge », pour reconnaître le bon chanteur au micro. Le repère s’enregistre tout seul ; seul le bar le voit. Une personne partie garde sa fiche et son ancienneté. Une place « Solo N » de l’événement, sans prénom ni titre, disparaît.</p>
@@ -1528,7 +1528,7 @@
       select.value = tables.has(selected) ? selected : 'all';
     }
     $('identityCount').textContent = S.people.length;
-    $('regulars').hidden = !S.regulars;
+    $('regulars').hidden = $('regularsGo').hidden = !S.regulars;
     // Sur scène maintenant : en tête de l'écran Repères.
     const onStage = S.stage?.ours ? (S.stage.ids || []).map(personOf).filter(Boolean) : [];
     $('identityStageBox').hidden = !onStage.length;
@@ -1598,6 +1598,7 @@
   });
 
   // ------------------------------------------------------------ habitués
+  $('regularsGo').onclick = () => goTo('reperes', 'regulars');
   // Les chanteurs qui reviennent (lib/sung-songs.js). La liste se lit quand cette
   // partie paraît à l'écran et après chaque geste, jamais avec l'état de la soirée.
   let regulars = null, regularsAt = 0, regularsShown = 50, regularsAsked = 0;

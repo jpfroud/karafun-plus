@@ -277,7 +277,7 @@ La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette pers
 - **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. Il n'a plus l'ancien : c'est toi qui réunis ses deux fiches, ci-dessous.
 - **« Je ne vois rien »** : la liste paraît après une première chanson finie. Les chansons d'une personne ajoutée « sans téléphone » n'y vont pas.
 
-**« Habitués ».** Dans « Repères », sous les chanteurs de ce soir : qui revient, combien de soirées, et ses chansons. Seul le bar le voit.
+**« Habitués ».** Dans « Repères », touche « Habitués » : qui revient, combien de soirées, et ses chansons. Seul le bar le voit.
 
 - **Il a changé de téléphone** : sur sa ligne de ce soir, touche « 1re soirée », puis « C'est la même personne que… », et choisis son ancienne fiche. Ses chansons sont aussitôt sur son nouveau téléphone. Demande-lui avant : l'autre téléphone voit aussi les siennes.
 - **Tu t'es trompé** : « Séparer ». Chacun retrouve les siennes.
