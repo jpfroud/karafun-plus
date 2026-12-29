@@ -1638,7 +1638,7 @@
   function renderRegulars() {
     const rows = regulars?.people || [], query = plain($('regularsSearch').value.trim());
     $('regularsTools').hidden = !rows.length;
-    const back = rows.filter(row => row.evenings > 1).length;
+    const back = rows.filter(row => row.evenings > 1 || row.back).length;
     if (regulars) $('regularsCount').textContent = [rows.length ? `${plural(rows.length, 'chanteur connu', 'chanteurs connus')}, ${back === 0 ? 'aucun n’est encore revenu' : back === 1 ? '1 est revenu' : `${back} sont revenus`}.` :
       'Personne pour l’instant. Un chanteur inscrit avec son téléphone paraît ici après sa première chanson.',
       regulars.damaged ? `${plural(regulars.damaged, 'fichier')} illisible${regulars.damaged > 1 ? 's' : ''} : il manque peut-être des chanteurs ou des réunions.` : ''].filter(Boolean).join(' ');
@@ -1658,22 +1658,22 @@
     if (seen.some(entry => entry.isIntersecting) && Date.now() - regularsAt > 30000) loadRegulars();
   }).observe($('regulars'));
 
-  async function openRegular(ref) {
+  async function openRegular(ref, person = ref.person) {
     try {
       const card = await ask('/api/staff/regular', ref);
       // Une fiche s'appelle par son numéro dès qu'elle en a un.
-      regular = { ref: card.id ? { id: card.id } : ref, card, person: ref.person };
+      regular = { ref: card.id ? { id: card.id } : ref, card, person };
       renderRegular();
       openDialog('regularSheet');
-    } catch (error) { toast(error.message, true); loadRegulars(); }
+    } catch (error) { toast(error.message, true); $('regularSheet').close(); loadRegulars(); }
   }
   // Un geste sur la fiche : puis la fiche relue, ou fermée si elle n'existe plus.
-  async function regularDo(button, path, body, done, next = regular.ref) {
+  async function regularDo(button, path, body, done, next = regular.ref, person = regular.person) {
     button.disabled = true;
     try {
       await post(`/api/staff/regular/${path}`, body);
       toast(done);
-      if (next) await openRegular(next); else $('regularSheet').close();
+      if (next) await openRegular(next, person); else $('regularSheet').close();
     } catch (error) { toast(error.message, true); button.disabled = false; }
     loadRegulars();
     load();
@@ -1747,7 +1747,9 @@
     } else if ('regularJoin' in data) {
       regularDo(button, 'join', { one: ref, other: regular.other.ref }, 'Fiches réunies. « Séparer » les défait.');
     } else if (data.regularSplit && confirm('Séparer ? Chaque téléphone retrouve les chansons qu’il a chantées, et elles seules.')) {
-      regularDo(button, 'split', { id: data.regularSplit }, 'Fiches séparées');
+      // Une part sans chanson part avec le geste : la fenêtre revient à la personne de ce soir, sinon à une part qui a chanté.
+      const parts = (card.parts || []).filter(part => part.evenings), rest = parts.find(part => part.id !== data.regularSplit) || parts[0];
+      regularDo(button, 'split', { id: data.regularSplit }, 'Fiches séparées', person ? { person } : rest ? { id: rest.id } : ref);
     } else if ('regularErase' in data && confirm(`Effacer ${card.name} ? Ses prénoms, ses soirées et ses chansons disparaissent pour de bon, sur son téléphone aussi.`)) {
       regularDo(button, 'erase', { id: card.id, parts: (card.parts || []).map(part => part.id) }, 'Fiche effacée', null);
     }

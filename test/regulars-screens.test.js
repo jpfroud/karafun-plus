@@ -63,6 +63,17 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     come(hashOf('un'), 'Max', 7);
     assert.equal((await (await staff(390)).textContent('#regularsCount')).trim(), '1 chanteur connu, aucun n’est encore revenu.');
 
+    // Inscrit ce soir, il est revenu ; les autres, non.
+    const again = crypto.randomBytes(24).toString('base64url');
+    come(hashOf(again), 'Zoé', 7); come(hashOf('neuve'), 'Léa', 2);
+    assert.equal((await (await staff(390)).textContent('#regularsCount')).trim(), '3 chanteurs connus, aucun n’est encore revenu.');
+    const zoe = bar.phone(); zoe.jar.set('karaoke_device', again);
+    await zoe.join('30', 'Zoé');
+    const counted = await staff(390);
+    assert.equal((await counted.textContent('#regularsCount')).trim(), '3 chanteurs connus, 1 est revenu.');
+    assert.match(await counted.locator('#regularsList .regular-row', { hasText: 'Zoé' }).textContent(), /1 soirée, le/);
+    await photo(counted, 'bar-390-revenue');
+
     const ghost = crypto.randomBytes(24).toString('base64url');
     come(hashOf('un'), 'Dédé', 1);
     come(hashOf('long'), LONG, 3, 9, 16); come(hashOf('html'), HTML, 4, 11);
@@ -70,7 +81,7 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     const fresh = bar.phone(), me = await fresh.join('1', 'Max');
     for (const width of [360, 390, 1280]) {
       const page = await staff(width), what = `bar-${width}`;
-      assert.match(await page.textContent('#regularsCount'), /^200 chanteurs connus, \d+ sont revenus\.$/);
+      assert.match(await page.textContent('#regularsCount'), /^202 chanteurs connus, \d+ sont revenus\.$/);
       assert.equal(await page.locator('#regularsList .regular-row').count(), 50);
       await fits(page, `.regular-row, #regularsMore${width < 600 ? ', #regularsSort, #regularsSearch' : ''}`, what);
       await photo(page, `${what}-200`);
@@ -123,6 +134,10 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
       page.once('dialog', dialog => dialog.accept());
       await page.click('[data-regular-split]');
       await page.waitForFunction(() => !document.querySelector('.regular-parts'));
+      // Son téléphone n'a rien chanté : sa part est partie, la fenêtre reste sur la personne de ce soir.
+      assert.match(await page.textContent('#regularTitle'), /^Max$/);
+      assert.match(await page.textContent('#regularBody'), /N’a encore rien chanté ici/);
+      assert.equal(await page.locator('[data-regular-erase]').count(), 0);
       // Retour du navigateur : la fenêtre se ferme, l'onglet reste.
       await page.goBack();
       await page.waitForSelector('#regularSheet', { state: 'hidden' });
@@ -142,7 +157,7 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     page.once('dialog', dialog => dialog.accept());
     await page.click('[data-regular-erase]');
     await page.waitForSelector('#regularSheet', { state: 'hidden' });
-    await page.waitForFunction(() => /^199 /.test(document.querySelector('#regularsCount').textContent));
+    await page.waitForFunction(() => /^201 /.test(document.querySelector('#regularsCount').textContent));
 
     // Le chanteur.
     let table = 1;

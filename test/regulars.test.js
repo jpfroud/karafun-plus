@@ -187,6 +187,50 @@ test('8 : « Ce n’est pas moi » quand l’autre téléphone s’est effacé :
   assert.equal(files().filter(name => name.startsWith('liste-')).length, 1);
 });
 
+test('5, 8 : séparée sans aucune chanson, une part s’efface avec le renvoi de son téléphone ; refait, rien ne change ; rechanter ouvre une liste neuve', async t => {
+  for (const who of ['bar', 'chanteur']) {
+    const { sung, sing, files, clock } = setup(t);
+    sing(MAX, 1, 0, 'Max');
+    const own = files();
+    clock.now = T0 + 7 * DAY;
+    sung.join({ hash: MAX }, { hash: NEW, name: 'Maxime' });
+    const part = sung.card({ hash: NEW }).parts.find(item => !item.evenings).id;
+    const split = () => sung.split(who === 'bar' ? { id: part } : { hash: NEW });
+    split();
+    assert.deepEqual(files(), [...own, 'reunions.json'].sort(), who);
+    assert.deepEqual([ids(sung.view(MAX)), sung.view(NEW), await people(sung)], [[1], { songs: [], others: 0 }, [{ name: 'Max', others: [], evenings: 1, last: '2026-12-01' }]]);
+    if (who === 'bar') assert.throws(split, refuse); else split();
+    assert.deepEqual(files(), [...own, 'reunions.json'].sort());
+    sing(NEW, 2, 7, 'Maxime');
+    assert.deepEqual([ids(sung.view(NEW)), sung.evenings(NEW), ids(sung.view(MAX)), sung.card({ hash: NEW }).others], [[2], 1, [1], []]);
+  }
+  // Séparer la part qui a chanté emporte aussi l'autre ; à trois, les deux qui ont chanté restent ensemble.
+  const { sung, sing, files } = setup(t);
+  sing(MAX, 1, 0, 'Max');
+  sung.join({ hash: MAX }, { hash: NEW, name: 'Maxime' });
+  sung.split({ hash: MAX });
+  assert.deepEqual([files().length, ids(sung.view(MAX)), sung.view(NEW).songs], [3, [1], []]);
+  sing(LEA, 2, 1, 'Léa');
+  sung.join({ hash: MAX }, { hash: LEA }); sung.join({ hash: MAX }, { hash: NEW, name: 'Maxime' });
+  sung.split({ hash: NEW });
+  assert.deepEqual([files().length, ids(sung.view(LEA)), sung.view(NEW).others], [5, [2, 1], 0]);
+});
+
+test('ménage : une liste sans chanson part si le bar ne l’a réunie à personne', async t => {
+  const { sung, sing, files, open } = setup(t);
+  sing(MAX, 1, 0, 'Max'); sing(LEA, 2, 0, 'Léa');
+  sung.undo(LEA, 2, T0, null);
+  sung.join({ hash: MAX }, { hash: NEW, name: 'Maxime' });
+  const kept = files().filter(name => !name.includes(LEA) && name !== `liste-${sung.card({ hash: LEA }).id}.json`);
+  await sung.sweep();
+  assert.deepEqual(files(), kept);
+  assert.deepEqual(ids(sung.view(NEW)), [1], 'réunie : elle reste');
+  // « Séparer » coupé juste après la réunion défaite.
+  assert.throws(() => open(failing(2).disk).split({ hash: NEW }));
+  await sung.sweep();
+  assert.deepEqual([files().filter(name => /^(liste|tel)-/.test(name)).length, ids(open().view(MAX))], [2, [1]]);
+});
+
 test('9 : « Ne plus rien garder » tient les soirs suivants ; garder de nouveau repart de zéro', async t => {
   const { sung, sing, clock, open, files } = setup(t);
   sing(MAX, 1, 0, 'Max');

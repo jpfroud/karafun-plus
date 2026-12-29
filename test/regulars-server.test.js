@@ -76,6 +76,23 @@ test('1, 2, 3, 5, 8 : revenir, changer de téléphone, réunir, redemander une c
   assert.deepEqual([await badge(bar, again.id), await julie.titles()], [1, [b.title]]);
 });
 
+test('la liste compte ce soir comme la ligne de la personne : revenue dès l’inscription, et encore une fois partie', async t => {
+  const bar = await startBar(t), [a, b] = bar.songs;
+  const back = async () => (await regulars(bar)).people.map(row => [row.name, row.evenings, !!row.back]).sort();
+  const max = known(bar, 'Max', [7, a]); known(bar, 'Zoé', [7, a]);
+  assert.deepEqual(await back(), [['Max', 1, false], ['Zoé', 1, false]]);
+  const me = await max.join('1', 'Max');
+  assert.equal(await badge(bar, me.id), 2);
+  assert.deepEqual(await back(), [['Max', 1, true], ['Zoé', 1, false]]);
+  assert.equal((await card(bar, { person: me.id })).evenings, 1, 'sa fiche dit le passé');
+  assert.equal((await bar.http(`/api/staff/person/leave?key=${encodeURIComponent(bar.key)}`, { body: { personId: me.id } })).status, 200);
+  assert.deepEqual(await back(), [['Max', 1, true], ['Zoé', 1, false]], 'déjà parti');
+  // Première venue : la chanson de ce soir n'en fait pas quelqu'un de revenu.
+  const lea = bar.phone();
+  await sing(bar, lea, await lea.join('2', 'Léa'), b);
+  assert.deepEqual((await back()).find(([name]) => name === 'Léa'), ['Léa', 1, false]);
+});
+
 test('6, 11 : fiche effacée entre-temps, prénom corrigé, refus dits en clair', async t => {
   const bar = await startBar(t), [a, b] = bar.songs;
   const max = known(bar, 'Mx', [7, a]); known(bar, 'Léa', [7, b]);

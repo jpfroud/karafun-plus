@@ -688,7 +688,12 @@ async function regularAct(res, act, done = '') {
 // La liste, et les personnes de ce soir qui n'y sont pas encore : on peut les réunir à une fiche.
 async function regularsView() {
   const { people, damaged } = await sungSongs.everyone();
-  const known = new Set(people.map(row => row.id));
+  const known = new Map(people.map(row => [row.id, row]));
+  // Inscrit ce soir, même déjà parti : revenu dès que sa ligne dit « 2e soirée ».
+  for (const p of sched.people.values()) {
+    if (!(eveningsOf(p) > 1)) continue;
+    for (const id of sungSongs.listsOf(p.homePhone)) if (known.has(id)) known.get(id).back = true;
+  }
   const tonight = [...sched.people.values()].filter(p => !p.withdrawnAt && eveningsOf(p) !== null &&
     !sungSongs.listsOf(p.homePhone).some(id => known.has(id))).map(p => ({ person: p.id, name: p.name }));
   return { people, tonight, damaged };
