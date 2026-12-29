@@ -1598,7 +1598,15 @@
   });
 
   // ------------------------------------------------------------ habitués
-  $('regularsGo').onclick = () => goTo('reperes', 'regulars');
+  // Pas encore lue, la liste laisse la page trop courte pour monter le titre : il y monte
+  // une fois lue, sauf si quelqu'un a défilé ou changé d'onglet entre-temps.
+  $('regularsGo').onclick = async () => {
+    goTo('reperes', 'regulars');
+    const at = window.scrollY;
+    if (regulars) return;
+    await loadRegulars();
+    if (window.scrollY === at) $('regulars').scrollIntoView({ block: 'start' });
+  };
   // Les chanteurs qui reviennent (lib/sung-songs.js). La liste se lit quand cette
   // partie paraît à l'écran et après chaque geste, jamais avec l'état de la soirée.
   let regulars = null, regularsAt = 0, regularsShown = 50, regularsAsked = 0;

@@ -227,7 +227,8 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
 if (playwright) test('57 chanteurs ce soir : un geste dans « Repères » mène à « Habitués »', async t => {
   const bar = await startBar(t, { songSeconds: 600, autoplay: false });
   for (let i = 0; i < 57; i++) await bar.phone().join(String(1 + i % 12), `Chanteur ${i}`);
-  createSungSongs({ dir: path.join(bar.dir, 'data', 'deja-chantees'), disk: fs }).add(crypto.createHash('sha256').update('un').digest('hex'), { ...bar.songs[0], at: Date.now() - 7 * DAY }, 'Max');
+  const kept = createSungSongs({ dir: path.join(bar.dir, 'data', 'deja-chantees'), disk: fs });
+  for (let i = 0; i < 30; i++) kept.add(crypto.createHash('sha256').update(`un ${i}`).digest('hex'), { ...bar.songs[0], at: Date.now() - 7 * DAY }, `Max ${i}`);
   for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwright, name))) {
     const browser = await playwright[engine].launch();
     t.after(() => browser.close());
@@ -246,7 +247,9 @@ if (playwright) test('57 chanteurs ce soir : un geste dans « Repères » mène 
       const seen = await page.evaluate(() => {
         const title = document.querySelector('#regulars h3').getBoundingClientRect(), bar = document.querySelector('.staff-topbar');
         const top = getComputedStyle(bar).position === 'sticky' ? bar.getBoundingClientRect().bottom : 0;
-        return { shown: title.top >= top && title.bottom < innerHeight - 100, typing: /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName), over: document.documentElement.scrollWidth - innerWidth, url: location.href, steps: history.length };
+        // En haut de l'écran, avec la liste dessous, même quand elle n'était pas encore lue.
+        const rows = [...document.querySelectorAll('#regularsList .regular-row')].filter(row => row.getBoundingClientRect().bottom < innerHeight - 90).length;
+        return { shown: title.top >= top && title.top < top + 120 && rows >= 3, typing: /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName), over: document.documentElement.scrollWidth - innerWidth, url: location.href, steps: history.length };
       });
       assert.deepEqual({ ...seen, over: seen.over > 0 }, { shown: true, typing: false, over: false, ...before }, what);
       await shot('habitues');
