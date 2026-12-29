@@ -159,6 +159,20 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     await page.waitForSelector('#regularSheet', { state: 'hidden' });
     await page.waitForFunction(() => /^201 /.test(document.querySelector('#regularsCount').textContent));
 
+    // Une part dont le chanteur a retiré la dernière chanson garde son soir : séparée, elle part, et la fenêtre reste sur l'autre.
+    come(hashOf('vide'), 'Nora', 6); come(hashOf('pleine'), 'Nora', 8);
+    const cards = createSungSongs({ dir, disk: fs });
+    cards.join({ hash: hashOf('vide') }, { hash: hashOf('pleine') });
+    cards.remove(hashOf('vide'), bar.songs[6].songId);
+    const nora = await staff(390);
+    await nora.fill('#regularsSearch', 'Nora');
+    await nora.click('#regularsList .regular-row');
+    nora.once('dialog', dialog => dialog.accept());
+    await nora.click('[data-regular-split]');
+    await nora.waitForFunction(() => !document.querySelector('.regular-parts'));
+    assert.match(await nora.textContent('#regularSheet[open] .regular-songs'), new RegExp(bar.songs[8].title.replace(/[^\p{L}\d ]/gu, '.'), 'u'));
+    assert.equal(cards.view(hashOf('vide')).songs.length + cards.view(hashOf('pleine')).songs.length, 1);
+
     // Le chanteur.
     let table = 1;
     for (const locale of ['fr-FR', 'en-US']) for (const width of [360, 390, 1280]) {
