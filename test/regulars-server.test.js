@@ -170,6 +170,11 @@ test('16 : refusé sans la clé du bar ; absent de chaque autre sortie ; le jour
     for (const route of ['regulars', `regular?id=${id}`]) assert.equal((await bar.http(`/api/staff/${route}`, { headers })).status, 403, route);
     for (const route of ['join', 'split', 'rename', 'erase']) assert.equal((await bar.http(`/api/staff/regular/${route}`, { body: { id, name: 'X' }, headers })).status, 403, route);
   }
+  // Refuser ou séparer ne vaut que pour le téléphone qui le demande.
+  const stranger = bar.phone();
+  for (const [route, body] of [['split', { id }], ['keep', { keep: false, id }], ['forget', { all: true, id }]]) await stranger.ok(`/api/table/sung/${route}`, body);
+  for (const [route, body] of [['split', {}], ['keep', { keep: false }]]) await bar.http(`/api/table/sung/${route}`, { body });
+  assert.deepEqual([await max.titles(), await rows(bar)], [[a.title], [['Zaza', 1]]]);
   // Port des clients : la clé n'y ouvre rien.
   const open = await fetch(`http://127.0.0.1:${bar.port + 1}/api/staff/regulars?key=${encodeURIComponent(bar.key)}`);
   assert.equal(open.status, 403);

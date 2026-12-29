@@ -96,8 +96,8 @@ test('6 : trois téléphones, un sixième refusé, une fiche avec elle-même, un
   assert.equal(sung.secretOf(phone('six')), null, 'refusé : rien n’est écrit');
   sing(NEW, 9, 3, 'Ana');
   const { id } = sung.card({ hash: NEW });
-  sung.discard({ id }, 0);
-  for (const act of [() => sung.card({ id }), () => sung.join({ hash: MAX }, { id }), () => sung.split({ id }), () => sung.rename({ id }, 'X'), () => sung.discard({ id }, 0), () => sung.card({ id: '../x' })]) assert.throws(act, refuse);
+  sung.discard({ id });
+  for (const act of [() => sung.card({ id }), () => sung.join({ hash: MAX }, { id }), () => sung.split({ id }), () => sung.rename({ id }, 'X'), () => sung.discard({ id }), () => sung.card({ id: '../x' })]) assert.throws(act, refuse);
   // Deux pages du bar : la seconde réunit ce que la première vient de séparer.
   const part = sung.card({ hash: LEA }).id;
   sung.split({ id: part }); sung.split({ id: part });
@@ -115,7 +115,7 @@ const GESTURES = {
   'réunir un téléphone neuf': sung => sung.join({ hash: MAX }, { hash: NEW, name: 'Max' }),
   séparer: sung => sung.split({ hash: ZOE }),
   'corriger le prénom': sung => sung.rename({ hash: ZOE }, 'Zed'),
-  'effacer par le bar': sung => { try { sung.discard({ hash: ZOE }, 3); } catch (error) { if (!error.regular) throw error; } },
+  'effacer par le bar': sung => { try { const { parts } = sung.card({ hash: ZOE }); sung.discard({ hash: ZOE }, parts.map(item => item.id)); } catch (error) { if (!error.regular) throw error; } },
   'effacer de tous': sung => sung.forget(ZOE, { all: true }),
   'effacer de ce téléphone': sung => sung.forget(ZOE),
   'effacer, téléphone seul': sung => sung.forget(MAX, { all: true }),
@@ -223,6 +223,16 @@ test('9 : « Ne plus rien garder » quand le bar les a réunis : l’autre tél�
   assert.equal(files().filter(name => /^(liste|tel)-/.test(name)).length, 2);
 });
 
+test('9 : ce que dit le refus : la liste est aussi sur un autre téléphone, par le lien ou par le bar', t => {
+  const { sung, sing } = setup(t);
+  sing(MAX, 1, 0, 'Max'); sing(LEA, 2, 1, 'Léa');
+  sung.join({ hash: MAX }, { hash: LEA });
+  const says = ({ others, joined, shared }) => [others, joined, shared];
+  assert.deepEqual(says(sung.view(MAX)), [1, true, undefined]);
+  sung.link(sung.secretOf(MAX), NEW);
+  assert.deepEqual([says(sung.view(MAX)), says(sung.view(LEA))], [[2, true, true], [2, true, undefined]]);
+});
+
 test('9 : dernière chanson retirée une à une : la fiche du bar part avec elle', async t => {
   const { sung, sing, files } = setup(t);
   sing(MAX, 1, 0, 'Max'); sing(MAX, 2, 1, 'Max');
@@ -237,9 +247,20 @@ test('6 : une fiche ouverte avant une réunion n’efface pas la personne réuni
   sing(MAX, 1, 0, 'Max'); sing(LEA, 2, 1, 'Léa');
   const shown = sung.card({ hash: MAX });
   sung.join({ hash: MAX }, { hash: LEA });
-  assert.throws(() => sung.discard({ id: shown.id }, shown.parts.length), refuse);
-  assert.deepEqual(ids(sung.view(LEA)), [2, 1]);
-  sung.discard({ id: shown.id }, 2);
+  assert.throws(() => sung.discard({ id: shown.id }), refuse);
+  // Autant de parties qu'avant, mais une autre personne ; ou suivie ailleurs par le lien personnel.
+  const parts = () => sung.card({ id: shown.id }).parts.map(item => item.id), first = parts();
+  sing(ZOE, 3, 2, 'Zoé');
+  sung.split({ id: first[1] });
+  sung.join({ id: shown.id }, { hash: ZOE });
+  assert.throws(() => sung.discard({ id: shown.id }, first), refuse);
+  assert.deepEqual([ids(sung.view(LEA)), ids(sung.view(ZOE))], [[2], [3, 1]]);
+  sing(NEW, 4, 3, 'Ana');
+  const { id } = sung.card({ hash: NEW });
+  sung.link(sung.secretOf(LEA), NEW);
+  assert.throws(() => sung.discard({ id }), refuse);
+  sung.discard({ hash: LEA });
+  sung.discard({ id: shown.id }, parts());
   assert.deepEqual(await people(sung), []);
 });
 

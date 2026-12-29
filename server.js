@@ -9186,7 +9186,7 @@ const handlers = {
   'POST /api/staff/regular/join': (req, res, body) => regularAct(res, () => sungSongs.join(regularRef(body.one), regularRef(body.other)), 'deux fiches réunies'),
   'POST /api/staff/regular/split': (req, res, body) => regularAct(res, () => sungSongs.split(regularRef({ id: body.id })), 'deux fiches séparées'),
   'POST /api/staff/regular/rename': (req, res, body) => regularAct(res, () => sungSongs.rename(regularRef(body), regularName(body.name)), 'un prénom corrigé'),
-  'POST /api/staff/regular/erase': (req, res, body) => regularAct(res, () => sungSongs.discard(regularRef({ id: body.id }), Number(body.parts) || 0), 'une fiche effacée'),
+  'POST /api/staff/regular/erase': (req, res, body) => regularAct(res, () => sungSongs.discard(regularRef({ id: body.id }), Array.isArray(body.parts) ? body.parts : []), 'une fiche effacée'),
   'POST /api/staff/bonus': async (req, res, body) => {
     if (body.tableId != null && body.tableId !== '') sched.setTableBonus(TableAccess.key(body.tableId), body.level);
     else if (body.personId) sched.setPersonBonus(String(body.personId), body.level);

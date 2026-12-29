@@ -1665,10 +1665,11 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
   // Un prénom par téléphone (18 décembre 2026) : ses deux routes ont leurs
   // propres cas (« un prénom par téléphone : routes du téléphone… »). Le lien
   // vers un autre navigateur aussi (phone-alerts-server.test.js), et le QR de
-  // table imprimé une seule fois (lasting-qr.test.js). « Déjà chantées » : sung-songs-server.test.js.
+  // table imprimé une seule fois (lasting-qr.test.js). « Déjà chantées » : sung-songs-server.test.js et regulars-server.test.js.
   const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/solo/open', '/api/table/enter', '/api/table/scan',
     '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
-    '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link'];
+    '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link',
+    '/api/table/sung/split', '/api/table/sung/keep'];
   const listed = source.match(/p\.startsWith\('\/api\/table\/'\) && !\[([^\]]+)\]\.includes\(p\)/);
   assert.ok(listed, 'liste des routes à contrôle propre introuvable');
   assert.deepEqual(listed[1].replace(/\s+/g, ' ').split(',').map(x => x.trim().replace(/'/g, '')), ownControl,
