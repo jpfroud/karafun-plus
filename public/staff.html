@@ -126,6 +126,13 @@
     <p id="identityIntro" class="small muted">Note un signe distinctif, par exemple « t-shirt rouge », pour reconnaître le bon chanteur au micro. Le repère s’enregistre tout seul ; seul le bar le voit. Une personne partie garde sa fiche et son ancienneté. Une place « Solo N » de l’événement, sans prénom ni titre, disparaît.</p>
     <div class="identity-filters"><label>Table <select id="identityTable"></select></label><label>Rechercher <span class="search-field"><input id="identitySearch" type="search" placeholder="Prénom ou description"><button type="button" class="clear-input" data-clear-for="identitySearch" aria-label="Effacer la recherche" hidden>×</button></span></label></div>
     <div id="identityBody" class="identity-list"></div>
+    <div id="regulars" class="regulars" hidden>
+      <h3>Habitués</h3>
+      <p id="regularsCount" class="small muted" role="status">Lecture des fiches…</p>
+      <div id="regularsTools" class="identity-filters" hidden><label>Rechercher <span class="search-field"><input id="regularsSearch" type="search" placeholder="Prénom" autocomplete="off"><button type="button" class="clear-input" data-clear-for="regularsSearch" aria-label="Effacer la recherche" hidden>×</button></span></label><label>Trier <select id="regularsSort"><option value="evenings">Le plus de soirées</option><option value="last">Dernière venue</option></select></label></div>
+      <div id="regularsList" class="regulars-list"></div>
+      <button type="button" class="btn small" id="regularsMore" hidden>Voir la suite</button>
+    </div>
   </section>
 
   <!-- ======================================================== Plus -->
@@ -458,6 +465,7 @@
   <div class="row wrap sheet-actions"><button type="button" class="btn small" id="tableSheetQr">Montrer le QR</button><a class="btn small" id="tableSheetPage" href="#" target="_blank" rel="noopener">Page</a><button type="button" class="btn small danger" id="tableSheetLeft">Table partie</button></div>
   <button type="button" class="btn small primary" id="tableSheetClose">Fermer</button></dialog>
 <!-- « Priorité » avant un titre déjà chargé dans KaraFun : trois choix, Annuler ne change rien. Textes posés par askPriority. -->
+<dialog id="regularSheet" class="staff-dialog regular-sheet" aria-labelledby="regularTitle"><h2 id="regularTitle" tabindex="-1" autofocus>Habitué</h2><div id="regularBody"></div></dialog>
 <dialog id="priorityDialog" class="staff-dialog" aria-labelledby="priorityTitle" aria-describedby="priorityHelp"><h2 id="priorityTitle" tabindex="-1" autofocus>Priorité</h2><p class="small" id="priorityHelp"></p>
   <div class="row wrap sheet-actions"><button type="button" class="btn wide primary" id="priorityBefore">Avant le titre chargé</button><button type="button" class="btn wide" id="priorityAfter">Juste après le titre chargé</button><button type="button" class="btn wide" id="priorityCancel">Annuler</button></div></dialog>
 <!-- « Retirer les personnes de la soirée précédente » (bandeau du découpage) : liste faite à l'ouverture, toutes cochées. -->
@@ -1005,7 +1013,7 @@
   try { window.history?.replaceState?.({ barTab: activeTab }, '', `${location.pathname || ''}${location.search || ''}#${activeTab}`); } catch (_) { /* */ }
   // Une fenêtre ouverte (QR, détails d'une table, transfert, question « Priorité ») a sa
   // propre étape : Retour la ferme sans changer d'onglet. Fermée d'un bouton, son étape est retirée.
-  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog', 'firstSteps'];
+  const DIALOGS = ['tableQrDialog', 'tableSheet', 'shareDialog', 'soloInviteDialog', 'songSheet', 'priorityDialog', 'previousDialog', 'firstSteps', 'regularSheet'];
   let poppingDialog = false, keepStep = false;
   const tabUrl = () => `${location.pathname || ''}${location.search || ''}#${activeTab}`;
   function openDialog(id) {
@@ -1520,6 +1528,7 @@
       select.value = tables.has(selected) ? selected : 'all';
     }
     $('identityCount').textContent = S.people.length;
+    $('regulars').hidden = !S.regulars;
     // Sur scène maintenant : en tête de l'écran Repères.
     const onStage = S.stage?.ours ? (S.stage.ids || []).map(personOf).filter(Boolean) : [];
     $('identityStageBox').hidden = !onStage.length;
@@ -1539,7 +1548,7 @@
     // table s'écrit une fois, sous son nom, pas sous chacun de ses chanteurs.
     const row = p => `<div class="identity-row${p.active ? '' : ' gone'}" data-identity-person="${esc(p.id)}">
       ${photoHtml(p, p.name)}
-      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}${phoneMatesHtml(p)}<span class="tiny muted">${p.active ? `${plural(songsTotal(p), 'titre')} · ${plural(p.sung, 'passage')}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
+      <div class="identity-who"><strong>${esc(p.name)}</strong>${nameBadge(p)}${phoneMatesHtml(p)}${p.evenings ? `<button type="button" class="link-btn evenings" data-regular-person aria-label="${esc(p.name)}, ${nth(p.evenings)} soirée : ouvrir sa fiche">${nth(p.evenings)} soirée</button>` : ''}<span class="tiny muted">${p.active ? `${plural(songsTotal(p), 'titre')} · ${plural(p.sung, 'passage')}` : 'parti, fiche conservée'}</span>${p.bonus ? `<span class="tiny muted" data-person-bonus-help title="${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}">${esc(bonusTag(p.bonus, tables.get(p.tableId)?.bonus))}</span>` : ''}${activityHtml(activityOf(p))}</div>
       <span class="identity-note"><input data-identity-note data-autosave="note" data-autosave-id="${esc(p.id)}" type="text" maxlength="140" value="${esc(p.privateNote || '')}" placeholder="Repère, ex. t-shirt rouge" aria-label="Repère privé de ${esc(p.name)}"><span class="save-status" data-save-status="note:${esc(p.id)}" aria-live="polite"></span></span>
       <div class="identity-actions"><select data-person-bonus class="identity-bonus" title="Bonus ou malus, réservé au bar. ${esc(bonusHelp(p.bonus, tables.get(p.tableId)?.bonus))}" aria-label="Bonus ou malus de ${esc(p.name)}">${bonusOptions(p.bonus)}</select><button type="button" class="btn small" data-identity-share ${p.active ? '' : 'disabled'} title="Donner ce chanteur à un autre téléphone">Transférer</button>${p.active ? '<button type="button" class="btn small danger" data-identity-leave title="Marquer parti">Parti</button>' : '<button type="button" class="btn small" data-identity-reactivate>Réactiver</button>'}</div>
     </div>`;
@@ -1570,6 +1579,7 @@
     const row = event.target.closest('[data-identity-person]');
     if (!row) return;
     const personId = row.dataset.identityPerson;
+    if (event.target.closest('[data-regular-person]')) openRegular({ person: personId });
     // Place « Solo N » de l'événement sans prénom ni titre : le serveur la
     // supprime (son message remplace « marqué parti »). `expectPlaceholder` :
     // si elle a reçu un prénom depuis l'affichage, le serveur refuse.
@@ -1585,6 +1595,161 @@
       act('/api/staff/person/reactivate', { personId }, 'Personne réactivée, historique conservé');
     }
     if (event.target.closest('[data-identity-share]')) openShare(personId);
+  });
+
+  // ------------------------------------------------------------ habitués
+  // Les chanteurs qui reviennent (lib/sung-songs.js). La liste se lit quand cette
+  // partie paraît à l'écran et après chaque geste, jamais avec l'état de la soirée.
+  let regulars = null, regularsAt = 0, regularsShown = 50, regularsAsked = 0;
+  let regular = null; // fiche ouverte : { ref, card, person, picking, other, renaming }
+  const nth = n => n === 1 ? '1re' : `${n}e`;
+  const plain = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
+  const dayText = value => {
+    const date = typeof value === 'string' ? new Date(`${value}T12:00`) : new Date(value);
+    return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+  };
+  const eveningsText = row => row.evenings ? `${plural(row.evenings, 'soirée')}, ${row.evenings > 1 ? 'la dernière ' : ''}le ${dayText(row.last)}` : 'N’a encore rien chanté ici';
+  const alsoHtml = row => row.others?.length ? `<span class="small muted">aussi ${esc(listNames(row.others))}</span>` : '';
+  const regularHtml = (row, attribute) => `<button type="button" class="regular-row" ${attribute}><strong>${esc(row.name)}</strong>${alsoHtml(row)}<span class="small muted">${eveningsText(row)}</span></button>`;
+  async function ask(path, params = {}) {
+    let r;
+    try { r = await fetch(`${path}?${new URLSearchParams({ ...params, ...(key ? { key } : {}) })}`, { cache: 'no-store', headers: { 'x-staff-key': key } }); }
+    catch (_) { throw new Error('Connexion perdue : réessaie dans un instant.'); }
+    const answer = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(answer.error || 'Erreur');
+    return answer;
+  }
+  async function loadRegulars() {
+    const number = ++regularsAsked;
+    regularsAt = Date.now();
+    try {
+      const answer = await ask('/api/staff/regulars');
+      if (number === regularsAsked) { regulars = answer; renderRegulars(); }
+    } catch (error) {
+      if (number !== regularsAsked) return;
+      regulars = null; regularsAt = 0;
+      renderRegulars();
+      $('regularsCount').textContent = error.message;
+    }
+  }
+  const sameNames = (a, b) => [a.name, ...a.others || []].some(name => [b.name, ...b.others || []].some(other => plain(name) === plain(other)));
+  const matches = (row, query) => !query || [row.name, ...row.others || []].some(name => plain(name).includes(query));
+  function renderRegulars() {
+    const rows = regulars?.people || [], query = plain($('regularsSearch').value.trim());
+    $('regularsTools').hidden = !rows.length;
+    const back = rows.filter(row => row.evenings > 1).length;
+    if (regulars) $('regularsCount').textContent = [rows.length ? `${plural(rows.length, 'chanteur connu', 'chanteurs connus')}, ${back === 0 ? 'aucun n’est encore revenu' : back === 1 ? '1 est revenu' : `${back} sont revenus`}.` :
+      'Personne pour l’instant. Un chanteur inscrit avec son téléphone paraît ici après sa première chanson.',
+      regulars.damaged ? `${plural(regulars.damaged, 'fichier')} illisible${regulars.damaged > 1 ? 's' : ''} : il manque peut-être des chanteurs ou des réunions.` : ''].filter(Boolean).join(' ');
+    const newest = (a, b) => a.last < b.last ? 1 : a.last > b.last ? -1 : 0;
+    const found = rows.filter(row => matches(row, query)).sort($('regularsSort').value === 'last' ? (a, b) => newest(a, b) || b.evenings - a.evenings : (a, b) => b.evenings - a.evenings || newest(a, b));
+    patch($('regularsList'), found.slice(0, regularsShown).map(row => regularHtml(row, `data-regular="${esc(row.id)}"`)).join('') ||
+      (rows.length ? '<p class="small muted">Personne à ce prénom.</p>' : ''), true);
+    $('regularsMore').hidden = found.length <= regularsShown;
+  }
+  $('regularsSearch').oninput = $('regularsSort').onchange = () => { regularsShown = 50; renderRegulars(); };
+  $('regularsMore').onclick = () => { regularsShown += 50; renderRegulars(); };
+  $('regularsList').addEventListener('click', event => {
+    const row = event.target.closest('[data-regular]');
+    if (row) openRegular({ id: row.dataset.regular });
+  });
+  if (window.IntersectionObserver) new window.IntersectionObserver(seen => {
+    if (seen.some(entry => entry.isIntersecting) && Date.now() - regularsAt > 30000) loadRegulars();
+  }).observe($('regulars'));
+
+  async function openRegular(ref) {
+    try {
+      const card = await ask('/api/staff/regular', ref);
+      // Une fiche s'appelle par son numéro dès qu'elle en a un.
+      regular = { ref: card.id ? { id: card.id } : ref, card, person: ref.person };
+      renderRegular();
+      openDialog('regularSheet');
+    } catch (error) { toast(error.message, true); loadRegulars(); }
+  }
+  // Un geste sur la fiche : puis la fiche relue, ou fermée si elle n'existe plus.
+  async function regularDo(button, path, body, done, next = regular.ref) {
+    button.disabled = true;
+    try {
+      await post(`/api/staff/regular/${path}`, body);
+      toast(done);
+      if (next) await openRegular(next); else $('regularSheet').close();
+    } catch (error) { toast(error.message, true); button.disabled = false; }
+    loadRegulars();
+    load();
+  }
+  const songsHtml = songs => songs.length ? `<ul class="regular-songs">${songs.map(song => `<li><b>${esc(song.title)}</b> <span class="small muted">${esc([song.artist, dayText(song.at)].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>` : '';
+  const closeRegular = '<button type="button" class="btn small" data-regular-close>Fermer</button>';
+  function renderRegular() {
+    const { card, other, picking, renaming } = regular;
+    $('regularTitle').textContent = picking ? `${card.name}, c’est la même personne que…` : other ? 'Une seule personne ?' : card.name;
+    if (picking) {
+      $('regularBody').innerHTML = `<span class="search-field"><input id="regularPick" type="search" placeholder="Prénom" autocomplete="off" aria-label="Chercher l’autre fiche"></span>
+        <div id="regularPicks" class="regulars-list"></div><div class="row wrap sheet-actions"><button type="button" class="btn small ghost" data-regular-back>Retour</button></div>`;
+      $('regularPick').oninput = renderPicks;
+      renderPicks();
+      return;
+    }
+    if (other) {
+      const common = card.days.filter(day => other.card.days.includes(day));
+      const side = one => `<div class="regular-side"><strong>${esc(one.name)}</strong>${alsoHtml(one)}<span class="small muted">${eveningsText(one)}</span>${songsHtml(one.songs.slice(0, 5))}</div>`;
+      $('regularBody').innerHTML = `<div class="regular-sides">${side(card)}${side(other.card)}</div>
+        ${common.length ? `<p class="notice warn small">Les deux ont chanté le même soir, le ${dayText(common[0])} : ce sont sans doute deux personnes.</p>` : ''}
+        <p class="small">Chacun des deux téléphones verra aussi les chansons de l’autre.</p>
+        <div class="row wrap sheet-actions"><button type="button" class="btn small primary" data-regular-join>C’est la même personne</button><button type="button" class="btn small ghost" data-regular-pick>Retour</button></div>`;
+      return;
+    }
+    const parts = card.parts || [], each = parts.length > 2;
+    $('regularBody').innerHTML = `<p class="regular-who">${alsoHtml(card)}<span class="small muted">${eveningsText(card)}</span></p>
+      ${renaming ? `<form id="regularNameForm" class="row wrap"><input id="regularName" type="text" maxlength="24" value="${esc(card.name)}" autocomplete="off" aria-label="Prénom" required><button type="submit" class="btn small primary">Enregistrer</button><button type="button" class="btn small ghost" data-regular-back>Annuler</button></form>` : ''}
+      <div class="row wrap sheet-actions"><button type="button" class="btn small" data-regular-pick>C’est la même personne que…</button>${card.id && !renaming ? '<button type="button" class="btn small" data-regular-rename>Corriger le prénom</button>' : ''}</div>
+      ${parts.length ? `<section class="regular-parts"><h3>${parts.length} fiches réunies</h3>${parts.map(part => `<div class="regular-part"><span><b>${esc(part.name || card.name)}</b> <span class="small muted">${eveningsText(part)}</span></span>${each ? `<button type="button" class="btn small" data-regular-split="${esc(part.id)}">Séparer</button>` : ''}</div>`).join('')}
+        ${each ? '' : `<button type="button" class="btn small" data-regular-split="${esc(parts[1].id)}">Séparer</button>`}</section>` : ''}
+      ${card.songs.length ? `<h3>Ses chansons</h3>${songsHtml(card.songs)}` : ''}
+      <div class="row wrap sheet-actions">${card.id ? '<button type="button" class="btn small danger" data-regular-erase>Effacer cette personne</button>' : ''}${closeRegular}</div>`;
+  }
+  // Les mêmes prénoms, puis les personnes de ce soir qui n'ont pas encore chanté, puis les autres.
+  function renderPicks() {
+    const { card } = regular, query = plain($('regularPick').value.trim());
+    const own = new Set([card.id, ...(card.parts || []).map(part => part.id)]);
+    const rows = [...(regulars?.tonight || []).filter(row => row.person !== regular.person), ...(regulars?.people || []).filter(row => !own.has(row.id))]
+      .filter(row => matches(row, query)).map(row => ({ row, same: sameNames(row, card) }))
+      .sort((a, b) => b.same - a.same || !!b.row.person - !!a.row.person || (a.row.last < b.row.last ? 1 : a.row.last > b.row.last ? -1 : 0));
+    $('regularPicks').innerHTML = !regulars ? '<p class="small muted">Lecture des fiches…</p>' : rows.slice(0, 50).map(({ row }) => regularHtml(row.person ? { ...row, evenings: 0 } : row, row.person ? `data-pick-person="${esc(row.person)}"` : `data-pick="${esc(row.id)}"`)).join('') ||
+      `<p class="small muted">${query ? 'Personne à ce prénom.' : 'Aucune autre fiche.'}</p>`;
+    if (rows.length > 50) $('regularPicks').insertAdjacentHTML('beforeend', '<p class="small muted">Cherche un prénom pour voir les autres.</p>');
+  }
+  $('regularBody').addEventListener('submit', event => {
+    event.preventDefault();
+    const name = $('regularName').value.trim();
+    if (name) regularDo(event.submitter || event.target.querySelector('[type="submit"]'), 'rename', { ...regular.ref, name }, 'Prénom corrigé');
+  });
+  $('regularBody').addEventListener('click', async event => {
+    const button = event.target.closest('button');
+    if (!button || !regular) return;
+    const data = button.dataset, { card, ref, person } = regular, base = { ref, card, person };
+    if ('regularClose' in data) $('regularSheet').close();
+    else if ('regularBack' in data) { regular = base; renderRegular(); }
+    else if ('regularRename' in data) { regular = { ...base, renaming: true }; renderRegular(); }
+    else if ('regularPick' in data) {
+      regular = { ...base, picking: true };
+      renderRegular();
+      await loadRegulars();
+      if (regular?.picking && regular.card === card) renderPicks();
+    } else if (data.pick || data.pickPerson) {
+      const other = data.pick ? { id: data.pick } : { person: data.pickPerson };
+      try {
+        const found = await ask('/api/staff/regular', other);
+        if (regular?.card !== card || !regular.picking) return;
+        regular = { ...base, other: { ref: other, card: found } };
+        renderRegular();
+      } catch (error) { toast(error.message, true); await loadRegulars(); if (regular?.picking) renderPicks(); }
+    } else if ('regularJoin' in data) {
+      regularDo(button, 'join', { one: ref, other: regular.other.ref }, 'Fiches réunies. « Séparer » les défait.');
+    } else if (data.regularSplit && confirm('Séparer ? Chaque téléphone retrouve les chansons qu’il a chantées, et elles seules.')) {
+      regularDo(button, 'split', { id: data.regularSplit }, 'Fiches séparées');
+    } else if ('regularErase' in data && confirm(`Effacer ${card.name} ? Ses prénoms, ses soirées et ses chansons disparaissent pour de bon, sur son téléphone aussi.`)) {
+      regularDo(button, 'erase', { id: card.id }, 'Fiche effacée', null);
+    }
   });
 
   function beginDrag(event) {

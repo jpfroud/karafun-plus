@@ -65,7 +65,7 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
       await openList(one.page);
       assert.equal(await one.page.locator('.sung-list li').count(), 100);
       assert.equal(await one.page.locator('.sung-tools p').textContent(), /^en/.test(locale) ?
-        'This list is cleared after twelve months without a visit.' : 'Cette liste s’efface après douze mois sans visite.');
+        'The bar sees your name, your evenings and this list. It’s all cleared after twelve months without a visit.' : 'Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.');
       assert.equal(await one.page.locator('[data-catalog]').first().textContent(), lang === 'fr' ? 'Déjà chantées' : 'Already sung');
       await fits(one.page, '.sung-list button, .sung-tools button', what);
       await photo(one.page, `${what}-liste-100`);

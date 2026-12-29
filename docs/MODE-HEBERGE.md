@@ -260,13 +260,13 @@ Le téléphone d'un habitué retrouve les chansons qu'il a chantées dans ce bar
 
 - la page `/deja-chantees`, avec `/app.css` ;
 - `GET /api/table/sung` et `GET /api/table/sung/link` ;
-- `POST /api/table/sung/look`, `/link`, `/remove` et `/forget`.
+- `POST /api/table/sung/look`, `/link`, `/remove`, `/forget`, `/split` et `/keep`.
 
 Le cookie `karaoke_device` reconnaît le téléphone et dure un an. Le secret du lien suit un `#` : il n'arrive jamais dans l'adresse demandée. Il est dans le corps des envois `look` et `link` : n'écris pas ces corps dans tes journaux.
 
-**Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, les titres, les artistes, la date de la dernière fois, et le secret de son lien. Ni prénom, ni table, ni adresse. Tout s'efface après douze mois sans visite, ou plus tôt par le chanteur lui-même. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
+**Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, ses cinq derniers prénoms, les soirs où il a chanté, les titres, les artistes, la date de la dernière fois, le secret de son lien, et les fiches que le bar a réunies. Ni table, ni adresse. Le bar voit les prénoms, les soirées et les chansons dans « Repères » → « Habitués » (`/api/staff/regular…`, avec la clé du bar). Tout s'efface après douze mois sans visite, ou plus tôt par le bar ou par le chanteur. S'il touche « Ne plus rien garder », seule reste l'empreinte de son téléphone, avec ce refus. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
 
-Une soirée unique (`oneNight`) n'a pas de « Déjà chantées ». Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
+Une soirée unique (`oneNight`) n'a ni « Déjà chantées », ni « Habitués ». Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
 
 ## Le rapport d'état
 

@@ -272,10 +272,16 @@ Si l'ancien téléphone est perdu, éteint ou déchargé, le bar obtient le mêm
 
 La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette personne, tout en lui laissant les autres qu'il gère. Le QR de la table ne donne pas à lui seul le droit de modifier les chansons des autres.
 
-**« Déjà chantées ».** Un habitué voit dans « Catalogue » les chansons que son téléphone a déjà chantées chez toi, même un autre soir, et les redemande d'un geste. Tu n'as rien à régler, et tu ne vois pas ces listes.
+**« Déjà chantées ».** Un habitué voit dans « Catalogue » les chansons que son téléphone a déjà chantées chez toi, même un autre soir, et les redemande d'un geste. Tu n'as rien à régler.
 
-- **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. L'ancien téléphone est perdu et le lien n'a pas été gardé : la liste ne se retrouve pas.
+- **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. Il n'a plus l'ancien : c'est toi qui réunis ses deux fiches, ci-dessous.
 - **« Je ne vois rien »** : la liste paraît après une première chanson finie. Les chansons d'une personne ajoutée « sans téléphone » n'y vont pas.
+
+**« Habitués ».** Dans « Repères », sous les chanteurs de ce soir : qui revient, combien de soirées, et ses chansons. Seul le bar le voit.
+
+- **Il a changé de téléphone** : sur sa ligne de ce soir, touche « 1re soirée », puis « C'est la même personne que… », et choisis son ancienne fiche. Ses chansons sont aussitôt sur son nouveau téléphone. Demande-lui avant : l'autre téléphone voit aussi les siennes.
+- **Tu t'es trompé** : « Séparer ». Chacun retrouve les siennes.
+- **Il ne veut pas être dans cette liste** : « Effacer cette personne », ou lui-même, sur son téléphone : « Déjà chantées » → « Ne plus rien garder ».
 
 **Faire scanner sa table.** Juste après sa première inscription, un téléphone de table affiche la carte « Fais scanner ta table » : le QR de la table en grand, et « Partager le lien » pour l'envoyer par message. Les autres personnes de la table le scannent avec leur téléphone pour s'inscrire elles-mêmes et choisir leurs chansons : le bar n'a plus à montrer le QR à chacun. ✕ la replie en une ligne, le lien « Faire scanner ma table », en haut de « Ma table » ; elle l'est aussi à la prochaine ouverture de la page.
 

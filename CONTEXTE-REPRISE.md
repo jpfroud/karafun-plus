@@ -702,12 +702,27 @@ Un habitué retrouve dans le « Catalogue » les chansons que son téléphone a 
 - **Une liste est à un téléphone, jamais à un prénom.** Deux Julie au bar, ou Max qui signe Dédé un autre soir : un prénom mélangerait ou perdrait. Le téléphone est reconnu par `karaoke_device`, qui dure un an ; seule son empreinte est écrite.
 - **Une seule personne par téléphone la remplit** (`person.homePhone`) : la première inscrite normalement par lui et encore là. « Ajouter une personne sans téléphone » ne la remplit jamais (`noPhone`), sinon la liste du téléphone deviendrait celle de la table. La personne garde sa liste quand le bar la renomme ou la déplace, et quand un autre téléphone la reprend. Limite acceptée : après « Continuer dans Safari » ou une reprise, le nouveau navigateur ne montre pas la liste ; le lien personnel sert à cela.
 - **Une chanson compte** finie, après 30 secondes sur scène au moins (`SUNG_MIN_MS`). Passée, retirée, essai du guide, Battle ou titre ajouté dans KaraFun : non. Titre et artiste sont ceux de KaraFun. Un duo compte pour les deux téléphones et suit les corrections du bar (`settleSung`). Table partie ou fin de soirée en pleine chanson : les listes sont relevées avant que les personnes disparaissent (`keepSungPhones`). Un duo corrigé après le départ d'un chanteur ne lui retire rien.
-- **Ce qui est gardé** : dans `data/deja-chantees/`, à part de la soirée, 100 chansons au plus par liste, avec la date de la dernière fois. Ni prénom, ni table, ni adresse. Rien dans le journal, les exports, les statistiques ni le rapport à l'hébergeur ; le bar ne voit rien et ne règle rien. Une liste ou un téléphone sans visite pendant douze mois est effacé (`sweep`, chaque jour).
+- **Ce qui est gardé** : dans `data/deja-chantees/`, à part de la soirée, 100 chansons au plus par liste, avec la date de la dernière fois. Avec elles, les prénoms donnés et les soirs venus (« Habitués », plus bas). Ni table, ni adresse. Rien dans les exports, les statistiques ni le rapport à l'hébergeur. Une liste ou un téléphone sans visite pendant douze mois est effacé (`sweep`, chaque jour).
 - **Le lien personnel** (`/deja-chantees#<secret>`) est reçu par la page, pas par le serveur : ce qui suit `#` ne part ni dans une demande, ni dans un journal. L'ouvrir ne lie rien ; il faut toucher « Retrouver mes chansons ». Les deux téléphones lisent alors la même liste, cinq au plus ; deux listes déjà remplies se réunissent. Effacer sur un téléphone laisse la liste à l'autre ; effacer sur le dernier l'efface pour de bon, et le lien avec.
 - **Une panne du disque** ne gêne pas la soirée : la liste manque, la file continue, et le journal n'en garde que le code de l'erreur.
 - **Titre retiré de KaraFun** : la page le cherche avant de l'ajouter et le dit. Recherche en panne : la chanson part comme elle est dans la liste.
 - **Absent** de la démonstration et d'une soirée unique, qui ne gardent rien.
 - **Mesuré** avec 60 téléphones inscrits et 1 000 listes de 100 chansons : `/api/state` répond en 0,6 ms comme avant (médiane), la mémoire ne bouge pas (95 Mo). Le premier relevé d'un téléphone prend 10 ms de plus, une fois : sa visite est écrite sur le disque.
+
+### « Habitués » (29 décembre 2026)
+
+Le bar voit qui revient, dans « Repères », et réunit deux fiches quand un client a changé de téléphone (`everyone`, `card`, `join`, `split`, `rename`, `discard` de `lib/sung-songs.js` ; `/api/staff/regular…` de `server.js`). Avant, il ne voyait rien : un client sans son ancien téléphone ni son lien repartait de zéro.
+
+- **Une fiche est à un téléphone, et rien ne se réunit tout seul.** Les prénoms changent et les homonymes existent : c'est le bar qui reconnaît la personne. Même soir sur les deux fiches : la page prévient que ce sont sans doute deux personnes, sans l'interdire.
+- **Réunir ne mélange pas les listes.** `reunions.json` dit quelles listes sont à la même personne ; chacune garde ses chansons, et la lecture les additionne. Un geste est une seule écriture : une coupure le laisse fait ou pas fait. « Séparer » rend donc à chacun exactement ce qu'il a chanté, même depuis la réunion. Cinq téléphones au plus. Le lien personnel, lui, mélange pour de bon, comme avant : c'est le chanteur qui le demande.
+- **Une soirée** va de 4 h à 4 h, à l'heure du bar : elle compte une fois, même avec deux téléphones ou deux « Nouvelle soirée ». Elle compte dès la première chanson finie ; les listes d'avant prennent les dates de leurs chansons.
+- **Personne sans chanson** : absente de la liste, mais le bar peut la choisir ce soir depuis sa ligne de « Repères ». C'est le cas courant du nouveau téléphone.
+- **Prénoms** : les cinq derniers. Celui que le bar corrige reste devant, et n'est pas changé par une inscription suivante.
+- **Le chanteur le sait et décide.** Une ligne à l'inscription ; dans sa liste, ce que voit le bar. « Ce n'est pas moi » défait une réunion. Il efface de ce téléphone, ou de tous. « Ne plus rien garder » efface et tient les soirs suivants (`refus-`), jusqu'à « Garder mes chansons ».
+- **Journal** : le geste, jamais le prénom.
+- **Revenir à la version d'avant** (v4.11.1) garde toutes les chansons et ne rouvre pas les listes effacées. Les réunions, les prénoms et les soirs notés peuvent s'y perdre.
+- **Absent** de la démonstration et d'une soirée unique, comme « Déjà chantées ».
+- **Mesuré** avec 60 téléphones inscrits et 2 000 fiches de 40 chansons, avant et après : `/api/state` 0,9 ms et `/api/staff/state` 96 ms des deux côtés (médianes), mémoire 95 Mo. La liste du bar se lit par paquets de vingt fiches, à l'ouverture de « Repères » seulement : 0,2 s, et un téléphone n'attend pas plus de 40 ms pendant ce temps.
 
 ### Alertes et version affichées au bar
 

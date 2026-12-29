@@ -352,6 +352,10 @@
   .client .sung-list .song-artist { overflow-wrap: anywhere; }
   .client .sung-list .sung-remove { flex: none; width: 44px; min-height: 44px; padding: 0; text-align: center; color: var(--muted); }
   .client .sung-tools { display: grid; gap: 8px; margin-top: 16px; }
+  .client .sung-joined { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+  .client .sung-joined span { flex: 1 1 12em; }
+  .client .sung-joined .btn { min-height: 44px; }
+  .client .kept-note { margin: 10px 0 0; }
   .client .catalog-list .song-row.picked { color: var(--ok); }
   /* Durée maximale du bar dépassée : pochette et titre grisés ; la ligne « 6:12 · trop long » garde son contraste. */
   .client .catalog-list .too-long .cover, .client .catalog-list .too-long .song-title, .client .catalog-list .too-long b { opacity: .55; }
@@ -511,6 +515,7 @@
         <label class="field" for="firstName" id="joinNameLabel" data-i18n>Prénom de la première personne</label>
         <input id="firstName" type="text" maxlength="24" autocomplete="given-name" required placeholder="Ex. Marie" data-i18n-attr="placeholder">
         <button class="btn primary wide" type="submit" id="joinSubmit" style="margin-top:12px" data-i18n>Commencer</button>
+        <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
       </form>
       <button type="button" class="link-btn join-others" id="joinOthers" hidden data-i18n>Déjà inscrit par un autre téléphone ?</button>
     </div>
@@ -658,6 +663,7 @@
       <input id="nameGateInput" type="text" maxlength="24" autocomplete="given-name" required placeholder="Ex. Marie" data-i18n-attr="placeholder">
       <p id="nameGateError" class="notice warn small" role="alert" hidden></p>
       <button class="btn primary wide" type="submit" data-i18n>Valider</button>
+      <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
     </form>
     <button type="button" class="link-btn join-others" id="nameGateClaimLink" data-i18n>Déjà inscrit ? J’ai un code</button>
     <div id="nameGateClaim" hidden></div>
@@ -5493,7 +5499,9 @@
   let sungChoice = 0; // dernier titre touché dans la liste
   let sungCount = 0;
   function renderSungFilter() {
-    const count = Number(state?.sung) || 0;
+    // « Ne plus rien garder » : la rubrique reste, pour pouvoir y revenir.
+    const off = state?.keeps === false, count = off ? -1 : Number(state?.sung) || 0;
+    for (const note of document.querySelectorAll('.kept-note')) note.hidden = state?.keeps !== true;
     $('sungFilter').hidden = !count;
     if (catalogMode === 'sung' && !count) backToSelections('playlist');
     else if (catalogMode === 'sung' && count !== sungCount && activeTab === 'catalog') loadSung();
@@ -5515,9 +5523,15 @@
       songs = list(data.songs);
       totalSongs = songs.length;
       sungOthers = Number(data.others) || 0;
+      if (data.keeps === false) {
+        showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
+          <div class="sung-tools"><p class="small">${esc(t('Le bar ne garde rien de toi.'))}</p><button type="button" class="btn" data-sung-keep>${esc(t('Garder mes chansons'))}</button></div>`);
+        return;
+      }
       showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
+        ${data.joined && !battlePickMode ? `<div class="notice small sung-joined"><span>${esc(t('Le bar a réuni ta liste et celle d’un autre téléphone.'))}</span> <button type="button" class="btn small" data-sung-split>${esc(t('Ce n’est pas moi'))}</button></div>` : ''}
         <ul class="catalog-list sung-list">${songs.map((song, index) => `<li>${songRow(song, index, `<span class="song-artist">${esc(sungDate(song.at))}</span>`)}${battlePickMode ? '' : `<button type="button" class="sung-remove" data-sung-remove="${index}" aria-label="${esc(t('Retirer « {title} » de la liste', { title: song.title }))}">✕</button>`}</li>`).join('')}</ul>
-        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><p class="tiny muted">${esc(t('Cette liste s’efface après douze mois sans visite.'))}</p></div>`}`);
+        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><button type="button" class="btn ghost" data-sung-refuse>${esc(t('Ne plus rien garder'))}</button><p class="tiny muted">${esc(t('Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.'))}</p></div>`}`);
     } catch (error) { if (number === catalogRequest) catalogError(error); }
   }
   // Titre retiré du catalogue de KaraFun depuis : il se dit avant d'être ajouté.
@@ -5537,12 +5551,13 @@
     } catch (_) { if (!moved()) chooseSong(song); }
     finally { button.removeAttribute('aria-busy'); }
   }
-  function confirmSung(title, text, label, act) {
+  // `more` : un second choix, { label, act }.
+  function confirmSung(title, text, label, act, more = null) {
     openSheet(`<div class="row"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       ${text ? `<p class="small">${esc(text)}</p>` : ''}
-      <div class="sheet-actions"><button type="button" class="btn danger" id="sungConfirm">${esc(label)}</button><button type="button" class="btn ghost" data-close-sheet>${esc(t('Annuler'))}</button></div>`);
-    $('sungConfirm').addEventListener('click', () => perform($('sungConfirm'), async () => {
-      await act();
+      <div class="sheet-actions"><button type="button" class="btn danger" id="sungConfirm">${esc(label)}</button>${more ? `<button type="button" class="btn danger" id="sungConfirmMore">${esc(more.label)}</button>` : ''}<button type="button" class="btn ghost" data-close-sheet>${esc(t('Annuler'))}</button></div>`);
+    for (const [id, run] of [['sungConfirm', act], ...(more ? [['sungConfirmMore', more.act]] : [])]) $(id).addEventListener('click', () => perform($(id), async () => {
+      await run();
       closeSheet();
       await loadSung();
       await refresh();
@@ -5724,8 +5739,22 @@
       const song = songs[Number(button.dataset.sungRemove)];
       confirmSung(t('Retirer « {title} » de la liste ?', { title: song.title }), '', t('Retirer'), () => post('/api/table/sung/remove', { songId: song.songId }));
     } else if (button.hasAttribute('data-sung-erase')) {
-      confirmSung(t('Effacer cette liste ?'), sungOthers ? t('Elle disparaît de ce téléphone et reste sur l’autre.') : t('Tes chansons déjà chantées et le lien pour les retrouver disparaissent pour de bon.'),
-        t('Effacer'), () => post('/api/table/sung/forget', {}));
+      const forget = all => () => post('/api/table/sung/forget', { all });
+      if (sungOthers) {
+        confirmSung(t('Effacer cette liste ?'), t('De ce téléphone : elle reste sur l’autre, et le bar la garde. De tous : tout disparaît pour de bon, au bar aussi.'),
+          t('De ce téléphone'), forget(false), { label: t('De tous mes téléphones'), act: forget(true) });
+      } else confirmSung(t('Effacer cette liste ?'), t('Tes chansons, le lien pour les retrouver et ta fiche au bar disparaissent pour de bon.'), t('Effacer'), forget(false));
+    } else if (button.hasAttribute('data-sung-refuse')) {
+      confirmSung(t('Ne plus rien garder ?'), `${t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone, les autres soirs non plus.')}${sungOthers ? ` ${t('Elle reste sur ton autre téléphone.')}` : ''}`,
+        t('Ne plus rien garder'), () => post('/api/table/sung/keep', { keep: false }));
+    } else if (button.hasAttribute('data-sung-keep') || button.hasAttribute('data-sung-split')) {
+      const split = button.hasAttribute('data-sung-split');
+      perform(button, async () => {
+        await post(`/api/table/sung/${split ? 'split' : 'keep'}`, split ? {} : { keep: true });
+        toast(split ? t('Les deux listes sont séparées.') : t('Tes prochaines chansons seront gardées.'));
+        await refresh();
+        if (state?.sung && catalogMode === 'sung') await loadSung();
+      });
     } else if (button.hasAttribute('data-sung-phone')) perform(button, openSungPhone);
     else if (button.hasAttribute('data-more')) showCategory(0, true);
   });

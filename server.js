@@ -595,11 +595,15 @@ function sungPhones(ids) {
   for (const pid of ids) {
     const p = sched.people.get(pid);
     if (!p?.homePhone || inTrial(pid)) continue;
-    const first = [...sched.people.values()].find(o => o === p || (o.homePhone === p.homePhone && !o.withdrawnAt && !o.nameRequired));
-    if (first === p) phones[pid] = p.homePhone;
+    if (fillsList(p)) phones[pid] = p.homePhone;
   }
   return phones;
 }
+const fillsList = p => !!p.homePhone && [...sched.people.values()].find(o => o === p || (o.homePhone === p.homePhone && !o.withdrawnAt && !o.nameRequired)) === p;
+// Le prénom que garde sa liste, pour « Habitués » ; vide tant qu'elle n'en a pas donné.
+const sungName = p => p && !p.nameRequired ? p.name : '';
+// Sa n-ième soirée ici, celle-ci comprise ; null : rien n'est gardé d'elle.
+const eveningsOf = p => p.nameRequired || inTrial(p.id) || !fillsList(p) ? null : sungSongs.evenings(p.homePhone);
 // Listes d'un titre sur scène, relevées tant que ses chanteurs sont là : une table
 // partie ou la fin de soirée les efface avant la fin de leur chanson.
 function keepSungPhones(tr) {
@@ -619,7 +623,7 @@ function settleSung(sung, ids, phones = sungPhones(ids)) {
       delete sung.done[pid];
     }
     for (const [pid, phone] of Object.entries(phones)) {
-      if (!sung.done[pid]) sung.done[pid] = { phone, before: sungSongs.add(phone, sung.song) };
+      if (!sung.done[pid]) sung.done[pid] = { phone, before: sungSongs.add(phone, sung.song, sungName(sched.people.get(pid))) };
     }
   } catch (error) { sungSongs.report('écriture impossible', error); }
 }
@@ -636,7 +640,10 @@ function noteSung(tr, entry = null) {
 function setHomePhone(req, res, person) {
   if (!sungSongs.enabled()) return;
   person.homePhone = ensureDeviceCookie(req, res);
-  sungSongs.visit(person.homePhone);
+  noteHome(person);
+}
+function noteHome(person) {
+  if (person.homePhone && !inTrial(person.id) && fillsList(person)) sungSongs.visit(person.homePhone, sungName(person));
 }
 const sungLinkError = () => new Error('Ce lien ne mène à aucune liste. Refais-le depuis ton ancien téléphone.');
 // Liste et lien personnels : le témoin du téléphone suffit, rien de la soirée ne change.
@@ -648,6 +655,42 @@ const sungRoute = act => async (req, res, body) => {
     throw Object.assign(new Error('Ta liste ne répond pas pour le moment. Réessaie dans un instant.'), { status: 503 });
   }
 };
+// « Habitués » : les fiches que la page du bar lit et réunit. Une fiche se désigne par
+// son `id`, ou une personne de ce soir par le sien (`person`). Le journal dit le geste,
+// jamais de qui.
+function regularRef({ id, person } = {}) {
+  if (person === undefined || person === null || person === '') return { id: String(id || '') };
+  const p = sched.people.get(String(person));
+  if (!p || eveningsOf(p) === null) throw Object.assign(new Error('Rien n’est gardé pour cette personne.'), { status: 409 });
+  return { hash: p.homePhone, name: p.name };
+}
+function regularName(value) {
+  const name = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!name) throw new Error('Indique un prénom.');
+  if (name.length > Scheduler.NAME_MAX) throw new Error(`Prénom limité à ${Scheduler.NAME_MAX} caractères.`);
+  return name;
+}
+async function regularAct(res, act, done = '') {
+  res.nightAlreadySaved = true; // rien de la soirée n'a changé
+  if (!sungSongs.enabled()) throw new Error('Cette soirée ne garde pas les habitués.');
+  try {
+    const out = await act();
+    if (done) appLog(`Habitués : ${done}.`);
+    return out || { ok: true };
+  } catch (error) {
+    if (error.regular || !error.code) throw error;
+    sungSongs.report('lecture ou écriture impossible', error);
+    throw Object.assign(new Error('Les fiches des habitués ne répondent pas pour le moment. Réessaie dans un instant.'), { status: 503 });
+  }
+}
+// La liste, et les personnes de ce soir qui n'y sont pas encore : on peut les réunir à une fiche.
+async function regularsView() {
+  const { people, damaged } = await sungSongs.everyone();
+  const known = new Set(people.map(row => row.id));
+  const tonight = [...sched.people.values()].filter(p => !p.withdrawnAt && eveningsOf(p) !== null &&
+    !sungSongs.listsOf(p.homePhone).some(id => known.has(id))).map(p => ({ person: p.id, name: p.name }));
+  return { people, tonight, damaged };
+}
 
 function journalEvent(type, fields = {}) {
   // QR ouvert sans prénom (peut-être abandonné) : rien au journal tant que la
@@ -930,7 +973,7 @@ const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-al
 // « Déjà chantées » : les chansons de chaque téléphone, d'une soirée à l'autre ;
 // ni démonstration, ni soirée unique, où rien n'est gardé.
 const sungSongs = createSungSongs({ dir: path.join(STORE, 'data', 'deja-chantees'), disk: fs, log: appLog,
-  enabled: () => !DEMO && !ONE_NIGHT && !hosted.oneNight() });
+  enabled: () => !DEMO && !ONE_NIGHT && !hosted.oneNight(), zone: () => eveningZone() });
 // Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
 const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 const roomScreens = createRoomScreens({ file: path.join(STORE, 'data', 'ecrans.json'), disk: fs, persistent: !DEMO, log: appLog });
@@ -4993,7 +5036,8 @@ function staffState(req) {
       stages: p.stageCount ? { solo: p.stageCount.solo || 0, duo: p.stageCount.duo || 0,
         soloAt: p.stageCount.soloAt || null, duoAt: p.stageCount.duoAt || null } : null,
       presenceSkips: sched.presenceSkipsOf(p), presenceRetry: sched._isPresenceRetry(p),
-      photoUrl: p.photo ? `/photo/${p.id}` : null })),
+      photoUrl: p.photo ? `/photo/${p.id}` : null, evenings: eveningsOf(p) ?? undefined })),
+    regulars: sungSongs.enabled(),
     pending: pending ? { label: shownLabel(pending.sel), title: pending.sel.song.title } : null,
     tracked: tracked.map(tr => ({ queueId: tr.queueId, label: tr.sel.label, title: tr.sel.song.title,
       ids: tr.sel.ids, startedAt: tr.startedAt,
@@ -8153,10 +8197,10 @@ const handlers = {
   // « Déjà chantées » (lib/sung-songs.js) : la liste de ce téléphone, et son lien
   // personnel, le secret derrière « # » : ni journal ni aperçu ne le reçoit.
   'GET /api/table/sung': sungRoute(async req => {
-    const { songs, others } = sungSongs.view(cookieHash(req, DEVICE_COOKIE));
+    const { songs, ...more } = sungSongs.view(cookieHash(req, DEVICE_COOKIE));
     // Texte de KaraFun : ces titres se choisissent comme ceux du catalogue.
     rememberBattleSongs(songs.filter(song => !battleCatalogSongs.has(song.songId)).map(song => ({ ...song })));
-    return { songs: songs.map(song => ({ ...song, img: catalogCovers.get(song.songId) || null, duration: catalogDurations.get(song.songId) || null })), others };
+    return { songs: songs.map(song => ({ ...song, img: catalogCovers.get(song.songId) || null, duration: catalogDurations.get(song.songId) || null })), ...more };
   }),
   'GET /api/table/sung/link': sungRoute(async req => {
     const secret = sungSongs.secretOf(cookieHash(req, DEVICE_COOKIE));
@@ -8165,7 +8209,14 @@ const handlers = {
     return { url, qr: await QRCode.toDataURL(url, { margin: 1, errorCorrectionLevel: 'M' }) };
   }),
   'POST /api/table/sung/remove': sungRoute(async (req, res, body) => { sungSongs.remove(cookieHash(req, DEVICE_COOKIE), Number(body.songId)); return { ok: true }; }),
-  'POST /api/table/sung/forget': sungRoute(async req => { sungSongs.forget(cookieHash(req, DEVICE_COOKIE)); return { ok: true }; }),
+  'POST /api/table/sung/forget': sungRoute(async (req, res, body) => { sungSongs.forget(cookieHash(req, DEVICE_COOKIE), { all: body.all === true }); return { ok: true }; }),
+  // « Ce n'est pas moi » : le bar l'avait réunie à une autre liste.
+  'POST /api/table/sung/split': sungRoute(async req => { sungSongs.split({ hash: cookieHash(req, DEVICE_COOKIE) }); return { ok: true }; }),
+  // « Ne plus rien garder », ou `keep` : garder de nouveau.
+  'POST /api/table/sung/keep': sungRoute(async (req, res, body) => {
+    sungSongs[body.keep === true ? 'keep' : 'refuse'](cookieHash(req, DEVICE_COOKIE));
+    return { ok: true };
+  }),
   'POST /api/table/sung/look': sungRoute(async (req, res, body) => {
     const seen = sungSongs.look(body.secret);
     if (!seen) throw sungLinkError();
@@ -8206,6 +8257,7 @@ const handlers = {
       if (error.code === 'NAME_TAKEN' && sched.table(p.tableId, false)?.individual) error.recoverable = nameRecoverable(req, p, body.name);
       throw error;
     }
+    noteHome(p);
     syncAfterChange(); return { ok: true };
   },
   'POST /api/table/confirm': async (req, res, body) => {
@@ -9128,6 +9180,13 @@ const handlers = {
     const values = normalizeSettings(songSettingsInput(body.settings, target), songRanges());
     return { ok: true, settings: values, applied: applySongSettings(target, values, { by: 'staff' }) };
   },
+  // « Habitués », dans « Repères » : sa liste ne se lit qu'à la demande.
+  'GET /api/staff/regulars': (req, res) => regularAct(res, regularsView),
+  'GET /api/staff/regular': (req, res, u) => regularAct(res, () => sungSongs.card(regularRef(Object.fromEntries(u.searchParams)))),
+  'POST /api/staff/regular/join': (req, res, body) => regularAct(res, () => sungSongs.join(regularRef(body.one), regularRef(body.other)), 'deux fiches réunies'),
+  'POST /api/staff/regular/split': (req, res, body) => regularAct(res, () => sungSongs.split(regularRef({ id: body.id })), 'deux fiches séparées'),
+  'POST /api/staff/regular/rename': (req, res, body) => regularAct(res, () => sungSongs.rename(regularRef(body), regularName(body.name)), 'un prénom corrigé'),
+  'POST /api/staff/regular/erase': (req, res, body) => regularAct(res, () => sungSongs.discard(regularRef({ id: body.id })), 'une fiche effacée'),
   'POST /api/staff/bonus': async (req, res, body) => {
     if (body.tableId != null && body.tableId !== '') sched.setTableBonus(TableAccess.key(body.tableId), body.level);
     else if (body.personId) sched.setPersonBonus(String(body.personId), body.level);
@@ -9804,6 +9863,7 @@ const server = http.createServer(async (req, res) => {
         // « Déjà chantées » : un nombre, gardé en mémoire ; la liste se lit à part.
         const sung = sungSongs.count(cookieHash(req, DEVICE_COOKIE));
         if (sung) view.sung = sung;
+        if (sungSongs.enabled()) view.keeps = sungSongs.keeps(cookieHash(req, DEVICE_COOKIE));
         // Activité : sauf une page cachée (« 0 » ; la page continue d'interroger
         // en arrière-plan), pour toutes les personnes gérées par ce téléphone.
         // Sans en-tête : page gardée en cache d'avant la mise à jour, comptée.
@@ -9965,6 +10025,10 @@ const server = http.createServer(async (req, res) => {
         if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
         return send(res, 200, { ...firstSteps.progress(), karafun: bridge?.ready ? 'connected' : anyCodeAnswered ? 'lost' : 'never' });
       }
+      if (p === '/api/staff/regulars' || p === '/api/staff/regular') {
+        if (!isStaff(req, u)) return send(res, 403, { error: 'Réservé au bar' });
+        return send(res, 200, await handlers[`GET ${p}`](req, res, u));
+      }
       // Routes GET des téléphones déclarées avec les autres (traductions vérifiées).
       const tableGet = p.startsWith('/api/table/') && handlers[`GET ${p}`];
       if (tableGet) return send(res, 200, await tableGet(req, res, u));
@@ -10004,7 +10068,8 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith('/api/table/') && !['/api/table/person', '/api/table/person/claim',
         '/api/table/solo/open', '/api/table/enter', '/api/table/scan', '/api/table/person/follow',
         '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
-        '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link'].includes(p)) {
+        '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link',
+        '/api/table/sung/split', '/api/table/sung/keep'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
         // dit où elle est. Source fermée ou reprise sous le même numéro : avec
         // le jeton seul, avant le contrôle d'accès.
