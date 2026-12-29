@@ -1748,7 +1748,7 @@
     } else if (data.regularSplit && confirm('Séparer ? Chaque téléphone retrouve les chansons qu’il a chantées, et elles seules.')) {
       regularDo(button, 'split', { id: data.regularSplit }, 'Fiches séparées');
     } else if ('regularErase' in data && confirm(`Effacer ${card.name} ? Ses prénoms, ses soirées et ses chansons disparaissent pour de bon, sur son téléphone aussi.`)) {
-      regularDo(button, 'erase', { id: card.id }, 'Fiche effacée', null);
+      regularDo(button, 'erase', { id: card.id, parts: (card.parts || []).length }, 'Fiche effacée', null);
     }
   });
 

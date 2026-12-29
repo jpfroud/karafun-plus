@@ -172,6 +172,7 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
       await phone.click('[data-sung-erase]');
       await phone.waitForSelector('#sungConfirmMore');
       await fits(phone, '#sheetPanel .btn:not(.small)', `${what} effacer`);
+      assert.match(await phone.locator('#sheetPanel').textContent(), fr ? /Touche d’abord « Ce n’est pas moi »/ : /Tap “That’s not me” first/);
       await photo(phone, `${what}-effacer`);
       await phone.locator('#sheetPanel .sheet-actions [data-close-sheet]').click();
       await phone.click('[data-sung-split]');

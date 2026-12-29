@@ -718,7 +718,7 @@ Le bar voit qui revient, dans « Repères », et réunit deux fiches quand un cl
 - **Une soirée** va de 4 h à 4 h, à l'heure du bar : elle compte une fois, même avec deux téléphones ou deux « Nouvelle soirée ». Elle compte dès la première chanson finie ; les listes d'avant prennent les dates de leurs chansons.
 - **Personne sans chanson** : absente de la liste, mais le bar peut la choisir ce soir depuis sa ligne de « Repères ». C'est le cas courant du nouveau téléphone.
 - **Prénoms** : les cinq derniers. Celui que le bar corrige reste devant, et n'est pas changé par une inscription suivante.
-- **Le chanteur le sait et décide.** Une ligne à l'inscription ; dans sa liste, ce que voit le bar. « Ce n'est pas moi » défait une réunion. Il efface de ce téléphone, ou de tous. « Ne plus rien garder » efface et tient les soirs suivants (`refus-`), jusqu'à « Garder mes chansons ».
+- **Le chanteur le sait et décide.** Une ligne à l'inscription ; dans sa liste, ce que voit le bar. « Ce n'est pas moi » défait une réunion. Il efface de ce téléphone, ou de tous. Retirer sa dernière chanson efface aussi la fiche. « Ne plus rien garder » efface et tient les soirs suivants (`refus-`), jusqu'à « Garder mes chansons » ; réunie par le bar, sa part disparaît aussi chez l'autre. « De tous mes téléphones » emporte ce que le bar a réuni : la page rappelle d'abord « Ce n'est pas moi ».
 - **Journal** : le geste, jamais le prénom.
 - **Revenir à la version d'avant** (v4.11.1) garde toutes les chansons et ne rouvre pas les listes effacées. Les réunions, les prénoms et les soirs notés peuvent s'y perdre.
 - **Absent** de la démonstration et d'une soirée unique, comme « Déjà chantées ».

@@ -5496,6 +5496,7 @@
   // « Déjà chantées » : ce que ce téléphone a chanté ici, ce soir ou un autre soir.
   // Le relevé n'en porte que le nombre (`state.sung`) ; vide, la rubrique n'existe pas.
   let sungOthers = 0; // autres téléphones qui lisent la même liste
+  let sungJoined = false; // le bar l’a réunie à une autre
   let sungChoice = 0; // dernier titre touché dans la liste
   let sungCount = 0;
   function renderSungFilter() {
@@ -5523,6 +5524,7 @@
       songs = list(data.songs);
       totalSongs = songs.length;
       sungOthers = Number(data.others) || 0;
+      sungJoined = !!data.joined;
       if (data.keeps === false) {
         showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
           <div class="sung-tools"><p class="small">${esc(t('Le bar ne garde rien de toi.'))}</p><button type="button" class="btn" data-sung-keep>${esc(t('Garder mes chansons'))}</button></div>`);
@@ -5741,11 +5743,11 @@
     } else if (button.hasAttribute('data-sung-erase')) {
       const forget = all => () => post('/api/table/sung/forget', { all });
       if (sungOthers) {
-        confirmSung(t('Effacer cette liste ?'), t('De ce téléphone : elle reste sur l’autre, et le bar la garde. De tous : tout disparaît pour de bon, au bar aussi.'),
+        confirmSung(t('Effacer cette liste ?'), `${t('De ce téléphone : elle reste sur l’autre, et le bar la garde. De tous : tout disparaît pour de bon, au bar aussi.')}${sungJoined ? ` ${t('L’autre téléphone n’est pas à toi ? Touche d’abord « Ce n’est pas moi ».')}` : ''}`,
           t('De ce téléphone'), forget(false), { label: t('De tous mes téléphones'), act: forget(true) });
       } else confirmSung(t('Effacer cette liste ?'), t('Tes chansons, le lien pour les retrouver et ta fiche au bar disparaissent pour de bon.'), t('Effacer'), forget(false));
     } else if (button.hasAttribute('data-sung-refuse')) {
-      confirmSung(t('Ne plus rien garder ?'), `${t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone, les autres soirs non plus.')}${sungOthers ? ` ${t('Elle reste sur ton autre téléphone.')}` : ''}`,
+      confirmSung(t('Ne plus rien garder ?'), `${t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone, les autres soirs non plus.')}${sungJoined ? ` ${t('L’autre téléphone garde les siennes.')}` : sungOthers ? ` ${t('Elle reste sur ton autre téléphone.')}` : ''}`,
         t('Ne plus rien garder'), () => post('/api/table/sung/keep', { keep: false }));
     } else if (button.hasAttribute('data-sung-keep') || button.hasAttribute('data-sung-split')) {
       const split = button.hasAttribute('data-sung-split');

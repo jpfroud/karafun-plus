@@ -568,6 +568,8 @@
       'Le bar garde ton prénom et tes chansons pour ta prochaine venue.': 'The bar keeps your name and your songs for your next visit.',
       'Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.': 'The bar sees your name, your evenings and this list. It’s all cleared after twelve months without a visit.',
       'De ce téléphone : elle reste sur l’autre, et le bar la garde. De tous : tout disparaît pour de bon, au bar aussi.': 'From this phone: it stays on the other one, and the bar keeps it. From all: everything is gone for good, at the bar too.',
+      'L’autre téléphone n’est pas à toi ? Touche d’abord « Ce n’est pas moi ».': 'Not your other phone? Tap “That’s not me” first.',
+      'L’autre téléphone garde les siennes.': 'The other phone keeps its own songs.',
       'De ce téléphone': 'From this phone',
       'De tous mes téléphones': 'From all my phones',
       'Tes chansons, le lien pour les retrouver et ta fiche au bar disparaissent pour de bon.': 'Your songs, the link to get them back and what the bar keeps about you are gone for good.',
