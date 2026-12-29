@@ -268,7 +268,7 @@ test('réunion coupée après la première écriture : le geste refait la termin
   assert.equal(open().look(old).count, 2, 'l’ancien lien mène à la liste réunie');
 });
 
-test('démonstration et soirée unique : rien n’est gardé ni montré', t => {
+test('soirée unique : rien n’est gardé ni montré', t => {
   const { sung, files } = setup(t, { enabled: false });
   assert.equal(sung.add(MAX, song(1, T0)), null);
   assert.equal(sung.count(MAX), 0);

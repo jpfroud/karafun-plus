@@ -516,6 +516,7 @@
         <input id="firstName" type="text" maxlength="24" autocomplete="given-name" required placeholder="Ex. Marie" data-i18n-attr="placeholder">
         <button class="btn primary wide" type="submit" id="joinSubmit" style="margin-top:12px" data-i18n>Commencer</button>
         <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
+        <p class="tiny muted kept-note" data-demo hidden data-i18n>Soirée fictive : ton prénom et tes chansons s’effacent à la fin.</p>
       </form>
       <button type="button" class="link-btn join-others" id="joinOthers" hidden data-i18n>Déjà inscrit par un autre téléphone ?</button>
     </div>
@@ -664,6 +665,7 @@
       <p id="nameGateError" class="notice warn small" role="alert" hidden></p>
       <button class="btn primary wide" type="submit" data-i18n>Valider</button>
       <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
+      <p class="tiny muted kept-note" data-demo hidden data-i18n>Soirée fictive : ton prénom et tes chansons s’effacent à la fin.</p>
     </form>
     <button type="button" class="link-btn join-others" id="nameGateClaimLink" data-i18n>Déjà inscrit ? J’ai un code</button>
     <div id="nameGateClaim" hidden></div>
@@ -5499,10 +5501,11 @@
   let sungJoined = false, sungShared = false; // le bar l’a réunie à une autre ; le lien personnel la donne à un autre
   let sungChoice = 0; // dernier titre touché dans la liste
   let sungCount = 0;
+  const inDemo = () => !!state?.karafun?.demo; // soirée fictive : rien n'est gardé après elle
   function renderSungFilter() {
     // « Ne plus rien garder » : la rubrique reste, pour pouvoir y revenir.
     const off = state?.keeps === false, count = off ? -1 : Number(state?.sung) || 0;
-    for (const note of document.querySelectorAll('.kept-note')) note.hidden = state?.keeps !== true;
+    for (const note of document.querySelectorAll('.kept-note')) note.hidden = state?.keeps !== true || note.hasAttribute('data-demo') !== inDemo();
     $('sungFilter').hidden = !count;
     if (catalogMode === 'sung' && !count) backToSelections('playlist');
     else if (catalogMode === 'sung' && count !== sungCount && activeTab === 'catalog') loadSung();
@@ -5510,7 +5513,8 @@
   }
   const sungDate = at => {
     const day = new Date(at), year = day.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
-    return day.toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', ...year });
+    const text = day.toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', ...year });
+    return lang === 'en' ? text : text.replace(/^1 /, '1er ');
   };
   async function loadSung() {
     const number = ++catalogRequest;
@@ -5534,7 +5538,7 @@
       showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
         ${data.joined && !battlePickMode ? `<div class="notice small sung-joined"><span>${esc(t('Le bar a réuni ta liste et celle d’un autre téléphone.'))}</span> <button type="button" class="btn small" data-sung-split>${esc(t('Ce n’est pas moi'))}</button></div>` : ''}
         <ul class="catalog-list sung-list">${songs.map((song, index) => `<li>${songRow(song, index, `<span class="song-artist">${esc(sungDate(song.at))}</span>`)}${battlePickMode ? '' : `<button type="button" class="sung-remove" data-sung-remove="${index}" aria-label="${esc(t('Retirer « {title} » de la liste', { title: song.title }))}">✕</button>`}</li>`).join('')}</ul>
-        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><button type="button" class="btn ghost" data-sung-refuse>${esc(t('Ne plus rien garder'))}</button><p class="tiny muted">${esc(t('Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.'))}</p></div>`}`);
+        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><button type="button" class="btn ghost" data-sung-refuse>${esc(t('Ne plus rien garder'))}</button><p class="tiny muted">${esc(inDemo() ? t('Le bar voit ton prénom, tes soirées et cette liste. Soirée fictive : tout s’efface à la fin.') : t('Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.'))}</p></div>`}`);
     } catch (error) { if (number === catalogRequest) catalogError(error); }
   }
   // Titre retiré du catalogue de KaraFun depuis : il se dit avant d'être ajouté.
@@ -5571,7 +5575,7 @@
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Les retrouver sur un autre téléphone'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       <p class="small">${esc(t('Au bar, scanne ce QR avec ton nouveau téléphone.'))}</p>
       <div class="transfer-qr"><img src="${esc(qr)}" alt="${esc(t('QR code de tes chansons déjà chantées'))}"></div>
-      <p class="small">${esc(t('Tu ne l’as pas encore ? Garde ce QR en photo, ou envoie-toi le lien.'))}</p>
+      <p class="small">${esc(inDemo() ? t('Soirée fictive : ce lien marche jusqu’à la fin.') : t('Tu ne l’as pas encore ? Garde ce QR en photo, ou envoie-toi le lien.'))}</p>
       <div class="sheet-actions"><button type="button" class="btn primary" id="sungSend">${esc(t('M’envoyer le lien'))}</button></div>
       <p class="tiny muted">${esc(t('Ce lien ouvre ta liste : garde-le pour toi.'))}${/^http:/i.test(url) ? ` ${esc(t('Ce lien ne fonctionne que sur le Wi-Fi du bar.'))}` : ''}</p>`);
     $('sungSend').addEventListener('click', () => shareOrCopy(url, { text: t('Mes chansons de karaoké, à ouvrir au bar :'),
@@ -5748,7 +5752,7 @@
           t('De ce téléphone'), forget(false), { label: t('De tous mes téléphones'), act: forget(true) });
       } else confirmSung(t('Effacer cette liste ?'), t('Tes chansons, le lien pour les retrouver et ta fiche au bar disparaissent pour de bon.'), t('Effacer'), forget(false));
     } else if (button.hasAttribute('data-sung-refuse')) {
-      confirmSung(t('Ne plus rien garder ?'), `${t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone, les autres soirs non plus.')}${sungShared ? ` ${t('Elle reste sur ton autre téléphone.')}` : sungJoined ? ` ${t('L’autre téléphone garde les siennes.')}` : ''}`,
+      confirmSung(t('Ne plus rien garder ?'), `${inDemo() ? t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone.') : t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone, les autres soirs non plus.')}${sungShared ? ` ${t('Elle reste sur ton autre téléphone.')}` : sungJoined ? ` ${t('L’autre téléphone garde les siennes.')}` : ''}`,
         t('Ne plus rien garder'), () => post('/api/table/sung/keep', { keep: false }));
     } else if (button.hasAttribute('data-sung-keep') || button.hasAttribute('data-sung-split')) {
       const split = button.hasAttribute('data-sung-split');

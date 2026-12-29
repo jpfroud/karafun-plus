@@ -6,9 +6,9 @@ const { serverEnv, sandboxCopy, launch, waitLine } = require('./server-mode-star
 
 const pcEnv = () => serverEnv({ KARAOKE_MODE: undefined, KARAOKE_PUBLIC_URL: undefined, KARAOKE_STAFF_URL: undefined, KARAOKE_STAFF_KEY_FILE: undefined });
 
-async function startDemo(from, dir = sandboxCopy()) {
+async function startDemo(from, dir = sandboxCopy(), more = []) {
   const port = await choosePorts(from);
-  const child = launch(['--demo', '--no-open', '--port', String(port)], { env: pcEnv(), cwd: dir });
+  const child = launch(['--demo', '--no-open', '--port', String(port), ...more], { env: pcEnv(), cwd: dir });
   await waitLine(child, 'Laisse cette fenêtre ouverte');
   const key = /Clé du bar \(autre appareil\)\s*: (\S+)/.exec(child.stdoutText)[1];
   const base = `http://127.0.0.1:${port}`;

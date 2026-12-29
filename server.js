@@ -645,7 +645,9 @@ function setHomePhone(req, res, person) {
   noteHome(person);
 }
 function noteHome(person) {
-  if (person.homePhone && !inTrial(person.id) && fillsList(person)) sungSongs.visit(person.homePhone, sungName(person));
+  if (!person.homePhone || inTrial(person.id) || !fillsList(person)) return;
+  demoRegulars?.claim(sungName(person), person.homePhone);
+  sungSongs.visit(person.homePhone, sungName(person));
 }
 const sungLinkError = () => new Error('Ce lien ne mène à aucune liste. Refais-le depuis ton ancien téléphone.');
 // Liste et lien personnels : le témoin du téléphone suffit, rien de la soirée ne change.
@@ -978,9 +980,17 @@ const nextEvening = createNextEvening({ file: path.join(STORE, 'data', 'prochain
 const phoneAlerts = createPhoneAlerts({ file: path.join(STORE, 'data', 'phone-alerts.json'), disk: fs, persistent: !DEMO, log: appLog,
   views: alertViews, site: phoneBase, icon: () => barIdentity.icon(192) });
 // « Déjà chantées » : les chansons de chaque téléphone, d'une soirée à l'autre ;
-// ni démonstration, ni soirée unique, où rien n'est gardé.
-const sungSongs = createSungSongs({ dir: path.join(STORE, 'data', 'deja-chantees'), disk: fs, log: appLog,
-  enabled: () => !DEMO && !ONE_NIGHT && !hosted.oneNight(), zone: () => eveningZone() });
+// pas en soirée unique, où rien n'est gardé.
+const sungOptions = { dir: path.join(STORE, 'data', 'deja-chantees'), log: appLog,
+  enabled: () => !ONE_NIGHT && !hosted.oneNight(), zone: () => eveningZone() };
+let sungSongs = createSungSongs({ ...sungOptions, disk: fs, ...(DEMO ? { enabled: () => false } : {}) });
+// Soirée fictive : des fiches fictives, en mémoire, neuves à chaque soirée (main, clearEvening).
+let demoRegulars = null;
+function startDemoRegulars() {
+  demoRegulars = require('./lib/demo-regulars').createDemoRegulars(sungOptions);
+  sungSongs = demoRegulars.sungSongs;
+  for (const tr of tracked) delete tr.sungPhones; // un titre encore sur scène n'y ajoute rien
+}
 // Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
 const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 const roomScreens = createRoomScreens({ file: path.join(STORE, 'data', 'ecrans.json'), disk: fs, persistent: !DEMO, log: appLog });
@@ -5683,14 +5693,16 @@ const newCookie = () => crypto.randomBytes(24).toString('base64url');
 // place, à table ou en solo, qui n'y désigne personne. Ils gardent leur valeur
 // d'une soirée à l'autre : l'application posée sur l'écran d'accueil d'un
 // iPhone a reçu une copie de ceux de Safari et ne verra pas les suivants
-// (devicePlace). Rend l'empreinte du premier.
+// (devicePlace). Rend l'empreinte du premier. En démonstration, ils ne durent qu'une
+// demi-journée, et celui qu'une vraie soirée a posé à la même adresse reste tel quel.
+const phoneCookieSec = () => demoRegulars ? 12 * 3600 : 365 * 24 * 3600;
 function setPhoneCookies(req, res, name, value = cookieValue(req, name) || newCookie()) {
   const other = name === SOLO_COOKIE ? DEVICE_COOKIE : SOLO_COOKIE;
   const lines = new Map([res.getHeader('Set-Cookie') || []].flat().map(line => [line.split('=', 1)[0], line]));
-  const put = (key, kept) => lines.set(key, `${key}=${kept}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
+  const put = (key, kept) => demoRegulars && kept === cookieValue(req, key) ? null : lines.set(key, `${key}=${kept}; Path=/; Max-Age=${phoneCookieSec()}; HttpOnly; SameSite=Lax${SERVER || req.socket.localPort === PUBLIC_PORT ? '; Secure' : ''}`);
   put(name, value);
   if (!lines.has(other)) put(other, cookieValue(req, other) || newCookie());
-  res.setHeader('Set-Cookie', [...lines.values()]);
+  if (lines.size) res.setHeader('Set-Cookie', [...lines.values()]);
   return cookieDigest(value);
 }
 
@@ -8107,6 +8119,7 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   // État vivant de la fin de soirée remis à neuf, bouton compris (A2).
   forgetEveningEnd();
   phaseKey = null; presenceAsked.clear(); presenceEarly = []; presenceLate = []; presenceCounted.clear(); lastSampleAt = 0;
+  if (demoRegulars) startDemoRegulars();
   written('data/tables.json', () => ensureSoloGroup());
   journalRoster();
   restartSweep = null;
@@ -10623,6 +10636,7 @@ async function main() {
     const { startFakeKaraFun } = require('./fake-karafun');
     fake = await startFakeKaraFun({ port: PORT + 1001, code: '123456', songSeconds: SONG_SECONDS, lang: CATALOG_LANG, log: appLog });
     CODE = fake.code;
+    startDemoRegulars();
     appLog(`Mode démo : faux KaraFun sur ${fake.base} (chansons de ${SONG_SECONDS} s)`);
   }
   server.listen(PORT, SERVER ? SERVER.bind : '0.0.0.0', barListening);

@@ -1607,7 +1607,7 @@
   const plain = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
   const dayText = value => {
     const date = typeof value === 'string' ? new Date(`${value}T12:00`) : new Date(value);
-    return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }).replace(/^1 /, '1er ');
   };
   const eveningsText = row => row.evenings ? `${plural(row.evenings, 'soirée')}, ${row.evenings > 1 ? 'la dernière ' : ''}le ${dayText(row.last)}` : 'N’a encore rien chanté ici';
   const alsoHtml = row => row.others?.length ? `<span class="small muted">aussi ${esc(listNames(row.others))}</span>` : '';
@@ -1641,7 +1641,8 @@
     const back = rows.filter(row => row.evenings > 1 || row.back).length;
     if (regulars) $('regularsCount').textContent = [rows.length ? `${plural(rows.length, 'chanteur connu', 'chanteurs connus')}, ${back === 0 ? 'aucun n’est encore revenu' : back === 1 ? '1 est revenu' : `${back} sont revenus`}.` :
       'Personne pour l’instant. Un chanteur inscrit avec son téléphone paraît ici après sa première chanson.',
-      regulars.damaged ? `${plural(regulars.damaged, 'fichier')} illisible${regulars.damaged > 1 ? 's' : ''} : il manque peut-être des chanteurs ou des réunions.` : ''].filter(Boolean).join(' ');
+      regulars.damaged ? `${plural(regulars.damaged, 'fichier')} illisible${regulars.damaged > 1 ? 's' : ''} : il manque peut-être des chanteurs ou des réunions.` : '',
+      S.karafun?.demo ? 'Soirée fictive : tout s’efface à la fin.' : ''].filter(Boolean).join(' ');
     const newest = (a, b) => a.last < b.last ? 1 : a.last > b.last ? -1 : 0;
     const found = rows.filter(row => matches(row, query)).sort($('regularsSort').value === 'last' ? (a, b) => newest(a, b) || b.evenings - a.evenings : (a, b) => b.evenings - a.evenings || newest(a, b));
     patch($('regularsList'), found.slice(0, regularsShown).map(row => regularHtml(row, `data-regular="${esc(row.id)}"`)).join('') ||

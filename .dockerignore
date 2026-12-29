@@ -33,6 +33,7 @@
 !lib/bar-identity.js
 !lib/bugs.js
 !lib/client-link.js
+!lib/demo-regulars.js
 !lib/durable-write.js
 !lib/first-steps.js
 !lib/assist.js

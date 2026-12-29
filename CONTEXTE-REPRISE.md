@@ -706,7 +706,7 @@ Un habitué retrouve dans le « Catalogue » les chansons que son téléphone a 
 - **Le lien personnel** (`/deja-chantees#<secret>`) est reçu par la page, pas par le serveur : ce qui suit `#` ne part ni dans une demande, ni dans un journal. L'ouvrir ne lie rien ; il faut toucher « Retrouver mes chansons ». Les deux téléphones lisent alors la même liste, cinq au plus ; deux listes déjà remplies se réunissent. Effacer sur un téléphone laisse la liste à l'autre ; effacer sur le dernier l'efface pour de bon, et le lien avec.
 - **Une panne du disque** ne gêne pas la soirée : la liste manque, la file continue, et le journal n'en garde que le code de l'erreur.
 - **Titre retiré de KaraFun** : la page le cherche avant de l'ajouter et le dit. Recherche en panne : la chanson part comme elle est dans la liste.
-- **Absent** de la démonstration et d'une soirée unique, qui ne gardent rien.
+- **Absent** d'une soirée unique, qui ne garde rien. En démonstration, voir « Habitués ».
 - **Mesuré** avec 60 téléphones inscrits et 1 000 listes de 100 chansons : `/api/state` répond en 0,6 ms comme avant (médiane), la mémoire ne bouge pas (95 Mo). Le premier relevé d'un téléphone prend 10 ms de plus, une fois : sa visite est écrite sur le disque.
 
 ### « Habitués » (29 décembre 2026)
@@ -721,7 +721,8 @@ Le bar voit qui revient, dans « Repères », et réunit deux fiches quand un cl
 - **Le chanteur le sait et décide.** Une ligne à l'inscription ; dans sa liste, ce que voit le bar. « Ce n'est pas moi » défait une réunion. Il efface de ce téléphone, ou de tous. Retirer sa dernière chanson efface aussi la fiche. « Ne plus rien garder » efface et tient les soirs suivants (`refus-`), jusqu'à « Garder mes chansons » ; réunie par le bar, sa part disparaît aussi chez l'autre. « De tous mes téléphones » emporte ce que le bar a réuni : la page rappelle d'abord « Ce n'est pas moi ».
 - **Journal** : le geste, jamais le prénom.
 - **Revenir à la version d'avant** (v4.11.1) garde toutes les chansons et ne rouvre pas les listes effacées. Elle ignore les réunions et les refus : chacun n'y voit que les siennes, et elle garde de nouveau les chansons d'un téléphone qui a refusé. Remettre la v4.12.0 rend les deux et efface ce qui a été gardé malgré un refus (à la visite du téléphone, ou au ménage). Les prénoms et les soirs notés peuvent se perdre.
-- **Absent** de la démonstration et d'une soirée unique, comme « Déjà chantées ».
+- **Absent** d'une soirée unique, comme « Déjà chantées ».
+- **En démonstration** (`--demo`), tout marche, pour l'essayer sans KaraFun (demande du propriétaire du 29 décembre 2026) : `lib/demo-regulars.js` pose douze fiches fictives sur un disque en mémoire. Rien n'est écrit dans `data/` ; arrêter le programme ou « Supprimer toutes les tables » remet les douze fiches de départ. Le premier inscrit qui porte un de ces prénoms retrouve sa fiche : Léa, par exemple, est à sa « 5e soirée ». Sauf Hugo : il a « changé de téléphone », le bar le réunit. Le téléphone dit que tout s'efface à la fin, et ses deux témoins durent 12 heures ; un témoin déjà posé par une vraie soirée à la même adresse n'est pas touché.
 - **Mesuré** avec 60 téléphones inscrits et 2 000 fiches de 40 chansons, avant et après : `/api/state` 0,9 ms et `/api/staff/state` 96 ms des deux côtés (médianes), mémoire 95 Mo. La liste du bar se lit par paquets de vingt fiches, à l'ouverture de « Repères » seulement : 0,2 s, et un téléphone n'attend pas plus de 40 ms pendant ce temps.
 
 ### Alertes et version affichées au bar

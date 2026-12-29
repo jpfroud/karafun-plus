@@ -266,7 +266,7 @@ Le cookie `karaoke_device` reconnaît le téléphone et dure un an. Le secret du
 
 **Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, ses cinq derniers prénoms, les soirs où il a chanté, les titres, les artistes, la date de la dernière fois, le secret de son lien, et les fiches que le bar a réunies. Ni table, ni adresse. Le bar voit les prénoms, les soirées et les chansons dans « Repères » → « Habitués » (`/api/staff/regular…`, avec la clé du bar). Tout s'efface après douze mois sans visite, ou plus tôt par le bar ou par le chanteur. S'il touche « Ne plus rien garder », seule reste l'empreinte de son téléphone, avec ce refus ; une liste qu'il partage par son lien personnel reste à l'autre téléphone. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
 
-Une soirée unique (`oneNight`) n'a ni « Déjà chantées », ni « Habitués ». Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
+Une soirée unique (`oneNight`) n'a ni « Déjà chantées », ni « Habitués ». Une démonstration (`--demo`) les a, avec douze habitués fictifs, en mémoire seulement : tout s'efface avec elle, et le cookie n'y dure que 12 heures. Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
 
 ## Le rapport d'état
 
