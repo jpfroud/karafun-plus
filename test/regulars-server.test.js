@@ -161,6 +161,16 @@ test('12, 13 : duo noté puis annulé, chanson trop courte, titre de KaraFun, es
   assert.ok(!fs.readdirSync(folder(bar)).some(name => /Solo \d|Essai/.test(fs.readFileSync(path.join(folder(bar), name), 'utf8'))));
 });
 
+test('table partie pendant sa première chanson : il paraît dans « Habitués », sous son prénom', async t => {
+  const bar = await startBar(t, { songSeconds: 3 }), [a] = bar.songs;
+  const max = bar.phone(), me = await max.join('1', 'Max');
+  await max.choose(me, a);
+  await bar.onStage(a);
+  await bar.staff('table-left', { id: '1' });
+  await bar.finished(a);
+  assert.deepEqual(await rows(bar), [['Max', 1]]);
+});
+
 test('16 : refusé sans la clé du bar ; absent de chaque autre sortie ; le journal dit le geste, sans prénom', async t => {
   const bar = await startBar(t), [a, b] = bar.songs;
   const max = known(bar, 'Zéphyrin', [7, a]);

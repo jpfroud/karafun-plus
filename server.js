@@ -608,13 +608,15 @@ const eveningsOf = p => p.nameRequired || inTrial(p.id) || !fillsList(p) ? null 
 // partie ou la fin de soirée les efface avant la fin de leur chanson.
 function keepSungPhones(tr) {
   const kept = Object.entries(tr.sungPhones || {}).filter(([pid]) => tr.sel.ids.includes(pid));
-  tr.sungPhones = { ...Object.fromEntries(kept), ...sungPhones(tr.sel.ids) };
+  const here = sungPhones(tr.sel.ids);
+  tr.sungPhones = { ...Object.fromEntries(kept), ...here };
+  tr.sungNames = { ...tr.sungNames, ...Object.fromEntries(Object.keys(here).map(pid => [pid, sungName(sched.people.get(pid))])) };
 }
 // Accorde les listes avec qui a chanté ce passage (`ids`) : `sung.done` garde, par
 // personne, sa liste et la ligne que la chanson y a remplacée. Le bar corrige un duo
 // après la chanson : les listes suivent ; qui a chanté puis est parti garde la
 // sienne. Une panne du disque ne va pas plus loin.
-function settleSung(sung, ids, phones = sungPhones(ids)) {
+function settleSung(sung, ids, phones = sungPhones(ids), names = {}) {
   try {
     const singers = Object.keys(sung.done).filter(pid => ids.includes(pid)).map(pid => sung.done[pid].phone);
     for (const [pid, { phone, before }] of Object.entries(sung.done)) {
@@ -623,7 +625,7 @@ function settleSung(sung, ids, phones = sungPhones(ids)) {
       delete sung.done[pid];
     }
     for (const [pid, phone] of Object.entries(phones)) {
-      if (!sung.done[pid]) sung.done[pid] = { phone, before: sungSongs.add(phone, sung.song, sungName(sched.people.get(pid))) };
+      if (!sung.done[pid]) sung.done[pid] = { phone, before: sungSongs.add(phone, sung.song, sungName(sched.people.get(pid)) || names[pid]) };
     }
   } catch (error) { sungSongs.report('écriture impossible', error); }
 }
@@ -633,7 +635,7 @@ function noteSung(tr, entry = null) {
   if (!sungSongs.enabled() || !tr.stageSong || tr.cancelled || restartCopyPending(tr) || Date.now() - tr.startedAt < SUNG_MIN_MS) return;
   const sung = { song: { ...tr.stageSong, at: tr.startedAt }, done: {} };
   keepSungPhones(tr);
-  settleSung(sung, tr.sel.ids, tr.sungPhones);
+  settleSung(sung, tr.sel.ids, tr.sungPhones, tr.sungNames);
   if (entry) entry.sung = sung;
 }
 // Le téléphone d'où cette personne s'inscrit : sa liste, pour toute la soirée.

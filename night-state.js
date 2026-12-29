@@ -76,7 +76,7 @@ const DAY_MS = 24 * 3600 * 1000;
 // (`people[].held`), retiré après la v4.9.0. De même ce qui remplit « Déjà
 // chantées », après la v4.10.4 : le téléphone de l'inscription
 // (`people[].homePhone`), le titre lu sur scène et les listes de ses
-// chanteurs (`tracked[].stageSong`, `sungPhones`), et ce qu'un passage y a noté
+// chanteurs (`tracked[].stageSong`, `sungPhones`, `sungNames`), et ce qu'un passage y a noté
 // (`stageHistory[].sung`). Les listes elles-mêmes n'y sont pas (lib/sung-songs.js).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de

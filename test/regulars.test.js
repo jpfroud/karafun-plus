@@ -367,6 +367,23 @@ test('14 : deux soirées le même jour, et après minuit : un seul soir', async 
   assert.equal(sung.evenings(MAX), 2);
 });
 
+test('14 : nuit du changement d’heure : 4 h reste la limite du soir, à l’heure du bar', async t => {
+  for (const [first, days] of [[Date.UTC(2026, 2, 29, 2, 10), ['2026-03-29']], [Date.UTC(2026, 2, 29, 1, 10), ['2026-03-29', '2026-03-28']], [Date.UTC(2026, 9, 25, 2, 50), ['2026-10-25', '2026-10-24']]]) {
+    const { sung } = setup(t);
+    sung.add(MAX, song(1, first), 'Max'); sung.add(MAX, song(2, first + HOUR), 'Max');
+    assert.deepEqual(sung.card({ hash: MAX }).days, days);
+  }
+});
+
+test('10, 11 : le lien personnel entre deux fiches réunies garde le prénom corrigé par le bar', async t => {
+  const { sung, sing } = setup(t);
+  sing(MAX, 1, 0, 'Max'); sing(LEA, 2, 1, 'Mx');
+  sung.join({ hash: MAX }, { hash: LEA });
+  sung.rename({ hash: MAX }, 'Maxence');
+  sung.link(sung.secretOf(MAX), LEA);
+  assert.deepEqual([sung.card({ hash: LEA }).name, (await people(sung)).map(row => row.name)], ['Maxence', ['Maxence']]);
+});
+
 test('15 : retour à la v4.11.1, puis de nouveau en avant : aucune chanson perdue', async t => {
   const file = path.join(__dirname, 'fixtures', 'sung-songs-v4.11.1.js'), old = { exports: {} };
   new Function('module', 'require', fs.readFileSync(file, 'utf8'))(old, name => require(name === './durable-write' ? '../lib/durable-write' : name));
