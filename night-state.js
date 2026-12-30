@@ -9,6 +9,7 @@ const { Scheduler, DEFER_MAX } = require('./scheduler');
 const { STAGE_ENDS_LIMIT } = require('./lib/scheduler/passages');
 const { BEHIND_MAX, DECLINE_REASONS, RETIRED_OPTIONS, duetLevel, shortText } = require('./lib/scheduler/common');
 const { TableAccess } = require('./table-access');
+const leftSongs = require('./lib/left-songs');
 const { SoloInvitations } = require('./solo-invitations');
 const { PrivateEvent } = require('./private-event');
 const { PLAYED_LIMIT } = require('./song-repeats');
@@ -78,8 +79,9 @@ const DAY_MS = 24 * 3600 * 1000;
 // (`people[].homePhone`), le titre lu sur scène et les listes de ses
 // chanteurs (`tracked[].stageSong`, `sungPhones`, `sungNames`), et ce qu'un passage y a noté
 // (`stageHistory[].sung`). Les listes elles-mêmes n'y sont pas (lib/sung-songs.js). De
-// même « Déjà venu ici ? » (`phones.asked`), après la v4.11.1, et le téléphone
-// repris par un code ou un lien (`people[].handed`).
+// même, après la v4.11.1, les titres gardés d'une personne partie (`people[].leftSongs`,
+// lib/left-songs.js), le téléphone repris sans preuve (`handed`) et l'icône à relier
+// (`alsoPhone`) : une version d'avant les ignore, les titres sont alors à redemander.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
@@ -481,8 +483,7 @@ function restorePhones(phones, scheduler) {
       // Place « En solo » du téléphone qui demande (comptée par le bar) : oubliée si elle n'existe plus.
       soloId: typeof r.soloId === 'string' && scheduler.people.has(r.soloId) ? r.soloId : null,
       at: r.at, status: r.status, ...(r.status === 'granted' ? { limit: r.limit } : {}) }]);
-  // « Déjà venu ici ? » : lib/song-question.js vérifie chaque ligne en la reprenant.
-  return { limits: clone(limits), requests, asked: data.asked && typeof data.asked === 'object' ? clone(data.asked) : null };
+  return { limits: clone(limits), requests };
 }
 
 function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }) {
@@ -550,6 +551,11 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     if (person.givenWait?.placeTurn !== undefined && !turnOk(person.givenWait.placeTurn)) delete person.givenWait.placeTurn;
     // Téléphone de son inscription (« Déjà chantées », après la v4.10.4) : abîmé, il est oublié.
     if (person.homePhone !== undefined && !(typeof person.homePhone === 'string' && /^[0-9a-f]{64}$/.test(person.homePhone))) delete person.homePhone;
+    if (person.alsoPhone !== undefined && !(typeof person.alsoPhone === 'string' && /^[0-9a-f]{64}$/.test(person.alsoPhone))) delete person.alsoPhone;
+    if (person.leftSongs !== undefined) {
+      const left = leftSongs.clean(person.leftSongs);
+      if (left) { person.leftSongs = left; left.songs.forEach(cleanSongSettings); } else delete person.leftSongs;
+    }
     delete person.verifiedAt; // ancienne vérification des repères, retirée : le repère seul reste
     // Avis d'un refus de duo (B2) : un petit mot ne revient jamais du disque,
     // et un `why` qui n'est pas un code connu est retiré, sans échec.

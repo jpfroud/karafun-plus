@@ -71,7 +71,7 @@ const personTokens = new Map();
   const one = await request(`/api/state?table=8&access=${access('8')}`);
   assert.ok(one.tablePeople.some(p => p.id === singers[0].id), 'les survivants conservent leur fiche');
   await assert.rejects(post('/api/table/song', body('8', singers[2].id, { song: song(7099) })),
-    /marquée partie/);
+    /Tu es noté parti/);
   await assert.rejects(post('/api/staff/person/reactivate', { personId: singers[2].id }), /pleine/);
   await post('/api/staff/table', { id: '8', headcount: 3 });
   await post('/api/staff/person/reactivate', { personId: singers[2].id });

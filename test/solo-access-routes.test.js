@@ -1732,7 +1732,7 @@ test('personne marquée partie : 403 PERSON_LEFT sur toutes les routes', async (
     await post(f, '/api/table/confirm', { ...table, personId: ana.body.id, token: ana.body.token }),
     await post(f, '/api/confirm', { token: ana.body.token }),
   ];
-  const table3 = 'Tu es noté parti. Si tu es là, touche « Je suis de retour » sur la page de ta table.';
+  const table3 = 'Tu es noté parti. Si tu es là, touche « Je suis toujours là » sur la page de ta table.';
   assert.deepEqual(answers.map(r => [r.status, r.body.code, r.body.error]), [SOLO_LEFT, SOLO_LEFT, table3, table3].map(text => [403, 'PERSON_LEFT', text]));
 });
 
@@ -2512,9 +2512,9 @@ test('soliste marqué parti : un QR personnel neuf sur son téléphone le ramèn
   assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: invite() }, { cookie: sam.cookie })).body.code, 'SOLO_DEVICE_USED');
 });
 
-// Demande du propriétaire du 30 décembre 2026 : reprendre sa place de ce soir par une
-// chanson. Le disque refuse : ni place rendue, ni place neuve perdue, ni essai compté.
-test('« Déjà venu ici ? » : disque refusé, tout est comme avant et la même réponse sert encore', async () => {
+// Reprendre sa place de ce soir sur un autre navigateur (« C'est toi ? »). Le disque
+// refuse : ni place rendue, ni place neuve perdue.
+test('« C’est toi ? » : disque refusé, tout est comme avant et le même geste sert encore', async () => {
   const f = harness({ persistent: true });
   const { tb, invite } = openSolo(f);
   const jp = await opened(f, tb, invite());
@@ -2526,16 +2526,15 @@ test('« Déjà venu ici ? » : disque refusé, tout est comme avant et la même
   const mine = { ...tb, personId: first.body.id, token: first.body.token };
   const refused = await post(f, '/api/table/person/rename', { ...mine, name: 'JP' }, { cookie });
   assert.equal(refused.body.code, 'NAME_TAKEN');
-  const index = refused.body.question.titles.findIndex(item => item.title === 'La sienne');
-  assert.ok(index >= 0, refused.text);
+  assert.equal(refused.body.gone, 'JP');
   const people = () => plain([...f.sched.people.values()]), before = people(), noted = events(f).length;
   f.night.fail = 'disque plein';
-  assert.ok((await post(f, '/api/table/known/answer', { ...mine, index, name: 'JP' }, { cookie })).status >= 400);
+  assert.ok((await post(f, '/api/table/person/again', { ...mine, name: 'JP' }, { cookie })).status >= 400);
   f.night.fail = null;
   assert.deepEqual(people(), before);
   assert.equal(events(f).length, noted);
-  const back = await post(f, '/api/table/known/answer', { ...mine, index, name: 'JP' }, { cookie });
-  assert.deepEqual([back.body.found, back.body.id], [true, jp.personId], back.text);
+  const back = await post(f, '/api/table/person/again', { ...mine, name: 'JP' }, { cookie });
+  assert.deepEqual([back.body.id, back.body.songs], [jp.personId, 1], back.text);
   assert.equal(f.sched.people.size, 1);
   assert.equal(events(f, 'person.reactivated').length, 1);
   // Son QR neuf est maintenant sa clé personnelle ; l'ancien ne mène plus à rien.

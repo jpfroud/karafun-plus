@@ -66,7 +66,7 @@ for (const french of Object.keys(english.texts)) {
 // Les messages du serveur traduits existent toujours à l'identique.
 // Le planificateur est réparti dans lib/scheduler/ (voir scheduler.js).
 const schedulerParts = fs.readdirSync(path.join(root, 'lib', 'scheduler')).map(file => path.join('lib', 'scheduler', file));
-const serverSources = ['server.js', 'scheduler.js', ...schedulerParts, 'battle-vote.js', 'song-settings.js', 'lib/phone-alerts.js', 'lib/sung-songs.js']
+const serverSources = ['server.js', 'scheduler.js', ...schedulerParts, 'battle-vote.js', 'song-settings.js', 'lib/phone-alerts.js']
   .map(file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\\'/g, '\'')).join('\n');
 for (const [french, translation] of Object.entries(english.errors)) {
   assert.ok(serverSources.includes(french), `message serveur introuvable : « ${french} »`);

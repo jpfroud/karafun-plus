@@ -260,12 +260,12 @@ Le téléphone d'un habitué retrouve les chansons qu'il a chantées dans ce bar
 
 - la page `/deja-chantees`, avec `/app.css` ;
 - `GET /api/table/sung` et `GET /api/table/sung/link` ;
-- `POST /api/table/sung/look`, `/link`, `/remove`, `/forget`, `/split` et `/keep` ;
-- `POST /api/table/known/ask`, `/answer` et `/icon`, pour « Déjà venu ici ? » ; `POST /api/table/person/return`, pour « Je suis de retour ».
+- `POST /api/table/sung/look`, `/link`, `/remove`, `/forget`, `/split`, `/keep` et `/icon` ;
+- `POST /api/table/person/return` et `/again`, pour le retour d'une personne notée partie.
 
 Le cookie `karaoke_device` reconnaît le téléphone et dure un an. Le secret du lien suit un `#` : il n'arrive jamais dans l'adresse demandée. Il est dans le corps des envois `look` et `link` : n'écris pas ces corps dans tes journaux.
 
-**Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, ses cinq derniers prénoms, les soirs où il a chanté, les titres, les artistes, la date de la dernière fois, le secret de son lien, et les fiches que le bar a réunies. Ni table, ni adresse. Le bar voit les prénoms, les soirées et les chansons dans « Repères » → « Habitués » (`/api/staff/regular…`, avec la clé du bar). « Déjà venu ici ? » garde avec la soirée, dans `data/soiree`, les six titres montrés à un téléphone et ses essais ; ils s'effacent avec elle. Tout s'efface après douze mois sans visite, ou plus tôt par le bar ou par le chanteur. S'il touche « Ne plus rien garder », seule reste l'empreinte de son téléphone, avec ce refus ; une liste qu'il partage par son lien personnel reste à l'autre téléphone. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
+**Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, ses cinq derniers prénoms, les soirs où il a chanté, les titres, les artistes, la date de la dernière fois, le secret de son lien, et les fiches que le bar a réunies. Ni table, ni adresse. Le bar voit les prénoms, les soirées et les chansons dans « Repères » → « Habitués » (`/api/staff/regular…`, avec la clé du bar). Tout s'efface après douze mois sans visite, ou plus tôt par le bar ou par le chanteur. S'il touche « Ne plus rien garder », seule reste l'empreinte de son téléphone, avec ce refus ; une liste qu'il partage par son lien personnel reste à l'autre téléphone. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
 
 Une soirée unique (`oneNight`) n'a ni « Déjà chantées », ni « Habitués ». Une démonstration (`--demo`) les a, avec douze habitués fictifs, en mémoire seulement : tout s'efface avec elle, et le cookie n'y dure que 12 heures. Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
 

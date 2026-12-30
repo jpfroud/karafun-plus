@@ -4,16 +4,12 @@
 // la table et les petits écrans. RETOUR_PHOTOS=<dossier> garde une photo de chaque écran.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
 const path = require('node:path');
-const { startBar, until } = require('./evening-bar');
+const { startBar } = require('./evening-bar');
 const { findPlaywright, hasEngine, skipped } = require('./playwright-browser');
-const { createSungSongs } = require('../lib/sung-songs');
 
 const playwright = findPlaywright();
 const ENGINES = playwright ? ['webkit', 'chromium'].filter(name => hasEngine(playwright, name)) : [];
-const DAY = 24 * 3600 * 1000;
 
 async function setup(t, options) {
   const bar = await startBar(t, options), browsers = new Map(), errors = [];
@@ -43,111 +39,110 @@ async function name(page, value) {
   await page.fill('#nameGateInput', value);
   await page.click('#nameGateForm button[type=submit]');
 }
-const known = page => page.waitForSelector('#sheet:not([hidden]) #knownSongs');
-const pick = (page, title) => page.locator('#knownSongs button', { hasText: title }).first().click();
-// La feuille tient à l'écran sans défiler ; rien ne dépasse, chaque bouton se touche.
-async function fits(page, what) {
-  const seen = await page.evaluate(() => {
-    const panel = document.querySelector('#sheetPanel'), box = panel.getBoundingClientRect();
-    return { scroll: panel.scrollHeight - panel.clientHeight, top: box.top, bottom: innerHeight - box.bottom, over: document.documentElement.scrollWidth - innerWidth,
-      small: [...panel.querySelectorAll('.known-songs button, .known-none')].filter(node => node.getBoundingClientRect().height < 43.5).length,
-      focus: document.activeElement?.tagName };
-  });
-  assert.ok(seen.scroll <= 1, `${what} : défile de ${seen.scroll} px`);
-  assert.ok(seen.top >= 0 && seen.bottom >= -0.5 && seen.over <= 0, `${what} : ${JSON.stringify(seen)}`);
-  assert.deepEqual([seen.small, seen.focus === 'INPUT'], [0, false], what);
+// La fiche tient à l'écran sans défiler ; chaque bouton se touche ; aucun champ n'a le curseur.
+async function fits(page, box) {
+  const seen = await page.evaluate(selector => {
+    const panel = document.querySelector(selector), rect = panel.getBoundingClientRect();
+    return { scroll: panel.scrollHeight - panel.clientHeight, top: rect.top, bottom: innerHeight - rect.bottom, over: document.documentElement.scrollWidth - innerWidth,
+      small: [...panel.querySelectorAll('.btn')].filter(node => node.getClientRects().length && node.getBoundingClientRect().height < 43.5).length, focus: document.activeElement?.tagName };
+  }, box);
+  assert.ok(seen.scroll <= 1 && seen.top >= 0 && seen.bottom >= -0.5 && seen.over <= 0 && !seen.small && seen.focus !== 'INPUT', `${box} : ${JSON.stringify(seen)}`);
 }
+const plain = text => text.replace(/\s/g, ' ');
+const asked = page => page.waitForSelector('#sheet:not([hidden]) #againYes');
+const shows = (page, selector, text) => page.waitForFunction(([node, wanted]) => { const found = document.querySelector(node); return found.getClientRects().length > 0 && found.textContent.includes(wanted); }, [selector, text]);
+// Une chanson demandée depuis cette page, avec ses témoins et sa clé.
+async function choose(bar, context, page, who, song) {
+  const person = (await bar.state()).people.find(p => p.name === who && p.active);
+  const token = await page.evaluate(id => Object.entries(localStorage).filter(([key]) => key.startsWith('kfPeople')).map(([, value]) => JSON.parse(value)[id]).find(Boolean), person.id);
+  const [, , table, access] = new URL(page.url()).pathname.split('/');
+  const cookie = (await context.cookies()).map(item => `${item.name}=${item.value}`).join('; ');
+  const answer = await bar.http('/api/table/song', { body: { table, access, personId: person.id, token, song }, headers: { cookie } });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  return { table, access, token, cookie, id: person.id };
+}
+const titles = async (page, count) => { await page.waitForFunction(n => document.querySelectorAll('#peopleList [data-song-row]').length >= n, count); return page.locator('#peopleList [data-song-row]').allTextContents(); };
 
 if (ENGINES.length < 2) skipped('Revenir et se faire reconnaître, écrans');
 else {
-  test('le scénario du propriétaire : JP chante 13 s, part, revient par un autre navigateur, repart, revient par le premier', async t => {
-    // La chanson compte après 60 s dans cette copie : celle de JP reste trop courte.
-    const { bar, browser, soloQr, people, leave, errors } = await setup(t, { minMs: 60000 }), [a] = bar.songs;
+  test('le scénario du propriétaire : JP, noté parti, revient par un autre navigateur, repart, revient par le premier', async t => {
+    const { bar, browser, soloQr, people, leave, errors } = await setup(t, { autoplay: false }), [a, b, c] = bar.songs;
     const brave = await browser('webkit'), safari = await browser('chromium');
     let page = await brave.scan(await soloQr());
-    await page.waitForSelector('#nameGate:not([hidden])');
-    assert.equal(await page.locator('#nameGate .known-note').isVisible(), false, 'personne n’est encore venu');
     await name(page, 'JP');
     await toast(page, 'Bienvenue, JP');
-    assert.equal(await page.locator('#sheet').isVisible(), false, 'personne de ce prénom : aucune question');
-    const jp = (await bar.state()).people.find(p => p.name === 'JP');
-    const token = await page.evaluate(() => Object.values(JSON.parse(Object.entries(localStorage).find(([key]) => key.startsWith('kfPeople'))[1]))[0]);
-    const [, , table, access] = new URL(page.url()).pathname.split('/');
-    const cookie = (await brave.cookies()).map(item => `${item.name}=${item.value}`).join('; ');
-    assert.equal((await bar.http('/api/table/song', { body: { table, access, personId: jp.id, token, song: a }, headers: { cookie } })).status, 200);
-    await bar.finished(a);
+    for (const song of [a, b, c]) await choose(bar, brave, page, 'JP', song);
     await leave('JP');
 
-    // Sa page restée ouverte dit quoi faire, et ne le ramène pas toute seule.
-    await page.waitForFunction(() => /demande un nouveau QR au bar/.test(document.querySelector('#noSingerText').textContent));
+    // Sa page restée ouverte : un bouton. Rechargée, elle ne le ramène pas toute seule.
+    await shows(page, '#goneHeading', 'Le bar t’a noté parti.');
+    await fits(page, '#goneBox');
     await photo(page, 'solo-note-parti');
+    await page.click('[data-tab="catalog"]');
+    await page.waitForSelector('#catalogAccessActions [data-come-back]');
+    await photo(page, 'solo-note-parti-catalogue');
     await page.reload();
-    await page.waitForFunction(() => /demande un nouveau QR au bar/.test(document.querySelector('#noSingerText').textContent));
+    await shows(page, '#goneHeading', 'Le bar t’a noté parti.');
     assert.deepEqual(await people(), [['JP', false]]);
-
-    // Autre navigateur, même prénom : la question à la place du refus.
-    let other = await safari.scan(await soloQr());
-    await other.waitForSelector('#nameGate .known-note:not([hidden])');
-    await photo(other, 'prenom-deja-venu');
-    await name(other, 'JP');
-    await known(other);
-    await fits(other, 'question');
-    await photo(other, 'question');
-    assert.equal(await other.locator('#nameGate').evaluate(node => node.inert), true);
-    await pick(other, a.title);
-    await toast(other, 'Te revoilà, JP.');
-    await other.waitForFunction(() => document.querySelector('#nameGate').hidden && document.querySelector('#tableName').textContent === 'JP');
-    await photo(other, 'te-revoila');
-    assert.deepEqual(await people(), [['JP', true]], 'une seule ligne dans « Repères »');
-    assert.equal((await bar.state()).people[0].sung, 1, 'son passage compte toujours');
+    await page.click('#goneActions [data-come-back]');
+    await toast(page, 'Te revoilà, JP.');
+    await photo(page, 'solo-revenu');
+    await titles(page, 2);
     await leave('JP');
 
-    // Le premier navigateur, un nouveau QR : la même question, la même place.
+    // Un nouveau QR sur le même navigateur : de retour, sans rien toucher.
+    await page.close();
     page = await brave.scan(await soloQr());
-    await name(page, 'JP');
-    await known(page);
-    await pick(page, a.title);
     await toast(page, 'Te revoilà, JP.');
     assert.deepEqual(await people(), [['JP', true]]);
     await leave('JP');
 
-    // Sous « Jean-Pierre », c'est une nouvelle personne ; parti aussi.
+    // Autre navigateur, même prénom : une seule question, à la place du refus.
+    let other = await safari.scan(await soloQr());
+    await name(other, 'jp');
+    await asked(other);
+    assert.match(plain(await other.textContent('#sheetPanel')), /JP est parti tout à l’heure\. C’est toi \?/);
+    await fits(other, '#sheetPanel');
+    await photo(other, 'cest-toi');
+    await other.click('#againYes');
+    await toast(other, 'Te revoilà, JP.');
+    await other.waitForFunction(() => document.querySelector('#nameGate').hidden && document.querySelector('#tableName').textContent === 'JP');
+    await titles(other, 2);
+    assert.deepEqual(await people(), [['JP', true]], 'une seule ligne au bar');
+    await leave('JP');
+
+    // Le premier navigateur, un nouveau QR : la même question, la même place.
+    await page.close();
+    page = await brave.scan(await soloQr());
+    await name(page, 'JP');
+    await asked(page);
+    await page.click('#againYes');
+    await toast(page, 'Te revoilà, JP.');
+    await leave('JP');
+
+    // « Non » : l'initiale. Puis « Jean-Pierre » : une nouvelle personne, partie elle aussi.
+    await other.close();
     other = await safari.scan(await soloQr());
+    await name(other, 'JP');
+    await asked(other);
+    await other.locator('#sheetPanel [data-close-sheet]').click();
+    await shows(other, '#nameGateError', 'Ajoute l’initiale');
+    assert.equal(await other.locator('#nameGate').evaluate(node => node.inert), false);
+    await photo(other, 'non-initiale');
     await name(other, 'Jean-Pierre');
     await toast(other, 'Bienvenue, Jean-Pierre');
-    await other.waitForSelector('#knownOther:not([hidden])');
     await leave('Jean-Pierre');
-    assert.deepEqual(await people(), [['JP', false], ['Jean-Pierre', false]]);
 
-    // Le premier navigateur, un QR neuf : il revient, sans rien demander.
+    // Le premier navigateur, un QR neuf : il revient.
+    await page.close();
     page = await brave.scan(await soloQr());
     await toast(page, 'Te revoilà, JP.');
-    await photo(page, 'solo-revenu');
-    await page.waitForFunction(() => document.querySelector('#tableName').textContent === 'JP');
+    await titles(page, 2);
     assert.deepEqual(await people(), [['JP', true], ['Jean-Pierre', false]]);
-
-    // JP est là : le bar ne connaît personne d'autre, rien n'est proposé à Jean-Pierre.
-    other = await safari.scan(await soloQr());
-    await toast(other, 'Te revoilà, Jean-Pierre.');
-    assert.equal(await other.locator('#knownOther').isVisible(), false);
-    // JP parti : « Déjà venu sous un autre prénom ? » réunit les deux, sous le prénom de ce soir.
-    await leave('JP');
-    await other.click('#knownOther');
-    assert.equal(await other.evaluate(() => document.activeElement.tagName), 'BUTTON', 'le clavier ne s’ouvre pas tout seul');
-    await photo(other, 'autre-prenom');
-    await other.fill('#knownName', 'Léa');
-    await other.click('#knownSubmit');
-    await other.waitForFunction(() => /Rien trouvé/.test(document.querySelector('#knownNone').textContent));
-    await other.fill('#knownName', 'jp');
-    await other.click('#knownSubmit');
-    await known(other);
-    await pick(other, a.title);
-    await toast(other, 'Te revoilà, Jean-Pierre.');
-    assert.deepEqual(await people(), [['Jean-Pierre', true]]);
     assert.deepEqual(errors, []);
   });
 
-  test('QR d’événement, « Aucune », et l’icône de l’iPhone', async t => {
+  test('QR d’événement, icône de l’iPhone, puis un autre soir', async t => {
     const { bar, browser, soloQr, people, leave, errors } = await setup(t, { minMs: 300 }), [a] = bar.songs;
     await bar.staff('private-event', { enabled: true });
     const event = async () => (await bar.state()).privateEvent.url.replace(/^https?:\/\/[^/]+/, bar.base);
@@ -161,105 +156,94 @@ else {
     page = await iphone.scan(await event());
     await toast(page, 'Te revoilà, Eva.');
     assert.deepEqual(await people(), [['Eva', true]]);
-    const [, , table, access] = new URL(page.url()).pathname.split('/');
-    const eva = (await bar.state()).people[0], token = await page.evaluate(() => Object.values(JSON.parse(Object.entries(localStorage).find(([key]) => key.startsWith('kfPeople'))[1]))[0]);
-    const cookie = (await iphone.cookies()).map(item => `${item.name}=${item.value}`).join('; ');
-    assert.equal((await bar.http('/api/table/song', { body: { table, access, personId: eva.id, token, song: a }, headers: { cookie } })).status, 200);
-    await bar.finished(a);
 
-    // L'icône : d'autres témoins, la même personne ; sa liste y est, sans rien demander.
+    // L'icône posée avant sa première chanson : d'autres témoins, la même personne.
+    const at = await choose(bar, iphone, page, 'Eva', a);
     const icon = await browser('webkit');
     await icon.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true }));
-    const link = await bar.http('/api/table/phone/link', { body: { table, access, tokens: [token] }, headers: { cookie } });
-    const app = await icon.scan(`${bar.base}/t/${table}/${access}?suite=${link.body.code}`);
+    const link = await bar.http('/api/table/phone/link', { body: { table: at.table, access: at.access, tokens: [at.token] }, headers: { cookie: at.cookie } });
+    let app = await icon.scan(`${bar.base}/t/${at.table}/${at.access}?suite=${link.body.code}`);
+    await app.waitForFunction(() => document.querySelector('#tableName').textContent === 'Eva');
+    await bar.finished(a);
     await app.waitForSelector('#sungFilter:not([hidden])', { state: 'attached' });
-    assert.equal(await app.locator('#knownSongs').count(), 0);
+    // Lancée par son icône, elle ne ramène personne toute seule.
+    await leave('Eva');
+    await app.close();
+    app = await icon.scan(`${bar.base}/t/${at.table}/${at.access}`);
+    await shows(app, '#goneHeading', 'Le bar t’a noté parti.');
+    await app.click('#goneActions [data-come-back]');
+    await toast(app, 'Te revoilà, Eva.');
     await app.close(); await page.close();
 
-    // « Aucune » à la place d'un prénom refusé : l'initiale est demandée, et suffit.
-    await leave('Eva');
+    // Un autre soir, le même navigateur : son prénom est écrit, un seul geste.
+    await bar.newEvening();
+    page = await iphone.scan(await soloQr());
+    await page.waitForSelector('#nameGate:not([hidden])');
+    assert.deepEqual([plain(await page.textContent('#nameGateTitle')), await page.inputValue('#nameGateInput')], ['Te revoilà !', 'Eva']);
+    assert.notEqual(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+    await photo(page, 'un-autre-soir');
+    // Effacé, il reste effacé ; un autre prénom s'écrit comme avant.
+    await page.fill('#nameGateInput', '');
+    await page.waitForResponse(response => response.url().includes('/api/state'));
+    assert.equal(await page.inputValue('#nameGateInput'), '');
+    await name(page, 'Eva');
+    await toast(page, 'Bienvenue, Eva');
     const friend = await (await browser('chromium')).scan(await soloQr());
-    await name(friend, 'Eva');
-    await known(friend);
-    await friend.locator('.known-none').click();
-    await friend.waitForFunction(() => /Ajoute l’initiale/.test(document.querySelector('#nameGateError').textContent));
-    await photo(friend, 'aucune-initiale');
-    assert.equal(await friend.locator('#nameGate').evaluate(node => node.inert), false);
-    await name(friend, 'Eva M.');
-    await toast(friend, 'Bienvenue, Eva M.');
-    await friend.waitForFunction(() => document.querySelector('#nameGate').hidden);
-    assert.equal(await friend.locator('#sheet').isVisible(), false);
-    assert.deepEqual(await people(), [['Eva M.', true], ['Eva', false]]);
+    await friend.waitForSelector('#nameGate:not([hidden])');
+    assert.deepEqual([plain(await friend.textContent('#nameGateTitle')), await friend.inputValue('#nameGateInput')], ['Bienvenue ! Quel est ton prénom ?', '']);
     assert.deepEqual(errors, []);
   });
 
-  for (const engine of ENGINES) test(`à une table, un habitué sur un nouveau téléphone, en français et en anglais, 375 et 320 px (${engine})`, async t => {
-    const { bar, browser, people, leave, errors } = await setup(t, { autoplay: false }), [a, b] = bar.songs;
-    const hash = crypto.randomBytes(32).toString('hex');
-    for (const [days, song] of [[21, a], [7, b]]) {
-      const at = Date.now() - days * DAY;
-      createSungSongs({ dir: path.join(bar.dir, 'data', 'deja-chantees'), disk: fs, now: () => at }).add(hash, { ...song, at }, 'Zoé');
-    }
+  for (const engine of ENGINES) test(`à une table, 320 px en anglais et 375 px en français (${engine})`, async t => {
+    const { bar, browser, people, leave, errors } = await setup(t, { minMs: 300 }), [a, b, c] = bar.songs;
     const at = await bar.table('1'), url = `${bar.base}/t/${at.table}/${at.access}`;
-    const small = await browser(engine, { width: 320, height: 568, locale: 'en-GB' });
-    const page = await small.scan(url);
-    await page.waitForSelector('#joinForm .known-note:not([hidden])');
-    await page.fill('#firstName', 'ZOE');
+    const phone = await browser(engine);
+    let page = await phone.scan(url);
+    await page.waitForSelector('#joinForm');
+    await page.fill('#firstName', 'Max');
     await page.click('#joinSubmit');
-    await known(page);
-    await fits(page, '320 px');
-    assert.match(await page.textContent('#sheetPanel'), /Been here before\?.*Tap a song you’ve already sung in this bar/s);
-    await photo(page, `${engine}-question-320-en`);
-    const titles = await page.locator('#knownSongs b').allTextContents();
-    assert.equal(titles.length, 6);
-    const mine = titles.find(title => [a.title, b.title].includes(title));
-    await pick(page, titles.find(title => title !== mine));
-    await page.waitForFunction(() => /Not that one\. One more try\./.test(document.querySelector('#knownMiss').textContent));
-    await fits(page, '320 px, après une erreur');
-    await photo(page, `${engine}-encore-un-essai-320-en`);
-    await pick(page, mine);
-    await toast(page, '2 songs are waiting for you');
-    await page.waitForSelector('#sungFilter:not([hidden])', { state: 'attached' });
-    // Sa liste : sans date, sans ✕, sans lien à donner.
-    await page.click('[data-tab="catalog"]');
-    await page.click('#sungFilter');
-    await page.waitForSelector('.sung-list');
-    assert.deepEqual([await page.locator('.sung-remove').count(), await page.locator('[data-sung-phone]').count(), await page.locator('.sung-list li').count()], [0, 0, 2]);
-    assert.doesNotMatch(await page.textContent('.sung-list'), /\d (?:January|February|March|April|May|June|July|August|September|October|November|December)/);
-
-    // Noté parti par le bar : un bouton, et il revient ; le formulaire reste pour quelqu'un d'autre.
-    const phone = await browser(engine), second = await phone.scan(url);
-    await second.waitForSelector('#joinForm');
-    await second.fill('#firstName', 'Max');
-    await second.click('#joinSubmit');
-    await toast(second, 'Bienvenue, Max');
+    await toast(page, 'Bienvenue, Max');
+    await choose(bar, phone, page, 'Max', a);
+    await bar.finished(a);
+    for (const song of [b, c]) await choose(bar, phone, page, 'Max', song);
     await leave('Max');
-    await second.waitForSelector('#goneBox:not([hidden])');
-    assert.equal(await second.textContent('#goneHeading'), 'Le bar t’a noté parti');
-    assert.equal(await second.locator('#joinForm').isVisible(), true);
-    await photo(second, `${engine}-table-note-parti`);
+    await shows(page, '#goneHeading', 'Le bar t’a noté parti.');
+    assert.equal(await page.locator('#joinForm').isVisible(), true, 'quelqu’un d’autre peut s’inscrire');
+    assert.equal(await page.inputValue('#firstName'), '');
+    await photo(page, `${engine}-table-note-parti`);
+    const lea = await bar.http('/api/table/person', { body: { ...at, name: 'Léa' } });
+    assert.equal(lea.status, 200, JSON.stringify(lea.body));
     await bar.staff('table', { id: '1', headcount: 1 });
-    await second.click('[data-come-back]');
-    await toast(second, 'Table complète. Demande au bar d’ajouter une place.');
+    await page.click('#goneActions [data-come-back]');
+    await toast(page, 'Table complète. Demande au bar d’ajouter une place.');
     await bar.staff('table', { id: '1', headcount: 6 });
-    await second.click('[data-come-back]');
-    await toast(second, 'Te revoilà, Max.');
-    assert.equal(await second.locator('#goneBox').isVisible(), false);
-    assert.deepEqual(await people(), [['Max', true], ['ZOE', true]]);
+    // Le QR de la table rescanné : de retour, sans rien toucher.
+    await page.close();
+    page = await phone.scan(url);
+    await toast(page, 'Te revoilà, Max.');
+    await photo(page, `${engine}-table-revenu`);
+    assert.equal(await page.locator('#goneBox').isVisible(), false);
+    assert.deepEqual(await people(), [['Léa', true], ['Max', true]]);
+    // Plus tard, sur cette page ouverte : jamais tout seul.
+    await leave('Max');
+    await shows(page, '#goneHeading', 'Le bar t’a noté parti.');
+    await page.reload();
+    await shows(page, '#goneHeading', 'Le bar t’a noté parti.');
+    assert.deepEqual(await people(), [['Léa', true], ['Max', false]]);
 
-    // « Aucune » : la feuille se ferme et ne revient pas.
-    const third = await (await browser(engine)).scan(url);
-    await leave('ZOE');
-    await third.fill('#firstName', 'Zoé');
-    await third.click('#joinSubmit');
-    await known(third);
-    await photo(third, `${engine}-question-375`);
-    await third.locator('.known-none').click();
-    await third.waitForSelector('#sheet', { state: 'hidden' });
-    await third.reload();
-    await third.waitForSelector('#peopleList li');
-    await until(async () => (await people()).some(([who]) => who === 'Zoé'), 'inscrite sans attendre');
-    assert.equal(await third.locator('#sheet').isVisible(), false);
+    await bar.staff('table', { id: '1', headcount: 2 }); // complète, Max compris : c'est justement lui
+    const small = await (await browser(engine, { width: 320, height: 568, locale: 'en-GB' })).scan(url);
+    await small.waitForSelector('#joinForm');
+    await small.fill('#firstName', 'max');
+    await small.click('#joinSubmit');
+    await asked(small);
+    assert.match(await small.textContent('#sheetPanel'), /Max left earlier\. Is that you\?/);
+    await fits(small, '#sheetPanel');
+    await photo(small, `${engine}-cest-toi-320-en`);
+    await small.click('#againYes');
+    await toast(small, 'You’re back, Max.');
+    assert.equal(await small.locator('#sungFilter').isVisible(), false, 'ses anciennes chansons ne se montrent pas ici');
+    assert.deepEqual(await people(), [['Léa', true], ['Max', true]]);
     assert.deepEqual(errors, []);
   });
 }

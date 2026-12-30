@@ -80,8 +80,8 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/staff-phones.js` | mode PC : clés des téléphones du bar, valables après un redémarrage |
 | `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
+| `lib/left-songs.js` | Les chansons d’une personne notée partie, gardées pour son retour, et l’attente déjà faite |
 | `lib/sung-songs.js` | « Déjà chantées » : les chansons d'un téléphone, d'une soirée à l'autre, et son lien personnel ; « Habitués » : ses prénoms, ses soirées, les fiches que le bar réunit |
-| `lib/song-question.js` | « Déjà venu ici ? » : les six titres proposés, ce qu’un téléphone peut essayer, sans jamais dire la bonne réponse |
 | `lib/demo-regulars.js` | démonstration : douze habitués fictifs et leur disque, en mémoire |
 | `public/alerts.js` | ce qui s'annonce à un chanteur, et ses mots : lu par la page des clients et par le serveur |
 | `server-update.js`, `deploy/update-agent.py` | mise à jour depuis la page du bar, en mode serveur |
