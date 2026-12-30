@@ -1,0 +1,277 @@
+'use strict';
+// « On te reconnaît la prochaine fois » dans de vrais navigateurs. Chromium : le vrai
+// chemin, avec un téléphone virtuel qui garde les clés. WebKit : les écrans, avec un
+// téléphone qui dit savoir le faire. CLE_PHOTOS=<dossier> garde une photo de chaque écran.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { startBar, until } = require('./evening-bar');
+const { startDemo } = require('./demo-server');
+const { findPlaywright, hasEngine, skipped } = require('./playwright-browser');
+
+const playwright = findPlaywright();
+const ENGINES = playwright ? ['webkit', 'chromium'].filter(name => hasEngine(playwright, name)) : [];
+const photo = (page, name) => process.env.CLE_PHOTOS ? page.screenshot({ path: path.join(process.env.CLE_PHOTOS, `${name}.png`) }) : null;
+const plain = text => text.replace(/\s/g, ' ').trim();
+const toast = (page, text) => page.waitForFunction(wanted => { const node = document.querySelector('#toast'); return !node.hidden && node.textContent.includes(wanted); }, text);
+const seen = (page, selector) => page.locator(selector).isVisible();
+
+async function setup(t, engine) {
+  const bar = await startBar(t, { autoplay: false }), errors = [], browser = await playwright[engine].launch();
+  t.after(() => browser.close());
+  const origin = `http://localhost:${bar.port}`;
+  await bar.staff('settings', { baseUrl: origin });
+  // Un navigateur à lui. Le même téléphone : les mêmes clés (`keys`) d'un navigateur à l'autre.
+  async function phone({ width = 375, height = 667, locale = 'fr-FR', able = true, keys = [], ready = false } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, locale, ...(engine === 'webkit' ? {} : { hasTouch: true }) });
+    if (engine === 'webkit' && able) await context.addInitScript(() => {
+      const yes = async () => true;
+      Object.defineProperty(window, 'PublicKeyCredential', { value: { isUserVerifyingPlatformAuthenticatorAvailable: yes, isConditionalMediationAvailable: yes }, configurable: true });
+      const closed = () => Promise.reject(new DOMException('fermée', 'NotAllowedError'));
+      Object.defineProperty(navigator, 'credentials', { value: { create: closed, get: options => options.mediation ? new Promise(() => {}) : closed() }, configurable: true });
+      if (!window.isSecureContext) Object.defineProperty(window, 'isSecureContext', { value: true });
+    });
+    const self = { context, sessions: [] };
+    self.scan = async url => {
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      page.on('pageerror', error => errors.push(error.message));
+      if (engine === 'chromium' && able) {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('WebAuthn.enable', { enableUI: false });
+        const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: ready } });
+        for (const credential of keys) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+        self.touch = enabled => cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled });
+        // Ce que le téléphone garde, pour ses autres navigateurs.
+        self.keep = async () => { keys.splice(0, keys.length, ...(await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials); };
+      }
+      await page.goto(url);
+      return page;
+    };
+    return self;
+  }
+  const soloQr = async () => origin + new URL((await bar.staff('solo-invite', {})).url).href.replace(/^https?:\/\/[^/]+/, '');
+  const people = async () => (await bar.state()).people.filter(p => !p.nameRequired).map(p => [p.name, p.active]).sort();
+  const leave = async name => bar.staff('person/leave', { personId: (await bar.state()).people.find(p => p.name === name && p.active).id });
+  return { bar, origin, phone, soloQr, people, leave, errors };
+}
+async function name(page, value) {
+  await page.waitForSelector('#nameGate:not([hidden])');
+  await page.fill('#nameGateInput', value);
+  await page.click('#nameGateForm button[type=submit]');
+  await toast(page, `Bienvenue, ${value}`);
+}
+// Une chanson demandée depuis cette page, avec ses témoins et sa clé de soirée.
+async function choose(bar, phone, page, who, song) {
+  const person = (await bar.state()).people.find(p => p.name === who && p.active);
+  const token = await page.evaluate(id => Object.entries(localStorage).filter(([key]) => key.startsWith('kfPeople')).map(([, value]) => JSON.parse(value)[id]).find(Boolean), person.id);
+  const [, , table, access] = new URL(page.url()).pathname.split('/');
+  const cookie = (await phone.context.cookies()).map(item => `${item.name}=${item.value}`).join('; ');
+  const answer = await bar.http('/api/table/song', { body: { table, access, personId: person.id, token, song }, headers: { cookie } });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+}
+const card = page => page.waitForSelector('#knownBox:not([hidden]) #knownYes');
+// Deux boutons pareils, qui se touchent ; rien ne déborde ; aucun champ n'a le curseur.
+async function fits(page) {
+  const view = await page.evaluate(() => {
+    const box = document.querySelector('#knownBox').getBoundingClientRect(), look = id => { const node = document.querySelector(id), css = getComputedStyle(node), rect = node.getBoundingClientRect();
+      return [css.backgroundColor, css.color, css.borderColor, css.fontSize, Math.round(rect.width), Math.round(rect.height), Math.round(rect.top)]; };
+    return { yes: look('#knownYes'), no: look('#knownNo'), top: box.top, bottom: innerHeight - box.bottom, over: document.documentElement.scrollWidth - innerWidth, focus: document.activeElement.tagName };
+  });
+  assert.deepEqual(view.yes, view.no);
+  assert.ok(view.yes[5] >= 44 && view.over <= 0 && view.top >= 0 && view.focus !== 'INPUT', JSON.stringify(view));
+}
+
+if (ENGINES.length < 2) skipped('On te reconnaît la prochaine fois, écrans');
+else {
+  test('ses gestes : JP dit oui, est noté parti, revient par un autre navigateur sous un autre prénom, repart, revient par le premier, puis par un navigateur neuf', async t => {
+    const { bar, phone, soloQr, people, leave, errors } = await setup(t, 'chromium'), [a, b] = bar.songs, keys = [];
+    const brave = await phone({ keys }), safari = await phone({ keys });
+    let page = await brave.scan(await soloQr());
+    await name(page, 'JP');
+    assert.equal(await seen(page, '#knownBox'), false, 'rien avant sa première chanson');
+    await choose(bar, brave, page, 'JP', a);
+    await card(page);
+    // Fenêtre du téléphone fermée : pas une réponse, pas d'erreur.
+    await page.evaluate(() => { const real = navigator.credentials.create.bind(navigator.credentials);
+      navigator.credentials.create = async () => { navigator.credentials.create = real; window.closedOnce = true; throw new DOMException('fermée', 'NotAllowedError'); }; });
+    await page.waitForFunction(() => document.querySelector('#toast').hidden);
+    await page.click('#knownYes');
+    await page.waitForFunction(() => window.closedOnce && !document.querySelector('#knownYes').disabled);
+    assert.deepEqual([await seen(page, '#knownYes'), await seen(page, '#toast')], [true, false]);
+    await brave.touch(true);
+    await page.click('#knownYes');
+    await page.waitForSelector('#knownDone:not([hidden])');
+    assert.equal(plain(await page.textContent('#knownDone')), 'C’est fait. La prochaine fois, on te retrouve.');
+    await page.waitForSelector('#knownBox', { state: 'hidden', timeout: 12000 });
+    assert.equal(await seen(page, '#knownLine'), true);
+    await brave.keep();
+    assert.equal(keys.length, 1);
+    await leave('JP');
+    await page.close();
+
+    // L'autre navigateur : il y écrit « Jean-Pierre », puis est noté parti.
+    let other = await safari.scan(await soloQr());
+    await name(other, 'Jean-Pierre');
+    await leave('Jean-Pierre');
+    await other.close();
+    // Le premier, un QR neuf : de retour, sans rien toucher.
+    page = await brave.scan(await soloQr());
+    await toast(page, 'Te revoilà, JP.');
+    await leave('JP');
+    await page.close();
+    assert.deepEqual(await people(), [['JP', false], ['Jean-Pierre', false]]);
+
+    // Un navigateur neuf du même téléphone : le bouton, sans écrire son prénom.
+    const third = await phone({ keys });
+    other = await third.scan(await soloQr());
+    await other.waitForSelector('#nameGate [data-known-find]:not([hidden])');
+    assert.equal(await other.getAttribute('#nameGateInput', 'autocomplete'), 'given-name webauthn');
+    assert.notEqual(await other.evaluate(() => document.activeElement.tagName), 'INPUT');
+    await photo(other, '7-deja-venu-375');
+    await third.touch(true);
+    await other.click('#nameGate [data-known-find]');
+    await toast(other, 'Te revoilà, JP.');
+    assert.deepEqual(await people(), [['JP', true], ['Jean-Pierre', false]], 'la place neuve a disparu');
+    assert.equal(await other.locator('#peopleList [data-song-row]').count(), 1);
+    // La clé seule, au-dessus du clavier : le même retour, sans bouton.
+    await leave('JP');
+    await other.close();
+    const fourth = await phone({ keys, ready: true });
+    page = await fourth.scan(await soloQr());
+    await toast(page, 'Te revoilà, JP.');
+
+    // « Retirer » : la clé part du bar, les chansons restent.
+    await page.click('#knownRemove');
+    await toast(page, 'C’est retiré. Tes chansons restent.');
+    await page.waitForSelector('#knownLink:not([hidden])');
+    assert.equal(await seen(page, '#knownBox'), false);
+    // Le téléphone garde la vieille clé : dite simplement, puis son prénom.
+    const fifth = await phone({ keys });
+    await leave('JP');
+    // Quelqu'un d'autre a une clé dans ce bar : le bouton reste proposé.
+    const friend = await phone(), friendPage = await friend.scan(await soloQr());
+    await name(friendPage, 'Léa');
+    await choose(bar, friend, friendPage, 'Léa', b);
+    await card(friendPage);
+    await friend.touch(true);
+    await friendPage.click('#knownYes');
+    await friendPage.waitForSelector('#knownDone:not([hidden])');
+    const late = await fifth.scan(await soloQr());
+    await late.waitForSelector('#nameGate [data-known-find]:not([hidden])');
+    await fifth.touch(true);
+    await late.click('#nameGate [data-known-find]');
+    await toast(late, 'On ne te retrouve pas sur ce téléphone. Donne ton prénom.');
+    await name(late, 'Jean-Paul');
+    assert.deepEqual(await people(), [['JP', false], ['Jean-Paul', true], ['Jean-Pierre', false], ['Léa', true]]);
+    assert.deepEqual(errors, []);
+  });
+
+  test('soirée fictive : la carte se voit et répond, rien n’est enregistré', async t => {
+    const demo = await startDemo(38460), browser = await playwright.webkit.launch();
+    t.after(async () => { await browser.close(); await demo.stop(); });
+    const page = await (await browser.newContext({ viewport: { width: 375, height: 667 }, locale: 'fr-FR' })).newPage();
+    page.setDefaultTimeout(15000);
+    const asked = [];
+    page.on('request', request => { if (request.url().includes('/known/')) asked.push(request.url()); });
+    const id = (await demo.staff('/api/staff/state')).body.tables[0].id;
+    await demo.staff('/api/staff/table', { id, headcount: 12 });
+    await page.goto(demo.base + await demo.tablePath(id));
+    await page.waitForSelector('#joinForm');
+    await page.evaluate(() => { const [, , table, access] = location.pathname.split('/'); localStorage.setItem('kfOffer', `${decodeURIComponent(table)}:${access}`); });
+    await page.reload();
+    await page.fill('#firstName', 'Nino');
+    await page.click('#joinSubmit');
+    await toast(page, 'Nino');
+    const song = await page.evaluate(async () => {
+      const [, , table, access] = location.pathname.split('/'), kept = Object.entries(localStorage).find(([key]) => key.startsWith('kfPeople'))[1], [personId, token] = Object.entries(JSON.parse(kept))[0];
+      const found = await (await fetch('/api/search?q=abba', { headers: { 'X-Table-Id': table, 'X-Table-Access': access } })).json();
+      const body = JSON.stringify({ table: decodeURIComponent(table), access, personId, token, song: found[0] });
+      const answer = await fetch('/api/table/song', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      return answer.ok ? 200 : answer.text();
+    });
+    assert.equal(song, 200);
+    await card(page);
+    await page.click('#knownYes');
+    await page.waitForSelector('#knownDone:not([hidden])');
+    assert.equal(plain(await page.textContent('#knownDone')), 'Soirée fictive : rien n’est enregistré dans ton téléphone.');
+    assert.deepEqual(asked, []);
+  });
+
+  for (const engine of ENGINES) test(`la carte : pastille, « Non merci », petit lien ; 375 et 320 (${engine})`, async t => {
+    const { bar, phone, soloQr, origin, errors } = await setup(t, engine);
+    for (const [index, [width, height, locale]] of [[375, 667, 'fr-FR'], [320, 568, 'fr-FR'], [320, 568, 'en-GB']].entries()) {
+      const tag = `${engine}-${width}${locale === 'en-GB' ? '-en' : ''}`, mine = await phone({ width, height, locale });
+      const at = await bar.table(String(index + 1)), page = await mine.scan(`${origin}/t/${at.table}/${at.access}`), who = `JP${index}`;
+      await page.waitForSelector('#joinForm');
+      await page.fill('#firstName', who);
+      await page.click('#joinSubmit');
+      await toast(page, who);
+      await page.waitForFunction(() => document.querySelector('#toast').hidden);
+      assert.equal(await seen(page, '#knownBox'), false);
+      await photo(page, `1-pas-encore-${tag}`);
+      // Il est dans le catalogue quand la carte arrive : une pastille, pas de changement d'onglet.
+      await page.click('[data-tab="catalog"]');
+      await choose(bar, mine, page, who, bar.songs[index]);
+      // Sur WebKit, les notifications se proposent aussi : elles d'abord, la carte ensuite.
+      if (engine === 'webkit') {
+        await page.waitForResponse(response => response.url().includes('/api/state'));
+        assert.equal(await seen(page, '#navTableBadge'), false, 'une proposition à la fois');
+        await page.evaluate(place => localStorage.setItem('kfOffer', place), `${at.table}:${at.access}`);
+      }
+      await page.waitForSelector('#navTableBadge:not([hidden])');
+      assert.equal(await page.textContent('#navTableBadge'), '1');
+      assert.match(await page.getAttribute('#nav-table', 'aria-label'), locale === 'en-GB' ? /one question/ : /une question/);
+      assert.equal(await page.getAttribute('#nav-catalog', 'aria-selected'), 'true');
+      await photo(page, `3-autre-onglet-${tag}`);
+      await page.click('#nav-table');
+      await card(page);
+      assert.equal(await seen(page, '#navTableBadge'), false);
+      assert.match(plain(await page.textContent('#knownHeading')), new RegExp(`${who} \\?|${who}\\?`));
+      await fits(page);
+      await photo(page, `2-proposee-${tag}`);
+      // Rechargée : elle attend toujours.
+      await page.reload();
+      await card(page);
+      await page.click('#knownNo');
+      await page.waitForSelector('#knownLink:not([hidden])');
+      assert.equal(await seen(page, '#knownBox'), false);
+      await page.locator('#knownLink').scrollIntoViewIfNeeded();
+      await photo(page, `5-refusee-${tag}`);
+      await page.reload();
+      await page.waitForSelector('#knownLink:not([hidden])');
+      assert.equal(await seen(page, '#knownBox'), false, 'refusé pour de bon');
+      if (engine === 'chromium') {
+        await mine.touch(true);
+        await page.click('#knownLink');
+        await toast(page, locale === 'en-GB' ? 'Done.' : 'C’est fait.');
+        assert.equal(await seen(page, '#knownBox'), false);
+        // Retirée, puis la carte de nouveau, comme sur un téléphone neuf.
+        await page.click('#knownRemove');
+        await page.waitForSelector('#knownLink:not([hidden])');
+        await page.evaluate(() => { localStorage.removeItem('kfKnown'); scrollTo(0, 0); });
+        await page.reload();
+        await card(page);
+        await page.waitForFunction(() => document.querySelector('#toast').hidden);
+        await page.click('#knownYes');
+        await page.waitForSelector('#knownDone:not([hidden])');
+        await photo(page, `4-acceptee-${tag}`);
+        await page.waitForSelector('#knownBox', { state: 'hidden', timeout: 12000 });
+        await page.locator('#knownLine').scrollIntoViewIfNeeded();
+        await photo(page, `6-deja-acceptee-${tag}`);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 0), true);
+      await mine.context.close();
+    }
+    // Un navigateur qui ne sait pas le faire : rien.
+    const old = await phone({ able: false }), page = await old.scan(await soloQr());
+    await page.waitForSelector('#nameGate:not([hidden])');
+    if (engine === 'webkit') {
+      await name(page, 'Ancien');
+      await choose(bar, old, page, 'Ancien', bar.songs[3]);
+      await until(async () => (await page.locator('#peopleList [data-song-row]').count()) > 0, 'sa chanson à l’écran');
+      assert.deepEqual([await seen(page, '#knownBox'), await seen(page, '#knownLink')], [false, false]);
+    }
+    assert.deepEqual(errors, []);
+  });
+}

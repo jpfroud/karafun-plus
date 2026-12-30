@@ -89,6 +89,7 @@ const { createStaffPhones } = require('./lib/staff-phones');
 const { createRoomScreens, roomView, COOKIE: SCREEN_COOKIE } = require('./lib/room-screen');
 const { createNextEvening } = require('./lib/next-evening');
 const { createSungSongs } = require('./lib/sung-songs');
+const { createPasskeys } = require('./lib/passkeys');
 const leftSongs = require('./lib/left-songs');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
@@ -674,12 +675,14 @@ const sungLinkError = () => new Error('Ce lien ne mène à aucune liste. Refais-
 // Liste et lien personnels : le témoin du téléphone suffit, rien de la soirée ne change.
 const sungRoute = act => async (req, res, body) => {
   res.nightAlreadySaved = true;
-  try { return await act(req, res, body); } catch (error) {
-    if (!error?.code || FORBIDDEN.has(error.code)) throw error;
-    sungSongs.report('lecture ou écriture impossible', error);
-    throw Object.assign(new Error('Ta liste ne répond pas pour le moment. Réessaie dans un instant.'), { status: 503 });
-  }
+  try { return await act(req, res, body); } catch (error) { throw sungError(error); }
 };
+const sungAct = act => { try { return act(); } catch (error) { throw sungError(error); } };
+function sungError(error) {
+  if (!/^(E[A-Z0-9]+|UNKNOWN)$/.test(error?.code)) return error; // refus ; le disque dit EACCES, ENOSPC…
+  sungSongs.report('lecture ou écriture impossible', error);
+  return Object.assign(new Error('Ta liste ne répond pas pour le moment. Réessaie dans un instant.'), { status: 503 });
+}
 // « Habitués » : les fiches que la page du bar lit et réunit. Une fiche se désigne par
 // son `id`, ou une personne de ce soir par le sien (`person`). Le journal dit le geste,
 // jamais de qui.
@@ -1012,6 +1015,8 @@ function startDemoRegulars() {
   sungSongs = demoRegulars.sungSongs;
   for (const tr of tracked) delete tr.sungPhones; // un titre encore sur scène n'y ajoute rien
 }
+// « On te reconnaît la prochaine fois » : clé gardée par le téléphone du chanteur.
+const passkeys = createPasskeys({ base: phoneBase });
 // Clés des téléphones du bar ; en mode serveur, la clé du bar ne change pas.
 const staffPhones = SERVER ? null : createStaffPhones({ file: path.join(STORE, 'data', 'staff-phones.json'), disk: fs, persistent: !DEMO, log: appLog });
 const roomScreens = createRoomScreens({ file: path.join(STORE, 'data', 'ecrans.json'), disk: fs, persistent: !DEMO, log: appLog });
@@ -6146,30 +6151,108 @@ function takeBack(req, res, t, mine, name) {
   const p = goneRival(t, name, mine);
   if (!p) throw Object.assign(new Error('Cette personne est déjà revenue. Donne ton prénom avec l’initiale de ton nom, ou demande au bar.'), { code: 'NAME_TAKEN' });
   if (t.individual ? !mine?.nameRequired : !!mine) throw Object.assign(new Error('Demande un nouveau QR au bar.'), { code: 'SOLO_INVITATION' });
-  const hash = ensureDeviceCookie(req, res);
+  return takePlace(req, res, t, mine, p);
+}
+// La place d'une personne passe à ce navigateur ; partie, elle revient. `known` : sa clé l'a
+// prouvé, sa liste suit.
+function takePlace(req, res, t, mine, p, known = false) {
+  const gone = !!p.withdrawnAt, hash = ensureDeviceCookie(req, res);
   if (!t.individual) requirePhoneRoom(req, hash, p);
-  if (!tableRoom(t)) throw tableFullError();
-  if ((mine?.viaEvent || p.viaEvent) && PrivateEvent.full(sched.people.values())) throw privateEventFullError();
+  if (gone && !tableRoom(t)) throw tableFullError();
+  if (gone && (mine?.viaEvent || p.viaEvent) && PrivateEvent.full(sched.people.values())) throw privateEventFullError();
   placeDurably(res, () => {
     if (mine) dropPlaceholder(mine);
-    revivePerson(p, 'info');
+    if (gone) revivePerson(p, 'info'); else sched.note(`${p.name} est maintenant géré depuis un autre téléphone`, 'info');
     personShareCodes.delete(p.id);
     sched.byToken.delete(p.token);
     p.token = crypto.randomBytes(16).toString('hex');
     sched.byToken.set(p.token, p.id);
-    if (p.homePhone && p.homePhone !== hash) p.handed = true; else delete p.handed;
+    if (!known && p.homePhone && p.homePhone !== hash) p.handed = true; else delete p.handed;
+    // Reconnu : la même liste, désormais par ce navigateur.
+    if (known && ![...sched.people.values()].some(other => other !== p && other.homePhone === hash)) { p.homePhone = hash; delete p.alsoPhone; }
     if (t.individual) {
       delete p.soloDeviceHashes; delete p.deviceHash;
       bindSoloDevice(req, res, p);
-      if (mine.soloKeyHash) { p.soloKeyHash = mine.soloKeyHash; delete p.soloKeyRevoked; }
-      if (mine.viaEvent) p.viaEvent = true;
+      if (mine?.soloKeyHash) { p.soloKeyHash = mine.soloKeyHash; delete p.soloKeyRevoked; }
+      if (mine?.viaEvent) p.viaEvent = true;
     } else { delete p.soloDeviceHashes; p.deviceHash = hash; phoneRequests.delete(hash); }
     p.lastActionAt = Date.now();
   });
-  journalEvent('person.reactivated', { personId: p.id });
+  if (gone) journalEvent('person.reactivated', { personId: p.id });
   journalEvent('person.transferred', { personId: p.id });
   res.nightAlreadySaved = false;
-  return { id: p.id, token: p.token, ...returnedSongs(p), returned: true, name: p.name };
+  return { id: p.id, token: p.token, ...(gone ? returnedSongs(p) : { songs: 0 }), returned: true, name: p.name };
+}
+
+// ------------------------------------------------------------------ « On te reconnaît la prochaine fois »
+// La personne à qui est la liste de ce téléphone, parmi celles qu'il gère. Reprise par
+// code ou par « C'est toi ? » (`handed`), elle n'est peut-être pas à lui.
+// Sur un téléphone prêté, la première personne de la soirée est la sienne, même partie. Partie
+// d'une table et inscrite à une autre, elle a deux fiches du même prénom.
+const sameName = (one, other) => Scheduler.nameKey(one.name) === Scheduler.nameKey(other.name);
+const firstAt = hash => [...sched.people.values()].find(p => !p.nameRequired && !inTrial(p.id) && p.homePhone === hash) || null;
+const listOwner = (people, hash) => !hash ? null : people.find(p => !p.withdrawnAt && !p.nameRequired && !p.handed && !inTrial(p.id) && fillsList(p) && sameName(firstAt(p.homePhone), p) &&
+  !sungSongs.keysAt(p.homePhone).some(key => sched.people.has(key.who) && !sameName(sched.people.get(key.who), p)) &&
+  (p.homePhone === hash || p.alsoPhone === hash || sungSongs.listsOf(hash).some(id => sungSongs.listsOf(p.homePhone).includes(id)))) || null;
+// Sa place de ce soir : une clé mène à une liste, que d'autres peuvent partager. Il faut donc
+// une personne inscrite d'un téléphone que cette clé a fait reconnaître, et que ce soit
+// elle : la même que la dernière fois, le même prénom, ou la seule de ces téléphones.
+function keyPlace(key, t, mine = null) {
+  const near = [...sched.people.values()].filter(p => p !== mine && !p.nameRequired && !inTrial(p.id) && key.phones.includes(p.homePhone));
+  const named = near.filter(p => key.name && sameName(p, key)), last = near.find(p => p.id === key.who);
+  const p = (last && !last.withdrawnAt ? last : null) || named.find(one => !one.withdrawnAt) || last || (named.length ? named.at(-1) : near.length === 1 ? near[0] : null);
+  // Partie d'une autre table : elle s'inscrit ici, avec son prénom.
+  return p && (!p.withdrawnAt || p.tableId === t.id) && sched.table(p.tableId, false) ? p : null;
+}
+const hasSung = p => sched.stageHistory.some(entry => entry.endedAt && entry.ids.includes(p.id));
+// Ce que la page en sait : rien d'une clé, seulement s'il y a lieu d'en parler.
+function knownView(req, owned, t) {
+  if (!sungSongs.enabled() || !(DEMO || passkeys.site())) return null;
+  const hash = cookieHash(req, DEVICE_COOKIE), p = listOwner(owned, hash);
+  if (p) {
+    if (!sungSongs.keeps(hash) || !sungSongs.keeps(p.homePhone)) return null;
+    const sang = hasSung(p), at = sungSongs.keyAt(hash) || sungSongs.keyAt(p.homePhone) && 'elsewhere';
+    return { person: p.id, name: p.name, ...(at ? { key: at } : {}), ...(sang ? { sang: true } : {}),
+      ...(sang || sched.songsOf(p).length || pending?.sel.ids.includes(p.id) || tracked.some(tr => tr.sel.ids.includes(p.id)) ? { ready: true } : {}) };
+  }
+  if (!passkeys.site() || owned.some(person => !person.nameRequired)) return null;
+  // Navigateur inconnu ; ou connu, mais sa place est tenue par un autre.
+  const find = sungSongs.listsOf(hash).length ? sungSongs.keysAt(hash).some(key => keyPlace(key, t)) : sungSongs.anyKey(passkeys.site().id);
+  return find ? { find: true } : null;
+}
+// Sa page, son téléphone, et sa liste à elle : sinon rien n'est créé.
+function knownPerson(req, body) {
+  const p = personAtTable(body, { passive: true }), hash = cookieHash(req, DEVICE_COOKIE);
+  if (!listOwner([p], hash) || !sungSongs.keeps(hash) || !sungSongs.keeps(p.homePhone)) {
+    throw Object.assign(new Error('Ce téléphone ne peut pas être reconnu pour cette personne.'), { code: 'KEY_REFUSED' });
+  }
+  return { p, hash, owner: `${hash}:${p.id}` };
+}
+function keepKnown(req, body) {
+  const { p, hash, owner } = knownPerson(req, body);
+  // Ce téléphone a déjà sa clé (icône de l'écran d'accueil, autre navigateur) : elle est aussi ici.
+  if (body.have === true) { sungSongs.holdKeys(hash); return { ok: true }; }
+  const key = passkeys.attempt(eventClient(req) || '', () => passkeys.accept(owner, body.credential));
+  if (!sungSongs.addKey(p.homePhone, key, p.name, { by: hash, who: p.id })) throw Object.assign(new Error('Le bar ne garde rien de toi.'), { code: 'KEY_REFUSED' });
+  if (hash !== p.homePhone) sungSongs.useKey(key.id, hash);
+  return { ok: true };
+}
+// Reconnu : ce navigateur rejoint sa liste, puis sa place de ce soir s'il en a une : celle
+// où il est encore inscrit, où qu'elle soit, ou celle d'ici s'il en a été noté parti.
+function findKnown(req, res, body) {
+  const t = tableByAccess(body.table, body.access), mine = body.personId ? personAtTable(body, { passive: true }) : null;
+  const hash = ensureDeviceCookie(req, res);
+  const key = sungAct(() => passkeys.attempt(eventClient(req) || '', () => passkeys.check(body.credential, sungSongs.keyById)));
+  const found = sungAct(() => sungSongs.useKey(key.id, hash));
+  if (!found) return { name: '' };
+  res.nightAlreadySaved = true; // rien de la soirée n'a encore changé
+  const name = sungSongs.nameOf(hash);
+  const busy = mine && !mine.nameRequired || phonePeople(hash, req).length > 0;
+  const p = busy ? null : keyPlace(key, t, mine), at = p && sched.table(p.tableId, false);
+  if (!at || (t.individual && !mine)) return { name };
+  const back = takePlace(req, res, at, mine, p, true);
+  try { sungSongs.servedKey(key.id, p.id, p.name); } catch (error) { sungSongs.report('écriture impossible', error); }
+  return { ...back, ...(at === t ? {} : { place: `/t/${encodeURIComponent(at.id)}/${access.get(at.id)}` }) };
 }
 
 // Personnes parties de cette table que ce téléphone gérait : sa page propose leur
@@ -8467,6 +8550,23 @@ const handlers = {
     const t = tableByAccess(body.table, body.access), mine = body.personId ? personAtTable(body) : null;
     return takeBack(req, res, t, mine, body.name);
   },
+  // « On te reconnaît la prochaine fois » : créer la clé de ce téléphone (ask, puis keep),
+  // le retrouver par elle (look, puis find), la retirer.
+  'POST /api/table/known/ask': sungRoute(async (req, res, body) => {
+    const { p, owner } = knownPerson(req, body);
+    return passkeys.ask(owner, { name: p.name, bar: barIdentity.view()?.name || '', exclude: sungSongs.ownKeys(p.homePhone) });
+  }),
+  'POST /api/table/known/keep': sungRoute(async (req, res, body) => keepKnown(req, body)),
+  'POST /api/table/known/look': sungRoute(async (req, res, body) => { tableByAccess(body.table, body.access); return passkeys.look(); }),
+  'POST /api/table/known/find': async (req, res, body) => {
+    // Un autre site ne peut pas faire entrer ce navigateur sous le nom d'un autre.
+    if (!['same-origin', undefined].includes(req.headers['sec-fetch-site'])) throw Object.assign(new Error('Ouvre ce lien dans ton navigateur.'), { code: 'KEY_REFUSED' });
+    return findKnown(req, res, body);
+  },
+  'POST /api/table/known/remove': sungRoute(async (req, res, body) => {
+    const { p } = knownPerson(req, body);
+    return { keys: sungSongs.removeKeys(p.homePhone) };
+  }),
   // Icône de l'écran d'accueil d'un iPhone : ses témoins ne sont pas ceux de Safari.
   'POST /api/table/sung/icon': async (req, res, body) => {
     followHome(req, res, personAtTable(body, { passive: true }));
@@ -10023,7 +10123,7 @@ async function runAction(p, h, req, res, body, me) {
   } finally { if (mutation) activeMutations--; }
 }
 const FORBIDDEN = new Set(['TABLE_ACCESS', 'PERSON_ACCESS', 'PERSON_LEFT', 'SOLO_DEVICE_USED', 'SOLO_DEVICE_ACCESS', 'SOLO_INVITATION', 'SOLO_KEY_REVOKED',
-  'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED', 'SUNG_LINK_SITE']);
+  'PRIVATE_EVENT', 'PRIVATE_EVENT_FULL', 'FOLLOW_REFUSED', 'SUNG_LINK_SITE', 'KEY_REFUSED', 'KEY_UNKNOWN']);
 const errorStatus = e => FORBIDDEN.has(e.code) ? 403 : [409, 503].includes(e.status) ? e.status : 400;
 
 const server = http.createServer(async (req, res) => {
@@ -10153,8 +10253,10 @@ const server = http.createServer(async (req, res) => {
         const sung = sungSongs.count(cookieHash(req, DEVICE_COOKIE));
         if (sung) view.sung = sung;
         if (sungSongs.enabled()) view.keeps = sungSongs.keeps(cookieHash(req, DEVICE_COOKIE));
+        const known = knownView(req, owned, t);
+        if (known) view.known = known;
         // Inconnu ce soir, mais ce téléphone a déjà sa liste : son prénom, déjà écrit.
-        const usual = view.keeps && sung && !owned.some(person => !person.nameRequired) ? sungSongs.nameOf(cookieHash(req, DEVICE_COOKIE)) : '';
+        const usual = view.keeps && !owned.some(person => !person.nameRequired) ? sungSongs.nameOf(cookieHash(req, DEVICE_COOKIE)) : '';
         if (usual) view.usualName = usual;
         // Activité : sauf une page cachée (« 0 » ; la page continue d'interroger
         // en arrière-plan), pour toutes les personnes gérées par ce téléphone.
@@ -10361,7 +10463,7 @@ const server = http.createServer(async (req, res) => {
         '/api/table/solo/open', '/api/table/enter', '/api/table/scan', '/api/table/person/follow',
         '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
         '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link',
-        '/api/table/sung/split', '/api/table/sung/keep'].includes(p)) {
+        '/api/table/sung/split', '/api/table/sung/keep', '/api/table/known/look', '/api/table/known/find'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
         // dit où elle est. Source fermée ou reprise sous le même numéro : avec
         // le jeton seul, avant le contrôle d'accès.

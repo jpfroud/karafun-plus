@@ -41,6 +41,7 @@
 !lib/lasting-qr.js
 !lib/song-allowance.js
 !lib/sung-songs.js
+!lib/passkeys.js
 !lib/left-songs.js
 !lib/report.js
 !lib/remote-watch.js

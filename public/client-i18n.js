@@ -244,7 +244,23 @@
       'Déjà inscrit par un autre téléphone ?': 'Already signed up from another phone?',
       // Prénom obligatoire (QR individuel ou d’événement ouvert)
       'Bienvenue ! Quel est ton prénom ?': 'Welcome! What’s your first name?',
-      'Il s’affiche dans la file et sur l’écran du bar quand c’est ton tour.': 'It shows in the queue and on the bar’s screen when it’s your turn.',
+      'Ton prénom s’affiche dans la file et sur l’écran du bar quand c’est ton tour.': 'Your name shows in the queue and on the bar’s screen when it’s your turn.',
+      // « On te reconnaît la prochaine fois ».
+      'On te reconnaît la prochaine fois, {name} ?': 'Want us to recognise you next time, {name}?',
+      'Même avec un autre navigateur ou un nouveau téléphone. Sans compte ni mot de passe.': 'Even with another browser or a new phone. No account, no password.',
+      'Oui': 'Yes',
+      'Non merci': 'No thanks',
+      'Ton visage ne quitte pas ton téléphone.': 'Your face never leaves your phone.',
+      'C’est fait. La prochaine fois, on te retrouve.': 'Done. We’ll find you next time.',
+      'Soirée fictive : rien n’est enregistré dans ton téléphone.': 'Pretend evening: nothing is saved on your phone.',
+      'On te reconnaît la prochaine fois.': 'We’ll recognise you next time.',
+      'Me reconnaître la prochaine fois': 'Recognise me next time',
+      'Pas enregistré. Réessaie.': 'Not saved. Try again.',
+      'C’est retiré. Tes chansons restent.': 'Removed. Your songs stay.',
+      'Mes titres, une question': 'My songs, one question',
+      'Ma table, une question': 'My table, one question',
+      'Déjà venu ? On te retrouve': 'Been here before? Find me',
+      'On ne te retrouve pas sur ce téléphone. Donne ton prénom.': 'We can’t find you on this phone. Enter your name.',
       'Valider': 'Confirm',
       'Ce prénom est déjà inscrit. Si c’est toi, touche « Déjà inscrit ? J’ai un code » ; sinon ajoute l’initiale de ton nom (ex. Marie L.).':
         'This first name is already signed up. If it’s you, tap “Already signed up? I have a code”; otherwise add the initial of your last name (e.g. Mary L.).',
@@ -536,7 +552,6 @@
       'Vote de {name}': '{name}’s vote',
       'Choisir…': 'Choose…',
       'Valider mon vote': 'Submit my vote',
-      'Oui': 'Yes',
       'Non': 'No',
       '{n} vote déjà enregistré sur ce téléphone.': ['{n} vote already recorded on this phone.', '{n} votes already recorded on this phone.'],
       'Toute la salle chante ensemble. Propose jusqu’à 3 titres du catalogue : chaque personne votera pour son préféré ou « Pas de Battle ». Le bar organise ensuite la Battle dans KaraFun.':
@@ -921,6 +936,10 @@
 
     // Messages renvoyés par le serveur aux téléphones des chanteurs.
     errors: {
+      'Ton téléphone n’a pas été reconnu. Donne ton prénom.': 'Your phone wasn’t recognised. Enter your name.',
+      'Trop d’essais. Donne ton prénom.': 'Too many tries. Enter your name.',
+      'Ce téléphone ne peut pas être reconnu pour cette personne.': 'This phone can’t be recognised for this person.',
+      'Le bar ne garde rien de toi.': 'The bar keeps nothing about you.',
       'Ce lien ne mène à aucune liste. Refais-le depuis ton ancien téléphone.': 'This link leads to no list. Make it again on your old phone.',
       'Ta liste est vide.': 'Your list is empty.',
       'Ta liste ne répond pas pour le moment. Réessaie dans un instant.': 'Your list isn’t answering right now. Try again in a moment.',

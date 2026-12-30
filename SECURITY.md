@@ -358,6 +358,12 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 - **Risque accepté** : la photo d'un QR permet de s'inscrire sans être là, tous
   les soirs. « Je suis là » et « Renouveler les QR » servent à ça.
 
+## Chanteur reconnu par son téléphone
+
+« On te reconnaît la prochaine fois » repose sur WebAuthn (`lib/passkeys.js`, sans dépendance). Le serveur garde une clé publique et un identifiant tiré au hasard, dans `data/deja-chantees/cles.json` ; jamais un visage, une empreinte ou un code. Il vérifie le défi (à usage unique, cinq minutes, lié à la personne pour une création), l'origine, le nom d'hôte, la présence et la signature. Après 200 refus en dix minutes depuis une adresse, il attend.
+
+Le serveur n'exige pas que le téléphone ait vérifié le visage ou le code : hors de Safari, l'iPhone ne le certifie pas toujours. Qui tient le téléphone déverrouillé peut donc être reconnu. Ce que la clé ouvre est limité à un prénom, une liste de chansons et une place dans la file. Une clé copiée est sans effet sur un autre site ou un autre bar. Rien n'en paraît dans `/api/state`, le journal, l'export de la soirée ou le rapport à l'hébergeur.
+
 ## QR scanné dans l'application
 
 - **Ce qu'un QR peut ouvrir** (`karaokePage`, `public/client.html`). Seule une

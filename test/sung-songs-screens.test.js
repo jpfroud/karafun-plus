@@ -129,10 +129,13 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     await page.click('[data-close-sheet]');
     await page.unroute('**/api/search?*');
     // Vérification lente : la personne est passée ailleurs, rien ne s'ouvre par surprise.
-    let answered = 0;
-    await page.route('**/api/search?*', async route => { await new Promise(resolve => { setTimeout(resolve, 700); }); await route.fallback(); answered++; });
+    // La réponse part après le changement d'onglet, si lente que soit la machine.
+    let answered = 0, answer;
+    const left = new Promise(resolve => { answer = resolve; });
+    await page.route('**/api/search?*', async route => { await left; await route.fallback(); answered++; });
     await page.click('.sung-list [data-song-index="0"]');
     await page.click('#nav-table');
+    answer();
     await until(() => answered, 'recherche rendue');
     await page.waitForTimeout(400);
     assert.equal(await page.locator('#sheet').isVisible(), false, 'fiche ouverte sur un autre onglet');

@@ -281,6 +281,12 @@ La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette pers
 
 **Même téléphone, un autre soir.** Son prénom est déjà écrit : il n'a qu'à valider. Il peut le changer.
 
+**« On te reconnaît la prochaine fois ? »** Après sa première chanson choisie, son téléphone le lui propose une fois. S'il dit oui, il regarde son téléphone (ou pose le doigt, ou tape son code), et c'est tout. Ensuite, sur un autre navigateur ou un nouveau téléphone, « Déjà venu ? On te retrouve » lui rend son prénom, ses chansons et sa place de ce soir. S'il dit non, rien ne change pour lui, et rien ne le lui redemande.
+
+- Tu ne reçois ni son visage ni son empreinte : ils restent dans son téléphone.
+- « Retirer », sur sa page, défait ce choix. Ses chansons restent.
+- **Il ne voit pas la question** : il faut l'adresse HTTPS publique pour les QR, un vrai navigateur (pas celui d'Instagram) et un téléphone verrouillé par un code. Le nouveau téléphone retrouve la personne s'il est de la même marque et sur le même compte Apple ou Google.
+
 - **Il a changé de téléphone** : sur sa ligne de ce soir, touche « 1re soirée », puis « C'est la même personne que… », et choisis son ancienne fiche. Ses chansons sont aussitôt sur son nouveau téléphone. Demande-lui avant : l'autre téléphone voit aussi les siennes.
 - **Tu t'es trompé** : « Séparer ». Chacun retrouve les siennes.
 - **Il ne veut pas être dans cette liste** : « Effacer cette personne », ou lui-même, sur son téléphone : « Déjà chantées » → « Ne plus rien garder ».
