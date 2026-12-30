@@ -4462,7 +4462,7 @@ test('QR personnel d’une personne déplacée, ouvert sur un autre téléphone 
 // carte « C’est bien toi ? » restait et invitait à réessayer en vain.
 test('refus définitif pendant « C’est bien toi ? » : la carte de reprise disparaît, le refus reste affiché (sans « Réessayer » pour une clé morte)', async () => {
   const revoked = 'Ce QR personnel n’est plus valable. Demande au bar un QR de reprise.';
-  const left = 'Cette personne a été marquée partie. Demande au bar de la réactiver.';
+  const left = 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.';
   const offer = (code, error, options) => soloPage('?invitation=CLE-SOLO', soloState({ soloInvitationReady: false }), url =>
     url === '/api/table/solo/open' ? { recover: { id: 'm1', name: 'Marie' } }
       : url === '/api/table/person/claim' ? reply(403, { error, code }) : undefined, options);
@@ -4487,13 +4487,13 @@ test('refus définitif pendant « C’est bien toi ? » : la carte de reprise di
   await english.tap('transferActions', '[data-key-claim]');
   assert.equal(english.node('transferBox').hidden, true);
   assert.equal(english.node('noSingerText').textContent, 'This personal QR code is no longer valid. Ask the bar for a recovery QR code.');
-  // Marquée partie entre-temps : la carte disparaît aussi ; le bar peut la
-  // réactiver, « Réessayer » reste.
+  // Marquée partie entre-temps : la carte disparaît aussi ; seul un nouveau QR la
+  // ramène, « Réessayer » n'y ferait rien.
   const gone = await offer('PERSON_LEFT', left);
   await gone.tap('transferActions', '[data-key-claim]');
   assert.equal(gone.node('transferBox').hidden, true);
   assert.equal(gone.node('noSingerText').textContent, left);
-  assert.ok(gone.node('noSingerActions').querySelector('[data-entry-retry]'), 'marquée partie : « Réessayer » reste');
+  assert.ok(!gone.node('noSingerActions').querySelector('[data-entry-retry]'), 'marquée partie : pas de « Réessayer »');
   assert.ok(!gone.node('noSingerActions').querySelector('[data-key-claim]'), 'plus de « Récupérer mes chansons »');
 });
 
@@ -4506,7 +4506,7 @@ test('refus définitif pendant « C’est bien toi ? » : la carte de reprise di
 // première saisie.
 test('place sans prénom sur ce téléphone : un refus définitif du QR personnel s’affiche dans la fenêtre de prénom', async () => {
   const revoked = 'Ce QR personnel n’est plus valable. Demande au bar un QR de reprise.';
-  const left = 'Cette personne a été marquée partie. Demande au bar de la réactiver.';
+  const left = 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.';
   const placeholder = { soloInvitationReady: false, tablePeople: [person('p1', 'Solo 2', { nameRequired: true })], managedIds: ['p1'] };
   const storage = { storage: { 'kfPeople:Comptoir:secret': JSON.stringify({ p1: 'jeton-p1' }) } };
   const error = page => page.node('nameGateError');
@@ -4828,8 +4828,8 @@ test('doublon marqué parti sur ce navigateur : son QR personnel propose encore 
   assert.equal(page.node('transferHeading').textContent, 'C’est bien toi, Clara ?');
   // Sa propre personne marquée partie : le serveur le dit, la page l'affiche.
   const left = await soloPage('?invitation=CLE-SOLO', gone, url => url === '/api/table/solo/open'
-    ? reply(403, { error: 'Cette personne a été marquée partie. Demande au bar de la réactiver.', code: 'PERSON_LEFT' }) : undefined, { languages: ['en'] });
-  assert.equal(left.node('noSingerText').textContent, 'This person was marked as gone. Ask the bar to bring them back.');
+    ? reply(403, { error: 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.', code: 'PERSON_LEFT' }) : undefined, { languages: ['en'] });
+  assert.equal(left.node('noSingerText').textContent, 'You’re marked as gone. If you’re here, ask the bar for a new QR code.');
   // Une personne présente sur ce téléphone : rien n'est demandé (inchangé).
   const active = await soloPage('?invitation=CLE-SOLO', soloState({ soloInvitationReady: false, tablePeople: [person('d1', 'Clara B.')], managedIds: ['d1'] }));
   assert.equal(postsTo(active, '/api/table/solo/open').length, 0);
@@ -4839,12 +4839,12 @@ test('doublon marqué parti sur ce navigateur : son QR personnel propose encore 
 // par une personne marquée partie comptait sa fiche partie comme « son
 // chanteur est déjà là » : ?evenement= retiré sans demande au serveur, et la
 // page disait « demande au bar un QR individuel » au lieu de « marquée partie ».
-test('personne marquée partie : le QR de l’événement rescanné dit « demande au bar de te réactiver » (FR/EN)', async () => {
+test('personne marquée partie : le QR de l’événement rescanné refusé dit de demander un nouveau QR (FR/EN)', async () => {
   const gone = () => soloState({ soloInvitationReady: false,
     tablePeople: [person('d1', 'Clara B.', { viaEvent: true, active: false })], managedIds: ['d1'] });
-  const left = () => reply(403, { error: 'Cette personne a été marquée partie. Demande au bar de la réactiver.', code: 'PERSON_LEFT' });
-  for (const [languages, text] of [[undefined, 'Cette personne a été marquée partie. Demande au bar de la réactiver.'],
-    [['en'], 'This person was marked as gone. Ask the bar to bring them back.']]) {
+  const left = () => reply(403, { error: 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.', code: 'PERSON_LEFT' });
+  for (const [languages, text] of [[undefined, 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.'],
+    [['en'], 'You’re marked as gone. If you’re here, ask the bar for a new QR code.']]) {
     const event = await soloPage('?evenement=SECRET-EV', gone(), url => url === '/api/table/enter' ? left() : undefined, { languages });
     assert.deepEqual(postsTo(event, '/api/table/enter'), [['/api/table/enter', { table: 'Comptoir', access: 'secret', event: 'SECRET-EV' }]]);
     assert.equal(event.node('noSingerText').textContent, text);
@@ -4938,15 +4938,15 @@ test('QR refusé : le message du serveur suit le changement de langue', async ()
   // Regression: la page gardait le message dans la langue de l'ouverture
   // (« To add a song Cette personne a été marquée partie… »).
   const gone = soloState({ soloInvitationReady: false, tablePeople: [person('d1', 'Clara', { active: false })], managedIds: ['d1'] });
-  const left = () => reply(403, { error: 'Cette personne a été marquée partie. Demande au bar de la réactiver.', code: 'PERSON_LEFT' });
+  const left = () => reply(403, { error: 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.', code: 'PERSON_LEFT' });
   const fr = await soloPage('?invitation=CLE-SOLO', gone, url => url === '/api/table/solo/open' ? left() : undefined);
-  assert.equal(fr.node('noSingerText').textContent, 'Cette personne a été marquée partie. Demande au bar de la réactiver.');
+  assert.equal(fr.node('noSingerText').textContent, 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.');
   await fr.tap('langSwitch', '[data-lang="en"]');
-  assert.equal(fr.node('noSingerText').textContent, 'This person was marked as gone. Ask the bar to bring them back.');
+  assert.equal(fr.node('noSingerText').textContent, 'You’re marked as gone. If you’re here, ask the bar for a new QR code.');
   const en = await soloPage('?invitation=CLE-SOLO', gone, url => url === '/api/table/solo/open' ? left() : undefined, { languages: ['en'] });
-  assert.equal(en.node('noSingerText').textContent, 'This person was marked as gone. Ask the bar to bring them back.');
+  assert.equal(en.node('noSingerText').textContent, 'You’re marked as gone. If you’re here, ask the bar for a new QR code.');
   await en.tap('langSwitch', '[data-lang="fr"]');
-  assert.equal(en.node('noSingerText').textContent, 'Cette personne a été marquée partie. Demande au bar de la réactiver.');
+  assert.equal(en.node('noSingerText').textContent, 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.');
 });
 
 test('table : la page ne montre que les personnes du téléphone, « Voir toute la table (N) » liste tout le monde', async () => {
@@ -5531,13 +5531,13 @@ test('fenêtre de prénom : en reprise par code, un seul titre « Récupérer me
 // plus) affiche « marquée partie, demande au bar » (PERSON_LEFT), FR et EN.
 test('QR personnel neuf sur le téléphone d’un soliste marqué parti : le message PERSON_LEFT (FR et EN)', async () => {
   const left = url => url === '/api/table/solo/open'
-    ? reply(403, { error: 'Cette personne a été marquée partie. Demande au bar de la réactiver.', code: 'PERSON_LEFT' }) : undefined;
+    ? reply(403, { error: 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.', code: 'PERSON_LEFT' }) : undefined;
   const fr = await soloPage('?invitation=CLE-NEUVE', soloState(), left);
   assert.deepEqual(postsTo(fr, '/api/table/solo/open'), [['/api/table/solo/open', { table: 'Comptoir', access: 'secret', invitation: 'CLE-NEUVE' }]]);
-  assert.equal(fr.node('noSingerText').textContent, 'Cette personne a été marquée partie. Demande au bar de la réactiver.');
+  assert.equal(fr.node('noSingerText').textContent, 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.');
   assert.equal(fr.node('nameGate').hidden, true);
   const en = await soloPage('?invitation=CLE-NEUVE', soloState(), left, { languages: ['en'] });
-  assert.equal(en.node('noSingerText').textContent, 'This person was marked as gone. Ask the bar to bring them back.');
+  assert.equal(en.node('noSingerText').textContent, 'You’re marked as gone. If you’re here, ask the bar for a new QR code.');
   await en.poll();
   assert.equal(postsTo(en, '/api/table/solo/open').length, 1, 'refus du serveur : pas de nouvel essai');
 });

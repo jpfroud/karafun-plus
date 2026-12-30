@@ -412,6 +412,15 @@
   .client .name-gate-panel .btn { margin-top: 14px; }
   .client .name-gate-claim-people { display: grid; gap: 8px; margin-top: 10px; }
   .client .name-gate-claim-people .btn { margin-top: 0; }
+  /* « Déjà venu ici ? » : devant la fenêtre du prénom, six titres sans défiler sur un petit téléphone. */
+  .client .sheet.over-gate { z-index: 29; }
+  .client .known-note { margin: 6px 0 0; }
+  .client .known-songs { display: grid; gap: 4px; margin: 8px 0 0; }
+  .client .known-songs .btn { display: block; width: 100%; min-height: 44px; padding: 5px 12px; text-align: left; line-height: 1.25; }
+  .client .known-songs b, .client .known-songs span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .client .known-songs span { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .client .known-songs .tried b { text-decoration: line-through; }
+  .client .known-none { width: 100%; margin-top: 6px; }
   /* Page d'une table : QR à faire scanner, toute la table dans une fiche. */
   .client .invite-card .row h2 { margin: 0; }
   .client .table-all-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
@@ -507,6 +516,11 @@
       <p id="transferText" class="small"></p>
       <div class="sheet-actions" id="transferActions"></div>
     </div>
+    <div id="goneBox" class="card" role="region" aria-labelledby="goneHeading" hidden>
+      <h2 id="goneHeading"></h2>
+      <p id="goneText" class="small" data-i18n>Tes passages de ce soir sont gardés. Rechoisis tes chansons en revenant.</p>
+      <div class="sheet-actions" id="goneActions"></div>
+    </div>
     <div id="joinBox" class="card" hidden>
       <h2 id="joinHeading" data-i18n>Bienvenue à ta table !</h2>
       <p id="joinIntro" class="muted small intro" data-i18n>Inscris-toi, puis choisis tes chansons.</p>
@@ -514,6 +528,7 @@
       <form id="joinForm">
         <label class="field" for="firstName" id="joinNameLabel" data-i18n>Prénom de la première personne</label>
         <input id="firstName" type="text" maxlength="24" autocomplete="given-name" required placeholder="Ex. Marie" data-i18n-attr="placeholder">
+        <p class="tiny muted known-note" hidden data-i18n>Déjà venu ici ? Mets le même prénom que la dernière fois.</p>
         <button class="btn primary wide" type="submit" id="joinSubmit" style="margin-top:12px" data-i18n>Commencer</button>
         <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
         <p class="tiny muted kept-note" data-demo hidden data-i18n>Soirée fictive : ton prénom et tes chansons s’effacent à la fin.</p>
@@ -553,6 +568,7 @@
           </div>
         </div>
         <ul id="peopleList" class="person-list"></ul>
+        <button type="button" class="link-btn join-others" id="knownOther" hidden data-i18n>Déjà venu sous un autre prénom ?</button>
         <!-- Effectif de toute la table, à côté du bouton qui la montre (la carte ne liste que ce téléphone). -->
         <div class="table-all-row" id="tableAllRow">
           <button type="button" class="btn table-all" id="tableAllButton" hidden></button>
@@ -662,6 +678,7 @@
     <form id="nameGateForm">
       <label class="field" for="nameGateInput" data-i18n>Ton prénom</label>
       <input id="nameGateInput" type="text" maxlength="24" autocomplete="given-name" required placeholder="Ex. Marie" data-i18n-attr="placeholder">
+      <p class="tiny muted known-note" hidden data-i18n>Déjà venu ici ? Mets le même prénom que la dernière fois.</p>
       <p id="nameGateError" class="notice warn small" role="alert" hidden></p>
       <button class="btn primary wide" type="submit" data-i18n>Valider</button>
       <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
@@ -1985,7 +2002,9 @@
   // Une fiche ouverte, elle, garde la page lisible, mais comme elles la tient en
   // place : sans cela, la page défilait derrière et se retrouvait ailleurs.
   function syncBackground() {
-    const modal = !$('nameGate').hidden ? 'nameGate' : !$('attention').hidden ? 'attention' : '';
+    const overGate = !!knownSheet && !$('nameGate').hidden && !$('sheet').hidden;
+    $('sheet').classList.toggle('over-gate', overGate);
+    const modal = overGate ? 'sheet' : !$('nameGate').hidden ? 'nameGate' : !$('attention').hidden ? 'attention' : '';
     document.body.classList.toggle('held', !!modal || !$('sheet').hidden);
     for (const node of document.body.children) {
       if (node.tagName === 'SCRIPT' || node.id === 'toast') continue;
@@ -2743,6 +2762,8 @@
       if (over && !path.startsWith('/api/state?')) setTimeout(() => refresh(), 0);
       // Prénom déjà pris : sa personne se reprend-elle d'ici (code à 4 chiffres) ?
       error.recoverable = data.recoverable === true;
+      // Ou se reconnaît-elle à une chanson (« Déjà venu ici ? ») ?
+      error.question = data.question;
       // Lien mort : l'adresse de la place de ce téléphone, inscrit ailleurs ce soir.
       error.place = data.place;
       error.next = data.next || data.bar?.next;
@@ -2822,6 +2843,7 @@
       // Page neuve sur ce même téléphone (icône de l'écran d'accueil, autre
       // navigateur) : ses personnes lui sont rendues.
       for (const { id, token } of list(data.restored)) savePersonToken(id, token);
+      linkIcon();
       if (phoneLink) phoneLinkMissed = data.phoneLink?.lost || data.phoneLink?.kept ? data.phoneLink : null;
       // Réponses données avant cette lecture : l'état les montre déjà.
       for (const [key, at] of answered) if (at <= startedAt) answered.delete(key);
@@ -3037,6 +3059,9 @@
     openPersonalEntry();
     render();
   }
+  // Page seulement rechargée, ou retrouvée par Retour : ce n'est pas un nouveau scan,
+  // et une personne que le bar vient de noter partie ne revient pas toute seule.
+  const freshScan = !['reload', 'back_forward'].includes(window.performance?.getEntriesByType?.('navigation')?.[0]?.type);
   async function openPersonalEntry() {
     if (!state.table?.individual || entry.status) return;
     // Son chanteur est déjà sur ce téléphone : le QR d'événement n'a plus
@@ -3046,6 +3071,8 @@
     // l'événement demande quand même : le serveur répond « marquée partie ».
     if (soloInvitation ? managedPeople().filter(person => !person.nameRequired).length : managedPeople().length) {
       if (eventToken) forgetEventToken();
+      // Notée partie plus tard, cette page restée ouverte ne la ramène pas toute seule.
+      entry.status = 'done';
       return;
     }
     // QR de l'événement renouvelé ou coupé : la demande part quand même, un
@@ -3055,7 +3082,8 @@
     if (!path) return;
     entry = { status: 'pending', recover: null, error: '' };
     try {
-      const result = await post(path, soloInvitation ? { invitation: soloInvitation } : { event: eventToken });
+      const result = await post(path, { ...(soloInvitation ? { invitation: soloInvitation } : { event: eventToken }), ...(freshScan ? {} : { scan: false }) });
+      if (result.place) { location.replace(result.place); return; }
       if (!result.recover) {
         entry.status = 'done';
         savePersonToken(result.id, result.token);
@@ -3066,6 +3094,7 @@
           if (result.nameRequired) rememberEventPlace(result.id);
         }
         await refresh();
+        if (result.returned && result.name) toast(t('Te revoilà, {name}.', { name: result.name }));
         return;
       }
       // Même QR ouvert sur un autre navigateur : « C'est bien toi ? »
@@ -3135,7 +3164,10 @@
     $('tableName').textContent = tableName;
     // Le nom de la table est déjà en en-tête : l'accueil ne le répète pas
     // (« Bienvenue à Table 1 ! » se lisait mal, quel que soit le nom).
-    $('joinHeading').textContent = individual ? t('Bienvenue') : t('Bienvenue à ta table !');
+    const gone = individual ? [] : list(state.gone);
+    $('joinHeading').textContent = individual ? t('Bienvenue') : gone.length ? t('Inscrire quelqu’un d’autre') : t('Bienvenue à ta table !');
+    $('joinIntro').hidden = gone.length > 0;
+    renderGone(gone, owned);
     $('navTableLabel').textContent = individual ? t('Mes titres') : t('Ma table');
     $('quickSongBox').classList.toggle('solo-song-cta', individual);
     $('quickSongHeading').hidden = individual;
@@ -3210,6 +3242,7 @@
     renderClosing();
     renderBattlePick();
     renderSungFilter();
+    renderKnown(owned);
     updateTarget();
     // Catalogue revenu : la sélection reportée part, sauf recherche en cours de saisie.
     if (catalogDeferred && state.catalogAvailable !== false && activeTab === 'catalog' && ['categories', 'highlights'].includes(catalogMode)
@@ -3222,6 +3255,31 @@
     signalAttention(renderAttention(), freshInfo);
     renderNameGate();
   }
+
+  // Personnes de cette table notées parties, que ce téléphone gérait : un geste, et
+  // elles reviennent.
+  let goneShown = '';
+  function renderGone(gone, owned) {
+    $('goneBox').hidden = !gone.length;
+    const key = JSON.stringify([lang, gone, owned.length]);
+    if (key === goneShown) return;
+    goneShown = key;
+    if (!gone.length) { $('goneActions').innerHTML = ''; return; }
+    const alone = gone.length === 1 && !owned.length;
+    $('goneHeading').textContent = !alone ? t('Notés partis : {names}', { names: listNames(gone.map(person => person.name)) })
+      : gone[0].self ? t('Tu es noté parti') : t('Le bar t’a noté parti');
+    $('goneText').hidden = !alone;
+    $('goneActions').innerHTML = gone.map(person => `<button type="button" class="btn primary" data-come-back="${esc(person.id)}">${esc(alone ? t('Je suis de retour') : t('{name} est de retour', { name: person.name }))}</button>`).join('');
+  }
+  $('goneActions').addEventListener('click', event => {
+    const button = event.target.closest('[data-come-back]');
+    if (button) perform(button, async () => {
+      const result = await post('/api/table/person/return', { personId: button.dataset.comeBack });
+      savePersonToken(result.id, result.token);
+      await refresh();
+      toast(t('Te revoilà, {name}.', { name: result.name }));
+    });
+  });
 
   // Prochain karaoké : date du bar, écrite dans la langue du téléphone ; vide sans elle.
   function showNextEvening(node, next) {
@@ -3274,9 +3332,9 @@
         : entry.status === 'retry' ? t('Beaucoup d’arrivées en même temps : nouvel essai dans un instant…')
         : entry.status === 'recover' ? t('Ce QR personnel est celui de {name}. Touche « Récupérer mes chansons » pour les retrouver sur ce téléphone.', { name: entry.recover.name })
           : opening ? t('Un instant : ouverture de ton QR…')
-            // Ce téléphone ne gère que des personnes marquées parties : seul le bar les réactive.
+            // Ce téléphone ne gère que des personnes notées parties : un nouveau QR les ramène.
             : !owned.length && list(state.tablePeople).some(person => person.active === false && manages(person.id))
-              ? t('Cette personne a été marquée partie. Demande au bar de la réactiver.')
+              ? t('Tu es noté parti. Si tu es là, demande un nouveau QR au bar.')
             : eventToken ? t('Ce QR d’événement n’est plus actif. Demande au bar.')
               // Place sans prénom retirée : « Parti » du bar ou QR renouvelé, la page
               // ne sait pas lequel. Rescanner le QR en donne une nouvelle (un QR
@@ -3284,10 +3342,10 @@
               : eventPlaceLost() ? t('Ta place sans prénom a été retirée. Rescanne le QR de l’événement pour en avoir une nouvelle, ou demande au bar.')
               : t('Pour t’inscrire, demande au bar un QR individuel. Ce lien commun permet de consulter la file ou de reprendre tes chansons.');
       // Clé personnelle morte (SOLO_KEY_REVOKED) ou personne déplacée à une
-      // table (PERSON_MOVED) : réessayer ne servirait à rien, seul un QR de
-      // reprise du bar rend l'accès.
+      // table (PERSON_MOVED), personne notée partie (PERSON_LEFT) : réessayer ne
+      // servirait à rien, seul un QR du bar rend l'accès.
       const actions = `${recoveryPeople.length ? `<button type="button" class="btn" data-access-go="claim">${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'recover'
-        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && !['SOLO_KEY_REVOKED', 'PERSON_MOVED'].includes(entry.code)
+        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && !['SOLO_KEY_REVOKED', 'PERSON_MOVED', 'PERSON_LEFT'].includes(entry.code)
         ? `<button type="button" class="btn" data-entry-retry>${esc(t('Réessayer'))}</button>` : ''}`;
       $('noSingerTitle').textContent = opening || entry.status === 'retry' ? t('Inscription en cours…') : t('Pour ajouter une chanson');
       $('noSingerBox').hidden = owned.length > 0 || entry.status === 'recover';
@@ -4400,7 +4458,11 @@
       let result;
       // Téléphone qui tient déjà une place « En solo » : un autre prénom passe par le bar.
       try { result = await post('/api/join', { name }); }
-      catch (error) { if (error.code === 'PHONE_LIMIT') return offerPhoneRequest({ name }, error); throw error; }
+      catch (error) {
+        if (error.code === 'PHONE_LIMIT') return offerPhoneRequest({ name }, error);
+        if (error.question) return openKnown(error.question, { name, refused: () => toast(error.message, true) });
+        throw error;
+      }
       if (result.token) savePersonToken(result.id, result.token);
       $('firstName').value = '';
       // Première inscription de ce téléphone : le QR de la table, à faire scanner aux autres.
@@ -4408,8 +4470,9 @@
       await refresh();
       goToPerson(result.id);
       // Pas de participe après le prénom (« … est inscrit. ») : rien à accorder.
-      toast(t('Bienvenue, {name} !', { name }));
+      toast(result.returned ? t('Te revoilà, {name}.', { name: result.name }) : t('Bienvenue, {name} !', { name }));
       continuePendingSong();
+      if (!result.returned) askKnown(result.id);
     });
   });
 
@@ -4697,15 +4760,137 @@
       await refresh();
       goToPerson(personId);
       toast(t('Bienvenue, {name} !', { name }));
+      askKnown(personId);
     } catch (failure) {
       // Son propre prénom, souvent : la reprise par code d'abord, l'initiale
       // sinon. Une personne que ce téléphone ne peut pas reprendre (partie,
       // autre groupe : le serveur le dit) : l'initiale, ou voir le bar.
-      setNameGateMessage(failure.code !== 'NAME_TAKEN' ? failure.localized || (() => failure.message)
+      const refused = () => setNameGateMessage(failure.code !== 'NAME_TAKEN' ? failure.localized || (() => failure.message)
         : failure.recoverable ? () => t('Ce prénom est déjà inscrit. Si c’est toi, touche « Déjà inscrit ? J’ai un code » ; sinon ajoute l’initiale de ton nom (ex. Marie L.).')
           : () => t('Ce prénom est déjà inscrit. Ajoute l’initiale de ton nom (ex. Marie L.). Si c’est bien toi, demande au bar.'));
+      if (failure.question) openKnown(failure.question, { personId: namePersonId, name, refused });
+      else refused();
     } finally { button.disabled = false; }
   });
+
+  // « Déjà venu ici ? » (lib/song-question.js) : ce navigateur n'a pas encore de liste,
+  // et quelqu'un de ce prénom est déjà venu. La feuille ne le dit jamais : elle demande.
+  // Rien n'attend sa réponse, sauf quand elle vient à la place d'un prénom refusé
+  // (`refused`, le refus à montrer ensuite).
+  let knownSheet = null;   // { personId, name, refused, settled }
+  let knownWaiting = null; // question arrivée pendant une autre fiche
+  function renderKnown(owned) {
+    for (const note of document.querySelectorAll('.known-note')) note.hidden = !state?.known;
+    $('knownOther').hidden = !state?.known || !owned.some(person => !person.nameRequired);
+    if (knownWaiting && $('sheet').hidden && $('attention').hidden && !pendingSong) {
+      const [question, about] = knownWaiting;
+      knownWaiting = null;
+      if (manages(about.personId)) openKnown(question, about);
+    }
+  }
+  async function askKnown(personId) {
+    if (state?.keeps !== true || state.sung) return;
+    try {
+      const { question } = await post('/api/table/known/ask', { personId, auto: true });
+      if (!question) return;
+      knownWaiting = [question, { personId }];
+      renderKnown(managedPeople());
+    } catch (_) { /* La question peut manquer : l'inscription est faite. */ }
+  }
+  const sheetTop = title => `<div class="row"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>`;
+  function openKnown(question, about) {
+    const sheet = { ...about, settled: false };
+    openSheet(`${sheetTop(t('Déjà venu ici ?'))}
+      <p class="small" id="knownText">${esc(t('Touche une chanson que tu as déjà chantée dans ce bar : tu retrouves tes soirées et tes chansons.'))}</p>
+      <p class="notice warn small" id="knownMiss" role="status" tabindex="-1" hidden></p>
+      <div class="known-songs" id="knownSongs">${list(question.titles).map((song, index) => `<button type="button" class="btn" data-known="${index}"><b>${esc(song.title)}</b><span>${esc(song.artist)}</span></button>`).join('')}</div>
+      <button type="button" class="btn ghost known-none" data-close-sheet>${esc(t('Aucune'))}</button>`);
+    knownSheet = sheet;
+    syncBackground();
+    $('sheetPanel').querySelector('button').focus({ preventScroll: true }); // inerte jusqu'ici derrière la fenêtre du prénom
+    $('knownSongs').addEventListener('click', event => {
+      const button = event.target.closest('[data-known]');
+      if (button) answerKnown(sheet, button);
+    });
+  }
+  // Feuille fermée sans réponse : « Aucune ». Le prénom refusé retrouve son message.
+  function leaveKnown() {
+    const sheet = knownSheet;
+    knownSheet = null;
+    if (!sheet || sheet.settled) return;
+    post('/api/table/known/answer', { index: -1, ...(sheet.personId ? { personId: sheet.personId } : {}) }).catch(() => {});
+    sheet.refused?.();
+  }
+  function answerKnown(sheet, button) {
+    perform(null, async () => {
+      const buttons = [...$('knownSongs').querySelectorAll('[data-known]')], tried = buttons.filter(item => item.classList.contains('tried'));
+      for (const item of buttons) item.disabled = true;
+      let result;
+      try {
+        result = await post('/api/table/known/answer', { index: Number(button.dataset.known), ...(sheet.personId ? { personId: sheet.personId } : {}), ...(sheet.name ? { name: sheet.name } : {}) });
+      } catch (error) {
+        for (const item of buttons) item.disabled = tried.includes(item);
+        button.focus({ preventScroll: true });
+        throw error;
+      }
+      if (!result.found && result.left > 0) {
+        button.classList.add('tried');
+        for (const item of buttons) item.disabled = item === button || tried.includes(item);
+        $('knownMiss').textContent = t('Ce n’est pas celle-là. Encore un essai.');
+        $('knownMiss').hidden = false;
+        $('knownText').hidden = true; // la feuille garde sa taille
+        $('knownMiss').focus({ preventScroll: true });
+        return;
+      }
+      sheet.settled = true;
+      if (knownSheet === sheet) closeSheet({ keepPending: true });
+      if (!result.found) {
+        if (sheet.refused) sheet.refused();
+        else toast(t('Ce n’est pas celle-là.'), true);
+        return;
+      }
+      if (result.id) {
+        savePersonToken(result.id, result.token);
+        if (eventPlaceId) rememberEventPlace('');
+        if ($('firstName').value.trim() === sheet.name) $('firstName').value = '';
+        $('nameGateInput').value = '';
+      }
+      await refresh();
+      if (result.id) goToPerson(result.id);
+      toast(result.id ? t('Te revoilà, {name}.', { name: result.name })
+        : tp(result.count, 'C’est noté : {n} chanson t’attend dans « Déjà chantées ».', 'C’est noté : {n} chansons t’attendent dans « Déjà chantées ».'));
+      if (!result.id) sheet.refused?.();
+      continuePendingSong();
+    });
+  }
+  // « Déjà venu sous un autre prénom ? » : ce prénom, puis la même question.
+  $('knownOther').addEventListener('click', () => {
+    openSheet(`${sheetTop(t('Déjà venu sous un autre prénom ?'))}
+      <form id="knownForm"><label class="field" for="knownName">${esc(t('Le prénom que tu avais donné'))}</label><input id="knownName" type="text" maxlength="24" autocomplete="off" required>
+      <p class="notice warn small" id="knownNone" role="status" hidden></p>
+      <div class="sheet-actions"><button type="submit" class="btn primary" id="knownSubmit">${esc(t('Continuer'))}</button></div></form>`);
+    $('knownForm').addEventListener('submit', event => {
+      event.preventDefault();
+      const person = managedPeople().find(item => !item.nameRequired), form = $('knownForm');
+      if (person) perform($('knownSubmit'), async () => {
+        const { question } = await post('/api/table/known/ask', { personId: person.id, name: $('knownName').value });
+        if ($('knownForm') !== form) return;
+        if (question) { openKnown(question, { personId: person.id }); return; }
+        $('knownNone').textContent = t('Rien trouvé pour ce prénom.');
+        $('knownNone').hidden = false;
+      });
+    });
+  });
+  // L'icône de l'écran d'accueil d'un iPhone a ses propres témoins : elle rejoint la
+  // liste de la personne qu'elle ouvre.
+  let iconLinked = '';
+  function linkIcon() {
+    if (navigator.standalone !== true || state?.keeps !== true || state.sung) return;
+    const person = managedPeople().find(item => !item.nameRequired);
+    if (!person || iconLinked === String(person.id)) return;
+    iconLinked = String(person.id);
+    post('/api/table/known/icon', { personId: person.id }).catch(() => { iconLinked = ''; });
+  }
 
   // Toute la table, dans une fiche : chacun avec ses titres prêts, et
   // « C'est moi » (reprise par code) pour une personne gérée ailleurs.
@@ -5499,6 +5684,7 @@
   // Le relevé n'en porte que le nombre (`state.sung`) ; vide, la rubrique n'existe pas.
   let sungOthers = 0; // autres téléphones qui lisent la même liste
   let sungJoined = false, sungShared = false; // le bar l’a réunie à une autre ; le lien personnel la donne à un autre
+  let sungAsked = false; // ce téléphone a rejoint cette liste par « Déjà venu ici ? »
   let sungChoice = 0; // dernier titre touché dans la liste
   let sungCount = 0;
   const inDemo = () => !!state?.karafun?.demo; // soirée fictive : rien n'est gardé après elle
@@ -5529,6 +5715,8 @@
       totalSongs = songs.length;
       sungOthers = Number(data.others) || 0;
       sungJoined = !!data.joined;
+      // Reconnu par une chanson : ni date, ni titre à retirer, ni lien à donner d'ici.
+      const asked = sungAsked = !!data.asked;
       sungShared = !!data.shared || (sungOthers > 0 && !sungJoined);
       if (data.keeps === false) {
         showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
@@ -5537,8 +5725,8 @@
       }
       showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
         ${data.joined && !battlePickMode ? `<div class="notice small sung-joined"><span>${esc(t('Le bar a réuni ta liste et celle d’un autre téléphone.'))}</span> <button type="button" class="btn small" data-sung-split>${esc(t('Ce n’est pas moi'))}</button></div>` : ''}
-        <ul class="catalog-list sung-list">${songs.map((song, index) => `<li>${songRow(song, index, `<span class="song-artist">${esc(sungDate(song.at))}</span>`)}${battlePickMode ? '' : `<button type="button" class="sung-remove" data-sung-remove="${index}" aria-label="${esc(t('Retirer « {title} » de la liste', { title: song.title }))}">✕</button>`}</li>`).join('')}</ul>
-        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><button type="button" class="btn ghost" data-sung-refuse>${esc(t('Ne plus rien garder'))}</button><p class="tiny muted">${esc(inDemo() ? t('Le bar voit ton prénom, tes soirées et cette liste. Soirée fictive : tout s’efface à la fin.') : t('Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.'))}</p></div>`}`);
+        <ul class="catalog-list sung-list">${songs.map((song, index) => `<li>${songRow(song, index, song.at ? `<span class="song-artist">${esc(sungDate(song.at))}</span>` : '')}${battlePickMode || asked ? '' : `<button type="button" class="sung-remove" data-sung-remove="${index}" aria-label="${esc(t('Retirer « {title} » de la liste', { title: song.title }))}">✕</button>`}</li>`).join('')}</ul>
+        ${battlePickMode ? '' : `<div class="sung-tools">${asked ? '' : `<button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button>`}<button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><button type="button" class="btn ghost" data-sung-refuse>${esc(t('Ne plus rien garder'))}</button><p class="tiny muted">${esc(inDemo() ? t('Le bar voit ton prénom, tes soirées et cette liste. Soirée fictive : tout s’efface à la fin.') : t('Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.'))}</p></div>`}`);
     } catch (error) { if (number === catalogRequest) catalogError(error); }
   }
   // Titre retiré du catalogue de KaraFun depuis : il se dit avant d'être ajouté.
@@ -5747,7 +5935,9 @@
       confirmSung(t('Retirer « {title} » de la liste ?', { title: song.title }), '', t('Retirer'), () => post('/api/table/sung/remove', { songId: song.songId }));
     } else if (button.hasAttribute('data-sung-erase')) {
       const forget = all => () => post('/api/table/sung/forget', { all });
-      if (sungOthers) {
+      if (sungAsked) {
+        confirmSung(t('Effacer cette liste ?'), t('Elle s’efface de ce téléphone. Pour qu’elle disparaisse partout, demande au bar.'), t('Effacer'), forget(false));
+      } else if (sungOthers) {
         confirmSung(t('Effacer cette liste ?'), `${t('De ce téléphone : elle reste sur l’autre, et le bar la garde. De tous : tout disparaît pour de bon, au bar aussi.')}${sungJoined ? ` ${t('L’autre téléphone n’est pas à toi ? Touche d’abord « Ce n’est pas moi ».')}` : ''}`,
           t('De ce téléphone'), forget(false), { label: t('De tous mes téléphones'), act: forget(true) });
       } else confirmSung(t('Effacer cette liste ?'), t('Tes chansons, le lien pour les retrouver et ta fiche au bar disparaissent pour de bon.'), t('Effacer'), forget(false));
@@ -5771,6 +5961,7 @@
     transferSheetFor = null;
     // Une autre fiche remplace celle des réglages : ce qui attend part tout de suite.
     if (tuneSheet) { dropUnsentTune(tuneSheet.entryId); flushTune(tuneSheet.entryId); tuneSheet = null; }
+    leaveKnown();
     const opening = $('sheet').hidden;
     if (opening) { lastFocus = document.activeElement; lastFocusMark = focusMark(lastFocus); }
     $('sheetPanel').innerHTML = html;
@@ -5789,6 +5980,7 @@
     stopCamera();
     transferSheetFor = null;
     $('sheet').hidden = true;
+    leaveKnown();
     syncBackground();
     $('sheetPanel').innerHTML = '';
     if (!keepPending) pendingSong = null;

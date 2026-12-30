@@ -915,7 +915,7 @@ test('routes de table : personne inconnue, partie ou gérée par un autre télé
   f.sched.people.get(alice.personId).withdrawnAt = Date.now();
   r = await post(f, '/api/table/confirm', alice);
   assert.equal(r.status, 403);
-  assert.deepEqual([r.body.code, r.body.error], ['PERSON_LEFT', 'Cette personne a été marquée partie. Demande au bar de la réactiver.']);
+  assert.deepEqual([r.body.code, r.body.error], ['PERSON_LEFT', 'Tu es noté parti. Si tu es là, touche « Je suis de retour » sur la page de ta table.']);
 });
 
 test('« Je suis là » depuis la page de table : seulement pour le prochain chanteur quand le bar l’exige', async () => {
@@ -1666,7 +1666,8 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
   // propres cas (« un prénom par téléphone : routes du téléphone… »). Le lien
   // vers un autre navigateur aussi (phone-alerts-server.test.js), et le QR de
   // table imprimé une seule fois (lasting-qr.test.js). « Déjà chantées » : sung-songs-server.test.js et regulars-server.test.js.
-  const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/solo/open', '/api/table/enter', '/api/table/scan',
+  // « Je suis de retour » : come-back.test.js.
+  const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/person/return', '/api/table/solo/open', '/api/table/enter', '/api/table/scan',
     '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
     '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link',
     '/api/table/sung/split', '/api/table/sung/keep'];
@@ -1676,7 +1677,8 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
     'une route de plus à contrôle propre doit avoir ses propres cas');
   const matrix = routes.filter(route => !ownControl.includes(route));
   // 26 depuis les notifications du téléphone (`/api/table/alerts`, 25 décembre 2026).
-  assert.equal(matrix.length, 26, `${matrix.length} routes dans la matrice`);
+  // 29 avec « Déjà venu ici ? » (`known/ask`, `answer`, `icon`).
+  assert.equal(matrix.length, 29, `${matrix.length} routes dans la matrice`);
   const f = harness({ persistent: true });
   const t4 = openTable(f, '4'), t5 = openTable(f, '5'), t6 = openTable(f, '6'), t7 = openTable(f, '7');
   const { tb, invite } = openSolo(f);

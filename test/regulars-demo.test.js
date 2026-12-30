@@ -101,6 +101,19 @@ test('soirée fictive : une chanson chantée ce soir s’ajoute ; celle qui fini
   assert.equal(fs.existsSync(kept(bar.dir)), false);
 });
 
+test('soirée fictive : Hugo a changé de téléphone, une de ses chansons lui rend sa liste, en mémoire seulement', async t => {
+  const bar = await demo(t), hugo = bar.phone(), me = await hugo.join('1', 'Hugo');
+  await until(async () => (await hugo.state(me)).known, 'le bar connaît quelqu’un');
+  const { question } = await hugo.ok('/api/table/known/ask', { ...hugo.who(me), auto: true });
+  assert.equal(question.titles.length, 6);
+  const titles = ['Je te promets', 'Quand la musique est bonne', 'L\'aventurier', 'Les lacs du Connemara'];
+  const index = question.titles.findIndex(song => titles.includes(song.title));
+  const answer = await hugo.ok('/api/table/known/answer', { ...hugo.who(me), index });
+  assert.deepEqual([answer.found, answer.count], [true, 4]);
+  assert.deepEqual((await hugo.titles()).sort(), [...titles].sort());
+  assert.equal(fs.existsSync(kept(bar.dir)), false);
+});
+
 test('soirée fictive : le témoin du téléphone ne dure pas un an, et celui d’une vraie soirée n’est pas raccourci', async t => {
   const bar = await demo(t), at = await bar.table('1');
   const first = await bar.http('/api/table/person', { body: { ...at, name: 'Max' } });

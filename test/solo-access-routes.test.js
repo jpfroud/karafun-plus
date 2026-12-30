@@ -127,6 +127,8 @@ const get = (f, url, options = {}) => call(f, 'GET', url, options);
 const staff = (f, route) => `${route}${route.includes('?') ? '&' : '?'}key=${encodeURIComponent(f.STAFF_KEY)}`;
 const cookieOf = r => r.headers['set-cookie'] ? String(r.headers['set-cookie']).split(';')[0] : null;
 const plain = value => JSON.parse(JSON.stringify(value));
+// Ce que lit une personne notée partie, en solo.
+const SOLO_LEFT = 'Tu es noté parti. Si tu es là, demande un nouveau QR au bar.';
 const song = (songId, title) => ({ songId, title, artist: 'Artiste' });
 const events = (f, type) => f.journal.current.events.filter(e => !type || e.ev === type);
 
@@ -385,15 +387,18 @@ test('QR personnel rouvert ailleurs : même personne proposée, récupération p
   await post(f, staff(f, '/api/staff/person/leave'), { personId: first.personId });
   const gone = await post(f, '/api/table/solo/open', { ...tb, invitation: token });
   assert.equal(gone.body.code, 'PERSON_LEFT', 'ailleurs aussi : « marquée partie »');
-  // Son propre navigateur rouvre la clé : « marquée partie », pas « invitation utilisée ».
-  const mine = await post(f, '/api/table/solo/open', { ...tb, invitation: token }, { cookie: next.cookie });
+  // Son propre navigateur recharge sa page : « noté parti », pas « invitation utilisée ».
+  const mine = await post(f, '/api/table/solo/open', { ...tb, invitation: token, scan: false }, { cookie: next.cookie });
   assert.equal(mine.status, 403, 'même statut que le QR de l’événement et les autres routes');
   assert.equal(mine.body.code, 'PERSON_LEFT');
-  assert.equal(mine.body.error, 'Cette personne a été marquée partie. Demande au bar de la réactiver.');
+  assert.equal(mine.body.error, SOLO_LEFT);
   // Troisième passe de la relecture finale : la reprise par la clé répond
   // comme son ouverture tant qu'elle est partie (D2).
   const keyClaim = await post(f, '/api/table/person/claim', { ...tb, key: token });
   assert.deepEqual([keyClaim.status, keyClaim.body.code], [403, 'PERSON_LEFT'], 'partie : « marquée partie », comme l’ouverture');
+  // Rescanné pour de bon sur son téléphone : la même personne revient.
+  const back = await post(f, '/api/table/solo/open', { ...tb, invitation: token }, { cookie: next.cookie });
+  assert.deepEqual([back.status, back.body.id, back.body.returned], [200, first.personId, true]);
 });
 
 test('QR personnel d’une personne encore sans prénom : récupérée sans confirmation', async () => {
@@ -506,7 +511,7 @@ test('doublon parti : le QR de reprise rend l’ancien profil à ce navigateur ;
   assert.equal(handed.status, 200, handed.text);
 });
 
-test('doublon parti : le QR personnel et le code à 4 chiffres reprennent l’ancien profil ; créer une place reste refusé', async () => {
+test('doublon parti : le QR personnel et le code à 4 chiffres reprennent l’ancien profil ; un QR neuf ramène le doublon, jamais une troisième place', async () => {
   const f = harness();
   const { tb, invite } = openSolo(f);
   const on = await post(f, staff(f, '/api/staff/private-event'), { enabled: true });
@@ -520,12 +525,13 @@ test('doublon parti : le QR personnel et le code à 4 chiffres reprennent l’an
   assert.equal((await post(f, '/api/table/person/claim', { ...tb, key }, { cookie: dup.cookie })).body.code, 'SOLO_DEVICE_USED');
 
   await post(f, staff(f, '/api/staff/person/leave'), { personId: dup.personId });
-  // Créer une NOUVELLE place depuis ce navigateur reste refusé, en disant
-  // pourquoi (troisième relecture finale, ADV F2) : le bar le réactive.
-  assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: invite() }, { cookie: dup.cookie })).body.code, 'PERSON_LEFT');
+  // Ce navigateur ne crée pas de troisième place : son doublon revient, par un QR
+  // neuf comme par l'événement.
   assert.equal((await post(f, '/api/join', { ...tb, name: 'Zoé', invitation: invite() }, { cookie: dup.cookie })).body.code, 'PERSON_LEFT');
-  // Même navigateur qui rescanne l'événement : son doublon parti, pas un troisième chanteur.
-  assert.equal((await post(f, '/api/table/enter', { ...tb, event: secret }, { cookie: dup.cookie })).body.code, 'PERSON_LEFT');
+  for (const [route, more] of [['solo/open', { invitation: invite() }], ['enter', { event: secret }]]) {
+    assert.equal((await post(f, `/api/table/${route}`, { ...tb, ...more }, { cookie: dup.cookie })).body.id, dup.personId, route);
+    await post(f, staff(f, '/api/staff/person/leave'), { personId: dup.personId });
+  }
   assert.equal(f.sched.people.size, 2);
 
   // Son QR personnel : « C'est bien toi, Clara ? », puis la reprise.
@@ -840,10 +846,12 @@ test('événement privé : interrupteur du bar, QR unique, même navigateur = m�
   assert.equal((await post(f, '/api/table/song', { ...tb, personId: a.body.id, token: a.body.token, song: song(7, 'Encore') },
     { cookie: aCookie })).status, 200);
 
-  // Marquée partie : le même navigateur ne la recrée pas, le bar la réactive.
+  // Marquée partie : sa page rechargée ne la ramène pas, son QR rescanné si.
   await post(f, staff(f, '/api/staff/person/leave'), { personId: a.body.id });
-  const left = await post(f, '/api/table/enter', { ...tb, event: next }, { cookie: aCookie });
+  const left = await post(f, '/api/table/enter', { ...tb, event: next, scan: false }, { cookie: aCookie });
   assert.equal(left.body.code, 'PERSON_LEFT');
+  const returned = await post(f, '/api/table/enter', { ...tb, event: next }, { cookie: aCookie });
+  assert.deepEqual([returned.body.id, returned.body.returned], [a.body.id, true]);
 
   // Couper : QR refusé, secret gardé pour le rallumer.
   await post(f, staff(f, '/api/staff/private-event'), { enabled: false });
@@ -1703,7 +1711,6 @@ test('journal : au redémarrage, une personne encore sans prénom n’entre pas 
 // mais 403 depuis l'ancienne API par jeton.
 test('personne marquée partie : 403 PERSON_LEFT sur toutes les routes', async () => {
   const f = harness();
-  const message = 'Cette personne a été marquée partie. Demande au bar de la réactiver.';
   const { tb, invite } = openSolo(f);
   const token = invite();
   const sam = await opened(f, tb, token);
@@ -1720,12 +1727,13 @@ test('personne marquée partie : 403 PERSON_LEFT sur toutes les routes', async (
   const ana = await post(f, '/api/table/person', { ...table, name: 'Ana' });
   for (const personId of [sam.personId, eva.body.id, ana.body.id]) await post(f, staff(f, '/api/staff/person/leave'), { personId });
   const answers = [
-    await post(f, '/api/table/solo/open', { ...tb, invitation: token }, { cookie: sam.cookie }),
-    await post(f, '/api/table/enter', { ...tb, event: secret }, { cookie: evaCookie }),
+    await post(f, '/api/table/solo/open', { ...tb, invitation: token, scan: false }, { cookie: sam.cookie }),
+    await post(f, '/api/table/enter', { ...tb, event: secret, scan: false }, { cookie: evaCookie }),
     await post(f, '/api/table/confirm', { ...table, personId: ana.body.id, token: ana.body.token }),
     await post(f, '/api/confirm', { token: ana.body.token }),
   ];
-  assert.deepEqual(answers.map(r => [r.status, r.body.code, r.body.error]), Array(4).fill([403, 'PERSON_LEFT', message]));
+  const table3 = 'Tu es noté parti. Si tu es là, touche « Je suis de retour » sur la page de ta table.';
+  assert.deepEqual(answers.map(r => [r.status, r.body.code, r.body.error]), [SOLO_LEFT, SOLO_LEFT, table3, table3].map(text => [403, 'PERSON_LEFT', text]));
 });
 
 // Regression: relecture finale C5 — la durée envoyée par un téléphone était
@@ -2473,25 +2481,66 @@ test('reprise : une place sans prénom d’un QR personnel ne part jamais ; ce n
 
 // Regression: troisième relecture finale (ADV F2) — le téléphone d'un soliste
 // marqué parti qui ouvrait un QR personnel neuf lisait « Ce téléphone a déjà
-// un prénom inscrit » au lieu de « marquée partie, demande au bar ».
-test('soliste marqué parti : un QR personnel neuf sur son téléphone répond PERSON_LEFT, le QR reste neuf', async () => {
-  const f = harness();
+// un prénom inscrit ». Depuis le 30 décembre 2026, ce QR le ramène.
+test('soliste marqué parti : un QR personnel neuf sur son téléphone le ramène ; disque refusé, rien n’a changé', async () => {
+  const f = harness({ persistent: true });
   const { tb, invite } = openSolo(f);
   const sam = await opened(f, tb, invite());
   await post(f, '/api/table/person/rename', { ...sam, name: 'Sam' }, { cookie: sam.cookie });
   await post(f, staff(f, '/api/staff/person/leave'), { personId: sam.personId });
   const fresh = invite();
-  for (const [route, extra] of [['/api/table/solo/open', {}], ['/api/table/person', { name: 'Sam B.' }], ['/api/join', { name: 'Sam B.' }]]) {
+  for (const [route, extra] of [['/api/table/person', { name: 'Sam B.' }], ['/api/join', { name: 'Sam B.' }]]) {
     const r = await post(f, route, { ...tb, invitation: fresh, ...extra }, { cookie: sam.cookie });
     assert.equal(r.status, 403, `${route} : ${r.text}`);
     assert.equal(r.body.code, 'PERSON_LEFT', route);
-    assert.equal(r.body.error, 'Cette personne a été marquée partie. Demande au bar de la réactiver.');
+    assert.equal(r.body.error, SOLO_LEFT);
   }
   assert.ok(f.soloInvitations.verify(fresh, 'Comptoir'), 'le QR neuf reste utilisable');
   assert.equal(f.sched.tableSingers('Comptoir').length, 1, 'personne de créé');
-  // Réactivé par le bar : son téléphone a de nouveau un prénom inscrit.
-  await post(f, staff(f, '/api/staff/person/reactivate'), { personId: sam.personId });
-  assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: fresh }, { cookie: sam.cookie })).body.code, 'SOLO_DEVICE_USED');
+  // Disque refusé : toujours parti, QR toujours neuf, ancienne clé intacte.
+  const before = plain({ ...f.sched.people.get(sam.personId) });
+  const noted = events(f).length;
+  f.night.fail = 'disque plein';
+  assert.ok((await post(f, '/api/table/solo/open', { ...tb, invitation: fresh }, { cookie: sam.cookie })).status >= 400);
+  f.night.fail = null;
+  assert.deepEqual(plain({ ...f.sched.people.get(sam.personId) }), before);
+  assert.equal(events(f).length, noted);
+  assert.ok(f.soloInvitations.verify(fresh, 'Comptoir'), 'QR rendu');
+  const back = await post(f, '/api/table/solo/open', { ...tb, invitation: fresh }, { cookie: sam.cookie });
+  assert.deepEqual([back.body.id, back.body.token, back.body.returned], [sam.personId, sam.token, true]);
+  // Revenu : son téléphone a de nouveau un prénom inscrit.
+  assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: invite() }, { cookie: sam.cookie })).body.code, 'SOLO_DEVICE_USED');
+});
+
+// Demande du propriétaire du 30 décembre 2026 : reprendre sa place de ce soir par une
+// chanson. Le disque refuse : ni place rendue, ni place neuve perdue, ni essai compté.
+test('« Déjà venu ici ? » : disque refusé, tout est comme avant et la même réponse sert encore', async () => {
+  const f = harness({ persistent: true });
+  const { tb, invite } = openSolo(f);
+  const jp = await opened(f, tb, invite());
+  await post(f, '/api/table/person/rename', { ...jp, name: 'JP' }, { cookie: jp.cookie });
+  await post(f, '/api/table/song', { ...jp, song: song(4242, 'La sienne') }, { cookie: jp.cookie });
+  await post(f, staff(f, '/api/staff/person/leave'), { personId: jp.personId });
+  const key = invite(), first = await post(f, '/api/table/solo/open', { ...tb, invitation: key });
+  const cookie = [first.headers['set-cookie']].flat().map(line => line.split(';')[0]).join('; ');
+  const mine = { ...tb, personId: first.body.id, token: first.body.token };
+  const refused = await post(f, '/api/table/person/rename', { ...mine, name: 'JP' }, { cookie });
+  assert.equal(refused.body.code, 'NAME_TAKEN');
+  const index = refused.body.question.titles.findIndex(item => item.title === 'La sienne');
+  assert.ok(index >= 0, refused.text);
+  const people = () => plain([...f.sched.people.values()]), before = people(), noted = events(f).length;
+  f.night.fail = 'disque plein';
+  assert.ok((await post(f, '/api/table/known/answer', { ...mine, index, name: 'JP' }, { cookie })).status >= 400);
+  f.night.fail = null;
+  assert.deepEqual(people(), before);
+  assert.equal(events(f).length, noted);
+  const back = await post(f, '/api/table/known/answer', { ...mine, index, name: 'JP' }, { cookie });
+  assert.deepEqual([back.body.found, back.body.id], [true, jp.personId], back.text);
+  assert.equal(f.sched.people.size, 1);
+  assert.equal(events(f, 'person.reactivated').length, 1);
+  // Son QR neuf est maintenant sa clé personnelle ; l'ancien ne mène plus à rien.
+  assert.deepEqual((await post(f, '/api/table/solo/open', { ...tb, invitation: key })).body, { recover: { id: jp.personId, name: 'JP' } });
+  assert.equal((await post(f, '/api/table/person/confirm', { ...jp }, { cookie: jp.cookie })).status >= 400, true);
 });
 
 // Regression: troisième relecture finale (S3-2) — POST /api/photo acceptait
@@ -2619,8 +2668,8 @@ test('reprise d’un profil nommé : la place sans prénom d’un QR personnel r
 
 // Regression: vérification de la troisième passe (V3) — PERSON_LEFT n'est dit
 // qu'au téléphone actuel de la personne marquée partie : un ancien téléphone
-// (profil passé depuis sur un autre) n'a pas à faire réactiver cette personne.
-test('personne marquée partie : seul son téléphone actuel lit PERSON_LEFT, un ancien téléphone SOLO_DEVICE_USED', async () => {
+// (profil passé depuis sur un autre) n'a rien à ramener : une place neuve.
+test('personne marquée partie : seul son téléphone actuel la ramène, un ancien téléphone prend une place neuve', async () => {
   const f = harness();
   const { tb, invite } = openSolo(f);
   const old = await opened(f, tb, invite());
@@ -2630,12 +2679,16 @@ test('personne marquée partie : seul son téléphone actuel lit PERSON_LEFT, un
   assert.equal(moved.status, 200, moved.text);
   await post(f, staff(f, '/api/staff/person/leave'), { personId: old.personId });
   const fresh = invite();
-  for (const [route, extra] of [['/api/table/solo/open', {}], ['/api/table/person', { name: 'Ana' }], ['/api/join', { name: 'Ana' }]]) {
+  for (const [route, extra] of [['/api/table/person', { name: 'Ana' }], ['/api/join', { name: 'Ana' }]]) {
     const stale = await post(f, route, { ...tb, invitation: fresh, ...extra }, { cookie: old.cookie });
     assert.equal(stale.body.code, 'SOLO_DEVICE_USED', `${route} : ancien téléphone`);
     const current = await post(f, route, { ...tb, invitation: fresh, ...extra }, { cookie: cookieOf(moved) });
     assert.equal(current.body.code, 'PERSON_LEFT', `${route} : téléphone actuel`);
   }
+  const stale = await post(f, '/api/table/solo/open', { ...tb, invitation: fresh }, { cookie: old.cookie });
+  assert.deepEqual([stale.status, stale.body.nameRequired, stale.body.returned], [200, true, undefined], stale.text);
+  const current = await post(f, '/api/table/solo/open', { ...tb, invitation: invite() }, { cookie: cookieOf(moved) });
+  assert.deepEqual([current.body.id, current.body.returned], [old.personId, true]);
 });
 
 // Regression: vérification de la troisième passe (V4, V5) — une invitée qui
@@ -2689,21 +2742,21 @@ test('QR personnel : marquée partie, la clé meurt ; « Réactiver » ne la ran
     await post(f, '/api/table/person/rename', { ...me, name }, { cookie: me.cookie });
     const left = await leave(me);
     assert.equal(left.status, 200, left.text);
-    // Partie : la clé dit « marquée partie », sur tout navigateur (inchangé).
+    // Partie : la clé dit « noté parti », sur un autre navigateur ou une page rechargée.
     for (const cookie of [undefined, me.cookie]) {
-      assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: key }, { cookie })).body.code, 'PERSON_LEFT', name);
+      assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: key, scan: false }, { cookie })).body.code, 'PERSON_LEFT', name);
     }
     const back = await post(f, staff(f, '/api/staff/person/reactivate'), { personId: me.personId });
     assert.equal(back.status, 200, back.text);
     assert.equal(back.body.message, `${name} revient. Son QR personnel ne sert plus : s’il a perdu sa page, donne-lui un QR de reprise.`);
-    // Réactivée : la clé ne l'ouvre plus, ni ailleurs ni sur son propre navigateur, ni par la reprise.
-    for (const cookie of [undefined, me.cookie]) {
-      const refused = await post(f, '/api/table/solo/open', { ...tb, invitation: key }, { cookie });
-      assert.equal(refused.status, 403, refused.text);
-      assert.equal(refused.body.code, 'SOLO_KEY_REVOKED');
-      assert.equal(refused.body.error, 'Ce QR personnel n’est plus valable. Demande au bar un QR de reprise.');
-      assert.equal(refused.headers['set-cookie'], undefined);
-    }
+    // Réactivée : la clé ne l'ouvre plus ailleurs, ni par la reprise ; son propre
+    // téléphone, que son témoin désigne déjà, la retrouve.
+    const refused = await post(f, '/api/table/solo/open', { ...tb, invitation: key });
+    assert.equal(refused.status, 403, refused.text);
+    assert.equal(refused.body.code, 'SOLO_KEY_REVOKED');
+    assert.equal(refused.body.error, 'Ce QR personnel n’est plus valable. Demande au bar un QR de reprise.');
+    assert.equal(refused.headers['set-cookie'], undefined);
+    assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: key }, { cookie: me.cookie })).body.token, me.token);
     const claim = await post(f, '/api/table/person/claim', { ...tb, key });
     assert.equal(claim.body.error, 'Ce QR personnel n’est plus valable. Demande au bar un QR de reprise.');
     assert.equal(f.sched.people.get(me.personId).token, me.token, 'rien de repris par la clé');
@@ -2714,7 +2767,7 @@ test('QR personnel : marquée partie, la clé meurt ; « Réactiver » ne la ran
     const handed = await post(f, '/api/table/person/claim', { ...tb, link: linkOf(share) });
     assert.equal(handed.status, 200, handed.text);
     assert.equal(handed.body.id, me.personId);
-    assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: key }, { cookie: cookieOf(handed) })).body.code, 'SOLO_KEY_REVOKED');
+    assert.equal((await post(f, '/api/table/solo/open', { ...tb, invitation: key }, { cookie: me.cookie })).body.code, 'SOLO_KEY_REVOKED', 'téléphone écarté par la reprise');
   }
   // Réactiver une personne sans clé personnelle : message habituel du bar.
   const table = openTable(f, '3');

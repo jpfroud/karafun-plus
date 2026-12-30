@@ -77,7 +77,9 @@ const DAY_MS = 24 * 3600 * 1000;
 // chantées », après la v4.10.4 : le téléphone de l'inscription
 // (`people[].homePhone`), le titre lu sur scène et les listes de ses
 // chanteurs (`tracked[].stageSong`, `sungPhones`, `sungNames`), et ce qu'un passage y a noté
-// (`stageHistory[].sung`). Les listes elles-mêmes n'y sont pas (lib/sung-songs.js).
+// (`stageHistory[].sung`). Les listes elles-mêmes n'y sont pas (lib/sung-songs.js). De
+// même « Déjà venu ici ? » (`phones.asked`), après la v4.11.1, et le téléphone
+// repris par un code ou un lien (`people[].handed`).
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
@@ -479,7 +481,8 @@ function restorePhones(phones, scheduler) {
       // Place « En solo » du téléphone qui demande (comptée par le bar) : oubliée si elle n'existe plus.
       soloId: typeof r.soloId === 'string' && scheduler.people.has(r.soloId) ? r.soloId : null,
       at: r.at, status: r.status, ...(r.status === 'granted' ? { limit: r.limit } : {}) }]);
-  return { limits: clone(limits), requests };
+  // « Déjà venu ici ? » : lib/song-question.js vérifie chaque ligne en la reprenant.
+  return { limits: clone(limits), requests, asked: data.asked && typeof data.asked === 'object' ? clone(data.asked) : null };
 }
 
 function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }) {
