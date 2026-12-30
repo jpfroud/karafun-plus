@@ -4791,7 +4791,7 @@ async function removeTrialTable(id) {
 // ------------------------- rapport pour l'hébergeur et le suivi à distance
 const journalNow = () => journal.current ? { id: journal.id, meta: journal.current.meta, events: journal.current.events } : { id: null, events: [] };
 // Gestes que la page d'un client ou du bar envoie toute seule : pas une activité.
-const AUTOMATIC_POSTS = new Set(['/api/staff/karafun-page', '/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/table/sung/look', '/api/staff/phone-keep']);
+const AUTOMATIC_POSTS = new Set(['/api/staff/karafun-page', '/api/table/alerts', '/api/table/notice/ack', '/api/table/duet/seen', '/api/table/phone/link', '/api/table/sung/look', '/api/table/known/ask', '/api/table/known/look', '/api/staff/phone-keep']);
 const automaticPost = (p, body) => AUTOMATIC_POSTS.has(p) || (p === '/api/staff/first-steps' && body?.action === 'phone');
 let karafunSeen = false; // KaraFun a été connecté depuis le dernier code ou la dernière déconnexion voulue
 // Pépins (lib/bugs.js) : sans rapport, rien. Ne lève jamais.

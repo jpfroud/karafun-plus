@@ -8,12 +8,13 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { startBar } = require('./evening-bar');
+const { envEssai } = require('./evening-end-process.test');
 const { phoneKeys } = require('./phone-key');
 const { createSungSongs } = require('../lib/sung-songs');
 
-async function setup(t, { base = true } = {}) {
-  const bar = await startBar(t, { autoplay: false }), origin = `http://localhost:${bar.port}`;
-  if (base) await bar.staff('settings', { baseUrl: origin });
+async function setup(t, { base = true, env } = {}) {
+  const bar = await startBar(t, { autoplay: false, env }), origin = env?.KARAOKE_PUBLIC_URL || `http://localhost:${bar.port}`;
+  if (base && !env) await bar.staff('settings', { baseUrl: origin });
   const keys = () => phoneKeys({ origin });
   const known = async (phone, p) => (await phone.state(p)).known || null;
   const post = (phone, route, body) => phone.http(`/api/table/known/${route}`, { body });
@@ -205,6 +206,19 @@ test('refusés : autre site, signature fausse, défi rejoué, clé retirée ; ri
   assert.deepEqual([gone.status, gone.body.code, gone.body.error], [403, 'KEY_UNKNOWN', 'On ne te retrouve pas sur ce téléphone. Donne ton prénom.']);
   assert.deepEqual(await people(), [['JP', true]]);
   assert.equal(await known(phone, { ...me, token: back.body.token }).then(view => view.key), undefined);
+});
+
+test('une page oubliée redemande ses défis toute seule : pas une activité ; une réponse, si', async t => {
+  // Le rapport d'activité n'existe que sur un serveur.
+  const { bar, keys, look } = await setup(t, { env: envEssai('server') }), phone = bar.phone(), device = keys(), me = await phone.join('1', 'JP');
+  const lastAt = async () => (await bar.staff('report')).activity.lastAt;
+  const before = await lastAt();
+  await new Promise(resolve => { setTimeout(resolve, 20); });
+  const options = await phone.ok('/api/table/known/ask', phone.who(me));
+  await look(bar.phone(), await bar.table('Comptoir'));
+  assert.equal(await lastAt(), before);
+  await phone.ok('/api/table/known/keep', { ...phone.who(me), credential: device.create(options) });
+  assert.ok(Date.parse(await lastAt()) > Date.parse(before));
 });
 
 test('sans HTTPS, ou un bar qui ne garde rien : rien n’est proposé ni accepté', async t => {

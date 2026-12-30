@@ -4930,7 +4930,7 @@
     $('knownHeading').textContent = ask ? t('On te reconnaît la prochaine fois, {name} ?', { name: known.name }) : '';
     $('knownLine').hidden = known?.key !== 'here' || !!knownDone;
     $('knownLink').hidden = !able || known.key === 'here' || ask || !!knownDone || !(knownNo || known.key);
-    if ((ask || !$('knownLink').hidden) && !inDemo()) knownOptions('/api/table/known/ask', { personId: known.person }).catch(() => { /* refait au toucher */ });
+    if ((ask || !$('knownLink').hidden) && !inDemo() && !document.hidden) knownOptions('/api/table/known/ask', { personId: known.person }).catch(() => { /* refait au toucher */ });
   }
   // Demandé par le petit lien, sous les chansons : la carte serait hors de l'écran.
   function sayKnown(words) {
@@ -4989,6 +4989,7 @@
     for (const button of document.querySelectorAll('[data-known-find]')) button.hidden = !show;
     for (const id of ['nameGateInput', 'firstName']) $(id).setAttribute('autocomplete', show && knownFills ? 'given-name webauthn' : 'given-name');
     if (!show) { stopFill(); return; }
+    if (document.hidden) return; // au retour à l'écran, un relevé la refait
     knownOptions('/api/table/known/look').catch(() => { /* refait au toucher */ });
     if (knownFills && !knownWait) waitFill();
   }

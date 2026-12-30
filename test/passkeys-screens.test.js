@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { startBar, until } = require('./evening-bar');
 const { startDemo } = require('./demo-server');
+const { phoneKeys } = require('./phone-key');
 const { findPlaywright, hasEngine, skipped } = require('./playwright-browser');
 
 const playwright = findPlaywright();
@@ -196,6 +197,42 @@ else {
     await page.waitForSelector('#knownDone:not([hidden])');
     assert.equal(plain(await page.textContent('#knownDone')), 'Soirée fictive : rien n’est enregistré dans ton téléphone.');
     assert.deepEqual(asked, []);
+  });
+
+  test('page cachée : plus aucune demande ; revenue à l’écran, elles reprennent', async t => {
+    const { bar, phone, soloQr, origin, errors } = await setup(t, 'webkit'), mine = await phone(), asked = [];
+    let page = await mine.scan(await soloQr());
+    await name(page, 'JP');
+    await page.evaluate(() => { const [, , table, access] = location.pathname.split('/'); localStorage.setItem('kfOffer', `${table}:${access}`); });
+    page.on('request', request => { const { pathname } = new URL(request.url()); if (pathname.includes('/known/')) asked.push(pathname.split('/').pop()); });
+    await page.reload();
+    await choose(bar, mine, page, 'JP', bar.songs[0]);
+    await card(page);
+    await until(() => asked.includes('ask'), 'première demande');
+    // L'heure avance de cinq minutes, page cachée ou non, puis deux relevés.
+    const later = async (on, hidden) => {
+      await on.evaluate(value => { Object.defineProperty(document, 'hidden', { get: () => value, configurable: true }); const real = Date.now.bind(Date); Date.now = () => real() + 5 * 60000; }, hidden);
+      asked.length = 0;
+      for (let i = 0; i < 2; i++) await on.waitForResponse(response => response.url().includes('/api/state'));
+      await on.waitForTimeout(100);
+    };
+    await later(page, true);
+    assert.deepEqual(asked, []);
+    await later(page, false);
+    assert.deepEqual(asked, ['ask']);
+    await page.close();
+
+    // Le même contrôle sur la case du prénom, dans un navigateur inconnu : il faut une clé dans ce bar.
+    const friend = bar.phone(), lea = await friend.join('1', 'Léa');
+    await friend.ok('/api/table/known/keep', { ...friend.who(lea), credential: phoneKeys({ origin }).create(await friend.ok('/api/table/known/ask', friend.who(lea))) });
+    page = await (await phone()).scan(await soloQr());
+    page.on('request', request => { const { pathname } = new URL(request.url()); if (pathname.includes('/known/')) asked.push(pathname.split('/').pop()); });
+    await page.waitForSelector('#nameGate [data-known-find]:not([hidden])');
+    await later(page, true);
+    assert.deepEqual(asked, []);
+    await later(page, false);
+    assert.deepEqual(asked, ['look']);
+    assert.deepEqual(errors, []);
   });
 
   for (const engine of ENGINES) test(`la carte : pastille, « Non merci », petit lien ; 375 et 320 (${engine})`, async t => {
