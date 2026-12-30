@@ -87,11 +87,9 @@ test('revenu par un autre navigateur, noté parti : sa place, sans question ; la
   assert.equal((await known(safari, mine)).key, 'here');
   // L'ancien navigateur ne la gère plus.
   assert.equal((await brave.http('/api/table/song', { body: { ...brave.who(me), song: bar.songs[1] } })).status >= 400, true);
-  // Toujours là, et de retour par le premier : la reprise, aussitôt.
+  // Toujours là, et de retour par le premier, déjà reconnu : le QR suffit.
   const again = await seat(brave);
-  assert.deepEqual(await known(brave, again), { find: true }, 'sa place est ailleurs : le bouton revient');
-  const here = await find(brave, place(again), device, { personId: again.id, token: again.token });
-  assert.deepEqual([here.status, here.body.id, here.body.name], [200, me.id, 'JP']);
+  assert.deepEqual([again.id, again.name], [me.id, 'JP']);
   assert.deepEqual(await people(), [['JP', true]]);
 });
 
@@ -112,10 +110,11 @@ test('à une table : reprise d’une autre table ; un autre soir, son prénom ; 
   const now = await three.join('1', 'JP');
   assert.equal((await known(three, now)).key, 'here');
 
-  // Un ami, inscrit sous son nom sur ce navigateur : la clé ne lui donne pas la place de JP.
+  // Un ami, inscrit sous son nom sur ce navigateur : la clé ne lui donne pas la place de JP,
+  // elle demande d'abord (one-person.test.js).
   const four = bar.phone(), zoe = await four.join('2', 'Zoé');
   const list = await find(four, await bar.table('2'), device, { personId: zoe.id, token: zoe.token });
-  assert.deepEqual([list.status, list.body], [200, { name: 'JP' }]);
+  assert.deepEqual([list.status, list.body], [200, { ask: 'JP', name: 'Zoé' }]);
   assert.deepEqual(await people(), [['JP', true], ['Zoé', true]]);
 });
 
@@ -133,7 +132,8 @@ test('la clé rend sa place à lui, jamais celle d’une autre : liste partagée
   assert.deepEqual(await people(), [['JP', true], ['Léa', true]]);
   assert.equal((await phone.http('/api/table/song', { body: { ...phone.who(lea), song: bar.songs[0] } })).status, 200, 'Léa garde la sienne');
 
-  assert.equal(await known(phone, lea), null, 'toujours la clé de JP, de retour ailleurs');
+  // JP est de retour ailleurs : Léa est peut-être lui, réinscrit. La ligne, aucune carte.
+  assert.deepEqual(await known(phone, lea), { person: lea.id, name: 'Léa', others: true, lent: true });
 
   // Bob a une fiche à lui, réunie à celle de JP par le bar.
   await bar.newEvening();
@@ -171,7 +171,10 @@ test('table changée dans la soirée : la même personne, sur ce téléphone et 
   lists.link(lists.secretOf(phoneHash(phone)), hash);
   const me = await icon.join('2', 'Jean');
   assert.equal((await known(icon, me)).key, 'elsewhere');
-  await icon.ok('/api/table/known/keep', { ...icon.who(me), have: true });
+  const { excludeCredentials: [{ id }] } = await icon.ok('/api/table/known/ask', icon.who(me));
+  assert.equal(id, device.kept[0].id, 'le téléphone répond qu’il l’a déjà');
+  assert.deepEqual((await find(icon, await bar.table('2'), device, { personId: me.id, token: me.token })).body, { ask: 'JP', name: 'Jean' });
+  await icon.ok('/api/table/known/same', { ...icon.who(me), yes: true });
   assert.equal((await known(icon, me)).key, 'here');
   await icon.ok('/api/table/sung/keep', { keep: false });
   assert.deepEqual(file(), []);

@@ -248,6 +248,14 @@
       // « On te reconnaît la prochaine fois ».
       'On te reconnaît la prochaine fois, {name} ?': 'Want us to recognise you next time, {name}?',
       'Même avec un autre navigateur ou un nouveau téléphone. Sans compte ni mot de passe.': 'Even with another browser or a new phone. No account, no password.',
+      'Déjà fait dans un autre navigateur ? On te retrouve': 'Already done in another browser? Find me',
+      'Ce téléphone est déjà connu ici.': 'This phone is already known here.',
+      'On te retrouve': 'Find me',
+      'C’est fait. {other} et {name} ne font plus qu’une personne.': 'Done. {other} and {name} are now one person.',
+      'C’est noté. {other} et {name} ne feront plus qu’une personne après la chanson en cours.': 'Noted. {other} and {name} will be one person after the current song.',
+      '{name}, c’est toi ?': '{name}, is that you?',
+      'Si oui, tes chansons sont réunies sous le prénom {name}.': 'If so, your songs are brought together under the name {name}.',
+      'On ne te retrouve pas sur ce téléphone.': 'We can’t find you on this phone.',
       'Oui': 'Yes',
       'Non merci': 'No thanks',
       'Ton visage ne quitte pas ton téléphone.': 'Your face never leaves your phone.',
@@ -937,6 +945,7 @@
     // Messages renvoyés par le serveur aux téléphones des chanteurs.
     errors: {
       'Ton téléphone n’a pas été reconnu. Donne ton prénom.': 'Your phone wasn’t recognised. Enter your name.',
+      'Trop de temps a passé. Recommence.': 'Too much time has passed. Start again.',
       'Trop d’essais. Donne ton prénom.': 'Too many tries. Enter your name.',
       'Ce téléphone ne peut pas être reconnu pour cette personne.': 'This phone can’t be recognised for this person.',
       'Le bar ne garde rien de toi.': 'The bar keeps nothing about you.',

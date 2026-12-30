@@ -363,7 +363,7 @@
   .client .known-line { margin: 8px 0 4px; }
   .client .known-line .link-btn, .client .link-btn.known-line { min-height: 44px; padding: 0 8px; font-size: 13px; }
   .client .link-btn.known-line { padding: 0; }
-  .client .known-find { margin-top: 10px; }
+  .client .known-find, .client #knownHereNo { margin-top: 10px; }
   .client .catalog-list .song-row.picked { color: var(--ok); }
   /* Durée maximale du bar dépassée : pochette et titre grisés ; la ligne « 6:12 · trop long » garde son contraste. */
   .client .catalog-list .too-long .cover, .client .catalog-list .too-long .song-title, .client .catalog-list .too-long b { opacity: .55; }
@@ -507,11 +507,17 @@
 
   <section id="tab-table" role="tabpanel" aria-labelledby="nav-table">
     <div id="knownBox" class="card known-box" role="region" aria-labelledby="knownHeading" hidden>
-      <h2 id="knownHeading"></h2>
+      <h2 id="knownHeading" aria-live="polite"></h2>
       <div id="knownAsk">
         <p class="small" data-i18n>Même avec un autre navigateur ou un nouveau téléphone. Sans compte ni mot de passe.</p>
         <div class="known-actions"><button type="button" class="btn" id="knownYes" data-i18n>Oui</button><button type="button" class="btn" id="knownNo" data-i18n>Non merci</button></div>
+        <button type="button" class="link-btn known-line" data-known-other hidden data-i18n>Déjà fait dans un autre navigateur ? On te retrouve</button>
         <p class="tiny muted" data-i18n>Ton visage ne quitte pas ton téléphone.</p>
+      </div>
+      <div id="knownHere" hidden><button type="button" class="btn wide" data-known-other data-i18n>On te retrouve</button><button type="button" class="btn ghost wide" id="knownHereNo" data-i18n>Non merci</button></div>
+      <div id="knownSame" hidden>
+        <p class="small" id="knownSameText"></p>
+        <div class="known-actions"><button type="button" class="btn" data-known-same="yes" data-i18n>Oui</button><button type="button" class="btn" data-known-same="no" data-i18n>Non</button></div>
       </div>
       <p id="knownDone" class="small" role="status" hidden></p>
     </div>
@@ -591,6 +597,7 @@
       </div>
       <!-- « On te reconnaît la prochaine fois » : ce qui en reste une fois la carte partie. -->
       <p class="small muted known-line" id="knownLine" hidden><span data-i18n>On te reconnaît la prochaine fois.</span> <button type="button" class="link-btn" id="knownRemove" data-i18n>Retirer</button></p>
+      <button type="button" class="link-btn known-line" id="knownOther" data-known-other hidden data-i18n>Déjà fait dans un autre navigateur ? On te retrouve</button>
       <button type="button" class="link-btn known-line" id="knownLink" hidden data-i18n>Me reconnaître la prochaine fois</button>
       <!-- Replié sous les fiches (E6), sans cadre : son titre fait une ligne. -->
       <details class="add-person" id="addPersonBox">
@@ -2892,6 +2899,8 @@
         const person = list(data.tablePeople).find(item => String(item.id) === id && item.active !== false);
         if (person) movedAway.push(person.name);
       }
+      // Réunie à une autre fiche de la même personne, tenue par un autre navigateur.
+      if (changed) movedAway.push(...list(data.folded));
       if (changed) try { localStorage.setItem(tokensKey, JSON.stringify(personTokens)); } catch (_) {}
       const transferText = movedAway.length ? t('La gestion de {names} est passée sur un autre téléphone.', { names: movedAway.join(', ') }) : '';
       if (transferText) toast(transferText);
@@ -3092,6 +3101,18 @@
     if (returnTried) return;
     returnTried = true;
     const [person, more] = list(state.gone);
+    // Sa clé l'a déjà fait reconnaître ici : sa place arrive de l'autre navigateur.
+    if (freshScan && state.known?.back && !managedPeople().length && !transferLink) {
+      try {
+        const back = await post('/api/table/known/back', {});
+        if (back.place) { location.replace(back.place); return; }
+        savePersonToken(back.id, back.token);
+        await refresh();
+        goToPerson(back.id);
+        welcomeBack(back);
+      } catch (error) { if (error.status && error.code !== 'KEY_REFUSED') toast(error.message, true); }
+      return;
+    }
     if (!freshScan || state.table?.individual || !person || more || managedPeople().length || transferLink) return;
     try { await comeBack(person.id); }
     catch (error) { if (error.status) toast(error.message, true); }
@@ -4883,6 +4904,7 @@
   let knownCan = false, knownFills = false; // ce navigateur sait le faire ; et proposer au-dessus du clavier
   let knownNo = false;
   let knownReady = '';      // la carte a commencé à s'afficher pour cette personne
+  let knownHere = '';       // la personne d'ici, quand le téléphone dit avoir déjà une clé du bar
   let knownDone = null;     // ce que dit la carte une fois la réponse donnée
   try { knownNo = localStorage.getItem('kfKnown') === 'no'; } catch (_) { /* stockage désactivé : une réponse par page */ }
   function noteKnown(no) {
@@ -4918,18 +4940,30 @@
   const forgetKey = (rpId, credentialId) => Promise.resolve(window.PublicKeyCredential?.signalUnknownCredential?.({ rpId, credentialId })).catch(() => { /* ancien téléphone */ });
 
   function renderKnown() {
+    if (!state?.known?.person) knownDone = null; // plus personne ici
     const known = state?.known, able = !!known?.person && (knownCan || inDemo());
     // Une proposition à la fois : celle des notifications d'abord, jusqu'à son passage.
     if (able && known.ready && (known.sang || (!offerable() && !$('appSheet')))) knownReady = String(known.person);
-    const ask = able && !known.key && !knownNo && knownReady === String(known.person);
-    $('knownBox').hidden = !ask && !knownDone;
-    $('knownAsk').hidden = !!knownDone;
+    // Son téléphone a prouvé qu'il est aussi `known.ask` ; ou il a déjà une clé d'ici.
+    const same = !!known?.ask, here = !same && !!known && !known.apart && knownHere === String(known.person);
+    const ask = !same && !here && able && !known.lent && !known.key && !known.apart && !knownNo && knownReady === String(known.person);
+    $('knownBox').hidden = !ask && !same && !here && !knownDone;
+    $('knownAsk').hidden = !!knownDone || !ask;
+    $('knownHere').hidden = !!knownDone || !here;
+    $('knownSame').hidden = !!knownDone || !same;
     $('knownDone').hidden = !knownDone;
     $('knownDone').textContent = knownDone ? knownDone() : '';
     $('knownHeading').hidden = !!knownDone;
-    $('knownHeading').textContent = ask ? t('On te reconnaît la prochaine fois, {name} ?', { name: known.name }) : '';
+    const heading = same ? t('{name}, c’est toi ?', { name: known.ask }) : here ? t('Ce téléphone est déjà connu ici.') : ask ? t('On te reconnaît la prochaine fois, {name} ?', { name: known.name }) : '';
+    if ($('knownHeading').textContent !== heading) $('knownHeading').textContent = heading;
+    $('knownSameText').textContent = same ? t('Si oui, tes chansons sont réunies sous le prénom {name}.', { name: known.name }) : '';
+    // Une autre clé de ce bar est peut-être la sienne : visible, jamais imposé.
+    const others = able && known.others === true && !knownDone;
+    $('knownAsk').querySelector('[data-known-other]').hidden = !others;
+    $('knownOther').hidden = !others || ask || here || !(known.lent || known.key === 'here');
+    if ((here || (ask && others)) && !document.hidden) knownOptions('/api/table/known/look', { personId: known.person }).catch(() => { /* refait au toucher */ });
     $('knownLine').hidden = known?.key !== 'here' || !!knownDone;
-    $('knownLink').hidden = !able || known.key === 'here' || ask || !!knownDone || !(knownNo || known.key);
+    $('knownLink').hidden = !able || same || here || known.apart || known.lent || known.key === 'here' || ask || !!knownDone || !(knownNo || known.key);
     if ((ask || !$('knownLink').hidden) && !inDemo() && !document.hidden) knownOptions('/api/table/known/ask', { personId: known.person }).catch(() => { /* refait au toucher */ });
   }
   // Demandé par le petit lien, sous les chansons : la carte serait hors de l'écran.
@@ -4944,22 +4978,23 @@
     if (!person) return;
     if (inDemo()) { noteKnown(true); sayKnown(() => t('Soirée fictive : rien n’est enregistré dans ton téléphone.')); return; }
     const options = await knownOptions('/api/table/known/ask', { personId: person });
-    let made, have = false;
+    let made;
     try {
       made = await navigator.credentials.create({ publicKey: { ...options, challenge: toBytes(options.challenge), user: { ...options.user, id: toBytes(options.user.id) },
         excludeCredentials: options.excludeCredentials.map(item => ({ ...item, id: toBytes(item.id) })) } });
     } catch (error) {
-      // Ce téléphone a déjà la clé de cette personne.
-      have = error?.name === 'InvalidStateError';
-      if (!have) return; // fenêtre fermée : ce n'est pas une réponse, la carte reste
+      // Il a déjà une clé de ce bar : une seule touche le retrouve. Fenêtre fermée : ce
+      // n'est pas une réponse, la carte reste.
+      if (error?.name === 'InvalidStateError') { knownHere = String(person); renderKnown(); showKnown(); }
+      return;
     }
     delete knownAsked['/api/table/known/ask'];
-    try { await post('/api/table/known/keep', { personId: person, ...(have ? { have } : { credential: credentialText(made) }) }); }
+    try { await post('/api/table/known/keep', { personId: person, credential: credentialText(made) }); }
     catch (error) {
       // Réponse perdue en route : le bar l'a peut-être gardée. Refusée : ce téléphone l'oublie.
       await refresh();
       if (state?.known?.key !== 'here') {
-        if (error.status && !have) forgetKey(options.rp.id, toText(made.rawId));
+        if (error.status) forgetKey(options.rp.id, toText(made.rawId));
         toast(t('Pas enregistré. Réessaie.'), true);
         return;
       }
@@ -4969,6 +5004,49 @@
     sayKnown(() => t('C’est fait. La prochaine fois, on te retrouve.'));
     await refresh();
   }
+  const showKnown = () => { if (!$('knownBox').hidden) $('knownBox').scrollIntoView({ block: 'nearest' }); };
+  // Inscrit ici, et peut-être déjà venu par un autre navigateur : son téléphone le prouve.
+  async function findOther() {
+    const person = state?.known?.person, lost = () => toast(t('On ne te retrouve pas sur ce téléphone.'));
+    if (!person) return;
+    const options = await knownOptions('/api/table/known/look', { personId: person });
+    let found, result;
+    try { found = await navigator.credentials.get(keyRequest(options)); } catch (_) { lost(); return; }
+    delete knownAsked['/api/table/known/look'];
+    try { result = await post('/api/table/known/find', { credential: credentialText(found), personId: person }); }
+    catch (error) {
+      if (error.code !== 'KEY_UNKNOWN') throw error;
+      knownHere = '';
+      forgetKey(options.rpId, toText(found.rawId));
+      renderKnown();
+      lost();
+      return;
+    }
+    knownHere = '';
+    delete knownAsked['/api/table/known/ask'];
+    await refresh();
+    if (!result.ask) joinedKnown();
+    showKnown();
+  }
+  // `joined` : l'autre prénom ; `later` : une de ses chansons est encore dans KaraFun.
+  function joinedKnown({ joined = '', later = false } = {}) {
+    const names = { other: joined, name: state?.known?.name || '' };
+    noteKnown(false);
+    if (state?.known) state.known.key = 'here';
+    sayKnown(() => !joined ? t('C’est fait. La prochaine fois, on te retrouve.')
+      : later ? t('C’est noté. {other} et {name} ne feront plus qu’une personne après la chanson en cours.', names)
+        : t('C’est fait. {other} et {name} ne font plus qu’une personne.', names));
+  }
+  $('knownHereNo').addEventListener('click', () => { knownHere = ''; noteKnown(true); renderKnown(); updateTitle(); });
+  for (const button of document.querySelectorAll('[data-known-other]')) button.addEventListener('click', () => perform(button, findOther));
+  for (const button of document.querySelectorAll('[data-known-same]')) button.addEventListener('click', () => perform(button, async () => {
+    const yes = button.dataset.knownSame === 'yes';
+    let answer;
+    try { answer = await post('/api/table/known/same', { personId: state.known.person, yes }); }
+    finally { await refresh(); }
+    if (yes) joinedKnown(answer);
+    showKnown();
+  }));
   $('knownYes').addEventListener('click', () => perform($('knownYes'), acceptKnown));
   $('knownLink').addEventListener('click', () => perform($('knownLink'), acceptKnown));
   $('knownNo').addEventListener('click', () => { noteKnown(true); renderKnown(); updateTitle(); });
@@ -4997,7 +5075,8 @@
     knownWait?.stop.abort();
     knownWait = null;
   }
-  const keyRequest = options => ({ publicKey: { ...options, challenge: toBytes(options.challenge) } });
+  const keyRequest = options => ({ publicKey: { ...options, challenge: toBytes(options.challenge),
+    ...(options.allowCredentials ? { allowCredentials: options.allowCredentials.map(item => ({ ...item, id: toBytes(item.id) })) } : {}) } });
   async function waitFill() {
     const wait = knownWait = { stop: new AbortController() };
     let options;
@@ -5033,6 +5112,7 @@
       await refresh();
       goToPerson(result.id);
       welcomeBack(result);
+      if (result.ask) showKnown();
       continuePendingSong();
       return;
     }

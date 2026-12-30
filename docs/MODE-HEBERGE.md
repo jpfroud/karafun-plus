@@ -262,7 +262,7 @@ Le téléphone d'un habitué retrouve les chansons qu'il a chantées dans ce bar
 - `GET /api/table/sung` et `GET /api/table/sung/link` ;
 - `POST /api/table/sung/look`, `/link`, `/remove`, `/forget`, `/split`, `/keep` et `/icon` ;
 - `POST /api/table/person/return` et `/again`, pour le retour d'une personne notée partie ;
-- `POST /api/table/known/ask`, `/keep`, `/look`, `/find` et `/remove`, pour « On te reconnaît la prochaine fois ».
+- `POST /api/table/known/ask`, `/keep`, `/look`, `/find`, `/back`, `/same` et `/remove`, pour « On te reconnaît la prochaine fois ».
 
 Si ton entrée pose un en-tête `Permissions-Policy`, laisse `publickey-credentials-get` et `publickey-credentials-create` à la page. Une clé ne vaut que pour l'adresse publique où elle a été créée : change cette adresse, et plus personne n'est reconnu ainsi. Donne à chaque bar son propre nom d'hôte.
 

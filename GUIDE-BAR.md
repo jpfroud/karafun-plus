@@ -283,6 +283,10 @@ La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette pers
 
 **« On te reconnaît la prochaine fois ? »** Après sa première chanson choisie, son téléphone le lui propose une fois. S'il dit oui, il regarde son téléphone (ou pose le doigt, ou tape son code), et c'est tout. Ensuite, sur un autre navigateur ou un nouveau téléphone, « Déjà venu ? On te retrouve » lui rend son prénom, ses chansons et sa place de ce soir. S'il dit non, rien ne change pour lui, et rien ne le lui redemande.
 
+- **Il l'a déjà fait dans un autre navigateur**, sous un autre prénom : sa page le lui dit, ou il touche « Déjà fait dans un autre navigateur ? On te retrouve ». Elle demande « JP, c'est toi ? ». Oui : tu n'as plus qu'une personne ce soir et une fiche dans « Habitués », avec les chansons et les passages des deux, sous le prénom de cette page. L'autre prénom reste noté sur sa fiche. Si une de ses chansons est dans KaraFun, c'est fait dès qu'elle est finie. Non : rien ne change.
+- **Ensuite, il change de navigateur** : il scanne un QR, et sa place y passe toute seule.
+- « Séparer » défait la fiche d'« Habitués ». Ce soir, il reste une seule personne.
+
 - Tu ne reçois ni son visage ni son empreinte : ils restent dans son téléphone.
 - « Retirer », sur sa page, défait ce choix. Ses chansons restent.
 - **Il ne voit pas la question** : il faut l'adresse HTTPS publique pour les QR, un vrai navigateur (pas celui d'Instagram) et un téléphone verrouillé par un code. Le nouveau téléphone retrouve la personne s'il est de la même marque et sur le même compte Apple ou Google.

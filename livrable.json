@@ -40,6 +40,7 @@
     "lib/sung-songs.js",
     "lib/passkeys.js",
     "lib/left-songs.js",
+    "lib/one-person.js",
     "lib/report.js",
     "lib/remote-watch.js",
     "lib/room-screen.js",

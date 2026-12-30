@@ -125,8 +125,7 @@ test('deux listes : la clé les réunit ; « Retirer » garde les chansons ; cin
   sung.addKey(B, key('k2'), 'Jean-Pierre');
   assert.equal(sung.useKey('k1', B), true);
   assert.equal(sung.count(A), 2);
-  assert.equal(sung.keyById('k2').list, sung.keyById('k1').list);
-  assert.deepEqual(sung.listsOf(A), sung.listsOf(B));
+  assert.deepEqual([sung.sameList('k1', B), sung.sameList('k2', A), sung.keyAt(B)], [true, true, 'here']);
   for (const id of ['k3', 'k4', 'k5', 'k6']) sung.addKey(A, key(id), 'JP');
   assert.equal(file().length, 5);
   assert.equal(sung.removeKeys(A).length, 5);

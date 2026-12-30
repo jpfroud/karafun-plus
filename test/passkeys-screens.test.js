@@ -168,6 +168,83 @@ else {
     assert.deepEqual(errors, []);
   });
 
+  // Ses gestes du 30 décembre 2026 : « Oui » dans un navigateur, puis « Oui » dans l'autre,
+  // sous un autre prénom. Un gestionnaire de clés qui lit la liste refuse la deuxième ; un
+  // autre l'ajoute sans rien dire, et la ligne visible y mène aussi.
+  for (const [locale, respects] of [['fr-FR', true], ['en-GB', false]]) test(`déjà fait dans un autre navigateur : une seule personne (gestionnaire qui ${respects ? 'respecte' : 'ignore'} la liste, ${locale})`, async t => {
+    const { bar, phone, soloQr, people, errors } = await setup(t, 'chromium'), [a, b] = bar.songs, keys = [], fr = locale === 'fr-FR', tag = fr ? 'fr' : 'en';
+    const enter = async (page, who) => { await page.waitForSelector('#nameGate:not([hidden])'); await page.fill('#nameGateInput', who); await page.click('#nameGateForm button[type=submit]'); await toast(page, who); };
+    const calm = page => page.waitForFunction(() => document.querySelector('#toast').hidden);
+    // Deux autres d'abord : KaraFun est pris, leurs chansons attendent dans la file.
+    for (const [i, who] of ['Zoé', 'Tom'].entries()) { const other = bar.phone(); await other.choose(await other.solo(who), bar.songs[4 + i]); }
+    await until(async () => (await bar.state()).tracked.length, 'KaraFun occupé');
+    const brave = await phone({ keys, locale }), first = await brave.scan(await soloQr());
+    await enter(first, 'JP');
+    await choose(bar, brave, first, 'JP', a);
+    await card(first);
+    assert.equal(await first.locator('#knownAsk [data-known-other]').isVisible(), false, 'personne d’autre n’a de clé ici');
+    await brave.touch(true);
+    await first.click('#knownYes');
+    await first.waitForSelector('#knownDone:not([hidden])');
+    await brave.keep();
+
+    const safari = await phone({ keys, locale }), page = await safari.scan(await soloQr());
+    await enter(page, 'Jean-Pierre');
+    await choose(bar, safari, page, 'Jean-Pierre', b);
+    await card(page);
+    await page.waitForSelector('#knownAsk [data-known-other]:not([hidden])');
+    await calm(page);
+    await fits(page);
+    await photo(page, `10-carte-avec-sa-ligne-${tag}`);
+    await safari.touch(true);
+    if (respects) {
+      await page.click('#knownYes');
+      await page.waitForSelector('#knownHere:not([hidden]) button');
+      assert.equal(plain(await page.textContent('#knownHeading')), 'Ce téléphone est déjà connu ici.');
+      await photo(page, `11-deja-connu-ici-${tag}`);
+      await page.click('#knownHere button');
+    } else {
+      // « Oui » sans voir la ligne : une deuxième clé. La ligne reste, sous ses chansons.
+      await page.evaluate(() => { const real = navigator.credentials.create.bind(navigator.credentials);
+        navigator.credentials.create = ({ publicKey }) => real({ publicKey: { ...publicKey, excludeCredentials: [] } }); });
+      await page.click('#knownYes');
+      await page.waitForSelector('#knownDone:not([hidden])');
+      await page.waitForSelector('#knownOther:not([hidden])', { timeout: 15000 });
+      await page.locator('#knownOther').scrollIntoViewIfNeeded();
+      await photo(page, `14-la-ligne-reste-${tag}`);
+      // Il a les deux clés ; la demande ne nomme que celle de JP.
+      await page.click('#knownOther');
+    }
+    await page.waitForSelector('#knownSame:not([hidden]) button');
+    assert.equal(plain(await page.textContent('#knownHeading')), fr ? 'JP, c’est toi ?' : 'JP, is that you?');
+    const box = await page.evaluate(() => { const { top, bottom } = document.querySelector('#knownBox').getBoundingClientRect(); return top >= 0 && bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth && document.activeElement.tagName !== 'INPUT'; });
+    assert.equal(box, true, 'la question est à l’écran');
+    await photo(page, `12-cest-toi-${tag}`);
+    await page.reload();
+    await page.click('#knownSame [data-known-same="yes"]');
+    await page.waitForSelector('#knownDone:not([hidden])');
+    assert.equal(plain(await page.textContent('#knownDone')), fr ? 'C’est fait. JP et Jean-Pierre ne font plus qu’une personne.' : 'Done. JP and Jean-Pierre are now one person.');
+    await calm(page);
+    await photo(page, `13-cest-fait-${tag}`);
+    assert.deepEqual(await people(), [['Jean-Pierre', true], ['Tom', true], ['Zoé', true]]);
+    await page.waitForFunction(() => document.querySelectorAll('#peopleList [data-song-row]').length === 2);
+    // L'autre navigateur ouvert le dit, et ne tient plus personne.
+    await first.waitForFunction(() => /autre téléphone|another phone/.test(document.body.innerText), null, { timeout: 20000 });
+    await photo(first, `15-l-autre-navigateur-${tag}`);
+    // Un QR neuf dans le premier : sa place y passe, sans prénom ni fenêtre du téléphone.
+    await first.close();
+    const again = await brave.scan(await soloQr());
+    await toast(again, fr ? 'Te revoilà, Jean-Pierre.' : 'Jean-Pierre');
+    assert.equal(await seen(again, '#nameGate'), false);
+    await photo(again, `16-revenu-sans-rien-toucher-${tag}`);
+    // Un QR de table dans l'autre : pareil.
+    await page.close();
+    const table = await bar.table('3'), last = await safari.scan(new URL(`/t/${table.table}/${table.access}`, page.url()).href);
+    await last.waitForFunction(() => document.querySelectorAll('#peopleList [data-song-row]').length === 2);
+    assert.deepEqual(await people(), [['Jean-Pierre', true], ['Tom', true], ['Zoé', true]]);
+    assert.deepEqual(errors, []);
+  });
+
   test('soirée fictive : la carte se voit et répond, rien n’est enregistré', async t => {
     const demo = await startDemo(38460), browser = await playwright.webkit.launch();
     t.after(async () => { await browser.close(); await demo.stop(); });

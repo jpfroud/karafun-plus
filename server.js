@@ -91,6 +91,7 @@ const { createNextEvening } = require('./lib/next-evening');
 const { createSungSongs } = require('./lib/sung-songs');
 const { createPasskeys } = require('./lib/passkeys');
 const leftSongs = require('./lib/left-songs');
+const onePerson = require('./lib/one-person');
 const { createPhoneAlerts, readHeader: alertsHeader, digest: tokenDigest } = require('./lib/phone-alerts');
 
 // ------------------------------------------------------------------ paramètres
@@ -3328,6 +3329,7 @@ function sync() {
     }
   }
   settleReturns();
+  settleSame();
   if (freshLoad || untrackedDue) checkUntrackedSettings(loadedId);
   if (!held) untrackedResetDue = null;
 
@@ -6132,6 +6134,54 @@ function comeBack(res, p, invitation = null) {
   return { id: p.id, token: p.token, ...returnedSongs(p), nameRequired: !!p.nameRequired, returned: true, ...(p.nameRequired ? {} : { name: p.name }) };
 }
 
+// Une personne de ce soir n'a rien en route : ni titre dans KaraFun ou sur scène, ni voix
+// dans une Battle. Un reçu rendu par KaraFun remettrait ses compteurs d'avant.
+const settled = p => !liveReceipts().some(sel => sel.ids.includes(p.id)) && !(p.leftSongs && !p.withdrawnAt) &&
+  !(battleVote.ballot && (battleVote.ballot.proposerId === p.id || battleVote.ballot.votes?.some(([voter]) => voter === p.id)));
+// `other` et `p` sont la même personne (lib/one-person.js) : tout de suite, ou dès que leurs
+// titres sont sortis de KaraFun (`p.sameAs`, settleSame). Les titres d'`other` passent par
+// les règles d'un retour.
+const foldedTokens = new Map(); // jeton d'une fiche disparue → son prénom, pour dire à sa page où elle est passée
+function makeOne(p, other) {
+  if (!settled(p) || !settled(other)) { p.sameAs = [...new Set([...(p.sameAs || []), other.id])]; return false; }
+  // Ce qui l'attendait, elle, attend désormais `p`.
+  const waiting = [...(p.sameAs || []), ...(other.sameAs || [])].filter(id => id !== p.id && id !== other.id);
+  if (waiting.length) p.sameAs = [...new Set(waiting)]; else delete p.sameAs;
+  for (const one of sched.people.values()) if (one !== p && one.sameAs?.includes(other.id)) one.sameAs = [...new Set(one.sameAs.map(id => id === other.id ? p.id : id))];
+  const photo = other.photo, name = other.name, now = Date.now(), backTurn = sched._waitSerial();
+  if (!other.withdrawnAt) leavePerson(other, 'self');
+  // L'attente rendue ci-dessous remet la place d'`other` : son propre dernier passage reste.
+  const lastTurn = sched._linePlaceTurn(p);
+  let wait = onePerson.waitOf(sched, p), lost = [];
+  if (other.leftSongs) {
+    const left = { ...other.leftSongs, backAt: now, backTurn, late: true }, place = now - left.waited, theirs = {};
+    leftSongs.giveWait(sched, theirs, left);
+    // Celle des deux qui attendait d'abord garde ses titres en tête.
+    left.late = !wait || place < wait.place;
+    if (left.late) wait = { place, turn: theirs.placeTurn || 0, ...theirs };
+    p.leftSongs = left;
+    ({ lost = [] } = giveSongsBack(p) || {});
+    delete p.leftSongs;
+  }
+  p.placeTurn = Math.max(lastTurn, sched._linePlaceTurn(p));
+  foldedTokens.set(other.token, name);
+  if (foldedTokens.size > SAME_MAX) foldedTokens.delete(foldedTokens.keys().next().value);
+  onePerson.fold(sched, p, other, wait);
+  p.photo ||= photo;
+  personShareCodes.delete(other.id);
+  sched.note(name === p.name ? `${p.name} : ses deux inscriptions sont réunies` : `${name} et ${p.name} : la même personne, une seule inscription`, 'info');
+  if (lost.length) sched.note(`${p.name} : à rechoisir, ${lost.map(title => `« ${title} »`).join(', ')}`, 'info');
+  return true;
+}
+function settleSame() {
+  for (const p of [...sched.people.values()]) {
+    if (!p.sameAs || p.withdrawnAt || !sched.people.has(p.id)) continue;
+    const ids = p.sameAs;
+    delete p.sameAs;
+    for (const id of ids) { const other = sched.people.get(id); if (other && other !== p) makeOne(p, other); }
+  }
+}
+
 // Prénom d'une personne partie ce soir d'ici, refusé (même à une table qui compte
 // encore les personnes parties, donc complète) : la page demande si c'est elle, au lieu de renvoyer
 // vers le bar.
@@ -6155,7 +6205,7 @@ function takeBack(req, res, t, mine, name) {
 }
 // La place d'une personne passe à ce navigateur ; partie, elle revient. `known` : sa clé l'a
 // prouvé, sa liste suit.
-function takePlace(req, res, t, mine, p, known = false) {
+function takePlace(req, res, t, mine, p, { known = false, home = known, invitation = null } = {}) {
   const gone = !!p.withdrawnAt, hash = ensureDeviceCookie(req, res);
   if (!t.individual) requirePhoneRoom(req, hash, p);
   if (gone && !tableRoom(t)) throw tableFullError();
@@ -6169,12 +6219,13 @@ function takePlace(req, res, t, mine, p, known = false) {
     sched.byToken.set(p.token, p.id);
     if (!known && p.homePhone && p.homePhone !== hash) p.handed = true; else delete p.handed;
     // Reconnu : la même liste, désormais par ce navigateur.
-    if (known && ![...sched.people.values()].some(other => other !== p && other.homePhone === hash)) { p.homePhone = hash; delete p.alsoPhone; }
+    if (home && ![...sched.people.values()].some(other => other !== p && other.homePhone === hash)) { p.homePhone = hash; delete p.alsoPhone; }
     if (t.individual) {
       delete p.soloDeviceHashes; delete p.deviceHash;
       bindSoloDevice(req, res, p);
       if (mine?.soloKeyHash) { p.soloKeyHash = mine.soloKeyHash; delete p.soloKeyRevoked; }
       if (mine?.viaEvent) p.viaEvent = true;
+      if (invitation) { soloInvitations.consume(invitation, t.id); p.soloKeyHash = SoloInvitations.digest(invitation); delete p.soloKeyRevoked; }
     } else { delete p.soloDeviceHashes; p.deviceHash = hash; phoneRequests.delete(hash); }
     p.lastActionAt = Date.now();
   });
@@ -6198,61 +6249,165 @@ const listOwner = (people, hash) => !hash ? null : people.find(p => !p.withdrawn
 // une personne inscrite d'un téléphone que cette clé a fait reconnaître, et que ce soit
 // elle : la même que la dernière fois, le même prénom, ou la seule de ces téléphones.
 function keyPlace(key, t, mine = null) {
+  // Elle a déjà servi à cette personne.
+  if (mine && key.who === mine.id) return null;
   const near = [...sched.people.values()].filter(p => p !== mine && !p.nameRequired && !inTrial(p.id) && key.phones.includes(p.homePhone));
   const named = near.filter(p => key.name && sameName(p, key)), last = near.find(p => p.id === key.who);
   const p = (last && !last.withdrawnAt ? last : null) || named.find(one => !one.withdrawnAt) || last || (named.length ? named.at(-1) : near.length === 1 ? near[0] : null);
-  // Partie d'une autre table : elle s'inscrit ici, avec son prénom.
-  return p && (!p.withdrawnAt || p.tableId === t.id) && sched.table(p.tableId, false) ? p : null;
+  // Partie d'une autre table : elle s'inscrit ici, avec son prénom (`t` nul : où qu'elle soit).
+  return p && (!t || !p.withdrawnAt || p.tableId === t.id) && sched.table(p.tableId, false) ? p : null;
 }
+// Par un nom ou parce que cette clé vient de lui servir ; sinon, la seule personne d'un
+// téléphone, peut-être prêté.
+const keySure = (key, p) => p.id === key.who || (!!key.name && sameName(key, p));
+// Sa clé a déjà fait reconnaître ce navigateur, et elle est ce soir dans un autre : scanner
+// un QR suffit, sans prénom ni téléphone à montrer. Jamais par une réunion faite au bar.
+function provenBack(req, t, mine = null) {
+  const hash = cookieHash(req, DEVICE_COOKIE);
+  if (!hash || !passkeys.site() || phonePeople(hash, req).some(p => p !== mine)) return null;
+  for (const key of sungSongs.keysAt(hash)) {
+    const p = keyPlace(key, t, mine);
+    if (p && p.homePhone !== hash && keySure(key, p)) return { key, p };
+  }
+  return null;
+}
+function takeProven(req, res, t, mine, { key, p }, invitation = null) {
+  const at = sched.table(p.tableId, false), here = at === t;
+  sungAct(() => sungSongs.servedKey(key.id, p.id, p.name));
+  return { ...takePlace(req, res, at, mine, p, { known: true, invitation: here ? invitation : null }), nameRequired: false,
+    ...(here ? {} : { place: `/t/${encodeURIComponent(at.id)}/${access.get(at.id)}` }) };
+}
+// Son téléphone a servi à une autre personne, depuis passée dans un autre navigateur : aucune
+// clé à créer, mais c'est peut-être lui (réinscrit sous un autre prénom).
+const lentHere = (p, hash) => !!hash && p.homePhone === hash && !p.withdrawnAt && !p.nameRequired && !p.handed && !p.apart && !p.sameAs && !inTrial(p.id) &&
+  sungSongs.keysAt(hash).some(key => { const who = sched.people.get(key.who); return !!who && who !== p && who.homePhone !== hash; });
 const hasSung = p => sched.stageHistory.some(entry => entry.endedAt && entry.ids.includes(p.id));
 // Ce que la page en sait : rien d'une clé, seulement s'il y a lieu d'en parler.
 function knownView(req, owned, t) {
   if (!sungSongs.enabled() || !(DEMO || passkeys.site())) return null;
-  const hash = cookieHash(req, DEVICE_COOKIE), p = listOwner(owned, hash);
+  const hash = cookieHash(req, DEVICE_COOKIE), offer = sameOffers.get(hash);
+  // « JP, c'est toi ? » attend sa réponse : son téléphone vient de le prouver.
+  const asked = offer && offer.until > Date.now() && owned.find(person => person.id === offer.person);
+  if (asked) return { person: asked.id, name: asked.name, ask: offer.name };
+  const p = listOwner(owned, hash);
   if (p) {
     if (!sungSongs.keeps(hash) || !sungSongs.keeps(p.homePhone)) return null;
     const sang = hasSung(p), at = sungSongs.keyAt(hash) || sungSongs.keyAt(p.homePhone) && 'elsewhere';
-    return { person: p.id, name: p.name, ...(at ? { key: at } : {}), ...(sang ? { sang: true } : {}),
+    // Une autre clé de ce bar est peut-être dans son téléphone (« Déjà fait dans un autre
+    // navigateur ? »). Elle a dit non : plus rien à proposer ce soir.
+    const others = !p.apart && !p.sameAs && (sungSongs.otherKey(passkeys.site()?.id, hash, p.homePhone) || sungSongs.keysAt(hash).some(key => keyPlace(key, null, p)));
+    return { person: p.id, name: p.name, ...(at ? { key: at } : {}), ...(others ? { others: true } : {}), ...(p.apart ? { apart: true } : {}), ...(sang ? { sang: true } : {}),
       ...(sang || sched.songsOf(p).length || pending?.sel.ids.includes(p.id) || tracked.some(tr => tr.sel.ids.includes(p.id)) ? { ready: true } : {}) };
   }
-  if (!passkeys.site() || owned.some(person => !person.nameRequired)) return null;
+  if (!passkeys.site()) return null;
+  const lent = owned.find(person => lentHere(person, hash));
+  if (lent && sungSongs.keeps(hash)) return { person: lent.id, name: lent.name, others: true, lent: true };
+  if (owned.some(person => !person.nameRequired)) return null;
+  if (!t.individual && provenBack(req, t)) return { find: true, back: true };
   // Navigateur inconnu ; ou connu, mais sa place est tenue par un autre.
   const find = sungSongs.listsOf(hash).length ? sungSongs.keysAt(hash).some(key => keyPlace(key, t)) : sungSongs.anyKey(passkeys.site().id);
   return find ? { find: true } : null;
 }
 // Sa page, son téléphone, et sa liste à elle : sinon rien n'est créé.
-function knownPerson(req, body) {
+function knownPerson(req, body, finding = false) {
   const p = personAtTable(body, { passive: true }), hash = cookieHash(req, DEVICE_COOKIE);
-  if (!listOwner([p], hash) || !sungSongs.keeps(hash) || !sungSongs.keeps(p.homePhone)) {
+  if (!(listOwner([p], hash) || (finding && lentHere(p, hash))) || !sungSongs.keeps(hash) || !sungSongs.keeps(p.homePhone)) {
     throw Object.assign(new Error('Ce téléphone ne peut pas être reconnu pour cette personne.'), { code: 'KEY_REFUSED' });
   }
   return { p, hash, owner: `${hash}:${p.id}` };
 }
 function keepKnown(req, body) {
   const { p, hash, owner } = knownPerson(req, body);
-  // Ce téléphone a déjà sa clé (icône de l'écran d'accueil, autre navigateur) : elle est aussi ici.
-  if (body.have === true) { sungSongs.holdKeys(hash); return { ok: true }; }
   const key = passkeys.attempt(eventClient(req) || '', () => passkeys.accept(owner, body.credential));
   if (!sungSongs.addKey(p.homePhone, key, p.name, { by: hash, who: p.id })) throw Object.assign(new Error('Le bar ne garde rien de toi.'), { code: 'KEY_REFUSED' });
   if (hash !== p.homePhone) sungSongs.useKey(key.id, hash);
   return { ok: true };
 }
 // Reconnu : ce navigateur rejoint sa liste, puis sa place de ce soir s'il en a une : celle
-// où il est encore inscrit, où qu'elle soit, ou celle d'ici s'il en a été noté parti.
+// où il est encore inscrit, où qu'elle soit, ou celle d'ici s'il en a été noté parti. Ce
+// navigateur avait déjà quelqu'un, ou sa propre liste : c'est la même personne. Un autre
+// prénom se confirme d'abord (`ask`, puis sameKnown) : ce téléphone a pu être prêté.
+const sameOffers = new Map(); // empreinte du téléphone → { key, person, other, until }
+const SAME_MS = 10 * 60000, SAME_MAX = 200;
 function findKnown(req, res, body) {
   const t = tableByAccess(body.table, body.access), mine = body.personId ? personAtTable(body, { passive: true }) : null;
+  const me = mine && !mine.nameRequired ? mine : null;
+  if (me) knownPerson(req, body, true);
   const hash = ensureDeviceCookie(req, res);
   const key = sungAct(() => passkeys.attempt(eventClient(req) || '', () => passkeys.check(body.credential, sungSongs.keyById)));
-  const found = sungAct(() => sungSongs.useKey(key.id, hash));
-  if (!found) return { name: '' };
   res.nightAlreadySaved = true; // rien de la soirée n'a encore changé
-  const name = sungSongs.nameOf(hash);
-  const busy = mine && !mine.nameRequired || phonePeople(hash, req).length > 0;
-  const p = busy ? null : keyPlace(key, t, mine), at = p && sched.table(p.tableId, false);
-  if (!at || (t.individual && !mine)) return { name };
-  const back = takePlace(req, res, at, mine, p, true);
-  try { sungSongs.servedKey(key.id, p.id, p.name); } catch (error) { sungSongs.report('écriture impossible', error); }
-  return { ...back, ...(at === t ? {} : { place: `/t/${encodeURIComponent(at.id)}/${access.get(at.id)}` }) };
+  const here = sungAct(() => sungSongs.nameOf(hash)), kept = sungAct(() => sungSongs.keyName(key.id)), apart = !sungAct(() => sungSongs.sameList(key.id, hash));
+  if (me) {
+    const other = keyPlace(key, null, me), name = other?.name || (apart ? kept : me.name);
+    const answer = joinOrAsk(hash, key, me, other, name, other && !keySure(key, other) ? key.name || kept : '');
+    if (answer.same) res.nightAlreadySaved = false;
+    return { ...answer, name: me.name };
+  }
+  // La personne de ce navigateur ce soir, peut-être partie.
+  const first = firstAt(hash), prior = first && ([...sched.people.values()].filter(p => p.homePhone === hash && !p.nameRequired && sameName(p, first)).find((p, i, all) => !p.withdrawnAt || i === all.length - 1));
+  const busy = phonePeople(hash, req).some(p => p !== mine);
+  let p = busy ? null : keyPlace(key, t, mine), other = p && prior !== p ? prior : null;
+  // Sa clé ne mène à personne ce soir, mais il était inscrit ici, depuis ce navigateur.
+  if (!p && !busy && prior?.withdrawnAt && prior.tableId === t.id) p = prior;
+  const at = p && sched.table(p.tableId, false);
+  if (!at || (t.individual && !mine)) {
+    if (!sungAct(() => sungSongs.useKey(key.id, hash))) return { name: '' };
+    return { name: sungSongs.nameOf(hash) };
+  }
+  const named = other?.name || (apart && (p === prior ? kept : here)) || p.name, ask = !sameName({ name: named }, p);
+  // Sa liste d'abord : sa place ne bouge pas si le disque refuse.
+  if (!ask && !sungAct(() => sungSongs.useKey(key.id, hash, p.name))) return { name: '' };
+  const back = takePlace(req, res, at, mine, p, { known: true, home: !ask });
+  const more = joinOrAsk(hash, key, p, other, named);
+  return { ...back, ...more, ...(at === t ? {} : { place: `/t/${encodeURIComponent(at.id)}/${access.get(at.id)}` }) };
+}
+// `own` : `other` est peut-être quelqu'un à qui il a prêté son téléphone. « Non » mène alors
+// au prénom de sa clé : sa liste, ou la question.
+function joinOrAsk(hash, key, p, other, name, own = '') {
+  if (name && !sameName({ name }, p)) {
+    sameOffers.delete(hash);
+    sameOffers.set(hash, { key: key.id, person: p.id, other: other?.id || '', name, own, until: Date.now() + SAME_MS });
+    if (sameOffers.size > SAME_MAX) sameOffers.delete(sameOffers.keys().next().value);
+    return { ask: name };
+  }
+  joinKnown(hash, key.id, p, other);
+  return { same: true };
+}
+// Faux : ce soir, il faut attendre la fin d'une chanson.
+// Une seule personne : ses listes d'abord (« Séparer » les défait au bar), puis ce soir.
+function joinKnown(hash, id, p, other) {
+  sungAct(() => {
+    for (const phone of new Set([hash, p.homePhone || hash])) if (!sungSongs.useKey(id, phone, p.name)) throw Object.assign(new Error('On ne te retrouve pas sur ce téléphone. Donne ton prénom.'), { code: 'KEY_UNKNOWN' });
+    sungSongs.servedKey(id, p.id, p.name);
+  });
+  delete p.apart;
+  // Elle est désormais dans ce navigateur, même reprise d'un autre avant sa réponse.
+  if (![...sched.people.values()].some(one => one !== p && one !== other && one.homePhone === hash)) { p.homePhone = hash; delete p.alsoPhone; }
+  if (!other || other === p) return true;
+  const now = makeOne(p, other);
+  syncAfterChange();
+  return now;
+}
+// « JP, c'est toi ? » : oui, ou non, et rien n'est redemandé ce soir.
+function sameKnown(req, body) {
+  const { p, hash } = samePerson(req, body), offer = sameOffers.get(hash);
+  if (body.yes !== true) {
+    if (offer.own && !sameName({ name: offer.own }, p)) { sameOffers.set(hash, { ...offer, other: '', name: offer.own, own: '' }); return { ok: true }; }
+    if (offer.own) joinKnown(hash, offer.key, p, null);
+    sameOffers.delete(hash);
+    p.apart = true;
+    return { ok: true };
+  }
+  if (offer.until <= Date.now()) throw Object.assign(new Error('Trop de temps a passé. Recommence.'), { code: 'KEY_REFUSED' });
+  const now = joinKnown(hash, offer.key, p, sched.people.get(offer.other) || null);
+  sameOffers.delete(hash);
+  return { ok: true, joined: offer.name, ...(now ? {} : { later: true }) };
+}
+// Sa page, et la question posée à ce navigateur : il gère cette personne.
+function samePerson(req, body) {
+  const p = personAtTable(body, { passive: true }), hash = cookieHash(req, DEVICE_COOKIE);
+  if (!hash || p.nameRequired || sameOffers.get(hash)?.person !== p.id) throw Object.assign(new Error('Trop de temps a passé. Recommence.'), { code: 'KEY_REFUSED' });
+  return { p, hash };
 }
 
 // Personnes parties de cette table que ce téléphone gérait : sa page propose leur
@@ -6691,6 +6846,9 @@ function openSoloInvitation(req, res, body) {
   // Un ancien téléphone, écarté par une reprise, n'a rien à ramener : le bar lui
   // donne une place neuve.
   if (owner && !owner.withdrawnAt && !ownEventPlaceholder(req, owner)) refuseSoloDeviceOwner(req, owner);
+  // Dans un autre navigateur que sa clé a déjà fait reconnaître : sa place y passe.
+  const proven = provenBack(req, t, owner && !owner.withdrawnAt ? owner : null);
+  if (proven) return takeProven(req, res, t, owner && !owner.withdrawnAt ? owner : null, proven, body.invitation);
   if (!owner || owner.withdrawnAt) return createPlaceholderDurably(req, res, t, { invitation: body.invitation });
   // Place sans prénom ni titre de ce navigateur (QR de l'événement) : elle
   // part sans trace, jamais deux places ; elle revient si la sauvegarde
@@ -8390,6 +8548,8 @@ function clearEvening({ by = 'staff-reset', reason = null, at = null, firstActiv
   phoneRequests.clear();
   phoneLinks.clear();
   phoneSharers.clear();
+  foldedTokens.clear();
+  sameOffers.clear();
   phoneAlerts.clear();
   journaledBallots.clear();
   seenJournal.clear();
@@ -8554,15 +8714,32 @@ const handlers = {
   // le retrouver par elle (look, puis find), la retirer.
   'POST /api/table/known/ask': sungRoute(async (req, res, body) => {
     const { p, owner } = knownPerson(req, body);
-    return passkeys.ask(owner, { name: p.name, bar: barIdentity.view()?.name || '', exclude: sungSongs.ownKeys(p.homePhone) });
+    return passkeys.ask(owner, { name: p.name, bar: barIdentity.view()?.name || '', exclude: sungSongs.keysToExclude(p.homePhone, passkeys.site()?.id) });
   }),
   'POST /api/table/known/keep': sungRoute(async (req, res, body) => keepKnown(req, body)),
-  'POST /api/table/known/look': sungRoute(async (req, res, body) => { tableByAccess(body.table, body.access); return passkeys.look(); }),
+  // Depuis la page d'une personne inscrite dont ce navigateur a déjà la clé : seulement les
+  // autres. Sinon, sans liste : la proposition au-dessus du clavier en a besoin.
+  'POST /api/table/known/look': sungRoute(async (req, res, body) => {
+    tableByAccess(body.table, body.access);
+    if (!body.personId) return passkeys.look();
+    const { p, hash } = knownPerson(req, body, true);
+    if (sungSongs.keyAt(hash) !== 'here' || lentHere(p, hash)) return passkeys.look();
+    // Une des siennes sert ce soir à une autre fiche : elle aussi.
+    const twin = sungSongs.keysAt(hash).filter(key => keyPlace(key, null, p)).map(key => key.id);
+    return passkeys.look(sungSongs.keysToFind(passkeys.site()?.id, twin, hash, p.homePhone));
+  }),
+  // QR de table scanné par un navigateur déjà reconnu : sa place d'un autre navigateur.
+  'POST /api/table/known/back': async (req, res, body) => {
+    const t = tableByAccess(body.table, body.access), found = t.individual ? null : provenBack(req, t);
+    if (!found) throw Object.assign(new Error('Ton téléphone n’a pas été reconnu. Donne ton prénom.'), { code: 'KEY_REFUSED' });
+    return takeProven(req, res, t, null, found);
+  },
   'POST /api/table/known/find': async (req, res, body) => {
     // Un autre site ne peut pas faire entrer ce navigateur sous le nom d'un autre.
     if (!['same-origin', undefined].includes(req.headers['sec-fetch-site'])) throw Object.assign(new Error('Ouvre ce lien dans ton navigateur.'), { code: 'KEY_REFUSED' });
     return findKnown(req, res, body);
   },
+  'POST /api/table/known/same': async (req, res, body) => sameKnown(req, body),
   'POST /api/table/known/remove': sungRoute(async (req, res, body) => {
     const { p } = knownPerson(req, body);
     return { keys: sungSongs.removeKeys(p.homePhone) };
@@ -10246,6 +10423,8 @@ const server = http.createServer(async (req, res) => {
           view.recoveryPeople = (view.recoveryPeople || []).filter(person => person.id === soloOwner.id);
         }
         view.managedIds = [...new Set(owned.map(person => person.id))];
+        const folded = presented.map(token => foldedTokens.get(token)).filter(Boolean);
+        if (folded.length) view.folded = [...new Set(folded)];
         if (!t.individual) view.phone = phoneView(req);
         const gone = goneHere(req, t, presented);
         if (gone.length) view.gone = gone.map(person => ({ id: person.id, name: person.name, ...(person.withdrawnBy === 'self' ? { self: true } : {}) }));
@@ -10463,7 +10642,7 @@ const server = http.createServer(async (req, res) => {
         '/api/table/solo/open', '/api/table/enter', '/api/table/scan', '/api/table/person/follow',
         '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
         '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link',
-        '/api/table/sung/split', '/api/table/sung/keep', '/api/table/known/look', '/api/table/known/find'].includes(p)) {
+        '/api/table/sung/split', '/api/table/sung/keep', '/api/table/known/look', '/api/table/known/find', '/api/table/known/back'].includes(p)) {
         // Téléphone d'une personne déplacée depuis cette table (C3) : le refus
         // dit où elle est. Source fermée ou reprise sous le même numéro : avec
         // le jeton seul, avant le contrôle d'accès.

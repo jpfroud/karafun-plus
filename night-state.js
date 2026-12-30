@@ -81,7 +81,8 @@ const DAY_MS = 24 * 3600 * 1000;
 // (`stageHistory[].sung`). Les listes elles-mêmes n'y sont pas (lib/sung-songs.js). De
 // même, après la v4.11.1, les titres gardés d'une personne partie (`people[].leftSongs`,
 // lib/left-songs.js), le téléphone repris sans preuve (`handed`) et l'icône à relier
-// (`alsoPhone`) : une version d'avant les ignore, les titres sont alors à redemander.
+// (`alsoPhone`), les autres fiches de la même personne à réunir (`sameAs`) et « ce n'est pas moi »
+// (`apart`) : une version d'avant les ignore, les titres sont alors à redemander.
 // Tant qu'une soirée est en mémoire (jusqu'à « Nouvelle soirée »), le retour à une
 // version précédente s'arrête donc à celle-ci (server.js, page du bar). Un champ, une valeur ou une règle de reprise de
 // plus : mettre ici la version qui le publiera. test/night-state-versions.test.js
@@ -552,6 +553,7 @@ function restoreNight(snapshot, { scheduler, access, settings, photoDir = null }
     // Téléphone de son inscription (« Déjà chantées », après la v4.10.4) : abîmé, il est oublié.
     if (person.homePhone !== undefined && !(typeof person.homePhone === 'string' && /^[0-9a-f]{64}$/.test(person.homePhone))) delete person.homePhone;
     if (person.alsoPhone !== undefined && !(typeof person.alsoPhone === 'string' && /^[0-9a-f]{64}$/.test(person.alsoPhone))) delete person.alsoPhone;
+    if (person.sameAs !== undefined && !(Array.isArray(person.sameAs) && person.sameAs.length && person.sameAs.every(id => typeof id === 'string'))) delete person.sameAs;
     if (person.leftSongs !== undefined) {
       const left = leftSongs.clean(person.leftSongs);
       if (left) { person.leftSongs = left; left.songs.forEach(cleanSongSettings); } else delete person.leftSongs;
