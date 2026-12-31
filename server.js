@@ -6348,7 +6348,7 @@ function directView(req, t, owned) {
 }
 // `p` passe à `t`, avec ses chansons, ses passages et son attente. `name` : son prénom, à
 // préciser quand un autre le porte déjà là-bas. `invitation`, `event` : le QR « En solo ».
-function moveArrival(req, res, t, p, { name = '', invitation = null, event = false } = {}) {
+function moveArrival(req, res, t, p, { name = '', invitation = null, event = false, seat = null } = {}) {
   const hash = ensureDeviceCookie(req, res), from = sched.table(p.tableId, false), near = companions(req, p), wasGone = !!p.withdrawnAt;
   const taken = error => Object.assign(error, error.code === 'NAME_TAKEN' ? { me: true } : {});
   const clean = name && !sameName({ name }, p) ? name : '';
@@ -6375,6 +6375,7 @@ function moveArrival(req, res, t, p, { name = '', invitation = null, event = fal
   if (t.individual) {
     bindSoloDevice(req, res, p);
     if (invitation) { soloInvitations.consume(invitation, t.id); p.soloKeyHash = SoloInvitations.digest(invitation); delete p.soloKeyRevoked; }
+    else if (seat?.soloKeyHash) { p.soloKeyHash = seat.soloKeyHash; delete p.soloKeyRevoked; }
     if (event) p.viaEvent = true;
   }
   p.lastActionAt = Date.now();
@@ -6382,8 +6383,10 @@ function moveArrival(req, res, t, p, { name = '', invitation = null, event = fal
   if (wasGone) journalEvent('person.reactivated', { personId: p.id });
   const songs = wasGone ? returnedSongs(p) : {};
   syncAfterChange();
-  // Le disque refuse : le même scan, refait, la trouve déjà là.
-  try { saveNight({ required: true }); } catch (_) { throw phoneSaveError(); }
+  // Le disque refuse : le même scan, refait, la trouve déjà là. À la place d'une place sans
+  // prénom (`seat`), rien à refaire : ce téléphone ne tient plus que la sienne.
+  if (seat) { saveNight(); res.nightAlreadySaved = true; } // refusé : le bar voit l'erreur
+  else try { saveNight({ required: true }); } catch (_) { throw phoneSaveError(); }
   const stay = near.filter(one => !people.includes(one)).map(one => one.name);
   return { ...songs, ...arrived(p), moved: true, ...(people.length > 1 ? { others: people.slice(1).map(one => ({ id: one.id, token: one.token })) } : {}),
     ...(stay.length ? { stay, table: from.name } : {}) };
@@ -6417,7 +6420,7 @@ function arriveHere(req, res, t, mine, qr = {}) {
   if (who.p.tableId !== t.id) {
     // Deux groupes « En solo » : elle reste dans le sien, et ce QR n'a pas servi.
     if (t.individual && sched.table(who.p.tableId, false).individual) return { ...arrived(who.p), place: `/t/${encodeURIComponent(who.p.tableId)}/${access.get(who.p.tableId)}` };
-    return replacing(mine, () => moveArrival(req, res, t, who.p, qr));
+    return replacing(mine, () => moveArrival(req, res, t, who.p, { ...qr, seat: mine }));
   }
   if (who.p.withdrawnAt) return null;
   who.p.lastActionAt = Date.now();
@@ -9075,11 +9078,8 @@ const handlers = {
     // Inscrit à une table ce soir, il ouvre une place « En solo » : la même personne.
     const me = first ? sameArrival(req, sched.table(p.tableId, false), { ...body, solo: true }) : null;
     if (me) {
-      const { soloKeyHash, viaEvent } = p, t = sched.table(p.tableId, false);
-      const back = replacing(p, () => moveArrival(req, res, t, me, { name: body.name, event: !!viaEvent }));
-      if (soloKeyHash) { me.soloKeyHash = soloKeyHash; delete me.soloKeyRevoked; }
-      if (viaEvent) me.viaEvent = true;
-      return back;
+      const t = sched.table(p.tableId, false);
+      return replacing(p, () => moveArrival(req, res, t, me, { name: body.name, event: !!p.viaEvent, seat: p }));
     }
     try {
       // Prénom vérifié d'abord : à l'événement complet, le prénom déjà inscrit
