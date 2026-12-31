@@ -358,6 +358,14 @@ gh attestation verify oci://ghcr.io/jpfroud/karafun-plus:vX.Y.Z --repo jpfroud/k
 - **Risque accepté** : la photo d'un QR permet de s'inscrire sans être là, tous
   les soirs. « Je suis là » et « Renouveler les QR » servent à ça.
 
+## Chanteur reconnu par son téléphone
+
+« Te retrouver aussi sur un autre téléphone ? » repose sur WebAuthn (`lib/passkeys.js`, sans dépendance). Le serveur garde une clé publique et un identifiant tiré au hasard, dans `data/deja-chantees/cles.json` ; jamais un visage, une empreinte ou un code. Il vérifie le défi (à usage unique, cinq minutes, lié à la personne pour une création), l'origine, le nom d'hôte, la présence et la signature. Après 200 refus en dix minutes depuis une adresse, il attend.
+
+Le serveur n'exige pas que le téléphone ait vérifié le visage ou le code : hors de Safari, l'iPhone ne le certifie pas toujours. Qui tient le téléphone déverrouillé peut donc être reconnu. Ce que la clé ouvre est limité à un prénom, une liste de chansons et une place dans la file. Une clé copiée est sans effet sur un autre site ou un autre bar. Une demande de création nomme les identifiants des clés du bar (64 au plus, tirés au hasard, sans prénom), pour qu'un téléphone n'en fasse pas deux ; seule la page d'une personne inscrite les reçoit. Un navigateur que cette clé a déjà fait reconnaître reprend sa place en scannant un QR, sans nouvelle vérification : qui tient ce téléphone déverrouillé le peut aussi. Le prénom de l'autre fiche ne se montre qu'une fois la clé vérifiée. Rien d'autre n'en paraît dans `/api/state`, le journal, l'export de la soirée ou le rapport à l'hébergeur.
+
+Dans le même navigateur, aucune clé n'est demandée : le cookie `karaoke_device` suffit pour inscrire une personne à son prénom habituel, ou déplacer sa place de ce soir, quand sa page dit venir d'un scan. Le serveur ne peut pas vérifier ce dernier point. Qui tient ce téléphone déverrouillé peut donc être inscrit à sa place ; « Ce n'est pas toi ? » défait le geste. Le prénom n'est rendu qu'à ce cookie, et seule la personne qui en est l'habituée est déplacée.
+
 ## QR scanné dans l'application
 
 - **Ce qu'un QR peut ouvrir** (`karaokePage`, `public/client.html`). Seule une

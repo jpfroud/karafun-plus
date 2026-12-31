@@ -24,7 +24,7 @@ Ce guide décrit la file avec le kit Windows. Si elle tourne sur un serveur Linu
 - La file se range seule : **la personne qui attend depuis le plus longtemps chante**. Il n'y a rien à régler.
 - « Scène » montre qui chante et qui vient ensuite. « Lecture » lance le titre ; l'interrupteur « Lecture automatique » les enchaîne sans toi. Il est coupé à chaque nouvelle soirée : quand la première chanson attend, « Tout est prêt : lance … » s'affiche en haut de tous les écrans, avec le bouton et la case.
 - « Priorité », sur une ligne de la « File », fait passer quelqu'un tout de suite. Les autres gardent leur ordre.
-- Quelqu'un s'en va : « Repères » → « Parti ». Une table s'en va : « Accueil » → « Détails » → « Table partie ».
+- Quelqu'un s'en va : « Repères » → « Parti ». Il revient : il scanne un QR. Une table s'en va : « Accueil » → « Détails » → « Table partie ».
 - Téléphone perdu ou déchargé : « Donner un chanteur à un autre téléphone », en bas d'« Accueil ».
 
 **À la fermeture**
@@ -272,10 +272,34 @@ Si l'ancien téléphone est perdu, éteint ou déchargé, le bar obtient le mêm
 
 La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette personne, tout en lui laissant les autres qu'il gère. Le QR de la table ne donne pas à lui seul le droit de modifier les chansons des autres.
 
-**« Déjà chantées ».** Un habitué voit dans « Catalogue » les chansons que son téléphone a déjà chantées chez toi, même un autre soir, et les redemande d'un geste. Tu n'as rien à régler, et tu ne vois pas ces listes.
+**« Déjà chantées ».** Un habitué voit dans « Catalogue » les chansons que son téléphone a déjà chantées chez toi, même un autre soir, et les redemande d'un geste. Tu n'as rien à régler.
 
-- **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. L'ancien téléphone est perdu et le lien n'a pas été gardé : la liste ne se retrouve pas.
+- **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. Il n'a plus l'ancien : c'est toi qui réunis ses deux fiches, ci-dessous.
+- Elles sont aussi sur sa première page, sous « Choisir une chanson » : « Mes chansons déjà chantées ».
 - **« Je ne vois rien »** : la liste paraît après une première chanson finie. Les chansons d'une personne ajoutée « sans téléphone » n'y vont pas.
+
+**« Habitués ».** Dans « Repères », touche « Habitués » : qui revient, combien de soirées, et ses chansons. Seul le bar le voit.
+
+**Même téléphone, un autre soir.** Il scanne un QR, et il est inscrit à son prénom : « Te revoilà, JP. » Il n'a rien à écrire ni à toucher, même s'il n'avait pas chanté la dernière fois.
+
+- **Il change de place pendant la soirée** : il scanne le QR de l'autre table, ou un QR « En solo ». Sa place le suit, avec ses chansons, ses passages et son attente. Les personnes ajoutées « sans téléphone » suivent s'il y a la place ; sinon elles restent, et sa page le dit. Une de ses chansons est déjà dans KaraFun : il change de place juste après.
+- **Ce n'est pas lui** (téléphone prêté) : « Ce n'est pas toi ? », sous « Te revoilà », jusqu'à sa première chanson. Tout redevient comme avant le scan, et la page demande un prénom.
+- **La table est complète** : sa page le dit. Elle l'inscrit dès qu'une place se libère, si elle est à l'écran.
+- **Il n'est pas inscrit tout seul** : il a rouvert un ancien onglet au lieu de scanner, il utilise un autre navigateur, ou il a choisi « Ne plus rien garder ».
+
+**« Te retrouver aussi sur un autre téléphone ? »** Après sa première chanson choisie, son téléphone le lui propose une fois. S'il dit oui, il regarde son téléphone (ou pose le doigt, ou tape son code), et c'est tout. Ensuite, sur un autre navigateur ou un nouveau téléphone, « Déjà venu ? On te retrouve » lui rend son prénom, ses chansons et sa place de ce soir. S'il dit non, rien ne change pour lui, et rien ne le lui redemande.
+
+- **Il l'a déjà fait dans un autre navigateur**, sous un autre prénom : sa page le lui dit, ou il touche « Déjà fait dans un autre navigateur ? On te retrouve ». Elle demande « JP, c'est toi ? ». Oui : tu n'as plus qu'une personne ce soir et une fiche dans « Habitués », avec les chansons et les passages des deux, sous le prénom de cette page. L'autre prénom reste noté sur sa fiche. Si une de ses chansons est dans KaraFun, c'est fait dès qu'elle est finie. Non : rien ne change.
+- **Ensuite, il change de navigateur** : il scanne un QR, et sa place y passe toute seule.
+- « Séparer » défait la fiche d'« Habitués ». Ce soir, il reste une seule personne.
+
+- Tu ne reçois ni son visage ni son empreinte : ils restent dans son téléphone.
+- « Retirer », sur sa page, défait ce choix. Son prénom et ses chansons restent.
+- **Il ne voit pas la question** : il faut l'adresse HTTPS publique pour les QR, un vrai navigateur (pas celui d'Instagram) et un téléphone verrouillé par un code. Le nouveau téléphone retrouve la personne s'il est de la même marque et sur le même compte Apple ou Google.
+
+- **Il a changé de téléphone** : sur sa ligne de ce soir, touche « 1re soirée », puis « C'est la même personne que… », et choisis son ancienne fiche. Ses chansons sont aussitôt sur son nouveau téléphone. Demande-lui avant : l'autre téléphone voit aussi les siennes.
+- **Tu t'es trompé** : « Séparer ». Chacun retrouve les siennes.
+- **Il ne veut pas être dans cette liste** : « Effacer cette personne », ou lui-même, sur son téléphone : « Déjà chantées » → « Ne plus rien garder » (tout en bas de sa page s'il n'a pas encore chanté).
 
 **Faire scanner sa table.** Juste après sa première inscription, un téléphone de table affiche la carte « Fais scanner ta table » : le QR de la table en grand, et « Partager le lien » pour l'envoyer par message. Les autres personnes de la table le scannent avec leur téléphone pour s'inscrire elles-mêmes et choisir leurs chansons : le bar n'a plus à montrer le QR à chacun. ✕ la replie en une ligne, le lien « Faire scanner ma table », en haut de « Ma table » ; elle l'est aussi à la prochaine ouverture de la page.
 
@@ -316,7 +340,7 @@ Le groupe **« En solo »** sert aux clients venus seuls. Il n'a **pas de nombre
 
 Un prénom déjà pris est refusé : « Ce prénom est déjà inscrit. Si c’est toi, touche « Déjà inscrit ? J’ai un code » ; sinon ajoute l’initiale de ton nom (ex. Marie L.). » Une personne qui tape son propre prénom sur un nouveau téléphone reprend ainsi son profil par le code au lieu de s'inscrire deux fois.
 
-Quand la personne de ce prénom ne peut pas être reprise depuis ce téléphone (marquée partie, ou dans un autre groupe « En solo »), le téléphone ne parle pas du code : « Ce prénom est déjà inscrit. Ajoute l’initiale de ton nom (ex. Marie L.). Si c’est bien toi, demande au bar. » (une personne partie se réactive dans « Repères »).
+Quand la personne de ce prénom ne peut pas être reprise depuis ce téléphone (marquée partie, ou dans un autre groupe « En solo »), le téléphone ne parle pas du code : « Ce prénom est déjà inscrit. Ajoute l’initiale de ton nom (ex. Marie L.). Si c’est bien toi, demande au bar. » (une personne partie se réactive dans « Repères »). Si la personne de ce prénom est partie ce soir, le téléphone demande d'abord « JP est parti tout à l’heure. C’est toi ? » : « Oui, je suis de retour » lui rend sa place et ses chansons ; « Non » demande l'initiale. À une table, c'est la même question. Ses « Déjà chantées » restent sur son téléphone habituel.
 
 Pendant la reprise par code, le titre de la fenêtre devient « Récupérer mes chansons » ; « Retour » rend « Bienvenue ! Quel est ton prénom ? ».
 
@@ -332,9 +356,9 @@ Un « Solo 3 » ouvert par un autre QR individuel, lui, n'est jamais remplacé :
 
 De même, si quelqu'un reprend son profil (code, QR de reprise) sur un navigateur qui avait ouvert par erreur le QR individuel d'une autre personne, ce « Solo 3 » reste : son vrai propriétaire le retrouve en scannant son papier.
 
-Le téléphone d'une personne marquée partie qui ouvre un QR individuel neuf lit « Cette personne a été marquée partie. Demande au bar de la réactiver. » : réactive-la, ou donne-lui un QR de reprise. Un ancien téléphone de cette personne (elle était passée sur un autre) lit « Ce téléphone a déjà un prénom inscrit. ». Si le prénom n'avait pas encore été donné, la reprise se fait sans question.
+Une personne marquée partie qui scanne un QR individuel neuf, avec le même navigateur, est de retour aussitôt : même ligne, mêmes passages, « Te revoilà, JP. », et ses chansons reviennent dans la file. Un ancien téléphone de cette personne (elle était passée sur un autre) devient une nouvelle personne. Si le prénom n'avait pas encore été donné, la reprise se fait sans question.
 
-Marquer une personne partie tue sa clé pour de bon : tant qu'elle est partie, sur n'importe quel téléphone, la page dit « Cette personne a été marquée partie. Demande au bar de la réactiver. » ; réactivée, son téléphone retrouve ses droits, mais son QR individuel ne la retrouve plus (« Ce QR personnel n’est plus valable. Demande au bar un QR de reprise. ») : si elle a perdu sa page, donne-lui un QR de reprise. La clé ne sert pas non plus à la soirée suivante.
+Une personne marquée partie qui rescanne son QR individuel sur son téléphone est de retour aussi. Si elle a gardé sa page ouverte, elle lit « Le bar t’a noté parti. » et touche « Je suis toujours là ». Sur un autre téléphone, elle lit « Tu es noté parti. Si tu es là, demande un nouveau QR au bar. » : donne-lui un QR individuel neuf. Si tu touches « Réactiver », son téléphone retrouve ses droits, mais son QR individuel ne la retrouve plus (« Ce QR personnel n’est plus valable. Demande au bar un QR de reprise. ») : si elle a perdu sa page, donne-lui un QR de reprise. La clé ne sert pas non plus à la soirée suivante.
 
 Ouverte depuis l'appareil photo d'Instagram, de Snapchat ou d'une autre application, la page conseille « Pour retrouver cette page plus tard, ouvre-la dans ton navigateur : menu ⋯ → « Ouvrir dans le navigateur » (Safari ou Chrome). ». Après une reprise par code ou par « QR de reprise », l'adresse ne garde plus la clé : la page conseille alors « Pour retrouver cette page, rescanne le même QR depuis la même application, ou demande au bar un QR de reprise. ».
 
@@ -372,7 +396,7 @@ Si elle a déjà donné un prénom à ce nouveau chanteur, marque d'abord ce dou
 
 Une place « Solo N » de l'événement encore sans prénom ni titre que tu marques « Parti » dans « Repères » disparaît sans trace, comme quand l'invité la quitte lui-même : il n'y a rien à réactiver, et s'il est encore là, il rescanne le QR de l'événement pour retrouver une nouvelle place. La confirmation dit « Retirer la place « Solo N » ? » (si l'invité a donné son prénom entre-temps, rien ne change et le bar lit « Cette place vient de recevoir un prénom : vérifie avant de la marquer partie. »), et sa page affiche « Ta place sans prénom a été retirée. Rescanne le QR de l’événement pour en avoir une nouvelle, ou demande au bar. ».
 
-Une personne marquée partie qui rescanne le QR de l'événement dans son navigateur lit « Cette personne a été marquée partie. Demande au bar de la réactiver. » (même message si elle rouvre sa page) : touche « Réactiver » sur sa ligne dans « Repères ».
+Une personne marquée partie qui rescanne le QR de l'événement dans son navigateur est de retour aussitôt. Si elle rouvre seulement sa page, elle touche « Je suis toujours là ».
 
 **Événement privé : renouveler, arrêter.** « Renouveler le QR » (après confirmation) : l'ancien QR, affiché ou imprimé, ne marche plus ; les personnes déjà inscrites gardent leur accès. Une personne inscrite avec un prénom qui rescanne l'ancien QR dans le même navigateur retrouve sa page (même si elle l'avait perdue), y compris mode coupé ; l'ancien QR ne crée plus personne.
 
@@ -670,7 +694,7 @@ La demande s'affiche en grand sur le téléphone, avec son et vibration, tant qu
 
 Si une personne doit partir, le bar peut toucher « Priorité » : son titre avance parmi les titres non encore envoyés à KaraFun. Pour un départ réel, « Repères » → « Parti » sur sa ligne retire ses titres restants tout en conservant sa fiche.
 
-Si elle revient, le bar touche « Réactiver » ; son historique est conservé et son téléphone retrouve ses droits. Réactivé, un soliste venu par un QR individuel ne peut plus s'en servir (le message du bar le rappelle) : s'il a perdu sa page, donne-lui un QR de reprise. Si la table est pleine, ajuste d'abord son effectif.
+Si elle revient, elle scanne un QR, celui de sa table ou un QR neuf en solo. Ou, sur sa page restée ouverte, elle touche « Je suis toujours là ». Ses passages sont conservés et ses chansons reviennent, dans leur ordre : elle garde l'attente qu'elle avait déjà faite, et le temps de son absence ne compte pas. Un duo revient en solo, à reproposer. « Réactiver » fait la même chose depuis la page du bar. Réactivé, un soliste venu par un QR individuel ne peut plus s'en servir (le message du bar le rappelle) : s'il a perdu sa page, donne-lui un QR de reprise. Si la table est pleine, ajuste d'abord son effectif.
 
 ### « Pas prêt »
 

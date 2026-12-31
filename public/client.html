@@ -352,6 +352,23 @@
   .client .sung-list .song-artist { overflow-wrap: anywhere; }
   .client .sung-list .sung-remove { flex: none; width: 44px; min-height: 44px; padding: 0; text-align: center; color: var(--muted); }
   .client .sung-tools { display: grid; gap: 8px; margin-top: 16px; }
+  .client .sung-joined { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+  .client .sung-joined span { flex: 1 1 12em; }
+  .client .sung-joined .btn { min-height: 44px; }
+  .client .kept-note { margin: 10px 0 0; }
+  .client .arrived { margin: 0 0 12px; padding: 12px 16px 2px; }
+  .client .arrived b { display: block; }
+  .client .arrived .link-btn { min-height: 44px; padding: 0; font-size: 13px; }
+  .client .known-box { border-color: var(--accent); }
+  .client .known-box p { margin: 0 0 12px; }
+  .client .known-box p:last-child { margin: 12px 0 0; }
+  .client .known-box #knownDone, .client .known-box [data-known-other]:not([hidden]) + p { margin: 0; }
+  .client .known-box .known-line { margin: 4px 0 0; }
+  .client .known-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .client .known-line { margin: 8px 0 4px; }
+  .client .known-line .link-btn, .client .link-btn.known-line { min-height: 44px; padding: 0 8px; font-size: 13px; }
+  .client .link-btn.known-line { padding: 0; }
+  .client .known-find, .client #knownHereNo { margin-top: 10px; }
   .client .catalog-list .song-row.picked { color: var(--ok); }
   /* Durée maximale du bar dépassée : pochette et titre grisés ; la ligne « 6:12 · trop long » garde son contraste. */
   .client .catalog-list .too-long .cover, .client .catalog-list .too-long .song-title, .client .catalog-list .too-long b { opacity: .55; }
@@ -408,6 +425,8 @@
   .client .name-gate-panel .btn { margin-top: 14px; }
   .client .name-gate-claim-people { display: grid; gap: 8px; margin-top: 10px; }
   .client .name-gate-claim-people .btn { margin-top: 0; }
+  /* « C’est toi ? » : devant la fenêtre du prénom. */
+  .client .sheet.over-gate { z-index: 29; }
   /* Page d'une table : QR à faire scanner, toute la table dans une fiche. */
   .client .invite-card .row h2 { margin: 0; }
   .client .table-all-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
@@ -492,6 +511,22 @@
   <div id="closingBox" class="card notice closing-box" role="status" hidden></div>
 
   <section id="tab-table" role="tabpanel" aria-labelledby="nav-table">
+    <div id="arrivedBox" class="card arrived" hidden><b id="arrivedText" role="status"></b><button type="button" class="link-btn" id="arrivedNot" data-i18n>Ce n’est pas toi ?</button></div>
+    <div id="knownBox" class="card known-box" role="region" aria-labelledby="knownHeading" hidden>
+      <h2 id="knownHeading" aria-live="polite"></h2>
+      <div id="knownAsk">
+        <p class="small" id="knownAuto" data-i18n>Ici, c’est automatique : la prochaine fois, scanne un QR et tu es inscrit.</p>
+        <div class="known-actions"><button type="button" class="btn" id="knownYes" data-i18n>Oui</button><button type="button" class="btn" id="knownNo" data-i18n>Non merci</button></div>
+        <button type="button" class="link-btn known-line" data-known-other hidden data-i18n>Déjà fait dans un autre navigateur ? On te retrouve</button>
+        <p class="tiny muted" data-i18n>Ton visage ne quitte pas ton téléphone.</p>
+      </div>
+      <div id="knownHere" hidden><button type="button" class="btn wide" data-known-other data-i18n>On te retrouve</button><button type="button" class="btn ghost wide" id="knownHereNo" data-i18n>Non merci</button></div>
+      <div id="knownSame" hidden>
+        <p class="small" id="knownSameText"></p>
+        <div class="known-actions"><button type="button" class="btn" data-known-same="yes" data-i18n>Oui</button><button type="button" class="btn" data-known-same="no" data-i18n>Non</button></div>
+      </div>
+      <p id="knownDone" class="small" role="status" hidden></p>
+    </div>
     <div id="signalsBox" class="card signals" hidden>
       <button type="button" class="btn small" id="signalsToggle" aria-pressed="true"></button>
       <button type="button" class="btn small ghost" id="alertsToggle" data-i18n>Activer les notifications</button>
@@ -503,6 +538,11 @@
       <p id="transferText" class="small"></p>
       <div class="sheet-actions" id="transferActions"></div>
     </div>
+    <div id="goneBox" class="card" role="region" aria-labelledby="goneHeading" hidden>
+      <h2 id="goneHeading"></h2>
+      <p id="goneText" class="small" data-i18n>Tes passages et tes chansons de ce soir sont gardés.</p>
+      <div class="sheet-actions" id="goneActions"></div>
+    </div>
     <div id="joinBox" class="card" hidden>
       <h2 id="joinHeading" data-i18n>Bienvenue à ta table !</h2>
       <p id="joinIntro" class="muted small intro" data-i18n>Inscris-toi, puis choisis tes chansons.</p>
@@ -511,6 +551,9 @@
         <label class="field" for="firstName" id="joinNameLabel" data-i18n>Prénom de la première personne</label>
         <input id="firstName" type="text" maxlength="24" autocomplete="given-name" required placeholder="Ex. Marie" data-i18n-attr="placeholder">
         <button class="btn primary wide" type="submit" id="joinSubmit" style="margin-top:12px" data-i18n>Commencer</button>
+        <button type="button" class="btn wide known-find" data-known-find hidden data-i18n>Déjà venu ? On te retrouve</button>
+        <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
+        <p class="tiny muted kept-note" data-demo hidden data-i18n>Soirée fictive : ton prénom et tes chansons s’effacent à la fin.</p>
       </form>
       <button type="button" class="link-btn join-others" id="joinOthers" hidden data-i18n>Déjà inscrit par un autre téléphone ?</button>
     </div>
@@ -535,6 +578,7 @@
         <p class="small muted" id="quickSongIntro" data-i18n>Sélectionne la personne qui chantera.</p>
         <div id="quickSongActions" class="quick-song-actions"></div>
       </div>
+      <button type="button" class="btn wide" id="sungHome" style="margin:10px 0 12px" hidden data-i18n>Mes chansons déjà chantées</button>
       <div class="card" id="claimBox" hidden>
         <h2 id="claimHeading" data-i18n>Déjà inscrit à cette table ?</h2>
         <p id="claimIntro" class="muted small intro" data-i18n>Ton prénom est déjà inscrit ? Demande au bar ou à ton ancien téléphone un code de reprise à 4 chiffres.</p>
@@ -558,6 +602,11 @@
           <button type="button" class="btn small ghost" id="phoneRequestCancel" data-i18n>Annuler la demande</button>
         </div>
       </div>
+      <!-- « On te reconnaît la prochaine fois » : ce qui en reste une fois la carte partie. -->
+      <p class="small muted known-line" id="knownLine" hidden><span data-i18n>On te retrouve aussi sur un autre téléphone.</span> <button type="button" class="link-btn" id="knownRemove" data-i18n>Retirer</button></p>
+      <button type="button" class="link-btn known-line" id="knownOther" data-known-other hidden data-i18n>Déjà fait dans un autre navigateur ? On te retrouve</button>
+      <button type="button" class="link-btn known-line" id="knownLink" hidden data-i18n>Me retrouver sur un autre téléphone</button>
+      <p class="small muted known-line" id="keptLine" hidden><span data-i18n>Ton prénom est gardé pour ta prochaine venue.</span> <button type="button" class="link-btn" id="keptStop" data-i18n>Ne plus rien garder</button></p>
       <!-- Replié sous les fiches (E6), sans cadre : son titre fait une ligne. -->
       <details class="add-person" id="addPersonBox">
         <summary data-i18n>Ajouter une personne sans téléphone</summary>
@@ -652,12 +701,15 @@
       </div>
     </div>
     <h2 id="nameGateTitle" tabindex="-1" data-i18n>Bienvenue ! Quel est ton prénom ?</h2>
-    <p id="nameGateIntro" class="small muted" data-i18n>Il s’affiche dans la file et sur l’écran du bar quand c’est ton tour.</p>
+    <p id="nameGateIntro" class="small muted" data-i18n>Ton prénom s’affiche dans la file et sur l’écran du bar quand c’est ton tour.</p>
     <form id="nameGateForm">
       <label class="field" for="nameGateInput" data-i18n>Ton prénom</label>
       <input id="nameGateInput" type="text" maxlength="24" autocomplete="given-name" required placeholder="Ex. Marie" data-i18n-attr="placeholder">
       <p id="nameGateError" class="notice warn small" role="alert" hidden></p>
       <button class="btn primary wide" type="submit" data-i18n>Valider</button>
+      <button type="button" class="btn wide known-find" data-known-find hidden data-i18n>Déjà venu ? On te retrouve</button>
+      <p class="tiny muted kept-note" hidden data-i18n>Le bar garde ton prénom et tes chansons pour ta prochaine venue.</p>
+      <p class="tiny muted kept-note" data-demo hidden data-i18n>Soirée fictive : ton prénom et tes chansons s’effacent à la fin.</p>
     </form>
     <button type="button" class="link-btn join-others" id="nameGateClaimLink" data-i18n>Déjà inscrit ? J’ai un code</button>
     <div id="nameGateClaim" hidden></div>
@@ -1620,6 +1672,7 @@
       leaveSheetStep();
       await within(left, 1000);
     }
+    try { sessionStore()?.setItem('kfScan', String(Date.now())); } catch (_) { /* Stockage désactivé. */ }
     location.replace(href);
   }
 
@@ -1977,7 +2030,9 @@
   // Une fiche ouverte, elle, garde la page lisible, mais comme elles la tient en
   // place : sans cela, la page défilait derrière et se retrouvait ailleurs.
   function syncBackground() {
-    const modal = !$('nameGate').hidden ? 'nameGate' : !$('attention').hidden ? 'attention' : '';
+    const overGate = !!againSheet && !$('nameGate').hidden && !$('sheet').hidden;
+    $('sheet').classList.toggle('over-gate', overGate);
+    const modal = overGate ? 'sheet' : !$('nameGate').hidden ? 'nameGate' : !$('attention').hidden ? 'attention' : '';
     document.body.classList.toggle('held', !!modal || !$('sheet').hidden);
     for (const node of document.body.children) {
       if (node.tagName === 'SCRIPT' || node.id === 'toast') continue;
@@ -2206,9 +2261,11 @@
     // invitation), sans les confirmations demandées par la page.
     const waiting = state ? pendingActions({ withSnoozed: true }).filter(item => item.kind !== 'confirm').length : 0;
     const solo = !!state?.table?.individual;
-    $('navTableBadge').hidden = !waiting;
-    $('navTableBadge').textContent = waiting ? String(waiting) : '';
-    $('nav-table').setAttribute('aria-label', !waiting ? (solo ? t('Mes titres') : t('Ma table'))
+    // Sans demande : la carte « On te reconnaît la prochaine fois », vue d'un autre onglet.
+    const card = !waiting && !$('knownBox').hidden && !$('knownAsk').hidden && activeTab !== 'table';
+    $('navTableBadge').hidden = !waiting && !card;
+    $('navTableBadge').textContent = waiting ? String(waiting) : card ? '1' : '';
+    $('nav-table').setAttribute('aria-label', card ? (solo ? t('Mes titres, une question') : t('Ma table, une question')) : !waiting ? (solo ? t('Mes titres') : t('Ma table'))
       : solo ? tp(waiting, 'Mes titres, {n} demande en attente', 'Mes titres, {n} demandes en attente')
         : tp(waiting, 'Ma table, {n} demande en attente', 'Ma table, {n} demandes en attente'));
   }
@@ -2634,9 +2691,9 @@
         song: { songId: song.songId, title: song.title, artist: song.artist, duration: song.duration }, ...(note ? { note } : {}) });
       closeSheet();
       targetPersonId = personId;
+      setTab('table'); // avant le relevé : un onglet touché pendant ce temps reste ouvert
       await refresh();
-      setTab('table');
-      goToPerson(personId, { show: true });
+      if (activeTab === 'table') goToPerson(personId, { show: true });
       addedToast(result, t('Duo ouvert : toute la salle peut postuler pour chanter avec {name}.', { name: person.name }));
     });
   }
@@ -2735,6 +2792,10 @@
       if (over && !path.startsWith('/api/state?')) setTimeout(() => refresh(), 0);
       // Prénom déjà pris : sa personne se reprend-elle d'ici (code à 4 chiffres) ?
       error.recoverable = data.recoverable === true;
+      // Ou une personne partie ce soir porte-t-elle ce prénom ?
+      error.gone = data.gone;
+      // Le prénom de sa propre personne, inscrite ailleurs ce soir, est pris ici.
+      error.me = data.me === true;
       // Lien mort : l'adresse de la place de ce téléphone, inscrit ailleurs ce soir.
       error.place = data.place;
       error.next = data.next || data.bar?.next;
@@ -2814,6 +2875,7 @@
       // Page neuve sur ce même téléphone (icône de l'écran d'accueil, autre
       // navigateur) : ses personnes lui sont rendues.
       for (const { id, token } of list(data.restored)) savePersonToken(id, token);
+      linkIcon();
       if (phoneLink) phoneLinkMissed = data.phoneLink?.lost || data.phoneLink?.kept ? data.phoneLink : null;
       // Réponses données avant cette lecture : l'état les montre déjà.
       for (const [key, at] of answered) if (at <= startedAt) answered.delete(key);
@@ -2847,6 +2909,8 @@
         const person = list(data.tablePeople).find(item => String(item.id) === id && item.active !== false);
         if (person) movedAway.push(person.name);
       }
+      // Réunie à une autre fiche de la même personne, tenue par un autre navigateur.
+      if (changed) movedAway.push(...list(data.folded));
       if (changed) try { localStorage.setItem(tokensKey, JSON.stringify(personTokens)); } catch (_) {}
       const transferText = movedAway.length ? t('La gestion de {names} est passée sur un autre téléphone.', { names: movedAway.join(', ') }) : '';
       if (transferText) toast(transferText);
@@ -3029,8 +3093,93 @@
     openPersonalEntry();
     render();
   }
+  // Ouvrir la page par un QR, c'est être de retour. Rechargée, retrouvée par Retour,
+  // rouverte par le navigateur avec ses onglets, ou lancée par son icône, elle ne ramène
+  // personne : le bouton « Je suis toujours là » le fait. Le lecteur de la page
+  // (openPlace), lui, est un scan. La page d'un QR imprimé dit elle-même si elle en vient d'un
+  // (kfScan : l'heure du scan, ou « 0 »).
+  const ARRIVAL_MS = 10 * 60000;
+  const freshScan = (() => {
+    const store = sessionStore(), key = `kfOuverte:${location.pathname}${location.search || ''}`;
+    let seen = false, scanned = null;
+    try { seen = !!store?.getItem(key); scanned = store?.getItem('kfScan') ?? null; store?.removeItem('kfScan'); store?.setItem(key, '1'); } catch (_) { /* Stockage désactivé. */ }
+    if (scanned !== null) return Date.now() - Number(scanned) < ARRIVAL_MS;
+    const icon = navigator.standalone === true || !!window.matchMedia?.('(display-mode: standalone)')?.matches;
+    return !seen && !icon && !['reload', 'back_forward'].includes(window.performance?.getEntriesByType?.('navigation')?.[0]?.type);
+  })();
+  // Un scan inscrit tant que sa page reste sous les yeux : cachée plus de dix minutes, ou
+  // un prénom écrit à la main, elle n'inscrit plus personne toute seule.
+  let scanLive = freshScan, scanHidden = document.hidden ? Date.now() : 0;
+  document.addEventListener('visibilitychange', () => {
+    if (scanHidden && Date.now() - scanHidden > ARRIVAL_MS) scanLive = false;
+    scanHidden = document.hidden ? scanHidden || Date.now() : 0;
+  });
+  $('firstName').addEventListener('input', () => { scanLive = false; });
+  // Ce navigateur a déjà servi ici : sa place arrive, ou il est inscrit à son prénom. Une
+  // demande à la fois ; la table ne peut pas l'accueillir, le relevé dira quand réessayer.
+  let arriving = false, arrivalName = false;
+  const arrivalNear = () => arriving || (scanLive && !document.hidden && state?.direct === 'ready' && !transferLink && !phoneLink);
+  async function arriveByScan() {
+    if (arriving || !arrivalNear()) return;
+    arriving = true;
+    let refused = null;
+    try { await settleArrival(await post('/api/table/known/back', {})); }
+    catch (error) { refused = error; }
+    arriving = false;
+    // Réseau coupé, table pleine entre-temps : le relevé suivant réessaie.
+    if (refused?.status && !['TABLE_FULL', 'NEED_HEADCOUNT', 'MOVE_LATER'].includes(refused.code)) {
+      scanLive = false;
+      sayRefused(refused);
+    }
+    if (refused) render();
+  }
+  function sayRefused(error) {
+    if (error.me) arrivalName = true;
+    if (error.gone) { askAgain(error.gone, { name: $('firstName').value || state.usualName, refused: () => toast(error.message, true) }); return; }
+    if (error.code !== 'KEY_REFUSED') toast(error.message, true);
+  }
+  async function settleArrival(result) {
+    if (result.place) { location.replace(result.place); return; }
+    scanLive = arrivalName = false;
+    for (const { id, token } of [result, ...list(result.others)]) savePersonToken(id, token);
+    if (eventPlaceId) rememberEventPlace('');
+    $('firstName').value = $('nameGateInput').value = '';
+    await refresh();
+    const more = [result.songs || list(result.alone).length || list(result.lost).length || !state.arrived ? backText(result) : '',
+      result.stay ? t('Toujours à {table}, avec ce téléphone : {names}.', { table: result.table, names: listNames(result.stay) }) : ''].filter(Boolean);
+    if (more.length) toast(more.join(' '));
+  }
+  function renderArrived() {
+    const came = state.arrived, solo = !!state.table?.individual, table = tableLabel(state.table) || t('Table {id}', { id: tableId });
+    $('arrivedBox').hidden = !came;
+    if (!came) return;
+    const text = [t('Te revoilà, {name}.', { name: came.name }), !came.moved ? '' : solo ? t('Tu es en solo.') : /^Table /.test(table) ? t('Tu es à la {table}.', { table }) : t('Tu es à cette table : {table}.', { table })].filter(Boolean).join(' ');
+    if ($('arrivedText').textContent !== text) $('arrivedText').textContent = text;
+  }
+  $('arrivedNot').addEventListener('click', () => perform($('arrivedNot'), async () => {
+    const id = String(state.arrived.person), result = await post('/api/table/known/undo', { personId: id });
+    scanLive = false;
+    // Elles retournent à leur table : cette page ne les suit pas.
+    for (const person of managedPeople()) forgetToken(String(person.id));
+    prefilled.add('firstName').add('nameGateInput');
+    $('firstName').value = $('nameGateInput').value = '';
+    if (result.id) savePersonToken(result.id, result.token);
+    await refresh();
+  }));
+  // QR de la table rescanné par une personne notée partie, seule de ce téléphone.
+  let returnTried = false;
+  async function returnByScan() {
+    if (arrivalNear()) { arriveByScan(); return; }
+    if (returnTried) return;
+    returnTried = true;
+    const [person, more] = list(state.gone);
+    if (!freshScan || state.table?.individual || !person || more || managedPeople().length || transferLink) return;
+    try { await comeBack(person.id); }
+    catch (error) { if (error.status) toast(error.message, true); }
+  }
   async function openPersonalEntry() {
-    if (!state.table?.individual || entry.status) return;
+    returnByScan();
+    if (!state.table?.individual || (entry.status && entry.status !== 'later')) return;
     // Son chanteur est déjà sur ce téléphone : le QR d'événement n'a plus
     // d'objet. Un chanteur marqué parti (doublon), ou une place encore sans
     // prénom (QR de l'événement rescanné ailleurs), n'empêche pas le QR
@@ -3038,16 +3187,20 @@
     // l'événement demande quand même : le serveur répond « marquée partie ».
     if (soloInvitation ? managedPeople().filter(person => !person.nameRequired).length : managedPeople().length) {
       if (eventToken) forgetEventToken();
+      // Notée partie plus tard, cette page restée ouverte ne la ramène pas toute seule.
+      entry.status = 'done';
       return;
     }
     // QR de l'événement renouvelé ou coupé : la demande part quand même, un
     // inscrit de ce navigateur y retrouve sa place ; sinon le refus dit « QR
     // plus actif ».
+    if (!freshScan && list(state.gone).length) { entry.status = 'done'; return; }
     const path = soloInvitation ? '/api/table/solo/open' : eventToken ? '/api/table/enter' : '';
-    if (!path) return;
+    if (!path || document.hidden) return; // une page que personne ne regarde n'inscrit personne
     entry = { status: 'pending', recover: null, error: '' };
     try {
-      const result = await post(path, soloInvitation ? { invitation: soloInvitation } : { event: eventToken });
+      const result = await post(path, { ...(soloInvitation ? { invitation: soloInvitation } : { event: eventToken }), ...(scanLive ? {} : { scan: false }) });
+      if (result.place) { location.replace(result.place); return; }
       if (!result.recover) {
         entry.status = 'done';
         savePersonToken(result.id, result.token);
@@ -3057,7 +3210,10 @@
           forgetEventToken();
           if (result.nameRequired) rememberEventPlace(result.id);
         }
+        if (result.returned) { await settleArrival(result); return; }
         await refresh();
+        // Son prénom habituel est pris, ou l'événement est complet.
+        if (result.refused) setNameGateMessage(() => serverText(result.refused) || result.refused);
         return;
       }
       // Même QR ouvert sur un autre navigateur : « C'est bien toi ? »
@@ -3076,6 +3232,9 @@
           entry.status = '';
           openPersonalEntry();
         }, delay);
+      } else if (error.code === 'MOVE_LATER') {
+        // Réessayé au relevé suivant, page à l'écran.
+        entry = { status: 'later', recover: null, error: '' };
       } else {
         // Message gardé dans sa forme traduisible : il suit le changement de
         // langue. Le code dit si « Réessayer » peut servir (pas pour une clé morte).
@@ -3089,6 +3248,8 @@
   // Navigateur intégré à une application (scanner d'Instagram, de Snapchat…) :
   // la page s'y perd facilement, mieux vaut l'ouvrir dans son navigateur.
   const inAppBrowser = /\b(?:Instagram|FBAN|FBAV|FB_IAB|Snapchat|TikTok|musical_ly)\b|; wv\)/i.test(String(navigator.userAgent || ''));
+
+  readKnown();
 
   // Nom et logo du bar : au même endroit dans l'en-tête et dans la fenêtre du
   // prénom, qui le recouvre. Touchés seulement s'ils changent.
@@ -3127,7 +3288,17 @@
     $('tableName').textContent = tableName;
     // Le nom de la table est déjà en en-tête : l'accueil ne le répète pas
     // (« Bienvenue à Table 1 ! » se lisait mal, quel que soit le nom).
-    $('joinHeading').textContent = individual ? t('Bienvenue') : t('Bienvenue à ta table !');
+    const gone = list(state.gone);
+    $('joinHeading').textContent = individual ? t('Bienvenue') : gone.length ? t('Inscrire quelqu’un d’autre') : state.usualName ? t('Te revoilà !') : t('Bienvenue à ta table !');
+    $('joinIntro').hidden = gone.length > 0;
+    renderGone(gone, owned);
+    renderArrived();
+    // Il entre tout seul : ni prénom ni bouton à l'écran, même un instant.
+    const entering = !individual && !owned.length && (arrivalNear() || (scanLive && state.direct === 'later'));
+    $('joinForm').hidden = entering;
+    $('joinIntro').textContent = !entering ? t('Inscris-toi, puis choisis tes chansons.') : state.direct === 'later' ? t('Une chanson est déjà dans KaraFun : ta place suivra juste après.') : t('Un instant : ouverture de ton QR…');
+    if (entering) $('joinIntro').hidden = false;
+    if (!individual && !owned.length && !gone.length) prefillName($('firstName'));
     $('navTableLabel').textContent = individual ? t('Mes titres') : t('Ma table');
     $('quickSongBox').classList.toggle('solo-song-cta', individual);
     $('quickSongHeading').hidden = individual;
@@ -3136,16 +3307,17 @@
     // Table déjà commencée : un nouveau téléphone la rejoint avec son prénom.
     $('joinNameLabel').textContent = people.length ? t('Ton prénom') : t('Prénom de la première personne');
     $('joinSubmit').textContent = people.length ? t('Rejoindre la table') : t('Commencer');
-    $('joinOthers').hidden = !people.length;
+    $('joinOthers').hidden = !people.length || entering;
     $('peopleHeading').textContent = individual ? t('Mes chansons') : t('Mes chanteurs');
     $('peopleCard').hidden = individual && owned.length === 0;
     $('waitingLabel').textContent = individual ? t('Mes chansons à choisir') : t('À notre table, sans chanson');
     // « En solo » s'inscrit par son QR (fenêtre de prénom) : jamais ce formulaire.
     $('joinBox').hidden = individual || owned.length > 0;
-    $('headcountNotice').hidden = individual || (!!state.table?.headcount && !full);
+    $('headcountNotice').hidden = individual || entering || (!!state.table?.headcount && !full);
     $('headcountNotice').textContent = full ? t('Table complète. Demande au bar d’ajouter une place.')
       : t('Le bar doit d’abord indiquer combien de personnes sont à cette table.');
-    $('joinSubmit').disabled = !state.table?.headcount || full;
+    // Complète avec une personne partie : c'est peut-être elle, sur un autre navigateur.
+    $('joinSubmit').disabled = !state.table?.headcount || (full && !people.some(person => person.active === false));
     $('tableBox').hidden = !individual && owned.length === 0;
     const others = individual ? [] : people.filter(person => person.active && !manages(person.id));
     // Reprise par code : sur une table, depuis « Voir toute la table » seulement.
@@ -3210,9 +3382,57 @@
     } else if (state.catalogAvailable === false && activeTab === 'catalog' && catalogMode === 'categories' && !categories.length) {
       showCatalogView(catalogMessage(catalogOffText));
     }
+    renderKnown();
     const freshInfo = renderInfos();
     signalAttention(renderAttention(), freshInfo);
     renderNameGate();
+    renderFind();
+  }
+
+  // Personnes notées parties que ce téléphone gérait, à une table ou « En solo » : un
+  // geste, et elles reviennent.
+  let goneShown = '';
+  const backButton = (person, alone) => `<button type="button" class="btn primary" data-come-back="${esc(person.id)}">${esc(alone ? t('Je suis toujours là') : t('{name} est toujours là', { name: person.name }))}</button>`;
+  function renderGone(gone, owned) {
+    $('goneBox').hidden = !gone.length;
+    const key = JSON.stringify([lang, gone, owned.length]);
+    if (key === goneShown) return;
+    goneShown = key;
+    if (!gone.length) { $('goneActions').innerHTML = ''; return; }
+    const alone = gone.length === 1 && !owned.length;
+    $('goneHeading').textContent = !alone ? t('Notés partis : {names}', { names: listNames(gone.map(person => person.name)) })
+      : gone[0].self ? t('Tu es noté parti.') : t('Le bar t’a noté parti.');
+    $('goneText').hidden = !alone;
+    $('goneActions').innerHTML = gone.map(person => backButton(person, alone)).join('');
+  }
+  async function comeBack(personId) {
+    const result = await post('/api/table/person/return', { personId });
+    savePersonToken(result.id, result.token);
+    await refresh();
+    welcomeBack(result);
+  }
+  // Ses chansons d'avant : revenues dans la file, sauf un duo (à reproposer) et ce que les
+  // règles du bar refusent maintenant.
+  function welcomeBack({ name, songs = 0, alone = [], lost = [] }) {
+    toast(backText({ name, songs, alone, lost }));
+  }
+  function backText({ name, songs = 0, alone = [], lost = [] }) {
+    return [t('Te revoilà, {name}.', { name }),
+      songs ? tp(songs, '{n} chanson de retour dans la file.', '{n} chansons de retour dans la file.') : '',
+      alone.length ? t('En solo pour l’instant, repropose le duo : {titles}.', { titles: alone.join(', ') }) : '',
+      lost.length ? t('À rechoisir : {titles}.', { titles: lost.join(', ') }) : ''].filter(Boolean).join(' ');
+  }
+  for (const id of ['goneActions', 'catalogAccessActions']) $(id).addEventListener('click', event => {
+    const button = event.target.closest('[data-come-back]');
+    if (button) perform(button, () => comeBack(button.dataset.comeBack));
+  });
+  // Prénom habituel de ce téléphone, écrit une seule fois : il reste modifiable, et le
+  // champ ne prend pas le curseur.
+  const prefilled = new Set();
+  function prefillName(input) {
+    if (!state.usualName || prefilled.has(input.id)) return;
+    prefilled.add(input.id);
+    if (!input.value) input.value = state.usualName;
   }
 
   // Prochain karaoké : date du bar, écrite dans la langue du téléphone ; vide sans elle.
@@ -3262,13 +3482,16 @@
     if (individual) {
       // QR ouvert (individuel ou d'événement) : la page s'en charge seule.
       const opening = entry.status === 'pending' || (!entry.status && (soloInvitation || eventToken));
-      const explanation = entry.status === 'failed' ? entry.error()
+      const gone = owned.length ? [] : list(state.gone);
+      const explanation = gone.length ? $('goneHeading').textContent
+        : entry.status === 'failed' ? entry.error()
+        : entry.status === 'later' ? t('Une chanson est déjà dans KaraFun : ta place suivra juste après.')
         : entry.status === 'retry' ? t('Beaucoup d’arrivées en même temps : nouvel essai dans un instant…')
         : entry.status === 'recover' ? t('Ce QR personnel est celui de {name}. Touche « Récupérer mes chansons » pour les retrouver sur ce téléphone.', { name: entry.recover.name })
           : opening ? t('Un instant : ouverture de ton QR…')
-            // Ce téléphone ne gère que des personnes marquées parties : seul le bar les réactive.
+            // Ce téléphone ne gère que des personnes notées parties : un nouveau QR les ramène.
             : !owned.length && list(state.tablePeople).some(person => person.active === false && manages(person.id))
-              ? t('Cette personne a été marquée partie. Demande au bar de la réactiver.')
+              ? t('Tu es noté parti. Si tu es là, demande un nouveau QR au bar.')
             : eventToken ? t('Ce QR d’événement n’est plus actif. Demande au bar.')
               // Place sans prénom retirée : « Parti » du bar ou QR renouvelé, la page
               // ne sait pas lequel. Rescanner le QR en donne une nouvelle (un QR
@@ -3276,15 +3499,15 @@
               : eventPlaceLost() ? t('Ta place sans prénom a été retirée. Rescanne le QR de l’événement pour en avoir une nouvelle, ou demande au bar.')
               : t('Pour t’inscrire, demande au bar un QR individuel. Ce lien commun permet de consulter la file ou de reprendre tes chansons.');
       // Clé personnelle morte (SOLO_KEY_REVOKED) ou personne déplacée à une
-      // table (PERSON_MOVED) : réessayer ne servirait à rien, seul un QR de
-      // reprise du bar rend l'accès.
-      const actions = `${recoveryPeople.length ? `<button type="button" class="btn" data-access-go="claim">${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'recover'
-        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && !['SOLO_KEY_REVOKED', 'PERSON_MOVED'].includes(entry.code)
+      // table (PERSON_MOVED), personne notée partie (PERSON_LEFT) : réessayer ne
+      // servirait à rien, seul un QR du bar rend l'accès.
+      const actions = gone.length ? gone.map(person => backButton(person, gone.length === 1)).join('') : `${recoveryPeople.length ? `<button type="button" class="btn" data-access-go="claim">${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'recover'
+        ? `<button type="button" class="btn primary" data-key-claim>${esc(t('Récupérer mes chansons'))}</button>` : ''}${entry.status === 'failed' && !['SOLO_KEY_REVOKED', 'PERSON_MOVED', 'PERSON_LEFT'].includes(entry.code)
         ? `<button type="button" class="btn" data-entry-retry>${esc(t('Réessayer'))}</button>` : ''}`;
       $('noSingerTitle').textContent = opening || entry.status === 'retry' ? t('Inscription en cours…') : t('Pour ajouter une chanson');
-      $('noSingerBox').hidden = owned.length > 0 || entry.status === 'recover';
+      $('noSingerBox').hidden = owned.length > 0 || entry.status === 'recover' || gone.length > 0;
       $('noSingerText').textContent = explanation;
-      $('noSingerActions').innerHTML = actions;
+      $('noSingerActions').innerHTML = gone.length ? '' : actions;
       $('catalogAccessBox').hidden = owned.length > 0;
       $('catalogAccessText').textContent = explanation;
       $('catalogAccessActions').innerHTML = actions;
@@ -4391,8 +4614,15 @@
     perform($('joinSubmit'), async () => {
       let result;
       // Téléphone qui tient déjà une place « En solo » : un autre prénom passe par le bar.
-      try { result = await post('/api/join', { name }); }
-      catch (error) { if (error.code === 'PHONE_LIMIT') return offerPhoneRequest({ name }, error); throw error; }
+      try { result = await post('/api/join', { name, ...(arrivalName ? { me: true } : {}) }); }
+      catch (error) {
+        if (error.me) arrivalName = true;
+        if (error.code === 'PHONE_LIMIT') return offerPhoneRequest({ name }, error);
+        if (error.gone) return askAgain(error.gone, { name, refused: () => toast(error.message, true) });
+        throw error;
+      }
+      // Inscrit ailleurs ce soir : sa place vient ici, avec ses chansons.
+      if (result.moved) { await settleArrival(result); continuePendingSong(); return; }
       if (result.token) savePersonToken(result.id, result.token);
       $('firstName').value = '';
       // Première inscription de ce téléphone : le QR de la table, à faire scanner aux autres.
@@ -4400,7 +4630,7 @@
       await refresh();
       goToPerson(result.id);
       // Pas de participe après le prénom (« … est inscrit. ») : rien à accorder.
-      toast(t('Bienvenue, {name} !', { name }));
+      if (result.returned) welcomeBack(result); else toast(t('Bienvenue, {name} !', { name }));
       continuePendingSong();
     });
   });
@@ -4581,6 +4811,7 @@
     $('tabsNav').hidden = !!person;
     $('mainContent').hidden = !!person;
     if (!person) gateClaim = null;
+    else prefillName($('nameGateInput'));
     renderGateClaim();
     syncBackground();
     // Fenêtre qui s'ouvre : son titre est annoncé ; le champ n'a pas le
@@ -4597,10 +4828,11 @@
   function renderGateClaim() {
     const box = $('nameGateClaim');
     // Un seul titre, celui de l'étape (aussi après translateStatic).
-    $('nameGateTitle').textContent = gateClaim ? t('Récupérer mes chansons') : t('Bienvenue ! Quel est ton prénom ?');
+    $('nameGateTitle').textContent = gateClaim ? t('Récupérer mes chansons') : state?.usualName ? t('Te revoilà !') : t('Bienvenue ! Quel est ton prénom ?');
     $('nameGateForm').hidden = !!gateClaim;
     $('nameGateIntro').hidden = !!gateClaim;
     $('nameGateClaimLink').hidden = !!gateClaim;
+    renderFind();
     box.hidden = !gateClaim;
     if (!gateClaim) { gateClaimShown = ''; box.innerHTML = ''; return; }
     const candidates = list(state?.recoveryPeople);
@@ -4683,7 +4915,9 @@
     const button = $('nameGateForm').querySelector('button[type=submit]');
     button.disabled = true;
     try {
-      await post('/api/table/person/rename', { personId: namePersonId, name });
+      const result = await post('/api/table/person/rename', { personId: namePersonId, name });
+      // Inscrit ailleurs ce soir : c'est cette personne qui est arrivée ici.
+      if (result.returned) { await settleArrival(result); return; }
       $('nameGateInput').value = '';
       const personId = namePersonId;
       await refresh();
@@ -4693,10 +4927,297 @@
       // Son propre prénom, souvent : la reprise par code d'abord, l'initiale
       // sinon. Une personne que ce téléphone ne peut pas reprendre (partie,
       // autre groupe : le serveur le dit) : l'initiale, ou voir le bar.
-      setNameGateMessage(failure.code !== 'NAME_TAKEN' ? failure.localized || (() => failure.message)
+      const refused = () => setNameGateMessage(failure.code !== 'NAME_TAKEN' ? failure.localized || (() => failure.message)
         : failure.recoverable ? () => t('Ce prénom est déjà inscrit. Si c’est toi, touche « Déjà inscrit ? J’ai un code » ; sinon ajoute l’initiale de ton nom (ex. Marie L.).')
           : () => t('Ce prénom est déjà inscrit. Ajoute l’initiale de ton nom (ex. Marie L.). Si c’est bien toi, demande au bar.'));
+      if (failure.gone) askAgain(failure.gone, { personId: namePersonId, name, refused });
+      else refused();
     } finally { button.disabled = false; }
+  });
+
+  // Prénom d'une personne partie ce soir : une seule question, à la place du refus. Non,
+  // ou la fiche fermée : le refus (`refused`), qui demande l'initiale.
+  let againSheet = null; // { personId, name, refused, settled }
+  function askAgain(goneName, about) {
+    const sheet = { ...about, settled: false };
+    openSheet(`<h3>${esc(t('{name} est parti tout à l’heure. C’est toi ?', { name: goneName }))}</h3>
+      <div class="sheet-actions"><button type="button" class="btn primary" id="againYes">${esc(t('Oui, je suis de retour'))}</button>
+      <button type="button" class="btn" data-close-sheet>${esc(t('Non'))}</button></div>`);
+    againSheet = sheet;
+    syncBackground();
+    $('againYes').focus({ preventScroll: true }); // inerte jusqu'ici derrière la fenêtre du prénom
+    $('againYes').addEventListener('click', () => perform($('againYes'), async () => {
+      const result = await post('/api/table/person/again', { name: sheet.name, ...(sheet.personId ? { personId: sheet.personId } : {}) });
+      sheet.settled = true;
+      if (againSheet === sheet) closeSheet({ keepPending: true });
+      savePersonToken(result.id, result.token);
+      if (eventPlaceId) rememberEventPlace('');
+      $('firstName').value = $('nameGateInput').value = '';
+      await refresh();
+      goToPerson(result.id);
+      welcomeBack(result);
+      continuePendingSong();
+    }));
+  }
+  function leaveAgain() {
+    const sheet = againSheet;
+    againSheet = null;
+    if (sheet && !sheet.settled) sheet.refused();
+  }
+  // L'icône de l'écran d'accueil d'un iPhone a ses propres témoins : elle rejoint la
+  // liste de la personne qu'elle ouvre.
+  let iconLinked = '';
+  function linkIcon() {
+    if (navigator.standalone !== true || state?.keeps !== true || state.sung) return;
+    const person = managedPeople().find(item => !item.nameRequired);
+    if (!person || iconLinked === String(person.id)) return;
+    iconLinked = String(person.id);
+    post('/api/table/sung/icon', { personId: person.id }).catch(() => { iconLinked = ''; });
+  }
+
+  // ------------------------------------------------ « On te reconnaît la prochaine fois »
+  // Une clé gardée par le téléphone (visage, empreinte ou code) : au choix de la personne,
+  // jamais nécessaire. La carte reste tant qu'elle n'a pas répondu ; fermer la fenêtre du
+  // téléphone n'est pas une réponse.
+  const KNOWN_FRESH_MS = 4 * 60000; // une demande au téléphone vaut cinq minutes au serveur
+  const KNOWN_DONE_MS = 8000;
+  let knownCan = false, knownFills = false; // ce navigateur sait le faire ; et proposer au-dessus du clavier
+  let knownNo = false;
+  let knownReady = '';      // la carte a commencé à s'afficher pour cette personne
+  let knownHere = '';       // la personne d'ici, quand le téléphone dit avoir déjà une clé du bar
+  let knownDone = null;     // ce que dit la carte une fois la réponse donnée
+  try { knownNo = localStorage.getItem('kfKnown') === 'no'; } catch (_) { /* stockage désactivé : une réponse par page */ }
+  function noteKnown(no) {
+    knownNo = no;
+    try { if (no) localStorage.setItem('kfKnown', 'no'); else localStorage.removeItem('kfKnown'); } catch (_) { /* knownNo suffit */ }
+  }
+  // iOS 26.2 répond « non » à la première question hors de Safari alors que tout y marche :
+  // la seconde le dit bien.
+  async function readKnown() {
+    const kind = window.PublicKeyCredential;
+    if (!window.isSecureContext || !kind || !navigator.credentials?.create || inAppBrowser) return;
+    const ask = async name => { try { return typeof kind[name] === 'function' && await kind[name](); } catch (_) { return false; } };
+    const all = await ask('getClientCapabilities') || {};
+    knownCan = !!(await ask('isUserVerifyingPlatformAuthenticatorAvailable') || all.passkeyPlatformAuthenticator || all.userVerifyingPlatformAuthenticator);
+    knownFills = knownCan && !!(all.conditionalGet || await ask('isConditionalMediationAvailable'));
+    if (state) { renderKnown(); renderFind(); updateTitle(); }
+  }
+  // Demandes au téléphone, prêtes avant le geste : l'iPhone veut la fenêtre juste après lui.
+  const knownAsked = {}; // route → { at, about, data }
+  async function knownOptions(route, body = {}) {
+    // Sa clé vient d'être créée ou retirée : la liste de la demande a changé.
+    const about = JSON.stringify([body, state?.known?.key || '']), kept = knownAsked[route];
+    if (kept && kept.about === about && Date.now() - kept.at < KNOWN_FRESH_MS) return kept.data;
+    const data = post(route, body);
+    knownAsked[route] = { at: Date.now(), about, data };
+    data.catch(() => { if (knownAsked[route]?.data === data) delete knownAsked[route]; });
+    return data;
+  }
+  const toBytes = text => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), letter => letter.charCodeAt(0));
+  const toText = bytes => bytes ? btoa(Array.from(new Uint8Array(bytes), byte => String.fromCharCode(byte)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : undefined;
+  const credentialText = ({ rawId, response }) => ({ id: toText(rawId), response: Object.fromEntries(['clientDataJSON', 'attestationObject', 'authenticatorData', 'signature', 'userHandle']
+    .filter(part => response[part]).map(part => [part, toText(response[part])])) });
+  // Clé que le bar ne connaît plus : le téléphone peut cesser de la proposer.
+  const forgetKey = (rpId, credentialId) => Promise.resolve(window.PublicKeyCredential?.signalUnknownCredential?.({ rpId, credentialId })).catch(() => { /* ancien téléphone */ });
+
+  function renderKnown() {
+    if (!state?.known?.person) knownDone = null; // plus personne ici
+    const known = state?.known, able = !!known?.person && (knownCan || inDemo());
+    // Une proposition à la fois : celle des notifications d'abord, jusqu'à son passage.
+    if (able && known.ready && (known.sang || (!offerable() && !$('appSheet')))) knownReady = String(known.person);
+    // Son téléphone a prouvé qu'il est aussi `known.ask` ; ou il a déjà une clé d'ici.
+    const same = !!known?.ask, here = !same && !!known && !known.apart && knownHere === String(known.person);
+    const ask = !same && !here && able && !known.lent && !known.key && !known.apart && !knownNo && knownReady === String(known.person);
+    $('knownBox').hidden = !ask && !same && !here && !knownDone;
+    $('knownAsk').hidden = !!knownDone || !ask;
+    $('knownHere').hidden = !!knownDone || !here;
+    $('knownSame').hidden = !!knownDone || !same;
+    $('knownDone').hidden = !knownDone;
+    $('knownDone').textContent = knownDone ? knownDone() : '';
+    $('knownHeading').hidden = !!knownDone;
+    const heading = same ? t('{name}, c’est toi ?', { name: known.ask }) : here ? t('Ce téléphone est déjà connu ici.') : ask ? t('Te retrouver aussi sur un autre téléphone, {name} ?', { name: known.name }) : '';
+    if ($('knownHeading').textContent !== heading) $('knownHeading').textContent = heading;
+    $('knownSameText').textContent = same ? t('Si oui, tes chansons sont réunies sous le prénom {name}.', { name: known.name }) : '';
+    // Une autre clé de ce bar est peut-être la sienne : visible, jamais imposé.
+    const others = able && known.others === true && !knownDone;
+    $('knownAsk').querySelector('[data-known-other]').hidden = !others;
+    $('knownOther').hidden = !others || ask || here || !(known.lent || known.key === 'here');
+    if ((here || (ask && others)) && !document.hidden) knownOptions('/api/table/known/look', { personId: known.person }).catch(() => { /* refait au toucher */ });
+    $('knownAuto').hidden = inDemo();
+    $('knownLine').hidden = known?.key !== 'here' || !!knownDone;
+    $('knownLink').hidden = !able || same || here || known.apart || known.lent || known.key === 'here' || ask || !!knownDone || !(knownNo || known.key);
+    if ((ask || !$('knownLink').hidden) && !inDemo() && !document.hidden) knownOptions('/api/table/known/ask', { personId: known.person }).catch(() => { /* refait au toucher */ });
+  }
+  // Demandé par le petit lien, sous les chansons : la carte serait hors de l'écran.
+  function sayKnown(words) {
+    if (!$('knownLink').hidden) { renderKnown(); toast(words()); return; }
+    const mine = knownDone = words;
+    renderKnown();
+    setTimeout(() => { if (knownDone === mine) { knownDone = null; if (state) { renderKnown(); updateTitle(); } } }, KNOWN_DONE_MS);
+  }
+  async function acceptKnown() {
+    const person = state?.known?.person;
+    if (!person) return;
+    if (inDemo()) { noteKnown(true); sayKnown(() => t('Soirée fictive : rien n’est enregistré dans ton téléphone.')); return; }
+    const options = await knownOptions('/api/table/known/ask', { personId: person });
+    let made;
+    try {
+      made = await navigator.credentials.create({ publicKey: { ...options, challenge: toBytes(options.challenge), user: { ...options.user, id: toBytes(options.user.id) },
+        excludeCredentials: options.excludeCredentials.map(item => ({ ...item, id: toBytes(item.id) })) } });
+    } catch (error) {
+      // Il a déjà une clé de ce bar : une seule touche le retrouve. Fenêtre fermée : ce
+      // n'est pas une réponse, la carte reste.
+      if (error?.name === 'InvalidStateError') { knownHere = String(person); renderKnown(); showKnown(); }
+      return;
+    }
+    delete knownAsked['/api/table/known/ask'];
+    try { await post('/api/table/known/keep', { personId: person, credential: credentialText(made) }); }
+    catch (error) {
+      // Réponse perdue en route : le bar l'a peut-être gardée. Refusée : ce téléphone l'oublie.
+      await refresh();
+      if (state?.known?.key !== 'here') {
+        if (error.status) forgetKey(options.rp.id, toText(made.rawId));
+        toast(t('Pas enregistré. Réessaie.'), true);
+        return;
+      }
+    }
+    noteKnown(false);
+    if (state?.known) state.known.key = 'here';
+    sayKnown(() => t('C’est fait. On te retrouve aussi sur un autre téléphone.'));
+    await refresh();
+  }
+  const showKnown = () => { if (!$('knownBox').hidden) $('knownBox').scrollIntoView({ block: 'nearest' }); };
+  // Inscrit ici, et peut-être déjà venu par un autre navigateur : son téléphone le prouve.
+  async function findOther() {
+    const person = state?.known?.person, lost = () => toast(t('On ne te retrouve pas sur ce téléphone.'));
+    if (!person) return;
+    const options = await knownOptions('/api/table/known/look', { personId: person });
+    let found, result;
+    try { found = await navigator.credentials.get(keyRequest(options)); } catch (_) { lost(); return; }
+    delete knownAsked['/api/table/known/look'];
+    try { result = await post('/api/table/known/find', { credential: credentialText(found), personId: person }); }
+    catch (error) {
+      if (error.code !== 'KEY_UNKNOWN') throw error;
+      knownHere = '';
+      forgetKey(options.rpId, toText(found.rawId));
+      renderKnown();
+      lost();
+      return;
+    }
+    knownHere = '';
+    delete knownAsked['/api/table/known/ask'];
+    await refresh();
+    if (!result.ask) joinedKnown();
+    showKnown();
+  }
+  // `joined` : l'autre prénom ; `later` : une de ses chansons est encore dans KaraFun.
+  function joinedKnown({ joined = '', later = false } = {}) {
+    const names = { other: joined, name: state?.known?.name || '' };
+    noteKnown(false);
+    if (state?.known) state.known.key = 'here';
+    sayKnown(() => !joined ? t('C’est fait. On te retrouve aussi sur un autre téléphone.')
+      : later ? t('C’est noté. {other} et {name} ne feront plus qu’une personne après la chanson en cours.', names)
+        : t('C’est fait. {other} et {name} ne font plus qu’une personne.', names));
+  }
+  $('knownHereNo').addEventListener('click', () => { knownHere = ''; noteKnown(true); renderKnown(); updateTitle(); });
+  for (const button of document.querySelectorAll('[data-known-other]')) button.addEventListener('click', () => perform(button, findOther));
+  for (const button of document.querySelectorAll('[data-known-same]')) button.addEventListener('click', () => perform(button, async () => {
+    const yes = button.dataset.knownSame === 'yes';
+    let answer;
+    try { answer = await post('/api/table/known/same', { personId: state.known.person, yes }); }
+    finally { await refresh(); }
+    if (yes) joinedKnown(answer);
+    showKnown();
+  }));
+  $('knownYes').addEventListener('click', () => perform($('knownYes'), acceptKnown));
+  $('knownLink').addEventListener('click', () => perform($('knownLink'), acceptKnown));
+  $('knownNo').addEventListener('click', () => { noteKnown(true); renderKnown(); updateTitle(); });
+  $('knownRemove').addEventListener('click', () => perform($('knownRemove'), async () => {
+    const { keys } = await post('/api/table/known/remove', { personId: state.known.person });
+    noteKnown(true);
+    for (const id of list(keys)) forgetKey(location.hostname, id);
+    await refresh();
+    toast(t('C’est retiré. Ici, un QR suffit toujours.'));
+  }));
+
+  // Retrouver quelqu'un sur un navigateur qui ne le connaît pas : au-dessus du clavier
+  // quand il touche la case du prénom, ou par le bouton.
+  let knownWait = null; // la proposition en cours au-dessus du clavier
+  const findable = () => knownCan && state?.known?.find === true && !gateClaim && (!$('nameGate').hidden || !$('joinBox').hidden) && $('goneBox').hidden;
+  function renderFind() {
+    const show = findable();
+    for (const button of document.querySelectorAll('[data-known-find]')) button.hidden = !show;
+    for (const id of ['nameGateInput', 'firstName']) $(id).setAttribute('autocomplete', show && knownFills ? 'given-name webauthn' : 'given-name');
+    if (!show) { stopFill(); return; }
+    if (document.hidden) return; // au retour à l'écran, un relevé la refait
+    knownOptions('/api/table/known/look').catch(() => { /* refait au toucher */ });
+    if (knownFills && !knownWait) waitFill();
+  }
+  function stopFill() {
+    knownWait?.stop.abort();
+    knownWait = null;
+  }
+  const keyRequest = options => ({ publicKey: { ...options, challenge: toBytes(options.challenge),
+    ...(options.allowCredentials ? { allowCredentials: options.allowCredentials.map(item => ({ ...item, id: toBytes(item.id) })) } : {}) } });
+  async function waitFill() {
+    const wait = knownWait = { stop: new AbortController() };
+    let options;
+    try { options = await knownOptions('/api/table/known/look'); }
+    catch (_) { if (knownWait === wait) knownWait = null; return; } // réseau coupé : le relevé suivant réessaie
+    try {
+      if (knownWait !== wait) return;
+      // La demande périme au serveur : une autre la remplace au relevé suivant.
+      const renew = setTimeout(() => { if (knownWait === wait) stopFill(); }, Math.max(0, KNOWN_FRESH_MS - (Date.now() - (knownAsked['/api/table/known/look']?.at ?? Date.now()))));
+      try { wait.found = await navigator.credentials.get({ ...keyRequest(options), mediation: 'conditional', signal: wait.stop.signal }); }
+      finally { clearTimeout(renew); }
+      if (wait.found && knownWait === wait) await perform(null, () => findKnown(wait.found, options.rpId));
+    } catch (_) { /* rien choisi */ }
+    // Sans choix ni arrêt demandé, le navigateur a renoncé : le bouton reste.
+    if (knownWait === wait && wait.found) knownWait = null;
+  }
+  const notFound = () => toast(t('On ne te retrouve pas sur ce téléphone. Donne ton prénom.'));
+  async function findKnown(credential, rpId) {
+    delete knownAsked['/api/table/known/look'];
+    const person = managedPeople().find(item => item.nameRequired);
+    let result;
+    try { result = await post('/api/table/known/find', { credential: credentialText(credential), ...(person ? { personId: person.id } : {}) }); }
+    catch (error) {
+      if (error.code === 'KEY_UNKNOWN') { noteKnown(false); forgetKey(rpId, toText(credential.rawId)); notFound(); return; }
+      await refresh(); // sa liste est peut-être déjà là
+      throw error;
+    }
+    if (result.place) { location.assign(result.place); return; }
+    if (result.token) {
+      savePersonToken(result.id, result.token);
+      if (eventPlaceId) rememberEventPlace('');
+      $('firstName').value = $('nameGateInput').value = '';
+      await refresh();
+      goToPerson(result.id);
+      // Inscrit à l'instant à son prénom : la page le dit déjà en haut.
+      if (!state.arrived) welcomeBack(result);
+      if (result.ask) showKnown();
+      continuePendingSong();
+      return;
+    }
+    if (!result.name) { notFound(); return; }
+    // Refusé ici (prénom pris, table complète) : le sien, même s'il en avait commencé un autre ; il reste modifiable.
+    $('firstName').value = $('nameGateInput').value = result.name;
+    setNameGateMessage(null);
+    await refresh();
+    if (result.refused && person) setNameGateMessage(() => serverText(result.refused) || result.refused);
+    else if (result.refused) toast(serverText(result.refused) || result.refused, true);
+  }
+  for (const button of document.querySelectorAll('[data-known-find]')) button.addEventListener('click', () => {
+    stopFill();
+    knownWait = { stop: new AbortController() }; // une seule demande à la fois au téléphone
+    perform(button, async () => {
+      try {
+        const options = await knownOptions('/api/table/known/look');
+        let found;
+        try { found = await navigator.credentials.get(keyRequest(options)); } catch (_) { notFound(); return; }
+        await findKnown(found, options.rpId);
+      } finally { knownWait = null; }
+    });
   });
 
   // Toute la table, dans une fiche : chacun avec ses titres prêts, et
@@ -5284,6 +5805,7 @@
     // après l'étape d'historique (le navigateur y garde la position quittée).
     // Avec Retour, le navigateur rend lui-même la position de l'étape.
     if (changed && !restoringNav) window.scrollTo?.(0, 0);
+    if (changed) updateTitle();
   }
 
   document.querySelectorAll('.tabs button').forEach(button => {
@@ -5490,19 +6012,32 @@
   // « Déjà chantées » : ce que ce téléphone a chanté ici, ce soir ou un autre soir.
   // Le relevé n'en porte que le nombre (`state.sung`) ; vide, la rubrique n'existe pas.
   let sungOthers = 0; // autres téléphones qui lisent la même liste
+  let sungJoined = false, sungShared = false; // le bar l’a réunie à une autre ; le lien personnel la donne à un autre
   let sungChoice = 0; // dernier titre touché dans la liste
   let sungCount = 0;
+  const inDemo = () => !!state?.karafun?.demo; // soirée fictive : rien n'est gardé après elle
   function renderSungFilter() {
-    const count = Number(state?.sung) || 0;
+    // « Ne plus rien garder » : la rubrique reste, pour pouvoir y revenir.
+    const off = state?.keeps === false, count = off ? -1 : Number(state?.sung) || 0;
+    for (const note of document.querySelectorAll('.kept-note')) note.hidden = state?.keeps !== true || note.hasAttribute('data-demo') !== inDemo();
     $('sungFilter').hidden = !count;
+    $('sungHome').hidden = !(count > 0) || !managedPeople().some(person => !person.nameRequired);
+    $('keptLine').hidden = !state?.keptName;
     if (catalogMode === 'sung' && !count) backToSelections('playlist');
     else if (catalogMode === 'sung' && count !== sungCount && activeTab === 'catalog') loadSung();
     sungCount = count;
   }
   const sungDate = at => {
     const day = new Date(at), year = day.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
-    return day.toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', ...year });
+    const text = day.toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', ...year });
+    return lang === 'en' ? text : text.replace(/^1 /, '1er ');
   };
+  $('sungHome').addEventListener('click', () => { duetMode = false; targetPersonId = ''; updateTarget(); setTab('catalog'); if (catalogMode !== 'sung') loadSung(); });
+  $('keptStop').addEventListener('click', () => perform($('keptStop'), async () => {
+    await post('/api/table/sung/keep', { keep: false });
+    await refresh();
+    toast(t('Plus rien n’est gardé ici.'));
+  }));
   async function loadSung() {
     const number = ++catalogRequest;
     if (catalogMode !== 'sung') {
@@ -5515,9 +6050,17 @@
       songs = list(data.songs);
       totalSongs = songs.length;
       sungOthers = Number(data.others) || 0;
+      sungJoined = !!data.joined;
+      sungShared = !!data.shared || (sungOthers > 0 && !sungJoined);
+      if (data.keeps === false) {
+        showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
+          <div class="sung-tools"><p class="small">${esc(t('Le bar ne garde rien de toi.'))}</p><button type="button" class="btn" data-sung-keep>${esc(t('Garder mes chansons'))}</button></div>`);
+        return;
+      }
       showCatalogView(() => `<div class="catalog-tools"><b class="grow">${esc(t('Déjà chantées'))}</b></div>
+        ${data.joined && !battlePickMode ? `<div class="notice small sung-joined"><span>${esc(t('Le bar a réuni ta liste et celle d’un autre téléphone.'))}</span> <button type="button" class="btn small" data-sung-split>${esc(t('Ce n’est pas moi'))}</button></div>` : ''}
         <ul class="catalog-list sung-list">${songs.map((song, index) => `<li>${songRow(song, index, `<span class="song-artist">${esc(sungDate(song.at))}</span>`)}${battlePickMode ? '' : `<button type="button" class="sung-remove" data-sung-remove="${index}" aria-label="${esc(t('Retirer « {title} » de la liste', { title: song.title }))}">✕</button>`}</li>`).join('')}</ul>
-        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><p class="tiny muted">${esc(t('Cette liste s’efface après douze mois sans visite.'))}</p></div>`}`);
+        ${battlePickMode ? '' : `<div class="sung-tools"><button type="button" class="btn" data-sung-phone>${esc(t('Les retrouver sur un autre téléphone'))}</button><button type="button" class="btn ghost" data-sung-erase>${esc(t('Effacer cette liste'))}</button><button type="button" class="btn ghost" data-sung-refuse>${esc(t('Ne plus rien garder'))}</button><p class="tiny muted">${esc(inDemo() ? t('Le bar voit ton prénom, tes soirées et cette liste. Soirée fictive : tout s’efface à la fin.') : t('Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.'))}</p></div>`}`);
     } catch (error) { if (number === catalogRequest) catalogError(error); }
   }
   // Titre retiré du catalogue de KaraFun depuis : il se dit avant d'être ajouté.
@@ -5537,12 +6080,13 @@
     } catch (_) { if (!moved()) chooseSong(song); }
     finally { button.removeAttribute('aria-busy'); }
   }
-  function confirmSung(title, text, label, act) {
+  // `more` : un second choix, { label, act }.
+  function confirmSung(title, text, label, act, more = null) {
     openSheet(`<div class="row"><h3 class="grow">${esc(title)}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       ${text ? `<p class="small">${esc(text)}</p>` : ''}
-      <div class="sheet-actions"><button type="button" class="btn danger" id="sungConfirm">${esc(label)}</button><button type="button" class="btn ghost" data-close-sheet>${esc(t('Annuler'))}</button></div>`);
-    $('sungConfirm').addEventListener('click', () => perform($('sungConfirm'), async () => {
-      await act();
+      <div class="sheet-actions"><button type="button" class="btn danger" id="sungConfirm">${esc(label)}</button>${more ? `<button type="button" class="btn danger" id="sungConfirmMore">${esc(more.label)}</button>` : ''}<button type="button" class="btn ghost" data-close-sheet>${esc(t('Annuler'))}</button></div>`);
+    for (const [id, run] of [['sungConfirm', act], ...(more ? [['sungConfirmMore', more.act]] : [])]) $(id).addEventListener('click', () => perform($(id), async () => {
+      await run();
       closeSheet();
       await loadSung();
       await refresh();
@@ -5553,7 +6097,7 @@
     openSheet(`<div class="row"><h3 class="grow">${esc(t('Les retrouver sur un autre téléphone'))}</h3><button type="button" class="btn small ghost" data-close-sheet aria-label="${esc(t('Fermer'))}">✕</button></div>
       <p class="small">${esc(t('Au bar, scanne ce QR avec ton nouveau téléphone.'))}</p>
       <div class="transfer-qr"><img src="${esc(qr)}" alt="${esc(t('QR code de tes chansons déjà chantées'))}"></div>
-      <p class="small">${esc(t('Tu ne l’as pas encore ? Garde ce QR en photo, ou envoie-toi le lien.'))}</p>
+      <p class="small">${esc(inDemo() ? t('Soirée fictive : ce lien marche jusqu’à la fin.') : t('Tu ne l’as pas encore ? Garde ce QR en photo, ou envoie-toi le lien.'))}</p>
       <div class="sheet-actions"><button type="button" class="btn primary" id="sungSend">${esc(t('M’envoyer le lien'))}</button></div>
       <p class="tiny muted">${esc(t('Ce lien ouvre ta liste : garde-le pour toi.'))}${/^http:/i.test(url) ? ` ${esc(t('Ce lien ne fonctionne que sur le Wi-Fi du bar.'))}` : ''}</p>`);
     $('sungSend').addEventListener('click', () => shareOrCopy(url, { text: t('Mes chansons de karaoké, à ouvrir au bar :'),
@@ -5724,8 +6268,22 @@
       const song = songs[Number(button.dataset.sungRemove)];
       confirmSung(t('Retirer « {title} » de la liste ?', { title: song.title }), '', t('Retirer'), () => post('/api/table/sung/remove', { songId: song.songId }));
     } else if (button.hasAttribute('data-sung-erase')) {
-      confirmSung(t('Effacer cette liste ?'), sungOthers ? t('Elle disparaît de ce téléphone et reste sur l’autre.') : t('Tes chansons déjà chantées et le lien pour les retrouver disparaissent pour de bon.'),
-        t('Effacer'), () => post('/api/table/sung/forget', {}));
+      const forget = all => () => post('/api/table/sung/forget', { all });
+      if (sungOthers) {
+        confirmSung(t('Effacer cette liste ?'), `${t('De ce téléphone : elle reste sur l’autre, et le bar la garde. De tous : tout disparaît pour de bon, au bar aussi.')}${sungJoined ? ` ${t('L’autre téléphone n’est pas à toi ? Touche d’abord « Ce n’est pas moi ».')}` : ''}`,
+          t('De ce téléphone'), forget(false), { label: t('De tous mes téléphones'), act: forget(true) });
+      } else confirmSung(t('Effacer cette liste ?'), t('Tes chansons, le lien pour les retrouver et ta fiche au bar disparaissent pour de bon.'), t('Effacer'), forget(false));
+    } else if (button.hasAttribute('data-sung-refuse')) {
+      confirmSung(t('Ne plus rien garder ?'), `${inDemo() ? t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone.') : t('Cette liste s’efface, et le bar ne garde plus rien de ce téléphone, les autres soirs non plus.')}${sungShared ? ` ${t('Elle reste sur ton autre téléphone.')}` : sungJoined ? ` ${t('L’autre téléphone garde les siennes.')}` : ''}`,
+        t('Ne plus rien garder'), () => post('/api/table/sung/keep', { keep: false }));
+    } else if (button.hasAttribute('data-sung-keep') || button.hasAttribute('data-sung-split')) {
+      const split = button.hasAttribute('data-sung-split');
+      perform(button, async () => {
+        await post(`/api/table/sung/${split ? 'split' : 'keep'}`, split ? {} : { keep: true });
+        toast(split ? t('Les deux listes sont séparées.') : t('Tes prochaines chansons seront gardées.'));
+        await refresh();
+        if (state?.sung && catalogMode === 'sung') await loadSung();
+      });
     } else if (button.hasAttribute('data-sung-phone')) perform(button, openSungPhone);
     else if (button.hasAttribute('data-more')) showCategory(0, true);
   });
@@ -5735,6 +6293,7 @@
     transferSheetFor = null;
     // Une autre fiche remplace celle des réglages : ce qui attend part tout de suite.
     if (tuneSheet) { dropUnsentTune(tuneSheet.entryId); flushTune(tuneSheet.entryId); tuneSheet = null; }
+    leaveAgain();
     const opening = $('sheet').hidden;
     if (opening) { lastFocus = document.activeElement; lastFocusMark = focusMark(lastFocus); }
     $('sheetPanel').innerHTML = html;
@@ -5753,6 +6312,7 @@
     stopCamera();
     transferSheetFor = null;
     $('sheet').hidden = true;
+    leaveAgain();
     syncBackground();
     $('sheetPanel').innerHTML = '';
     if (!keepPending) pendingSong = null;
@@ -5914,9 +6474,9 @@
           const result = await post('/api/table/song', { personId, song: { songId: song.songId, title: song.title, artist: song.artist, duration: song.duration }, mode });
           closeSheet();
           targetPersonId = personId;
+          setTab('table'); // avant le relevé : un onglet touché pendant ce temps reste ouvert
           await refresh();
-          setTab('table');
-          goToPerson(personId, { show: true });
+          if (activeTab === 'table') goToPerson(personId, { show: true });
           addedToast(result, mode === 'append' ? t('Chanson ajoutée à la liste.') : t('Prochaine chanson remplacée.'));
         });
       });
@@ -5991,9 +6551,9 @@
         const result = await post('/api/table/duet', { personId, partnerId,
           song: { songId: song.songId, title: song.title, artist: song.artist, duration: song.duration } });
         closeSheet();
+        setTab('table'); // avant le relevé : un onglet touché pendant ce temps reste ouvert
         await refresh();
-        setTab('table');
-        goToPerson(personId, { show: true });
+        if (activeTab === 'table') goToPerson(personId, { show: true });
         addedToast(result, !state?.table?.individual && partner && String(partner.tableId) === String(state?.table?.id)
           ? t('Duo ajouté à la liste.') : t('Invitation de duo envoyée.'));
       });

@@ -55,6 +55,9 @@ function harness() {
   const memFs = memoryFs();
   const fixtureProcess = Object.create(process);
   fixtureProcess.argv = [process.argv[0], path.join(root, 'server.js'), '--demo'];
+  // Le serveur ne dit l'empreinte de ses pages qu'après une minute (pageTold) : passée au milieu
+  // de l'essai, deux réponses du même état différaient sur un PC chargé.
+  fixtureProcess.uptime = () => 3600;
   const context = { require: name => name === 'fs' ? memFs : fromServer(name),
     __dirname: root, process: fixtureProcess, console: { ...console, log() {} }, Buffer, URL, setTimeout, clearTimeout,
     setImmediate, AbortSignal, Date };

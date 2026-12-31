@@ -33,7 +33,7 @@ La variable suffit à allumer le mode : la carte « Mise à jour » disparaît d
     "link": { "text": "Ouvrir la soirée", "url": "https://exemple.fr/espace" }
   },
   "closeEveningLink": { "text": "Fermer la soirée", "url": "https://exemple.fr/espace" },
-  "clientLink": { "text": "Vous tenez un bar ?", "textEn": "Do you run a bar?", "url": "https://exemple.fr/bars" },
+  "clientLink": { "text": "L’application de la file", "textEn": "The queue app", "url": "https://exemple.fr/bars" },
   "oneNight": false,
   "assistance": {
     "mode": "view",
@@ -260,13 +260,17 @@ Le téléphone d'un habitué retrouve les chansons qu'il a chantées dans ce bar
 
 - la page `/deja-chantees`, avec `/app.css` ;
 - `GET /api/table/sung` et `GET /api/table/sung/link` ;
-- `POST /api/table/sung/look`, `/link`, `/remove` et `/forget`.
+- `POST /api/table/sung/look`, `/link`, `/remove`, `/forget`, `/split`, `/keep` et `/icon` ;
+- `POST /api/table/person/return` et `/again`, pour le retour d'une personne notée partie ;
+- `POST /api/table/known/ask`, `/keep`, `/look`, `/find`, `/back`, `/undo`, `/same` et `/remove`, pour inscrire qui revient et « Te retrouver aussi sur un autre téléphone ? ».
+
+Si ton entrée pose un en-tête `Permissions-Policy`, laisse `publickey-credentials-get` et `publickey-credentials-create` à la page. Une clé ne vaut que pour l'adresse publique où elle a été créée : change cette adresse, et plus personne n'est reconnu ainsi. Donne à chaque bar son propre nom d'hôte.
 
 Le cookie `karaoke_device` reconnaît le téléphone et dure un an. Le secret du lien suit un `#` : il n'arrive jamais dans l'adresse demandée. Il est dans le corps des envois `look` et `link` : n'écris pas ces corps dans tes journaux.
 
-**Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, les titres, les artistes, la date de la dernière fois, et le secret de son lien. Ni prénom, ni table, ni adresse. Tout s'efface après douze mois sans visite, ou plus tôt par le chanteur lui-même. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
+**Ce qui est gardé d'un chanteur**, dans `data/deja-chantees/` : l'empreinte de son téléphone, ses cinq derniers prénoms (dès l'inscription, même sans chanter), les soirs où il a chanté, les titres, les artistes, la date de la dernière fois, le secret de son lien, les fiches que le bar a réunies et, pour qui l'a accepté, la clé publique que son téléphone a créée (ni visage, ni empreinte, ni code). Ni table, ni adresse. Le bar voit les prénoms, les soirées et les chansons dans « Repères » → « Habitués » (`/api/staff/regular…`, avec la clé du bar). Tout s'efface après douze mois sans visite, ou plus tôt par le bar ou par le chanteur. S'il touche « Ne plus rien garder », seule reste l'empreinte de son téléphone, avec ce refus ; une liste qu'il partage par son lien personnel reste à l'autre téléphone. Le [rapport d'état](#le-rapport-détat) n'en dit rien.
 
-Une soirée unique (`oneNight`) n'a pas de « Déjà chantées ». Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
+Une soirée unique (`oneNight`) n'a ni « Déjà chantées », ni « Habitués ». Une démonstration (`--demo`) les a, avec douze habitués fictifs, en mémoire seulement : tout s'efface avec elle, et le cookie n'y dure que 12 heures. Un exemplaire refait sans `data/deja-chantees/` les perd toutes.
 
 ## Le rapport d'état
 

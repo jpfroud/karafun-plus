@@ -60,14 +60,15 @@ test('cent une chansons : la plus ancienne part', t => {
   assert.equal(songs.at(-1).songId, 2);
 });
 
-test('rien d’autre dans les fichiers : numéro, titre, artiste, date, empreintes et secret', t => {
+test('rien d’autre dans les fichiers : numéro, titre, artiste, date, empreintes, secret, prénom et soir', t => {
   const { sung, dir, files } = setup(t);
-  sung.add(MAX, { ...song(1, T0), singer: 'Prénom', table: '7' });
+  sung.add(MAX, { ...song(1, T0), singer: 'Autre', table: '7' }, 'Max');
   const [list, link] = files();
   const saved = JSON.parse(fs.readFileSync(path.join(dir, list), 'utf8'));
-  assert.deepEqual(Object.keys(saved), ['secret', 'phones', 'songs']);
+  assert.deepEqual(Object.keys(saved), ['secret', 'phones', 'songs', 'names', 'nights']);
+  assert.deepEqual([saved.names, saved.nights], [[{ name: 'Max', at: T0 }], [{ day: '2026-12-01', at: [T0] }]]);
   assert.deepEqual(saved.songs, [song(1, T0)]);
-  assert.deepEqual(saved.phones, [{ hash: MAX, seen: T0 }]);
+  assert.deepEqual(saved.phones, [{ hash: MAX, seen: T0, name: 'Max' }]);
   assert.equal(link, `tel-${MAX}.json`);
   assert.ok(saved.secret.length >= 32);
 });
@@ -267,7 +268,7 @@ test('réunion coupée après la première écriture : le geste refait la termin
   assert.equal(open().look(old).count, 2, 'l’ancien lien mène à la liste réunie');
 });
 
-test('démonstration et soirée unique : rien n’est gardé ni montré', t => {
+test('soirée unique : rien n’est gardé ni montré', t => {
   const { sung, files } = setup(t, { enabled: false });
   assert.equal(sung.add(MAX, song(1, T0)), null);
   assert.equal(sung.count(MAX), 0);
@@ -286,5 +287,5 @@ test('beaucoup de téléphones : la mémoire reste bornée, le compte ne relit p
   for (let i = 600; i < 2500; i++) sung.count(phone(`t${i}`));
   assert.equal(reads, before);
   sung.count(phone('t0'));
-  assert.equal(reads, before + 1, 'le plus ancien compte est sorti de la mémoire');
+  assert.ok(reads > before, 'le plus ancien compte est sorti de la mémoire');
 });

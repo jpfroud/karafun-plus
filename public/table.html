@@ -71,6 +71,23 @@
     if ($('next').textContent !== next) $('next').textContent = next;
     $('next').hidden = !next;
   }
+  // Scanné à l'instant, ou page restée sous les yeux depuis : cachée plus de dix minutes,
+  // rechargée ou rouverte avec ses onglets, ce n'est plus un scan.
+  let scan = !['reload', 'back_forward'].includes(performance.getEntriesByType?.('navigation')?.[0]?.type), hiddenAt = document.hidden ? Date.now() : 0;
+  // Lu par le lecteur de QR de la page : kfScan vient d'être posé, même si cet onglet a déjà servi.
+  try {
+    const key = `kfOuverte:${location.pathname}`, read = Date.now() - Number(sessionStorage.getItem('kfScan') || 0) < 10 * 60000;
+    if (sessionStorage.getItem(key)) scan = false;
+    if (read) scan = true;
+    sessionStorage.removeItem('kfScan');
+    sessionStorage.setItem(key, '1');
+  } catch (_) { /* Stockage désactivé. */ }
+  function scanAt() {
+    if (hiddenAt && Date.now() - hiddenAt > 10 * 60000) scan = false;
+    hiddenAt = document.hidden ? hiddenAt || Date.now() : 0;
+    return scan;
+  }
+  document.addEventListener('visibilitychange', scanAt);
   // Nouvel essai étalé : cent téléphones ne reviennent pas à la même seconde.
   // Une page cachée attend d'être regardée.
   function later(seconds) {
@@ -95,7 +112,12 @@
     asking = false;
     // `place` : ce téléphone a déjà sa place ce soir, à une autre adresse.
     const to = status === 200 ? answer.url : answer.code === 'TABLE_ACCESS' ? answer.place : null;
-    if (typeof to === 'string' && to.startsWith('/t/')) { location.replace(to); return; }
+    if (typeof to === 'string' && to.startsWith('/t/')) {
+      // La page de la table inscrit qui vient de scanner ; pas un onglet retrouvé plus tard.
+      try { sessionStorage.setItem('kfScan', scanAt() ? String(Date.now()) : '0'); } catch (_) { /* Stockage désactivé. */ }
+      location.replace(to);
+      return;
+    }
     if (answer.code === 'TABLE_ACCESS') { show('dead'); return; }
     if (answer.code === 'NOT_OPEN') { failures = 0; show(answer.finished ? 'over' : 'closed', answer.bar); later(20); return; }
     if (answer.code === 'TABLE_LIMIT') { show('full'); later(30); return; }

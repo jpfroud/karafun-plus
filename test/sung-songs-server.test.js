@@ -385,7 +385,7 @@ test('13 : les deux témoins durent un an ; témoin mal formé : aucune liste', 
   }
 });
 
-test('absente de la démonstration et d’une soirée unique', async t => {
+test('absente d’une soirée unique', async t => {
   const bar = await startBar(t, { args: dir => ['--one-night', dir] }), [a] = bar.songs;
   const max = bar.phone(), me = await max.join('1', 'Max');
   await sing(bar, max, me, a);

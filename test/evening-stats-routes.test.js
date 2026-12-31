@@ -338,7 +338,7 @@ test('actions du bar notées : réglages, fermeture, départs, retour, transfert
   await ok('/api/staff/person/reactivate', { personId: bruno.personId });
   assert.ok(has('person.reactivated'));
   await ok('/api/staff/queue-clear', { confirmation: 'VIDER TOUTES LES CHANSONS' });
-  assert.ok(has('staff.queueCleared', e => e.songs === 1));
+  assert.ok(has('staff.queueCleared', e => e.songs === 2), 'celle d’Alice, et celle de Bruno, revenue avec lui');
   // Le titre vidé n'est plus « en attente » dans les statistiques.
   const cleared = (await call(f, 'GET', staff(f, '/api/staff/stats'))).body.stats.singers.find(s => s.id === alice.personId);
   assert.equal(cleared.waiting, 0);

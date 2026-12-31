@@ -37,7 +37,14 @@ async function startBar(t, { songSeconds = 1.6, minMs = 800, env = envEssai('pc'
   };
   bar.stop = () => bar.child.stop();
   t.after(async () => { await bar.stop(); fake.close(); });
+  addClients(bar);
+  bar.quiet = () => until(async () => !fake.state().queue.length && !(await bar.state()).stageHistory.some(item => !item.endedAt), 'scène libre');
+  await bar.start();
+  return bar;
+}
 
+// Les gestes du bar et des téléphones, sur un serveur lancé (`base`, `key`).
+function addClients(bar) {
   bar.http = async (route, { method = 'GET', body, headers = {} } = {}) => {
     const response = await fetch(bar.base + route, { method: body === undefined ? method : 'POST', redirect: 'manual',
       headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -100,9 +107,7 @@ async function startBar(t, { songSeconds = 1.6, minMs = 800, env = envEssai('pc'
     await until(async () => (await bar.passages(song.title)).filter(item => item.endedAt).length >= times, `« ${song.title} » finie`);
     return (await bar.passages(song.title))[0];
   };
-  bar.quiet = () => until(async () => !fake.state().queue.length && !(await bar.state()).stageHistory.some(item => !item.endedAt), 'scène libre');
-  await bar.start();
   return bar;
 }
 
-module.exports = { startBar, until, sleep };
+module.exports = { startBar, addClients, until, sleep, MIN };

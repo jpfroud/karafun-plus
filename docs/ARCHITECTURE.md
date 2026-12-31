@@ -69,6 +69,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom, logo et icônes du bar |
+| `lib/passkeys.js` | « Te retrouver aussi sur un autre téléphone » : la clé que garde le téléphone (WebAuthn), demandée et vérifiée ; rangée par `lib/sung-songs.js` |
 | `lib/next-evening.js` | « Prochain karaoké » : jours ou date réglés par le bar, et la prochaine date à l'heure du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
 | `lib/client-link.js` | mode hébergé : lien de l'hébergeur sur le téléphone des chanteurs, et le choix du bar de le retirer |
@@ -80,7 +81,10 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/staff-phones.js` | mode PC : clés des téléphones du bar, valables après un redémarrage |
 | `lib/first-steps.js` | guide « Premiers pas » : installation neuve ou non, étape en cours, table d'essai |
 | `lib/phone-alerts.js`, `lib/web-push.js` | notifications d'un téléphone dont la page dort : quoi annoncer et quand ; chiffrement et envoi |
-| `lib/sung-songs.js` | « Déjà chantées » : les chansons d'un téléphone, d'une soirée à l'autre, et son lien personnel |
+| `lib/left-songs.js` | Les chansons d’une personne notée partie, gardées pour son retour, et l’attente déjà faite |
+| `lib/one-person.js` | Deux fiches de la même personne ce soir, réunies en une : passages, dernier passage et attente |
+| `lib/sung-songs.js` | « Déjà chantées » : les chansons d'un téléphone, d'une soirée à l'autre, et son lien personnel ; « Habitués » : ses prénoms, ses soirées, les fiches que le bar réunit |
+| `lib/demo-regulars.js` | démonstration : douze habitués fictifs et leur disque, en mémoire |
 | `public/alerts.js` | ce qui s'annonce à un chanteur, et ses mots : lu par la page des clients et par le serveur |
 | `server-update.js`, `deploy/update-agent.py` | mise à jour depuis la page du bar, en mode serveur |
 
@@ -174,7 +178,7 @@ Tout est dans `data/`, jamais publié. Chaque fichier est écrit à côté, forc
 | `data/staff-phones.json` | mode PC : empreintes des clés des téléphones du bar |
 | `data/ecrans.json` | empreintes des accès des écrans de salle, reliés et éteints |
 | `data/phone-alerts.json` | clés des notifications ; téléphones abonnés, oubliés à la fin de la soirée |
-| `data/deja-chantees/` | « Déjà chantées » : une liste par téléphone, sans prénom ; oubliée après douze mois sans visite |
+| `data/deja-chantees/` | « Déjà chantées » et « Habitués » : `liste-` (chansons, cinq prénoms, soirs venus), `tel-` (la liste d'un téléphone), `reunions.json` (fiches réunies par le bar), `cles.json` (clés publiques des téléphones reconnus), `refus-` (téléphones dont rien n'est gardé) ; oublié après douze mois sans visite |
 | `data/soirees/<id>/` | journal, prénoms et statistiques de chaque soirée |
 
 `journal/` garde les échanges avec KaraFun et le journal du serveur, pour le dépannage.

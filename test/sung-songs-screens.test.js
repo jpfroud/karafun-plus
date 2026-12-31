@@ -65,7 +65,7 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
       await openList(one.page);
       assert.equal(await one.page.locator('.sung-list li').count(), 100);
       assert.equal(await one.page.locator('.sung-tools p').textContent(), /^en/.test(locale) ?
-        'This list is cleared after twelve months without a visit.' : 'Cette liste s’efface après douze mois sans visite.');
+        'The bar sees your name, your evenings and this list. It’s all cleared after twelve months without a visit.' : 'Le bar voit ton prénom, tes soirées et cette liste. Tout s’efface après douze mois sans visite.');
       assert.equal(await one.page.locator('[data-catalog]').first().textContent(), lang === 'fr' ? 'Déjà chantées' : 'Already sung');
       await fits(one.page, '.sung-list button, .sung-tools button', what);
       await photo(one.page, `${what}-liste-100`);
@@ -115,10 +115,18 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     const { page } = me;
     await enter(me, '10', 'Max');
     await openList(page);
+    // Réponse lente : l'onglet touché entre-temps reste ouvert.
+    let slow = null;
+    await page.route('**/api/state?*', async route => { slow ||= new Promise(done => setTimeout(done, 1500)); await slow; await route.continue(); });
+    const added = page.waitForResponse('**/api/table/song');
     await page.click('.sung-list [data-song-index="0"]');
     await page.click('#appendSong');
+    await added;
     await until(() => bar.fake.state().queue.some(item => item.songId === songs[2].songId), 'la chanson redemandée est dans KaraFun');
     await page.click('#nav-catalog');
+    await page.waitForFunction(() => /Chanson ajoutée/.test(document.querySelector('#toast').textContent));
+    await page.unroute('**/api/state?*');
+    assert.equal(await page.getAttribute('#nav-catalog', 'aria-selected'), 'true', 'il a rouvert le catalogue : la page ne le ferme pas');
     assert.equal(await page.locator('.sung-list li').count(), 4, 'la rubrique est restée ouverte');
     await page.click('.sung-list [data-song-index="1"]');
     await page.waitForFunction(() => /KaraFun n’a plus « Titre disparu »/.test(document.querySelector('#toast').textContent));
@@ -129,10 +137,13 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     await page.click('[data-close-sheet]');
     await page.unroute('**/api/search?*');
     // Vérification lente : la personne est passée ailleurs, rien ne s'ouvre par surprise.
-    let answered = 0;
-    await page.route('**/api/search?*', async route => { await new Promise(resolve => { setTimeout(resolve, 700); }); await route.fallback(); answered++; });
+    // La réponse part après le changement d'onglet, si lente que soit la machine.
+    let answered = 0, answer;
+    const left = new Promise(resolve => { answer = resolve; });
+    await page.route('**/api/search?*', async route => { await left; await route.fallback(); answered++; });
     await page.click('.sung-list [data-song-index="0"]');
     await page.click('#nav-table');
+    answer();
     await until(() => answered, 'recherche rendue');
     await page.waitForTimeout(400);
     assert.equal(await page.locator('#sheet').isVisible(), false, 'fiche ouverte sur un autre onglet');

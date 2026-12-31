@@ -305,7 +305,7 @@ Les secrets du déploiement :
 | Clé du bar | `data/staff-key`, dans le volume des données | jamais écrite au journal, qui n'en garde que l'empreinte ; renouvelable (section 13) |
 | Clé SSH privée | PC d'administration (`id_ed25519`) | protégée par sa phrase de passe |
 | `data/`, `journal/`, archives | volumes du serveur et `deploy/sauvegardes/` | prénoms, QR secrets, jetons, code KaraFun et jeton Spotify : privés |
-| « Déjà chantées » | `data/deja-chantees/`, dans le volume des données | un petit fichier par téléphone et par liste, avec le secret de son lien : privé ; compris dans la sauvegarde et la restauration ; créé seul, effacé après douze mois sans visite ; rien à régler |
+| « Déjà chantées » et « Habitués » | `data/deja-chantees/`, dans le volume des données | un petit fichier par téléphone et par liste, avec des prénoms et le secret de son lien : privé ; compris dans la sauvegarde et la restauration ; créé seul, effacé après douze mois sans visite ; rien à régler |
 
 **Contrôle** : `git describe --tags --exact-match` affiche `vX.Y.Z`. `docker compose config --quiet` n'affiche rien, `stat -c '%a' .env` affiche `600`, et `grep -c -e '<' -e remplacer -e 'X\.Y\.Z' -e 'exemple\.fr' .env`, tapé tel quel, affiche `0` : aucune valeur d'exemple ne reste. La commande `awk` affiche `noms concordants`.
 

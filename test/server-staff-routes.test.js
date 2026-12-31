@@ -694,7 +694,7 @@ test('bonus, fiche privée et « toujours là » depuis la page du bar', async (
   // Page d'un autre appareil en retard : déjà marquée partie, refus explicite.
   f.sched.leave(alice, 'staff');
   assert.deepEqual(plain(await f.call('POST /api/staff/person/present', { personId: alice.id })),
-    { ok: false, message: '« Parti » déjà noté pour Alice (Table 1) : ses titres ont été retirés. Si cette personne est là : « Réactiver » dans « Repères », puis un titre à rechoisir sur son téléphone.' });
+    { ok: false, message: '« Parti » déjà noté pour Alice (Table 1) : ses titres ont été retirés. Si cette personne est là : « Réactiver » dans « Repères » les lui rend.' });
   await assert.rejects(f.call('POST /api/staff/person/present', { personId: 'x' }), { message: 'Personne introuvable.' });
 });
 

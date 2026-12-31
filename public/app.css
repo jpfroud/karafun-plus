@@ -461,6 +461,24 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
 .identity-row .btn { min-height: 30px; padding: 3px 8px; font-size: 12px; }
 .identity-row [data-identity-note] { min-height: 30px; padding: 4px 8px; font-size: 13px; }
 .identity-bonus { width: auto; min-height: 30px; padding: 2px 4px; font-size: 11px; max-width: 110px; }
+.link-btn.evenings { justify-self: start; min-height: 30px; padding: 2px 0; font-size: 13px; }
+.regulars { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.regulars h3 { margin: 0 0 4px; }
+.regulars-list { display: grid; gap: 6px; margin: 8px 0; max-height: 560px; overflow-y: auto; }
+.regular-row { appearance: none; display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.regular-row > *, .regular-side > *, .regular-songs li, .regular-part > span { min-width: 0; overflow-wrap: anywhere; }
+.regular-who { display: grid; gap: 2px; margin: 4px 0; }
+.regular-sheet { width: min(520px, calc(100vw - 16px)); }
+.regular-sheet h2 { margin-bottom: 8px; overflow-wrap: anywhere; }
+.regular-who + form { margin-top: 10px; }
+#regularsGo, .regular-sheet .btn, .regulars .btn { min-height: 44px; }
+.regular-sheet h3 { margin: 12px 0 4px; font-size: 14px; }
+.regular-songs { list-style: none; margin: 4px 0; padding: 0; max-height: 34vh; overflow-y: auto; }
+.regular-songs li { padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.regular-sides { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; margin: 10px 0; }
+.regular-side { display: grid; gap: 2px; align-content: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.regular-side .regular-songs { max-height: none; }
+.regular-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
 .identity-photo { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--surface-2); color: var(--accent); font-weight: 800; }
 .identity-row .identity-photo { width: 26px; height: 26px; font-size: 12px; }
 .identity-who { display: grid; gap: 1px; min-width: 0; }
@@ -700,9 +718,10 @@ body[data-assist="view"] :is(label.switch, main input:not([type="search"]), main
   .queue-item .queue-actions button { min-height: 44px; padding: 6px 14px; font-size: 14px; }
   .drag-handle { width: 30px; height: 44px; font-size: 20px; }
   .identity-row .btn, .identity-bonus { min-height: 40px; }
+  .link-btn.evenings { min-height: 44px; }
   .identity-row [data-identity-note] { min-height: 42px; }
   .stage-history-actions .btn { min-height: 36px; padding: 4px 10px; font-size: 12px; }
-  .identity-list, .stage-history-list, .soloist-list { max-height: none; overflow: visible; }
+  .identity-list, .regulars-list, .stage-history-list, .soloist-list { max-height: none; overflow: visible; }
   .soloist-row .btn { min-height: 40px; }
   #spotifyChip, .scene-chips #autoWarn, .scene-chips #duoOnlyChip { min-height: 44px; line-height: 34px; }
 }
