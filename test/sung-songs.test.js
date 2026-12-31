@@ -68,7 +68,7 @@ test('rien d’autre dans les fichiers : numéro, titre, artiste, date, empreint
   assert.deepEqual(Object.keys(saved), ['secret', 'phones', 'songs', 'names', 'nights']);
   assert.deepEqual([saved.names, saved.nights], [[{ name: 'Max', at: T0 }], [{ day: '2026-12-01', at: [T0] }]]);
   assert.deepEqual(saved.songs, [song(1, T0)]);
-  assert.deepEqual(saved.phones, [{ hash: MAX, seen: T0 }]);
+  assert.deepEqual(saved.phones, [{ hash: MAX, seen: T0, name: 'Max' }]);
   assert.equal(link, `tel-${MAX}.json`);
   assert.ok(saved.secret.length >= 32);
 });

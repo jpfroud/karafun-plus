@@ -179,6 +179,8 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
       const device = crypto.randomBytes(24).toString('base64url'), fr = locale === 'fr-FR', what = `chanteur-${locale.slice(0, 2)}-${width}`;
       come(hashOf(device), 'Ana', 5, 12);
       const phone = await open(width, locale, device), at = await bar.table(String(++table));
+      // Une page rouverte, pas un scan : le prénom se valide.
+      await phone.addInitScript(() => sessionStorage.setItem(`kfOuverte:${location.pathname}${location.search}`, '1'));
       await phone.goto(`${bar.base}/t/${at.table}/${at.access}`);
       await phone.waitForSelector('#joinForm .kept-note:visible');
       assert.equal(await phone.textContent('#joinForm .kept-note'), fr ? 'Le bar garde ton prénom et tes chansons pour ta prochaine venue.' : 'The bar keeps your name and your songs for your next visit.');

@@ -36,7 +36,7 @@ const get = id => elements.get(id) || (elements.set(id, new Element(id)), elemen
 get('sheet').hidden = true;
 const tabs = ['table', 'queue', 'catalog'].map(name => Object.assign(get(`nav-${name}`), { dataset: { tab: name } }));
 const document = {
-  title: '', activeElement: null, hidden: true, listeners: {},
+  title: '', activeElement: null, hidden: false, listeners: {},
   getElementById: get,
   createElement: () => new Element(),
   body: { children: [], classList: { toggle() {} } }, // fenêtres modales : fond inerte et tenu en place
@@ -131,6 +131,7 @@ const settleAll = async () => { for (let i = 0; i < 6; i++) await settle(); };
   await settleAll();
   // Ouverture du QR : la personne existe tout de suite, malgré les deux autres.
   assert.equal(opens, 1, 'le QR individuel est compté dès son ouverture');
+  document.hidden = true; // ouverte sous les yeux, puis rangée : la suite passe par les notifications
   assert.deepEqual(lastOpen, { table: 'Comptoir', access: 'secret', invitation: 'personal-one-use-token' });
   assert.equal(joins, 0, 'plus d’inscription par le formulaire');
   assert.equal(saved.get('kfPeople:Comptoir:secret'), JSON.stringify({ zoe: 'zoe-token' }));

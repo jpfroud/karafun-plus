@@ -69,7 +69,7 @@ La file réelle de KaraFun fait foi : un titre ajouté, retiré ou lancé direct
 | `lib/static-files.js` | fichiers de `public/`, compressés, chaque page avec sa politique de sécurité |
 | `lib/durable-write.js` | écriture d'un fichier qui survit à une coupure |
 | `lib/bar-identity.js` | nom, logo et icônes du bar |
-| `lib/passkeys.js` | « On te reconnaît la prochaine fois » : la clé que garde le téléphone (WebAuthn), demandée et vérifiée ; rangée par `lib/sung-songs.js` |
+| `lib/passkeys.js` | « Te retrouver aussi sur un autre téléphone » : la clé que garde le téléphone (WebAuthn), demandée et vérifiée ; rangée par `lib/sung-songs.js` |
 | `lib/next-evening.js` | « Prochain karaoké » : jours ou date réglés par le bar, et la prochaine date à l'heure du bar |
 | `lib/hosted.js` | mode hébergé : réglages déposés par l'hébergeur, relus en marche |
 | `lib/client-link.js` | mode hébergé : lien de l'hébergeur sur le téléphone des chanteurs, et le choix du bar de le retirer |

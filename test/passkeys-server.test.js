@@ -104,10 +104,11 @@ test('à une table : reprise d’une autre table ; un autre soir, son prénom ; 
 
   await bar.newEvening();
   const three = bar.phone(), next = await bar.table('1');
-  assert.deepEqual((await find(three, next, device)).body, { name: 'JP' });
+  const found = (await find(three, next, device)).body;
+  assert.deepEqual([found.name, !!found.id, await people()], ['JP', true, [['JP', true]]], 'inscrit aussitôt, sans valider son prénom');
   const page = await three.ok(`/api/state?${new URLSearchParams(next)}`);
-  assert.deepEqual([page.usualName, page.known], ['JP', undefined], 'reconnu : plus rien à proposer');
-  const now = await three.join('1', 'JP');
+  assert.equal(page.known?.find, undefined, 'reconnu : plus rien à proposer');
+  const now = { ...next, ...found };
   assert.equal((await known(three, now)).key, 'here');
 
   // Un ami, inscrit sous son nom sur ce navigateur : la clé ne lui donne pas la place de JP,
@@ -145,8 +146,8 @@ test('la clé rend sa place à lui, jamais celle d’une autre : liste partagée
   await leave('JP');
   const third = bar.phone(), again = await find(third, await bar.table('3'), device);
   assert.equal(again.status, 200);
-  assert.equal(again.body.id, undefined, 'JP est parti d’une autre table : seulement son prénom');
-  assert.deepEqual(await people(), [['Bob', true], ['JP', false]]);
+  assert.notEqual(again.body.id, now.id, 'JP est parti d’une autre table : inscrit ici, à son prénom');
+  assert.deepEqual(await people(), [['Bob', true], ['JP', false], ['JP', true]]);
   assert.equal((await bobs.http('/api/table/song', { body: { ...bobs.who(bob), song: bar.songs[1] } })).status, 200);
 });
 
@@ -158,8 +159,8 @@ test('table changée dans la soirée : la même personne, sur ce téléphone et 
   const now = await phone.join('2', 'JP');
   assert.equal((await known(phone, now)).key, 'here');
   const back = await find(bar.phone(), await bar.table('3'), device);
-  assert.deepEqual([back.body.id, back.body.name], [now.id, 'JP']);
-  assert.deepEqual(await people(), [['JP', false], ['JP', true]]);
+  assert.deepEqual([back.body.id, back.body.name, now.id], [first.id, 'JP', first.id]);
+  assert.deepEqual(await people(), [['JP', true]]);
 
   // L'icône d'un iPhone : même téléphone, autres témoins, même liste.
   await bar.newEvening();

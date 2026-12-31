@@ -249,11 +249,12 @@ for (const [what, gone] of [['présent', false], ['parti', true]]) {
       assert.deepEqual(await names(), [['Jean-Pierre', true]]);
       assert.equal((await bar.state()).people.length, 1, 'aucune place neuve');
     }
-    // Un QR de table, dans l'autre navigateur : sa place d'« En solo », où elle est.
+    // Un QR de table, dans l'autre navigateur : sa place y passe.
     const at = await bar.table('3'), page = await safari.ok(`/api/state?${new URLSearchParams(at)}`);
-    assert.deepEqual(page.known, { find: true, back: true });
+    assert.equal(page.direct, 'ready');
     const back = await safari.ok('/api/table/known/back', at);
-    assert.deepEqual([back.id, back.returned, back.place.startsWith('/t/')], [jean.id, true, true]);
+    assert.deepEqual([back.id, back.returned, back.place], [jean.id, true, undefined]);
+    assert.equal((await bar.state()).people[0].tableId, '3', 'sa place passe où est le QR');
     assert.deepEqual(await names(), [['Jean-Pierre', true]]);
   });
 }
@@ -267,7 +268,7 @@ test('un navigateur réuni par le bar, ou inconnu, n’y a pas droit', async t =
   await two.choose(max, bar.songs[0]);
   await bar.staff('regular/join', { one: { person: jp.id }, other: { person: max.id } });
   await bar.staff('person/leave', { personId: max.id });
-  assert.equal((await place(bar, two)).nameRequired, true);
+  assert.deepEqual([(await place(bar, two)).id, (await place(bar, two)).name], [max.id, 'Max'], 'la sienne, jamais celle de JP');
   const at = await bar.table('3');
   assert.equal((await bar.phone().http('/api/table/known/back', { body: at })).status, 403);
 });
@@ -365,18 +366,16 @@ test('trois navigateurs, l’un en scène : la réunion en attente suit la perso
   assert.deepEqual(await names(), [['Pierrot', true]]);
 });
 
-test('parti, puis inscrit à une autre table sous le même prénom, avec une autre cliente connue : sa clé est encore demandée', async t => {
-  const { bar, origin, known, accept, find, leave, names } = await setup(t), device = phoneKeys({ origin });
+test('parti, puis inscrit à une autre table sous le même prénom : la même personne, sa clé ne sert plus à rien', async t => {
+  const { bar, origin, known, accept, leave, names } = await setup(t), device = phoneKeys({ origin });
   const brave = bar.phone(), zoe = bar.phone();
   await accept(zoe, await zoe.join('5', 'Zoé'), phoneKeys({ origin }));
   const jp = await brave.join('1', 'JP');
   await accept(brave, jp, device);
   await leave('JP');
   const more = await brave.join('4', 'JP');
-  assert.equal((await known(brave, more)).others, true);
-  const { allowCredentials } = await brave.ok('/api/table/known/look', brave.who(more));
-  assert.ok(allowCredentials.some(item => item.id === device.kept[0].id));
-  assert.deepEqual(await find(brave, more, device), { same: true, name: 'JP' });
+  assert.equal(more.id, jp.id);
+  assert.equal((await known(brave, more)).key, 'here');
   assert.equal((await names()).filter(([name]) => name === 'JP').length, 1);
 });
 

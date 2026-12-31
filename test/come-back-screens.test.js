@@ -175,8 +175,9 @@ else {
     await toast(app, 'Te revoilà, Eva.');
     await app.close(); await page.close();
 
-    // Un autre soir, le même navigateur : son prénom est écrit, un seul geste.
+    // Un autre soir, le même navigateur, une page rouverte sans scanner : son prénom est écrit, un seul geste.
     await bar.newEvening();
+    await iphone.addInitScript(() => sessionStorage.setItem(`kfOuverte:${location.pathname}${location.search}`, '1'));
     page = await iphone.scan(await soloQr());
     await page.waitForSelector('#nameGate:not([hidden])');
     assert.deepEqual([plain(await page.textContent('#nameGateTitle')), await page.inputValue('#nameGateInput')], ['Te revoilà !', 'Eva']);

@@ -42,7 +42,7 @@ test('1, 2, 3, 5, 8 : revenir, changer de téléphone, réunir, redemander une c
   assert.equal(await badge(bar, me.id), 1);
   const list = await regulars(bar);
   assert.deepEqual([list.tonight, list.damaged], [[{ person: me.id, name: 'Max' }], 0], 'rien chanté : il peut quand même être choisi');
-  assert.deepEqual((await card(bar, { person: me.id })).id, null);
+  assert.equal((await card(bar, { person: me.id })).evenings, 0);
   for (let i = 0; i < 2; i++) assert.equal((await act(bar, 'join', { one: { person: me.id }, other: { id: list.people[0].id } })).status, 200);
   assert.deepEqual(await max.titles(), [c.title, b.title, a.title]);
   assert.deepEqual([await badge(bar, me.id), (await max.state(me)).sung, (await max.list()).joined], [4, 3, true]);

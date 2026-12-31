@@ -100,7 +100,7 @@ function kept(t) {
   return { dir, clock, open, file, sung: open() };
 }
 
-test('« Oui » sans avoir chanté : connu du bar, et le ménage le garde ; « Retirer » n’en laisse rien', async t => {
+test('« Oui » sans avoir chanté : connu du bar, et le ménage le garde ; « Retirer » ne laisse que son prénom', async t => {
   const { sung, open, clock, file, dir } = kept(t);
   assert.equal(sung.addKey(A, key('k1'), 'JP'), true);
   assert.deepEqual([sung.nameOf(A), sung.keyAt(A), sung.count(A), sung.evenings(A), sung.anyKey('x.fr'), sung.anyKey('y.fr')], ['JP', 'here', 0, 1, true, false]);
@@ -114,7 +114,8 @@ test('« Oui » sans avoir chanté : connu du bar, et le ménage le garde ; « R
   assert.equal(after.useKey('k1', B), true);
   assert.deepEqual([after.nameOf(B), after.keyAt(B)], ['JP', 'here']);
   assert.deepEqual(after.removeKeys(B), ['k1']);
-  assert.deepEqual([after.keyAt(A), after.listsOf(A), fs.readdirSync(dir).filter(name => /^(liste|tel)/.test(name))], ['', [], []]);
+  assert.deepEqual([after.keyAt(A), after.nameOf(A), after.count(A), fs.readdirSync(dir).filter(name => /^liste/.test(name)).length], ['', 'JP', 0, 1]);
+  assert.deepEqual((await after.everyone()).people, []);
 });
 
 test('deux listes : la clé les réunit ; « Retirer » garde les chansons ; cinq clés au plus', t => {

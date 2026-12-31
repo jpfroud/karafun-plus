@@ -216,9 +216,9 @@ test('5, 8 : séparée sans aucune chanson, une part s’efface avec le renvoi d
   assert.deepEqual([files().length, ids(sung.view(LEA)), sung.view(NEW).others], [5, [2, 1], 0]);
 });
 
-test('ménage : une liste sans chanson part si le bar ne l’a réunie à personne', async t => {
+test('ménage : une liste sans chanson ni prénom part si le bar ne l’a réunie à personne', async t => {
   const { sung, sing, files, open } = setup(t);
-  sing(MAX, 1, 0, 'Max'); sing(LEA, 2, 0, 'Léa');
+  sing(MAX, 1, 0, 'Max'); sing(LEA, 2, 0, '');
   sung.undo(LEA, 2, T0, null);
   sung.join({ hash: MAX }, { hash: NEW, name: 'Maxime' });
   const kept = files().filter(name => !name.includes(LEA) && name !== `liste-${sung.card({ hash: LEA }).id}.json`);
@@ -228,7 +228,8 @@ test('ménage : une liste sans chanson part si le bar ne l’a réunie à person
   // « Séparer » coupé juste après la réunion défaite.
   assert.throws(() => open(failing(2).disk).split({ hash: NEW }));
   await sung.sweep();
-  assert.deepEqual([files().filter(name => /^(liste|tel)-/.test(name)).length, ids(open().view(MAX))], [2, [1]]);
+  // Elle a un prénom : elle attend sa prochaine venue.
+  assert.deepEqual([files().filter(name => /^(liste|tel)-/.test(name)).length, ids(open().view(MAX))], [4, [1]]);
 });
 
 test('9 : « Ne plus rien garder » tient les soirs suivants ; garder de nouveau repart de zéro', async t => {

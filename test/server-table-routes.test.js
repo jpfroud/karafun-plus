@@ -1667,7 +1667,7 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
   // vers un autre navigateur aussi (phone-alerts-server.test.js), et le QR de
   // table imprimé une seule fois (lasting-qr.test.js). « Déjà chantées » : sung-songs-server.test.js et regulars-server.test.js.
   // « Je suis toujours là » : come-back.test.js. « Déjà venu ? On te retrouve » : passkeys-server.test.js
-  // et one-person.test.js.
+  // et one-person.test.js ; un scan suffit : direct-entry.test.js.
   const ownControl = ['/api/table/person', '/api/table/person/claim', '/api/table/person/return', '/api/table/solo/open', '/api/table/enter', '/api/table/scan',
     '/api/table/person/follow', '/api/table/phone/request', '/api/table/phone/request/cancel', '/api/table/phone/link',
     '/api/table/sung/remove', '/api/table/sung/forget', '/api/table/sung/look', '/api/table/sung/link',
@@ -1678,7 +1678,7 @@ test('C3 : contrôle général des routes de table : PERSON_MOVED pour une perso
     'une route de plus à contrôle propre doit avoir ses propres cas');
   const matrix = routes.filter(route => !ownControl.includes(route));
   // 26 depuis les notifications du téléphone (`/api/table/alerts`, 25 décembre 2026).
-  assert.equal(matrix.length, 32, `${matrix.length} routes dans la matrice`);
+  assert.equal(matrix.length, 33, `${matrix.length} routes dans la matrice`);
   const f = harness({ persistent: true });
   const t4 = openTable(f, '4'), t5 = openTable(f, '5'), t6 = openTable(f, '6'), t7 = openTable(f, '7');
   const { tb, invite } = openSolo(f);

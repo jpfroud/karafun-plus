@@ -103,7 +103,7 @@ else {
     await brave.touch(true);
     await page.click('#knownYes');
     await page.waitForSelector('#knownDone:not([hidden])');
-    assert.equal(plain(await page.textContent('#knownDone')), 'C’est fait. La prochaine fois, on te retrouve.');
+    assert.equal(plain(await page.textContent('#knownDone')), 'C’est fait. On te retrouve aussi sur un autre téléphone.');
     await page.waitForSelector('#knownBox', { state: 'hidden', timeout: 12000 });
     assert.equal(await seen(page, '#knownLine'), true);
     await brave.keep();
@@ -144,7 +144,7 @@ else {
 
     // « Retirer » : la clé part du bar, les chansons restent.
     await page.click('#knownRemove');
-    await toast(page, 'C’est retiré. Tes chansons restent.');
+    await toast(page, 'C’est retiré. Ici, un QR suffit toujours.');
     await page.waitForSelector('#knownLink:not([hidden])');
     assert.equal(await seen(page, '#knownBox'), false);
     // Le téléphone garde la vieille clé : dite simplement, puis son prénom.

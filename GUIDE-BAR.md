@@ -275,25 +275,31 @@ La reprise **retire aussitôt l'accès de l'ancien téléphone** pour cette pers
 **« Déjà chantées ».** Un habitué voit dans « Catalogue » les chansons que son téléphone a déjà chantées chez toi, même un autre soir, et les redemande d'un geste. Tu n'as rien à régler.
 
 - **« J'ai changé de téléphone »** : sur l'ancien, « Catalogue » → « Déjà chantées » → « Les retrouver sur un autre téléphone », puis il scanne ce QR avec le nouveau. Il n'a plus l'ancien : c'est toi qui réunis ses deux fiches, ci-dessous.
+- Elles sont aussi sur sa première page, sous « Choisir une chanson » : « Mes chansons déjà chantées ».
 - **« Je ne vois rien »** : la liste paraît après une première chanson finie. Les chansons d'une personne ajoutée « sans téléphone » n'y vont pas.
 
 **« Habitués ».** Dans « Repères », touche « Habitués » : qui revient, combien de soirées, et ses chansons. Seul le bar le voit.
 
-**Même téléphone, un autre soir.** Son prénom est déjà écrit : il n'a qu'à valider. Il peut le changer.
+**Même téléphone, un autre soir.** Il scanne un QR, et il est inscrit à son prénom : « Te revoilà, JP. » Il n'a rien à écrire ni à toucher, même s'il n'avait pas chanté la dernière fois.
 
-**« On te reconnaît la prochaine fois ? »** Après sa première chanson choisie, son téléphone le lui propose une fois. S'il dit oui, il regarde son téléphone (ou pose le doigt, ou tape son code), et c'est tout. Ensuite, sur un autre navigateur ou un nouveau téléphone, « Déjà venu ? On te retrouve » lui rend son prénom, ses chansons et sa place de ce soir. S'il dit non, rien ne change pour lui, et rien ne le lui redemande.
+- **Il change de place pendant la soirée** : il scanne le QR de l'autre table, ou un QR « En solo ». Sa place le suit, avec ses chansons, ses passages et son attente. Les personnes ajoutées « sans téléphone » suivent s'il y a la place ; sinon elles restent, et sa page le dit. Une de ses chansons est déjà dans KaraFun : il change de place juste après.
+- **Ce n'est pas lui** (téléphone prêté) : « Ce n'est pas toi ? », sous « Te revoilà », jusqu'à sa première chanson. Tout redevient comme avant le scan, et la page demande un prénom.
+- **La table est complète** : sa page le dit. Elle l'inscrit dès qu'une place se libère, si elle est à l'écran.
+- **Il n'est pas inscrit tout seul** : il a rouvert un ancien onglet au lieu de scanner, il utilise un autre navigateur, ou il a choisi « Ne plus rien garder ».
+
+**« Te retrouver aussi sur un autre téléphone ? »** Après sa première chanson choisie, son téléphone le lui propose une fois. S'il dit oui, il regarde son téléphone (ou pose le doigt, ou tape son code), et c'est tout. Ensuite, sur un autre navigateur ou un nouveau téléphone, « Déjà venu ? On te retrouve » lui rend son prénom, ses chansons et sa place de ce soir. S'il dit non, rien ne change pour lui, et rien ne le lui redemande.
 
 - **Il l'a déjà fait dans un autre navigateur**, sous un autre prénom : sa page le lui dit, ou il touche « Déjà fait dans un autre navigateur ? On te retrouve ». Elle demande « JP, c'est toi ? ». Oui : tu n'as plus qu'une personne ce soir et une fiche dans « Habitués », avec les chansons et les passages des deux, sous le prénom de cette page. L'autre prénom reste noté sur sa fiche. Si une de ses chansons est dans KaraFun, c'est fait dès qu'elle est finie. Non : rien ne change.
 - **Ensuite, il change de navigateur** : il scanne un QR, et sa place y passe toute seule.
 - « Séparer » défait la fiche d'« Habitués ». Ce soir, il reste une seule personne.
 
 - Tu ne reçois ni son visage ni son empreinte : ils restent dans son téléphone.
-- « Retirer », sur sa page, défait ce choix. Ses chansons restent.
+- « Retirer », sur sa page, défait ce choix. Son prénom et ses chansons restent.
 - **Il ne voit pas la question** : il faut l'adresse HTTPS publique pour les QR, un vrai navigateur (pas celui d'Instagram) et un téléphone verrouillé par un code. Le nouveau téléphone retrouve la personne s'il est de la même marque et sur le même compte Apple ou Google.
 
 - **Il a changé de téléphone** : sur sa ligne de ce soir, touche « 1re soirée », puis « C'est la même personne que… », et choisis son ancienne fiche. Ses chansons sont aussitôt sur son nouveau téléphone. Demande-lui avant : l'autre téléphone voit aussi les siennes.
 - **Tu t'es trompé** : « Séparer ». Chacun retrouve les siennes.
-- **Il ne veut pas être dans cette liste** : « Effacer cette personne », ou lui-même, sur son téléphone : « Déjà chantées » → « Ne plus rien garder ».
+- **Il ne veut pas être dans cette liste** : « Effacer cette personne », ou lui-même, sur son téléphone : « Déjà chantées » → « Ne plus rien garder » (tout en bas de sa page s'il n'a pas encore chanté).
 
 **Faire scanner sa table.** Juste après sa première inscription, un téléphone de table affiche la carte « Fais scanner ta table » : le QR de la table en grand, et « Partager le lien » pour l'envoyer par message. Les autres personnes de la table le scannent avec leur téléphone pour s'inscrire elles-mêmes et choisir leurs chansons : le bar n'a plus à montrer le QR à chacun. ✕ la replie en une ligne, le lien « Faire scanner ma table », en haut de « Ma table » ; elle l'est aussi à la prochaine ouverture de la page.
 

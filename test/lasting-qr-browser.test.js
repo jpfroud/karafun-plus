@@ -99,6 +99,7 @@ test('page « Imprimer » : préparer, nommer, choisir quoi imprimer, renouveler
   // Rouvert le même soir : Léa s'y retrouve.
   await guest.goto(phoneUrl(terrace));
   await guest.waitForURL(/\/t\/Terrasse\//);
+  await guest.waitForSelector('#peopleList .person-name');
   assert.deepEqual(await guest.locator('#peopleList .person-name').allTextContents(), ['Léa']);
 
   // Page du bar : ce qui reste se dit ; puis tout renouveler.
