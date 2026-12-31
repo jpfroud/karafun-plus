@@ -107,6 +107,7 @@ test('même bar, autre soir : le QR filmé ouvre la table dans l’application, 
   await page.waitForSelector('#peopleList .person-name');
   await page.goto(url(here, DEAD));
   await page.waitForURL(url(here, tonight));
+  await page.waitForSelector('#peopleList .person-name');
   assert.deepEqual(await page.locator('#peopleList .person-name').allTextContents(), ['Alice']);
 });
 

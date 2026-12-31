@@ -213,7 +213,11 @@ else {
       await page.locator('#knownOther').scrollIntoViewIfNeeded();
       await photo(page, `14-la-ligne-reste-${tag}`);
       // Il a les deux clés ; la demande ne nomme que celle de JP.
+      await page.evaluate(() => { const real = navigator.credentials.get.bind(navigator.credentials);
+        navigator.credentials.get = options => { window.named = (options.publicKey.allowCredentials || []).length; return real(options); }; });
       await page.click('#knownOther');
+      await page.waitForFunction(() => window.named !== undefined);
+      assert.equal(await page.evaluate(() => window.named), 1, 'la demande préparée avant sa deuxième clé ne sert plus');
     }
     await page.waitForSelector('#knownSame:not([hidden]) button');
     assert.equal(plain(await page.textContent('#knownHeading')), fr ? 'JP, c’est toi ?' : 'JP, is that you?');

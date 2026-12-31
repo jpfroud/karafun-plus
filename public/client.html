@@ -359,6 +359,8 @@
   .client .known-box { border-color: var(--accent); }
   .client .known-box p { margin: 0 0 12px; }
   .client .known-box p:last-child { margin: 12px 0 0; }
+  .client .known-box #knownDone, .client .known-box [data-known-other]:not([hidden]) + p { margin: 0; }
+  .client .known-box .known-line { margin: 4px 0 0; }
   .client .known-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .client .known-line { margin: 8px 0 4px; }
   .client .known-line .link-btn, .client .link-btn.known-line { min-height: 44px; padding: 0 8px; font-size: 13px; }
@@ -2683,9 +2685,9 @@
         song: { songId: song.songId, title: song.title, artist: song.artist, duration: song.duration }, ...(note ? { note } : {}) });
       closeSheet();
       targetPersonId = personId;
+      setTab('table'); // avant le relevé : un onglet touché pendant ce temps reste ouvert
       await refresh();
-      setTab('table');
-      goToPerson(personId, { show: true });
+      if (activeTab === 'table') goToPerson(personId, { show: true });
       addedToast(result, t('Duo ouvert : toute la salle peut postuler pour chanter avec {name}.', { name: person.name }));
     });
   }
@@ -4925,7 +4927,8 @@
   // Demandes au téléphone, prêtes avant le geste : l'iPhone veut la fenêtre juste après lui.
   const knownAsked = {}; // route → { at, about, data }
   async function knownOptions(route, body = {}) {
-    const about = JSON.stringify(body), kept = knownAsked[route];
+    // Sa clé vient d'être créée ou retirée : la liste de la demande a changé.
+    const about = JSON.stringify([body, state?.known?.key || '']), kept = knownAsked[route];
     if (kept && kept.about === about && Date.now() - kept.at < KNOWN_FRESH_MS) return kept.data;
     const data = post(route, body);
     knownAsked[route] = { at: Date.now(), about, data };
@@ -6381,9 +6384,9 @@
           const result = await post('/api/table/song', { personId, song: { songId: song.songId, title: song.title, artist: song.artist, duration: song.duration }, mode });
           closeSheet();
           targetPersonId = personId;
+          setTab('table'); // avant le relevé : un onglet touché pendant ce temps reste ouvert
           await refresh();
-          setTab('table');
-          goToPerson(personId, { show: true });
+          if (activeTab === 'table') goToPerson(personId, { show: true });
           addedToast(result, mode === 'append' ? t('Chanson ajoutée à la liste.') : t('Prochaine chanson remplacée.'));
         });
       });
@@ -6458,9 +6461,9 @@
         const result = await post('/api/table/duet', { personId, partnerId,
           song: { songId: song.songId, title: song.title, artist: song.artist, duration: song.duration } });
         closeSheet();
+        setTab('table'); // avant le relevé : un onglet touché pendant ce temps reste ouvert
         await refresh();
-        setTab('table');
-        goToPerson(personId, { show: true });
+        if (activeTab === 'table') goToPerson(personId, { show: true });
         addedToast(result, !state?.table?.individual && partner && String(partner.tableId) === String(state?.table?.id)
           ? t('Duo ajouté à la liste.') : t('Invitation de duo envoyée.'));
       });

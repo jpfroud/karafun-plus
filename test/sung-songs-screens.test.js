@@ -115,10 +115,18 @@ else for (const engine of ['chromium', 'webkit'].filter(name => hasEngine(playwr
     const { page } = me;
     await enter(me, '10', 'Max');
     await openList(page);
+    // Réponse lente : l'onglet touché entre-temps reste ouvert.
+    let slow = null;
+    await page.route('**/api/state?*', async route => { slow ||= new Promise(done => setTimeout(done, 1500)); await slow; await route.continue(); });
+    const added = page.waitForResponse('**/api/table/song');
     await page.click('.sung-list [data-song-index="0"]');
     await page.click('#appendSong');
+    await added;
     await until(() => bar.fake.state().queue.some(item => item.songId === songs[2].songId), 'la chanson redemandée est dans KaraFun');
     await page.click('#nav-catalog');
+    await page.waitForFunction(() => /Chanson ajoutée/.test(document.querySelector('#toast').textContent));
+    await page.unroute('**/api/state?*');
+    assert.equal(await page.getAttribute('#nav-catalog', 'aria-selected'), 'true', 'il a rouvert le catalogue : la page ne le ferme pas');
     assert.equal(await page.locator('.sung-list li').count(), 4, 'la rubrique est restée ouverte');
     await page.click('.sung-list [data-song-index="1"]');
     await page.waitForFunction(() => /KaraFun n’a plus « Titre disparu »/.test(document.querySelector('#toast').textContent));
