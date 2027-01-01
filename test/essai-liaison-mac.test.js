@@ -84,3 +84,11 @@ test('M6 lecture de l’écran : le code rendu par « code » seulement, masqué
   assert.equal(lire('code', 'www.karafun.fr/123456', 'www.karafun.fr/654321'), '');
   assert.doesNotMatch(lire('voir', 'www.karafun.fr/123456'), /123456/);
 });
+
+test('M7 un texte de KaraFun sur plusieurs lignes n’ajoute aucune ligne au journal', async t => {
+  t.mock.method(KaraFunBridge.prototype, 'search', async () => { throw new Error('refus\r\n::error::faux'); });
+  const { code, texte } = await jouer(t);
+  assert.equal(code, 1, texte);
+  assert.match(texte, /refus.*::error::faux/);
+  assert.doesNotMatch(texte, /^::error::/m);
+});

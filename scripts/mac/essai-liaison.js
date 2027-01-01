@@ -29,7 +29,8 @@ class NonJuge extends Error {}
 async function essayer({ code, bases, journal = console.log, delais = {} }) {
   const ms = { relier: 60000, commande: 15000, chargement: 20000, lecture: 45000, ...delais };
   const pont = new KaraFunBridge({ bases });
-  const masquer = texte => String(texte).replaceAll(code, '••••••');
+  // Sans retour à la ligne : un texte de KaraFun ne doit pas écrire de ligne à lui dans le journal.
+  const masquer = texte => String(texte).replace(/\n|\r/g, '').replaceAll(code, '••••••');
   const etapes = [];
   const etape = (nom, ok, detail = '') => {
     etapes.push({ nom, ok: !!ok, detail: masquer(detail) });
