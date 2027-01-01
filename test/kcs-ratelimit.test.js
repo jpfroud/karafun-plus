@@ -726,6 +726,7 @@ test('AppLeftEvent puis reconnexions : URL gardée, aucune page, relances 3, 6, 
   t.mock.timers.tick(bridge.retryAt - Date.now());
   await flush();
   accept(env.sockets.at(-1));
+  t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
   assert.equal(bridge.connectionState().phase, 'ready');
   assert.equal(env.calls.length, 1, 'une seule page pour toute la coupure');
   assert.equal(bridge.connectionState().discovery.used, 1);
@@ -733,6 +734,57 @@ test('AppLeftEvent puis reconnexions : URL gardée, aucune page, relances 3, 6, 
   for (let i = 0; i < 6; i++) { env.sockets.at(-1).receive({ id: 50 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(2000); }
   env.sockets.at(-1).serverClose(1006);
   assert.equal(bridge.retryAt - Date.now(), 3000);
+});
+
+// Relevé d'une vraie soirée : KaraFun absent trois minutes, sa session rejouait à chaque reconnexion
+// la dernière file et le dernier état, puis AppLeftEvent 1 à 20 ms plus tard. La file se croyait
+// reliée : un titre est parti dans ce vide, sans réponse, et l'envoi automatique s'est suspendu.
+test('faux retour de KaraFun : aucune commande ne part avant qu’il ait tenu une seconde', async t => {
+  mockTime(t, Date.parse('2026-10-02T18:00:00Z'));
+  const env = fakes(t);
+  const { bridge, lines } = bridgeFor(t);
+  const added = () => env.sockets.flatMap(ws => ws.sent).filter(m => m.type === 'remote.AddToQueueRequest').length;
+  // Comme le serveur : un titre attend, il part dès que le pont se dit prêt.
+  let waiting = false;
+  const push = () => { if (waiting && bridge.ready) { waiting = false; bridge.add(11628, 'Léa'); } };
+  bridge.on('queue', push);
+  bridge.on('status', push);
+  bridge.connect(CODE);
+  await flush();
+  accept(env.sockets[0]);
+  assert.equal(bridge.ready, true, 'première connexion : prête tout de suite');
+  waiting = true;
+  env.sockets[0].receive({ type: 'remote.AppLeftEvent', payload: {} });
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(bridge.retryAt - Date.now());
+    await flush();
+    const ws = env.sockets.at(-1);
+    accept(ws);
+    t.mock.timers.tick(20);
+    assert.equal(bridge.ready, false, `essai ${i + 1} : pas encore prêt`);
+    assert.throws(() => bridge.play(), /Pas connecté à KaraFun/);
+    ws.receive({ type: 'remote.AppLeftEvent', payload: {} });
+  }
+  assert.equal(added(), 0, 'rien n’est parti dans une session vide');
+  assert.equal(lines.filter(line => /prêt, file et lecture reçues/.test(line)).length, 1, 'aucun faux « prêt » au journal');
+  // Une minuterie d'une session quittée ne rend pas prête la suivante.
+  t.mock.timers.tick(bridge.retryAt - Date.now());
+  await flush();
+  const last = env.sockets.at(-1);
+  accept(last);
+  t.mock.timers.tick(999);
+  assert.equal(bridge.ready, false);
+  t.mock.timers.tick(1);
+  assert.equal(bridge.ready, true, 'KaraFun tient : prêt sans attendre un autre message');
+  assert.equal(bridge.connectionState().phase, 'ready');
+  assert.equal(added(), 1, 'le titre en attente part une fois');
+  // Simple coupure du réseau ensuite : KaraFun n'est pas parti, prêt tout de suite.
+  for (let i = 0; i < 6; i++) { last.receive({ id: 50 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(2000); }
+  last.serverClose(1006);
+  t.mock.timers.tick(bridge.retryAt - Date.now());
+  await flush();
+  accept(env.sockets.at(-1));
+  assert.equal(bridge.ready, true);
 });
 
 test('AppLeftEvent sans fin (URL peut-être périmée) : page relue une fois au bout de 20 reconnexions', async t => {
@@ -754,6 +806,7 @@ test('AppLeftEvent sans fin (URL peut-être périmée) : page relue une fois au 
   assert.equal(env.calls.length, 2, 'une seule page relue');
   assert.ok(Date.now() - Date.parse('2026-10-02T18:00:00Z') >= 8 * MIN, 'pas avant 8 min de KaraFun absent');
   accept(env.sockets.at(-1));
+  t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
   assert.equal(bridge.connectionState().phase, 'ready');
 });
 
@@ -802,6 +855,7 @@ test('AppLeftEvent sans fin, la page relue redonne une URL refermée aussitôt :
   await flush();
   assert.equal(env.calls.length, 3);
   accept(env.sockets.at(-1));
+  t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
   assert.equal(bridge.connectionState().phase, 'ready');
 });
 
@@ -832,11 +886,15 @@ test('coupure d’une connexion qui marchait (4220), puis session vide par l’U
   await untilNextTry(t, bridge);
   assert.equal(env.sockets[1].url, sessionUrl('a'), 'premier essai par l’URL gardée, sans page');
   assert.equal(env.calls.length, 1);
-  accept(env.sockets[1], { appLeft: true });
+  accept(env.sockets[1]);
+  t.mock.timers.tick(20);
+  assert.equal(bridge.ready, false, 'dernière file d’une session finie : rien ne doit partir');
+  env.sockets[1].receive({ type: 'remote.AppLeftEvent', payload: {} });
   await untilNextTry(t, bridge);
   assert.equal(env.calls.length, 2, 'session vide : la page est relue aussitôt');
   assert.equal(env.sockets[2].url, sessionUrl('b'));
   accept(env.sockets[2]);
+  t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
   assert.equal(bridge.connectionState().phase, 'ready');
   assert.ok(Date.now() - lostAt < 10000, `reconnectée ${Date.now() - lostAt} ms après la coupure`);
   assert.ok(bridge.events.some(e => e.name === 'url-kcs-oubliee' && e.data.cause === 'session vide après une coupure'));
@@ -942,6 +1000,7 @@ test('session vide aussi par la page relue : URL réessayée sans autre page, T�
   assert.equal(env.calls.length, 3);
   assert.equal(env.sockets[7].url, sessionUrl('b'));
   accept(env.sockets[7]);
+  t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
   assert.equal(bridge.connectionState().phase, 'ready');
 });
 
@@ -1034,6 +1093,7 @@ test('session vide après une coupure, vérification refusée (429), puis ancien
   await untilNextTry(t, bridge);
   assert.equal(env.calls.length, 3);
   accept(env.sockets.at(-1));
+  t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
   assert.equal(bridge.connectionState().phase, 'ready');
 });
 
@@ -1171,6 +1231,7 @@ test('URL gardée refusée avant authentification (4403) : une seule nouvelle d�
   await flush();
   assert.equal(env.calls.length, 2, 'URL oubliée : la page est relue une fois');
   accept(env.sockets[2]);
+  t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
   assert.equal(bridge.connectionState().phase, 'ready');
   for (let i = 0; i < 30; i++) { env.sockets[2].receive({ id: 700 + i, type: 'core.PingRequest', payload: {} }); t.mock.timers.tick(2000); }
   await flush();
