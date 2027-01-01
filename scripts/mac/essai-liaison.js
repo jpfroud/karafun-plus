@@ -43,10 +43,11 @@ async function essayer({ code, bases, journal = console.log, delais = {} }) {
     return attendre(() => [...pont.queue, pont.status?.current].find(titre => titre?.queueId != null &&
       !avant.has(String(titre.queueId)) && Number(titre.songId) === chanson.songId), ms.commande);
   };
-  // Après un échec, les derniers échanges, pour comprendre sans relancer.
+  // Après un échec, les derniers échanges, pour comprendre sans relancer ; ceux de
+  // l'ouverture (core.*) sans leur contenu, qui pourrait porter un jeton.
   const conclure = () => {
     const code = etapes.every(e => e.ok) ? 0 : 1;
-    if (code) for (const e of pont.events.slice(-25)) journal(masquer(`  ${e.dir} ${e.name} ${JSON.stringify(e.data ?? null)}`).slice(0, 400));
+    if (code) for (const e of pont.events.slice(-25)) journal(masquer(`  ${e.dir} ${e.name} ${/^core\./.test(e.name) ? '' : JSON.stringify(e.data ?? null)}`).slice(0, 400));
     return { code, etapes };
   };
   const verdict = () => {
