@@ -8,6 +8,7 @@ const net = require('node:net');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { startFakeKaraFun } = require('../fake-karafun');
+const { KaraFunBridge } = require('../karafun');
 const { essayer, resume } = require('../scripts/mac/essai-liaison');
 
 const test = (name, fn) => nodeTest(name, { timeout: 30000 }, fn);
@@ -28,11 +29,14 @@ async function jouer(t, { code = CODE, avant = () => {} } = {}) {
 }
 
 test('M1 KaraFun qui marche : toutes les étapes, file rendue vide, code 0', async t => {
+  const ajouts = t.mock.method(KaraFunBridge.prototype, 'add');
   const { code, etapes, kf, texte } = await jouer(t);
   assert.equal(code, 0, texte);
   assert.deepEqual(etapes.map(e => e.nom), ['Relier l’application à KaraFun', 'Chercher une chanson', 'Ajouter une chanson', 'Nom du chanteur gardé',
     'Ajouter une deuxième chanson', 'Retirer une chanson', 'Lancer la chanson', 'Passer à la suite', 'Messages de KaraFun tous lus']);
   assert.deepEqual(kf.state().queue, []);
+  // KaraFun pour Mac ignore une position au-delà de la file, et refuse une troisième chanson sans abonnement.
+  assert.deepEqual(ajouts.mock.calls.map(appel => appel.arguments[2]), [0, 1]);
   assert.match(texte, /tout marche/);
 });
 
@@ -45,8 +49,9 @@ test('M2 une commande refusée : l’étape est nommée, avec les derniers écha
 });
 
 test('M3 KaraFun injoignable avec ce code : code 1 dès la première étape', async t => {
-  const { code, rates } = await jouer(t, { code: '654321' });
+  const { code, rates, texte } = await jouer(t, { code: '654321' });
   assert.deepEqual([code, rates], [1, ['Relier l’application à KaraFun']]);
+  assert.match(texte, /info connexion \n/, 'pas même la fin du code');
 });
 
 test('M4 file déjà occupée, ou adresse Internet refusée par KaraFun : rien de jugé, code 2, rien de touché', async t => {

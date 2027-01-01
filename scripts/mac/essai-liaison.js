@@ -6,6 +6,7 @@
 //   CODE_KARAFUN=<code> node scripts/mac/essai-liaison.js
 // Sans compte KaraFun. Le code vient de l'environnement et ne s'affiche jamais. Jamais sur le
 // KaraFun d'un bar : une file déjà occupée arrête l'essai sans y toucher.
+// Sans abonnement, KaraFun ne garde que deux chansons dans la file et bloque tout à la troisième.
 // Codes de sortie : 0 tout marche ; 1 une étape a échoué ; 2 rien de jugé (KaraFun refuse
 // l'adresse Internet de cette machine, file occupée, code absent).
 const fs = require('node:fs');
@@ -39,15 +40,17 @@ async function essayer({ code, bases, journal = console.log, delais = {} }) {
   const dansKarafun = id => [...pont.queue, pont.status?.current].find(titre => titre && String(titre.queueId) === String(id));
   const ajouter = async chanson => {
     const avant = new Set([...pont.queue, pont.status?.current].filter(Boolean).map(titre => String(titre.queueId)));
-    pont.add(chanson.songId, CHANTEUR);
+    // La vraie fin de la file : KaraFun pour Mac 2.19 ignore sans rien dire la position 99999 que
+    // l'application envoie d'ordinaire. Ce défaut-là n'est donc pas vu ici.
+    pont.add(chanson.songId, CHANTEUR, pont.queue.length);
     return attendre(() => [...pont.queue, pont.status?.current].find(titre => titre?.queueId != null &&
       !avant.has(String(titre.queueId)) && Number(titre.songId) === chanson.songId), ms.commande);
   };
   // Après un échec, les derniers échanges, pour comprendre sans relancer ; ceux de
-  // l'ouverture (core.*) sans leur contenu, qui pourrait porter un jeton.
+  // l'ouverture (core.*, connexion) sans leur contenu : un jeton, la fin du code.
   const conclure = () => {
     const code = etapes.every(e => e.ok) ? 0 : 1;
-    if (code) for (const e of pont.events.slice(-25)) journal(masquer(`  ${e.dir} ${e.name} ${/^core\./.test(e.name) ? '' : JSON.stringify(e.data ?? null)}`).slice(0, 400));
+    if (code) for (const e of pont.events.slice(-25)) journal(masquer(`  ${e.dir} ${e.name} ${/^(core\.|connexion$)/.test(e.name) ? '' : JSON.stringify(e.data ?? null)}`).slice(0, 400));
     return { code, etapes };
   };
   const verdict = () => {
