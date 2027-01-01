@@ -296,7 +296,7 @@ function optionsFrom(given) {
   return out;
 }
 
-function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, autoplay = true, pingMs = 1000, lang = 'fr', log = () => {} } = {}) {
+function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, autoplay = true, pingMs = 1000, lang = 'fr', mac = false, log = () => {} } = {}) {
   const server = http.createServer((req, res) => {
     let u;
     try { u = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
@@ -453,7 +453,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
           send(client, 'remote.QueueEvent', shownQueue());
           send(client, 'remote.PermissionsUpdateEvent', { permissions: permissions() });
           send(client, 'remote.PreferencesUpdateEvent', { preferences });
-          send(client, 'remote.ConfigurationUpdateEvent', { configuration: CONFIGURATION });
+          send(client, 'remote.ConfigurationUpdateEvent', { configuration: mac ? { ...CONFIGURATION, tempoStep: 1 } : CONFIGURATION });
         }
         send(client, 'remote.UsernameUpdateEvent', { username });
         reply();
@@ -468,7 +468,12 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
         const options = given ? optionsFrom(given) : {};
         const item = { queueId: qid++, songId: song.songId, title: song.title, artist: song.artist,
           singer: textOf(options.singer) || '', status: 'ready', songTracks: songTracksFor(song.songId), options };
-        const pos = Math.max(0, Math.min(queue.length, numberOf(p.position) || queue.length));
+        // Au-delà de la file : KaraFun pour Windows met à la fin (3.15, 1er janvier 2027) ; KaraFun
+        // pour Mac répond, sans rien ajouter ni refuser (2.19, même jour), ce que joue `mac`, avec
+        // son pas de tempo.
+        const asked = numberOf(p.position) ?? queue.length;
+        if (mac && asked > queue.length) { reply(); return; }
+        const pos = Math.max(0, Math.min(queue.length, asked));
         queue.splice(Math.max(pos, state === 'playing' ? 1 : 0), 0, item);
         reply();
         if (state !== 'playing' && autoplay) playFirst(); else broadcast();
@@ -483,7 +488,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
       }
       case 'remote.MoveInQueueRequest': {
         const i = queue.findIndex(it => String(it.queueId) === textOf(p.queueItemId));
-        if (i > 0) { const [it] = queue.splice(i, 1); queue.splice(Math.max(1, numberOf(p.to) || 0), 0, it); }
+        if (i > 0 || (i === 0 && state !== 'playing')) { const [it] = queue.splice(i, 1); queue.splice(Math.max(1, numberOf(p.to) || 0), 0, it); }
         reply();
         broadcast();
         return;

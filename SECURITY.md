@@ -89,9 +89,7 @@ de quelqu'un.
   prochain essai réussi. Un KaraFun qui refuse l'adresse de GitHub compte comme un échec : la liaison
   n'a pas été vérifiée.
 - **Ce qu'il ne voit pas.** KaraFun Stage, un compte abonné, le son et l'image, ni une file de
-  plusieurs chansons : sans abonnement, KaraFun n'en accepte qu'une à la fois. L'essai donne à KaraFun la
-  vraie place de la chanson : sans compte, KaraFun pour Mac 2.19 ignore la position 99999 que l'application
-  envoie pour « à la fin ».
+  plusieurs chansons : sans abonnement, KaraFun n'en accepte qu'une à la fois.
 
 ## Règle de la dernière LTS
 
