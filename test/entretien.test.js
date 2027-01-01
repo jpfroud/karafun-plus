@@ -74,6 +74,23 @@ test('E5 main et l’analyse planifiée : une réussite après un envoi ne cache
   assert.equal(SUIVIS.some(s => /release/.test(s.fichier)), false);
 });
 
+test('E5b la liaison quotidienne avec KaraFun : un échec se relance sans prévenir, et l’alerte tient jusqu’à une réussite', async () => {
+  const voir = async (...passages) => {
+    const { alertes, relances } = await github({ runs: { 'essai-karafun-mac.yml schedule': passages.map((p, i) => execution(9 - i, p)) } }).lancer();
+    return [alertes.map(a => a.cle), relances.map(r => r.id), alertes[0]?.texte];
+  };
+  const reussi = {}, premier = { conclusion: 'failure' }, second = { conclusion: 'failure', run_attempt: 2 }, encours = { status: 'in_progress', conclusion: null };
+  const cle = ['main:essai-karafun-mac.yml:schedule'];
+  assert.deepEqual((await voir(premier, reussi)).slice(0, 2), [[], [9]]);
+  const [cles, relances, texte] = await voir(second, reussi);
+  assert.deepEqual([cles, relances], [cle, []]);
+  assert.match(texte, /KaraFun a peut-être changé.*run\/9/);
+  // Le lendemain : même alerte, donc aucun message de plus, tant que rien n'a réussi.
+  assert.deepEqual(await voir(encours, second), [cle, [], texte.replace('run/9', 'run/8')]);
+  assert.deepEqual((await voir(premier, second)).slice(0, 2), [cle, [9]]);
+  assert.deepEqual((await voir(reussi, second)).slice(0, 2), [[], []]);
+});
+
 test('E6 une seule issue : un message pour une nouveauté seulement, fermée seule', async () => {
   const situation = { prs: [pr(1, { created_at: ilYA(5) })], runs: { sha1: [execution(1)] } };
   const neuve = github(situation);
