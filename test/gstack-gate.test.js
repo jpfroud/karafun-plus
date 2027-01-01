@@ -232,6 +232,27 @@ for (const [extra, why] of [
   assert.strictEqual(r.status, 1, `refus attendu : ${why}`);
   assert.match(r.stderr, /envoi refusé/);
 }
+// gstack 1.116 n'écrit plus « converged » : sa relecture terminée suffit, sauf
+// si elle laisse ouvert un constat bloquant ou n'en donne pas le nombre.
+const sansConverged = { converged: undefined, critical: 0 };
+journal(row(sansConverged));
+assert.strictEqual(prePush(pushLine).status, 0, 'relecture terminée au format de gstack 1.116');
+journal(row({ ...sansConverged, status: 'issues_found', issues_found: 1, review_freshness: { status: 'UNVERIFIED' } }));
+r = prePush(pushLine);
+assert.strictEqual(r.status, 0, 'format 1.116, simple remarque ouverte : envoi accepté');
+assert.match(r.stderr, /remarques non résolues/);
+for (const [extra, why] of [
+  [{ critical: 1, status: 'issues_found', issues_found: 1 }, 'constat bloquant ouvert'],
+  [{ critical: undefined }, 'nombre de constats bloquants absent'],
+  [{ converged: null }, 'convergence illisible'],
+  [{ completed: false }, 'inachevée'],
+  [{ completed: undefined }, 'fin non déclarée'],
+  [{ review_binding: { state: 'changed', start_wtree: 'W0', end_wtree: headTree } }, 'contenu modifié pendant la relecture'],
+  [{ review_binding: undefined }, 'sans lien avec un contenu'],
+]) {
+  journal(row({ ...sansConverged, ...extra }));
+  assert.strictEqual(prePush(pushLine).status, 1, `format 1.116, refus attendu : ${why}`);
+}
 journal(row({ status: 'issues_found', issues_found: 2, review_freshness: { status: 'UNVERIFIED' } }));
 r = prePush(pushLine);
 assert.strictEqual(r.status, 0, 'relecture terminée avec remarques : envoi accepté');

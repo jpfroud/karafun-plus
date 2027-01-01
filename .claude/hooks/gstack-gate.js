@@ -239,10 +239,17 @@ function reviewRows(gstack, cwd) {
   return rows;
 }
 
+// Convergée : dite telle par la ligne ou, depuis que gstack n'écrit plus ce
+// champ (1.116), sans aucun constat bloquant ouvert (« critical » compte ceux
+// qui restent). Une ligne « converged: false » reste refusée.
+function converged(row) {
+  return row.converged === undefined ? row.critical === 0 : row.converged === true;
+}
+
 // Relecture terminée, convergée et liée par gstack à l'arbre « tree ».
 function reviewedTree(row, tree) {
   const b = row && row.review_binding;
-  return REVIEW_SKILLS.has(row.skill) && row.completed === true && row.converged === true && row.wtree === tree &&
+  return REVIEW_SKILLS.has(row.skill) && row.completed === true && converged(row) && row.wtree === tree &&
     !!b && b.state === 'verified' && b.start_wtree === tree && b.end_wtree === tree;
 }
 
