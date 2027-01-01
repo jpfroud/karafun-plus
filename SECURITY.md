@@ -28,6 +28,7 @@ plus et refuse de l'installer.
 | Dépendances npm (application et `tools/lint`), [outils de la CI](#outils-de-la-ci), actions, images Docker | Dependabot chaque jour, une heure par écosystème (actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
 | Nouvelles LTS, fins de support, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
 | Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes, une image d'un `compose.yaml` (Caddy, outils de la CI) dont le diff change autre chose que sa version et son empreinte, un diff d'image qui n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
+| Liaison avec KaraFun | Chaque jour : l'application se relie à un vrai KaraFun, sur un Mac de GitHub ([ci-dessous](#liaison-quotidienne-avec-karafun)) | `.github/workflows/essai-karafun-mac.yml` |
 | Versions d'entretien | Chaque nuit : une version de correctif sort seule quand rien de livré n'a changé à part des mises à jour de dépendances ([ci-dessous](#versions-dentretien)) | `.github/workflows/version-entretien.yml` |
 | Entretien | Toutes les trois heures : une analyse ou une suite d'essais en échec est relancée une fois ; ce qui attend une personne tient dans une seule issue ([ci-dessous](#ce-qui-attend-une-personne)) | `.github/workflows/entretien.yml` |
 | Code | CodeQL (JavaScript, Python, workflows, anciennes sources Java de `solver/`), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
@@ -63,12 +64,25 @@ Le guide « Premiers pas » montre des écrans de KaraFun, qui se met à jour so
 - **La fiche à imprimer.** Les PDF de `public/` montrent les mêmes images : après une image
   refaite, `node scripts/fiche-karafun.js <dossier>` les refait ; relire les pages écrites
   dans ce dossier. `test/fiche-karafun.test.js` échoue tant que ce n'est pas fait.
-- **KaraFun sur Mac.** Lancer à la main le workflow « Essai KaraFun Mac » : il ouvre KaraFun sur un
+- **KaraFun sur Mac.** Lancer à la main le workflow « Essai KaraFun Mac », case « Avec les photos » cochée : il ouvre KaraFun sur un
   Mac de GitHub, sans compte, et le photographie. `scripts/captures/mac.py` recadre ces photos,
   masque le code et met la fiche à jour. KaraFun Stage y exige un compte : le guide n'a pas
   d'images de lui sur Mac.
 - **Ce qu'elle ne voit pas.** Un changement fait par KaraFun sur ses serveurs, sans nouvelle
-  version du logiciel.
+  version du logiciel. La liaison quotidienne, ci-dessous, en voit une partie.
+
+## Liaison quotidienne avec KaraFun
+
+Le workflow « Essai KaraFun Mac » ouvre chaque jour la dernière version de KaraFun sur un Mac de
+GitHub, sans compte, et `scripts/mac/essai-liaison.js` y relie l'application : chercher, ajouter,
+retirer, lancer et passer une chanson.
+
+- **Ce qu'il dit.** Chaque étape, réussie ou non, est en tête de la page de l'exécution. Le code de
+  la télécommande n'y paraît jamais.
+- **Un échec** est relancé une fois ; au second, l'issue « Entretien » le signale, et le reste
+  jusqu'au prochain essai réussi. Un KaraFun qui refuse l'adresse de GitHub compte comme un échec :
+  la liaison n'a pas été vérifiée.
+- **Ce qu'il ne voit pas.** KaraFun pour Windows, KaraFun Stage, un compte abonné, le son et l'image.
 
 ## Règle de la dernière LTS
 
@@ -164,7 +178,7 @@ Le workflow « Entretien » (`scripts/entretien.js`) passe toutes les trois heur
 - **Une seule issue**, « Entretien », assignée au propriétaire du dépôt : une PR de
   Dependabot qui échoue deux fois, une PR à relire (version majeure, action GitHub,
   Socket.IO) ouverte depuis un jour, une PR restée en retard depuis trois
-  jours, `main` et l'image publiée en échec, ou une version d'entretien due qui n'a
+  jours, `main` et l'image publiée en échec, la liaison quotidienne avec KaraFun en échec deux fois, ou une version d'entretien due qui n'a
   pas pu sortir (deux passages en échec en trois jours). Un message seulement pour une
   nouveauté ; elle se ferme seule. La « Veille des versions » garde la sienne.
 - **S'il ne peut pas lire GitHub**, après trois essais, son exécution échoue : le
