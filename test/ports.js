@@ -43,7 +43,9 @@ async function choosePorts(from, groups) {
   const count = groups ?? 5;
   for (let port = from; port < from + 2 * count; port += 2) if (await groupFree(port)) return port;
   for (let tries = groups === undefined ? 100 : 0; tries > 0; tries--) {
-    const port = 12000 + 2 * Math.floor(Math.random() * 8000);
+    // Tranches de 4000, P dans les 1000 premiers : P+1, P+1001 et P+2001 d'un groupe ne tombent
+    // jamais sur ceux d'un autre.
+    const port = 12000 + 4000 * Math.floor(Math.random() * 4) + 2 * Math.floor(Math.random() * 500);
     if (await groupFree(port)) return port;
   }
   throw new Error(`Aucun groupe de ports libre entre ${from} et ${from + 2 * count - 1}.`);
