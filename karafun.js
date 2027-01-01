@@ -1467,6 +1467,7 @@ class KaraFunBridge extends EventEmitter {
     // Chaque connexion repart de capacités inconnues : KaraFun a pu être mis
     // à jour, et un refus ou un silence d'avant ne bloque rien pour la soirée.
     this.settingsSupport = freshSupport();
+    this._farIgnored = false; // place au-delà de la file ignorée par KaraFun (_endAddAnswer)
     this.settingsNotices = {};
     this._settingsProbe = {};
     if (this._resetTries) { this._tries = 0; this._resetTries = false; }
@@ -2239,8 +2240,9 @@ class KaraFunBridge extends EventEmitter {
   // effectivement envoyés (bornés), ou null.
   // Sans `pos` : à la fin de la file (_endPlace).
   add(songId, singer, pos = null, settings = null, { tracksAvailable = null } = {}) {
-    const end = pos == null ? this._endPlace() : null;
-    const payload = { songId: Number(songId), pos: pos ?? end ?? FAR_PLACE, singer: String(singer || '') };
+    const follow = pos == null && this.protocol === 'kcs' && this.preferences?.singerRotation !== true;
+    const place = pos ?? (follow && this._farIgnored ? this._endPlace() : FAR_PLACE);
+    const payload = { songId: Number(songId), pos: place, singer: String(singer || '') };
     const allowed = settings && this.settingsSupport.addOptions !== 'refused' && this._settingsChannel();
     const built = allowed ? addOptions({ singer: payload.singer, settings, ranges: this.songSettingsRanges(), tracksAvailable })
       : { sent: null };
@@ -2249,41 +2251,40 @@ class KaraFunBridge extends EventEmitter {
       const { singer: _, ...rest } = built.options;
       payload.options = this.protocol === 'kcs' ? built.options : rest;
     }
-    this._sendAdd(payload, built.sent, end == null ? null :
-      { known: new Set(this.queue.map(item => String(item.queueId))), shortest: this.queue.length });
+    this._sendAdd(payload, built.sent, follow);
     return built.sent;
   }
 
   _sendAdd(payload, withSettings, follow) {
+    const known = new Set(this.queue.map(item => String(item.queueId))), shortest = this.queue.length;
     const id = this._emit('queueAdd', payload);
     if (id === undefined) return;
     if (withSettings) this._optionAdds.set(id, { songId: payload.songId, singer: payload.singer });
-    if (follow) this._endAdds.add({ ...follow, id, payload, withSettings });
+    if (follow) this._endAdds.add({ id, payload, withSettings, known, shortest });
   }
 
-  // Place de la fin de la file pour KaraFun, qui y compte le titre en cours. La
-  // vraie, pas un grand nombre : KaraFun pour Mac 2.19 répond à une place
-  // au-delà de la file, puis n'ajoute rien. Un titre en cours que la file reçue
-  // n'a pas encore compte : la place 0 prendrait la scène. null : ancien
-  // protocole, ou « Rotation des chanteurs », qui cache des titres.
+  // Place de la fin de la file pour KaraFun, qui y compte le titre en cours.
+  // Seulement quand KaraFun a ignoré FAR_PLACE (KaraFun pour Mac 2.19 répond,
+  // puis n'ajoute rien) : KaraFun pour Windows met à la fin lui-même, même si
+  // sa file change pendant l'envoi. Un titre en cours que la file reçue n'a pas
+  // encore compte : la place 0 prendrait la scène.
   _endPlace() {
-    if (this.protocol !== 'kcs' || this.preferences?.singerRotation === true) return null;
     const current = this.status?.current?.queueId;
     const missing = current != null && !this.queue.some(item => String(item.queueId) === String(current));
     return this.queue.length + (missing ? 1 : 0);
   }
 
-  // La file a pu changer pendant l'envoi. Plus longue : le titre arrive devant
-  // un autre, qu'il ne doit pas doubler, et repart à la fin. Plus courte : voir
-  // _endAddAnswer.
+  // Titre ajouté à la fin, vu dans la file. À une vraie place, la file a pu
+  // grandir pendant l'envoi : il arrive devant un autre, qu'il ne doit pas
+  // doubler, et repart à la fin.
   _checkEndAdds() {
     for (const add of this._endAdds) {
       add.shortest = Math.min(add.shortest, this.queue.length);
       const fresh = this.queue.filter(item => !add.known.has(String(item.queueId)) && Number(item.songId) === add.payload.songId);
-      const mine = fresh.find(item => item.singer === add.payload.singer);
-      if (!mine && !fresh.length) continue;
+      if (!fresh.length) continue;
       this._endAdds.delete(add);
-      if (!mine) continue;
+      const mine = fresh.find(item => item.singer === add.payload.singer);
+      if (!mine || add.payload.pos === FAR_PLACE) continue;
       const at = this.queue.indexOf(mine), last = this.queue.length - 1;
       const passed = this.queue.slice(at + 1).some(item => !add.known.has(String(item.queueId)));
       const onStage = this.status?.state === 'playing' && String(this.status.current?.queueId) === String(mine.queueId);
@@ -2292,19 +2293,23 @@ class KaraFunBridge extends EventEmitter {
     }
   }
 
-  // KaraFun a répondu à un ajout à la fin. Sans titre nouveau peu après, et la
-  // file étant passée sous la place demandée, KaraFun l'a ignoré (Mac) : il
-  // repart une fois. Sans ce raccourcissement, rien ne prouve qu'il a été
-  // ignoré : pas de second envoi, qui pourrait faire un doublon.
+  // KaraFun a répondu à un ajout à la fin : il envoie sa file aussitôt. Si rien
+  // n'y arrive alors que d'autres messages ont suivi la réponse, et que la place
+  // était au-delà de la file, il l'a ignoré : le titre repart à la vraie place.
+  // Celle-ci ne se renvoie qu'une fois, quand la file a raccourci entre-temps.
+  // Sans réponse, rien ne repart : ce pourrait être un doublon.
   _endAddAnswer(message) {
     const add = [...this._endAdds].find(one => one.id === message.id);
     if (!add) return;
     if (message.type === 'Error') { this._endAdds.delete(add); return; }
+    const { socket } = this, answeredAt = Date.now();
     setTimeout(() => {
-      if (!this._endAdds.delete(add) || add.payload.pos <= add.shortest || this.queueUnreadable) return;
-      const pos = this._endPlace();
-      if (pos == null) return;
-      try { this._sendAdd({ ...add.payload, pos }, add.withSettings, null); } catch (error) { this._log(`Ajout à la fin non renvoyé à KaraFun : ${error.message}`); }
+      if (!this._endAdds.delete(add) || add.payload.pos <= add.shortest || this.queueUnreadable || socket.lastMessageAt <= answeredAt) return;
+      const far = add.payload.pos === FAR_PLACE;
+      if (far) this._farIgnored = true;
+      this._record('info', 'ajout-ignore', { position: add.payload.pos });
+      try { this._sendAdd({ ...add.payload, pos: this._endPlace() }, add.withSettings, far); }
+      catch (error) { this._log(`Ajout à la fin non renvoyé à KaraFun : ${error.message}`); }
     }, END_ADD_WAIT_MS).unref?.();
   }
   _learnBattleMods(items) {
