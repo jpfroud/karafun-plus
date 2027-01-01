@@ -824,6 +824,18 @@ test('W9 le contrôle exigé couvre chaque job et les scripts à tube échouent'
   }
 });
 
+test('W9d la liaison avec KaraFun est essayée chaque jour, et son échec remonte', () => {
+  const text = workflow('essai-karafun-mac.yml');
+  assert.match(text, /^ {4}- cron: '\d+ \d+ \* \* \*'$/m);
+  assert.match(text, /MODE: \$\{\{ inputs\.complet && 'complet' \|\| 'liaison' \}\}/, 'le passage planifié fait la liaison seule');
+  assert.doesNotMatch(text, /secrets\.|continue-on-error/, 'ni compte KaraFun ni échec caché');
+  const script = read('scripts/mac/essai-karafun.sh');
+  assert.match(script, /^exit "\$resultat"\n$/m);
+  assert.match(script, /::add-mask::\$code/);
+  assert.ok(script.indexOf('::add-mask::$code') < script.indexOf('CODE_KARAFUN=$code'), 'code masqué avant de servir');
+  assert.ok(require('../scripts/entretien').SUIVIS.some(s => s.fichier === 'essai-karafun-mac.yml' && s.evenements.includes('schedule')));
+});
+
 test('W9b l’analyse statique tourne avant les essais, sur tout le dépôt', () => {
   const list = steps(jobs('ci.yml').find(job => job.key === 'linux'));
   const lint = list.findIndex(step => /npm ci --prefix tools\/lint --ignore-scripts[^\n]*\n\s+npm run lint$/m.test(step));
