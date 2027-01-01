@@ -2,7 +2,9 @@
 //   osascript -l JavaScript ecran.js <application> voir
 //   osascript -l JavaScript ecran.js <application> menus
 //   osascript -l JavaScript ecran.js <application> toucher <expression régulière> [rôle]
-// Tout nombre de six chiffres est masqué : c'est la forme du code de télécommande.
+//   osascript -l JavaScript ecran.js <application> code
+// Tout nombre de six chiffres est masqué : c'est la forme du code de télécommande. Seul « code »
+// le rend, pour une variable du shell, jamais pour l'écran ; rien s'il n'y en a pas un seul.
 /* global Application, delay */
 const masquer = texte => String(texte).replace(/\d{6}/g, '••••••');
 
@@ -50,6 +52,12 @@ function run([nom, action, motif, role]) {
         }
       } catch { /* menu vide */ }
     }
+  } else if (action === 'code') {
+    const codes = new Set();
+    for (const fenetre of app.windows()) {
+      parcourir(fenetre, (_, lu) => { for (const [, code] of String(lu.value ?? '').matchAll(/karafun\.\w+\/(\d{6})(?!\d)/g)) codes.add(code); });
+    }
+    return codes.size === 1 ? [...codes][0] : '';
   } else if (action === 'toucher') {
     const cherche = new RegExp(motif, 'i');
     let touche = null;

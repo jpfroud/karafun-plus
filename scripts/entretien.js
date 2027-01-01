@@ -13,6 +13,9 @@ const SUIVIS = [
   { fichier: 'ci.yml', nom: 'Tests', evenements: ['push'] },
   { fichier: 'securite.yml', nom: 'Sécurité', evenements: ['push', 'schedule'] },
   { fichier: 'codeql.yml', nom: 'CodeQL', evenements: ['push', 'schedule'] },
+  // Chaque jour : un nouveau passage ne lève pas l'alerte du précédent avant d'avoir réussi.
+  { fichier: 'essai-karafun-mac.yml', nom: 'Essai KaraFun Mac', evenements: ['schedule'], passages: 5,
+    texte: lien => `l'application n'arrive plus à se relier à KaraFun, ou à y lancer une chanson. Essai fait deux fois sur un Mac de GitHub, pas dans un bar : KaraFun a peut-être changé. Avant la prochaine soirée, ouvrir KaraFun, y relier l'application et lancer une chanson. L'étape qui échoue est nommée ici : [résultat](${lien}).` },
 ];
 const ECHECS = new Set(['failure', 'timed_out', 'startup_failure']);
 const echoue = execution => execution.status === 'completed' && ECHECS.has(execution.conclusion);
@@ -44,12 +47,14 @@ function examinerPr(pr, executions, maintenant) {
   if (!pr.auto_merge) return { relances, alerte: age > JOUR ? alerte('relire', 'à relire puis à fusionner : cette mise à jour ne fusionne jamais seule.') : null };
   return { relances, alerte: age > 3 * JOUR ? alerte('attente', 'verte mais pas fusionnée depuis plus de trois jours : y commenter `@dependabot rebase`.') : null };
 }
-function examinerMain({ nom, fichier }, evenement, execution) {
-  if (!execution) return { relances: [], alerte: null };
-  const { relances, definitifs } = trier([execution]);
+// `executions` : la plus récente d'abord. Elle seule se relance ; l'alerte suit la dernière qui a conclu.
+function examinerMain({ nom, fichier, texte }, evenement, executions) {
+  const { relances } = trier(executions.slice(0, 1));
+  const conclue = executions.find(e => e.conclusion === 'success' || (echoue(e) && e.run_attempt > 1));
+  const { definitifs } = trier(conclue ? [conclue] : []);
   const quoi = evenement === 'schedule' ? `l'analyse planifiée « ${nom} »` : `« ${nom} » sur \`main\``;
   const suite = fichier === 'securite.yml' && evenement === 'schedule' ? ' Si c\'est l\'image publiée, il faut une nouvelle version (RELEASE.md).' : '';
-  return { relances, alerte: definitifs.length ? { cle: `main:${fichier}:${evenement}`, texte: `${quoi} échoue deux fois de suite : [détail](${execution.html_url}).${suite}` } : null };
+  return { relances, alerte: definitifs.length ? { cle: `main:${fichier}:${evenement}`, texte: texte ? texte(conclue.html_url) : `${quoi} échoue deux fois de suite : [détail](${conclue.html_url}).${suite}` } : null };
 }
 
 // La version d'entretien (version-entretien.yml) échoue quand elle est due et ne peut pas sortir. Jugée
@@ -138,8 +143,8 @@ async function entretien({ appel = fetch, depot, jeton, maintenant = Date.now(),
     resultats.push(examinerPr(pr, liste(executions, `exécutions de la PR ${pr.number}`), maintenant));
   }
   for (const suivi of SUIVIS) for (const evenement of suivi.evenements) {
-    const { workflow_runs: executions } = await api(`/actions/workflows/${suivi.fichier}/runs?branch=main&event=${evenement}&per_page=1`);
-    resultats.push(examinerMain(suivi, evenement, liste(executions, `exécutions de ${suivi.fichier}`)[0]));
+    const { workflow_runs: executions } = await api(`/actions/workflows/${suivi.fichier}/runs?branch=main&event=${evenement}&per_page=${suivi.passages || 1}`);
+    resultats.push(examinerMain(suivi, evenement, liste(executions, `exécutions de ${suivi.fichier}`)));
   }
   resultats.push(await examinerVersion(api));
   const relances = resultats.flatMap(r => r.relances), alertes = resultats.map(r => r.alerte).filter(Boolean);
