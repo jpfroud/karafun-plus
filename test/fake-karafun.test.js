@@ -499,7 +499,7 @@ test('le vrai pont avec le faux KaraFun, par le WebSocket de Node', async t => {
   await until(() => kf.state().queue.length === 1, 'titre ajouté au faux');
   assert.equal(kf.state().queue[0].singer, 'Léa · T1');
   assert.equal(kf.state().queue[0].options.pitch, -2);
-  bridge.addBattle(70003);
+  bridge.addBattle(70003, 1);
   await until(() => kf.state().queue.length === 2 && bridge.queue.length === 2, 'Battle ajoutée');
   assert.equal(kf.state().queue[1].options.mod.data.battle.subtype, 1);
   bridge.remove(bridge.queue[1].queueId);

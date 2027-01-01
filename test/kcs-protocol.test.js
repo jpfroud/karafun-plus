@@ -1023,7 +1023,7 @@ test('commandes de la file traduites en requêtes KCS exactes', async t => {
   bridge.next();
   assert.deepEqual(ws.sent.map(({ type, payload }) => ({ type, payload })), [
     { type: 'remote.AddToQueueRequest', payload: { song: { type: 1, id: 5091 }, options: { singer: 'Léa' }, position: 3 } },
-    { type: 'remote.AddToQueueRequest', payload: { song: { type: 1, id: 77 }, options: { singer: '' }, position: 99999 } },
+    { type: 'remote.AddToQueueRequest', payload: { song: { type: 1, id: 77 }, options: { singer: '' }, position: 0 } },
     { type: 'remote.RemoveFromQueueRequest', payload: { queueItemId: '1234' } },
     { type: 'remote.RemoveFromQueueRequest', payload: { queueItemId: 'q-uuid' } },
     { type: 'remote.MoveInQueueRequest', payload: { queueItemId: '55', to: 1 } },

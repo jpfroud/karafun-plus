@@ -83,9 +83,8 @@ lancer, passer et retirer une chanson.
   jusqu'au prochain essai réussi. Un KaraFun qui refuse l'adresse de GitHub compte comme un échec :
   la liaison n'a pas été vérifiée.
 - **Ce qu'il ne voit pas.** KaraFun pour Windows, KaraFun Stage, un compte abonné (sans
-  abonnement, KaraFun n'accepte qu'une chanson à la fois), le son et l'image. L'essai donne à KaraFun la
-  vraie place de la chanson : sans compte, KaraFun pour Mac 2.19 ignore la position 99999 que l'application
-  envoie pour « à la fin ».
+  abonnement, KaraFun n'accepte qu'une chanson à la fois), le son et l'image. L'ajout à
+  la fin d'une file qui contient déjà des chansons n'est donc pas vérifié sur Mac.
 
 ## Règle de la dernière LTS
 

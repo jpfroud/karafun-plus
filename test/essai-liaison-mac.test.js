@@ -17,8 +17,8 @@ const DELAIS = { relier: 3000, commande: 1500, chargement: 300, lecture: 3000 };
 const freePort = () => new Promise(resolve => {
   const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
 });
-async function jouer(t, { code = CODE, avant = () => {} } = {}) {
-  const kf = await startFakeKaraFun({ port: await freePort(), code: CODE, songSeconds: 60, autoplay: false });
+async function jouer(t, { code = CODE, avant = () => {}, mac = false } = {}) {
+  const kf = await startFakeKaraFun({ port: await freePort(), code: CODE, songSeconds: 60, autoplay: false, mac });
   t.after(() => kf.close());
   avant(kf);
   const lignes = [];
@@ -30,13 +30,13 @@ async function jouer(t, { code = CODE, avant = () => {} } = {}) {
 
 test('M1 KaraFun qui marche : toutes les étapes, file rendue vide, code 0', async t => {
   const ajouts = t.mock.method(KaraFunBridge.prototype, 'add');
-  const { code, etapes, kf, texte } = await jouer(t);
+  const { code, etapes, kf, texte } = await jouer(t, { mac: true });
   assert.equal(code, 0, texte);
   assert.deepEqual(etapes.map(e => e.nom), ['Relier l’application à KaraFun', 'Chercher une chanson', 'Ajouter une chanson', 'Nom du chanteur gardé',
     'Lancer la chanson', 'Passer à la suite', 'Ajouter une autre chanson', 'Retirer une chanson', 'Messages de KaraFun tous lus']);
   assert.deepEqual(kf.state().queue, []);
-  // KaraFun pour Mac ignore une position au-delà de la file ; sans abonnement, une seule chanson à la fois.
-  assert.deepEqual(ajouts.mock.calls.map(appel => appel.arguments[2]), [0, 0]);
+  // L'ajout ordinaire de l'application, sans place donnée ; sans abonnement, une seule chanson à la fois.
+  assert.deepEqual(ajouts.mock.calls.map(appel => appel.arguments[2]), [undefined, undefined]);
   assert.match(texte, /tout marche/);
 });
 
@@ -87,7 +87,7 @@ test('M6 lecture de l’écran : le code rendu par « code » seulement, masqué
 
 test('M7 un texte de KaraFun sur plusieurs lignes n’ajoute aucune ligne au journal', async t => {
   t.mock.method(KaraFunBridge.prototype, 'search', async () => { throw new Error('refus\r\n::error::faux'); });
-  const { code, texte } = await jouer(t);
+  const { code, texte } = await jouer(t, { mac: true });
   assert.equal(code, 1, texte);
   assert.match(texte, /refus.*::error::faux/);
   assert.doesNotMatch(texte, /^::error::/m);
