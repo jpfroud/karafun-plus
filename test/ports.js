@@ -34,12 +34,19 @@ async function reserve(port) {
   return true;
 }
 
+const groupFree = async port => await reserve(port) && await portFree(port) && await portFree(port + 1) && await portFree(port + 1001);
+
 // Premier groupe libre à partir de `from`, de deux en deux : P+1 n'est le P de personne.
-async function choosePorts(from, groups = 5) {
-  for (let port = from; port < from + 2 * groups; port += 2) {
-    if (await reserve(port) && await portFree(port) && await portFree(port + 1) && await portFree(port + 1001)) return port;
+// Plus de fichiers à la fois que de groupes : sans `groups` imposé, un groupe ailleurs, au
+// hasard, sous les ports que Linux (32768) et Windows (49152) donnent aux connexions sortantes.
+async function choosePorts(from, groups) {
+  const count = groups ?? 5;
+  for (let port = from; port < from + 2 * count; port += 2) if (await groupFree(port)) return port;
+  for (let tries = groups === undefined ? 100 : 0; tries > 0; tries--) {
+    const port = 12000 + 2 * Math.floor(Math.random() * 8000);
+    if (await groupFree(port)) return port;
   }
-  throw new Error(`Aucun groupe de ports libre entre ${from} et ${from + 2 * groups - 1}.`);
+  throw new Error(`Aucun groupe de ports libre entre ${from} et ${from + 2 * count - 1}.`);
 }
 
 module.exports = { choosePorts, portFree };
