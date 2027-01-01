@@ -21,8 +21,9 @@ public static class Ecran {
 [void][Ecran]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Sortie | Out-Null
 $script:photos = 0
-$accueil = '^(Découvrir|Passer$|Plus tard$|Continuer|Suivant$|Fermer$|Discover|Skip$|Later$|Continue|Next$)'
-$bouton = '^(Télécommande|Remote)'
+$script:telecommande = $false
+$accueil = '^Découvrir l.app'
+$bouton = '^Télécommande'
 $adresseDuCode = 'karafun\.\w+/(\d{6})(?!\d)'
 
 # Tout nombre de six chiffres est masqué : c'est la forme du code de la télécommande.
@@ -81,9 +82,9 @@ function Invoke-Touche([string]$Motif) {
   return $false
 }
 
-# L'écran entier. Le code est noirci où il est écrit, avec le QR au-dessus. KaraFun peut aussi le
-# dessiner dans son image de salle, que l'accessibilité ne lit pas : passé les écrans d'accueil,
-# toute cette partie de l'écran est noircie.
+# L'écran entier, sans jamais montrer le code. KaraFun peut le dessiner dans son image de salle, en
+# haut à droite, que l'accessibilité ne lit pas : elle est toujours noircie. Télécommande ouverte,
+# tout son panneau l'est aussi, même si le code y a changé de forme ; ailleurs, là où il est écrit.
 function Save-Photo([string]$Nom) {
   $script:photos++
   $bord = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -92,7 +93,8 @@ function Save-Photo([string]$Nom) {
   $dessin = [Drawing.Graphics]::FromImage($image)
   try {
     $dessin.CopyFromScreen($bord.Location, [Drawing.Point]::Empty, $bord.Size)
-    if (-not ($vus | Where-Object nom -match $accueil) -or ($vus | Where-Object nom -match $bouton)) { $dessin.FillRectangle([Drawing.Brushes]::Black, [int]($bord.Width * 0.38), 0, $bord.Width, [int]($bord.Height * 0.68)) }
+    $gauche, $bas = if ($script:telecommande) { 0.38, 0.68 } else { 0.6, 0.5 }
+    $dessin.FillRectangle([Drawing.Brushes]::Black, [int]($bord.Width * $gauche), 0, $bord.Width, [int]($bord.Height * $bas))
     foreach ($prive in $vus | Where-Object { $_.nom -match '\d{6}' -and $_.h -lt 200 }) { $dessin.FillRectangle([Drawing.Brushes]::Black, $prive.x - 160, $prive.y - 320, $prive.l + 320, $prive.h + 340) }
     $image.Save((Join-Path $Sortie ('{0:d2}-{1}.png' -f $script:photos, $Nom)))
   } finally { $dessin.Dispose(); $image.Dispose() }
@@ -124,7 +126,8 @@ try {
   try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -WarningAction SilentlyContinue | Out-Null; Start-Sleep -Seconds 2 } catch { Write-Host "Taille de l'écran inchangée : $($_.Exception.Message)" }
 
   $installeur = Join-Path $env:RUNNER_TEMP 'KaraFun-Setup.exe'
-  & curl.exe -fsSL --retry 3 --max-time 300 -o $installeur https://www.karafun.com/download/windows.html
+  # Le réseau d'une machine qui démarre peut manquer une minute : vu au premier essai.
+  & curl.exe -fsSL --retry 15 --retry-all-errors --retry-delay 15 --retry-max-time 300 --max-time 300 -o $installeur https://www.karafun.com/download/windows.html
   if ($LASTEXITCODE) { throw 'téléchargement impossible' }
   Assert-Signature $installeur
   $journal = Join-Path $env:RUNNER_TEMP 'installation.log'
@@ -147,11 +150,8 @@ try {
   foreach ($fenetre in Get-Process KaraFun | Where-Object MainWindowHandle -ne 0) { [void][Ecran]::ShowWindow($fenetre.MainWindowHandle, 3); [void][Ecran]::SetForegroundWindow($fenetre.MainWindowHandle) }
   Start-Sleep -Seconds 3
   Save-Etape 'ouverture'
-  # Les écrans d'accueil, un par un, jusqu'à la barre d'outils.
-  for ($n = 1; $n -le 8 -and (Find-Touche $accueil); $n++) {
-    if (-not (Invoke-Touche $accueil)) { break }
-    Save-Etape "accueil-$n"
-  }
+  # La fenêtre qui propose un compte : KaraFun s'ouvre aussi sans.
+  if ((Wait-Visible $accueil 10) -and (Invoke-Touche $accueil)) { Save-Etape 'apres-accueil' }
   if (-not (Wait-Visible $bouton 20)) { throw 'bouton « Télécommande » introuvable' }
 
   # Comme le guide le demande : « Démarrer en pause » et « Demander les options » cochés.
@@ -160,10 +160,11 @@ try {
     Save-Etape "menu-$($reglage[0].Trim('^$'))"
     $ligne = Find-Touche $reglage[1]
     if (-not $ligne) { Write-Host "RIEN pour /$($reglage[1])/" }
-    elseif ((Get-Coche $ligne) -ne 'On') { [void](Invoke-Touche $reglage[1]); $ligne = Find-Touche $reglage[1] }
-    if ($ligne) { Write-Host "$($ligne.nom) : $(Get-Coche $ligne)"; $ligne.element.SetFocus(); [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Seconds 1 }
+    elseif ((Get-Coche $ligne) -ne 'On') { [void](Invoke-Touche $reglage[1]) }
+    if (Find-Touche $reglage[1]) { [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Seconds 1 }
   }
 
+  $script:telecommande = $true
   [void](Invoke-Touche $bouton)
   $adresse = Wait-Visible $adresseDuCode 20
   # Le code ne va que dans cette variable : GitHub le masque dans tout ce qui suit.

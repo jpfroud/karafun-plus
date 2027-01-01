@@ -824,16 +824,32 @@ test('W9 le contrôle exigé couvre chaque job et les scripts à tube échouent'
   }
 });
 
-test('W9d la liaison avec KaraFun est essayée chaque jour, et son échec remonte', () => {
-  const text = workflow('essai-karafun-mac.yml');
+for (const [systeme, fichier, fin] of [
+  ['mac', 'scripts/mac/essai-karafun.sh', /^exit "\$resultat"\n$/m],
+  ['windows', 'scripts/windows/essai-karafun.ps1', /^exit \$resultat\n$/m],
+]) test(`W9d la liaison avec KaraFun (${systeme}) est essayée chaque jour, et son échec remonte`, () => {
+  const nom = `essai-karafun-${systeme}.yml`, text = workflow(nom);
   assert.match(text, /^ {4}- cron: '\d+ \d+ \* \* \*'$/m);
   assert.match(text, /MODE: \$\{\{ inputs\.complet && 'complet' \|\| 'liaison' \}\}/, 'le passage planifié fait la liaison seule');
   assert.doesNotMatch(text, /secrets\.|continue-on-error/, 'ni compte KaraFun ni échec caché');
-  const script = read('scripts/mac/essai-karafun.sh');
-  assert.match(script, /^exit "\$resultat"\n$/m);
+  const script = read(fichier);
+  assert.match(script, fin);
   assert.match(script, /::add-mask::\$code/);
-  assert.ok(script.indexOf('::add-mask::$code') < script.indexOf('CODE_KARAFUN=$code'), 'code masqué avant de servir');
-  assert.ok(require('../scripts/entretien').SUIVIS.some(s => s.fichier === 'essai-karafun-mac.yml' && s.evenements.includes('schedule')));
+  assert.ok(script.indexOf('::add-mask::$code') < script.search(/CODE_KARAFUN ?= ?\$code/), 'code masqué avant de servir');
+  assert.ok(require('../scripts/entretien').SUIVIS.some(s => s.fichier === nom && s.evenements.includes('schedule')));
+});
+
+test('W9e KaraFun pour Windows : essayé aussi sur une PR qui change la liaison, à une autre minute que le Mac, signature lue avant de lancer', () => {
+  const text = workflow('essai-karafun-windows.yml');
+  for (const chemin of ['karafun.js', 'scripts/mac/essai-liaison.js', 'scripts/windows/**']) assert.ok(text.includes(`\n      - ${chemin}\n`), chemin);
+  const minute = nom => /cron: '(\d+ \d+)/.exec(workflow(nom))[1];
+  assert.notEqual(minute('essai-karafun-windows.yml'), minute('essai-karafun-mac.yml'));
+  const script = read('scripts/windows/essai-karafun.ps1');
+  for (const nom of ['installeur', 'programme']) {
+    const signature = script.indexOf(`Assert-Signature $${nom}`);
+    assert.ok(signature > 0 && signature < script.indexOf(`Start-Process $${nom}`), nom);
+  }
+  assert.match(script, /if \(\$env:GITHUB_ACTIONS -ne 'true'\) \{ throw/, 'jamais sur le PC d’un bar');
 });
 
 test('W9b l’analyse statique tourne avant les essais, sur tout le dépôt', () => {

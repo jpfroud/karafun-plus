@@ -7,6 +7,8 @@
 //   node scripts/entretien.js --simulation  lit et affiche, sans rien changer
 const MARQUE = '<!-- entretien -->';
 const JOUR = 24 * 60 * 60 * 1000;
+// L'alerte nomme le système : un bar sous Windows n'est pas touché par une panne sur Mac.
+const liaison = (systeme, machine) => lien => `**KaraFun pour ${systeme}** : l'application n'arrive plus à s'y relier, ou à y lancer une chanson. Essai fait deux fois sur un ${machine} de GitHub, pas dans un bar : KaraFun a peut-être changé. Avant la prochaine soirée, sur un ${machine}, ouvrir KaraFun, y relier l'application et lancer une chanson. L'étape qui échoue est nommée ici : [résultat](${lien}).`;
 // Workflows suivis sur main. Jamais release.yml : relancer une publication est
 // l'affaire d'une personne.
 const SUIVIS = [
@@ -14,8 +16,8 @@ const SUIVIS = [
   { fichier: 'securite.yml', nom: 'Sécurité', evenements: ['push', 'schedule'] },
   { fichier: 'codeql.yml', nom: 'CodeQL', evenements: ['push', 'schedule'] },
   // Chaque jour : un nouveau passage ne lève pas l'alerte du précédent avant d'avoir réussi.
-  { fichier: 'essai-karafun-mac.yml', nom: 'Essai KaraFun Mac', evenements: ['schedule'], passages: 5,
-    texte: lien => `l'application n'arrive plus à se relier à KaraFun, ou à y lancer une chanson. Essai fait deux fois sur un Mac de GitHub, pas dans un bar : KaraFun a peut-être changé. Avant la prochaine soirée, ouvrir KaraFun, y relier l'application et lancer une chanson. L'étape qui échoue est nommée ici : [résultat](${lien}).` },
+  { fichier: 'essai-karafun-mac.yml', nom: 'Essai KaraFun Mac', evenements: ['schedule'], passages: 5, texte: liaison('Mac', 'Mac') },
+  { fichier: 'essai-karafun-windows.yml', nom: 'Essai KaraFun Windows', evenements: ['schedule'], passages: 5, texte: liaison('Windows', 'PC Windows') },
 ];
 const ECHECS = new Set(['failure', 'timed_out', 'startup_failure']);
 const echoue = execution => execution.status === 'completed' && ECHECS.has(execution.conclusion);
