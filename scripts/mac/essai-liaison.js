@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 // Liaison avec un vrai KaraFun, par le pont de l'application (karafun.js) : relier, chercher,
-// ajouter, retirer, lancer, passer. Chaque jour sur un Mac jetable de GitHub (workflow « Essai
+// ajouter, lancer, passer, retirer. Chaque jour sur un Mac jetable de GitHub (workflow « Essai
 // KaraFun Mac »), pour voir un changement de KaraFun avant un bar.
 //   CODE_KARAFUN=<code> node scripts/mac/essai-liaison.js
 // Sans compte KaraFun. Le code vient de l'environnement et ne s'affiche jamais. Jamais sur le
 // KaraFun d'un bar : une file déjà occupée arrête l'essai sans y toucher.
-// Sans abonnement, KaraFun ne garde que deux chansons dans la file et bloque tout à la troisième.
+// Une seule chanson à la fois : sans abonnement, dès qu'une autre attend, KaraFun ouvre une
+// fenêtre « Vous devez être abonné » qui bloque sa télécommande (mesuré sur un vrai Mac).
 // Codes de sortie : 0 tout marche ; 1 une étape a échoué ; 2 rien de jugé (KaraFun refuse
 // l'adresse Internet de cette machine, file occupée, code absent).
 const fs = require('node:fs');
@@ -74,11 +75,6 @@ async function essayer({ code, bases, journal = console.log, delais = {} }) {
     const premier = await ajouter(trouvees[0]);
     if (!etape('Ajouter une chanson', premier, premier ? '' : pont.lastError || 'elle n’arrive pas dans la file')) return verdict();
     etape('Nom du chanteur gardé', premier.singer === CHANTEUR, premier.singer === CHANTEUR ? '' : `reçu : ${premier.singer}`);
-    const second = await ajouter(trouvees[1]);
-    if (etape('Ajouter une deuxième chanson', second, second ? '' : pont.lastError || 'elle n’arrive pas dans la file')) {
-      const retrait = await pont.remove(second.queueId);
-      etape('Retirer une chanson', retrait.ok, retrait.ok ? '' : retrait.message);
-    }
 
     if (etat() !== 'playing') pont.play();
     const joue = await attendre(() => etat() === 'playing' && String(surScene()?.queueId) === String(premier.queueId), ms.lecture);
@@ -87,6 +83,13 @@ async function essayer({ code, bases, journal = console.log, delais = {} }) {
       if (joue) pont.next(); else await pont.remove(premier.queueId);
       const partie = await attendre(() => !dansKarafun(premier.queueId), ms.commande);
       etape(joue ? 'Passer à la suite' : 'Retirer la première chanson', partie, partie ? '' : 'elle est toujours dans KaraFun');
+    }
+    if (dansKarafun(premier.queueId)) return verdict();
+
+    const second = await ajouter(trouvees[1]);
+    if (etape('Ajouter une autre chanson', second, second ? '' : pont.lastError || 'elle n’arrive pas dans la file')) {
+      const retrait = await pont.remove(second.queueId);
+      etape('Retirer une chanson', retrait.ok, retrait.ok ? '' : retrait.message);
     }
     return verdict();
   } catch (erreur) {

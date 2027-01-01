@@ -75,7 +75,7 @@ Le guide « Premiers pas » montre des écrans de KaraFun, qui se met à jour so
 
 Le workflow « Essai KaraFun Mac » ouvre chaque jour la dernière version de KaraFun sur un Mac de
 GitHub, sans compte, et `scripts/mac/essai-liaison.js` y relie l'application : chercher, ajouter,
-retirer, lancer et passer une chanson.
+lancer, passer et retirer une chanson.
 
 - **Ce qu'il dit.** Chaque étape, réussie ou non, est en tête de la page de l'exécution. Le code de
   la télécommande n'y paraît jamais.
@@ -83,7 +83,7 @@ retirer, lancer et passer une chanson.
   jusqu'au prochain essai réussi. Un KaraFun qui refuse l'adresse de GitHub compte comme un échec :
   la liaison n'a pas été vérifiée.
 - **Ce qu'il ne voit pas.** KaraFun pour Windows, KaraFun Stage, un compte abonné (sans
-  abonnement, la file s'arrête à deux chansons), le son et l'image. L'essai donne à KaraFun la
+  abonnement, KaraFun n'accepte qu'une chanson à la fois), le son et l'image. L'essai donne à KaraFun la
   vraie place de la chanson : sans compte, KaraFun pour Mac 2.19 ignore la position 99999 que l'application
   envoie pour « à la fin ».
 

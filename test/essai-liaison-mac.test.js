@@ -33,10 +33,10 @@ test('M1 KaraFun qui marche : toutes les étapes, file rendue vide, code 0', asy
   const { code, etapes, kf, texte } = await jouer(t);
   assert.equal(code, 0, texte);
   assert.deepEqual(etapes.map(e => e.nom), ['Relier l’application à KaraFun', 'Chercher une chanson', 'Ajouter une chanson', 'Nom du chanteur gardé',
-    'Ajouter une deuxième chanson', 'Retirer une chanson', 'Lancer la chanson', 'Passer à la suite', 'Messages de KaraFun tous lus']);
+    'Lancer la chanson', 'Passer à la suite', 'Ajouter une autre chanson', 'Retirer une chanson', 'Messages de KaraFun tous lus']);
   assert.deepEqual(kf.state().queue, []);
-  // KaraFun pour Mac ignore une position au-delà de la file, et refuse une troisième chanson sans abonnement.
-  assert.deepEqual(ajouts.mock.calls.map(appel => appel.arguments[2]), [0, 1]);
+  // KaraFun pour Mac ignore une position au-delà de la file ; sans abonnement, une seule chanson à la fois.
+  assert.deepEqual(ajouts.mock.calls.map(appel => appel.arguments[2]), [0, 0]);
   assert.match(texte, /tout marche/);
 });
 
