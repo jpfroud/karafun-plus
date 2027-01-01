@@ -9,7 +9,9 @@ const { phoneKeys } = require('./phone-key');
 
 async function setup(t, { autoplay = false, ...more } = {}) {
   const bar = await startBar(t, { autoplay, ...more }), origin = `http://localhost:${bar.port}`;
-  await bar.staff('settings', { baseUrl: origin });
+  // KaraFun qui ne lance rien : rien n'y part non plus. Une chanson partie ferait attendre la
+  // réunion, et sur une machine lente elle partait avant.
+  await bar.staff('settings', { baseUrl: origin, auto: autoplay });
   const known = async (phone, p) => (await phone.state(p)).known || null;
   const post = (phone, route, body) => phone.http(`/api/table/known/${route}`, { body });
   const ask = (phone, p) => phone.ok('/api/table/known/ask', phone.who(p));
@@ -26,7 +28,7 @@ async function setup(t, { autoplay = false, ...more } = {}) {
   const regulars = async () => (await bar.staff('regulars')).people;
   const songs = async (phone, p) => (await phone.state(p)).tablePeople.find(one => one.id === p.id).songs.map(song => song.title);
   // KaraFun est pris par d'autres : ce qui suit reste dans la file.
-  const busy = async () => { for (const [i, name] of ['Zoé', 'Tom'].entries()) { const phone = bar.phone(); await phone.choose(await phone.solo(name), bar.songs[4 + i]); } await until(async () => (await bar.state()).tracked.length, 'KaraFun occupé'); };
+  const busy = async () => { await bar.staff('settings', { auto: true }); for (const [i, name] of ['Zoé', 'Tom'].entries()) { const phone = bar.phone(); await phone.choose(await phone.solo(name), bar.songs[4 + i]); } await until(async () => (await bar.state()).tracked.length, 'KaraFun occupé'); };
   return { bar, origin, known, post, ask, accept, find, same, row, names, leave, regulars, songs, busy };
 }
 
@@ -45,7 +47,7 @@ for (const [manager, respects] of [['respecte', true], ['ignore', false]]) {
     await brave.choose(jp, a);
     await accept(brave, jp, device);
     const first = device.kept[0];
-    await new Promise(done => setTimeout(done, 1200)); // son attente, gardée à son départ
+    await new Promise(done => setTimeout(done, 6000)); // son attente, gardée à son départ : plus longue que celle de Jean-Pierre, même sur une machine lente
     await leave('JP');
 
     const jean = await safari.solo('Jean-Pierre');
@@ -180,7 +182,7 @@ test('les deux ont chanté : les passages des deux, le dernier passage le plus r
 });
 
 test('l’autre est en scène : réunis dès que sa chanson est finie, avec son passage', async t => {
-  const { bar, origin, accept, find, same, row, names } = await setup(t, { autoplay: true, songSeconds: 4 }), device = phoneKeys({ origin });
+  const { bar, origin, accept, find, same, row, names } = await setup(t, { autoplay: true, songSeconds: 60 }), device = phoneKeys({ origin });
   const brave = bar.phone(), safari = bar.phone(), [a, b] = bar.songs;
   const jp = await brave.solo('JP');
   await accept(brave, jp, device);
@@ -190,6 +192,7 @@ test('l’autre est en scène : réunis dès que sa chanson est finie, avec son 
   await find(safari, jean, device);
   await same(safari, jean);
   assert.equal((await names()).length, 2, 'pendant sa chanson, rien ne bouge');
+  bar.fake.skip(); // sa chanson finit quand l'essai le dit, jamais pendant les gestes du dessus
   await until(async () => (await names()).length === 1, 'une seule personne');
   const one = await row('Jean-Pierre');
   assert.deepEqual([one.id, one.appearances], [jean.id, 1]);
@@ -351,7 +354,7 @@ test('réuni, puis réinscrit sous son ancien prénom dans le premier navigateur
 });
 
 test('trois navigateurs, l’un en scène : la réunion en attente suit la personne', async t => {
-  const { bar, origin, accept, find, same, names } = await setup(t, { autoplay: true, songSeconds: 5 }), device = phoneKeys({ origin });
+  const { bar, origin, accept, find, same, names } = await setup(t, { autoplay: true, songSeconds: 60 }), device = phoneKeys({ origin });
   const [a, b, c] = [bar.phone(), bar.phone(), bar.phone()];
   const jp = await a.solo('JP');
   await accept(a, jp, device);
@@ -362,6 +365,7 @@ test('trois navigateurs, l’un en scène : la réunion en attente suit la perso
   assert.deepEqual(await b.ok('/api/table/known/same', { ...b.who(jean), yes: true }), { ok: true, joined: 'JP', later: true });
   await find(c, pierrot, device);
   await same(c, pierrot);
+  bar.fake.skip();
   await until(async () => (await names()).length === 1, 'une seule personne');
   assert.deepEqual(await names(), [['Pierrot', true]]);
 });

@@ -36,4 +36,10 @@ test('ports : groupe sauté dès qu’un de ses trois ports est pris, et le dire
   assert.deepEqual([await portFree(from), await portFree(from + 1)], [false, true]);
   assert.equal(await choosePorts(from), from + 6);
   await assert.rejects(choosePorts(from, 3), { message: `Aucun groupe de ports libre entre ${from} et ${from + 5}.` });
+  // Les cinq groupes pris, sans nombre imposé : un groupe libre ailleurs.
+  await hold(from + 6);
+  await hold(from + 8);
+  const away = await choosePorts(from);
+  assert.ok(away >= 12000 && away < 28000 && away % 2 === 0, String(away));
+  assert.deepEqual([await portFree(away), await portFree(away + 1), await portFree(away + 1001), await portFree(away + 2001)], [true, true, true, false]);
 });
