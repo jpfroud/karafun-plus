@@ -152,6 +152,8 @@ try {
   Save-Etape 'ouverture'
   # La fenêtre qui propose un compte : KaraFun s'ouvre aussi sans.
   if ((Wait-Visible $accueil 10) -and (Invoke-Touche $accueil)) { Save-Etape 'apres-accueil' }
+  # Puis celle qui demande à suivre l'utilisation.
+  if (Wait-Visible '^Refuser$' 10) { [void](Invoke-Touche '^Refuser$'); Save-Etape 'apres-refus' }
   if (-not (Wait-Visible $bouton 20)) { throw 'bouton « Télécommande » introuvable' }
 
   # Comme le guide le demande : « Démarrer en pause » et « Demander les options » cochés.
