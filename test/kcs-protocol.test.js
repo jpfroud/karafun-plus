@@ -948,6 +948,8 @@ test('KaraFun fermé (AppLeftEvent) : message au bar, fermeture puis reconnexion
   ws2.open();
   ws2.receive({ type: 'remote.QueueEvent', payload: { queue: { items: [] } } });
   ws2.receive({ type: 'remote.StatusEvent', payload: { status: { state: 1 } } });
+  assert.equal(bridge.ready, false, 'KaraFun était parti : il doit tenir une seconde');
+  t.mock.timers.tick(1000);
   assert.equal(bridge.ready, true);
   assert.equal(bridge.unreachable, false);
   assert.equal(bridge.lastError, null, 'KaraFun revenu : plus de message');
@@ -1908,6 +1910,7 @@ for (const how of ['AppLeftEvent', 'coupure', 'Reconnecter']) {
     // KaraFun relancé en pleine chanson : titre 1 (un autre) déjà en lecture, chœurs réglés en direct.
     const status2 = backingStatus(ws2);
     status2('1', 4, 80);
+    if (how === 'AppLeftEvent') t.mock.timers.tick(1000); // KaraFun était parti : il doit tenir une seconde
     assert.equal(bridge.ready, true);
     assert.equal(bridge.seenLoading('1'), false, 'titre 1 vu pour la première fois en lecture');
     assert.equal(bridge.observedDefaults.backing, 53, 'chœurs par défaut relevés gardés');

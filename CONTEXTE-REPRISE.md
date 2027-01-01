@@ -1103,6 +1103,8 @@ La chanson qui attendait dans KaraFun disparaissait de la page du bar et des té
 - affichage seulement : `analyze()`, qui sert à choisir le passage, à envoyer et à appeler les absents, dit toujours la file de KaraFun vide tant que le lien est coupé ;
 - rien n'est gardé après « Déconnecter KaraFun », une soirée fermée chez l'hébergeur, un autre code ou une nouvelle soirée, ni après un redémarrage de l'application pendant la coupure.
 
+**Faux retour** (relevé d'une vraie soirée). KaraFun parti, sa session rend encore à chaque reconnexion la dernière file et le dernier état, puis `AppLeftEvent` 1 à 20 ms plus tard (31 fois sur 31). Après un `AppLeftEvent` ou une fermeture 4220, le pont attend donc qu'une connexion tienne une seconde (`LEFT_TRIAL_MS`, karafun.js) avant de se dire prêt. Avant, un titre partait dans ce vide, et l'envoi automatique restait suspendu jusqu'à « J'ai vérifié la file KaraFun ». Une première connexion et une coupure du réseau restent sans attente. L'arrêt sur un envoi sans réponse, lui, reste voulu : rien n'est renvoyé sans l'avis du bar.
+
 ### Lecture de KaraFun par une page du bar (27 décembre 2026)
 
 KaraFun limite les lectures de sa page par adresse Internet : plusieurs bars derrière un même serveur pouvaient attendre l'heure pleine. Mesuré sur le vrai KaraFun le 27 décembre 2026 :
