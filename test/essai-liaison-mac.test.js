@@ -13,7 +13,7 @@ const { essayer, resume } = require('../scripts/mac/essai-liaison');
 
 const test = (name, fn) => nodeTest(name, { timeout: 30000 }, fn);
 const CODE = '123456';
-const DELAIS = { relier: 3000, commande: 1500, lecture: 3000 };
+const DELAIS = { relier: 3000, commande: 1500, chargement: 300, lecture: 3000 };
 const freePort = () => new Promise(resolve => {
   const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
 });

@@ -27,7 +27,7 @@ async function attendre(lire, ms) {
 class NonJuge extends Error {}
 
 async function essayer({ code, bases, journal = console.log, delais = {} }) {
-  const ms = { relier: 60000, commande: 15000, lecture: 45000, ...delais };
+  const ms = { relier: 60000, commande: 15000, chargement: 20000, lecture: 45000, ...delais };
   const pont = new KaraFunBridge({ bases });
   const masquer = texte => String(texte).replaceAll(code, '••••••');
   const etapes = [];
@@ -76,6 +76,8 @@ async function essayer({ code, bases, journal = console.log, delais = {} }) {
     if (!etape('Ajouter une chanson', premier, premier ? '' : pont.lastError || 'elle n’arrive pas dans la file')) return verdict();
     etape('Nom du chanteur gardé', premier.singer === CHANTEUR, premier.singer === CHANTEUR ? '' : `reçu : ${premier.singer}`);
 
+    // Chargée (3) ou déjà lancée (4) : KaraFun ignore « lancer » tant qu'il charge la chanson.
+    await attendre(() => pont.status?.kcsState >= 3, ms.chargement);
     if (etat() !== 'playing') pont.play();
     const joue = await attendre(() => etat() === 'playing' && String(surScene()?.queueId) === String(premier.queueId), ms.lecture);
     etape('Lancer la chanson', joue, joue ? '' : `état : ${etat()}${pont.lastError ? `, ${pont.lastError}` : ''}`);
