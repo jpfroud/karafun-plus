@@ -42,9 +42,7 @@ async function essayer({ code, bases, journal = console.log, delais = {} }) {
   const dansKarafun = id => [...pont.queue, pont.status?.current].find(titre => titre && String(titre.queueId) === String(id));
   const ajouter = async chanson => {
     const avant = new Set([...pont.queue, pont.status?.current].filter(Boolean).map(titre => String(titre.queueId)));
-    // La vraie fin de la file : KaraFun pour Mac 2.19 ignore sans rien dire la position 99999 que
-    // l'application envoie d'ordinaire. Ce défaut-là n'est donc pas vu ici.
-    pont.add(chanson.songId, CHANTEUR, pont.queue.length);
+    pont.add(chanson.songId, CHANTEUR); // l'ajout ordinaire de l'application : à la fin de la file
     return attendre(() => [...pont.queue, pont.status?.current].find(titre => titre?.queueId != null &&
       !avant.has(String(titre.queueId)) && Number(titre.songId) === chanson.songId), ms.commande);
   };

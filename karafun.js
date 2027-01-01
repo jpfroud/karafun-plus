@@ -405,6 +405,11 @@ const freshSupport = () => ({ pitch: 'unknown', tempo: 'unknown', trackVolume: '
 // Demandes dont l'absence de réponse n'est qu'un avertissement : la file
 // garde la connexion tant que KaraFun parle (chien de garde du transport).
 const SOFT_REQUESTS = new Set([NAME_REQUEST, ...Object.keys(SETTING_REQUESTS)]);
+// Ajout à la fin : place au-delà de toute file ; sur Mac, délai pour voir le
+// titre dans la file après la réponse de KaraFun. Plus court que l'attente du
+// serveur avant « à vérifier » (15 s) ; KaraFun envoie sa file en 12 ms au plus.
+const FAR_PLACE = 99999;
+const END_ADD_WAIT_MS = 8000;
 // Battements de KaraFun : gardés dans le fichier, comptés à l'écran.
 const NOISE = new Set(['core.PingRequest', 'core.PingResponse', 'core.TimestampRequest', 'core.TimestampResponse']);
 // En-têtes de navigateur ordinaires, comme pour le catalogue.
@@ -583,6 +588,7 @@ class KaraFunBridge extends EventEmitter {
     this._settingsProbe = {};  // dernière valeur envoyée en direct, à confirmer par l'état de KaraFun
     this._optionAdds = new Map(); // identifiant KCS → ajout avec réglages sans réponse
     this._battleModes = new Map(); // identifiant KCS → passage d'un titre en mode Battle sans réponse
+    this._endAdds = new Set(); // ajouts à la fin, pas encore vus dans la file (_checkEndAdds)
     this._removals = new Set(); // retraits demandés, sans verdict (remove)
     this.observedDefaults = {}; // chœurs d'un titre chargé sans réglage (voir _observeDefaults)
     this._backingChanged = false;
@@ -1462,6 +1468,7 @@ class KaraFunBridge extends EventEmitter {
     // Chaque connexion repart de capacités inconnues : KaraFun a pu être mis
     // à jour, et un refus ou un silence d'avant ne bloque rien pour la soirée.
     this.settingsSupport = freshSupport();
+    this._macIds = null; // identifiants de titres d'un KaraFun pour Mac ; null : aucun lu (_isMac)
     this.settingsNotices = {};
     this._settingsProbe = {};
     if (this._resetTries) { this._tries = 0; this._resetTries = false; }
@@ -1723,6 +1730,8 @@ class KaraFunBridge extends EventEmitter {
     if (name === 'permissions') { this._checkPermissions(data); this._noteRights(data); this._dropIdentityNotice(); }
     if (name === 'preferences') this._notePreferences(data);
     if (name === 'queue' || name === 'status') this._checkRemovals();
+    if (name === 'queue' || name === 'status') this._noteIds(name === 'queue' ? data : [data?.current]);
+    if (name === 'queue') this._checkEndAdds();
     if (name === 'queue' || name === 'status') {
       this._unreadable[name] = null;
       this._fresh[name] = true;
@@ -1757,6 +1766,7 @@ class KaraFunBridge extends EventEmitter {
     const socket = new KcsTransport(url);
     this._optionAdds.clear(); // identifiants propres à chaque connexion
     this._battleModes.clear();
+    this._endAdds.clear();
     this._forgetSession();
     this.protocol = 'kcs';
     this.socket = socket;
@@ -1931,6 +1941,7 @@ class KaraFunBridge extends EventEmitter {
     });
     socket.on('reply', (type, message) => {
       if (!active()) return;
+      if (type === 'remote.AddToQueueRequest') this._endAddAnswer(message);
       // Passage en mode Battle : sa réponse n'a rien à voir avec les réglages
       // de titre (même type de demande) ; elle va au suivi de la Battle.
       if (this._battleModes.has(message.id)) this._battleModeAnswer(message.id, message);
@@ -2229,8 +2240,10 @@ class KaraFunBridge extends EventEmitter {
   // d'ajout (chaque voix guide la sienne) ; `tracksAvailable` : pistes
   // vocales du titre quand on les connaît. Rend les réglages
   // effectivement envoyés (bornés), ou null.
-  add(songId, singer, pos = 99999, settings = null, { tracksAvailable = null } = {}) {
-    const payload = { songId: Number(songId), pos, singer: String(singer || '') };
+  // Sans `pos` : à la fin de la file (_endPlace).
+  add(songId, singer, pos = null, settings = null, { tracksAvailable = null } = {}) {
+    const follow = pos == null && this._isMac() && this.preferences?.singerRotation !== true;
+    const payload = { songId: Number(songId), pos: pos ?? (follow ? this._endPlace() : FAR_PLACE), singer: String(singer || '') };
     const allowed = settings && this.settingsSupport.addOptions !== 'refused' && this._settingsChannel();
     const built = allowed ? addOptions({ singer: payload.singer, settings, ranges: this.songSettingsRanges(), tracksAvailable })
       : { sent: null };
@@ -2239,9 +2252,74 @@ class KaraFunBridge extends EventEmitter {
       const { singer: _, ...rest } = built.options;
       payload.options = this.protocol === 'kcs' ? built.options : rest;
     }
-    const id = this._emit('queueAdd', payload);
-    if (built.sent && id !== undefined) this._optionAdds.set(id, { songId: payload.songId, singer: payload.singer });
+    this._sendAdd(payload, built.sent, follow);
     return built.sent;
+  }
+
+  _sendAdd(payload, withSettings, follow) {
+    const known = new Set(this.queue.map(item => String(item.queueId))), shortest = this.queue.length;
+    const id = this._emit('queueAdd', payload);
+    if (id === undefined) return;
+    if (withSettings) this._optionAdds.set(id, { songId: payload.songId, singer: payload.singer });
+    if (follow) this._endAdds.add({ id, payload, withSettings, known, shortest });
+  }
+
+  // KaraFun pour Mac ? Il écrit en majuscules les identifiants des titres, et
+  // KaraFun pour Windows en minuscules ; avant tout titre, son pas de tempo est
+  // de 1, contre 5 sur Windows (tous les relevés, 1er janvier 2027).
+  _isMac() {
+    return this.protocol === 'kcs' && (this._macIds ?? this.raw.configuration?.tempoStep === 1);
+  }
+
+  _noteIds(items) {
+    for (const item of items) {
+      const id = String(item?.queueId ?? '');
+      if (id.length === 36 && id.toLowerCase() !== id.toUpperCase()) this._macIds = id === id.toUpperCase();
+    }
+  }
+
+  // Place de la fin de la file de KaraFun pour Mac, titre en cours compris : il
+  // répond à une place au-delà, puis n'ajoute rien (2.19). KaraFun pour Windows
+  // reçoit FAR_PLACE et met à la fin lui-même, même si sa file change pendant
+  // l'envoi. Un titre en cours que la file reçue n'a pas encore compte : la
+  // place 0 prendrait la scène.
+  _endPlace() {
+    const current = this.status?.current?.queueId;
+    const missing = current != null && !this.queue.some(item => String(item.queueId) === String(current));
+    return this.queue.length + (missing ? 1 : 0);
+  }
+
+  // Titre ajouté à la fin sur Mac, vu dans la file. Elle a pu grandir pendant
+  // l'envoi : il arrive devant un autre, qu'il ne doit pas doubler, et repart à
+  // la fin.
+  _checkEndAdds() {
+    for (const add of this._endAdds) {
+      add.shortest = Math.min(add.shortest, this.queue.length);
+      const fresh = this.queue.filter(item => !add.known.has(String(item.queueId)) && Number(item.songId) === add.payload.songId);
+      if (!fresh.length) continue;
+      this._endAdds.delete(add);
+      const mine = fresh.find(item => item.singer === add.payload.singer);
+      if (!mine) continue;
+      const at = this.queue.indexOf(mine), last = this.queue.length - 1;
+      const passed = this.queue.slice(at + 1).some(item => !add.known.has(String(item.queueId)));
+      const onStage = this.status?.state === 'playing' && String(this.status.current?.queueId) === String(mine.queueId);
+      if (!passed || onStage || this.permissions?.manageQueue === false) continue;
+      try { this.move(mine.queueId, at, last); } catch (error) { this._log(`Titre laissé à sa place dans KaraFun : ${error.message}`); }
+    }
+  }
+
+  // KaraFun pour Mac a répondu à un ajout à la fin, sans que le titre arrive : si
+  // la file a raccourci sous la place demandée, il l'a ignoré, et le titre
+  // repart, une seule fois. Sinon rien ne le prouve : ce pourrait être un doublon.
+  _endAddAnswer(message) {
+    const add = [...this._endAdds].find(one => one.id === message.id);
+    if (!add) return;
+    if (message.type === 'Error') { this._endAdds.delete(add); return; }
+    setTimeout(() => {
+      if (!this._endAdds.delete(add) || add.payload.pos <= add.shortest || this.queueUnreadable || !this._isMac()) return;
+      try { this._sendAdd({ ...add.payload, pos: this._endPlace() }, add.withSettings, false); }
+      catch (error) { this._log(`Ajout à la fin non renvoyé à KaraFun : ${error.message}`); }
+    }, END_ADD_WAIT_MS).unref?.();
   }
   _learnBattleMods(items) {
     for (const item of items) {
