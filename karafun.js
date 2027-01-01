@@ -260,6 +260,13 @@ const BATTLE_MODS_MAX = 2000;
 const RETRY_BASE_MS = 3000;
 const RETRY_MAX_MS = 30000;
 const LINK_STABLE_MS = 10000;
+// KaraFun parti, sa session rend encore à chaque reconnexion la dernière file et le
+// dernier état, puis AppLeftEvent : 1 à 20 ms plus tard, 31 fois sur 31 pendant une vraie
+// soirée. Après un départ, le pont attend donc cette durée avant de se dire prêt ;
+// sinon un titre part dans le vide et l'envoi automatique se suspend.
+const LEFT_TRIAL_MS = 1000;
+// Fermeture par KaraFun d'une session finie : son URL mène ensuite à une session vide.
+const SESSION_OVER_CODE = 4220;
 // Messages de KaraFun ignorés : une ligne au plus par minute dans le journal
 // du serveur (chacun reste dans le journal de KaraFun).
 const IGNORED_LOG_EVERY_MS = 60000;
@@ -644,6 +651,8 @@ class KaraFunBridge extends EventEmitter {
     this._socketFailures = 0;
     this._discoveryFailures = 0;
     this._urlFailures = 0;
+    this._left = false; // KaraFun parti (AppLeftEvent ou fermeture 4220), pas encore revenu pour de bon
+    this._trialTimer = null; // attente LEFT_TRIAL_MS en cours
     this._appLeftStreak = 0;
     // Page déjà relue après une série d'AppLeftEvent, sans connexion qui tienne depuis.
     this._appLeftChecked = false;
@@ -1717,14 +1726,29 @@ class KaraFunBridge extends EventEmitter {
     if (name === 'queue' || name === 'status') {
       this._unreadable[name] = null;
       this._fresh[name] = true;
-      this.ready = this._fresh.queue && this._fresh.status;
-      if (this.ready) {
-        this.unreachable = false; this.lastError = null;
-        if (this.nameConflictSince == null) this._setPhase('ready');
-        this._keepLink();
-      }
+      const complete = this._fresh.queue && this._fresh.status;
+      this.ready = complete && !this._left;
+      if (this.ready) this._becomeReady();
+      else if (complete) this._trialTimer ??= setTimeout(() => this._endTrial(), LEFT_TRIAL_MS);
       this.emit(name, data);
     }
+    this.emit('change');
+  }
+
+  _becomeReady() {
+    this.unreachable = false; this.lastError = null;
+    if (this.nameConflictSince == null) this._setPhase('ready');
+    this._keepLink();
+  }
+
+  // KaraFun est bien revenu : la file et l'état gardés pendant l'attente servent,
+  // sans attendre qu'il en envoie d'autres.
+  _endTrial() {
+    this._trialTimer = null;
+    this._left = false;
+    this.ready = true;
+    this._becomeReady();
+    this.emit('status', this.status);
     this.emit('change');
   }
 
@@ -1847,6 +1871,7 @@ class KaraFunBridge extends EventEmitter {
         // relecture des 20 reconnexions sans connexion qui tienne, essais
         // arrêtés.
         const brief = this._link.provenAt != null && !this._linkHeld();
+        this._left = true;
         this._appLeftStreak = brief ? this._appLeftStreak + 1 : 1;
         if (!brief) this._appLeftChecked = false;
         this.unreachable = true;
@@ -1990,8 +2015,11 @@ class KaraFunBridge extends EventEmitter {
     // Message coupé au-delà de 32 niveaux (kcs-transport.js), puis lu : noté
     // dans le journal de KaraFun seulement, sans alerte.
     socket.on('message-pruned', type => { if (active()) this._record('info', 'message-coupe', { type: messageName(type) }); });
-    socket.on('close', ({ code }) => lost(`Télécommande KaraFun déconnectée (code ${code}). Vérifie le code affiché dans KaraFun.`,
-      `KaraFun a fermé la connexion (code ${code})`, code ?? null));
+    socket.on('close', ({ code }) => {
+      if (active() && code === SESSION_OVER_CODE) this._left = true;
+      lost(`Télécommande KaraFun déconnectée (code ${code}). Vérifie le code affiché dans KaraFun.`,
+        `KaraFun a fermé la connexion (code ${code})`, code ?? null);
+    });
   }
 
   _openLegacy(base, active) {
@@ -2444,6 +2472,8 @@ class KaraFunBridge extends EventEmitter {
   _forgetSession() {
     this.guestRights = this._guestRightsAt(Date.now());
     this.kcsSession++;
+    clearTimeout(this._trialTimer);
+    this._trialTimer = null;
     this._endDoubt();
     this._loadedId = this._stageId = null;
     this._loadingSeen.clear();

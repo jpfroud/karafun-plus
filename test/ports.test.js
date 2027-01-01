@@ -36,4 +36,18 @@ test('ports : groupe sauté dès qu’un de ses trois ports est pris, et le dire
   assert.deepEqual([await portFree(from), await portFree(from + 1)], [false, true]);
   assert.equal(await choosePorts(from), from + 6);
   await assert.rejects(choosePorts(from, 3), { message: `Aucun groupe de ports libre entre ${from} et ${from + 5}.` });
+  // Les cinq groupes pris, sans nombre imposé : un groupe libre ailleurs.
+  await hold(from + 6);
+  await hold(from + 8);
+  // Deux groupes n'ont aucun port commun : ce tirage donnait P, puis P - 1000, avec P + 1 dans les deux.
+  const draws = [0.0625, 0], random = Math.random;
+  Math.random = () => draws.length ? draws.shift() : random();
+  t.after(() => { Math.random = random; });
+  const away = await choosePorts(from);
+  await hold(away);
+  const next = await choosePorts(from), ports = port => [port, port + 1, port + 1001, port + 2001];
+  assert.ok([away, next].every(port => port >= 12000 && port < 25000 && port % 2 === 0 && port % 4000 < 1000), `${away} ${next}`);
+  assert.equal(new Set([...ports(away), ...ports(next)]).size, 8, `${away} et ${next}`);
+  await new Promise(done => held.pop().close(done));
+  assert.deepEqual([await portFree(away), await portFree(away + 1), await portFree(away + 1001), await portFree(away + 2001)], [true, true, true, false]);
 });
