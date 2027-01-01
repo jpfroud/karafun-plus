@@ -453,7 +453,7 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
           send(client, 'remote.QueueEvent', shownQueue());
           send(client, 'remote.PermissionsUpdateEvent', { permissions: permissions() });
           send(client, 'remote.PreferencesUpdateEvent', { preferences });
-          send(client, 'remote.ConfigurationUpdateEvent', { configuration: CONFIGURATION });
+          send(client, 'remote.ConfigurationUpdateEvent', { configuration: mac ? { ...CONFIGURATION, tempoStep: 1 } : CONFIGURATION });
         }
         send(client, 'remote.UsernameUpdateEvent', { username });
         reply();
@@ -469,7 +469,8 @@ function startFakeKaraFun({ port = 4001, code = '123456', songSeconds = 30, auto
         const item = { queueId: qid++, songId: song.songId, title: song.title, artist: song.artist,
           singer: textOf(options.singer) || '', status: 'ready', songTracks: songTracksFor(song.songId), options };
         // Au-delà de la file : KaraFun pour Windows met à la fin (3.15, 1er janvier 2027) ; KaraFun
-        // pour Mac répond, sans rien ajouter ni refuser (2.19, même jour), ce que joue `mac`.
+        // pour Mac répond, sans rien ajouter ni refuser (2.19, même jour), ce que joue `mac`, avec
+        // son pas de tempo.
         const asked = numberOf(p.position) ?? queue.length;
         if (mac && asked > queue.length) { reply(); return; }
         const pos = Math.max(0, Math.min(queue.length, asked));

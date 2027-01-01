@@ -22,7 +22,7 @@ async function jouer(t, { code = CODE, avant = () => {}, mac = false } = {}) {
   t.after(() => kf.close());
   avant(kf);
   const lignes = [];
-  const resultat = await essayer({ code, bases: [kf.base], journal: ligne => lignes.push(ligne), delais: { ...DELAIS, commande: mac ? 6000 : DELAIS.commande } });
+  const resultat = await essayer({ code, bases: [kf.base], journal: ligne => lignes.push(ligne), delais: DELAIS });
   const texte = `${lignes.join('\n')}\n${resume(resultat)}`;
   assert.ok(!texte.includes(code), 'le code ne s’affiche jamais');
   return { ...resultat, kf, texte, rates: resultat.etapes.filter(e => !e.ok).map(e => e.nom) };
