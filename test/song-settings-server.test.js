@@ -235,7 +235,7 @@ test('envoi : le titre part avec ses réglages dans AddToQueueRequest ; duo : ch
   f.sync();
   const label = f.pending().sel.label;
   assert.deepEqual(sent, [{ type: 'remote.AddToQueueRequest', payload: { song: { type: 1, id: 101 },
-    options: { singer: label, pitch: -2, tempo: -10, tracks: [{ track: { type: 5 }, volume: 30 }] }, position: 99999 } }]);
+    options: { singer: label, pitch: -2, tempo: -10, tracks: [{ track: { type: 5 }, volume: 30 }] }, position: 0 } }]);
   assert.deepEqual(plain(f.pending().sentSettings), { pitch: -2, tempo: -10, guide: 30 });
   // Accusé de KaraFun : le titre suivi garde ce qui a été envoyé.
   f.settings.auto = false;
@@ -661,7 +661,7 @@ test('KaraFun refuse les réglages à l’ajout : le titre repart aussitôt sans
   assert.equal(link.sent.length, 1, 'autre titre : rien');
   f.resendWithoutOptions({ songId: 101, singer: label });
   assert.deepEqual(link.sent[1], { type: 'remote.AddToQueueRequest', payload: { song: { type: 1, id: 101 },
-    options: { singer: label }, position: 99999 } });
+    options: { singer: label }, position: 0 } });
   assert.equal(f.pending().sentSettings, undefined);
   assert.equal(f.pending().attempts, 2);
   assert.match(notes(f).at(-1), /^KaraFun refuse les réglages de titre à l’ajout : « Titre 101 » repart sans eux ; ils seront appliqués au début du titre\.$/);
