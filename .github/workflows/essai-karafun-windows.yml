@@ -1,0 +1,58 @@
+name: Essai KaraFun Windows
+
+# Le même essai que « Essai KaraFun Mac », avec KaraFun pour Windows, que presque tous les bars
+# utilisent, sur une machine jetable de GitHub, gratuite pour un dépôt public. Chaque jour, à la
+# main sur n'importe quelle branche, et sur une PR qui change la liaison. Aucun compte, aucun
+# secret. Jamais un contrôle obligatoire : KaraFun en panne ne bloque aucune fusion. Les photos
+# (échec, ou à la main) sont publiques, le code noirci, et s'effacent après un jour. Un échec est
+# relancé une fois par « Entretien », qui prévient au second.
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+    inputs:
+      complet:
+        description: Avec les photos
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - karafun.js
+      - karafun-state.js
+      - scripts/mac/essai-liaison.js
+      - scripts/windows/**
+      - .github/workflows/essai-karafun-windows.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essai-karafun-windows-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  essai:
+    name: Relier l'application à KaraFun pour Windows
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - run: npm ci --omit=dev --ignore-scripts
+      - name: Ouvrir KaraFun et s'y relier
+        shell: pwsh
+        env:
+          MODE: ${{ inputs.complet && 'complet' || 'liaison' }}
+        run: ./scripts/windows/essai-karafun.ps1 "$env:RUNNER_TEMP/essai" $env:MODE
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: essai-karafun-windows
+          path: ${{ runner.temp }}/essai
+          if-no-files-found: ignore
+          retention-days: 1

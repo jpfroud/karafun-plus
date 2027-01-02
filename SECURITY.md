@@ -28,7 +28,7 @@ plus et refuse de l'installer.
 | Dépendances npm (application et `tools/lint`), [outils de la CI](#outils-de-la-ci), actions, images Docker | Dependabot chaque jour, une heure par écosystème (actions : le lundi), alertes de sécurité aussitôt ; délai de 7 jours avant d'adopter une nouvelle version (une version piégée est souvent retirée entre-temps) | `.github/dependabot.yml` |
 | Nouvelles LTS, fins de support, nouveau KaraFun | Veille chaque jour : une seule issue, assignée au propriétaire du dépôt (ci-dessous) | `.github/workflows/veille-versions.yml` |
 | Correctifs mineurs | Fusion automatique, seulement quand la branche exige « Tests OK » et « Sécurité OK » et qu'ils sont verts, et que GitHub a créé et signé chaque commit de la PR pour Dependabot (sinon la fusion est retirée) ; jamais pour une version majeure, Socket.IO et sa pile (Engine.IO, ws, xmlhttprequest-ssl), une image du `Dockerfile` dont le diff change autre chose que ses empreintes, une image d'un `compose.yaml` (Caddy, outils de la CI) dont le diff change autre chose que sa version et son empreinte, un diff d'image qui n'a pas pu être lu, ni les actions GitHub, que la publication exécute avec ses droits d'écriture (une PR qui ne change que `.github/` ne lance pas ce workflow : elle attend une relecture, sans commentaire) | `.github/workflows/dependabot-auto-merge.yml` |
-| Liaison avec KaraFun | Chaque jour : l'application se relie à un vrai KaraFun, sur un Mac de GitHub ([ci-dessous](#liaison-quotidienne-avec-karafun)) | `.github/workflows/essai-karafun-mac.yml` |
+| Liaison avec KaraFun | Chaque jour : l'application se relie à un vrai KaraFun, sur un Windows et sur un Mac de GitHub ([ci-dessous](#liaison-quotidienne-avec-karafun)) | `.github/workflows/essai-karafun-windows.yml`, `.github/workflows/essai-karafun-mac.yml` |
 | Versions d'entretien | Chaque nuit : une version de correctif sort seule quand rien de livré n'a changé à part des mises à jour de dépendances ([ci-dessous](#versions-dentretien)) | `.github/workflows/version-entretien.yml` |
 | Entretien | Toutes les trois heures : une analyse ou une suite d'essais en échec est relancée une fois ; ce qui attend une personne tient dans une seule issue ([ci-dessous](#ce-qui-attend-une-personne)) | `.github/workflows/entretien.yml` |
 | Code | CodeQL (JavaScript, Python, workflows, anciennes sources Java de `solver/`), requêtes `security-extended`, chaque PR et chaque lundi | `.github/workflows/codeql.yml` |
@@ -73,18 +73,23 @@ Le guide « Premiers pas » montre des écrans de KaraFun, qui se met à jour so
 
 ## Liaison quotidienne avec KaraFun
 
-Le workflow « Essai KaraFun Mac » ouvre chaque jour la dernière version de KaraFun sur un Mac de
-GitHub, sans compte, et `scripts/mac/essai-liaison.js` y relie l'application : chercher, ajouter,
-lancer, passer et retirer une chanson.
+Les workflows « Essai KaraFun Windows » et « Essai KaraFun Mac » ouvrent chaque jour la dernière
+version de KaraFun sur une machine de GitHub, sans compte. Le même `scripts/mac/essai-liaison.js` y
+relie l'application : chercher, ajouter, lancer, passer et retirer une chanson. Aucun ne dépend du PC
+de quelqu'un.
 
+- **À la demande.** Chacun se lance à la main sur n'importe quelle branche. Celui de Windows se
+  lance aussi sur une PR qui change `karafun.js`. Aucun n'est exigé pour fusionner : KaraFun en panne
+  ne bloque personne.
 - **Ce qu'il dit.** Chaque étape, réussie ou non, est en tête de la page de l'exécution. Le code de
-  la télécommande n'y paraît jamais.
-- **Un échec** est relancé une fois ; au second, l'issue « Entretien » le signale, et le reste
-  jusqu'au prochain essai réussi. Un KaraFun qui refuse l'adresse de GitHub compte comme un échec :
-  la liaison n'a pas été vérifiée.
-- **Ce qu'il ne voit pas.** KaraFun pour Windows, KaraFun Stage, un compte abonné (sans
-  abonnement, KaraFun n'accepte qu'une chanson à la fois), le son et l'image. L'ajout à
-  la fin d'une file qui contient déjà des chansons n'est donc pas vérifié sur Mac.
+  la télécommande n'y paraît jamais, ni sur les photos de Windows, prises après un échec ou à la
+  main et effacées après un jour.
+- **Un échec** est relancé une fois ; au second, l'issue « Entretien » dit lequel, de KaraFun pour
+  Windows ou pour Mac, ne marche plus et quoi faire avant la prochaine soirée. Elle reste jusqu'au
+  prochain essai réussi. Un KaraFun qui refuse l'adresse de GitHub compte comme un échec : la liaison
+  n'a pas été vérifiée.
+- **Ce qu'il ne voit pas.** KaraFun Stage, un compte abonné, le son et l'image, ni une file de
+  plusieurs chansons : sans abonnement, KaraFun n'en accepte qu'une à la fois.
 
 ## Règle de la dernière LTS
 
